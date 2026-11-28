@@ -794,7 +794,9 @@ list, on the same chat.
 
 Text to read in a dialog, such as a message, a tool's details or what Claude asks permission
 for, is in a read-only box you can read by line, word and character, and select and copy from.
-As you reach one, JAWS and NVDA read the line you're on.
+As you reach one, your screen reader reads the start of its text. With several paragraphs,
+JAWS reads the first, up to about 250 characters, and NVDA reads the first line shown in the
+box; arrow through the rest.
 
 If you haven't started any supported chats yet, the session list is empty and the messages say
 so: start a chat with File, New Session (Ctrl+N), or in a supported desktop app or a terminal,
