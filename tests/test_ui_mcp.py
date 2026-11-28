@@ -291,11 +291,13 @@ def test_connected_tools_opens_with_its_rows_when_they_come_quickly(frame, env, 
     import threading
     host = _MovingRows([McpServer("alpha", "connected")])
     later = host.load
+    timers = []
 
     def load(done):
         # As the Codex host answers: from a thread, through wx.CallAfter.
         timer = threading.Timer(answers_in, lambda: wx.CallAfter(later, done))
         timer.daemon = True
+        timers.append(timer)
         timer.start()
     host.load = load
     dialog = ConnectedToolsDialog(frame, "Chat", host)
@@ -305,16 +307,21 @@ def test_connected_tools_opens_with_its_rows_when_they_come_quickly(frame, env, 
     def no_yield(*_args, **_kwargs):
         # Keys and menu commands would reach the main window meanwhile (#729's review).
         raise AssertionError("the wait yielded to the main window")
-    monkeypatch.setattr(wx, "YieldIfNeeded", no_yield)
-    monkeypatch.setattr(wx, "SafeYield", no_yield)
-    monkeypatch.setattr(wx.App, "Yield", no_yield)
-    monkeypatch.setattr(wx.Dialog, "ShowModal",
-                        lambda self: seen.append((self.loaded, self.list.GetString(0))) or wx.ID_CANCEL)
     try:
-        dialog.ShowModal()
+        # Only while it opens: closing the window afterwards yields, rightly.
+        with monkeypatch.context() as during:
+            during.setattr(wx, "YieldIfNeeded", no_yield)
+            during.setattr(wx, "SafeYield", no_yield)
+            during.setattr(wx.App, "Yield", no_yield)
+            during.setattr(wx.Dialog, "ShowModal",
+                           lambda self: seen.append((self.loaded, self.list.GetString(0)))
+                           or wx.ID_CANCEL)
+            dialog.ShowModal()
         assert seen[0][0] is loaded_when_shown
         assert ("alpha" in seen[0][1]) is loaded_when_shown
     finally:
+        for timer in timers:
+            timer.cancel()
         dialog.Destroy()
 
 
