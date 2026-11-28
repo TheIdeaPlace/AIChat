@@ -112,6 +112,36 @@ def test_a_box_jaws_reads_itself_gets_no_line_and_a_long_address_is_cut_whole(ap
         frame.Destroy()
 
 
+@pytest.mark.parametrize("state, focused", [("shown", True), ("hidden", False),
+                                             ("deleted", False)])
+def test_a_dialogs_opening_focus_arrives_only_once_it_shows(app, state, focused):
+    """give_focus_later (#729): the control gets focus once its dialog is
+    shown; never on one not shown yet, or one being deleted (#766)."""
+    import wx
+    from fake_env import pump
+    from thechatplace.ui.a11y import give_focus_later
+    dialog = wx.Dialog(None)
+    other = wx.Button(dialog, label="Other")
+    target = wx.Button(dialog, label="Target")
+    calls = []
+    target.SetFocus = lambda: calls.append("target")
+    original = wx.Window.FindFocus
+    wx.Window.FindFocus = staticmethod(lambda: other)
+    try:
+        if state == "shown":
+            dialog.Show()
+        give_focus_later(target)
+        if state == "deleted":
+            dialog.Destroy()
+        pump(lambda: bool(calls), timeout=0.5)
+        assert (calls == ["target"]) is focused
+    finally:
+        wx.Window.FindFocus = original
+        if state != "deleted":
+            dialog.Destroy()
+        pump(lambda: False, timeout=0.1)
+
+
 def test_jaws_running_is_false_off_windows(monkeypatch):
     from thechatplace import platform_paths
     real = platform_paths.jaws_running.__wrapped__  # conftest's _no_jaws keeps it

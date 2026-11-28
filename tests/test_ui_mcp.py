@@ -272,7 +272,13 @@ def test_connected_tools_sets_no_focus_where_windows_has_put_it_already(frame, e
         dialog.list.SetFocus = lambda: calls.append("list")
         dialog.refresh_btn.SetFocus = lambda: calls.append("refresh")
         monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: dialog.list))
-        pump(lambda: False, timeout=0.3)  # the constructor's deferred focus
+        # As it opens: the focus asked for once it shows, with Windows'
+        # first focus already on the list.
+        with monkeypatch.context() as opening:
+            opening.setattr(wx.Dialog, "ShowModal", lambda self: wx.ID_CANCEL)
+            opening.setattr(wx.Dialog, "IsShown", lambda self: True)
+            dialog.ShowModal()
+            pump(lambda: False, timeout=0.3)
         dialog._tell("A box.")
         assert calls == []
         dialog._tell("A box.", back_to=dialog.refresh_btn)

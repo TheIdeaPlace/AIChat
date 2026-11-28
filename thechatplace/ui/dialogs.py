@@ -6544,6 +6544,10 @@ class ConnectedToolsDialog(wx.Dialog):
             # Connected Tools could open inside this one (#729's review).
             wx.GetApp().ProcessPendingEvents()
             time.sleep(0.02)
+        if not self._alive():
+            # Closed during the wait (the main window closing): never shown
+            # modally while it's being deleted, which can crash a Mac (#766).
+            return wx.ID_CANCEL
         give_focus_later(self.list)  # runs in the modal loop, once shown
         return super().ShowModal()
 
