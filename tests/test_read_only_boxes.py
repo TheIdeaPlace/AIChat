@@ -152,4 +152,5 @@ def test_finding_the_caret_in_a_whole_chat_is_quick():
     last = len(text) + text.count("\n")
     started = time.perf_counter()
     assert _text_index(text, last - 3, last) == len(text) - 2  # before the last "."
-    assert time.perf_counter() - started < 0.1
+    # About 25 ms on Kelly's PC; room for a runner three times slower.
+    assert time.perf_counter() - started < 0.25

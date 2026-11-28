@@ -97,10 +97,12 @@ def _text_index(text: str, position: int, last_position: int) -> int:
     character beyond 16 bits (most emoji) as two, which its last position
     shows; other boxes count each as one. Line by line, so a whole chat
     with the caret near its end is quick (#763's review)."""
-    def wide(part: str) -> int:
-        return len(_WIDE.findall(part))
     if last_position == len(text):
         return min(position, len(text))
+    any_wide = _WIDE.search(text) is not None
+
+    def wide(part: str) -> int:
+        return len(_WIDE.findall(part)) if any_wide else 0
     breaks_count = last_position - len(text) - wide(text) == text.count("\n")
     index = places = 0
     while index < len(text):
@@ -141,8 +143,17 @@ def give_focus(window) -> None:
 def give_focus_later(window) -> None:
     """``give_focus`` once the events already queued have run: from a
     dialog's constructor, after Windows has given the dialog its first focus
-    as it opens. A window destroyed meanwhile is left alone."""
-    wx.CallAfter(give_focus, window)
+    as it opens. Left alone if the dialog isn't showing by then: destroyed
+    (a Mac can crash on a window being deleted, #766), or not opened yet,
+    when focus on a hidden window would take it from the one you're in."""
+    def later():
+        if not window:
+            return
+        top = wx.GetTopLevelParent(window)
+        if top is None or top.IsBeingDeleted() or not top.IsShown():
+            return
+        give_focus(window)
+    wx.CallAfter(later)
 
 
 def set_accessible_name(control: wx.Window, label: str, read_only_box: bool = False) -> None:

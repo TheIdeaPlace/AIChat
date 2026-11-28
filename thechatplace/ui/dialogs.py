@@ -6517,18 +6517,25 @@ class ConnectedToolsDialog(wx.Dialog):
         self.Bind(wx.EVT_CHAR_HOOK, self._on_key)
         set_list_items_accessible(self.list, self._list_name, lambda index: None)
         self.reload()
-        give_focus_later(self.list)
 
     #: How long opening waits for the list's first reading, in seconds.
     FIRST_LOAD_WAIT = 1.0
 
     def ShowModal(self):
-        """Opens once the list is read, if that takes no more than
-        FIRST_LOAD_WAIT: the rows coming in just as the list first had focus
-        had NVDA read the first row twice, once for the focus and once for
-        the fill (seen in the test VM on a session's first open, #729's
-        review). A slower reading opens on "Reading..." and the rows are
-        read as they come, which is right."""
+        """How it opens, in order (#729's review, the whole path):
+
+        1. The constructor asked the host for the rows and set no focus.
+        2. This waits up to FIRST_LOAD_WAIT for them, running only pending
+           events (the hosts answer through wx.CallAfter), never the main
+           window's keys. The rows coming in just as the list first had
+           focus had NVDA read the first row twice, once for the focus and
+           once for the fill (seen in the test VM on a session's first open).
+        3. Only then is focus asked for, after the dialog shows: the list,
+           where Windows puts it anyway, so it isn't set again (give_focus).
+           Asked earlier, it ran during the wait, on a hidden dialog.
+
+        A slower reading opens on "Reading..." and the rows are read as they
+        come, which is right."""
         deadline = time.monotonic() + self.FIRST_LOAD_WAIT
         while not self.loaded and time.monotonic() < deadline and self._alive():
             # Both hosts answer through wx.CallAfter: a pending event, which
@@ -6537,6 +6544,7 @@ class ConnectedToolsDialog(wx.Dialog):
             # Connected Tools could open inside this one (#729's review).
             wx.GetApp().ProcessPendingEvents()
             time.sleep(0.02)
+        give_focus_later(self.list)  # runs in the modal loop, once shown
         return super().ShowModal()
 
     # -- what it shows ----------------------------------------------------------

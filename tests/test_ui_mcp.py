@@ -312,13 +312,21 @@ def test_connected_tools_opens_with_its_rows_when_they_come_quickly(frame, env, 
         with monkeypatch.context() as during:
             during.setattr(wx, "YieldIfNeeded", no_yield)
             during.setattr(wx, "SafeYield", no_yield)
+            during.setattr(wx, "Yield", no_yield)
             during.setattr(wx.App, "Yield", no_yield)
+            # No focus while it's hidden: it would leave the window you're in.
+            focused = []
+            dialog.list.SetFocus = lambda: focused.append("list")
             during.setattr(wx.Dialog, "ShowModal",
-                           lambda self: seen.append((self.loaded, self.list.GetString(0)))
-                           or wx.ID_CANCEL)
+                           lambda self: seen.append((self.loaded, self.list.GetString(0),
+                                                     list(focused))) or wx.ID_CANCEL)
             dialog.ShowModal()
         assert seen[0][0] is loaded_when_shown
         assert ("alpha" in seen[0][1]) is loaded_when_shown
+        assert seen[0][2] == []
+        # And the focus asked for once it shows is left alone while it's hidden.
+        fake_env.pump(lambda: False, timeout=0.2)
+        assert focused == []
     finally:
         for timer in timers:
             timer.cancel()
