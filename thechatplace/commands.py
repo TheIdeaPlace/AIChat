@@ -199,6 +199,7 @@ MENU_BAR: Tuple[Menu, ...] = (
         )),
         # A Claude API key and the limits on what it may spend (#658).
         Command("api_keys", "A&PI Keys..."),
+        Command("muse_web", "Muse (Experimental)..."),
         SEPARATOR,
         Command("sounds", "S&ounds..."),
         Command("mute_all_sounds", "&Mute All Sounds", "Ctrl+Shift+X", check=True),

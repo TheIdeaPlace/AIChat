@@ -787,6 +787,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             "branch_from_here": lambda e: self.on_branch_from_here(),
             "continue_on_api_credits": lambda e: self.on_continue_on_api_credits(),
             "api_keys": lambda e: self.on_api_keys(),
+            "muse_web": lambda e: self.on_muse_web(),
             "new_session": self.on_new_session,
             "change_model": lambda e: self.on_change_model(),
             "change_effort": lambda e: self.on_change_effort(),
@@ -6066,6 +6067,16 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self.refresh_sessions()
         if remote_control == "on":
             self._feedback(f"{title} starts on Remote Control; it's said once it connects.")
+
+    def on_muse_web(self):
+        from .muse_web import MuseDialog
+        try:
+            dialog = MuseDialog(self, lambda text: self._say(text, window=wx.GetActiveWindow()))
+        except RuntimeError as error:
+            self._feedback(f"Could not open Muse: {error}")
+            return
+        with dialog:
+            dialog.ShowModal()
 
     def on_api_keys(self):
         """Tools, API Keys (#658): the Claude API key and the spending limits."""

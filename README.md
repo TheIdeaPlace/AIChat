@@ -2401,6 +2401,14 @@ Checked with Claude Code 2.1.286 (issues #187 and #188):
   installed, since `claude -p` runs hooks; so a reply can be heard twice.
 - The desktop app's file formats are undocumented and could change with any update.
 
+## Experimental Muse web chat
+
+Open **Tools → Muse (Experimental)** to try the native message editor and conversation list.
+Sign in to Meta in the embedded Muse web panel. Its sign-in can be separate from your regular
+browser. The prototype reads the messages currently rendered in the web panel and supports
+plain-text sending. Use the web panel for side chat navigation and approvals. If a send cannot
+be verified, check the conversation before retrying. No API key is needed.
+
 ## Developing
 
 Building, testing and releasing: see [DEVELOPING.md](DEVELOPING.md).
