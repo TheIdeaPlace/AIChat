@@ -104,6 +104,9 @@ def test_a_box_jaws_reads_itself_gets_no_line_and_a_long_address_is_cut_whole(ap
         address = "Opens example.com: https://example.com/" + "a" * 400
         own = _read_only_text(frame, address, "Address", style=wx.TE_DONTWRAP | wx.TE_NO_VSCROLL)
         assert own._hub_accessible.GetName(0)[1] == "Address"
+        # Wrapped too, as Continue Here's Folder box: JAWS read its text itself.
+        folder = _read_only_text(frame, r"C:\Projects\AIChat", "Folder", style=wx.TE_NO_VSCROLL)
+        assert folder._hub_accessible.GetName(0)[1] == "Folder"
         box = _read_only_text(frame, address, "Details")
         name = box._hub_accessible.GetName(0)[1]
         assert name.startswith("Details, Opens example.com: https://example.com/aaa")

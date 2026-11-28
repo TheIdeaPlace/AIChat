@@ -48,12 +48,11 @@ class _ReadOnlyBoxAccessible(_NamedAccessible):
     def GetName(self, childId):
         status, label = super().GetName(childId)
         box = self.GetWindow()
-        # A box of one unwrapped line with no up-and-down scroll bar (the
-        # Address box) JAWS reads itself as it gets focus, as it does a
-        # one-line box: the line in the name was then said twice (#763, in
-        # the VM). Only that kind: wrapping ones weren't shown to be read.
-        one_line = box.HasFlag(wx.TE_NO_VSCROLL) and box.HasFlag(wx.TE_DONTWRAP)
-        if childId or not platform_paths.jaws_running() or one_line:
+        # A box with no up-and-down scroll bar JAWS reads itself as it gets
+        # focus, as it does a one-line box, wrapped or not: the line in the
+        # name was then said twice, in the Address box and in Continue
+        # Here's Folder box (#763, under JAWS 2027 in the VM).
+        if childId or not platform_paths.jaws_running() or box.HasFlag(wx.TE_NO_VSCROLL):
             return (status, label)
         line = current_line(box)
         if len(line) > self.LINE_MOST:
