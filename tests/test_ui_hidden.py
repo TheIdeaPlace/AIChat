@@ -7958,6 +7958,8 @@ def notice(frame, monkeypatch):
     """The frame running 0.1.4, with the dialog recorded instead of shown."""
     from thechatplace.ui import main_frame
     monkeypatch.setattr(main_frame, "__version__", "0.1.4")
+    # The made-up portable folders below aren't looked for on this disk.
+    monkeypatch.setattr(main_frame, "gone_portable_folders", lambda records: [])
     shown = []
     monkeypatch.setattr(frame, "_show_update_installed_when_free",
                         lambda version, tries: shown.append(version))
@@ -8013,6 +8015,27 @@ def test_portable_update_installed_notice_needs_its_own_update(frame, env, notic
     assert frame.speech.portable_updates == left
     if left != records:   # done with: gone from the file too
         assert SpeechSettings.load(env["tmp"] / "speech.json").portable_updates == left
+
+
+def test_records_of_deleted_portable_folders_are_dropped_at_start(frame, env, notice,
+                                                                  monkeypatch):
+    # #747: looked for off the UI thread, then dropped with the save; a
+    # waiting copy on a drive that's out isn't (gone_portable_folders).
+    from thechatplace.speech import SpeechSettings
+    from thechatplace.ui import main_frame
+    looked = []
+
+    def gone(records):
+        looked.append(threading.current_thread() is threading.main_thread())
+        return [ZIP_THERE]
+    monkeypatch.setattr(main_frame, "gone_portable_folders", gone)
+    frame.speech.last_run_version = "0.1.4"
+    frame.speech.portable_updates = {ZIP_HERE: "0.1.5", ZIP_THERE: "0.1.5"}
+    run_notice(frame, installed=False, folder=ZIP_HERE)
+    assert looked == [False]                      # on the worker, not the UI thread
+    assert frame.speech.portable_updates == {ZIP_HERE: "0.1.5"}
+    assert SpeechSettings.load(env["tmp"] / "speech.json").portable_updates == {
+        ZIP_HERE: "0.1.5"}
 
 
 def test_installed_copy_leaves_the_portable_zips_records_alone(frame, env, notice):

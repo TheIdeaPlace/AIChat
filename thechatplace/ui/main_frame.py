@@ -105,7 +105,8 @@ from ..transcript import (ASSISTANT, COMPACTION, COMMAND_ERROR, COMMAND_OUTPUT, 
                           ChatMessage,
                           clean_command_output)
 from ..updater import (AVAILABLE, FAILED, CheckResult, UpdateService, installed_notice,
-                       portable_update_record, portable_update_started, release_notes_url)
+                       gone_portable_folders, portable_update_record, portable_update_started,
+                       release_notes_url)
 from . import gtk_a11y, mac_a11y
 from .sizes import dialog_size, dip
 from .a11y import (announce_list_emptied, refresh_list_item, set_accessible_name,
@@ -8834,31 +8835,44 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 folder = str(self.updates.portable_folder or "")
             except Exception:  # noqa: BLE001 - can't tell: not a portable copy
                 folder = ""
-            wx.CallAfter(self._on_update_installed_known, installed, folder)
+            try:
+                # Records of portable folders since deleted (#747), looked
+                # for here: the disk may be slow, a network share say.
+                gone = gone_portable_folders(dict(records))
+            except Exception:  # noqa: BLE001 - tidied another time
+                gone = []
+            wx.CallAfter(self._on_update_installed_known, installed, folder, gone)
+        records = self.speech.portable_updates
         try:
             self._pool.submit(work)
         except RuntimeError:
             pass  # closing
 
-    def _on_update_installed_known(self, installed: bool, folder: str = ""):
+    def _on_update_installed_known(self, installed: bool, folder: str = "",
+                                   gone: Optional[list] = None):
         """``folder``: this copy's, if it's a portable zip that updates
-        itself, whose own update record (#747) is the only one it reads."""
+        itself, whose own update record (#747) is the only one it reads.
+        ``gone``: recorded portable folders that no longer exist."""
         if not self or self._closing:
             return
         updated_here, done = portable_update_started(self.speech.portable_updates, folder,
                                                      __version__)
         decision = installed_notice(self.speech.last_run_version, __version__, installed,
                                     self.speech.update_installed_notice, updated_here)
-        if (decision.record or done) and not self.speech.unreadable:
+        drop = {where.casefold() for where in gone or []}
+        if done:
+            drop.add(folder.casefold())
+        drop &= {where.casefold() for where in self.speech.portable_updates}
+        if (decision.record or drop) and not self.speech.unreadable:
             # Never over a settings file that couldn't be read: that would
             # replace every setting with the defaults. Recorded before anything is shown, so it's shown once even if
             # The Chat Place is closed before the dialog appears.
             if decision.record:
                 self.speech.last_run_version = __version__
-            if done:
+            if drop:
                 self.speech.portable_updates = {
                     where: version for where, version in self.speech.portable_updates.items()
-                    if where.casefold() != folder.casefold()}
+                    if where.casefold() not in drop}
             try:
                 self.speech.save()
             except OSError:

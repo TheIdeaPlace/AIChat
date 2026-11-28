@@ -164,19 +164,28 @@ def portable_update_record(records, folder: str, version: str) -> dict:
     """``records`` (the ``portable_updates`` setting) with this portable
     copy's update to ``version`` in it: recorded before it's applied (#747).
     Keyed by the copy's folder, as the data folder is shared by every copy.
-    Records of folders that are gone are dropped, so a fresh copy unzipped
-    where one was deleted isn't taken for it."""
+    Touches no folder, so it's safe on the UI thread (``gone_portable_folders``
+    tidies the rest)."""
     kept = {where: was for where, was in portable_update_records(records).items()
-            if where.casefold() != folder.casefold() and _folder_exists(where)}
+            if where.casefold() != folder.casefold()}
     kept[folder] = version
     return kept
 
 
-def _folder_exists(where: str) -> bool:
-    try:
-        return Path(where).is_dir()
-    except (OSError, ValueError):
-        return False
+def gone_portable_folders(records) -> list:
+    """The recorded folders that have been deleted or moved, so a fresh copy
+    unzipped where one was isn't taken for it. One on a drive that isn't
+    there now (a USB stick that's out, say) is kept for when it's back. Looks
+    at the disk, perhaps a slow network share: call it off the UI thread."""
+    gone = []
+    for where in portable_update_records(records):
+        try:
+            path = Path(where)
+            if path.anchor and Path(path.anchor).exists() and not path.is_dir():
+                gone.append(where)
+        except (OSError, ValueError):
+            continue
+    return gone
 
 
 def portable_update_started(records, folder: str, current: str) -> Tuple[bool, bool]:
@@ -263,23 +272,37 @@ def portable_update_blocker(executable: Optional[str] = None) -> str:
       apps, an update would close them, a screen reader included. A data
       folder inside it is the same mistake.
     * Velopack needs to write there, which it can't on a read-only drive or
-      under Program Files."""
+      under Program Files. Checked first, so such a folder always says so.
+
+    Cheap enough (a listing, two probe files) to work out again for each
+    Check for Updates and before an update is applied, so a folder put
+    right is seen without a restart."""
     root = portable_folder(executable)
+    cannot_change = ("it can't change the folder it's running from (a read-only drive, say, "
+                     "or one in Program Files). Unzip it into a new folder you can change, "
+                     f"such as {_suggested_folder()}, and it will update itself")
+    if not (_can_write(root) and _can_write(root / "current")):
+        return cannot_change
     try:
-        others = [entry.name for entry in root.iterdir()
-                  if entry.name.lower() not in PORTABLE_ENTRIES]
+        others = [entry.name for entry in root.iterdir() if not _portable_entry(entry.name)]
     except OSError:
-        others = None
+        return cannot_change
     if others or not data_is_outside_install_dir(install_root=root):
         if others:
             logger.info("portable folder also holds: %s", ", ".join(sorted(others)[:5]))
         return ("it isn't in a folder of its own. Unzip it into a new, empty folder, such as "
                 f"{_suggested_folder()}, and it will update itself")
-    if others is not None and _can_write(root) and _can_write(root / "current"):
-        return ""
-    return ("it can't change the folder it's running from (a read-only drive, say, or one in "
-            f"Program Files). Unzip it into a new folder you can change, such as "
-            f"{_suggested_folder()}, and it will update itself")
+    return ""
+
+
+def _portable_entry(name: str) -> bool:
+    """One of the zip's own entries, or a write check's file: ours, or
+    Velopack's ``.velopack_dir_test``, which it makes and removes there when
+    it starts. Neither is ever a program, so passing them over can't let a
+    shared folder through."""
+    name = name.lower()
+    return (name in PORTABLE_ENTRIES or name == ".velopack_dir_test"
+            or name.startswith(".tcp-write-check-"))
 
 
 def _suggested_folder() -> str:
@@ -313,12 +336,16 @@ def auto_apply_allowed() -> bool:
     window: never where it couldn't be applied from Help either. On Windows
     that's a portable copy ``portable_update_blocker`` stops, or a portable
     test build, and any copy whose data folder is inside what's replaced.
-    Never raises: when it can't tell, nothing is applied, and bootstrap
-    still goes on to Velopack's hooks."""
+    A portable copy with no package waiting has nothing to apply, so a
+    normal start writes nothing to its folder. Never raises: when it can't
+    tell, nothing is applied, and bootstrap still goes on to Velopack's hooks."""
     try:
         if sys.platform != "win32":
             return not mac_update_blocker()
-        if (portable_folder() / ".portable").exists():   # what Velopack goes by
+        root = portable_folder()
+        if (root / ".portable").exists():   # what Velopack goes by
+            if not any((root / "packages").glob("*.nupkg")):
+                return False
             from . import build_info
             return not build_info.current().label and not portable_update_blocker()
         return data_is_outside_install_dir()
@@ -540,6 +567,7 @@ class UpdateService:
         self._downloaded = False
         self._lock = threading.Lock()
         self._copy: Optional[_Copy] = None   # worked out once (_this_copy)
+        self._blocker: Optional[str] = None  # the last folder check (_folder_blocker)
 
     # -- the manager --------------------------------------------------------------
 
@@ -552,10 +580,11 @@ class UpdateService:
         Making one reads nothing from the network."""
         return self._manager_and_blocker(url)[0]
 
-    def _manager_and_blocker(self, url: str):
+    def _manager_and_blocker(self, url: str, fresh: bool = False):
         """``(manager, "", "")``, or ``(None, why, label)`` when this copy
         can't update itself: why in words ("" for a source run), or a
-        portable test build's label."""
+        portable test build's label. ``fresh`` works the portable folder
+        check out again (Check for Updates), rather than using the last one."""
         if not self._installed():
             return None, "", ""
         blocker = mac_update_blocker()
@@ -571,38 +600,62 @@ class UpdateService:
         copy = self._this_copy(manager)
         if copy is None:
             return None, _missing_updater(), ""
-        if copy.label or copy.blocker:
-            return None, copy.blocker, copy.label
+        if copy.label:
+            return None, "", copy.label
+        blocker = self._folder_blocker(copy, fresh)
+        if blocker:
+            return None, blocker, ""
         return manager, "", ""
 
     def _this_copy(self, manager) -> Optional["_Copy"]:
-        """Whether this Windows copy is the portable zip, and if so what stops
-        it updating, worked out once (a write check, a Velopack call). None
-        when Velopack can't say."""
+        """Whether this Windows copy is the portable zip, its build label and
+        its folder, worked out once: they don't change while it runs. None
+        when that can't be told, which counts as a missing updater."""
         with self._lock:
             if self._copy is not None:
                 return self._copy
         try:
-            portable = bool(manager.get_is_portable())
-        except Exception as exc:  # noqa: BLE001
-            logger.info("couldn't tell whether this copy is installed: %s", exc)
+            copy = _Copy(portable=False)
+            if manager.get_is_portable():
+                from . import build_info
+                label = build_info.current().label
+                # A test build is run from the numbered folder it was
+                # unzipped into; updating it to the release would leave the
+                # folder and Help, About disagreeing. An installed one still
+                # takes it.
+                copy = _Copy(portable=True, label=label,
+                             folder="" if label else str(portable_folder()))
+                if label:
+                    logger.info("portable test build %s; updates disabled", label)
+        except Exception as exc:  # noqa: BLE001 - a check must always call back
+            logger.info("couldn't tell what kind of copy this is: %s", exc)
             return None
-        copy = _Copy(portable=False)
-        if portable:
-            from . import build_info
-            label = build_info.current().label
-            # A test build is run from the numbered folder it was unzipped
-            # into; updating it to the release would leave the folder and
-            # Help, About disagreeing. An installed one still takes it.
-            copy = _Copy(portable=True, label=label,
-                         blocker="" if label else portable_update_blocker(),
-                         folder="" if label else str(portable_folder()))
-            if copy.label or copy.blocker:
-                logger.info("portable copy; updates disabled: %s",
-                            copy.blocker or f"test build {copy.label}")
         with self._lock:
             self._copy = copy
         return copy
+
+    def _folder_blocker(self, copy: "_Copy", fresh: bool) -> str:
+        """``portable_update_blocker`` for a portable copy ("" otherwise):
+        the last answer, or worked out again when ``fresh`` or not yet
+        known. An error counts as a folder it can't change."""
+        if not copy.portable:
+            return ""
+        with self._lock:
+            known = self._blocker
+        if known is not None and not fresh:
+            return known
+        try:
+            blocker = portable_update_blocker()
+        except Exception as exc:  # noqa: BLE001 - a check must always call back
+            logger.info("couldn't check the portable folder: %s", exc)
+            blocker = ("it can't change the folder it's running from. Unzip it into a new "
+                       f"folder you can change, such as {_suggested_folder()}, and it will "
+                       "update itself")
+        if blocker:
+            logger.info("portable copy; updates disabled: %s", blocker)
+        with self._lock:
+            self._blocker = blocker
+        return blocker
 
     @property
     def can_update(self) -> bool:
@@ -612,12 +665,16 @@ class UpdateService:
     def installed_copy(self) -> bool:
         """Whether this copy updates itself and Velopack installed it, so a
         new version at start is an update it took. False for the portable
-        zip, which may be another copy someone unzipped (#747)."""
-        manager = self._make_manager(feed_url(self.current_version))
-        if manager is None:
-            return False
+        zip, which may be another copy someone unzipped (#747). Never needs
+        the portable folder check."""
         if not PORTABLE_COPIES_EXIST:
-            return True
+            return self._make_manager(feed_url(self.current_version)) is not None
+        if not self._installed():
+            return False
+        try:
+            manager = self._factory(feed_url(self.current_version))
+        except Exception:  # noqa: BLE001 - not installed, or no velopack
+            return False
         copy = self._this_copy(manager)
         return copy is not None and not copy.portable
 
@@ -647,8 +704,10 @@ class UpdateService:
             logger.error("couldn't list releases: %s", exc)
             return CheckResult(FAILED, self.current_version,
                                detail=_short(f"GitHub couldn't be reached ({exc})"))
+        # From Help, the portable folder is looked at again: the message
+        # says to put it right, and checking again should see that.
         manager, blocker, label = self._manager_and_blocker(
-            feed_url(latest or self.current_version))
+            feed_url(latest or self.current_version), fresh=manual)
         if manager is None:
             return CheckResult(NOT_INSTALLED, self.current_version, latest or "", blocker, label)
         if latest is None:
@@ -704,6 +763,13 @@ class UpdateService:
         if not data_is_outside_install_dir():
             logger.error("refusing to update: the data folder is inside the install folder")
             return False
+        # The folder may have changed since the check (a program put beside
+        # the portable copy, say, in a session left running for days).
+        with self._lock:
+            copy = self._copy
+        if copy is not None and copy.portable and self._folder_blocker(copy, fresh=True):
+            logger.error("refusing to update: the portable folder changed since the check")
+            return False
         try:
             manager.apply_updates_and_restart(pending)
             return True
@@ -717,7 +783,6 @@ class _Copy:
     """What kind of Windows copy this is, for ``UpdateService``."""
     portable: bool        # Velopack's portable zip
     label: str = ""       # a test build's label: it never updates itself
-    blocker: str = ""     # why it can't update where it is (portable_update_blocker)
     folder: str = ""      # the portable folder, unless it's a test build
 
 

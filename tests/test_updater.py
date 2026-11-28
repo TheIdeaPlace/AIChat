@@ -257,6 +257,27 @@ def test_tag_check_script(tag, ok):
     assert (result.returncode == 0) is ok, result.stdout + result.stderr
 
 
+@pytest.mark.parametrize("extra,ok", [(None, True), ("Squirrel.exe", False),
+                                      ("TheChatPlace Portable.exe", False)])
+def test_portable_zip_check_script(tmp_path, extra, ok):
+    # The release workflow runs it on the real zip (#747): a vpk upgrade or a
+    # new --packTitle mustn't add a name the updater would refuse.
+    import subprocess
+    import zipfile
+    zip_path = tmp_path / "TheChatPlace-windows-Portable.zip"
+    with zipfile.ZipFile(zip_path, "w") as archive:   # what 0.6.3's holds
+        for name in (".portable", "Update.exe", "The Chat Place.exe",
+                     "current/TheChatPlace.exe", "current/sq.version", extra):
+            if name:
+                archive.writestr(name, "")
+    script = Path(__file__).resolve().parent.parent / "tools" / "check_portable_zip.py"
+    result = subprocess.run([sys.executable, str(script), str(zip_path)],
+                            capture_output=True, text=True)
+    assert (result.returncode == 0) is ok, result.stdout + result.stderr
+    if not ok:
+        assert extra in result.stdout
+
+
 # -- the Mac app, which updates itself through Velopack as GHManage's does ---------------
 
 
@@ -411,9 +432,78 @@ def test_windows_portable_checks_are_made_once(portable_zip, monkeypatch):
     manager.get_is_portable = lambda: asked.append(1) or True
     svc = service(manager)
     svc.check(manual=False)
-    svc.check()
     assert svc.installed_copy is False
     assert len(asked) == 1 and len(calls) == 2   # the folder and current\, once
+    # Check for Updates looks at the folder again; what the copy is, never.
+    svc.check()
+    assert len(asked) == 1 and len(calls) == 4
+
+
+def test_a_folder_put_right_is_seen_by_the_next_check(portable_zip):
+    # The message says to fix the folder, so checking again sees the fix
+    # without a restart (found in Kelly's VM test).
+    stray = portable_zip / "Other"
+    stray.mkdir()
+    manager = FakeManager(Update("0.2.0"), portable=True)
+    svc = service(manager)
+    assert "folder of its own" in svc.check().describe()
+    stray.rmdir()
+    assert svc.check().status == AVAILABLE
+
+
+def test_a_folder_changed_after_the_check_is_never_updated(portable_zip):
+    # A session left running for days: the folder is looked at again just
+    # before the update is applied.
+    manager = FakeManager(Update("0.2.0"), portable=True)
+    svc = service(manager)
+    assert svc.check().status == AVAILABLE and svc.download()
+    (portable_zip / "nvda.exe").write_text("")
+    assert svc.apply_and_restart() is False and manager.applied == []
+    (portable_zip / "nvda.exe").unlink()
+    assert svc.apply_and_restart() is True and manager.applied
+
+
+@pytest.mark.parametrize("name", [".velopack_dir_test", ".tcp-write-check-0123abcd"])
+def test_a_write_checks_own_file_is_not_a_stray(portable_zip, name):
+    # Velopack's write check, or ours left where a file can't be removed.
+    (portable_zip / name).write_text("")
+    assert updater.portable_update_blocker() == ""
+
+
+def test_a_folder_it_cannot_change_says_so_whatever_else_is_there(portable_zip, monkeypatch):
+    # The write check comes first, so a stray never hides the real reason.
+    (portable_zip / "notes.txt").write_text("")
+    monkeypatch.setattr(updater, "_can_write", lambda folder: False)
+    assert updater.portable_update_blocker().startswith("it can't change the folder")
+
+
+def test_a_probe_that_cannot_be_removed_says_cannot_change_the_folder(portable_zip,
+                                                                      monkeypatch):
+    # A deny-delete folder: the probe file is left, and isn't taken for a stray.
+    def refuse(self, *a, **k):
+        raise PermissionError("Access is denied")
+    monkeypatch.setattr(updater.Path, "unlink", refuse)
+    for _ in range(2):   # and the same on every later start
+        assert updater.portable_update_blocker().startswith("it can't change the folder")
+
+
+def test_a_check_always_answers_even_if_working_out_the_copy_fails(portable_zip,
+                                                                    monkeypatch):
+    # Otherwise the worker never calls back and every later check says only
+    # "Already checking for updates".
+    from thechatplace import build_info
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "platform", "win32")
+
+    def broken():
+        raise OSError("The device is not ready")
+    monkeypatch.setattr(build_info, "current", broken)
+    result = service(FakeManager(Update("0.2.0"), portable=True)).check()
+    assert result.status == NOT_INSTALLED and "missing the updater" in result.describe()
+    monkeypatch.setattr(build_info, "current", lambda: build_info.BuildInfo())
+    monkeypatch.setattr(updater, "portable_update_blocker", lambda: broken())
+    result = service(FakeManager(Update("0.2.0"), portable=True)).check()
+    assert result.status == NOT_INSTALLED and "can't change the folder" in result.describe()
 
 
 def test_portable_test_build_never_updates_itself(portable_zip, monkeypatch):
@@ -588,9 +678,19 @@ def test_a_waiting_update_is_applied_at_start_only_where_help_would_offer_it(
         monkeypatch.setattr(updater, "_can_write", lambda folder: False)
     elif change == "shared":
         (portable_zip / "nvda.exe").write_text("")
+    (portable_zip / "packages").mkdir()
+    (portable_zip / "packages" / "TheChatPlace-0.2.0-full.nupkg").write_text("")   # waiting
     assert updater.auto_apply_allowed() is allowed
     updater.bootstrap([])
     assert AutoApplyApp.applied == [allowed, "ran"]
+
+
+def test_a_normal_start_writes_nothing_to_the_portable_folder(portable_zip, monkeypatch):
+    # No package waiting: nothing to apply, so no write check at every start.
+    probed = []
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(updater, "_can_write", lambda folder: probed.append(folder) or True)
+    assert updater.auto_apply_allowed() is False and probed == []
 
 
 def test_velopack_hooks_run_even_if_the_auto_apply_decision_fails(monkeypatch):
@@ -748,14 +848,29 @@ def test_another_copy_on_that_version_says_nothing_and_leaves_the_record(tmp_pat
                                                                    here.upper(): "0.1.6"}
 
 
-def test_records_of_folders_that_are_gone_are_dropped(tmp_path):
+def test_recording_an_update_looks_at_no_other_copys_folder(tmp_path):
+    # It runs on the UI thread, where an offline share would freeze the window.
+    records = {str(tmp_path / "deleted"): "0.1.4"}
+    assert portable_update_record(records, str(tmp_path / "new"), "0.1.5") == {
+        str(tmp_path / "deleted"): "0.1.4", str(tmp_path / "new"): "0.1.5"}
+
+
+def test_records_of_folders_that_are_gone_are_found_at_start(tmp_path):
     # A copy that downloaded 0.6.5 and was then deleted: a fresh 0.6.5
     # unzipped there later mustn't be taken for it.
     gone, kept = str(tmp_path / "deleted"), str(tmp_path / "kept")
     Path(kept).mkdir()
-    records = {gone: "0.1.4", kept: "0.1.4"}
-    assert portable_update_record(records, str(tmp_path / "new"), "0.1.5") == {
-        kept: "0.1.4", str(tmp_path / "new"): "0.1.5"}
+    assert updater.gone_portable_folders({gone: "0.1.4", kept: "0.1.4"}) == [gone]
+    assert updater.gone_portable_folders("0.1.4") == []
+
+
+@windows_paths
+def test_a_record_on_a_drive_that_is_out_is_kept(tmp_path):
+    # A USB stick that's unplugged just then keeps its waiting copy's notice.
+    import string
+    missing = next(f"{letter}:\\" for letter in reversed(string.ascii_uppercase)
+                   if not Path(f"{letter}:\\").exists())
+    assert updater.gone_portable_folders({missing + "TheChatPlace": "0.1.4"}) == []
 
 
 def test_a_source_run_or_test_build_never_reads_a_record():
