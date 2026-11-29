@@ -2906,6 +2906,8 @@ Place runs, and a tool turned off for the chat or for new chats isn't mentioned.
 
 ### Use a tool in a Codex chat, step by step
 
+This is The Chat Place's first support for Codex's tools, and work to make it easier is under way.
+
 A Codex chat starts with its tools off, and The Chat Place can't add a tool to Codex. So using one
 takes two things: adding it to Codex once, in a terminal, and then turning it on in a copy of your
 chat.
