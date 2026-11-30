@@ -112,11 +112,13 @@ def test_enter_in_the_price_warning_presses_cancel_never_send(frame, monkeypatch
     from thechatplace.ui.dialogs import UnpricedApiDialog
     dialog = UnpricedApiDialog(frame, "gpt-probe", 1.5)
     try:
-        closed = _closes(dialog, monkeypatch)
+        # Cancel is wx's own: shown modally it ends the dialog, as Escape does.
+        pressed = []
+        dialog.Bind(wx.EVT_BUTTON, lambda e: pressed.append(e.GetId()))
         assert is_read_only_box(dialog.warning)  # named without saying so: found anyway
         assert dialog.GetDefaultItem() is dialog.cancel
         assert _key_down(dialog.warning)
-        assert closed == [wx.ID_CANCEL]
+        assert pressed == [wx.ID_CANCEL]
     finally:
         dialog.Destroy()
 
