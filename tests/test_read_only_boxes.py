@@ -136,7 +136,9 @@ def test_enter_in_a_read_only_box_with_no_default_button_does_nothing(frame, mon
 
 def _char_hook_enter(dialog, hook, focus, monkeypatch):
     """Enter pressed with ``focus`` focused, through the dialog's key hook.
-    True if the hook took it (so it never reaches the box or the default)."""
+    True if the hook took it: wx runs a dialog's EVT_CHAR_HOOK before the
+    box's own EVT_KEY_DOWN, so a key it takes never reaches the box's Enter,
+    which presses the default button (default_button.read_only_box_keys)."""
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: focus))
     if hasattr(dialog, "_focus"):
         monkeypatch.setattr(dialog, "_focus", lambda: focus)
@@ -179,8 +181,27 @@ def test_enter_in_about_codex_permissions_says_where_to_go(frame, env, monkeypat
         monkeypatch.setattr(dialog, "_start", lambda: started.append(1))
         assert _char_hook_enter(dialog, dialog._on_key, dialog.codex_note, monkeypatch)
         assert said == ["Tab to the folder for new chats, or on to Start."] and started == []
+        # Ctrl+Enter still starts it from there, as from anywhere.
+        event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+        event.SetKeyCode(wx.WXK_RETURN)
+        event.SetControlDown(True)
+        dialog._on_key(event)
+        assert started == [1]
         assert not _char_hook_enter(dialog, dialog._on_key, dialog.message, monkeypatch)
         assert len(said) == 1
+    finally:
+        dialog.Destroy()
+
+
+def test_enter_in_continue_heres_about_continuing_says_where_to_go(frame, env, monkeypatch):
+    """Continue Here's New Session has About continuing in the same place:
+    Start begins work there too."""
+    from thechatplace.ui.dialogs import NewSessionDialog
+    said = []
+    dialog = NewSessionDialog(frame, str(env["tmp"]), continue_from="Desk", feedback=said.append)
+    try:
+        assert _char_hook_enter(dialog, dialog._on_char_hook, dialog.note, monkeypatch)
+        assert said == ["Tab to First message, or on to Start."]
     finally:
         dialog.Destroy()
 

@@ -42,7 +42,7 @@ class _TextBoxAccessible(_NamedAccessible):
       VM). The rich edit box's own accessible is never asked, as wx answers
       for the window itself. Its other answers (where it is, its parent, its
       keyboard focus) are the stand-in's, which are right.
-    - **Keyboard shortcut**: its label's access key ("Alt+P" after "&Plan:"),
+    - **Keyboard shortcut**: its label's access key ("Alt+p" after "&Plan:"),
       as Windows' own box reports, never anything from its text: the stand-in
       took the "&" in a server's "Pick & choose" for an access key and
       reported "Alt+ " (#468). None when the label before it has no access key.
@@ -118,7 +118,7 @@ def access_key(label: str) -> str:
 
 def label_shortcut(control: wx.Window) -> str:
     """The keyboard shortcut Windows gives a box from the label just before it
-    ("Alt+P" for "&Plan:"), or "" if there's none."""
+    ("Alt+p" for "&Plan:"), or "" if there's none."""
     try:
         before = control.GetPrevSibling()
     except (AttributeError, RuntimeError):

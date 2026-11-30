@@ -539,6 +539,11 @@ STEPS = [
     # so Start from is two Tabs on from Branch's text (CI on #562).
     Step("Start from", ["Tab", "Tab"], expect=["Start from", "origin/main, fetched first"]),
     Step("Start from, the current branch", ["Down"], expect=["work, what the folder has"]),
+    # Start begins work, so Enter in About permissions doesn't press it: it
+    # says where to go, and New Session stays open (Kelly, on #785).
+    Step("About permissions", ["alt+p"], expect=["About permissions"]),
+    Step("Enter there says where to go", ["Return"],
+         expect_dbus=["Tab to First message, or on to Start"], refuse=["Sent to"]),
     Step("New Session closed", ["Escape"], expect=["Fix the flaky upload test"]),
     # A branch checked out in another worktree is listed, saying so (#587).
     Step("New Session, a branch in use in another worktree", [], trigger="branch-in-use",
