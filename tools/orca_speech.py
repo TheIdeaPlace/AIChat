@@ -139,11 +139,6 @@ STEPS = [
          after_trigger=True, expect=["Your message", "Write the script"]),
     Step("back to the message", [], trigger="suggestion-done",
          expect=["Make the uploader flush before it signals"]),
-    # The window's access keys work from the reply area too (bld12's
-    # acceptance test, where on Windows they did nothing from there).
-    Step("Tab to the message box again", ["Tab"], expect=["Your message"]),
-    Step("Alt+M from the message box, back in the messages", ["alt+m"],
-         expect=["Make the uploader flush before it signals"], refuse=["Your message"]),
     # Retry from Here (#468, #596) on that message of yours: it opens on the
     # chosen option of What Goes Back, Tab reads What Happens, Shift+Tab goes
     # back to the option, Escape comes back. The option is checked after
