@@ -1385,7 +1385,8 @@ def test_a_read_only_boxs_text_is_not_parsed_for_a_shortcut(frame, env):
     try:
         box = dialog.message_text
         assert "Pick & choose" in box.GetValue()
-        assert box.GetAccessible().GetKeyboardShortcut(0) == (wx.ACC_OK, "")
+        # Its label's key, as Windows' own box reports, never one from its text.
+        assert box.GetAccessible().GetKeyboardShortcut(0) == (wx.ACC_OK, "Alt+M")
         assert box.GetAccessible().GetName(0) == (wx.ACC_OK, "Message")
         # A field beneath its label keeps Windows' own reading of its key.
         city = dialog.control_for("city").GetAccessible()

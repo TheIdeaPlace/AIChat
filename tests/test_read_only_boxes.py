@@ -134,6 +134,57 @@ def test_enter_in_a_read_only_box_with_no_default_button_does_nothing(frame, mon
         dialog.Destroy()
 
 
+def _char_hook_enter(dialog, hook, focus, monkeypatch):
+    """Enter pressed with ``focus`` focused, through the dialog's key hook.
+    True if the hook took it (so it never reaches the box or the default)."""
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: focus))
+    if hasattr(dialog, "_focus"):
+        monkeypatch.setattr(dialog, "_focus", lambda: focus)
+    event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+    event.SetKeyCode(wx.WXK_RETURN)
+    hook(event)
+    return not event.GetSkipped()
+
+
+def test_enter_in_new_sessions_about_permissions_says_where_to_go(frame, env, monkeypatch):
+    """Start begins work, so Enter in About permissions doesn't press it, as in
+    Retry from Here (Kelly, on #785): it says where to go."""
+    from thechatplace.ui.dialogs import NewSessionDialog
+    said = []
+    dialog = NewSessionDialog(frame, str(env["tmp"]), feedback=said.append)
+    try:
+        started = []
+        monkeypatch.setattr(dialog, "_on_ok", lambda event: started.append(1))
+        assert _char_hook_enter(dialog, dialog._on_char_hook, dialog.note, monkeypatch)
+        assert said == ["Tab to First message, or on to Start."] and started == []
+        # Ctrl+Enter still starts it from there, as from anywhere.
+        event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+        event.SetKeyCode(wx.WXK_RETURN)
+        event.SetControlDown(True)
+        dialog._on_char_hook(event)
+        assert started == [1]
+        # Elsewhere Enter goes on as before.
+        assert not _char_hook_enter(dialog, dialog._on_char_hook, dialog.title_text, monkeypatch)
+    finally:
+        dialog.Destroy()
+
+
+def test_enter_in_about_codex_permissions_says_where_to_go(frame, env, monkeypatch):
+    from thechatplace.ui.dialogs import AgentConversationDialog
+    said = []
+    dialog = AgentConversationDialog(frame, [], ["claude", "codex"], folders=[str(env["tmp"])],
+                                     feedback=said.append)
+    try:
+        started = []
+        monkeypatch.setattr(dialog, "_start", lambda: started.append(1))
+        assert _char_hook_enter(dialog, dialog._on_key, dialog.codex_note, monkeypatch)
+        assert said == ["Tab to the folder for new chats, or on to Start."] and started == []
+        assert not _char_hook_enter(dialog, dialog._on_key, dialog.message, monkeypatch)
+        assert len(said) == 1
+    finally:
+        dialog.Destroy()
+
+
 def test_enter_presses_only_a_default_button_that_can_be_pressed(frame):
     dialog = wx.Dialog(frame)
     try:
@@ -287,8 +338,8 @@ def test_a_read_only_box_reports_editable_text_read_only_and_its_text(frame, mon
         assert accessible.GetRole(0) == (wx.ACC_OK, wx.ROLE_SYSTEM_TEXT)
         assert accessible.GetValue(0) == (wx.ACC_OK, box.GetValue())
         assert accessible.GetName(0) == (wx.ACC_OK, "Plan")
-        # Its "&" isn't an access key.
-        assert accessible.GetKeyboardShortcut(0) == (wx.ACC_OK, "")
+        # Its label's access key ("&Plan:"), never the "&" in its text.
+        assert accessible.GetKeyboardShortcut(0) == (wx.ACC_OK, "Alt+P")
         status, state = accessible.GetState(0)
         assert status == wx.ACC_OK
         assert state & wx.ACC_STATE_SYSTEM_READONLY and state & wx.ACC_STATE_SYSTEM_FOCUSABLE
@@ -321,17 +372,56 @@ def test_every_read_only_box_gets_the_read_only_accessible(frame):
     message = MessageDialog(frame, "Claude", "Pick & choose")
     warning = UnpricedApiDialog(frame, "gpt-probe", 1.5)
     try:
-        for box, name in ((message.text, "Claude"), (warning.warning, "Price unknown warning")):
+        # The message's label is "&Claude:"; the warning has no label before it.
+        for box, name, key in ((message.text, "Claude", "Alt+C"),
+                               (warning.warning, "Price unknown warning", "")):
             accessible = box.GetAccessible()
             assert accessible.GetRole(0) == (wx.ACC_OK, wx.ROLE_SYSTEM_TEXT)
             assert accessible.GetName(0) == (wx.ACC_OK, name)
-            assert accessible.GetKeyboardShortcut(0) == (wx.ACC_OK, "")
-        # A box you type in keeps Windows' own answers.
-        reply = frame.reply_text.GetAccessible()
-        assert reply.GetRole(0)[0] == wx.ACC_NOT_IMPLEMENTED
+            assert accessible.GetKeyboardShortcut(0) == (wx.ACC_OK, key)
     finally:
         message.Destroy()
         warning.Destroy()
+
+
+@msaa
+def test_a_rich_box_you_type_in_reports_editable_text_and_its_text(frame, monkeypatch):
+    """Your message, First message, Instructions for this chat and the other
+    rich boxes you type in said "client" with no value, for the same reason
+    as the read-only ones (Kelly, on #785). A plain multi-line box keeps
+    Windows' own answers, which are right."""
+    reply = frame.reply_text.GetAccessible()
+    frame.reply_text.ChangeValue("Typed & sent")
+    assert reply.GetRole(0) == (wx.ACC_OK, wx.ROLE_SYSTEM_TEXT)
+    assert reply.GetValue(0) == (wx.ACC_OK, "Typed & sent")
+    assert reply.GetName(0) == (wx.ACC_OK, "Your message")
+    assert reply.GetKeyboardShortcut(0) == (wx.ACC_OK, "Alt+Y")
+    state = reply.GetState(0)[1]
+    assert state & wx.ACC_STATE_SYSTEM_FOCUSABLE and not state & wx.ACC_STATE_SYSTEM_READONLY
+    dialog = wx.Dialog(frame)
+    try:
+        wx.StaticText(dialog, label="Plain &notes:")
+        plain = wx.TextCtrl(dialog, style=wx.TE_MULTILINE)
+        set_accessible_name(plain, "Plain notes")
+        assert plain.GetAccessible().GetRole(0)[0] == wx.ACC_NOT_IMPLEMENTED
+        wx.StaticText(dialog, label="Rich notes:")
+        rich = wx.TextCtrl(dialog, style=wx.TE_MULTILINE | wx.TE_RICH2)
+        set_accessible_name(rich, "Rich notes")
+        assert rich.GetAccessible().GetRole(0) == (wx.ACC_OK, wx.ROLE_SYSTEM_TEXT)
+        # No access key on its label: none, not one from the text.
+        rich.ChangeValue("A & B")
+        assert rich.GetAccessible().GetKeyboardShortcut(0) == (wx.ACC_OK, "")
+    finally:
+        dialog.Destroy()
+
+
+def test_a_labels_access_key():
+    from thechatplace.ui.a11y import access_key
+    assert access_key("&Plan:") == "P"
+    assert access_key("Agent descri&ption:") == "p"
+    assert access_key("Fish && chips:") == ""
+    assert access_key("Fish && &chips:") == "c"
+    assert access_key("No key") == ""
 
 
 @msaa
@@ -352,6 +442,6 @@ def test_a_read_only_box_reads_the_same_through_msaa(frame):
         assert accessible.accState(0) & state_system_readonly
         assert accessible.accName(0) == "Plan"
         assert accessible.accValue(0).replace("\r", "\n") == dialog.plan_text.GetValue()
-        assert not accessible.accKeyboardShortcut(0)
+        assert accessible.accKeyboardShortcut(0) == "Alt+P"
     finally:
         dialog.Destroy()

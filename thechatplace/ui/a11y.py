@@ -28,22 +28,24 @@ class _NamedAccessible(wx.Accessible):
         return (wx.ACC_OK, self._label)
 
 
-class _ReadOnlyBoxAccessible(_NamedAccessible):
-    """A read-only box of text to read: what Windows' own read-only box says.
+class _TextBoxAccessible(_NamedAccessible):
+    """A rich text box (typed in or read-only), or any read-only box of text:
+    what Windows' own edit box says.
 
     - **Name**: its label, as for any box, never its text.
     - **Role, state and value** (bld12's acceptance test): editable text, read
-      only, and its text. What this accessible doesn't answer, wx asks
-      Windows' stand-in accessible for the window, which knows a plain edit box
-      but not the rich edit box (RICHEDIT50W) these are: it said "client",
-      with no read-only state and no value, where Windows' own rich edit box
-      (the one a WinForms RichTextBox is) says editable text, read only, and
-      its text. The rich edit box's own accessible is never asked, as wx
-      answers for the window itself. Its other answers (where it is, its
-      parent, its keyboard focus) are the stand-in's, which are right.
-    - **No keyboard shortcut**: its text isn't a label, and Windows took the
-      "&" in a server's "Pick & choose" for an access key and reported a
-      shortcut of "Alt+ " (#468).
+      only when it is, and its text. What this accessible doesn't answer, wx
+      asks Windows' stand-in accessible for the window, which knows a plain
+      edit box but not the rich edit box (RICHEDIT50W) these are: it said
+      "client", with no read-only state and no value, where Windows' own rich
+      edit box says editable text, read only, and its text (checked in the test
+      VM). The rich edit box's own accessible is never asked, as wx answers
+      for the window itself. Its other answers (where it is, its parent, its
+      keyboard focus) are the stand-in's, which are right.
+    - **Keyboard shortcut**: its label's access key ("Alt+P" after "&Plan:"),
+      as Windows' own box reports, never anything from its text: the stand-in
+      took the "&" in a server's "Pick & choose" for an access key and
+      reported "Alt+ " (#468). None when the label before it has no access key.
 
     Each answer is asked of the box each time, so one made editable, disabled
     or given new text says so. Nothing here changes with the caret or the text
@@ -52,7 +54,8 @@ class _ReadOnlyBoxAccessible(_NamedAccessible):
     def GetKeyboardShortcut(self, childId):
         if childId:
             return (wx.ACC_NOT_IMPLEMENTED, "")
-        return (wx.ACC_OK, "")
+        box = self.GetWindow()
+        return (wx.ACC_OK, label_shortcut(box) if box else "")
 
     def _box(self, childId):
         box = self.GetWindow() if not childId else None
@@ -96,13 +99,41 @@ def is_read_only_box(control: wx.Window) -> bool:
             and not control.IsEditable())
 
 
+def is_rich_box(control: wx.Window) -> bool:
+    """A rich edit text box (TE_RICH or TE_RICH2), which Windows' stand-in
+    accessible doesn't know (``_TextBoxAccessible``)."""
+    return (isinstance(control, wx.TextCtrl)
+            and bool(control.GetWindowStyleFlag() & (wx.TE_RICH | wx.TE_RICH2)))
+
+
+def access_key(label: str) -> str:
+    """The access key in a label ("P" in "&Plan:"), or "" if it has none ("&&"
+    is a plain "&")."""
+    match = re.search(r"&([^&])", label.replace("&&", ""))
+    return match.group(1) if match else ""
+
+
+def label_shortcut(control: wx.Window) -> str:
+    """The keyboard shortcut Windows gives a box from the label just before it
+    ("Alt+P" for "&Plan:"), or "" if there's none."""
+    try:
+        before = control.GetPrevSibling()
+    except (AttributeError, RuntimeError):
+        return ""
+    if not isinstance(before, wx.StaticText):
+        return ""
+    key = access_key(before.GetLabel())
+    return f"Alt+{key}" if key else ""
+
+
 def set_accessible_name(control: wx.Window, label: str, read_only_box: bool = False) -> None:
     """Name a control for JAWS and NVDA. ``read_only_box``: it's a read-only
-    box of text, which mustn't be parsed for an access key; a multi-line text
-    box made read-only is taken as one anyway. A read-only box also reports
-    Windows' role, state and value for one (``_ReadOnlyBoxAccessible``), and
-    Enter in it presses the dialog's default button
-    (``default_button.read_only_box_keys``), on every system.
+    box of text; a multi-line text box made read-only is taken as one anyway.
+    Enter in one presses the dialog's default button
+    (``default_button.read_only_box_keys``), on every system. A read-only box
+    and a rich text box report Windows' role, state, value and shortcut for an
+    edit box (``_TextBoxAccessible``): the shortcut is the label's access key,
+    never anything in the text.
 
     ``SetName`` doesn't reach MSAA. Text controls, check boxes and choice
     lists also get a wx.Accessible, so their name does. A list box on Windows
@@ -138,12 +169,13 @@ def set_accessible_name(control: wx.Window, label: str, read_only_box: bool = Fa
     read_only_box = read_only_box or is_read_only_box(control)
     if read_only_box:
         default_button.read_only_box_keys(control)
+    text_box = read_only_box or is_rich_box(control)
     existing = getattr(control, "_hub_accessible", None)
     if existing is not None:
         existing.set_label(label)
         return
     try:
-        accessible = (_ReadOnlyBoxAccessible if read_only_box else _NamedAccessible)(control, label)
+        accessible = (_TextBoxAccessible if text_box else _NamedAccessible)(control, label)
         control.SetAccessible(accessible)
         control._hub_accessible = accessible  # keep it alive
     except (NotImplementedError, AttributeError):

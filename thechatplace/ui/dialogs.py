@@ -689,6 +689,11 @@ class NewSessionDialog(wx.Dialog):
             # sounds like a broken key.
             self._feedback("Tab to Title, or on to Start.")
             return
+        if plain_enter(event) and self._focus() is self.note:
+            # Start begins work, so reading about permissions never starts it,
+            # as in Retry from Here (Kelly, on #785): Enter says where to go.
+            self._feedback("Tab to First message, or on to Start.")
+            return
         event.Skip()
 
     def _focus(self):
@@ -4928,11 +4933,12 @@ class AgentConversationDialog(wx.Dialog):
                "&Check the facts:", "Third a&gent's new chat permission:"))
 
     def __init__(self, parent, existing, new_kinds, folders=(), auto_allowed=False,
-                 turn_limit=6):
+                 turn_limit=6, feedback=None):
         super().__init__(parent, title="New Agent Conversation",
                          size=dialog_size(parent, 720, 760),
                          style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
         from ..agents import MAX_TURN_LIMIT, TEMPLATES
+        self._feedback = feedback or (lambda text: None)
         from .permission_hosts import CODEX_REVIEW_MODES, CODEX_REVIEW_NOTE
         self.result = None
         self._templates = TEMPLATES
@@ -5181,6 +5187,11 @@ class AgentConversationDialog(wx.Dialog):
         if (event.GetKeyCode() in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER)
                 and event.ControlDown() and not event.AltDown()):
             self._start()
+            return
+        if plain_enter(event) and wx.Window.FindFocus() is self.codex_note:
+            # Start begins work, so reading about permissions never starts it,
+            # as in Retry from Here (Kelly, on #785): Enter says where to go.
+            self._feedback("Tab to the folder for new chats, or on to Start.")
             return
         if press_focused_button_on_a_mac(event):
             return
