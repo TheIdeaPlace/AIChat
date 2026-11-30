@@ -76,7 +76,10 @@ class _TextBoxAccessible(_NamedAccessible):
         box = self._box(childId)
         if box is None:
             return (wx.ACC_NOT_IMPLEMENTED, "")
-        return (wx.ACC_OK, box.GetValue())
+        # Lines as Windows' own box gives them: "\r" in a rich edit box, "\r\n"
+        # in a plain one (checked in the VM). wx's GetValue has "\n".
+        newline = "\r" if is_rich_box(box) else "\r\n"
+        return (wx.ACC_OK, box.GetValue().replace("\n", newline))
 
 
 def text_box_state(box: wx.TextCtrl) -> int:
@@ -123,7 +126,8 @@ def label_shortcut(control: wx.Window) -> str:
     if not isinstance(before, wx.StaticText):
         return ""
     key = access_key(before.GetLabel())
-    return f"Alt+{key}" if key else ""
+    # In lower case, as Windows gives it ("Alt+p" for "&Plan:", checked in the VM).
+    return f"Alt+{key.lower()}" if key else ""
 
 
 def set_accessible_name(control: wx.Window, label: str, read_only_box: bool = False) -> None:

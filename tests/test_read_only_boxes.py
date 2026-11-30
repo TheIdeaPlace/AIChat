@@ -336,10 +336,13 @@ def test_a_read_only_box_reports_editable_text_read_only_and_its_text(frame, mon
         box = dialog.plan_text
         accessible = box.GetAccessible()
         assert accessible.GetRole(0) == (wx.ACC_OK, wx.ROLE_SYSTEM_TEXT)
-        assert accessible.GetValue(0) == (wx.ACC_OK, box.GetValue())
+        # Its text, its lines split by "\r" as Windows' own rich edit box gives them.
+        value = accessible.GetValue(0)
+        assert value == (wx.ACC_OK, box.GetValue().replace("\n", "\r"))
+        assert "\n" not in value[1] and "\r" in value[1]
         assert accessible.GetName(0) == (wx.ACC_OK, "Plan")
         # Its label's access key ("&Plan:"), never the "&" in its text.
-        assert accessible.GetKeyboardShortcut(0) == (wx.ACC_OK, "Alt+P")
+        assert accessible.GetKeyboardShortcut(0) == (wx.ACC_OK, "Alt+p")
         status, state = accessible.GetState(0)
         assert status == wx.ACC_OK
         assert state & wx.ACC_STATE_SYSTEM_READONLY and state & wx.ACC_STATE_SYSTEM_FOCUSABLE
@@ -373,7 +376,7 @@ def test_every_read_only_box_gets_the_read_only_accessible(frame):
     warning = UnpricedApiDialog(frame, "gpt-probe", 1.5)
     try:
         # The message's label is "&Claude:"; the warning has no label before it.
-        for box, name, key in ((message.text, "Claude", "Alt+C"),
+        for box, name, key in ((message.text, "Claude", "Alt+c"),
                                (warning.warning, "Price unknown warning", "")):
             accessible = box.GetAccessible()
             assert accessible.GetRole(0) == (wx.ACC_OK, wx.ROLE_SYSTEM_TEXT)
@@ -395,7 +398,7 @@ def test_a_rich_box_you_type_in_reports_editable_text_and_its_text(frame, monkey
     assert reply.GetRole(0) == (wx.ACC_OK, wx.ROLE_SYSTEM_TEXT)
     assert reply.GetValue(0) == (wx.ACC_OK, "Typed & sent")
     assert reply.GetName(0) == (wx.ACC_OK, "Your message")
-    assert reply.GetKeyboardShortcut(0) == (wx.ACC_OK, "Alt+Y")
+    assert reply.GetKeyboardShortcut(0) == (wx.ACC_OK, "Alt+y")
     state = reply.GetState(0)[1]
     assert state & wx.ACC_STATE_SYSTEM_FOCUSABLE and not state & wx.ACC_STATE_SYSTEM_READONLY
     dialog = wx.Dialog(frame)
@@ -442,6 +445,6 @@ def test_a_read_only_box_reads_the_same_through_msaa(frame):
         assert accessible.accState(0) & state_system_readonly
         assert accessible.accName(0) == "Plan"
         assert accessible.accValue(0).replace("\r", "\n") == dialog.plan_text.GetValue()
-        assert accessible.accKeyboardShortcut(0) == "Alt+P"
+        assert accessible.accKeyboardShortcut(0) == "Alt+p"
     finally:
         dialog.Destroy()
