@@ -1006,6 +1006,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self.desktop_reply.SetSizer(dsizer)
         self.reply_claude_btn.Bind(wx.EVT_BUTTON, self.on_open_in_claude)
         self.continue_btn.Bind(wx.EVT_BUTTON, self.on_continue_here)
+        self._bind_reply_area_access_keys()
 
         # The reply area grows with the window (a third of what's spare):
         # held at its minimum, the reply box was about four lines however big
@@ -9606,6 +9607,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._is_in_session_view(focus)
         # Before anything else, and without taking the key: it goes on as usual.
         self._list_end_cue(event, key, focus)
+        # From a reply area button or list (a text box passes it on as a
+        # character instead: _on_reply_area_char).
+        if not isinstance(focus, wx.TextCtrl) and self._access_key_from_reply_area(event, focus):
+            return
 
         if key in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER):
             if ctrl and event.AltDown() and not event.ShiftDown():
@@ -9774,6 +9779,86 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
     def focus_status(self):
         """Ctrl+9, and the last F6 stop: the status bar's first part."""
         self.status_parts.focus_first()
+
+    def _bind_reply_area_access_keys(self) -> None:
+        """The text boxes in the two reply areas pass on an access key their
+        own area doesn't have (``_on_reply_area_char``). Its buttons and list
+        are seen to in the window's key hook."""
+        self._passing_access_key = False
+        for panel in (self.own_reply, self.desktop_reply):
+            for control in panel.GetChildren():
+                if isinstance(control, wx.TextCtrl):
+                    control.Bind(wx.EVT_CHAR, self._on_reply_area_char)
+
+    def _on_reply_area_char(self, event: wx.KeyEvent):
+        """Alt and a character that reached a reply area text box as a
+        character: the reply area's own dialog manager had no access key for
+        it, and passed it on, as it does to a box that wants every key. Asked
+        again of the whole window's (``_access_key_from_reply_area``); with
+        none there either, it comes back here and goes on as before, to the
+        menus."""
+        if self._passing_access_key or not self._access_key_from_reply_area(
+                event, event.GetEventObject()):
+            event.Skip()
+
+    def _access_key_from_reply_area(self, event: wx.KeyEvent, focus) -> bool:
+        """Alt and a letter (or number or mark) from a control in the reply
+        area: Windows' dialog manager for the whole window takes it, as it
+        does from the lists, so Alt+L, Alt+M and the rest work from the reply
+        box, Send, Stop, Commands and Attach Files too (bld12's acceptance
+        test). The reply area is a panel of its own (one for chats started
+        here, one for the rest), and wx gave the key to that panel's dialog
+        manager, which knows only the panel's labels; a letter it didn't have
+        did nothing. What each key does is unchanged: the same labels, buttons
+        and menus answer it. True if the key was taken. Windows only: GTK
+        finds an access key anywhere in the window itself, and a Mac has none.
+
+        From a text box, asked only once the reply area's dialog manager has
+        passed the key on as a character (WM_SYSCHAR), never as the key goes
+        down: the key down still reaches the box, so Your message keeps its
+        own Alt keys (Alt+X turns a character code into the character). From a
+        button or the attachments list, which have no Alt keys of their own,
+        asked as the key goes down (the window's key hook): the reply area's
+        dialog manager keeps a character it has no access key for when the
+        control doesn't want characters, so it never comes back as one.
+        Checked in the test VM with real keys.
+        """
+        if wx.Platform != "__WXMSW__" or not event.AltDown() or event.ControlDown():
+            return False
+        char = event.GetUnicodeKey()
+        # Alt+Space is the window's menu, and Alt+Enter, Alt+Backspace, the
+        # arrows and the like aren't access keys: only printable characters are.
+        if (char == wx.WXK_NONE or char <= 32 or event.GetKeyCode() >= wx.WXK_START
+                or focus is None):
+            return False
+        if not any(self._is_within(focus, panel) for panel in (self.own_reply, self.desktop_reply)):
+            return False
+        # wx itself won't ask the dialog manager with focus on a panel, or on a
+        # hidden or disabled control (or one in a hidden panel): it can loop
+        # for ever looking for the next control (MSWSafeIsDialogMessage). Then
+        # the key goes on to wx as before.
+        if isinstance(focus, wx.Panel) or not focus.IsShownOnScreen() or not focus.IsEnabled():
+            return False
+        # With no access key for it anywhere, the dialog manager hands the
+        # character straight back to the control, and so to
+        # _on_reply_area_char, which then lets it go on.
+        self._passing_access_key = True
+        try:
+            return platform_paths.press_access_key(self.session_view.GetHandle(),
+                                                   focus.GetHandle(), chr(char),
+                                                   event.GetRawKeyFlags())
+        finally:
+            self._passing_access_key = False
+
+    @staticmethod
+    def _is_within(window, panel) -> bool:
+        while window is not None:
+            if window is panel:
+                return True
+            if window.IsTopLevel():
+                return False
+            window = window.GetParent()
+        return False
 
     def _is_in_session_view(self, window) -> bool:
         """True for the messages list, the reply area and the controls after

@@ -2621,7 +2621,7 @@ In a chat started here, the AI may need your permission before it acts, ask you 
    that's waiting.
 3. Read the whole request: the command, or the file and what would change.
 4. Choose an answer. The safe answer is the default button, so pressing Enter by mistake never
-   allows anything.
+   allows anything. Enter in the request or plan box itself presses it too.
 
 **Escape answers later.** Nothing is allowed or refused by waiting: the turn keeps waiting, and
 Ctrl+Shift+A brings the same request back.
