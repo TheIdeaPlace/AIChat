@@ -9799,6 +9799,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return False
         if not any(self._is_within(focus, panel) for panel in (self.own_reply, self.desktop_reply)):
             return False
+        # wx itself won't ask the dialog manager with focus on a panel, or on a
+        # hidden or disabled control (or one in a hidden panel): it can loop
+        # for ever looking for the next control (MSWSafeIsDialogMessage). Then
+        # the key goes on to wx as before.
+        if isinstance(focus, wx.Panel) or not focus.IsShownOnScreen() or not focus.IsEnabled():
+            return False
         return platform_paths.press_access_key(self.session_view.GetHandle(), focus.GetHandle(),
                                                chr(char), event.GetRawKeyFlags())
 

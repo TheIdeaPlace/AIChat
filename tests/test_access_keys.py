@@ -76,7 +76,22 @@ def asked(monkeypatch):
         return True
     monkeypatch.setattr(platform_paths, "press_access_key", press)
     monkeypatch.setattr(wx, "Platform", "__WXMSW__")
+    # The test's window is never shown: as if it were.
+    monkeypatch.setattr(wx.Window, "IsShownOnScreen", lambda self: True)
     return calls
+
+
+def test_a_hidden_or_disabled_control_or_a_panel_leaves_the_key_to_wx(frame, monkeypatch, asked):
+    """wx won't ask the dialog manager then, which can loop for ever looking for a
+    control (MSWSafeIsDialogMessage), and neither does this."""
+    assert not _taken_as_access_key(frame, frame.own_reply, "L")
+    frame.send_btn.Disable()
+    assert not _taken_as_access_key(frame, frame.send_btn, "L")
+    frame.send_btn.Enable()
+    monkeypatch.setattr(wx.Window, "IsShownOnScreen", lambda self: self is not frame.stop_btn)
+    assert not _taken_as_access_key(frame, frame.stop_btn, "L")
+    assert _taken_as_access_key(frame, frame.send_btn, "L")
+    assert len(asked) == 1
 
 
 def test_an_access_key_in_the_reply_area_goes_to_the_whole_windows_dialog_manager(
@@ -142,12 +157,13 @@ def test_windows_dialog_manager_finds_a_label_outside_the_panel_with_focus(env):
         frame.Raise()
         box.SetFocus()
         assert pump(lambda: wx.Window.FindFocus() is box)
-        assert platform_paths.press_access_key(root.GetHandle(), box.GetHandle(), "z", ALT_FLAG)
+        # Upper case, as the app passes it (wx gives a letter's key that way).
+        assert platform_paths.press_access_key(root.GetHandle(), box.GetHandle(), "Z", ALT_FLAG)
         assert pump(lambda: wx.Window.FindFocus() is listing)
         # One inside the panel is still found from outside it.
         pressed = []
         button.Bind(wx.EVT_BUTTON, lambda e: pressed.append(1))
-        assert platform_paths.press_access_key(root.GetHandle(), listing.GetHandle(), "g", ALT_FLAG)
+        assert platform_paths.press_access_key(root.GetHandle(), listing.GetHandle(), "G", ALT_FLAG)
         assert pump(lambda: pressed == [1])
     finally:
         frame.Destroy()
