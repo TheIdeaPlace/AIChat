@@ -139,6 +139,11 @@ STEPS = [
          after_trigger=True, expect=["Your message", "Write the script"]),
     Step("back to the message", [], trigger="suggestion-done",
          expect=["Make the uploader flush before it signals"]),
+    # The window's access keys work from the reply area too (bld12's
+    # acceptance test, where on Windows they did nothing from there).
+    Step("Tab to the message box again", ["Tab"], expect=["Your message"]),
+    Step("Alt+M from the message box, back in the messages", ["alt+m"],
+         expect=["Make the uploader flush before it signals"], refuse=["Your message"]),
     # Retry from Here (#468, #596) on that message of yours: it opens on the
     # chosen option of What Goes Back, Tab reads What Happens, Shift+Tab goes
     # back to the option, Escape comes back. The option is checked after
@@ -309,6 +314,17 @@ STEPS = [
     # (#596): the state came later, held back while you were in the list.
     Step("Enter sends the answer", ["Return"], expect=["Messages in Visual probe", "working"],
          refuse=["needs you"], expect_dbus=["Answer sent"]),
+    # Claude's plan: Answer opens on the Plan box, and Enter there presses
+    # Keep Planning, the default button, even after a round of the buttons
+    # (Shift+Tab to Answer Later and back), as in Windows' own dialogs
+    # (bld12's acceptance test).
+    Step("Claude has a plan", [], trigger="plan", expect=["needs you"]),
+    Step("answer the plan", ["ctrl+shift+a"], expect=["Claude's plan", "Add a note for Linux"]),
+    Step("Shift+Tab to Answer Later", ["shift+Tab"], expect=["Answer Later", "push button"]),
+    Step("Tab back to the plan", ["Tab"], expect=["Plan", "Add a note for Linux"]),
+    Step("Enter in the plan keeps planning", ["Return"],
+         expect=["Messages in Visual probe"], refuse=["Plan approved"],
+         expect_dbus=["Claude will keep planning"]),
     # A connected tool asks for input (#468): Answer opens on its message,
     # and Tab goes to the form's first box.
     Step("a connected tool asks", [], trigger="elicitation", expect=["needs you"]),
@@ -503,6 +519,17 @@ STEPS = [
          refuse=["Make a new copy of this chat"]),
     Step("message closed, back on the tool", ["Return"], expect=["project-notes"]),
     Step("Codex Connected Tools closed", ["Escape"], expect=["Fix the flaky upload test"]),
+    # In a Codex chat started elsewhere, Delete says tools can't be turned off,
+    # and focus goes back to the list, not to Turn Off for This Chat (bld12's
+    # acceptance test).
+    Step("Codex Connected Tools, a chat from elsewhere", [], trigger="codex-tools-elsewhere",
+         expect=["Connected Tools: Codex review", "project-notes"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("Delete says only chats started here", ["Delete"],
+         expect=["Tools can be turned off only for chats The Chat Place started"]),
+    Step("message closed, back on the tool, not the button", ["Return"],
+         expect=["project-notes"], refuse=["Turn Off for This Chat"]),
+    Step("Connected Tools from elsewhere closed", ["Escape"], expect=["Fix the flaky upload test"]),
     # A GTK message box is read as "alert Warning" and its text, not its title
     # (CI on #634), so the question is checked, and No, the default, focused.
     Step("Codex permanent deletion confirmation", [], trigger="codex-delete",
@@ -648,6 +675,22 @@ def ask_question(frame) -> None:
                          TurnEvent("permission", text=request.summary(), request=request))
 
 
+#: The plan "plan" has Claude send (STEPS above).
+PLAN = "Add a note for Linux to the README.\n\n1. Write it.\n2. Run the tests."
+
+
+def ask_plan(frame) -> None:
+    """Claude, in the probe's own session, sends PLAN for approval, as a turn
+    in plan mode reports it."""
+    import fake_env
+    from thechatplace.claude_cli import PermissionRequest, TurnEvent
+    frame._pending.clear()
+    frame._runners["own-1"] = fake_env.FakeRunner([], "", "", None)
+    request = PermissionRequest("p1", "ExitPlanMode", {"plan": PLAN}, suggestions=[])
+    frame._on_turn_event({"id": "own-1"}, "Visual probe",
+                         TurnEvent("permission", text=request.summary(), request=request))
+
+
 #: What the "elicitation" trigger's connected tool asks (#468), shaped as
 #: Claude Code 2.1.296 sends it.
 ELICITATION = {
@@ -767,11 +810,12 @@ def codex_delete_confirmation(frame, env) -> None:
         frame.store.remove(record.cli_session_id, provider='codex')
 
 
-def codex_tools(frame, env) -> None:
+def codex_tools(frame, env, elsewhere: bool = False) -> None:
     """Connected Tools for a Codex chat started here (#596), over the window
     without opening a Codex chat in it, so the steps after still have the
     probe's sessions as they were. Its message boxes are real while it's
-    open: Delete says, in one, which button makes a copy."""
+    open: Delete says, in one, which button makes a copy. ``elsewhere``: a
+    chat started elsewhere, whose tools can't be turned off here."""
     from types import SimpleNamespace
     import wx
     import wx._core
@@ -781,7 +825,7 @@ def codex_tools(frame, env) -> None:
     host = CodexConnectedTools(frame, SimpleNamespace(cli_session_id="codex-orca", is_own=False,
                                                       title="Codex review"))
     host.record = SimpleNamespace(cli_session_id="codex-orca", provider_options={})
-    host.can_turn_off = True
+    host.can_turn_off = not elsewhere
     host.load = lambda done: done([CodexTool("project-notes", "connected", ("find_notes",), False)], "")
     stand_in = wx.MessageBox
     wx.MessageBox = wx._core.MessageBox
@@ -927,6 +971,8 @@ TRIGGERS = {
     "codex-commands": lambda frame, env: _codex_dialog("d_codex_commands", frame, env),
     "codex-aside": lambda frame, env: _codex_dialog("d_codex_aside", frame, env),
     "codex-tools": codex_tools,
+    "codex-tools-elsewhere": lambda frame, env: codex_tools(frame, env, elsewhere=True),
+    "plan": lambda frame, env: ask_plan(frame),
     "codex-delete": codex_delete_confirmation,
     "copilot": copilot_chat,
     "copilot-asks": lambda frame, env: env.pop("copilot_asks")(),

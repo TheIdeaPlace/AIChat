@@ -5,7 +5,7 @@ import re
 
 import wx
 
-from . import gtk_a11y, mac_a11y
+from . import default_button, gtk_a11y, mac_a11y
 
 
 class _NamedAccessible(wx.Accessible):
@@ -29,19 +29,80 @@ class _NamedAccessible(wx.Accessible):
 
 
 class _ReadOnlyBoxAccessible(_NamedAccessible):
-    """A read-only box holds text to read, which isn't a label: Windows took
-    the "&" in a server's "Pick & choose" for an access key and reported a
-    shortcut of "Alt+ ". It has no shortcut of its own."""
+    """A read-only box of text to read: what Windows' own read-only box says.
+
+    - **Name**: its label, as for any box, never its text.
+    - **Role, state and value** (bld12's acceptance test): editable text, read
+      only, and its text. What this accessible doesn't answer, wx asks
+      Windows' stand-in accessible for the window, which knows a plain edit box
+      but not the rich edit box (RICHEDIT50W) these are: it said "client",
+      with no read-only state and no value, where Windows' own rich edit box
+      (the one a WinForms RichTextBox is) says editable text, read only, and
+      its text. The rich edit box's own accessible is never asked, as wx
+      answers for the window itself. Its other answers (where it is, its
+      parent, its keyboard focus) are the stand-in's, which are right.
+    - **No keyboard shortcut**: its text isn't a label, and Windows took the
+      "&" in a server's "Pick & choose" for an access key and reported a
+      shortcut of "Alt+ " (#468).
+
+    Each answer is asked of the box each time, so one made editable, disabled
+    or given new text says so. Nothing here changes with the caret or the text
+    but the value, as in Windows' own box."""
 
     def GetKeyboardShortcut(self, childId):
         if childId:
             return (wx.ACC_NOT_IMPLEMENTED, "")
         return (wx.ACC_OK, "")
 
+    def _box(self, childId):
+        box = self.GetWindow() if not childId else None
+        return box if isinstance(box, wx.TextCtrl) and box else None
+
+    def GetRole(self, childId):
+        if self._box(childId) is None:
+            return (wx.ACC_NOT_IMPLEMENTED, wx.ROLE_NONE)
+        return (wx.ACC_OK, wx.ROLE_SYSTEM_TEXT)
+
+    def GetState(self, childId):
+        box = self._box(childId)
+        if box is None:
+            return (wx.ACC_NOT_IMPLEMENTED, 0)
+        return (wx.ACC_OK, text_box_state(box))
+
+    def GetValue(self, childId):
+        box = self._box(childId)
+        if box is None:
+            return (wx.ACC_NOT_IMPLEMENTED, "")
+        return (wx.ACC_OK, box.GetValue())
+
+
+def text_box_state(box: wx.TextCtrl) -> int:
+    """The MSAA state of a text box, as Windows gives its own: focusable (or
+    unavailable when it's disabled), read only when it can't be typed in,
+    focused when it has the keyboard, invisible when it isn't on screen."""
+    state = wx.ACC_STATE_SYSTEM_FOCUSABLE if box.IsEnabled() else wx.ACC_STATE_SYSTEM_UNAVAILABLE
+    if not box.IsEditable():
+        state |= wx.ACC_STATE_SYSTEM_READONLY
+    if wx.Window.FindFocus() is box:
+        state |= wx.ACC_STATE_SYSTEM_FOCUSED
+    if not box.IsShownOnScreen():
+        state |= wx.ACC_STATE_SYSTEM_INVISIBLE
+    return state
+
+
+def is_read_only_box(control: wx.Window) -> bool:
+    """A multi-line text box that can't be typed in: text to read, not a field."""
+    return (isinstance(control, wx.TextCtrl) and control.IsMultiLine()
+            and not control.IsEditable())
+
 
 def set_accessible_name(control: wx.Window, label: str, read_only_box: bool = False) -> None:
     """Name a control for JAWS and NVDA. ``read_only_box``: it's a read-only
-    box of text, which mustn't be parsed for an access key.
+    box of text, which mustn't be parsed for an access key; a multi-line text
+    box made read-only is taken as one anyway. A read-only box also reports
+    Windows' role, state and value for one (``_ReadOnlyBoxAccessible``), and
+    Enter in it presses the dialog's default button
+    (``default_button.read_only_box_keys``), on every system.
 
     ``SetName`` doesn't reach MSAA. Text controls, check boxes and choice
     lists also get a wx.Accessible, so their name does. A list box on Windows
@@ -74,6 +135,9 @@ def set_accessible_name(control: wx.Window, label: str, read_only_box: bool = Fa
     # says about being required, or its description, was otherwise lost.
     if not isinstance(control, (wx.TextCtrl, wx.ComboBox, wx.CheckBox, wx.Choice)):
         return
+    read_only_box = read_only_box or is_read_only_box(control)
+    if read_only_box:
+        default_button.read_only_box_keys(control)
     existing = getattr(control, "_hub_accessible", None)
     if existing is not None:
         existing.set_label(label)

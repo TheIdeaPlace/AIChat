@@ -9606,6 +9606,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._is_in_session_view(focus)
         # Before anything else, and without taking the key: it goes on as usual.
         self._list_end_cue(event, key, focus)
+        if self._access_key_from_reply_area(event, focus):
+            return
 
         if key in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER):
             if ctrl and event.AltDown() and not event.ShiftDown():
@@ -9774,6 +9776,41 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
     def focus_status(self):
         """Ctrl+9, and the last F6 stop: the status bar's first part."""
         self.status_parts.focus_first()
+
+    def _access_key_from_reply_area(self, event: wx.KeyEvent, focus) -> bool:
+        """Alt and a letter (or number or mark) from a control in the reply
+        area: Windows' dialog manager for the whole window takes it, as it
+        does from the lists, so Alt+L, Alt+M and the rest work from the reply
+        box, Send, Stop, Commands and Attach Files too (bld12's acceptance
+        test). The reply area is a panel of its own (one for chats started
+        here, one for the rest), and wx gave the key to that panel's dialog
+        manager, which knows only the panel's labels; a letter it didn't have
+        did nothing. What each key does is unchanged: the same labels, buttons
+        and menus answer it. True if the key was taken. Windows only: GTK
+        finds an access key anywhere in the window itself, and a Mac has none.
+        """
+        if wx.Platform != "__WXMSW__" or not event.AltDown() or event.ControlDown():
+            return False
+        char = event.GetUnicodeKey()
+        # Alt+Space is the window's menu, and Alt+Enter, Alt+Backspace, the
+        # arrows and the like aren't access keys: only printable characters are.
+        if (char == wx.WXK_NONE or char <= 32 or event.GetKeyCode() >= wx.WXK_START
+                or focus is None):
+            return False
+        if not any(self._is_within(focus, panel) for panel in (self.own_reply, self.desktop_reply)):
+            return False
+        return platform_paths.press_access_key(self.session_view.GetHandle(), focus.GetHandle(),
+                                               chr(char), event.GetRawKeyFlags())
+
+    @staticmethod
+    def _is_within(window, panel) -> bool:
+        while window is not None:
+            if window is panel:
+                return True
+            if window.IsTopLevel():
+                return False
+            window = window.GetParent()
+        return False
 
     def _is_in_session_view(self, window) -> bool:
         """True for the messages list, the reply area and the controls after

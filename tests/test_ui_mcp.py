@@ -434,6 +434,42 @@ def test_delete_in_a_codex_chat_from_elsewhere_still_says_why_not(frame, env):
         dialog.Destroy()
 
 
+def test_after_why_not_focus_goes_back_where_you_were(frame, env, monkeypatch):
+    """Delete in the list of a Codex chat started elsewhere put focus on Turn
+    Off for This Chat after saying why not (bld12's acceptance test): it goes
+    back to the list. From the button, back to the button."""
+    from thechatplace.providers.codex_tools import CodexTool
+    from thechatplace.ui.codex_tools_host import CodexConnectedTools
+    from thechatplace.ui.dialogs import ConnectedToolsDialog
+    host = CodexConnectedTools(_codex_frame(), _codex_info())
+    host.load = lambda done: done([CodexTool("notes", "configured", off_for_chat=False, read_only=True)], "")
+    dialog = ConnectedToolsDialog(frame, "Chat", host)
+    try:
+        focused = []
+        for control in (dialog.list, dialog.toggle_btn):
+            monkeypatch.setattr(control, "SetFocus", lambda c=control: focused.append(c))
+        monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: dialog.list))
+        _key(dialog, wx.WXK_DELETE)
+        assert env["boxes"][-1] == "Tools can be turned off only for chats The Chat Place started."
+        assert focused == [dialog.list]
+        monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: dialog.toggle_btn))
+        dialog.on_toggle()
+        assert focused == [dialog.list, dialog.toggle_btn]
+        # Its other answers too: one with nothing selected, from the list.
+        dialog.list.SetSelection(wx.NOT_FOUND)
+        monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: dialog.list))
+        _key(dialog, wx.WXK_DELETE)
+        assert env["boxes"][-1] == "Select a connected tool to turn off first."
+        assert focused[-1] is dialog.list
+        # Focus somewhere else altogether (none in this window): the button, as before.
+        monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: None))
+        dialog.list.SetSelection(0)
+        dialog.on_toggle()
+        assert focused[-1] is dialog.toggle_btn
+    finally:
+        dialog.Destroy()
+
+
 def test_codex_sign_in_says_how_for_an_off_tool_and_a_chat_from_elsewhere(frame, env):
     """Sign In said "Open a chat started here with this tool enabled first."
     (#596): now it says the steps, which differ by case."""

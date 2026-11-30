@@ -295,8 +295,11 @@ def app():
     instance = wx.GetApp() or wx.App(False)
     # As the app does (#675): on a Mac, buttons get no Command+letter.
     # Nothing elsewhere.
-    from thechatplace.ui import mac_keys
+    from thechatplace.ui import default_button, mac_keys
     mac_keys.install(instance)
+    # As the app does: on Windows, a dialog's default button stays the
+    # default as focus moves. Nothing elsewhere.
+    default_button.install(instance)
     yield instance
 
 

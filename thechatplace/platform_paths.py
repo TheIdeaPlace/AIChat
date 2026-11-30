@@ -1883,6 +1883,63 @@ def bring_last_popup_forward(hwnd: int) -> bool:
     return bool(found) and bool(user32.SetForegroundWindow(found[0]))
 
 
+@functools.lru_cache(maxsize=1)
+def _user32_for_dialogs():
+    """user32, with the argument types the two calls below need, kept apart
+    from ``ctypes.windll.user32`` so other callers' types are left alone."""
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    user32.GetWindowLongW.restype = ctypes.c_long
+    user32.GetWindowLongW.argtypes = (wintypes.HWND, ctypes.c_int)
+    user32.IsDialogMessageW.restype = wintypes.BOOL
+    user32.IsDialogMessageW.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.MSG))
+    return user32
+
+
+def has_default_button_look(hwnd: int) -> bool:
+    """Whether the push button ``hwnd`` has Windows' default-button style
+    (BS_DEFPUSHBUTTON): what a screen reader reads as the default button, and
+    what draws its heavier border. Windows only; False elsewhere."""
+    if sys.platform != "win32" or not hwnd:
+        return False
+    gwl_style, bs_typemask, bs_defpushbutton = -16, 0x0F, 0x01
+    try:
+        style = _user32_for_dialogs().GetWindowLongW(hwnd, gwl_style)
+    except (OSError, AttributeError):
+        return False
+    return (style & bs_typemask) == bs_defpushbutton
+
+
+def press_access_key(container: int, focus: int, char: str, flags: int) -> bool:
+    """Alt+``char``, pressed with focus on the window ``focus``, handled by
+    Windows' dialog manager for the whole of ``container``, the panel holding
+    every control in the window: the control whose label has that access key
+    gets it, wherever it is in ``container``, and with none the key goes on
+    to the menu bar, as it does from a control directly in ``container``.
+    ``flags`` are the key's own (its scan code and the Alt bit). True if it was
+    handled there. Windows only; False elsewhere.
+
+    For a control in a panel inside ``container`` (the main window's reply
+    area): wx gives Alt keys to the dialog manager of the innermost panel, which
+    knows only that panel's labels, so Alt+L and Alt+M did nothing from there
+    (bld12's acceptance test)."""
+    if sys.platform != "win32" or not container or not focus or len(char) != 1:
+        return False
+    import ctypes
+    from ctypes import wintypes
+    wm_syschar = 0x0106
+    message = wintypes.MSG()
+    message.hWnd = focus
+    message.message = wm_syschar
+    message.wParam = ord(char)
+    message.lParam = flags
+    try:
+        return bool(_user32_for_dialogs().IsDialogMessageW(container, ctypes.byref(message)))
+    except (OSError, AttributeError, ctypes.ArgumentError):
+        return False
+
+
 #: How long a check waits for git. These run on the thread reading Copilot's
 #: messages, so every chat waits too: a hung git mustn't hold them up for
 #: long, and the request asks, saying so (Kelly's review of 5d378b4).
