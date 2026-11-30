@@ -39,8 +39,8 @@ def frame(env, monkeypatch):
     fake_env.close_frame(window)
 
 
-def _event(char, control=False, shift=False):
-    event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+def _event(char, control=False, shift=False, kind=wx.wxEVT_CHAR):
+    event = wx.KeyEvent(kind)
     code = ord(char) if isinstance(char, str) else char
     event.SetKeyCode(code)
     # As wx gives them: the arrows, F keys and the like have no character.
@@ -51,12 +51,13 @@ def _event(char, control=False, shift=False):
     return event
 
 
-def _alt(frame, monkeypatch, focus, char, control=False, shift=False):
-    """Alt+``char`` pressed with ``focus`` focused, through the window's key
-    hook. True if the hook took it."""
-    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: focus))
+def _alt(frame, focus, char, control=False, shift=False):
+    """Alt+``char`` reaching ``focus`` as a character, as it does once the
+    reply area's own dialog manager has no access key for it. True if it was
+    taken there."""
     event = _event(char, control, shift)
-    frame._on_char_hook(event)
+    event.SetEventObject(focus)
+    focus.GetEventHandler().ProcessEvent(event)
     return not event.GetSkipped()
 
 
@@ -99,16 +100,46 @@ def test_an_access_key_in_the_reply_area_goes_to_the_whole_windows_dialog_manage
     root = frame.session_view.GetHandle()
     for control in (frame.reply_text, frame.send_btn, frame.stop_btn, frame.commands_btn,
                     frame.attach_btn, frame.attach_list):
-        assert _alt(frame, monkeypatch, control, "L")
-        assert asked[-1] == (root, control.GetHandle(), "L")
+        assert _alt(frame, control, "l")
+        assert asked[-1] == (root, control.GetHandle(), "l")
     # The other reply area, for chats started elsewhere, too.
     for control in (frame.desktop_note, frame.reply_claude_btn, frame.continue_btn):
-        assert _alt(frame, monkeypatch, control, "M")
-        assert asked[-1] == (root, control.GetHandle(), "M")
+        assert _alt(frame, control, "m")
+        assert asked[-1] == (root, control.GetHandle(), "m")
     # Shift with it is still an access key, as Windows has it; so are numbers.
-    assert _alt(frame, monkeypatch, frame.reply_text, "M", shift=True)
-    assert _alt(frame, monkeypatch, frame.reply_text, "7")
+    assert _alt(frame, frame.reply_text, "M", shift=True)
+    assert _alt(frame, frame.reply_text, "7")
     assert len(asked) == 11
+
+
+def test_the_key_going_down_is_left_alone(frame, monkeypatch, asked):
+    """Only the character the reply area's dialog manager passes on is asked
+    about: the key down still reaches Your message, whose Alt+X turns a
+    character code into the character (it didn't while the key down was
+    taken in the window's key hook)."""
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+    for code in ("X", "L"):
+        event = _event(code, kind=wx.wxEVT_CHAR_HOOK)
+        frame._on_char_hook(event)
+        assert event.GetSkipped()
+    assert asked == []
+
+
+def test_with_no_access_key_anywhere_the_character_goes_on_to_the_menus(frame, monkeypatch):
+    """Windows' dialog manager hands an unknown character straight back to the
+    control: then it goes on, so Alt+F still opens the File menu."""
+    monkeypatch.setattr(wx, "Platform", "__WXMSW__")
+    monkeypatch.setattr(wx.Window, "IsShownOnScreen", lambda self: True)
+    passed_on = []
+
+    def press(container, focus, char, flags):
+        # As Windows does with no match: the character back to the control.
+        passed_on.append(_alt(frame, frame.reply_text, char))
+        return True
+    monkeypatch.setattr(platform_paths, "press_access_key", press)
+    assert _alt(frame, frame.reply_text, "f")
+    assert passed_on == [False]  # skipped: on to wx, and the menu bar
+    assert frame._passing_access_key is False
 
 
 def test_keys_that_arent_access_keys_or_come_from_elsewhere_go_on_as_before(
@@ -124,6 +155,13 @@ def test_keys_that_arent_access_keys_or_come_from_elsewhere_go_on_as_before(
     for code in (wx.WXK_SPACE, wx.WXK_RETURN, wx.WXK_BACK, wx.WXK_UP, wx.WXK_F4):
         assert not _taken_as_access_key(frame, frame.reply_text, code)
     assert not _taken_as_access_key(frame, None, "L")
+    # Plain typing in Your message goes on as typing.
+    plain = wx.KeyEvent(wx.wxEVT_CHAR)
+    plain.SetKeyCode(ord("l"))
+    plain.SetUnicodeKey(ord("l"))
+    plain.SetEventObject(frame.reply_text)
+    frame.reply_text.GetEventHandler().ProcessEvent(plain)
+    assert plain.GetSkipped()
     assert asked == []
 
 

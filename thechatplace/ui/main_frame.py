@@ -1006,6 +1006,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self.desktop_reply.SetSizer(dsizer)
         self.reply_claude_btn.Bind(wx.EVT_BUTTON, self.on_open_in_claude)
         self.continue_btn.Bind(wx.EVT_BUTTON, self.on_continue_here)
+        self._bind_reply_area_access_keys()
 
         # The reply area grows with the window (a third of what's spare):
         # held at its minimum, the reply box was about four lines however big
@@ -9606,8 +9607,6 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._is_in_session_view(focus)
         # Before anything else, and without taking the key: it goes on as usual.
         self._list_end_cue(event, key, focus)
-        if self._access_key_from_reply_area(event, focus):
-            return
 
         if key in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER):
             if ctrl and event.AltDown() and not event.ShiftDown():
@@ -9777,6 +9776,24 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         """Ctrl+9, and the last F6 stop: the status bar's first part."""
         self.status_parts.focus_first()
 
+    def _bind_reply_area_access_keys(self) -> None:
+        """Every control in the two reply areas passes on an access key its
+        own area doesn't have (``_on_reply_area_char``)."""
+        self._passing_access_key = False
+        for panel in (self.own_reply, self.desktop_reply):
+            for control in panel.GetChildren():
+                control.Bind(wx.EVT_CHAR, self._on_reply_area_char)
+
+    def _on_reply_area_char(self, event: wx.KeyEvent):
+        """Alt and a character that reached a reply area control as a
+        character: the reply area's own dialog manager had no access key for
+        it, and passed it on. Asked again of the whole window's
+        (``_access_key_from_reply_area``); with none there either, it comes
+        back here and goes on as before, to the menus."""
+        if self._passing_access_key or not self._access_key_from_reply_area(
+                event, event.GetEventObject()):
+            event.Skip()
+
     def _access_key_from_reply_area(self, event: wx.KeyEvent, focus) -> bool:
         """Alt and a letter (or number or mark) from a control in the reply
         area: Windows' dialog manager for the whole window takes it, as it
@@ -9788,6 +9805,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         did nothing. What each key does is unchanged: the same labels, buttons
         and menus answer it. True if the key was taken. Windows only: GTK
         finds an access key anywhere in the window itself, and a Mac has none.
+
+        Asked only once the reply area's dialog manager has passed the key on
+        as a character (WM_SYSCHAR), never as the key goes down: the key
+        down still reaches the control, so Your message keeps its own Alt
+        keys (Alt+X turns a character code into the character), and an
+        access key in the reply area itself is that area's, as before.
         """
         if wx.Platform != "__WXMSW__" or not event.AltDown() or event.ControlDown():
             return False
@@ -9805,8 +9828,16 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # the key goes on to wx as before.
         if isinstance(focus, wx.Panel) or not focus.IsShownOnScreen() or not focus.IsEnabled():
             return False
-        return platform_paths.press_access_key(self.session_view.GetHandle(), focus.GetHandle(),
-                                               chr(char), event.GetRawKeyFlags())
+        # With no access key for it anywhere, the dialog manager hands the
+        # character straight back to the control, and so to
+        # _on_reply_area_char, which then lets it go on.
+        self._passing_access_key = True
+        try:
+            return platform_paths.press_access_key(self.session_view.GetHandle(),
+                                                   focus.GetHandle(), chr(char),
+                                                   event.GetRawKeyFlags())
+        finally:
+            self._passing_access_key = False
 
     @staticmethod
     def _is_within(window, panel) -> bool:
