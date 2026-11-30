@@ -2917,11 +2917,11 @@ chat.</p>
 <ol>
 <li><strong>Add the tool to Codex.</strong> In PowerShell, Command Prompt or Terminal, run Codex's own command
    for the tool you want. For example, MCP's harmless test server, whose tools echo text and add
-   numbers (it needs Node.js):</li>
+   numbers (it needs Node.js):
+   <code>codex mcp add everything -- npx -y @modelcontextprotocol/server-everything@2.4.0</code></li>
 </ol>
-<p><code>codex mcp add everything -- npx -y @modelcontextprotocol/server-everything@2.4.0</code></p>
-<p><code>codex mcp list</code> then shows it. You only do this once for each tool. <code>codex mcp remove
-   everything</code> takes it out again.
+<p><code>codex mcp list</code> then shows it. You only do this once for each tool.
+   <code>codex mcp remove everything</code> takes it out again.
 2. <strong>Open a Codex chat started in The Chat Place,</strong> and choose <strong>Tools, Connected Tools (MCP)</strong>
    (Alt+T, C). The tool is listed as "off for this chat". If it isn't listed, press <strong>Refresh</strong>
    (Alt+F).
