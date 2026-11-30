@@ -9607,6 +9607,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._is_in_session_view(focus)
         # Before anything else, and without taking the key: it goes on as usual.
         self._list_end_cue(event, key, focus)
+        # From a reply area button or list (a text box passes it on as a
+        # character instead: _on_reply_area_char).
+        if not isinstance(focus, wx.TextCtrl) and self._access_key_from_reply_area(event, focus):
+            return
 
         if key in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER):
             if ctrl and event.AltDown() and not event.ShiftDown():
@@ -9777,19 +9781,22 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self.status_parts.focus_first()
 
     def _bind_reply_area_access_keys(self) -> None:
-        """Every control in the two reply areas passes on an access key its
-        own area doesn't have (``_on_reply_area_char``)."""
+        """The text boxes in the two reply areas pass on an access key their
+        own area doesn't have (``_on_reply_area_char``). Its buttons and list
+        are seen to in the window's key hook."""
         self._passing_access_key = False
         for panel in (self.own_reply, self.desktop_reply):
             for control in panel.GetChildren():
-                control.Bind(wx.EVT_CHAR, self._on_reply_area_char)
+                if isinstance(control, wx.TextCtrl):
+                    control.Bind(wx.EVT_CHAR, self._on_reply_area_char)
 
     def _on_reply_area_char(self, event: wx.KeyEvent):
-        """Alt and a character that reached a reply area control as a
+        """Alt and a character that reached a reply area text box as a
         character: the reply area's own dialog manager had no access key for
-        it, and passed it on. Asked again of the whole window's
-        (``_access_key_from_reply_area``); with none there either, it comes
-        back here and goes on as before, to the menus."""
+        it, and passed it on, as it does to a box that wants every key. Asked
+        again of the whole window's (``_access_key_from_reply_area``); with
+        none there either, it comes back here and goes on as before, to the
+        menus."""
         if self._passing_access_key or not self._access_key_from_reply_area(
                 event, event.GetEventObject()):
             event.Skip()
@@ -9806,11 +9813,15 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         and menus answer it. True if the key was taken. Windows only: GTK
         finds an access key anywhere in the window itself, and a Mac has none.
 
-        Asked only once the reply area's dialog manager has passed the key on
-        as a character (WM_SYSCHAR), never as the key goes down: the key
-        down still reaches the control, so Your message keeps its own Alt
-        keys (Alt+X turns a character code into the character), and an
-        access key in the reply area itself is that area's, as before.
+        From a text box, asked only once the reply area's dialog manager has
+        passed the key on as a character (WM_SYSCHAR), never as the key goes
+        down: the key down still reaches the box, so Your message keeps its
+        own Alt keys (Alt+X turns a character code into the character). From a
+        button or the attachments list, which have no Alt keys of their own,
+        asked as the key goes down (the window's key hook): the reply area's
+        dialog manager keeps a character it has no access key for when the
+        control doesn't want characters, so it never comes back as one.
+        Checked in the test VM with real keys.
         """
         if wx.Platform != "__WXMSW__" or not event.AltDown() or event.ControlDown():
             return False

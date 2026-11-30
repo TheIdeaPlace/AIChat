@@ -98,30 +98,38 @@ def test_a_hidden_or_disabled_control_or_a_panel_leaves_the_key_to_wx(frame, mon
 def test_an_access_key_in_the_reply_area_goes_to_the_whole_windows_dialog_manager(
         frame, monkeypatch, asked):
     root = frame.session_view.GetHandle()
-    for control in (frame.reply_text, frame.send_btn, frame.stop_btn, frame.commands_btn,
-                    frame.attach_btn, frame.attach_list):
+    # A text box: the character its area's dialog manager passes on.
+    for control in (frame.reply_text, frame.desktop_note):
         assert _alt(frame, control, "l")
         assert asked[-1] == (root, control.GetHandle(), "l")
-    # The other reply area, for chats started elsewhere, too.
-    for control in (frame.desktop_note, frame.reply_claude_btn, frame.continue_btn):
-        assert _alt(frame, control, "m")
-        assert asked[-1] == (root, control.GetHandle(), "m")
+    # A button or the list: the key as it goes down, in the window's key hook.
+    for control in (frame.send_btn, frame.stop_btn, frame.commands_btn, frame.attach_btn,
+                    frame.attach_list, frame.reply_claude_btn, frame.continue_btn):
+        assert _hook(frame, monkeypatch, control, "M")
+        assert asked[-1] == (root, control.GetHandle(), "M")
     # Shift with it is still an access key, as Windows has it; so are numbers.
     assert _alt(frame, frame.reply_text, "M", shift=True)
     assert _alt(frame, frame.reply_text, "7")
     assert len(asked) == 11
 
 
-def test_the_key_going_down_is_left_alone(frame, monkeypatch, asked):
-    """Only the character the reply area's dialog manager passes on is asked
-    about: the key down still reaches Your message, whose Alt+X turns a
-    character code into the character (it didn't while the key down was
-    taken in the window's key hook)."""
-    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
-    for code in ("X", "L"):
-        event = _event(code, kind=wx.wxEVT_CHAR_HOOK)
-        frame._on_char_hook(event)
-        assert event.GetSkipped()
+def _hook(frame, monkeypatch, focus, char):
+    """Alt+``char`` going down with ``focus`` focused, through the window's
+    key hook. True if the hook took it."""
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: focus))
+    event = _event(char, kind=wx.wxEVT_CHAR_HOOK)
+    frame._on_char_hook(event)
+    return not event.GetSkipped()
+
+
+def test_a_text_boxs_key_going_down_is_left_alone(frame, monkeypatch, asked):
+    """In a text box only the character its area's dialog manager passes on
+    is asked about: the key down still reaches Your message, whose Alt+X
+    turns a character code into the character (it didn't while the key down
+    was taken in the window's key hook)."""
+    for box in (frame.reply_text, frame.desktop_note):
+        for code in ("X", "L"):
+            assert not _hook(frame, monkeypatch, box, code)
     assert asked == []
 
 
