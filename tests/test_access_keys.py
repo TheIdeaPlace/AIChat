@@ -203,8 +203,9 @@ def test_windows_dialog_manager_finds_a_label_outside_the_panel_with_focus(env):
         frame.Raise()
         box.SetFocus()
         assert pump(lambda: wx.Window.FindFocus() is box)
-        # Upper case, as the app passes it (wx gives a letter's key that way).
-        assert platform_paths.press_access_key(root.GetHandle(), box.GetHandle(), "Z", ALT_FLAG)
+        # Lower case, as a text box passes on the character Windows made;
+        # a button's key, from the key hook, comes upper case (below).
+        assert platform_paths.press_access_key(root.GetHandle(), box.GetHandle(), "z", ALT_FLAG)
         assert pump(lambda: wx.Window.FindFocus() is listing)
         # One inside the panel is still found from outside it.
         pressed = []
