@@ -238,7 +238,8 @@ between Claude and a website, so you can say "post this as a draft" instead.
 - **Tools, Connected Tools (MCP)** (Alt+T, C) lists what the chat has, and whether each is
   working. Sign In (Alt+S) signs one in, and Details (Alt+D) names what it can do.
 - You add new ones outside The Chat Place, on [claude.ai's connector settings](https://claude.ai/customize/connectors)
-  or with `claude mcp` in a terminal. See "Connected tools".
+  or with `claude mcp` in a terminal. "Getting started with connected tools" walks through
+  adding one to try.
 - If a command-line tool does the job, such as `gh` for GitHub, Claude can use that without
   connecting anything. Just ask.
 
@@ -2852,6 +2853,56 @@ them; The Chat Place doesn't say what each one does. The count is only known onc
 The AI decides when to use them as it works. In a Claude chat, you're asked first if your
 permissions say to.
 
+**When a chat has none,** the list says so and why, for example "Codex has no connected tools set
+up yet. The last Claude chat you checked has 4 connected tools." **Details** (Alt+D) then says
+where that provider's tools come from and how to add one.
+
+### Getting started with connected tools
+
+A **connected tool** is a small program, or a web service, that gives the AI more things it can
+do: search a site's documentation, read your calendar, post to a blog. They're also called MCP
+servers, after the Model Context Protocol they all speak. Claude and Codex use the same kind, so
+a tool server that works with one works with the other, though each has to be set up in each.
+
+**Where Claude's come from:**
+
+- Claude Code's settings, which you add to with `claude mcp add` in a terminal.
+- A project's `.mcp.json` file, shared with everyone who works in that folder.
+- Claude Code plugins that include one.
+- Connectors you add on claude.ai ([Settings, Connectors](https://claude.ai/customize/connectors)).
+  These need no setup on your computer, and every Claude chat can use them once you've signed in.
+
+**Where Codex's come from:**
+
+- Codex's own settings, which you add to with `codex mcp add` in a terminal.
+- Apps you've connected in ChatGPT.
+
+The Chat Place can't add a tool for you yet. Add it in a terminal (PowerShell or Command Prompt
+on Windows, Terminal on a Mac or Linux), then press **Refresh** (Alt+F) in Connected Tools.
+
+**One to try.** MCP's "everything" test server is made for trying tools out: `get-sum` adds two
+numbers and `echo` repeats what it's given. It signs in to nothing and holds none of your data.
+It's for testing, though, not for keeping: one of its tools can download a web address it's
+given, and another shows the environment it runs in, which can include your computer's
+settings, so remove it when you've finished. It needs [Node.js](https://nodejs.org). The commands below were checked against Claude Code 2.1.331 and
+Codex 0.172.
+
+- **For Claude,** in the folder your chats are in:
+  `claude mcp add everything -- npx -y @modelcontextprotocol/server-everything@2.4.0`
+
+  That adds it for that folder only. To have it in every folder, add `--scope user` before
+  `everything`. `claude mcp list` shows it, and `claude mcp remove everything` takes it out.
+  Every chat in that folder has it from its next turn; open Connected Tools to see it connect.
+- **For Codex,** from any folder:
+  `codex mcp add everything -- npx -y @modelcontextprotocol/server-everything@2.4.0`
+
+  `codex mcp list` shows it, and `codex mcp remove everything` takes it out. A Codex chat starts
+  with its tools off, so turn it on in a copy of the chat, as in "Use a tool in a Codex chat, step
+  by step" below.
+
+Then ask, for example: "Use the everything tool's get-sum tool to add 2 and 3." Only add tools you
+trust: a tool is a program of its own, and can reach whatever its program or service can.
+
 ### Claude's connected tools
 
 Claude can use tools from outside Claude Code: MCP servers from your Claude Code settings, the
@@ -2913,8 +2964,8 @@ takes two things: adding it to Codex once, in a terminal, and then turning it on
 chat.
 
 1. **Add the tool to Codex.** In PowerShell, Command Prompt or Terminal, run Codex's own command
-   for the tool you want. For example, MCP's harmless test server, whose tools echo text and add
-   numbers (it needs Node.js):
+   for the tool you want. For example, MCP's "everything" test server, whose tools echo text and
+   add numbers (it needs Node.js; see "Getting started with connected tools" for what else it does):
    `codex mcp add everything -- npx -y @modelcontextprotocol/server-everything@2.4.0`
 
    `codex mcp list` then shows it. You only do this once for each tool.

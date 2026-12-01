@@ -1784,6 +1784,21 @@ def d_codex_tools(frame, env):
     return lambda: frame._modal(ConnectedToolsDialog(frame, 'Codex review', host))
 
 
+def d_codex_tools_empty(frame, env):
+    """Connected Tools in a Codex chat with no servers or apps set up (#746):
+    only The Chat Place's session tools, then the line saying why, with
+    Details saying how to add one. A Claude chat checked earlier had 4."""
+    from thechatplace.providers.codex_tools import CodexTool
+    from thechatplace.ui.dialogs import ConnectedToolsDialog
+    from thechatplace.ui.codex_tools_host import CodexConnectedTools
+    s_main_codex_owned(frame, env)
+    frame.connected_tool_counts['Claude'] = 4
+    host = CodexConnectedTools(frame, frame._open)
+    host.load = lambda done: done([CodexTool('ccd_session_mgmt', 'connected', off_for_chat=False,
+                                             is_session_tools=True)], '')
+    return lambda: frame._modal(ConnectedToolsDialog(frame, 'Codex review', host))
+
+
 def d_codex_commands(frame, env):
     from thechatplace.ui.codex_extras import COMMANDS
     from thechatplace.ui.dialogs import CommandPickerDialog
@@ -2727,6 +2742,8 @@ SURFACES = {
     "ask-aside": ("dialog", d_ask_aside, "Ask Aside: questions about a chat, one answered"),
     "codex-aside": ("dialog", d_codex_aside, "Codex Ask Aside using the shared question history"),
     "codex-tools": ("dialog", d_codex_tools, "Codex MCP selection through explicitly authorised copies"),
+    "codex-tools-empty": ("dialog", d_codex_tools_empty,
+                          "Codex Connected Tools with none set up: why, and how to add one"),
     "codex-commands": ("dialog", d_codex_commands, "Codex commands and explicit skills"),
     "codex-collaboration": ("dialog", d_codex_collaboration, "Choose Codex Plan or Default mode"),
     "codex-rewind": ("dialog", d_codex_rewind, "Codex Retry from Here with files left unchanged"),
@@ -2894,6 +2911,7 @@ DIALOG_CLASSES = {
     "ask-aside": "AskAsideDialog",
     "codex-aside": "AskAsideDialog",
     "codex-tools": "ConnectedToolsDialog",
+    "codex-tools-empty": "ConnectedToolsDialog",
     "codex-commands": "CommandPickerDialog",
     "codex-collaboration": "SingleChoiceDialog",
     "codex-rewind": "RewindDialog",

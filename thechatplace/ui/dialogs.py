@@ -6445,6 +6445,9 @@ class ConnectedToolsDialog(wx.Dialog):
         self.rows = []
         self.loaded = False
         self.load_error = ""
+        #: No tools of the user's own, only perhaps The Chat Place's session
+        #: tools: the list then ends with a line saying why (#746).
+        self._empty = False
         #: Why an action must wait ("" when none must).
         self.busy = ""
         sizer = wx.BoxSizer(wx.VERTICAL)
@@ -6517,7 +6520,13 @@ class ConnectedToolsDialog(wx.Dialog):
             if self.new_chats_btn.GetLabel() != wanted:
                 self.new_chats_btn.SetLabel(wanted)
         if server is None:
-            self.details.ChangeValue(self.load_error or self.host.note())
+            if self.loaded and not self.load_error and self._empty:
+                # The line saying there's nothing: how to add one (#746).
+                from ..connected_tools_help import empty_help
+                text = empty_help(self._provider()) + "\n\n" + self.host.note()
+            else:
+                text = self.load_error or self.host.note()
+            self.details.ChangeValue(text)
             self.details.SetInsertionPoint(0)
             return
         lines = [server.text()]
@@ -6540,17 +6549,36 @@ class ConnectedToolsDialog(wx.Dialog):
         self.details.ChangeValue("\n".join(lines))
         self.details.SetInsertionPoint(0)
 
-    def _fill(self, rows, select: int = 0):
+    def _provider(self) -> str:
+        return getattr(self.host, 'provider_name', 'Claude')
+
+    def _tool_counts(self):
+        """Each provider's count from its last read, kept by the window for
+        this run (#746), or None where there's no window to keep it."""
+        counts = getattr(getattr(self.host, 'frame', None), 'connected_tool_counts', None)
+        return counts if isinstance(counts, dict) else None
+
+    def _fill(self, rows, select=None):
+        """Show ``rows``, on row ``select``. None, as when the dialog opens,
+        is the first row, or the line saying why there are none (#746)."""
+        from ..connected_tools_help import empty_line, own_tools
         self.rows = list(rows or [])
         self.loaded = True
         self.load_error = ""
-        if self.rows:
-            self.list.Set([r.text() for r in self.rows])
-            self.list.SetSelection(max(0, min(select, len(self.rows) - 1)))
-        else:
-            self.list.Set([getattr(self.host, 'provider_name', 'Claude') +
-                           " has no connected tools in this chat's folder."])
-            self.list.SetSelection(0)
+        mine = own_tools(self.rows)
+        self._empty = not mine
+        counts = self._tool_counts()
+        if counts is not None:
+            counts[self._provider()] = len(mine)
+        strings = [r.text() for r in self.rows]
+        if self._empty:
+            # A row of its own after any of The Chat Place's session tools, so
+            # it's what's read as the list opens; no tool is selected on it.
+            strings.append(empty_line(self._provider(), counts))
+            if select is None:
+                select = len(self.rows)
+        self.list.Set(strings)
+        self.list.SetSelection(max(0, min(select or 0, len(strings) - 1)))
         self._name_list()
         refresh_list_item(self.list)  # Orca: the row changed under it
         self._show_selected()
@@ -6570,7 +6598,7 @@ class ConnectedToolsDialog(wx.Dialog):
         came out: focus stays on the button, so nothing else would."""
         self.reload(self.list.GetSelection(), announce=True)
 
-    def reload(self, select: int = 0, announce: bool = False):
+    def reload(self, select=None, announce: bool = False):
         from ..claude_mcp import tools_summary
         if self.busy:
             self._tell(self.busy, back_to=self.refresh_btn)
@@ -6591,7 +6619,9 @@ class ConnectedToolsDialog(wx.Dialog):
             else:
                 self._fill(rows, select)
             if announce:
-                self._feedback(self.load_error or tools_summary(self.rows))
+                # With nothing of the user's, the reason, as the list's row says it.
+                self._feedback(self.load_error or (self.list.GetString(len(self.rows))
+                                                   if self._empty else tools_summary(self.rows)))
         self.host.load(done)
 
     # -- keys -------------------------------------------------------------------

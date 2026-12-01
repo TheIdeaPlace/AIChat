@@ -235,6 +235,79 @@ def test_a_list_that_comes_back_as_nothing_doesnt_stick_on_reading(frame):
         dialog.Destroy()
 
 
+def test_an_empty_codex_list_says_why_and_how_to_add_one(frame, env, monkeypatch):
+    """Nothing set up in Codex (#746): the list's one row says so, and the
+    Claude count from earlier; Details says where tools come from; Refresh
+    says the same row; and no tool is selected on it."""
+    from thechatplace.connected_tools_help import GUIDE_SECTION
+    from thechatplace.ui.codex_tools_host import CodexConnectedTools
+    from thechatplace.ui.dialogs import ConnectedToolsDialog
+    select(frame, "Tools probe")
+    _connected_tools(frame, monkeypatch, lambda dialog: None)  # Claude's four
+    assert frame.connected_tool_counts == {"Claude": 4}
+    host = CodexConnectedTools(frame, _codex_info())
+    host.load = lambda done: done([], "")
+    said = []
+    dialog = ConnectedToolsDialog(frame, "Chat", host, feedback=said.append)
+    try:
+        line = dialog.list.GetString(0)
+        assert dialog.list.GetCount() == 1 and dialog.list.GetSelection() == 0
+        assert line.startswith("Codex has no connected tools set up yet. The last Claude chat "
+                               "you checked has 4 connected tools.")
+        assert dialog.list.GetName() == "Connected tools, 0"  # a label, never the message
+        details = dialog.details.GetValue()
+        assert "codex mcp add" in details and GUIDE_SECTION in details
+        assert details.endswith(host.note())
+        assert frame.connected_tool_counts == {"Claude": 4, "Codex": 0}
+        dialog.on_refresh()
+        assert pump(lambda: said)
+        assert said == [line]
+        dialog.on_sign_in()
+        assert env["boxes"][-1] == "Select a connected tool to sign in to first."
+    finally:
+        dialog.Destroy()
+
+
+def test_session_tools_alone_still_say_none_are_set_up(frame, env):
+    """The Chat Place's own tools aren't the user's: the line comes after
+    them and is where the list opens (#746)."""
+    from thechatplace.providers.codex_tools import CodexTool
+    from thechatplace.ui.codex_tools_host import CodexConnectedTools
+    from thechatplace.ui.dialogs import ConnectedToolsDialog
+    host = CodexConnectedTools(frame, _codex_info())
+    session_tools = CodexTool("ccd_session_mgmt", "connected", off_for_chat=False,
+                              is_session_tools=True)
+    host.load = lambda done: done([session_tools], "")
+    dialog = ConnectedToolsDialog(frame, "Chat", host)
+    try:
+        assert dialog.list.GetStrings()[0] == session_tools.text()
+        assert dialog.list.GetString(1).startswith("Codex has no connected tools set up yet.")
+        assert dialog.list.GetSelection() == 1 and dialog._selected() is None
+        assert "codex mcp add" in dialog.details.GetValue()
+        dialog.list.SetSelection(0)
+        dialog._show_selected()
+        assert dialog._selected() is session_tools
+        assert "codex mcp add" not in dialog.details.GetValue().split("\n\n")[0]
+        # A tool that's set up, even off for this chat, isn't "none".
+        dialog._fill([CodexTool("notes", "off"), session_tools])
+        assert dialog.list.GetCount() == 2 and not dialog._empty
+        assert dialog.list.GetSelection() == 0
+    finally:
+        dialog.Destroy()
+
+
+def test_an_empty_claude_list_says_where_claudes_tools_come_from(frame, env, monkeypatch):
+    env["mcp"]["servers"] = []
+    select(frame, "Tools probe")
+
+    def drive(dialog):
+        return dialog.list.GetStrings(), dialog.details.GetValue()
+    rows, details = _connected_tools(frame, monkeypatch, drive)
+    assert rows[-1].startswith("Claude has no connected tools in this chat's folder.")
+    assert "claude mcp add" in details and ".mcp.json" in details and "claude.ai" in details
+    assert frame.connected_tool_counts["Claude"] == 0
+
+
 def _codex_frame(record=None, work=None):
     from types import SimpleNamespace
     return SimpleNamespace(store=SimpleNamespace(get=lambda *a, **k: record),
@@ -402,6 +475,9 @@ def test_delete_in_a_codex_chat_checks_first_as_the_button_does(frame, env, monk
     monkeypatch.setattr(host, "set_off", lambda *a: pytest.fail("Delete made a copy"))
     dialog = ConnectedToolsDialog(frame, "Chat", host)
     try:
+        # It opens on the line saying there are no tools of the user's (#746).
+        assert dialog.list.GetSelection() == 1
+        dialog.list.SetSelection(0)
         _key(dialog, wx.WXK_DELETE)
         assert env["boxes"][-1] == f"{session_tools.label} can't be turned off here."
         dialog.busy = "Still reading the connected tools. Try again in a moment."
@@ -809,7 +885,7 @@ def test_the_chat_places_own_tools_cant_be_turned_off_for_new_chats(frame, env, 
     monkeypatch.setattr(wx, "MessageBox", lambda text, *a, **k: boxes.append(text) or wx.OK)
 
     def drive(dialog):
-        dialog._fill([McpServer(SERVER_NAME, "connected", source="dynamic")])
+        dialog._fill([McpServer(SERVER_NAME, "connected", source="dynamic")], 0)
         dialog.on_toggle_new_chats()
     _connected_tools(frame, monkeypatch, drive)
     assert boxes and boxes[0].endswith("can't be turned off here.")
