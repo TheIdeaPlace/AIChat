@@ -1186,6 +1186,17 @@ def test_an_old_claude_code_is_told_to_update():
     assert cli.exit_message(3, "") == "Claude exited without finishing the turn (exit code 3)."
 
 
+@pytest.mark.parametrize("code", [1073807364, -3221159932])
+def test_windows_ending_claude_at_restart_is_said_in_words(code):
+    """bld13: after the VM restarted, a chat said "(exit code 1073807364)",
+    a number that means nothing to anyone. That's Windows ending the process
+    (0x40010004), as it does at restart or sign-out."""
+    text = cli.exit_message(code, "")
+    assert text == ("Claude was closed before it finished the turn, when Windows restarted "
+                    "or signed out.")
+    assert "exit code" not in text and str(code) not in text
+
+
 def _with_answer(events_list, runner_box):
     """on_event that answers a permission at once, recording whether it went."""
     def on_event(event):

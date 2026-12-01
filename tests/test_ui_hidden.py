@@ -10699,6 +10699,41 @@ def _alt_enter(frame, monkeypatch, focus):
     return event.GetSkipped()
 
 
+def _key(frame, monkeypatch, focus, code, alt=False, ctrl=False):
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: focus))
+    event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+    event.SetKeyCode(code)
+    event.SetUnicodeKey(code if code < wx.WXK_START else 0)
+    event.SetAltDown(alt)
+    event.SetControlDown(ctrl)
+    frame._on_char_hook(event)
+    return event.GetSkipped()
+
+
+@pytest.mark.skipif(wx.Platform == "__WXMAC__", reason="a Mac has no access keys")
+def test_alt_y_and_ctrl_enter_in_a_chat_with_no_reply_box_say_so(frame, env, monkeypatch):
+    """bld13: in a chat that can't be replied to here, Alt+Y went to the
+    messages list's type-ahead and Ctrl+Enter did nothing. Both now say
+    there's no reply box and where to find why, and leave focus be."""
+    select(frame, "Blocked one")  # a desktop app session: read-only here
+    frame.on_open_session()
+    settle(frame)
+    assert not frame._can_edit(frame._open)
+    env["feedback"].clear()
+    assert not _key(frame, monkeypatch, frame.chat_list, ord("Y"), alt=True)
+    assert env["feedback"][-1] == frame.NO_REPLY_BOX
+    env["feedback"].clear()
+    assert not _key(frame, monkeypatch, frame.desktop_note, wx.WXK_RETURN, ctrl=True)
+    assert env["feedback"][-1] == frame.NO_REPLY_BOX
+    # A chat you can reply to: Alt+Y is Your message's, as ever.
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    settle(frame)
+    env["feedback"].clear()
+    _key(frame, monkeypatch, frame.chat_list, ord("Y"), alt=True)
+    assert frame.NO_REPLY_BOX not in env["feedback"]
+
+
 @atk
 def test_alt_l_and_alt_m_go_to_the_lists_not_their_scroll_panes(frame, env):
     """On Linux the list labels' access keys go to the lists' tree views,

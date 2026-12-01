@@ -9611,6 +9611,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # character instead: _on_reply_area_char).
         if not isinstance(focus, wx.TextCtrl) and self._access_key_from_reply_area(event, focus):
             return
+        # Alt+Y is Your message's key; in a chat with no reply box it found
+        # nothing, and the letter went to the list's type-ahead (bld13).
+        if (key in (ord("Y"), ord("y")) and event.AltDown() and not ctrl
+                and not event.ShiftDown() and wx.Platform != "__WXMAC__"
+                and self._says_no_reply_box(focus)):
+            return
 
         if key in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER):
             if ctrl and event.AltDown() and not event.ShiftDown():
@@ -9641,6 +9647,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 return
             if ctrl and focus is self.chat_list and self._selected_queued() is not None:
                 self.send_queued_now()  # Send Now on a queued message
+                return
+            if (ctrl and not event.AltDown() and not event.ShiftDown()
+                    and self._says_no_reply_box(focus)):
                 return
             if not ctrl and not event.AltDown() and focus is self.session_list:
                 self.on_open_session()
@@ -9779,6 +9788,26 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
     def focus_status(self):
         """Ctrl+9, and the last F6 stop: the status bar's first part."""
         self.status_parts.focus_first()
+
+    #: Said for Alt+Y or Ctrl+Enter in a chat with no reply box (bld13).
+    NO_REPLY_BOX = ("This chat has no reply box: it can't be replied to here. Ctrl+3 goes to "
+                    "About replying, which says why and what you can do.")
+
+    def _says_no_reply_box(self, focus) -> bool:
+        """Alt+Y or Ctrl+Enter with a chat open that can't be replied to here:
+        say so, and leave focus where it is (bld13's acceptance test, where
+        Alt+Y went to the list's type-ahead and Ctrl+Enter did nothing). True
+        if it was said. Not from a box you can type in, which may want the key
+        itself, nor with no chat open."""
+        if self._open is None or self._can_edit(self._open):
+            return False
+        if isinstance(focus, wx.TextCtrl) and focus.IsEditable():
+            return False
+        if focus is not None and not self._is_in_session_view(focus) \
+                and focus is not self.session_list:
+            return False
+        self._feedback(self.NO_REPLY_BOX)
+        return True
 
     def _bind_reply_area_access_keys(self) -> None:
         """The text boxes in the two reply areas pass on an access key their

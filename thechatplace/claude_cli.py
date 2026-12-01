@@ -1604,8 +1604,20 @@ def exit_message(returncode, detail: str) -> str:
         return (f"Claude Code is too old for The Chat Place: it doesn't know the option "
                 f"{unknown.group(1)}. Update it (in a terminal, run: claude update), then "
                 "send again. The Chat Place is checked with Claude Code 2.1.286.")
-    message = f"Claude exited without finishing the turn (exit code {returncode})."
+    if returncode in _WINDOWS_ENDED_IT:
+        # The number means nothing to anyone reading it (bld13's acceptance
+        # test): Windows ended the process, as it does when it restarts or
+        # signs out. Other codes keep their number, for bug reports.
+        message = ("Claude was closed before it finished the turn, when Windows restarted "
+                   "or signed out.")
+    else:
+        message = f"Claude exited without finishing the turn (exit code {returncode})."
     return f"{message} {detail}" if detail else message
+
+
+#: 0x40010004, DBG_TERMINATE_PROCESS: the exit code of a process Windows
+#: ended at restart or sign-out, as an unsigned or a signed number.
+_WINDOWS_ENDED_IT = (0x40010004, 0x40010004 - (1 << 32))
 
 
 class TurnRunner:
