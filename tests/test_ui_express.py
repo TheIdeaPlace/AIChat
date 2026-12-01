@@ -347,8 +347,17 @@ def test_a_failed_send_keeps_the_text(frame, env, dialog, monkeypatch):
     assert frame._express_open
 
 
+def newest_first(frame):
+    """Express in the session list's order, newest first: these tests are
+    about the order holding, not about which order it is."""
+    from thechatplace.sessions import SORT_NEWEST
+    frame.speech.express_order = express_text.ORDER_LIST
+    frame.speech.session_order = SORT_NEWEST
+
+
 def test_the_order_holds_while_you_are_in_the_list(frame, env):
     replies(env)
+    newest_first(frame)
     turn_on(frame)
     open_express(frame)
     before = list(frame._express_keys)
@@ -371,6 +380,7 @@ def test_a_chat_finishing_while_you_are_in_the_list_doesnt_move_your_row(frame, 
     from fake_env import add_desktop
     from thechatplace import hub
     replies(env)
+    newest_first(frame)
     turn_on(frame)
     open_express(frame)
     before = list(frame._express_keys)
@@ -457,7 +467,8 @@ def test_columns_dialog_opens_expresss_own(frame, env, monkeypatch):
     monkeypatch.setattr(dialogs.SessionColumnsDialog, "ShowModal", show)
     frame.on_session_columns()
     assert seen["title"] == "Express Columns"
-    assert "Status (needs you, working or idle)" in seen["available"]
+    # Status is shown at first now; Kind is one still to add.
+    assert "Kind (desktop app, Cowork, terminal or The Chat Place)" in seen["available"]
     assert frame.speech.express_fields == ["status", "title"]
     first = frame._express_rows[frame._express_keys[0]]
     assert frame.chat_list.GetString(0) == express_text.row_text(first, ["status", "title"])
