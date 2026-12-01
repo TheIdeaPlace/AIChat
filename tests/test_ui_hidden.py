@@ -10730,23 +10730,34 @@ def test_alt_y_and_ctrl_enter_in_a_chat_with_no_reply_box_say_so(frame, env, mon
     settle(frame)
     assert not frame._can_edit(frame._open)
     alt_y = wx.Platform != "__WXMAC__"
-    places = [frame.chat_list, frame.desktop_note, frame.reply_claude_btn, frame.continue_btn]
-    for place in places:
-        env["feedback"].clear()
-        assert not _key(frame, monkeypatch, place, wx.WXK_RETURN, ctrl=True), place
-        assert env["feedback"] == [said], place
-        _key_up(frame, place)
+    buttons = [frame.reply_claude_btn, frame.continue_btn]
+    for place in [frame.chat_list, frame.desktop_note] + buttons:
+        if place not in buttons:
+            env["feedback"].clear()
+            assert not _key(frame, monkeypatch, place, wx.WXK_RETURN, ctrl=True), place
+            assert env["feedback"] == [said], place
+            _key_up(frame, place)
         if alt_y:
             env["feedback"].clear()
             assert not _key(frame, monkeypatch, place, ord("Y"), alt=True), place
             assert env["feedback"] == [said], place
             _key_up(frame, place)
-    # Held down, it's said once; let go, it's said again.
+    # Ctrl+Enter on a button is the button's: a button takes it as Enter.
+    for button in buttons:
+        env["feedback"].clear()
+        _key(frame, monkeypatch, button, wx.WXK_RETURN, ctrl=True)
+        assert said not in env["feedback"], button
+    # Held down, it's said once; let go, or move away, and it's said again.
+    # On a Mac no key-up comes while Command is held, so each press is said.
+    once = wx.Platform != "__WXMAC__"
     env["feedback"].clear()
     for _ in range(3):
         _key(frame, monkeypatch, frame.chat_list, wx.WXK_RETURN, ctrl=True)
-    assert env["feedback"] == [said]
+    assert env["feedback"] == ([said] if once else [said] * 3)
     _key_up(frame, frame.chat_list)
+    env["feedback"].clear()
+    _key(frame, monkeypatch, frame.chat_list, wx.WXK_RETURN, ctrl=True)
+    frame._forget_no_reply_box_key()  # focus moved before the key-up came
     _key(frame, monkeypatch, frame.chat_list, wx.WXK_RETURN, ctrl=True)
     assert env["feedback"] == [said, said]
     _key_up(frame, frame.chat_list)

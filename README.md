@@ -471,8 +471,8 @@ too).
   the reply box. While a turn is running, Ctrl+Alt+Enter steers instead (see
   [Steering a running turn](#steering-a-running-turn)). For a desktop app or terminal session the same place holds a read-only note
   saying where you reply, with Open in Claude and Continue Here as they apply. In such a chat,
-  Alt+Y and Ctrl+Enter (from its messages or that note) say it has no reply box, and that Ctrl+3
-  goes to the note; your focus stays where it is.
+  Alt+Y (from its messages, that note or its buttons) and Ctrl+Enter (from its messages or that
+  note) say it has no reply box, and that Ctrl+3 goes to the note; your focus stays where it is.
 - **Commands and skills** (Ctrl+/, the Commands button after Stop, or Chat, Insert Command
   or Skill), in The Chat Place's own Claude and Codex sessions (not yet for Copilot chats). Claude offers a searchable list of your skills and custom commands, then Claude Code's own
   (/compact, /context, /code-review and the rest), each with its description and what it
