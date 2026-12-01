@@ -109,7 +109,8 @@ from ..updater import (AVAILABLE, FAILED, CheckResult, UpdateService, installed_
 from . import gtk_a11y, mac_a11y
 from .sizes import dialog_size, dip
 from .a11y import (announce_list_emptied, refresh_list_item, set_accessible_name,
-                   set_empty_list_text, set_list_items_accessible, set_voiceover_menu)
+                   set_empty_list_text, set_list_description, set_list_items_accessible,
+                   set_voiceover_menu)
 from .notify import Notifier
 from .statusbar import StatusParts
 from .codex_chats import CodexChats
@@ -971,8 +972,14 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # What goes with the next message (#22): shown only when there's
         # something; Delete removes the selected one.
         self.attach_list = wx.ListBox(self.own_reply, style=wx.LB_SINGLE)
-        set_accessible_name(self.attach_list, "Attachments, Delete removes one")
-        set_empty_list_text(self.attach_list, "No attachments")
+        # Its name is "Attachments"; the files are its rows, and the hint its
+        # description (bld13's acceptance test). Named through its accessible
+        # too: it has no label of its own, and Windows otherwise named it from
+        # the text before it, the turn's status.
+        set_accessible_name(self.attach_list, "Attachments")
+        set_list_items_accessible(self.attach_list, lambda: "Attachments", lambda index: None,
+                                  empty_text="No attachments")
+        set_list_description(self.attach_list, "Delete removes one")
         self.attach_list.SetMinSize(dip(self, LIST_MIN_WIDTH, 48))  # see session_list
         osizer.Add(self.attach_list, 0, wx.EXPAND | wx.TOP, 6)
         self.attach_list.Hide()
@@ -4990,10 +4997,16 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return None
         return info, own
 
-    def _change_setting(self, title: str, prompt: str, choices, now: str):
+    def _change_setting(self, title: str, prompt: str, choices, now: str, now_label: str = ""):
         """The value chosen from ``choices`` ((value, label) pairs), with the
-        current one marked and selected; None if cancelled or unchanged."""
+        current one marked "(now)" and selected; None if cancelled or
+        unchanged. ``prompt`` is the list's label alone ("Model for X:"):
+        when the current value isn't one of the choices, so nothing can be
+        marked, ``now_label`` is added to it ("Model for X, now Copilot's
+        own:"), as that's the one place left to say it (bld13)."""
         values = [value for value, _label in choices]
+        if now not in values and now_label and prompt.endswith(":"):
+            prompt = f"{prompt[:-1]}, now {now_label}:"
         labels = [f"{label} (now)" if value == now else label for value, label in choices]
         index = self._choose(title, prompt, labels,
                              selection=values.index(now) if now in values else None)
@@ -5033,10 +5046,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return
         info, own = found
         model = self._change_setting("Change Model",
-                                     f"Model for {info.title}, now {model_label(own.model)}:",
+                                     f"Model for {info.title}:",
                                      # Fable too for a chat on API credits
                                      # (#658), and on a plan with Fable (#722).
-                                     self._claude_models(own), own.model)
+                                     self._claude_models(own), own.model,
+                                     now_label=model_label(own.model))
         if model is None:
             return
         # own's id, not info's: Claude may have given the session another id
@@ -5084,8 +5098,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         now = normalize_permission_mode(own.permission_mode)
         mode = self._change_setting(
             "Change Permission Mode",
-            f"Permission mode for {info.title}, now {mode_label(now)}:",
-            PERMISSION_MODES, now)
+            f"Permission mode for {info.title}:",
+            PERMISSION_MODES, now, now_label=mode_label(now))
         if mode is None:
             return
         if not self._store_write(self.store.update, own.cli_session_id, permission_mode=mode):
@@ -5217,7 +5231,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         info, own = found
         effort = self._change_setting(
             "Change Effort",
-            f"Effort for {info.title}, now {effort_label(own.effort)}. {EFFORT_NOTE}",
+            f"Effort for {info.title}. {EFFORT_NOTE}",
             EFFORTS, own.effort)
         if effort is None:
             return
@@ -5843,8 +5857,6 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if paths:
             self.attach_list.Set([os.path.basename(p) for p in paths])
             self.attach_list.SetSelection(0)
-            set_accessible_name(self.attach_list,
-                                f"{attachments.describe(paths)}. Delete removes one")
         if self.attach_list.IsShown() != bool(paths):
             self.attach_list.Show(bool(paths))
             self.own_reply.Layout()

@@ -774,7 +774,7 @@ class LiveWindow(Window):
         self.flush()
         done(result, error)
 
-    def _change_setting(self, title, prompt, choices, now):
+    def _change_setting(self, title, prompt, choices, now, now_label=''):
         return self.selected
 
     def _store_write(self, method, *args, **kwargs):

@@ -78,7 +78,7 @@ def test_connected_tools_lists_each_tool_in_words(frame, env, monkeypatch):
 
     def drive(dialog):
         assert dialog.GetTitle() == "Connected Tools: Tools probe"
-        assert dialog.list.GetName() == "Connected tools, 4"
+        assert dialog.list.GetName() == "Connected tools"  # its label; the count is the list's own
         details = dialog.details.GetValue()
         return list(dialog.list.GetStrings()), details
     rows, details = _connected_tools(frame, monkeypatch, drive)

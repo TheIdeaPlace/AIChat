@@ -806,7 +806,7 @@ def test_change_permission_mode_offers_plan_and_leaves_it_with_a_grant(frame, en
     frame.sessions = SessionController([ClaudeConversations(), CodexProvider(connection, runtime=service)])
     info = record.to_info()
     asked, answers = [], [CODEX_PLAN, ('workspace-write', 'on-request', 'user')]
-    def change_setting(title, prompt, choices, now):
+    def change_setting(title, prompt, choices, now, now_label=''):
         asked.append((prompt, choices, now))
         return answers.pop(0)
     monkeypatch.setattr(frame, '_selected_session', lambda: info)

@@ -315,7 +315,7 @@
     23
    ],
    "best": [
-    161,
+    150,
     23
    ],
    "depth": 0,
@@ -354,7 +354,7 @@
     23
    ],
    "best": [
-    156,
+    109,
     23
    ],
    "depth": 0,
@@ -462,7 +462,7 @@
   {
    "class": "TextCtrl",
    "name": "About permissions",
-   "label": "The permission mode decides what Claude may do without asking. When Claude asks for permission, asks you a question or has a plan for you to approve, the turn waits: The Chat Place announces it, the session shows as needing you, and Ctrl+Shift+A answers. Effort is how hard Claude thinks; models that don't support effort levels ignore it. File, Change Permission Mode and Change Effort change them later.",
+   "label": "The permission mode decides what Claude may do without asking. When Claude asks for permission, asks you a question or has a plan for you to approve, the turn waits: The Chat Place announces it, the session shows as needing you, and Ctrl+Shift+A answers. Effort is how hard Claude thinks; models that don't support effort levels ignore it. Change Permission Mode and Change Effort, in Chat, Chat Settings, change them later.",
    "rect": [
     12,
     371,
@@ -477,7 +477,7 @@
    "parent": -1,
    "enabled": true,
    "problems": [],
-   "value": "Codex uses your ChatGPT sign-in. Choose a model and effort level, or leave the configured defaults. Choose read-only or allow edits in this folder, with human or automatic approval review. Human requests appear in Answer. Permissions are verified before sending. Automatic approval review lets Codex review eligible requests instead of asking you. It can deny requests, and does not grant unrestricte"
+   "value": "Codex uses your ChatGPT sign-in. Choose a model and effort level, or leave them on Codex's default. Choose read-only or allow edits in this folder, with human or automatic approval review. Human requests appear in Answer. Permissions are verified before sending. Automatic approval review lets Codex review eligible requests instead of asking you. It can deny requests, and does not grant unrestricte"
   },
   {
    "class": "StaticText",
