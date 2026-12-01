@@ -98,35 +98,65 @@ def test_codex_reads_chats_active_since_first():
     """Codex reads a few histories a pass: a chat active since it was read
     is read before the round of unchanged ones, so its row isn't left blank
     behind them, and the round's place isn't moved by it."""
-    from test_codex_provider import history, history_pages, thread
+    from test_codex_provider import thread
     from thechatplace.providers.codex import CodexProvider, session_from_thread
-
-    class Histories:
-        calls = []
-
-        def request(self, method, params):
-            if method == "thread/read":
-                self.calls.append(params["threadId"])
-            pages = history_pages(history(params["threadId"]))
-            return pages[{"thread/read": 0, "thread/turns/list": 1, "thread/items/list": 2}[method]]
-
-    connection = Histories()
+    connection = _Histories()
     provider = CodexProvider(connection)
-    provider.LAST_READ_BUDGET = 1
+    provider.LAST_READ_BUDGET = 2
     rows = [session_from_thread(thread(str(i)), False) for i in range(4)]
-    for _ in range(4):
+    for _ in range(2):
         provider.fill_last_messages(rows)
-    assert connection.calls == ["0", "1", "2", "3"]
-    # Every row is due its routine re-read, and the round is back at "0";
-    # "3" has been active since, so it goes first.
+    assert sorted(connection.calls) == ["0", "1", "2", "3"]
+    cursor = provider._last_cursor
+    # Every row is due its routine re-read; "3" has been active since, so
+    # it goes first, and the round reads one more from where it was.
     provider.LAST_MESSAGE_SECONDS = 0
     rows[3].last_activity_ms += 1
     provider.fill_last_messages(rows)
-    assert connection.calls[-1] == "3"
+    assert connection.calls[-2] == "3"
+    assert connection.calls[-1] == str(cursor % 4)
     assert rows[3].last_message == "Codex: Ready"
-    # Reading it didn't move the round: "0" is next, as it was.
-    provider.fill_last_messages(rows)
-    assert connection.calls[-1] == "0"
+
+
+def test_codex_reads_a_new_chat_on_the_next_pass():
+    """A chat never read, the newest, is read next, not when the round
+    reaches it: until then it has no line and isn't in Express."""
+    from test_codex_provider import thread
+    from thechatplace.providers.codex import CodexProvider, session_from_thread
+    connection = _Histories()
+    provider = CodexProvider(connection)
+    provider.LAST_READ_BUDGET = 8
+    rows = [session_from_thread(thread(str(i)), False) for i in range(200)]
+    for _ in range(40):
+        provider.fill_last_messages(rows)
+    mark = len(connection.calls)
+    new = session_from_thread(thread("new"), False)
+    new.last_activity_ms = max(r.last_activity_ms for r in rows) + 1
+    provider.fill_last_messages([new] + rows)
+    assert connection.calls[mark] == "new" and new.last_message == "Codex: Ready"
+
+
+def test_codex_busy_chats_never_stop_the_round():
+    """However many chats are working (each active since its last read),
+    one read a pass always goes to the round, so the rest are still read."""
+    from test_codex_provider import thread
+    from thechatplace.providers.codex import CodexProvider, session_from_thread
+    connection = _Histories()
+    provider = CodexProvider(connection)
+    provider.LAST_READ_BUDGET = 8
+    rows = [session_from_thread(thread(str(i)), False) for i in range(40)]
+    for _ in range(10):
+        provider.fill_last_messages(rows)
+    provider.LAST_MESSAGE_SECONDS = 0
+    mark = len(connection.calls)
+    # Twelve chats busy, more than a pass's budget, for as many passes as
+    # there are chats: the round still gets to every quiet one.
+    for _ in range(len(rows)):
+        for busy in rows[:12]:
+            busy.last_activity_ms += 1
+        provider.fill_last_messages(rows)
+    quiet = {str(i) for i in range(12, 40)}
+    assert quiet <= set(connection.calls[mark:])
 
 
 class _Histories:
@@ -180,7 +210,7 @@ def test_codex_a_chat_whose_read_keeps_failing_doesnt_stop_the_rest():
     from thechatplace.providers.codex import CodexProvider, session_from_thread
     connection = _Histories()
     provider = CodexProvider(connection)
-    provider.LAST_READ_BUDGET = 1
+    provider.LAST_READ_BUDGET = 2
     rows = [session_from_thread(thread(str(i)), False) for i in range(3)]
     for _ in range(3):
         provider.fill_last_messages(rows)

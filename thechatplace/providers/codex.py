@@ -593,6 +593,15 @@ class CodexProvider:
         refreshed. Round-robin budgeting prevents a large catalog starving old
         rows. A read failure stops this pass rather than spawning reconnects for
         every remaining history (#184) (#171).
+
+        Which first (#737): chats with no line to show (never read, pushed out
+        of the cache, or active since a read that worked), newest activity
+        first, take up to ``LAST_READ_BUDGET - 1`` reads, so a new or working
+        chat has its line by the next pass. The rest of the budget, always at
+        least one read, goes to the round-robin, which alone moves the cursor:
+        however many chats are busy, every chat is still read in turn. A chat
+        whose last read failed waits for the round-robin, so it can't end
+        every pass first.
         """
         rows = list(sessions)
         now = time.monotonic()
@@ -607,18 +616,13 @@ class CodexProvider:
             self._from_cache(info, cache.get(info.identity))
         reads = 0
         turn = [(start + offset) % len(rows) for offset in range(len(rows))]
-        # Chats read before and active since go first: their line is blank
-        # until they're read again, and they're the ones Express and the
-        # Last message column are there for (#737). Only those: a chat never
-        # read (or pushed out of the cache) waits its turn in the round-robin,
-        # which alone moves the cursor, so a busy chat can't starve the rest;
-        # nor one whose last read failed, which would end every pass first.
-        def changed_since_read(i):
+        def no_line_yet(i):
             cached = cache.get(rows[i].identity)
-            return bool(cached and cached[0] != rows[i].last_activity_ms and not cached[3])
-        changed = [i for i in turn if changed_since_read(i)]
-        moved = set(changed)
-        for index in changed + [i for i in turn if i not in moved]:
+            return cached is None or (cached[0] != rows[i].last_activity_ms and not cached[3])
+        first = sorted((i for i in range(len(rows)) if no_line_yet(i)),
+                       key=lambda i: -rows[i].last_activity_ms)[:max(self.LAST_READ_BUDGET - 1, 0)]
+        moved = set(first)
+        for index in first + [i for i in turn if i not in moved]:
             info = rows[index]
             cached = cache.get(info.identity)
             if (cached and cached[0] == info.last_activity_ms

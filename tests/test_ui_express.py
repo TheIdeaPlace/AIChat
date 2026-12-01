@@ -178,7 +178,6 @@ def test_the_row_you_are_on_holds_while_its_chat_works(frame, env):
     _set_chat(frame, "Quiet one", state=WORKING, last_message="Claude: Step one")
     frame._express_fill(frozen=True)
     on = row_of(frame, "Quiet one")
-    frame._express_on = frame._express_keys[on]
     shown = frame.chat_list.GetString(on)
     assert "Step one" in shown
     _set_chat(frame, "Quiet one", last_message="Claude: Step two", last_reply="Step two")

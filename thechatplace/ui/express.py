@@ -48,11 +48,10 @@ class ExpressView:
         #: The chats in the list, in its order, and each row's chat.
         self._express_keys: List[str] = []
         self._express_rows = {}
-        #: What each row should say now, the chats and their bases as they
-        #: are now, and the row you're on (``_express_fill``, ``_express_on_select``).
+        #: What each row should say now, and the chats and their bases as
+        #: they are now (``_express_fill``, ``_express_on_select``).
         self._express_lines = {}
         self._express_fresh = ({}, {})
-        self._express_on = None
         self._express_select_bound = False
         #: View, Sort Express's radio items, by order (``_fill_express_sort_menu``).
         self.express_sort_items = {}
@@ -134,7 +133,6 @@ class ExpressView:
         self._express_keys = []
         self._express_rows = {}
         self._express_steady = {}
-        self._express_on = None
         self.own_reply.Hide()
         self.desktop_reply.Hide()
         self.express_note_panel.Show()
@@ -250,13 +248,18 @@ class ExpressView:
         elif (keys and not select_first and set(keys) == set(self._express_keys)
                 and len(keys) == len(self._express_keys) and selected in keys):
             # The same chats in another order (Sort Express): rewritten where
-            # they are, not reset, which would make the list read again before
-            # the selection moves to your chat's new place.
+            # they are, not reset, which would make the list read again. Your
+            # chat's new row first, then the selection moves to it, and only
+            # then the others: rewriting a selected row selects it again (wx
+            # on Windows), which would read another chat on your old row.
+            mine = keys.index(selected)
+            if self.chat_list.GetString(mine) != lines[mine]:
+                self.chat_list.SetString(mine, lines[mine])
+            if self.chat_list.GetSelection() != mine:
+                self.chat_list.SetSelection(mine)
             for i, line in enumerate(lines):
-                if self.chat_list.GetString(i) != line:
+                if i != mine and self.chat_list.GetString(i) != line:
                     self.chat_list.SetString(i, line)
-            if self.chat_list.GetSelection() != keys.index(selected):
-                self.chat_list.SetSelection(keys.index(selected))
         else:
             self.chat_list.Set(lines or [express.EMPTY_LINE])
             if select_first or selected not in keys:
@@ -275,8 +278,6 @@ class ExpressView:
             steady[key] = self._express_steady[key]
         self._express_rows = rows_now
         self._express_steady = steady
-        self._express_on = (self._express_keys[self.chat_list.GetSelection()]
-                            if 0 <= self.chat_list.GetSelection() < len(keys) else None)
         # "Messages in", as a chat's list is named, so Alt+M still reaches it.
         label = f"Messages in {express.heading(len(keys))}"
         if (self.chat_list.HasFocus() and not select_first
@@ -289,25 +290,25 @@ class ExpressView:
         refresh_list_item(self.chat_list)  # Linux: the row's whole text, for Orca
 
     def _express_on_select(self, event):
-        """The selection moved in Express: the row just left, if it was held
-        (its chat working, _express_fill), is written as it is now. It isn't
-        selected any more, so nothing reads it again; arrowing back to it
-        reads its newest line."""
+        """The selection moved in Express: every row but the one you're on
+        now that was held (its chat working, _express_fill) is written as it
+        is now. None of them is selected, so nothing reads them again, and
+        arrowing back to one reads its newest line. Every row, not just the
+        one left: the selection also moves without this event (a right-click,
+        or the window's own SetSelection)."""
         event.Skip()
         if not self._express_open:
             return
         index = self.chat_list.GetSelection()
-        now_on = self._express_keys[index] if 0 <= index < len(self._express_keys) else None
-        left, self._express_on = getattr(self, "_express_on", None), now_on
-        if left is None or left == now_on or left not in self._express_keys:
-            return
         fresh_rows, fresh_steady = self._express_fresh
-        if left in fresh_rows:
-            self._express_rows[left] = fresh_rows[left]
-            self._express_steady[left] = fresh_steady[left]
-        row, line = self._express_keys.index(left), self._express_lines.get(left)
-        if line is not None and self.chat_list.GetString(row) != line:
+        for row, key in enumerate(self._express_keys):
+            line = self._express_lines.get(key)
+            if row == index or line is None or self.chat_list.GetString(row) == line:
+                continue
             self.chat_list.SetString(row, line)
+            if key in fresh_rows:
+                self._express_rows[key] = fresh_rows[key]
+                self._express_steady[key] = fresh_steady[key]
 
     def _express_item_text(self, index: int) -> Optional[str]:
         """What a screen reader reads for an Express row: the row with as
