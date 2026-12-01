@@ -527,7 +527,9 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
 - **Reply box:** for The Chat Place's own sessions, type and press Ctrl+Enter (or Send). You stay in
   the reply box. While a turn is running, Ctrl+Alt+Enter steers instead (see
   [Steering a running turn](#steering-a-running-turn)). For a desktop app or terminal session the same place holds a read-only note
-  saying where you reply, with Open in Claude and Continue Here as they apply.
+  saying where you reply, with Open in Claude and Continue Here as they apply. In such a chat,
+  Alt+Y (from its messages, that note or its buttons) and Ctrl+Enter (from its messages or that
+  note) say it has no reply box, and that Ctrl+3 goes to the note; your focus stays where it is.
 - **Commands and skills** (Ctrl+/, the Commands button after Stop, or Chat, Insert Command
   or Skill), in The Chat Place's own Claude and Codex sessions (not yet for Copilot chats). Claude offers a searchable list of your skills and custom commands, then Claude Code's own
   (/compact, /context, /code-review and the rest), each with its description and what it
@@ -554,7 +556,7 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
 - **Attachments**, in The Chat Place's own Claude and Codex sessions: **Attach Files** (Alt+I, after Commands;
   Ctrl+Shift+F) adds files and images to your next message, and **Ctrl+V** in the reply box
   attaches a picture on the clipboard, such as a screenshot from Win+Shift+S. They're listed
-  under the reply box ("2 attachments: screenshot.png, log.txt"); Delete there removes one.
+  under the reply box in the Attachments list, one file a row; Delete there removes one.
   Images go to the provider as images, so it can describe what's on screen; other files are named
   in the message for it to read. For Claude, this uses `@"path"`. A message can be
   just attachments. Each session keeps its own until they're sent. Pasted pictures are saved

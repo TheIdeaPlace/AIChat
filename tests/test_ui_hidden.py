@@ -25,7 +25,7 @@ from thechatplace.sessions import IDLE, NEEDS_YOU  # noqa: E402
 
 from records import (assistant_block, lines, text_block, tool_result, tool_use_block,  # noqa: E402
                      user_text)
-from markers import msaa, voiceover, windows_layout, windows_paths  # noqa: E402
+from markers import atk, msaa, voiceover, windows_layout, windows_paths  # noqa: E402
 import fake_env  # noqa: E402
 from fake_env import (FAKE_COMMANDS, FakeRunner, add_desktop, add_transcript,  # noqa: E402,F401
                       now_ms, pump, status_field)
@@ -2246,7 +2246,7 @@ def test_chat_permissions_is_for_chats_started_here(frame, env, monkeypatch):
 
 def test_chat_permissions_change_uses_change_permission_mode(frame, env, monkeypatch):
     select(frame, "Hub probe")
-    monkeypatch.setattr(frame, "_change_setting", lambda *args: "acceptEdits")
+    monkeypatch.setattr(frame, "_change_setting", lambda *args, **kwargs: "acceptEdits")
 
     def drive(dialog):
         dialog.on_change()
@@ -2398,7 +2398,7 @@ def test_change_permission_mode_for_chat_permissions_changes_that_chat(frame, en
     frame.store.add(other)
     select(frame, "Hub probe")
     frame.on_open_session()          # Hub probe is loaded...
-    monkeypatch.setattr(frame, "_change_setting", lambda *args: "plan")
+    monkeypatch.setattr(frame, "_change_setting", lambda *args, **kwargs: "plan")
     frame.on_change_permission_mode(other.to_info())   # ...but Chat Permissions shows Second chat
     assert frame.store.get("own-2").permission_mode == "plan"
     assert frame.store.get("own-1").permission_mode != "plan"
@@ -4169,8 +4169,17 @@ def test_attach_then_send_puts_images_inline_and_files_as_mentions(frame, env, f
     frame._add_attachments("own-1", [str(image), str(note)])
     assert frame.attach_list.IsShown()
     assert list(frame.attach_list.GetStrings()) == ["screen shot.png", "log.txt"]
-    assert frame.attach_list.GetName() == ("2 attachments: screen shot.png, log.txt. "
-                                           "Delete removes one")
+    # Its name is "Attachments", the name screen readers get (on Windows
+    # through its accessible, not the text before it); the files are its
+    # rows, and the hint its description (bld13).
+    assert frame.attach_list.GetName() == "Attachments"
+    if wx.Platform == "__WXMSW__":
+        accessible = frame.attach_list.GetAccessible()
+        assert accessible.GetName(0) == (wx.ACC_OK, "Attachments")
+        assert accessible.GetDescription(0) == (wx.ACC_OK, "Delete removes one")
+    from thechatplace.ui import gtk_a11y
+    if gtk_a11y.IS_LINUX:
+        assert gtk_a11y.get_description(frame.attach_list) == "Delete removes one"
     assert env["feedback"][-1].startswith("Attached screen shot.png, log.txt.")
     frame.reply_text.SetValue("What went wrong?")
     frame.on_send()
@@ -5324,7 +5333,7 @@ def test_change_model_for_the_next_turns(frame, env, monkeypatch):
     assert env["feedback"][-1] == "Hub probe now uses Sonnet, from its next turn."
     choices, selection, prompt = offered[0]
     assert "Sonnet" in choices and choices[selection].endswith("(now)")
-    assert prompt.startswith("Model for Hub probe, now ")
+    assert prompt == "Model for Hub probe:"  # the list marks the current one (now)
     # A desktop app session's model isn't The Chat Place's to change.
     select(frame, "Quiet one")
     frame.on_open_session()
@@ -9773,6 +9782,25 @@ def _chooser(monkeypatch, frame, pick):
     return offered
 
 
+def test_a_setting_list_says_the_current_choice_where_it_cant_mark_it(frame, monkeypatch):
+    """The prompt is the list's label alone, and the current choice is the
+    one selected and marked "(now)" (bld13). When the current value isn't one
+    of the choices (Copilot's own model, a mode it's in that isn't offered,
+    or blocked), nothing can be marked, so the label says it."""
+    offered = _chooser(monkeypatch, frame, None)
+    choices = (("a", "Alpha"), ("b", "Beta"))
+    frame._change_setting("Change Model", "Model for X:", choices, "b", now_label="Beta")
+    _title, prompt, labels, selection = offered[-1]
+    assert prompt == "Model for X:" and labels[selection] == "Beta (now)"
+    frame._change_setting("Change Model", "Model for X:", choices, "c", now_label="Gamma")
+    _title, prompt, labels, selection = offered[-1]
+    assert prompt == "Model for X, now Gamma:" and selection is None
+    assert not any(label.endswith("(now)") for label in labels)
+    # A prompt that isn't a label ending in a colon is left as it is.
+    frame._change_setting("Change Effort", "Effort for X. Note.", choices, "c", now_label="Gamma")
+    assert offered[-1][1] == "Effort for X. Note."
+
+
 def test_change_permission_mode_for_the_next_turns(frame, env, fake_runner, monkeypatch):
     from thechatplace.claude_cli import PERMISSION_MODES
     select(frame, "Hub probe")
@@ -9784,7 +9812,7 @@ def test_change_permission_mode_for_the_next_turns(frame, env, fake_runner, monk
     assert env["feedback"][-1] == "Permission mode for Hub probe: plan, from its next turn."
     title, prompt, choices, selection = offered[0]
     assert title == "Change Permission Mode"
-    assert prompt == "Permission mode for Hub probe, now auto:"
+    assert prompt == "Permission mode for Hub probe:"
     assert choices[selection].startswith("Auto:") and choices[selection].endswith("(now)")
     assert frame.session_heading.GetLabel().endswith("on the default model, plan mode.")
     frame.reply_text.SetValue("next")
@@ -9827,7 +9855,7 @@ def test_change_effort_goes_on_every_turn(frame, env, fake_runner, monkeypatch):
     assert frame.store.get("own-1").effort == "xhigh"
     assert env["feedback"][-1] == "Effort for Hub probe: extra high effort, from its next turn."
     _title, prompt, choices, selection = offered[0]
-    assert prompt.startswith("Effort for Hub probe, now the default effort. ")
+    assert prompt.startswith("Effort for Hub probe. ")  # the list marks the current one (now)
     assert choices[selection] == "Default (your Claude Code setting) (now)"
     assert frame.session_heading.GetLabel().endswith(
         "on the default model at extra high effort.")
@@ -9929,7 +9957,7 @@ def test_an_old_default_mode_reads_as_manual(frame, env, monkeypatch):
     offered = _chooser(monkeypatch, frame, None)
     frame.on_change_permission_mode()
     _title, prompt, choices, selection = offered[0]
-    assert prompt == "Permission mode for Hub probe, now manual:"
+    assert prompt == "Permission mode for Hub probe:"
     assert choices[selection].startswith("Manual:") and choices[selection].endswith("(now)")
 
 
@@ -10697,6 +10725,118 @@ def _alt_enter(frame, monkeypatch, focus):
     event.SetAltDown(True)
     frame._on_char_hook(event)
     return event.GetSkipped()
+
+
+def _key(frame, monkeypatch, focus, code, alt=False, ctrl=False, shift=False):
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: focus))
+    event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+    event.SetKeyCode(code)
+    event.SetUnicodeKey(code if code < wx.WXK_START else 0)
+    event.SetAltDown(alt)
+    event.SetControlDown(ctrl)
+    event.SetShiftDown(shift)
+    frame._on_char_hook(event)
+    return event.GetSkipped()
+
+
+def _key_up(frame, control):
+    event = wx.KeyEvent(wx.wxEVT_KEY_UP)
+    event.SetEventObject(control)
+    frame._on_list_key_up(event)
+
+
+def test_alt_y_and_ctrl_enter_in_a_chat_with_no_reply_box_say_so(frame, env, monkeypatch):
+    """bld13: in a chat that can't be replied to here, Alt+Y went to the
+    messages list's type-ahead and Ctrl+Enter did nothing. Both now say
+    there's no reply box and where to find why, and leave focus be: from
+    the messages and from anything in About replying's area, once per press.
+    Alt+Y only where there are access keys (not a Mac)."""
+    said = frame.no_reply_box_text()
+    assert ("Cmd+3" if wx.Platform == "__WXMAC__" else "Ctrl+3") in said
+    select(frame, "Blocked one")  # a desktop app session: read-only here
+    frame.on_open_session()
+    settle(frame)
+    assert not frame._can_edit(frame._open)
+    alt_y = wx.Platform != "__WXMAC__"
+    buttons = [frame.reply_claude_btn, frame.continue_btn]
+    for place in [frame.chat_list, frame.desktop_note] + buttons:
+        if place not in buttons:
+            env["feedback"].clear()
+            assert not _key(frame, monkeypatch, place, wx.WXK_RETURN, ctrl=True), place
+            assert env["feedback"] == [said], place
+            _key_up(frame, place)
+        if alt_y:
+            env["feedback"].clear()
+            assert not _key(frame, monkeypatch, place, ord("Y"), alt=True), place
+            assert env["feedback"] == [said], place
+            _key_up(frame, place)
+    # Ctrl+Enter on a button is the button's: a button takes it as Enter.
+    for button in buttons:
+        env["feedback"].clear()
+        _key(frame, monkeypatch, button, wx.WXK_RETURN, ctrl=True)
+        assert said not in env["feedback"], button
+    # Held down, it's said once; let go, or move away, and it's said again.
+    # On a Mac no key-up comes while Command is held, so each press is said.
+    once = wx.Platform != "__WXMAC__"
+    env["feedback"].clear()
+    for _ in range(3):
+        _key(frame, monkeypatch, frame.chat_list, wx.WXK_RETURN, ctrl=True)
+    assert env["feedback"] == ([said] if once else [said] * 3)
+    _key_up(frame, frame.chat_list)
+    env["feedback"].clear()
+    _key(frame, monkeypatch, frame.chat_list, wx.WXK_RETURN, ctrl=True)
+    frame._forget_no_reply_box_key()  # focus moved before the key-up came
+    _key(frame, monkeypatch, frame.chat_list, wx.WXK_RETURN, ctrl=True)
+    assert env["feedback"] == [said, said]
+    _key_up(frame, frame.chat_list)
+    # Other keys on Enter and Y aren't taken: Steer's, Send and Save's,
+    # Alt+Shift+Y and Ctrl+Alt+Y (AltGr).
+    env["feedback"].clear()
+    _key(frame, monkeypatch, frame.chat_list, wx.WXK_RETURN, ctrl=True, alt=True)
+    _key(frame, monkeypatch, frame.chat_list, wx.WXK_RETURN, ctrl=True, shift=True)
+    _key(frame, monkeypatch, frame.chat_list, ord("Y"), alt=True, shift=True)
+    _key(frame, monkeypatch, frame.chat_list, ord("Y"), alt=True, ctrl=True)
+    assert said not in env["feedback"]
+    # Not from the session list, whose row may be another chat.
+    _key(frame, monkeypatch, frame.session_list, wx.WXK_RETURN, ctrl=True)
+    assert said not in env["feedback"]
+    # A chat you can reply to: Alt+Y and Ctrl+Enter are as ever.
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    settle(frame)
+    _key(frame, monkeypatch, frame.chat_list, ord("Y"), alt=True)
+    _key(frame, monkeypatch, frame.chat_list, wx.WXK_RETURN, ctrl=True)
+    assert said not in env["feedback"]
+    # No chat open at all.
+    frame.unload_session()
+    _key(frame, monkeypatch, frame.chat_list, wx.WXK_RETURN, ctrl=True)
+    assert said not in env["feedback"]
+
+
+@atk
+def test_alt_l_and_alt_m_go_to_the_lists_not_their_scroll_panes(frame, env):
+    """On Linux the list labels' access keys go to the lists' tree views,
+    the widgets Orca reads, as Ctrl+1 and Ctrl+2 do (#786); wxGTK pointed
+    them at the scrolled windows. Still so after idle, once a chat is open
+    (its name in the label, Send and the rest enabled), and after a turn's
+    controls change. Your message is a guard: wxGTK already gets it right."""
+    from thechatplace.ui import gtk_a11y
+    settle(frame)
+    assert gtk_a11y.label_target_is_inner(frame.sessions_label, frame.session_list) is True
+    assert gtk_a11y.label_target_is_inner(frame.messages_label, frame.chat_list) is True
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    settle(frame)
+    assert "Hub probe" in frame.messages_label.GetLabel()
+    reply_label = next(c for c in frame.reply_text.GetParent().GetChildren()
+                       if isinstance(c, wx.StaticText) and "Your message" in c.GetLabel())
+    frame.send_btn.Disable()
+    settle(frame)
+    frame.send_btn.Enable()
+    settle(frame)
+    assert gtk_a11y.label_target_is_inner(frame.sessions_label, frame.session_list) is True
+    assert gtk_a11y.label_target_is_inner(frame.messages_label, frame.chat_list) is True
+    assert gtk_a11y.label_target_is_inner(reply_label, frame.reply_text) is True
 
 
 def test_alt_enter_in_the_session_list_shows_the_session_properties(frame, env, monkeypatch):
@@ -14794,7 +14934,7 @@ def test_change_permission_mode_switches_a_copilot_chat_to_plan(frame, env, monk
         frame._codex_states[info.key] = CopilotChatState("cp-p", "idle", mode=AGENT_MODE)
         asked, calls = [], []
 
-        def change_setting(title, prompt, choices, now):
+        def change_setting(title, prompt, choices, now, now_label=''):
             asked.append((prompt, [value for value, _label in choices], now))
             return PLAN_MODE
         monkeypatch.setattr(frame, "_change_setting", change_setting)
@@ -14805,7 +14945,7 @@ def test_change_permission_mode_switches_a_copilot_chat_to_plan(frame, env, monk
         frame.on_change_permission_mode()
         # Auto is the third choice (#426), and choosing a mode turns it off
         # at once, before the switch goes to Copilot.
-        assert asked == [("Mode for Planning Copilot, now agent mode:",
+        assert asked == [("Mode for Planning Copilot:",
                           [AGENT_MODE, PLAN_MODE, "auto"], AGENT_MODE)]
         assert pump(lambda: calls == [("set_mode", (PLAN_MODE,))]
                     and env["feedback"][-1:] == ["Planning Copilot: plan mode."])
@@ -14833,7 +14973,7 @@ def test_change_permission_mode_unblocks_a_chat_plan_mode_was_refused_for(frame,
                                                      problem=PLAN_NOT_SET)
     nows, calls = [], []
 
-    def change_setting(title, prompt, choices, now):
+    def change_setting(title, prompt, choices, now, now_label=''):
         nows.append(now)
         # As _change_setting: the current value chosen again is no change.
         return None if now == AGENT_MODE else AGENT_MODE
@@ -15044,14 +15184,14 @@ def test_change_model_in_a_copilot_chat(frame, env, monkeypatch):
         models=(("auto", "Auto (1x)"), ("gpt-mini", "GPT Mini (0.33x)")))
     asked, calls = [], []
 
-    def change_setting(title, prompt, choices, now):
+    def change_setting(title, prompt, choices, now, now_label=''):
         asked.append((prompt, tuple(choices), now))
         return "gpt-mini"
     monkeypatch.setattr(frame, "_change_setting", change_setting)
     monkeypatch.setattr(frame.sessions, "owned_action",
                         lambda action, record, *args: calls.append((action, args)))
     frame.on_change_model()
-    assert asked == [("Model for Model Copilot, now Auto (1x):",
+    assert asked == [("Model for Model Copilot:",
                       (("auto", "Auto (1x)"), ("gpt-mini", "GPT Mini (0.33x)")), "auto")]
     assert pump(lambda: calls == [("set_model", ("gpt-mini",))] and env["feedback"][-1] ==
                 "Model Copilot now uses GPT Mini (0.33x), from its next turn.")
@@ -15069,7 +15209,7 @@ def test_auto_in_a_copilot_chat_comes_with_a_warning(frame, env, monkeypatch):
     monkeypatch.setattr(frame, "_selected_session", lambda: info)
     monkeypatch.setattr(frame, "_can_edit", lambda chat: True)
     frame._codex_states[info.key] = CopilotChatState("cp-f", "idle", mode=PLAN_MODE)
-    monkeypatch.setattr(frame, "_change_setting", lambda title, prompt, choices, now: COPILOT_AUTO)
+    monkeypatch.setattr(frame, "_change_setting", lambda title, prompt, choices, now, now_label='': COPILOT_AUTO)
     calls, warned = [], []
     # Copilot confirms the mode asked for (#424 says what it reports).
     monkeypatch.setattr(frame.sessions, "owned_action",
@@ -15121,7 +15261,7 @@ def test_a_failed_copilot_model_switch_is_said(frame, env, monkeypatch):
     frame._codex_states[info.key] = CopilotChatState(
         "cp-f", "idle", model="auto",
         models=(("auto", "Auto (1x)"), ("gpt-mini", "GPT Mini (0.33x)")))
-    monkeypatch.setattr(frame, "_change_setting", lambda *a: "gpt-mini")
+    monkeypatch.setattr(frame, "_change_setting", lambda *a, **k: "gpt-mini")
 
     def refuse(action, record, *args):
         raise CopilotChatError("Copilot couldn't switch to that model.")
@@ -15240,7 +15380,7 @@ def test_leaving_auto_says_so_and_the_heading_says_auto(frame, env, monkeypatch)
         assert ", Auto." in heading
         # Off to plan mode: it says the chat is no longer in Auto.
         calls = []
-        monkeypatch.setattr(frame, "_change_setting", lambda *a: PLAN_MODE)
+        monkeypatch.setattr(frame, "_change_setting", lambda *a, **k: PLAN_MODE)
         monkeypatch.setattr(frame.sessions, "owned_action",
                             lambda action, record, *args: (calls.append((action, args)),
                                                            PLAN_MODE)[1])
@@ -15354,7 +15494,7 @@ def test_auto_isnt_offered_where_copilot_is_managed(frame, env, monkeypatch):
     frame._codex_states[info.key] = CopilotChatState("cp-m2", "idle", mode=AGENT_MODE)
     offered = []
     monkeypatch.setattr(frame, "_change_setting",
-                        lambda title, prompt, choices, now: offered.append(
+                        lambda title, prompt, choices, now, now_label='': offered.append(
                             [value for value, _label in choices]))
     try:
         frame.on_change_permission_mode()
@@ -16970,7 +17110,7 @@ def test_a_copilot_mode_change_calls_after_once_however_it_ends(frame, env, monk
     try:
         for chosen, box in ((None, wx.NO), (COPILOT_AUTO, wx.NO), (PLAN_MODE, wx.NO)):
             monkeypatch.setattr(frame, "_change_setting",
-                                lambda title, prompt, choices, now, chosen=chosen: chosen)
+                                lambda title, prompt, choices, now, now_label='', chosen=chosen: chosen)
             monkeypatch.setattr(codex_chats.wx, "MessageBox", lambda *a, box=box, **k: box)
             called = []
             frame._change_copilot_mode(info, after=lambda: called.append(1))
@@ -16998,7 +17138,7 @@ def test_chat_permissions_shows_auto_once_the_switch_is_done(frame, env, monkeyp
                 frame._codex_states[info.key], auto=True)
         return AGENT_MODE if action == "set_mode" else None
     monkeypatch.setattr(frame.sessions, "owned_action", owned_action)
-    monkeypatch.setattr(frame, "_change_setting", lambda *args: COPILOT_AUTO)
+    monkeypatch.setattr(frame, "_change_setting", lambda *args, **kwargs: COPILOT_AUTO)
     monkeypatch.setattr(codex_chats.wx, "MessageBox", lambda *a, **k: wx.YES)
     host = CopilotPermissions(frame, info, record)
     seen = []

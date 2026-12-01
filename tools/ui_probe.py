@@ -1614,7 +1614,7 @@ def d_copilot_change_mode(frame, env):
     offered = COPILOT_SESSION_MODES + ((COPILOT_AUTO, COPILOT_AUTO_LABEL),)
     labels = [f"{label} (now)" if value == COPILOT_AUTO else label
               for value, label in offered]
-    dialog = single_choice_dialog(frame, f"Mode for {title}, now Auto:",
+    dialog = single_choice_dialog(frame, f"Mode for {title}:",
                                   "Change Permission Mode", labels)
     dialog.SetSelection(len(labels) - 1)
     return lambda: frame._modal(dialog)

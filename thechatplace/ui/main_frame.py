@@ -108,8 +108,9 @@ from ..updater import (AVAILABLE, FAILED, CheckResult, UpdateService, installed_
                        release_notes_url)
 from . import gtk_a11y, mac_a11y
 from .sizes import dialog_size, dip
-from .a11y import (set_row_text, announce_list_emptied, refresh_list_item, set_accessible_name,
-                   set_empty_list_text, set_list_items_accessible, set_voiceover_menu)
+from .a11y import (announce_list_emptied, refresh_list_item, set_accessible_name,
+                   set_empty_list_text, set_list_description, set_list_items_accessible,
+                   set_row_text, set_voiceover_menu)
 from .notify import Notifier
 from .statusbar import StatusParts
 from .codex_chats import CodexChats
@@ -927,6 +928,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # repeats (#714): letting go of a key lets it play again.
         #: (list, key) of the end-of-list cue last played and still held.
         self._list_end_held = None
+        #: (control, key) of the no-reply-box line last said and still held
+        #: (_says_no_reply_box); cleared on key-up in the same way.
+        self._no_reply_box_held = None
         for listing in (self.session_list, self.chat_list):
             listing.Bind(wx.EVT_KEY_UP, self._on_list_key_up)
 
@@ -975,8 +979,14 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # What goes with the next message (#22): shown only when there's
         # something; Delete removes the selected one.
         self.attach_list = wx.ListBox(self.own_reply, style=wx.LB_SINGLE)
-        set_accessible_name(self.attach_list, "Attachments, Delete removes one")
-        set_empty_list_text(self.attach_list, "No attachments")
+        # Its name is "Attachments"; the files are its rows, and the hint its
+        # description (bld13's acceptance test). Named through its accessible
+        # too: it has no label of its own, and Windows otherwise named it from
+        # the text before it, the turn's status.
+        set_accessible_name(self.attach_list, "Attachments")
+        set_list_items_accessible(self.attach_list, lambda: "Attachments", lambda index: None,
+                                  empty_text="No attachments")
+        set_list_description(self.attach_list, "Delete removes one")
         self.attach_list.SetMinSize(dip(self, LIST_MIN_WIDTH, 48))  # see session_list
         osizer.Add(self.attach_list, 0, wx.EXPAND | wx.TOP, 6)
         self.attach_list.Hide()
@@ -2009,6 +2019,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
 
     def open_session(self, info: SessionInfo):
         self._express_close()  # a chat takes Express's place (#737)
+        self._forget_no_reply_box_key()  # another chat: a new press either way
         self._save_draft()
         self._drop_waiting_relay(going_to=info)
         self._clear_activity()  # another session's tool calls aren't news here
@@ -4571,6 +4582,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         dialog, every key went nowhere and the app seemed hung. The dialog
         is brought forward instead, with focus where you left it."""
         event.Skip()
+        if not event.GetActive():
+            self._forget_no_reply_box_key()  # a key let go of elsewhere
         if event.GetActive():
             # A timer, not CallAfter: a native message box runs Windows' own
             # loop, which never runs wx's pending calls but does deliver timers.
@@ -5044,10 +5057,16 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return None
         return info, own
 
-    def _change_setting(self, title: str, prompt: str, choices, now: str):
+    def _change_setting(self, title: str, prompt: str, choices, now: str, now_label: str = ""):
         """The value chosen from ``choices`` ((value, label) pairs), with the
-        current one marked and selected; None if cancelled or unchanged."""
+        current one marked "(now)" and selected; None if cancelled or
+        unchanged. ``prompt`` is the list's label alone ("Model for X:"):
+        when the current value isn't one of the choices, so nothing can be
+        marked, ``now_label`` is added to it ("Model for X, now Copilot's
+        own:"), as that's the one place left to say it (bld13)."""
         values = [value for value, _label in choices]
+        if now not in values and now_label and prompt.endswith(":"):
+            prompt = f"{prompt[:-1]}, now {now_label}:"
         labels = [f"{label} (now)" if value == now else label for value, label in choices]
         index = self._choose(title, prompt, labels,
                              selection=values.index(now) if now in values else None)
@@ -5087,10 +5106,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return
         info, own = found
         model = self._change_setting("Change Model",
-                                     f"Model for {info.title}, now {model_label(own.model)}:",
+                                     f"Model for {info.title}:",
                                      # Fable too for a chat on API credits
                                      # (#658), and on a plan with Fable (#722).
-                                     self._claude_models(own), own.model)
+                                     self._claude_models(own), own.model,
+                                     now_label=model_label(own.model))
         if model is None:
             return
         # own's id, not info's: Claude may have given the session another id
@@ -5138,8 +5158,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         now = normalize_permission_mode(own.permission_mode)
         mode = self._change_setting(
             "Change Permission Mode",
-            f"Permission mode for {info.title}, now {mode_label(now)}:",
-            PERMISSION_MODES, now)
+            f"Permission mode for {info.title}:",
+            PERMISSION_MODES, now, now_label=mode_label(now))
         if mode is None:
             return
         if not self._store_write(self.store.update, own.cli_session_id, permission_mode=mode):
@@ -5271,7 +5291,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         info, own = found
         effort = self._change_setting(
             "Change Effort",
-            f"Effort for {info.title}, now {effort_label(own.effort)}. {EFFORT_NOTE}",
+            f"Effort for {info.title}. {EFFORT_NOTE}",
             EFFORTS, own.effort)
         if effort is None:
             return
@@ -5897,8 +5917,6 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if paths:
             self.attach_list.Set([os.path.basename(p) for p in paths])
             self.attach_list.SetSelection(0)
-            set_accessible_name(self.attach_list,
-                                f"{attachments.describe(paths)}. Delete removes one")
         if self.attach_list.IsShown() != bool(paths):
             self.attach_list.Show(bool(paths))
             self.own_reply.Layout()
@@ -9658,6 +9676,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
 
     def _on_list_key_up(self, event: wx.KeyEvent):
         self._list_end_held = None
+        self._no_reply_box_held = None
         event.Skip()
 
     def _on_char_hook(self, event: wx.KeyEvent):
@@ -9677,6 +9696,14 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._list_end_cue(event, key, focus)
         # From a reply area button or list (a text box passes it on as a
         # character instead: _on_reply_area_char).
+        # Alt+Y is Your message's key; in a chat with no reply box it found
+        # nothing, and the letter went to the list's type-ahead (bld13).
+        # Before the reply area's access keys: from Open in Claude or
+        # Continue Here they'd take the letter (finding nothing) first.
+        if (key in (ord("Y"), ord("y")) and event.AltDown() and not ctrl
+                and not event.ShiftDown() and wx.Platform != "__WXMAC__"
+                and self._says_no_reply_box(focus, key)):
+            return
         if not isinstance(focus, wx.TextCtrl) and self._access_key_from_reply_area(event, focus):
             return
         if (self._express_open and focus is self.chat_list
@@ -9712,6 +9739,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 return
             if ctrl and focus is self.chat_list and self._selected_queued() is not None:
                 self.send_queued_now()  # Send Now on a queued message
+                return
+            if (ctrl and not event.AltDown() and not event.ShiftDown()
+                    and self._says_no_reply_box(focus, key)):
                 return
             if not ctrl and not event.AltDown() and focus is self.session_list:
                 self.on_open_session()
@@ -9851,6 +9881,50 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         """Ctrl+9, and the last F6 stop: the status bar's first part."""
         self.status_parts.focus_first()
 
+    @staticmethod
+    def no_reply_box_text() -> str:
+        """Said for Alt+Y or Ctrl+Enter in a chat with no reply box (bld13),
+        with Go to Reply's key as you have it (#635), Cmd on a Mac."""
+        return ("This chat has no reply box: it can't be replied to here. "
+                f"{key_name(your_key('Ctrl+3'))} goes to About replying, which says why "
+                "and what you can do.")
+
+    def _says_no_reply_box(self, focus, key: int) -> bool:
+        """Alt+Y or Ctrl+Enter in the open chat when it can't be replied to
+        here: say so, and leave focus where it is (bld13's acceptance test,
+        where Alt+Y went to the list's type-ahead and Ctrl+Enter did nothing).
+        Only from the chat itself, its messages list or the About replying
+        area where the reply box would be: from the session list the row may
+        be another chat. Not from a box you can type in, which may want the
+        key, nor Ctrl+Enter from Open in Claude or Continue Here, which a
+        button takes as Enter and is pressed by. Once per press: a key held
+        down repeats, and the rest are taken quietly until it's let go, focus
+        moves or the window loses focus. On a Mac every press is said: no
+        key-up comes for Return while Command is held. True if the key was
+        taken."""
+        if self._open is None or self._can_edit(self._open) or not self.desktop_reply.IsShown():
+            return False
+        if isinstance(focus, wx.TextCtrl) and focus.IsEditable():
+            return False
+        if focus is None or not (focus is self.chat_list
+                                 or self._is_within(focus, self.desktop_reply)):
+            return False
+        if key in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER) and isinstance(focus, wx.Button):
+            return False
+        if wx.Platform == "__WXMAC__" or self._no_reply_box_held != (focus, key):
+            self._no_reply_box_held = (focus, key)
+            self._feedback(self.no_reply_box_text())
+        return True
+
+    def _forget_no_reply_box_key(self, event=None):
+        """A key held for _says_no_reply_box is let go of as far as it's
+        concerned when focus moves or the window loses focus: its key-up may
+        go elsewhere (Alt+Tab before letting go), and the next press would be
+        taken without a word."""
+        self._no_reply_box_held = None
+        if event is not None:
+            event.Skip()
+
     def _bind_reply_area_access_keys(self) -> None:
         """The text boxes in the two reply areas pass on an access key their
         own area doesn't have (``_on_reply_area_char``). Its buttons and list
@@ -9860,6 +9934,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             for control in panel.GetChildren():
                 if isinstance(control, wx.TextCtrl):
                     control.Bind(wx.EVT_CHAR, self._on_reply_area_char)
+        # Letting go of a key lets the no-reply-box line be said again, as
+        # does focus moving or the window losing focus.
+        for control in self.desktop_reply.GetChildren():
+            control.Bind(wx.EVT_KEY_UP, self._on_list_key_up)
+        # (The window losing focus is seen to in _on_activate.)
+        for control in list(self.desktop_reply.GetChildren()) + [self.chat_list]:
+            control.Bind(wx.EVT_KILL_FOCUS, self._forget_no_reply_box_key)
 
     def _on_reply_area_char(self, event: wx.KeyEvent):
         """Alt and a character that reached a reply area text box as a

@@ -1779,7 +1779,7 @@
    "class": "ChatOptionsDialog",
    "size": [
     620,
-    600
+    670
    ],
    "capture": "PrintWindow",
    "problems": [],
