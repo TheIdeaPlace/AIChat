@@ -308,6 +308,14 @@ def test_the_line_says_a_message_in_the_chats_own_words():
     # A message that didn't end with a stop keeps its own ending.
     assert reply_line("Ready") == "Ready"
     assert reply_line("**Done.**") == "Done."
+    assert reply_line("end with colon:") == "end with colon:"
+    assert reply_line("Is it done?") == "Is it done?"
+    assert reply_line("## What changed") == "What changed."  # a heading's stop (#744)
+    # A link reads as its words, and a web address as its site, as ever.
+    assert last_message_line("Claude", "See https://github.com/x/y/pull/741 for details.") == (
+        "Claude: See github.com for details.")
+    assert reply_line("Docs: <https://docs.python.org/3/>") == "Docs: docs.python.org"
+    assert reply_line("[the PR](https://example.com/x) is up") == "the PR is up"
 
 
 def test_every_one_line_form_ends_a_heading_with_a_stop():

@@ -32,7 +32,7 @@ from ..sessions import (EXPRESS_FIELD_IDS, EXPRESS_FIELDS, DEFAULT_EXPRESS_FIELD
                         field_short_name)
 from ..transcript import ASSISTANT, ChatMessage
 from .a11y import refresh_list_item, set_accessible_name
-from .dialogs import ExpressReplyDialog, SessionColumnsDialog
+from .dialogs import ContinueHereQuestionDialog, ExpressReplyDialog, SessionColumnsDialog
 
 #: Not a chat's open generation (they count up from 0): a chat Express got
 #: ready isn't taken for the open one's (``_prepare_codex_owned``).
@@ -475,14 +475,11 @@ class ExpressView:
             wx.MessageBox(note, express.reply_title(info), wx.OK | wx.ICON_INFORMATION, self)
             self.chat_list.SetFocus()
             return
-        # OK and Cancel, not Yes and No relabeled: a box with Cancel closes
-        # on Escape, as Windows' own do; Yes/No ignores it (bld02's
-        # acceptance test). Cancel is the default, so Enter doesn't start a
-        # copy you didn't ask for.
-        question = wx.MessageDialog(self, f"{note}\n\nContinue it here, as a copy you can reply to?",
-                                    express.reply_title(info),
-                                    wx.OK | wx.CANCEL | wx.CANCEL_DEFAULT | wx.ICON_INFORMATION)
-        question.SetOKCancelLabels("&Continue Here...", "Cancel")
+        # The app's own dialog: Escape closes it, and Cancel is the default
+        # and focused on every platform (ContinueHereQuestionDialog, bld02).
+        question = ContinueHereQuestionDialog(
+            self, express.reply_title(info),
+            f"{note}\n\nContinue it here, as a copy you can reply to?")
         try:
             answer = question.ShowModal()
         finally:

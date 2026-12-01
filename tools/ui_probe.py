@@ -1419,6 +1419,18 @@ def d_usage_credits(frame, env):
     return lambda: frame._modal(UsageCreditsDialog(frame, question))
 
 
+def d_express_continue(frame, env):
+    """R in Express on a desktop app chat (#737): why it can't be replied to
+    here, and whether to continue it here, Cancel the default (bld02)."""
+    from thechatplace.ui.dialogs import ContinueHereQuestionDialog
+    info = next(s for s in frame._snapshot.sessions if s.title == "Fix the flaky upload test")
+    from thechatplace import express
+    question = (f"{frame._read_only_note(info)}\n\n"
+                "Continue it here, as a copy you can reply to?")
+    return lambda: frame._modal(ContinueHereQuestionDialog(frame, express.reply_title(info),
+                                                           question))
+
+
 def d_codex_new(frame, env):
     from thechatplace.ui.dialogs import NewSessionDialog
     return lambda: frame._modal(NewSessionDialog(frame, env["folders"]["Scratch"],
@@ -2711,6 +2723,8 @@ SURFACES = {
     'new-session-openai': ('dialog', d_new_session_openai, 'Codex New Session charged to OpenAI API credits'),
     'new-session-unpriced': ('dialog', d_new_session_unpriced, 'New Session offers a model with price unknown'),
     'openai-unpriced-confirm': ('dialog', d_openai_unpriced, 'Mandatory price-unknown warning, Cancel default'),
+    "express-continue": ("dialog", d_express_continue,
+                         "Express's R on a chat that can't be replied to: Continue Here or Cancel"),
     "usage-credits": ("dialog", d_usage_credits,
                       "Use usage credits? when a Fable turn would be charged to usage credits, "
                       "Cancel default (#722)"),
@@ -2891,6 +2905,7 @@ DIALOG_CLASSES = {
     'new-session-openai': 'NewSessionDialog',
     'new-session-unpriced': 'NewSessionDialog',
     'openai-unpriced-confirm': 'UnpricedApiDialog',
+    "express-continue": "ContinueHereQuestionDialog",
     "usage-credits": "UsageCreditsDialog",
     "new-session-worktree": "NewSessionDialog",
     "new-session-branch-in-use": "NewSessionDialog",

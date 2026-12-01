@@ -574,6 +574,12 @@ STEPS = [
     Step("R, the reply box for that chat", ["r"], expect=["Reply to"],
          refuse=["unlabeled", "unlabelled"]),
     Step("reply box closed, back in Express", ["Escape"], expect=["Express"]),
+    # R on a desktop app chat (first by name): why it can't be replied to,
+    # Cancel focused, and Escape closes it (bld02).
+    Step("Home, the desktop app chat", ["Home"], expect=["Fix the flaky upload test"]),
+    Step("R, can't be replied to here", ["r"], expect=["Cancel"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("Escape closes it, back in Express", ["Escape"], expect=["Express"]),
     Step("Escape, back on the Express row", ["Escape"], expect=["Express", "chats"]),
     Step("Express off", [], trigger="express-off", after_trigger=True,
          expect_dbus=["Express is off"]),

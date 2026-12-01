@@ -1,6 +1,7 @@
 """Text the UI shows that is worth testing without wx."""
 from __future__ import annotations
 
+import functools
 import re
 import sys
 from typing import List
@@ -493,17 +494,35 @@ def spoken_line(text: str, limit: int = LAST_MESSAGE_LIMIT) -> str:
     3 lines."), then cut to ``limit``. bld02's acceptance test heard Express
     read "*test_upload_cleanup_order*" with its stars, a code block's code
     and list items run together, where the chat read the same message as
-    words. Where nothing is left to say, the plain line."""
+    words. A link reads as its words and a bare web address as its site, as
+    the column always has. Where nothing is left to say, the plain line.
+    Remembered (``_spoken_line``): it's asked for every chat on every
+    refresh of the list."""
+    return _spoken_line(text or "", limit)
+
+
+@functools.lru_cache(maxsize=2048)
+def _spoken_line(text: str, limit: int) -> str:
     from .announce import spoken_markdown  # announce imports this module
-    spoken = spoken_markdown(text or "", describe_code=True).strip()
+    linked = _BARE_URL.sub(lambda m: m.group(1), _LINK.sub(lambda m: m.group(1), text))
+    spoken = spoken_markdown(linked, describe_code=True).strip()
     if not spoken:
-        return one_line(text or "", limit)
-    # The words end sentences with stops; a message whose plain form didn't
-    # end with one keeps its own ending ("Ready", not "Ready."). A heading's
-    # stop stays: its plain form has one too (#744).
-    if spoken.endswith(".") and not one_line(text or "", len(text or "") + 1).endswith("."):
-        spoken = spoken[:-1]
+        return one_line(text, limit)
+    # The words end sentences with stops. A message that ended on a word
+    # keeps its own ending ("Ready", not "Ready."), and one that ended with
+    # a colon or a question keeps that, not a stop; a heading's stop stays
+    # (its line ends with "#" marks or a word the words end, #744).
+    last = linked.rstrip(" \t\r\n*_`~>")[-1:]
+    if spoken.endswith("."):
+        if last in ":;!?":
+            spoken = spoken[:-1] + last
+        elif last.isalnum() and not _ENDS_IN_HEADING.search(text):
+            spoken = spoken[:-1]
     return cut_line(spoken, limit)
+
+
+#: A message whose last line is a heading: its stop is its own (#744).
+_ENDS_IN_HEADING = re.compile(r"(?m)^\s{0,3}#{1,6}\s+[^\n]*\s*\Z")
 
 
 def last_message_line(label: str, text: str) -> str:

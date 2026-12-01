@@ -136,6 +136,51 @@ class UsageCreditsDialog(wx.Dialog):
             self.cancel.SetFocus()
 
 
+class ContinueHereQuestionDialog(wx.Dialog):
+    """R in Express on a chat that can't be replied to here (#737): why, and
+    whether to continue it here as a copy. Ends with wx.ID_OK for Continue
+    Here, wx.ID_CANCEL for Cancel, Escape or closing it.
+
+    The app's own dialog, as UsageCreditsDialog is, so that Cancel is the
+    default and has the focus on every platform: a native box's Yes/No
+    ignored Escape (bld02's acceptance test), and a Mac may not honor
+    CANCEL_DEFAULT, where Return would have started a copy. The question is
+    the dialog's text, read as it opens by JAWS and NVDA, and Cancel's help
+    on a Mac and its description on Linux, where only the focused control is
+    read."""
+
+    CONTINUE_LABEL = "&Continue Here..."  # as File, Continue Here
+
+    def __init__(self, parent, title: str, question: str):
+        super().__init__(parent, title=title, size=dialog_size(parent, 520, 200),
+                         style=wx.DEFAULT_DIALOG_STYLE)
+        margin = dip_width(self, 12)
+        sizer = wx.BoxSizer(wx.VERTICAL)
+        self.question = WrappingText(self, question)
+        sizer.Add(self.question, 0, wx.EXPAND | wx.ALL, margin)
+        row = wx.BoxSizer(wx.HORIZONTAL)
+        self.continue_here = wx.Button(self, wx.ID_OK, self.CONTINUE_LABEL)
+        row.Add(self.continue_here, 0, wx.RIGHT, dip_width(self, 8))
+        self.cancel = wx.Button(self, wx.ID_CANCEL, "Cancel")
+        row.Add(self.cancel, 0)
+        sizer.Add(row, 0, wx.ALIGN_RIGHT | wx.LEFT | wx.RIGHT | wx.BOTTOM, margin)
+        self.SetSizer(sizer)
+        _fit_width(self)
+        _fit_height(self)
+        self.cancel.SetDefault()
+        self.SetEscapeId(wx.ID_CANCEL)
+        mac_a11y.set_help(self.cancel, question)
+        gtk_a11y.set_description(self.cancel, question)
+        self.continue_here.Bind(wx.EVT_BUTTON, lambda e: _end_modal(self, wx.ID_OK))
+        self.CentreOnParent()
+        self.cancel.SetFocus()
+        wx.CallAfter(self._focus_cancel)
+
+    def _focus_cancel(self):
+        if self:
+            self.cancel.SetFocus()
+
+
 class ShortcutsDialog(wx.Dialog):
     def __init__(self, parent, keys=None):
         super().__init__(parent, title="Keyboard Shortcuts", size=dialog_size(parent, 620, 520),

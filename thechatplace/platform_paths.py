@@ -1894,6 +1894,9 @@ def _user32_for_dialogs():
     user32.GetWindowLongW.argtypes = (wintypes.HWND, ctypes.c_int)
     user32.IsDialogMessageW.restype = wintypes.BOOL
     user32.IsDialogMessageW.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.MSG))
+    user32.SendMessageW.restype = wintypes.LPARAM
+    user32.SendMessageW.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM,
+                                    wintypes.LPARAM)
     return user32
 
 
@@ -1953,7 +1956,7 @@ def keep_list_caret_on(listbox: int, row: int) -> bool:
     import ctypes
     lb_setcaretindex, lb_getcaretindex = 0x019E, 0x019F
     try:
-        user32 = ctypes.windll.user32
+        user32 = _user32_for_dialogs()
         if user32.SendMessageW(listbox, lb_getcaretindex, 0, 0) == row:
             return False
         user32.SendMessageW(listbox, lb_setcaretindex, row, 0)

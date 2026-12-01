@@ -326,32 +326,28 @@ def test_r_on_a_desktop_chat_says_why_and_offers_continue_here(frame, env, dialo
     turn_on(frame)
     open_express(frame)
     row_of(frame, "Quiet one")
+    from thechatplace.ui.dialogs import ContinueHereQuestionDialog
     asked = []
+    real = ContinueHereQuestionDialog
 
-    class Question:
-        def __init__(self, parent, text, title, style):
-            asked.append((title, text, style))
-
-        def SetOKCancelLabels(self, ok, cancel):
-            asked.append((ok, cancel))
-
+    class Question(real):
         def ShowModal(self):
-            return wx.ID_CANCEL  # Escape, or Cancel
-
-        def Destroy(self):
-            pass
+            # The app's own dialog (bld02): Cancel the default and focused,
+            # and Escape is Cancel, on every platform.
+            asked.append((self.GetTitle(), self.question.GetLabel(),
+                          self.GetDefaultItem() is self.cancel, self.GetEscapeId(),
+                          self.continue_here.GetLabel()))
+            return wx.ID_CANCEL
     continued = []
     monkeypatch.setattr(frame, "on_continue_here", lambda source=None: continued.append(source))
-    monkeypatch.setattr(express_ui.wx, "MessageDialog", Question)
+    monkeypatch.setattr(express_ui, "ContinueHereQuestionDialog", Question)
     frame.express_reply()
     assert dialog.seen == []  # no reply box for it
-    title, text, style = asked[0]
+    title, text, cancel_default, escape, continue_label = asked[0]
     assert title == "Reply to Quiet one (Claude)"
-    assert "Claude desktop app" in text or "desktop" in text.lower()
-    # A real Cancel, so Escape closes it as in Windows' own boxes (bld02),
-    # and the default, so Enter doesn't start a copy.
-    assert style & wx.CANCEL and style & wx.CANCEL_DEFAULT and not style & wx.YES_NO
-    assert asked[1] == ("&Continue Here...", "Cancel")
+    assert "desktop" in text.lower() and "Continue it here" in text
+    assert cancel_default and escape == wx.ID_CANCEL
+    assert continue_label == "&Continue Here..."
     assert continued == [] and frame._express_open
 
 
