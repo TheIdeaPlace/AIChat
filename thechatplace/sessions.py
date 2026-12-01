@@ -405,12 +405,20 @@ def clean_fields(raw, known_ids=None, default=None) -> List[str]:
 
 
 def clean_express_fields(raw) -> List[str]:
-    """Express's saved columns made safe, as ``clean_fields`` does (#737).
-    The old default, saved by a test build before Express said what each
-    chat is doing, is the new default: no release ever had it, and it was
-    saved because it was the default, not because anyone chose it."""
-    fields = clean_fields(raw, EXPRESS_FIELD_IDS, DEFAULT_EXPRESS_FIELDS)
-    return list(DEFAULT_EXPRESS_FIELDS) if fields == _OLD_DEFAULT_EXPRESS_FIELDS else fields
+    """Express's saved columns made safe, as ``clean_fields`` does (#737)."""
+    return clean_fields(raw, EXPRESS_FIELD_IDS, DEFAULT_EXPRESS_FIELDS)
+
+
+def upgrade_express_fields(fields: List[str], saved_before_order: bool) -> List[str]:
+    """Once, the old default to the new: settings saved by a test build
+    before Express said what each chat is doing (they have no Express
+    order yet, ``saved_before_order``) with exactly the old default kept it
+    because it was the default, not by choice; no release ever had it. Once
+    saved again they have an order, so a later choice of the same columns
+    is kept."""
+    if saved_before_order and fields == _OLD_DEFAULT_EXPRESS_FIELDS:
+        return list(DEFAULT_EXPRESS_FIELDS)
+    return fields
 
 
 def how_long_ago(then_ms: int, now_ms: Optional[int]) -> str:

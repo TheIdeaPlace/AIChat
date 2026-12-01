@@ -553,9 +553,10 @@ STEPS = [
          expect=["release/next (on origin)"]),
     Step("New Session closed again", ["Escape"], expect=["Fix the flaky upload test"]),
     # Express (#737), turned on as View, Express does: the session list's
-    # first row. Enter opens it on the newest chat, Down reads the next, R
-    # opens a reply box named for that chat, Escape closes it, and Escape
-    # again goes back to the Express row. Then it's off again.
+    # first row. Enter opens it on its first chat, Down reads the next, View,
+    # Sort Express sorts it by name (a radio submenu), R opens a reply box
+    # named for that chat, Escape closes it, and Escape again goes back to
+    # the Express row. Then it's off again.
     Step("Express on, back to the session list", ["ctrl+1"], trigger="express-on",
          after_trigger=True, expect=["Session list"]),
     Step("Home, the Express row", ["Home"], expect=["Express", "chats"]),
@@ -566,6 +567,10 @@ STEPS = [
     Step("Tab, the note on replying", ["Tab"], expect=["About replying", "Press R"],
          refuse=["unlabeled", "unlabelled"]),
     Step("Shift+Tab, back to the chat", ["shift+Tab"], expect=["active"]),
+    Step("View, Sort Express", ["alt+v", "p"], expect=["Needs You First"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("By Name, the last order", ["End"], expect=["By Name"]),
+    Step("choosing it sorts Express", ["Return"], expect_dbus=["Express sorted by name"]),
     Step("R, the reply box for that chat", ["r"], expect=["Reply to"],
          refuse=["unlabeled", "unlabelled"]),
     Step("reply box closed, back in Express", ["Escape"], expect=["Express"]),

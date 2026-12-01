@@ -2,7 +2,7 @@
 
 The Express row is the session list's first row while Settings (or View,
 Express) has it on. Enter on it shows, in the messages list, one row per
-chat the session list is showing: its name, provider and latest reply. In
+chat the session list is showing: its name, provider, status and newest line. In
 that list Enter opens the chat, Shift+Enter reads its whole latest reply,
 R replies to it by name and Escape goes back to the session list.
 
@@ -25,7 +25,8 @@ import wx
 from .. import express
 from ..express import EXPRESS_KEY, ExpressRow
 from ..sessions import (EXPRESS_FIELD_IDS, EXPRESS_FIELDS, DEFAULT_EXPRESS_FIELDS,
-                        FIELD_ACTIVITY, FIELD_LAST_MESSAGE, RUNTIME_PROVIDERS, WORKING,
+                        FIELD_ACTIVITY, FIELD_LAST_MESSAGE, FIELD_LAST_REPLY,
+                        RUNTIME_PROVIDERS, WORKING,
                         SessionInfo,
                         clean_express_fields,
                         field_short_name)
@@ -47,6 +48,12 @@ class ExpressView:
         #: The chats in the list, in its order, and each row's chat.
         self._express_keys: List[str] = []
         self._express_rows = {}
+        #: What each row should say now, the chats and their bases as they
+        #: are now, and the row you're on (``_express_fill``, ``_express_on_select``).
+        self._express_lines = {}
+        self._express_fresh = ({}, {})
+        self._express_on = None
+        self._express_select_bound = False
         #: View, Sort Express's radio items, by order (``_fill_express_sort_menu``).
         self.express_sort_items = {}
         #: The selected row's text without its clock, so a tick doesn't make
@@ -120,10 +127,14 @@ class ExpressView:
             self._save_draft()
             self._drop_waiting_relay(going_to=SimpleNamespace(key=EXPRESS_KEY))
             self.unload_session()
+        if not self._express_select_bound:
+            self.chat_list.Bind(wx.EVT_LISTBOX, self._express_on_select)
+            self._express_select_bound = True
         self._express_open = True
         self._express_keys = []
         self._express_rows = {}
         self._express_steady = {}
+        self._express_on = None
         self.own_reply.Hide()
         self.desktop_reply.Hide()
         self.express_note_panel.Show()
@@ -167,19 +178,24 @@ class ExpressView:
 
     # -- the rows -----------------------------------------------------------------
 
-    def _express_fill(self, frozen=None, select_first=False):
+    def _express_fill(self, frozen=None, select_first=False, keep=None):
         """Bring the list up to date. ``frozen`` (by default, while it has
         focus): rows stay where they are and new chats go at the end, so the
-        row you're on never moves; it's put in order when you come back."""
+        row you're on never moves; it's put in order when you come back.
+        ``keep``: a chat's key that stays in the list even if it's no longer
+        one of the newest (the one you're on, when you sort)."""
         if not self._express_open:
             return
         if frozen is None:
             frozen = wx.Window.FindFocus() is self.chat_list
         shown = self._in_current_view(list(self._snapshot.sessions))
         listed = self._express_listed(shown)
-        rows = express.ordered(self._express_keys,
-                               self._express_sorted(listed[:self.speech.express_count]),
-                               listed, frozen)
+        newest = listed[:self.speech.express_count]
+        if keep is not None and all(r.key != keep for r in newest):
+            # The chat you're on, kept while you were in the list after it
+            # stopped being one of the newest, stays for this fill (a sort).
+            newest = newest + [r for r in listed if r.key == keep]
+        rows = express.ordered(self._express_keys, self._express_sorted(newest), listed, frozen)
         fields = self.speech.express_fields
         now = int(time.time() * 1000)
         keys = [r.key for r in rows]
@@ -188,21 +204,31 @@ class ExpressView:
         # works, for each new line on the way (a screen reader would read it
         # again at every step); it is when its status changes, as the
         # session list's line is. Every other row changes at once.
+        # The hold is against what was last written to the row (``held``
+        # keeps that), and leaving the row writes it (_express_on_select).
         steady_fields = [f for f in fields if f != FIELD_ACTIVITY]
-        working_steady = [f for f in steady_fields if f != FIELD_LAST_MESSAGE]
+        working_steady = [f for f in steady_fields
+                          if f not in (FIELD_LAST_MESSAGE, FIELD_LAST_REPLY)]
         steady = {r.key: express.row_text(
             r, working_steady if r.state == WORKING else steady_fields, now) for r in rows}
+        held = set()
         index = self.chat_list.GetSelection()
         selected = (self._express_keys[index]
                     if 0 <= index < len(self._express_keys) else None)
+
+        def hold(key):
+            if key == selected and self._express_steady.get(key) == steady[key]:
+                held.add(key)
+                return True
+            return False
         if not keys and list(self.chat_list.GetStrings()) == [express.EMPTY_LINE]:
             pass  # still empty: setting it again would make it read again
         elif keys and keys == self._express_keys and not select_first:
             for i, (key, line) in enumerate(zip(keys, lines)):
                 if self.chat_list.GetString(i) == line:
                     continue
-                if key == selected and self._express_steady.get(key) == steady[key]:
-                    continue  # only its age changed: don't make it read again
+                if hold(key):
+                    continue  # nothing that matters changed: don't make it read again
                 self.chat_list.SetString(i, line)
         elif frozen and keys and self._express_keys and not select_first:
             # Vanished rows out from the bottom up, the rest rewritten where
@@ -212,8 +238,7 @@ class ExpressView:
                     self.chat_list.Delete(i)
             kept = [k for k in self._express_keys if k in steady]
             for i, key in enumerate(kept):
-                if self.chat_list.GetString(i) != lines[i] and not (
-                        key == selected and self._express_steady.get(key) == steady[key]):
+                if self.chat_list.GetString(i) != lines[i] and not hold(key):
                     self.chat_list.SetString(i, lines[i])
             if len(keys) > len(kept):
                 self.chat_list.Append(lines[len(kept):])
@@ -222,6 +247,16 @@ class ExpressView:
                     self.chat_list.SetSelection(keys.index(selected))
             else:
                 self.chat_list.SetSelection(min(max(index, 0), len(keys) - 1))
+        elif (keys and not select_first and set(keys) == set(self._express_keys)
+                and len(keys) == len(self._express_keys) and selected in keys):
+            # The same chats in another order (Sort Express): rewritten where
+            # they are, not reset, which would make the list read again before
+            # the selection moves to your chat's new place.
+            for i, line in enumerate(lines):
+                if self.chat_list.GetString(i) != line:
+                    self.chat_list.SetString(i, line)
+            if self.chat_list.GetSelection() != keys.index(selected):
+                self.chat_list.SetSelection(keys.index(selected))
         else:
             self.chat_list.Set(lines or [express.EMPTY_LINE])
             if select_first or selected not in keys:
@@ -229,8 +264,19 @@ class ExpressView:
             else:
                 self.chat_list.SetSelection(keys.index(selected))
         self._express_keys = keys
-        self._express_rows = {r.key: r for r in rows}
+        # What each row should say now, and the chats as they are now; a
+        # held row keeps what it was written with (its line, what a screen
+        # reader reads for it, and its basis) until you leave it.
+        self._express_lines = dict(zip(keys, lines))
+        self._express_fresh = ({r.key: r for r in rows}, dict(steady))
+        rows_now = {r.key: r for r in rows}
+        for key in held:
+            rows_now[key] = self._express_rows.get(key, rows_now[key])
+            steady[key] = self._express_steady[key]
+        self._express_rows = rows_now
         self._express_steady = steady
+        self._express_on = (self._express_keys[self.chat_list.GetSelection()]
+                            if 0 <= self.chat_list.GetSelection() < len(keys) else None)
         # "Messages in", as a chat's list is named, so Alt+M still reaches it.
         label = f"Messages in {express.heading(len(keys))}"
         if (self.chat_list.HasFocus() and not select_first
@@ -242,10 +288,32 @@ class ExpressView:
         self._update_status_session()
         refresh_list_item(self.chat_list)  # Linux: the row's whole text, for Orca
 
+    def _express_on_select(self, event):
+        """The selection moved in Express: the row just left, if it was held
+        (its chat working, _express_fill), is written as it is now. It isn't
+        selected any more, so nothing reads it again; arrowing back to it
+        reads its newest line."""
+        event.Skip()
+        if not self._express_open:
+            return
+        index = self.chat_list.GetSelection()
+        now_on = self._express_keys[index] if 0 <= index < len(self._express_keys) else None
+        left, self._express_on = getattr(self, "_express_on", None), now_on
+        if left is None or left == now_on or left not in self._express_keys:
+            return
+        fresh_rows, fresh_steady = self._express_fresh
+        if left in fresh_rows:
+            self._express_rows[left] = fresh_rows[left]
+            self._express_steady[left] = fresh_steady[left]
+        row, line = self._express_keys.index(left), self._express_lines.get(left)
+        if line is not None and self.chat_list.GetString(row) != line:
+            self.chat_list.SetString(row, line)
+
     def _express_item_text(self, index: int) -> Optional[str]:
         """What a screen reader reads for an Express row: the row with as
-        much of the reply as Express keeps, when Settings reads messages
-        whole; otherwise the row as shown."""
+        much of the AI's latest reply as Express keeps, when Settings reads
+        messages whole (in Last reply, and in Newest line when that's the
+        reply, ``express.whole_newest_line``); otherwise the row as shown."""
         if not self.speech.full_messages_in_list or not 0 <= index < len(self._express_keys):
             return None
         info = self._express_rows.get(self._express_keys[index])
@@ -293,7 +361,7 @@ class ExpressView:
 
     def _express_copy(self):
         info = self._express_selected()
-        if info is None or not self._express_reply_kept(info):
+        if info is None or not info.last_reply:
             self._feedback("No reply to copy." if info is not None else "No chat selected.")
             return
         # The whole reply, read from the chat off this thread.
@@ -308,7 +376,7 @@ class ExpressView:
         if info is None:
             self._feedback("No chat selected.")
             return
-        if not self._express_reply_kept(info):
+        if not info.last_reply:
             self._feedback(f"{info.title} has no reply yet.")
             return
 
@@ -320,17 +388,13 @@ class ExpressView:
                 self.chat_list.SetFocus()
         self._express_whole_reply(info, show)
 
-    def _express_reply_kept(self, info) -> str:
-        """``info``'s latest reply, as the snapshot has it now."""
-        return info.last_reply
-
     def _express_whole_reply(self, info, then):
         """``then(text)`` with ``info``'s whole latest reply, or the line the
         snapshot has when the chat can't say (an agent conversation, a read
         that failed), once it's read, if Express is still on the same row.
         A working chat's is its latest so far, as the end of the chat shows."""
         key = info.key
-        kept = self._express_reply_kept(info)
+        kept = info.last_reply
 
         def work():
             try:
@@ -558,7 +622,8 @@ class ExpressView:
             spoken = (f"{spoken[:-1]}, but couldn't be saved, so it lasts until you close "
                       f"The Chat Place: {exc}")
         # Put in order now even with the list focused, keeping you on your chat.
-        self._express_fill(frozen=False)
+        on = self._express_selected()
+        self._express_fill(frozen=False, keep=on.key if on is not None else None)
         self._feedback(spoken)
 
     def on_express_columns(self):

@@ -15,7 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Iterable, List, Optional, Sequence
 
-from .sessions import (FIELD_LAST_REPLY, FIELD_TITLE, NEEDS_YOU, SORT_STATUS, SORT_TITLE,
+from .sessions import (FIELD_LAST_MESSAGE, FIELD_LAST_REPLY, FIELD_TITLE, NEEDS_YOU, SORT_STATUS, SORT_TITLE,
                        WORKING, SessionInfo, sort_sessions)
 
 #: Express's own orders (View, Sort Express), as (value, menu label). Saved
@@ -147,8 +147,22 @@ def row_text(info: SessionInfo, fields: Sequence[str], now_ms: Optional[int] = N
     values = info.field_values(now_ms)
     if whole:
         values[FIELD_LAST_REPLY] = info.last_reply
+        values[FIELD_LAST_MESSAGE] = whole_newest_line(info)
     parts = [values[f] for f in fields if values.get(f)]
     return ", ".join(parts) or values[FIELD_TITLE]
+
+
+def whole_newest_line(info: SessionInfo) -> str:
+    """The newest line with as much of it as Express keeps, for a screen
+    reader: when it's the AI's latest reply (the line is that reply cut
+    short), "Claude: " and the reply as kept (``ui_text.REPLY_LIMIT``);
+    otherwise the line itself. Your own messages are kept only as the line."""
+    line = info.last_message
+    label, sep, shown = line.partition(": ")
+    stem = shown.rstrip("…").rstrip()
+    if sep and label != "You" and stem and info.last_reply.startswith(stem):
+        return f"{label}: {info.last_reply}"
+    return line
 
 
 def reply_title(info: SessionInfo) -> str:

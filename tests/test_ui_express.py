@@ -157,6 +157,63 @@ def test_sort_express_reorders_on_the_same_chat_and_is_kept(frame, env):
     assert frame._list_keys == before
 
 
+def _set_chat(frame, title, **changes):
+    """The snapshot's chat named ``title`` changed in place, as a refresh would."""
+    import dataclasses
+    sessions = frame._snapshot.sessions
+    i = next(i for i, s in enumerate(sessions) if s.title == title)
+    sessions[i] = dataclasses.replace(sessions[i], **changes)
+    return sessions[i]
+
+
+def test_the_row_you_are_on_holds_while_its_chat_works(frame, env):
+    """While its chat works, the row you're on isn't rewritten for each new
+    line (it would be read again at every step); it is when its status
+    changes, and as soon as you leave it. Other rows change at once."""
+    from thechatplace.sessions import IDLE, WORKING
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    frame.chat_list.SetFocus()
+    _set_chat(frame, "Quiet one", state=WORKING, last_message="Claude: Step one")
+    frame._express_fill(frozen=True)
+    on = row_of(frame, "Quiet one")
+    frame._express_on = frame._express_keys[on]
+    shown = frame.chat_list.GetString(on)
+    assert "Step one" in shown
+    _set_chat(frame, "Quiet one", last_message="Claude: Step two", last_reply="Step two")
+    other = _set_chat(frame, "Blocked one", last_message="Claude: Moved on")
+    frame._express_fill(frozen=True)
+    assert frame.chat_list.GetString(on) == shown  # held
+    assert "Moved on" in frame.chat_list.GetString(frame._express_keys.index(other.key))
+    # Leaving it writes it as it is now.
+    away = (on + 1) % frame.chat_list.GetCount()
+    frame.chat_list.SetSelection(away)
+    frame._express_on_select(wx.CommandEvent(wx.wxEVT_LISTBOX, frame.chat_list.GetId()))
+    assert "Step two" in frame.chat_list.GetString(on)
+    # Back on it, a status change writes it at once.
+    frame.chat_list.SetSelection(on)
+    frame._express_on_select(wx.CommandEvent(wx.wxEVT_LISTBOX, frame.chat_list.GetId()))
+    _set_chat(frame, "Quiet one", state=IDLE, last_message="Claude: All done")
+    frame._express_fill(frozen=True)
+    assert "All done" in frame.chat_list.GetString(on) and "idle" in frame.chat_list.GetString(on)
+
+
+def test_sorting_keeps_you_on_a_chat_no_longer_one_of_the_newest(frame, env):
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    frame.chat_list.SetFocus()
+    on = min(frame._express_rows.values(), key=lambda r: r.last_activity_ms)
+    row_of(frame, on.title)
+    frame.speech.express_count = 1
+    frame._express_fill(frozen=True)  # kept, frozen, though not the newest one
+    assert on.key in frame._express_keys
+    frame.on_sort_express(express_text.ORDER_NAME)
+    assert on.key in frame._express_keys
+    assert frame._express_keys[frame.chat_list.GetSelection()] == on.key
+
+
 def test_commands_in_express_act_on_the_row_you_are_on(frame, env):
     """F2, Properties, Export and the rest mean the Express row's chat, not
     whatever the session list has highlighted."""

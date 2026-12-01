@@ -129,6 +129,72 @@ def test_codex_reads_chats_active_since_first():
     assert connection.calls[-1] == "0"
 
 
+class _Histories:
+    """Codex's history reads, answered from ``history``; ``failing`` ids fail."""
+
+    def __init__(self, failing=()):
+        self.calls, self.failing = [], set(failing)
+
+    def request(self, method, params):
+        from test_codex_provider import history, history_pages
+        if method == "thread/read":
+            self.calls.append(params["threadId"])
+            if params["threadId"] in self.failing:
+                raise RuntimeError("read failed")
+        pages = history_pages(history(params["threadId"]))
+        return pages[{"thread/read": 0, "thread/turns/list": 1, "thread/items/list": 2}[method]]
+
+
+def test_codex_a_read_newer_than_the_snapshot_keeps_the_row():
+    """Discovery can hand out the previous snapshot while a job reads on: a
+    read newer than the row isn't older text, so the row keeps it rather
+    than drop out of Express for a pass."""
+    from test_codex_provider import thread
+    from thechatplace.providers.codex import CodexProvider, session_from_thread
+    provider = CodexProvider(_Histories())
+    newer = [session_from_thread(thread("one"), False)]
+    newer[0].last_activity_ms += 5
+    provider.fill_last_messages(newer)
+    older = [session_from_thread(thread("one"), False)]  # the previous snapshot
+    provider.cached_last_messages(older)
+    assert older[0].last_message == "Codex: Ready"
+    assert [r.key for r in express.chats(older, 10)] == [older[0].key]
+
+
+def test_codex_more_chats_than_it_remembers_are_all_read_in_turn():
+    """Past MAX_LAST_MESSAGES, chats pushed out of the cache wait their turn
+    in the round, rather than go first every pass and starve the rest."""
+    from test_codex_provider import thread
+    from thechatplace.providers.codex import CodexProvider, session_from_thread
+    connection = _Histories()
+    provider = CodexProvider(connection)
+    provider.LAST_READ_BUDGET, provider.MAX_LAST_MESSAGES = 8, 256
+    rows = [session_from_thread(thread(str(i)), False) for i in range(300)]
+    for _ in range(80):
+        provider.fill_last_messages(rows)
+    assert set(connection.calls) == {str(i) for i in range(300)}
+
+
+def test_codex_a_chat_whose_read_keeps_failing_doesnt_stop_the_rest():
+    from test_codex_provider import thread
+    from thechatplace.providers.codex import CodexProvider, session_from_thread
+    connection = _Histories()
+    provider = CodexProvider(connection)
+    provider.LAST_READ_BUDGET = 1
+    rows = [session_from_thread(thread(str(i)), False) for i in range(3)]
+    for _ in range(3):
+        provider.fill_last_messages(rows)
+    connection.failing.add("0")
+    rows[0].last_activity_ms += 1
+    provider.fill_last_messages(rows)      # "0" goes first, and fails
+    assert connection.calls[-1] == "0"
+    provider.LAST_MESSAGE_SECONDS = 0
+    for _ in range(4):
+        rows[0].last_activity_ms += 1      # still working, still failing
+        provider.fill_last_messages(rows)
+    assert {"1", "2"} <= set(connection.calls[4:])
+
+
 def test_frozen_order_keeps_your_row_and_adds_new_chats_at_the_end():
     before = ["b", "a", "c"]
     a, b, c, d = (chat(k, t, "x") for k, t in (("a", 10), ("b", 5), ("c", 1), ("d", 20)))
@@ -326,11 +392,40 @@ def test_express_columns_are_cleaned_and_separate_from_the_lists():
     assert clean_express_fields([]) == DEFAULT_EXPRESS_FIELDS
     # Last reply is Express's only: the session list never offers it.
     assert FIELD_LAST_REPLY in EXPRESS_FIELD_IDS and FIELD_LAST_REPLY not in FIELD_IDS
-    # bld01's default, saved because it was the default, becomes the new one;
-    # a choice that only looks like it is kept.
+
+
+def test_bld01s_default_columns_become_the_new_default_once(tmp_path):
+    """Saved by bld01 (no Express order yet) with exactly the old default:
+    that was the default, not a choice, so it becomes the new one. Saved
+    again it has an order, and the same columns chosen later are kept."""
     old = [FIELD_TITLE, FIELD_PROVIDER, FIELD_LAST_REPLY, FIELD_ACTIVITY]
-    assert clean_express_fields(old) == DEFAULT_EXPRESS_FIELDS
-    assert clean_express_fields([FIELD_TITLE, FIELD_LAST_REPLY]) == [FIELD_TITLE, FIELD_LAST_REPLY]
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"express_fields": old}), encoding="utf-8")
+    loaded = SpeechSettings.load(path)
+    assert loaded.express_fields == DEFAULT_EXPRESS_FIELDS
+    loaded.express_fields = list(old)  # chosen in Express Columns
+    loaded.save(path)
+    assert SpeechSettings.load(path).express_fields == old
+    # Another bld01 choice is kept as it was.
+    path.write_text(json.dumps({"express_fields": [FIELD_TITLE, FIELD_LAST_REPLY]}),
+                    encoding="utf-8")
+    assert SpeechSettings.load(path).express_fields == [FIELD_TITLE, FIELD_LAST_REPLY]
+
+
+def test_a_screen_reader_hears_more_of_the_newest_line_when_its_the_reply():
+    from thechatplace.ui_text import last_message_line, reply_line
+    text = " ".join(["word"] * 300)
+    long = reply_line(text)  # as Express keeps it: up to REPLY_LIMIT
+    info = chat("build", 1, long, message=last_message_line("Claude", text))
+    shown = express.row_text(info, DEFAULT_EXPRESS_FIELDS, now_ms=60_001)
+    read = express.row_text(info, DEFAULT_EXPRESS_FIELDS, now_ms=60_001, whole=True)
+    assert len(read) > len(shown) and f"Claude: {long}" in read
+    # Your own message is only ever its line, even if it starts like the reply.
+    yours = chat("mine", 1, "Yes do it and more", message="You: Yes do it")
+    assert express.whole_newest_line(yours) == "You: Yes do it"
+    # A newest line that isn't the reply stays as it is.
+    other = chat("other", 1, "Different reply", message="Codex: Something else")
+    assert express.whole_newest_line(other) == "Codex: Something else"
 
 
 def test_view_sort_express_is_its_own_submenu():
@@ -338,10 +433,12 @@ def test_view_sort_express_is_its_own_submenu():
     sort_express = next(m for m in view.items if getattr(m, "id", "") == "sort_express")
     assert sort_express.label == "Sort Ex&press"
     assert [v for v, _ in express.ORDERS] == express.ORDER_VALUES
-    # Access keys in the View menu don't clash with it.
+    # Access keys in the View menu don't clash with it, nor in its items.
     keys = [item.label.split("&")[1][0].lower() for item in view.items
             if item is not None and "&" in item.label]
     assert len(keys) == len(set(keys))
+    inner = [label.split("&")[1][0].lower() for _, label in express.ORDERS]
+    assert len(inner) == len(set(inner)) == len(express.ORDERS)
 
 
 def test_view_express_is_a_check_item():

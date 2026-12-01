@@ -577,8 +577,11 @@ class CodexProvider:
     @staticmethod
     def _from_cache(info, cached):
         """A row's Last message and latest reply (Express, #737) from what's
-        remembered for it, or nothing if it's been active since."""
-        fresh = cached and cached[0] == info.last_activity_ms
+        remembered for it, or nothing if it's been active since. A read
+        newer than the row counts too: discovery can hand out the previous
+        snapshot while a job reads on, and a newer read is never older text
+        (a working chat would otherwise drop out of Express for a pass)."""
+        fresh = cached and cached[0] >= info.last_activity_ms
         info.last_message = cached[2] if fresh else ""
         info.last_reply = cached[4] if fresh else ""
 
@@ -604,13 +607,16 @@ class CodexProvider:
             self._from_cache(info, cache.get(info.identity))
         reads = 0
         turn = [(start + offset) % len(rows) for offset in range(len(rows))]
-        # Chats active since they were last read go first: their line is
-        # blank until they're read again, and they're the ones Express and
-        # the Last message column are there for (#737). The round-robin of
-        # unchanged rows follows, and only it moves the cursor, so a busy
-        # chat can't starve the old ones.
-        changed = [i for i in turn if not (cache.get(rows[i].identity)
-                                           and cache[rows[i].identity][0] == rows[i].last_activity_ms)]
+        # Chats read before and active since go first: their line is blank
+        # until they're read again, and they're the ones Express and the
+        # Last message column are there for (#737). Only those: a chat never
+        # read (or pushed out of the cache) waits its turn in the round-robin,
+        # which alone moves the cursor, so a busy chat can't starve the rest;
+        # nor one whose last read failed, which would end every pass first.
+        def changed_since_read(i):
+            cached = cache.get(rows[i].identity)
+            return bool(cached and cached[0] != rows[i].last_activity_ms and not cached[3])
+        changed = [i for i in turn if changed_since_read(i)]
         moved = set(changed)
         for index in changed + [i for i in turn if i not in moved]:
             info = rows[index]

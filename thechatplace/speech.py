@@ -180,6 +180,11 @@ def _default_express_fields() -> List[str]:
     return list(DEFAULT_EXPRESS_FIELDS)
 
 
+def _default_express_order() -> str:
+    from .express import DEFAULT_ORDER
+    return DEFAULT_ORDER
+
+
 #: Express (#737): how many chats it shows at most, and the range Settings allows.
 EXPRESS_COUNT_DEFAULT = 10
 EXPRESS_COUNT_MIN = 1
@@ -298,7 +303,7 @@ class SpeechSettings:
     express_fields: List[str] = field(default_factory=_default_express_fields)
     #: View, Sort Express: one of ``express.ORDER_VALUES``, needs you first
     #: unless chosen.
-    express_order: str = "needs_you"
+    express_order: str = field(default_factory=_default_express_order)
 
     def includes_codex(self) -> bool:
         """Only a found native CLI enables discovery, even with an explicit on."""
@@ -438,8 +443,9 @@ class SpeechSettings:
         settings.express_count = (count if type(count) is int
                                   and EXPRESS_COUNT_MIN <= count <= EXPRESS_COUNT_MAX
                                   else EXPRESS_COUNT_DEFAULT)
-        from .sessions import clean_express_fields
-        settings.express_fields = clean_express_fields(raw.get("express_fields"))
+        from .sessions import clean_express_fields, upgrade_express_fields
+        settings.express_fields = upgrade_express_fields(
+            clean_express_fields(raw.get("express_fields")), "express_order" not in raw)
         from .express import clean_order
         settings.express_order = clean_order(raw.get("express_order"))
         return settings

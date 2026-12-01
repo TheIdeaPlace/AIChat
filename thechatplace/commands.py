@@ -167,7 +167,7 @@ MENU_BAR: Tuple[Menu, ...] = (
         Menu("S&how Sessions", id="show_sessions"),
         # What each row says, and in what order (#134).
         Command("session_list_columns", "Session List &Columns..."),
-        # A row at the top of the list with every chat's latest reply (#737).
+        # A row at the top of the list with what every chat is doing (#737).
         Command("express_toggle", "E&xpress", check=True),
         # Express's own order, apart from the session list's: radio items.
         Menu("Sort Ex&press", id="sort_express"),
