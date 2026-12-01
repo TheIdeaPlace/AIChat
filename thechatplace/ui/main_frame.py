@@ -108,7 +108,7 @@ from ..updater import (AVAILABLE, FAILED, CheckResult, UpdateService, installed_
                        release_notes_url)
 from . import gtk_a11y, mac_a11y
 from .sizes import dialog_size, dip
-from .a11y import (announce_list_emptied, refresh_list_item, set_accessible_name,
+from .a11y import (set_row_text, announce_list_emptied, refresh_list_item, set_accessible_name,
                    set_empty_list_text, set_list_items_accessible, set_voiceover_menu)
 from .notify import Notifier
 from .statusbar import StatusParts
@@ -1561,7 +1561,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                     continue
                 if quiet(keys[i]):
                     continue  # don't make the reader re-read for a clock tick
-                self.session_list.SetString(i, line)
+                set_row_text(self.session_list, i, line)
                 wrote(keys[i])
             self._sync_no_session_line()  # the first, empty, list lands here
             return
@@ -1577,7 +1577,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 if self.session_list.GetString(i) == line:
                     wrote(key)
                 elif not quiet(key):
-                    self.session_list.SetString(i, line)
+                    set_row_text(self.session_list, i, line)
                     wrote(key)
             if len(keys) > len(kept):
                 self.session_list.Append(lines[len(kept):])
@@ -2125,7 +2125,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if self._open is None and not self._express_open and self.chat_list.GetCount() == 1:
             line = self._no_session_line()
             if self.chat_list.GetString(0) != line:
-                self.chat_list.SetString(0, line)
+                set_row_text(self.chat_list, 0, line)
 
     def _show_no_session(self):
         # No chat: a name held for one (_update_messages_label) is dropped.
@@ -3166,7 +3166,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 and old_keys[: len(old_body)] == old_body):
             for i, line in enumerate(lines[: len(old_body)]):
                 if current[i] != line:
-                    self.chat_list.SetString(i, line)
+                    set_row_text(self.chat_list, i, line)
             if len(body) > len(old_body):
                 self.chat_list.Insert(lines[len(old_body):len(body)], len(old_body))
             tail_start = len(body)

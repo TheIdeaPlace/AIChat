@@ -501,20 +501,32 @@ def test_columns_dialog_opens_expresss_own(frame, env, monkeypatch):
 
 @pytest.mark.skipif(wx.Platform != "__WXMSW__", reason="Windows' list box caret")
 def test_rewriting_the_row_above_keeps_focus_on_the_selected_row(frame, env):
-    """bld02: on Express's last row, rewriting the row above it moved Windows'
-    caret there while the selection stayed on the last row, so a screen
-    reader read the row above. The real list box, the real call."""
+    """bld02: on Express's last row, rewriting a row above it moved Windows'
+    caret onto the row above while the selection stayed on the last row, so a
+    screen reader read the row above. Measured in the test VM: only with the
+    last row selected. The real list boxes, the real calls: wx's SetString
+    alone moves it (so this test can't pass without the bug), and every
+    list's set_row_text, the session list's too, puts it back."""
     import ctypes
+    from thechatplace.ui.a11y import set_row_text
     lb_getcaretindex = 0x019F
-    rows = [f"Chat {n}" for n in range(8)]
-    frame.chat_list.Set(rows)
-    frame.chat_list.SetSelection(7)
-    handle = frame.chat_list.GetHandle()
-    caret = lambda: ctypes.windll.user32.SendMessageW(handle, lb_getcaretindex, 0, 0)  # noqa: E731
-    assert caret() == 7
-    frame._express_set_row(6, "Chat 6, now working")
-    assert frame.chat_list.GetString(6) == "Chat 6, now working"
-    assert frame.chat_list.GetSelection() == 7 and caret() == 7
+    for listbox in (frame.chat_list, frame.session_list):
+        handle = listbox.GetHandle()
+        caret = lambda: ctypes.windll.user32.SendMessageW(handle, lb_getcaretindex, 0, 0)  # noqa: E731
+        listbox.Set([f"Row {n}" for n in range(8)])
+        listbox.SetSelection(7)
+        assert caret() == 7
+        listbox.SetString(5, "Row 5, plain SetString")
+        assert listbox.GetSelection() == 7 and caret() == 6, "the bug this guards against"
+        listbox.SetSelection(7)
+        set_row_text(listbox, 6, "Row 6, now working")
+        assert listbox.GetString(6) == "Row 6, now working"
+        assert listbox.GetSelection() == 7 and caret() == 7
+        # A middle row selected: nothing moves, nothing to put back.
+        listbox.SetSelection(4)
+        set_row_text(listbox, 3, "Row 3 again")
+        assert listbox.GetSelection() == 4 and caret() == 4
+
 
 
 def test_text_used_in_the_list():

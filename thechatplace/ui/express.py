@@ -22,7 +22,7 @@ from typing import List, Optional
 
 import wx
 
-from .. import express, platform_paths
+from .. import express
 from ..express import EXPRESS_KEY, ExpressRow
 from ..sessions import (EXPRESS_FIELD_IDS, EXPRESS_FIELDS, DEFAULT_EXPRESS_FIELDS,
                         FIELD_ACTIVITY, FIELD_LAST_MESSAGE, FIELD_LAST_REPLY,
@@ -31,7 +31,7 @@ from ..sessions import (EXPRESS_FIELD_IDS, EXPRESS_FIELDS, DEFAULT_EXPRESS_FIELD
                         clean_express_fields,
                         field_short_name)
 from ..transcript import ASSISTANT, ChatMessage
-from .a11y import refresh_list_item, set_accessible_name
+from .a11y import refresh_list_item, set_accessible_name, set_row_text
 from .dialogs import ContinueHereQuestionDialog, ExpressReplyDialog, SessionColumnsDialog
 
 #: Not a chat's open generation (they count up from 0): a chat Express got
@@ -301,15 +301,9 @@ class ExpressView:
         is now. None of them is selected, so nothing reads them again, and
         arrowing back to one reads its newest line. Every row, not just the
         one left: the selection also moves without this event (a right-click,
-        or the window's own SetSelection). After the list has finished moving
-        (wx.CallAfter): rewriting rows while Windows is still moving its caret
-        left the caret a row off the selection (bld02's acceptance test)."""
+        or the window's own SetSelection)."""
         event.Skip()
-        if self._express_open:
-            wx.CallAfter(self._express_write_held)
-
-    def _express_write_held(self):
-        if self._gone() or not self._express_open:
+        if not self._express_open:
             return
         index = self.chat_list.GetSelection()
         fresh_rows, fresh_steady = self._express_fresh
@@ -323,14 +317,9 @@ class ExpressView:
                 self._express_steady[key] = fresh_steady[key]
 
     def _express_set_row(self, row: int, line: str):
-        """Row ``row`` rewritten as ``line``, with the list's focus kept on
-        its selected row (``platform_paths.keep_list_caret_on``): wx rewrites
-        a row by deleting and inserting it, which moved Windows' caret off the
-        selection when the row was just above it."""
-        self.chat_list.SetString(row, line)
-        selected = self.chat_list.GetSelection()
-        if selected != wx.NOT_FOUND:
-            platform_paths.keep_list_caret_on(self.chat_list.GetHandle(), selected)
+        """Row ``row`` rewritten as ``line``, the way every list is
+        (``a11y.set_row_text``, which keeps Windows' caret on the selection)."""
+        set_row_text(self.chat_list, row, line)
 
     def _express_item_text(self, index: int) -> Optional[str]:
         """What a screen reader reads for an Express row: the row with as

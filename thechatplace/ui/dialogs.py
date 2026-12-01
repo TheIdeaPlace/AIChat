@@ -27,7 +27,7 @@ from ..ui_text import (CODEX_DEFAULT, choose_access_key, codex_effort_label, key
                        shortcuts_text)
 from . import gtk_a11y, mac_a11y
 from .sizes import SCREEN_MARGIN, dialog_size, dip, dip_width, screen_area
-from .a11y import refresh_list_item, set_accessible_name, set_list_items_accessible
+from .a11y import set_row_text, refresh_list_item, set_accessible_name, set_list_items_accessible
 from .notify import SETTING_LABEL as NOTIFY_SETTING_LABEL, SETTING_NAME as NOTIFY_SETTING_NAME
 
 #: Settings' Claude in Chrome check box (#319). The note Claude is given
@@ -4702,7 +4702,7 @@ class SessionColumnsDialog(wx.Dialog):
         # hasn't changed at all.
         low, high = min(index, target), max(index, target)
         for row in range(low, high + 1):
-            self.shown.SetString(row, self._names[self._shown[row]])
+            set_row_text(self.shown, row, self._names[self._shown[row]])
         self.shown.SetSelection(target)
         self._show_preview()
         self._say(f"{name} moved {how}, {self._position(target)}.")
@@ -5953,7 +5953,7 @@ class ListsDialog(wx.Dialog):
             else:
                 text = f"{page.title} ({len(page.items)})"
             if self.kinds.GetString(index) != text:
-                self.kinds.SetString(index, text)
+                set_row_text(self.kinds, index, text)
 
     def set_scope(self, scope: str):
         """Every kind now shows ``scope``."""
@@ -6339,7 +6339,7 @@ class ChatChooserDialog(wx.Dialog):
             for index in range(len(self._rows)):
                 text = self._text(index)
                 if self.list.GetString(index) != text:
-                    self.list.SetString(index, text)
+                    set_row_text(self.list, index, text)
         finally:
             self.list.Thaw()
         self._update_go()
@@ -6348,7 +6348,7 @@ class ChatChooserDialog(wx.Dialog):
         if not 0 <= index < len(self._rows):
             return
         self.chosen[index] = not self.chosen[index]
-        self.list.SetString(index, self._text(index))
+        set_row_text(self.list, index, self._text(index))
         self.list.SetSelection(index)
         self._update_go()
         self._say(f"{self._verb if self.chosen[index] else self.SKIP}, "
@@ -6838,14 +6838,14 @@ class ConnectedToolsDialog(wx.Dialog):
             return
         index = self.list.GetSelection()
         self.busy = f"Still reconnecting {server.label}. Try again in a moment."
-        self.list.SetString(index, f"{server.label}: reconnecting...")
+        set_row_text(self.list, index, f"{server.label}: reconnecting...")
 
         def done(rows, error):
             if not self._alive():
                 return
             self.busy = ""
             if error:
-                self.list.SetString(index, server.text())
+                set_row_text(self.list, index, server.text())
                 self._tell(f"Couldn't reconnect {server.label}. {error}", wx.ICON_WARNING,
                            back_to=self.reconnect_btn)
                 return
@@ -6909,7 +6909,7 @@ class ConnectedToolsDialog(wx.Dialog):
                 # Only the one row: rebuilding the list would read it again
                 # on top of what was just said.
                 self.rows = list(rows)
-                self.list.SetString(index, self.rows[index].text())
+                set_row_text(self.list, index, self.rows[index].text())
                 self.list.SetSelection(index)
                 self._show_selected()
             else:
@@ -7737,7 +7737,7 @@ class AskAsideDialog(wx.Dialog):
         index = self.items.index(item)
         focus = wx.Window.FindFocus()
         if not streaming:  # the row says "asking…" until the answer is whole
-            self.history.SetString(index, item.row())
+            set_row_text(self.history, index, item.row())
         if self.history.GetSelection() == index and not (streaming and focus is self.answer):
             self.answer.ChangeValue(item.full())
 
