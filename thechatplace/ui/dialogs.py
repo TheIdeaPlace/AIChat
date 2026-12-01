@@ -26,7 +26,8 @@ from ..ui_text import (CODEX_DEFAULT, choose_access_key, codex_effort_label, key
                        shortcuts_text)
 from . import gtk_a11y, mac_a11y
 from .sizes import SCREEN_MARGIN, dialog_size, dip, dip_width, screen_area
-from .a11y import refresh_list_item, set_accessible_name, set_list_items_accessible
+from .a11y import (refresh_list_item, set_accessible_name, set_list_description,
+                   set_list_items_accessible)
 from .notify import SETTING_LABEL as NOTIFY_SETTING_LABEL, SETTING_NAME as NOTIFY_SETTING_NAME
 
 #: Settings' Claude in Chrome check box (#319). The note Claude is given
@@ -6494,9 +6495,9 @@ class ConnectedToolsDialog(wx.Dialog):
         return bool(self) and not self.IsBeingDeleted()
 
     def _list_name(self) -> str:
-        if not self.loaded or self.load_error:
-            return "Connected tools"
-        return f"Connected tools, {len(self.rows)}"
+        # The label, as a native list's name is; the screen reader says how
+        # many rows there are itself (bld13's acceptance test).
+        return "Connected tools"
 
     def _name_list(self):
         self.list.SetName(self._list_name())
@@ -7189,10 +7190,13 @@ class ChatOptionsDialog(wx.Dialog):
         self._folders = list(folders)
         self.folders = wx.ListBox(self, choices=self._folders or [NO_MORE_FOLDERS],
                                   style=wx.LB_SINGLE)
-        # The hint needs an accessible of its own: SetName doesn't reach JAWS
-        # and NVDA for a list box.
-        set_accessible_name(self.folders, "More folders, Delete removes one")
-        set_list_items_accessible(self.folders, lambda: "More folders, Delete removes one",
+        # The name is the label; the hint is its description, read after the
+        # name and role (bld13's acceptance test). The name needs an
+        # accessible of its own: SetName doesn't reach JAWS and NVDA for a
+        # list box.
+        set_accessible_name(self.folders, "More folders")
+        set_list_description(self.folders, "Delete removes one")
+        set_list_items_accessible(self.folders, lambda: "More folders",
                                   lambda index: None)
         self.folders.SetMinSize(dip(self, -1, 70))
         self.folders.SetSelection(0)
@@ -7462,10 +7466,12 @@ class AskAsideDialog(wx.Dialog):
         # the empty list as "unknown" (#468).
         self.history = wx.ListBox(self, choices=[ASIDE_NONE_YET], style=wx.LB_SINGLE)
         self.history.SetSelection(0)
-        # The hint needs an accessible of its own: SetName doesn't reach JAWS
-        # and NVDA for a list box.
-        set_accessible_name(self.history, "Questions and answers, Enter reads one")
-        set_list_items_accessible(self.history, lambda: "Questions and answers, Enter reads one",
+        # The name is the label; the hint is its description (bld13's
+        # acceptance test). The name needs an accessible of its own: SetName
+        # doesn't reach JAWS and NVDA for a list box.
+        set_accessible_name(self.history, "Questions and answers")
+        set_list_description(self.history, "Enter reads one")
+        set_list_items_accessible(self.history, lambda: "Questions and answers",
                                   lambda index: None)
         self.history.SetMinSize(dip(self, -1, 90))
         sizer.Add(self.history, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 10)

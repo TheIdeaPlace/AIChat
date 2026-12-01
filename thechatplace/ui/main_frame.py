@@ -109,7 +109,8 @@ from ..updater import (AVAILABLE, FAILED, CheckResult, UpdateService, installed_
 from . import gtk_a11y, mac_a11y
 from .sizes import dialog_size, dip
 from .a11y import (announce_list_emptied, refresh_list_item, set_accessible_name,
-                   set_empty_list_text, set_list_items_accessible, set_voiceover_menu)
+                   set_empty_list_text, set_list_description, set_list_items_accessible,
+                   set_voiceover_menu)
 from .notify import Notifier
 from .statusbar import StatusParts
 from .codex_chats import CodexChats
@@ -968,7 +969,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # What goes with the next message (#22): shown only when there's
         # something; Delete removes the selected one.
         self.attach_list = wx.ListBox(self.own_reply, style=wx.LB_SINGLE)
-        set_accessible_name(self.attach_list, "Attachments, Delete removes one")
+        # Its name is its label; the files are its rows, and the hint its
+        # description (bld13's acceptance test).
+        set_accessible_name(self.attach_list, "Attachments")
+        set_list_description(self.attach_list, "Delete removes one")
         set_empty_list_text(self.attach_list, "No attachments")
         self.attach_list.SetMinSize(dip(self, LIST_MIN_WIDTH, 48))  # see session_list
         osizer.Add(self.attach_list, 0, wx.EXPAND | wx.TOP, 6)
@@ -5027,7 +5031,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return
         info, own = found
         model = self._change_setting("Change Model",
-                                     f"Model for {info.title}, now {model_label(own.model)}:",
+                                     f"Model for {info.title}:",
                                      # Fable too for a chat on API credits
                                      # (#658), and on a plan with Fable (#722).
                                      self._claude_models(own), own.model)
@@ -5078,7 +5082,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         now = normalize_permission_mode(own.permission_mode)
         mode = self._change_setting(
             "Change Permission Mode",
-            f"Permission mode for {info.title}, now {mode_label(now)}:",
+            f"Permission mode for {info.title}:",
             PERMISSION_MODES, now)
         if mode is None:
             return
@@ -5211,7 +5215,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         info, own = found
         effort = self._change_setting(
             "Change Effort",
-            f"Effort for {info.title}, now {effort_label(own.effort)}. {EFFORT_NOTE}",
+            f"Effort for {info.title}. {EFFORT_NOTE}",
             EFFORTS, own.effort)
         if effort is None:
             return
@@ -5837,8 +5841,6 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if paths:
             self.attach_list.Set([os.path.basename(p) for p in paths])
             self.attach_list.SetSelection(0)
-            set_accessible_name(self.attach_list,
-                                f"{attachments.describe(paths)}. Delete removes one")
         if self.attach_list.IsShown() != bool(paths):
             self.attach_list.Show(bool(paths))
             self.own_reply.Layout()

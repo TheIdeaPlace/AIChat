@@ -4169,8 +4169,11 @@ def test_attach_then_send_puts_images_inline_and_files_as_mentions(frame, env, f
     frame._add_attachments("own-1", [str(image), str(note)])
     assert frame.attach_list.IsShown()
     assert list(frame.attach_list.GetStrings()) == ["screen shot.png", "log.txt"]
-    assert frame.attach_list.GetName() == ("2 attachments: screen shot.png, log.txt. "
-                                           "Delete removes one")
+    # Its name is its label; the files are its rows (bld13).
+    assert frame.attach_list.GetName() == "Attachments"
+    if wx.Platform == "__WXMSW__":
+        assert frame.attach_list.GetAccessible().GetDescription(0) == (
+            wx.ACC_OK, "Delete removes one")
     assert env["feedback"][-1].startswith("Attached screen shot.png, log.txt.")
     frame.reply_text.SetValue("What went wrong?")
     frame.on_send()
@@ -5324,7 +5327,7 @@ def test_change_model_for_the_next_turns(frame, env, monkeypatch):
     assert env["feedback"][-1] == "Hub probe now uses Sonnet, from its next turn."
     choices, selection, prompt = offered[0]
     assert "Sonnet" in choices and choices[selection].endswith("(now)")
-    assert prompt.startswith("Model for Hub probe, now ")
+    assert prompt == "Model for Hub probe:"  # the list marks the current one (now)
     # A desktop app session's model isn't The Chat Place's to change.
     select(frame, "Quiet one")
     frame.on_open_session()
@@ -9784,7 +9787,7 @@ def test_change_permission_mode_for_the_next_turns(frame, env, fake_runner, monk
     assert env["feedback"][-1] == "Permission mode for Hub probe: plan, from its next turn."
     title, prompt, choices, selection = offered[0]
     assert title == "Change Permission Mode"
-    assert prompt == "Permission mode for Hub probe, now auto:"
+    assert prompt == "Permission mode for Hub probe:"
     assert choices[selection].startswith("Auto:") and choices[selection].endswith("(now)")
     assert frame.session_heading.GetLabel().endswith("on the default model, plan mode.")
     frame.reply_text.SetValue("next")
@@ -9929,7 +9932,7 @@ def test_an_old_default_mode_reads_as_manual(frame, env, monkeypatch):
     offered = _chooser(monkeypatch, frame, None)
     frame.on_change_permission_mode()
     _title, prompt, choices, selection = offered[0]
-    assert prompt == "Permission mode for Hub probe, now manual:"
+    assert prompt == "Permission mode for Hub probe:"
     assert choices[selection].startswith("Manual:") and choices[selection].endswith("(now)")
 
 
@@ -15077,7 +15080,7 @@ def test_change_model_in_a_copilot_chat(frame, env, monkeypatch):
     monkeypatch.setattr(frame.sessions, "owned_action",
                         lambda action, record, *args: calls.append((action, args)))
     frame.on_change_model()
-    assert asked == [("Model for Model Copilot, now Auto (1x):",
+    assert asked == [("Model for Model Copilot:",
                       (("auto", "Auto (1x)"), ("gpt-mini", "GPT Mini (0.33x)")), "auto")]
     assert pump(lambda: calls == [("set_model", ("gpt-mini",))] and env["feedback"][-1] ==
                 "Model Copilot now uses GPT Mini (0.33x), from its next turn.")
