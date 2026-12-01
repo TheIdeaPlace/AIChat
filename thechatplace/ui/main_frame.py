@@ -561,6 +561,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._build_menu()
         self._build_ui()
         self._build_status_bar()
+        if gtk_a11y.IS_LINUX:
+            # Alt+L and Alt+M go to the lists themselves, on their selected
+            # rows, as Ctrl+1 and Ctrl+2 do, not to the scroll panes around
+            # them (#786).
+            gtk_a11y.point_label_at(self.sessions_label, self.session_list)
+            gtk_a11y.point_label_at(self.messages_label, self.chat_list)
         icon = platform_paths.app_icon_path()
         if icon.is_file():
             self.SetIcons(wx.IconBundle(str(icon)))  # title bar and Alt+Tab (#64)

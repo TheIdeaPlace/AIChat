@@ -333,6 +333,8 @@ def test_off_linux_nothing_is_touched():
     assert gtk_a11y.announce(object(), "x") is False
     assert gtk_a11y.forget_labels(object()) == 0
     assert gtk_a11y.focus_web_view(object()) is False
+    assert gtk_a11y.point_label_at(object(), object()) is False
+    assert gtk_a11y.label_target_is_inner(object(), object()) is None
 
 
 # -- ATK itself (Linux) --------------------------------------------------------------------
@@ -371,6 +373,27 @@ def test_a_list_is_named_where_orca_lands(app):
         text = wx.TextCtrl(frame, style=wx.TE_MULTILINE)
         set_accessible_name(text, "Your message")
         assert gtk_a11y.get_label(text) == "Your message"
+    finally:
+        frame.Destroy()
+
+
+@atk
+def test_a_lists_access_key_goes_to_the_list_not_its_scroll_pane(app):
+    """wxGTK points a label at the control after it, and for a list box
+    that's the scrolled window around it: Alt+M landed on "scroll pane"
+    (#786). Pointed at the list's tree view, it lands where Orca reads."""
+    import wx
+    frame = wx.Frame(None)
+    try:
+        label = wx.StaticText(frame, label="&Messages:",
+                              style=wx.ST_ELLIPSIZE_END | wx.ST_NO_AUTORESIZE)
+        listbox = wx.ListBox(frame, choices=["One", "Two"])
+        assert gtk_a11y.label_target_is_inner(label, listbox) is False  # wxGTK's own
+        assert gtk_a11y.point_label_at(label, listbox) is True
+        assert gtk_a11y.label_target_is_inner(label, listbox) is True
+        # A label set again keeps where its key goes.
+        label.SetLabel("&Messages in Visual probe:")
+        assert gtk_a11y.label_target_is_inner(label, listbox) is True
     finally:
         frame.Destroy()
 

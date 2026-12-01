@@ -82,6 +82,10 @@ def _load():
             gtk.gtk_widget_list_mnemonic_labels.restype = vp
             gtk.gtk_widget_list_mnemonic_labels.argtypes = [vp]
             gtk.gtk_widget_remove_mnemonic_label.argtypes = [vp, vp]
+            gtk.gtk_label_get_type.restype = ctypes.c_size_t
+            gtk.gtk_label_set_mnemonic_widget.argtypes = [vp, vp]
+            gtk.gtk_label_get_mnemonic_widget.restype = vp
+            gtk.gtk_label_get_mnemonic_widget.argtypes = [vp]
             glib.g_list_free.argtypes = [vp]
             gobject.g_type_check_instance_is_a.restype = b
             gobject.g_type_check_instance_is_a.argtypes = [vp, ctypes.c_size_t]
@@ -253,6 +257,61 @@ def get_role(window) -> int | None:
 def role_number(role: str) -> int | None:
     libs = _load()
     return libs[1].atk_role_for_name(role.encode("ascii")) if libs else None
+
+
+def _gtk_label(window):
+    """`window`'s GtkLabel: the widget itself, or the one inside it when wx
+    wraps it (an event box around an ellipsized label). None if neither."""
+    libs = _load()
+    widget = _widget(window) if libs else None
+    if widget is None:
+        return None
+    gtk, _atk, gobject, _glib = libs
+    if gobject.g_type_check_instance_is_a(widget, gtk.gtk_label_get_type()):
+        return widget
+    if gobject.g_type_check_instance_is_a(widget, gtk.gtk_container_get_type()):
+        for child in _list_items(gtk.gtk_container_get_children(widget)):
+            if gobject.g_type_check_instance_is_a(ctypes.c_void_p(child), gtk.gtk_label_get_type()):
+                return ctypes.c_void_p(child)
+    return None
+
+
+def point_label_at(label, control) -> bool:
+    """Make `label`'s access key (its "&" letter) go to `control` as Orca
+    reads it: a list's tree view, not the scrolled window around it (#786).
+    wxGTK points a label at the control made after it, and for a list box
+    that's the scrolled window, so Alt+M from Your message landed on
+    "Messages in …: scroll pane", not on the selected message. It's GTK's own
+    way of tying a label to its control (gtk_label_set_mnemonic_widget), which
+    also gives the label its "label for" relation. True if it was applied.
+    False, never an exception, off Linux or without native widgets."""
+    if not IS_LINUX:
+        return False
+    try:
+        gtk_label = _gtk_label(label)
+        target = _target(control)
+        if gtk_label is None or target is None:
+            return False
+        _load()[0].gtk_label_set_mnemonic_widget(gtk_label, target)
+        return True
+    except Exception:  # noqa: BLE001 - never break the window over an access key
+        return False
+
+
+def label_target_is_inner(label, control) -> bool | None:
+    """Whether `label`'s access key goes to `control`'s inner widget (the one
+    Orca reads), or None off Linux or without native widgets. For tests."""
+    if not IS_LINUX:
+        return None
+    try:
+        gtk_label = _gtk_label(label)
+        target = _target(control)
+        if gtk_label is None or target is None:
+            return None
+        pointed = _load()[0].gtk_label_get_mnemonic_widget(gtk_label)
+        return bool(pointed) and pointed == target.value
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def forget_labels(window) -> int:

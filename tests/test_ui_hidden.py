@@ -25,7 +25,7 @@ from thechatplace.sessions import IDLE, NEEDS_YOU  # noqa: E402
 
 from records import (assistant_block, lines, text_block, tool_result, tool_use_block,  # noqa: E402
                      user_text)
-from markers import msaa, voiceover, windows_layout, windows_paths  # noqa: E402
+from markers import atk, msaa, voiceover, windows_layout, windows_paths  # noqa: E402
 import fake_env  # noqa: E402
 from fake_env import (FAKE_COMMANDS, FakeRunner, add_desktop, add_transcript,  # noqa: E402,F401
                       now_ms, pump, status_field)
@@ -10697,6 +10697,21 @@ def _alt_enter(frame, monkeypatch, focus):
     event.SetAltDown(True)
     frame._on_char_hook(event)
     return event.GetSkipped()
+
+
+@atk
+def test_alt_l_and_alt_m_go_to_the_lists_not_their_scroll_panes(frame, env):
+    """On Linux the two list labels' access keys go to the lists' tree views,
+    the widgets Orca reads, as Ctrl+1 and Ctrl+2 do (#786); wxGTK pointed
+    them at the scrolled windows. Still so once a chat's name is in the label."""
+    from thechatplace.ui import gtk_a11y
+    assert gtk_a11y.label_target_is_inner(frame.sessions_label, frame.session_list) is True
+    assert gtk_a11y.label_target_is_inner(frame.messages_label, frame.chat_list) is True
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    settle(frame)
+    assert "Hub probe" in frame.messages_label.GetLabel()
+    assert gtk_a11y.label_target_is_inner(frame.messages_label, frame.chat_list) is True
 
 
 def test_alt_enter_in_the_session_list_shows_the_session_properties(frame, env, monkeypatch):
