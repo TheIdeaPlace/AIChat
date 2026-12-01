@@ -393,7 +393,8 @@ STEPS = [
     # comes back to Add Folder, as there's no folder to go to in the list.
     Step("Codex Chat Options", [], trigger="codex-chat-options",
          expect=["Chat Options: Codex review", "Instructions for this chat"]),
-    Step("Codex more folders", ["Tab"], expect=["More folders"]),
+    # Its hint is its description, read after its name (bld13).
+    Step("Codex more folders", ["Tab"], expect=["More folders", "Delete removes one"]),
     Step("Codex add folder", ["Tab"], expect=["Add Folder"]),
     Step("Close Codex Chat Options", ["Escape"]),
     Step("Chat Options", [], trigger="chat-options", expect=["Chat Options: Visual probe", "Run as agent"],

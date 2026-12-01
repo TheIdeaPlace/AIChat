@@ -497,7 +497,7 @@ too).
 - **Attachments**, in The Chat Place's own Claude and Codex sessions: **Attach Files** (Alt+I, after Commands;
   Ctrl+Shift+F) adds files and images to your next message, and **Ctrl+V** in the reply box
   attaches a picture on the clipboard, such as a screenshot from Win+Shift+S. They're listed
-  under the reply box ("2 attachments: screenshot.png, log.txt"); Delete there removes one.
+  under the reply box in the Attachments list, one file a row; Delete there removes one.
   Images go to the provider as images, so it can describe what's on screen; other files are named
   in the message for it to read. For Claude, this uses `@"path"`. A message can be
   just attachments. Each session keeps its own until they're sent. Pasted pictures are saved

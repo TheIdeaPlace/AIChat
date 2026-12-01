@@ -4169,11 +4169,17 @@ def test_attach_then_send_puts_images_inline_and_files_as_mentions(frame, env, f
     frame._add_attachments("own-1", [str(image), str(note)])
     assert frame.attach_list.IsShown()
     assert list(frame.attach_list.GetStrings()) == ["screen shot.png", "log.txt"]
-    # Its name is its label; the files are its rows (bld13).
+    # Its name is "Attachments", the name screen readers get (on Windows
+    # through its accessible, not the text before it); the files are its
+    # rows, and the hint its description (bld13).
     assert frame.attach_list.GetName() == "Attachments"
     if wx.Platform == "__WXMSW__":
-        assert frame.attach_list.GetAccessible().GetDescription(0) == (
-            wx.ACC_OK, "Delete removes one")
+        accessible = frame.attach_list.GetAccessible()
+        assert accessible.GetName(0) == (wx.ACC_OK, "Attachments")
+        assert accessible.GetDescription(0) == (wx.ACC_OK, "Delete removes one")
+    from thechatplace.ui import gtk_a11y
+    if gtk_a11y.IS_LINUX:
+        assert gtk_a11y.get_description(frame.attach_list) == "Delete removes one"
     assert env["feedback"][-1].startswith("Attached screen shot.png, log.txt.")
     frame.reply_text.SetValue("What went wrong?")
     frame.on_send()
@@ -9774,6 +9780,25 @@ def _chooser(monkeypatch, frame, pick):
         return [c.split(" (now)")[0] for c in choices].index(pick)
     monkeypatch.setattr(frame, "_choose", choose)
     return offered
+
+
+def test_a_setting_list_says_the_current_choice_where_it_cant_mark_it(frame, monkeypatch):
+    """The prompt is the list's label alone, and the current choice is the
+    one selected and marked "(now)" (bld13). When the current value isn't one
+    of the choices (Copilot's own model, a mode it's in that isn't offered,
+    or blocked), nothing can be marked, so the label says it."""
+    offered = _chooser(monkeypatch, frame, None)
+    choices = (("a", "Alpha"), ("b", "Beta"))
+    frame._change_setting("Change Model", "Model for X:", choices, "b", now_label="Beta")
+    _title, prompt, labels, selection = offered[-1]
+    assert prompt == "Model for X:" and labels[selection] == "Beta (now)"
+    frame._change_setting("Change Model", "Model for X:", choices, "c", now_label="Gamma")
+    _title, prompt, labels, selection = offered[-1]
+    assert prompt == "Model for X, now Gamma:" and selection is None
+    assert not any(label.endswith("(now)") for label in labels)
+    # A prompt that isn't a label ending in a colon is left as it is.
+    frame._change_setting("Change Effort", "Effort for X. Note.", choices, "c", now_label="Gamma")
+    assert offered[-1][1] == "Effort for X. Note."
 
 
 def test_change_permission_mode_for_the_next_turns(frame, env, fake_runner, monkeypatch):
