@@ -10699,39 +10699,79 @@ def _alt_enter(frame, monkeypatch, focus):
     return event.GetSkipped()
 
 
-def _key(frame, monkeypatch, focus, code, alt=False, ctrl=False):
+def _key(frame, monkeypatch, focus, code, alt=False, ctrl=False, shift=False):
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: focus))
     event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
     event.SetKeyCode(code)
     event.SetUnicodeKey(code if code < wx.WXK_START else 0)
     event.SetAltDown(alt)
     event.SetControlDown(ctrl)
+    event.SetShiftDown(shift)
     frame._on_char_hook(event)
     return event.GetSkipped()
 
 
-@pytest.mark.skipif(wx.Platform == "__WXMAC__", reason="a Mac has no access keys")
+def _key_up(frame, control):
+    event = wx.KeyEvent(wx.wxEVT_KEY_UP)
+    event.SetEventObject(control)
+    frame._on_list_key_up(event)
+
+
 def test_alt_y_and_ctrl_enter_in_a_chat_with_no_reply_box_say_so(frame, env, monkeypatch):
     """bld13: in a chat that can't be replied to here, Alt+Y went to the
     messages list's type-ahead and Ctrl+Enter did nothing. Both now say
-    there's no reply box and where to find why, and leave focus be."""
+    there's no reply box and where to find why, and leave focus be: from
+    the messages and from anything in About replying's area, once per press.
+    Alt+Y only where there are access keys (not a Mac)."""
+    said = frame.no_reply_box_text()
+    assert ("Cmd+3" if wx.Platform == "__WXMAC__" else "Ctrl+3") in said
     select(frame, "Blocked one")  # a desktop app session: read-only here
     frame.on_open_session()
     settle(frame)
     assert not frame._can_edit(frame._open)
+    alt_y = wx.Platform != "__WXMAC__"
+    places = [frame.chat_list, frame.desktop_note, frame.reply_claude_btn, frame.continue_btn]
+    for place in places:
+        env["feedback"].clear()
+        assert not _key(frame, monkeypatch, place, wx.WXK_RETURN, ctrl=True), place
+        assert env["feedback"] == [said], place
+        _key_up(frame, place)
+        if alt_y:
+            env["feedback"].clear()
+            assert not _key(frame, monkeypatch, place, ord("Y"), alt=True), place
+            assert env["feedback"] == [said], place
+            _key_up(frame, place)
+    # Held down, it's said once; let go, it's said again.
     env["feedback"].clear()
-    assert not _key(frame, monkeypatch, frame.chat_list, ord("Y"), alt=True)
-    assert env["feedback"][-1] == frame.NO_REPLY_BOX
+    for _ in range(3):
+        _key(frame, monkeypatch, frame.chat_list, wx.WXK_RETURN, ctrl=True)
+    assert env["feedback"] == [said]
+    _key_up(frame, frame.chat_list)
+    _key(frame, monkeypatch, frame.chat_list, wx.WXK_RETURN, ctrl=True)
+    assert env["feedback"] == [said, said]
+    _key_up(frame, frame.chat_list)
+    # Other keys on Enter and Y aren't taken: Steer's, Send and Save's,
+    # Alt+Shift+Y and Ctrl+Alt+Y (AltGr).
     env["feedback"].clear()
-    assert not _key(frame, monkeypatch, frame.desktop_note, wx.WXK_RETURN, ctrl=True)
-    assert env["feedback"][-1] == frame.NO_REPLY_BOX
-    # A chat you can reply to: Alt+Y is Your message's, as ever.
+    _key(frame, monkeypatch, frame.chat_list, wx.WXK_RETURN, ctrl=True, alt=True)
+    _key(frame, monkeypatch, frame.chat_list, wx.WXK_RETURN, ctrl=True, shift=True)
+    _key(frame, monkeypatch, frame.chat_list, ord("Y"), alt=True, shift=True)
+    _key(frame, monkeypatch, frame.chat_list, ord("Y"), alt=True, ctrl=True)
+    assert said not in env["feedback"]
+    # Not from the session list, whose row may be another chat.
+    _key(frame, monkeypatch, frame.session_list, wx.WXK_RETURN, ctrl=True)
+    assert said not in env["feedback"]
+    # A chat you can reply to: Alt+Y and Ctrl+Enter are as ever.
     select(frame, "Hub probe")
     frame.on_open_session()
     settle(frame)
-    env["feedback"].clear()
     _key(frame, monkeypatch, frame.chat_list, ord("Y"), alt=True)
-    assert frame.NO_REPLY_BOX not in env["feedback"]
+    _key(frame, monkeypatch, frame.chat_list, wx.WXK_RETURN, ctrl=True)
+    assert said not in env["feedback"]
+    # No chat open at all.
+    frame.unload_session()
+    _key(frame, monkeypatch, frame.chat_list, wx.WXK_RETURN, ctrl=True)
+    assert said not in env["feedback"]
 
 
 @atk
