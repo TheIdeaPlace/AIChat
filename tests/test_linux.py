@@ -333,7 +333,7 @@ def test_off_linux_nothing_is_touched():
     assert gtk_a11y.announce(object(), "x") is False
     assert gtk_a11y.forget_labels(object()) == 0
     assert gtk_a11y.focus_web_view(object()) is False
-    assert gtk_a11y.point_label_at(object(), object()) is False
+    assert gtk_a11y.focus_inside(object()) is False
     assert gtk_a11y.label_target_is_inner(object(), object()) is None
 
 
@@ -379,20 +379,51 @@ def test_a_list_is_named_where_orca_lands(app):
 
 @atk
 def test_a_lists_access_key_goes_to_the_list_not_its_scroll_pane(app):
-    """wxGTK points a label at the control after it, and for a list box
-    that's the scrolled window around it: Alt+M landed on "scroll pane"
-    (#786). Pointed at the list's tree view, it lands where Orca reads."""
+    """wxGTK points a label's access key at the control after it, at idle
+    and again each time the tab order changes, and for a list box or a
+    multi-line box that was the scrolled window around it: Alt+M landed on
+    "scroll pane" (#786). Named through set_accessible_name, the scrolled
+    window can't take focus, so wxGTK itself points the key at the list or
+    box inside, every time."""
     import wx
+    from thechatplace.ui.a11y import set_accessible_name
+
+    def idle():
+        for _ in range(5):
+            wx.GetApp().ProcessPendingEvents()
+            wx.GetApp().ProcessIdle()
+            wx.YieldIfNeeded()
+
     frame = wx.Frame(None)
     try:
-        label = wx.StaticText(frame, label="&Messages:",
+        panel = wx.Panel(frame)
+        plain_label = wx.StaticText(panel, label="&Plain:")
+        plain = wx.ListBox(panel, choices=["One"])
+        label = wx.StaticText(panel, label="&Messages:",
                               style=wx.ST_ELLIPSIZE_END | wx.ST_NO_AUTORESIZE)
-        listbox = wx.ListBox(frame, choices=["One", "Two"])
-        assert gtk_a11y.label_target_is_inner(label, listbox) is False  # wxGTK's own
-        assert gtk_a11y.point_label_at(label, listbox) is True
+        listbox = wx.ListBox(panel, choices=["One", "Two"])
+        box_label = wx.StaticText(panel, label="&Your message:")
+        box = wx.TextCtrl(panel, style=wx.TE_MULTILINE)
+        button = wx.Button(panel, label="Send")
+        set_accessible_name(listbox, "Messages")
+        set_accessible_name(box, "Your message")
+        frame.Show()
+        idle()
+        # wxGTK's own choice, for a list not named through the helper: the
+        # scroll pane. This is what the fix is against.
+        assert gtk_a11y.label_target_is_inner(plain_label, plain) is False
         assert gtk_a11y.label_target_is_inner(label, listbox) is True
-        # A label set again keeps where its key goes.
+        assert gtk_a11y.label_target_is_inner(box_label, box) is True
+        # A control enabled again makes wxGTK point every label again.
+        button.Disable()
+        idle()
+        button.Enable()
+        idle()
+        assert gtk_a11y.label_target_is_inner(label, listbox) is True
+        assert gtk_a11y.label_target_is_inner(box_label, box) is True
+        # A label set again (a chat's name in it) keeps where its key goes.
         label.SetLabel("&Messages in Visual probe:")
+        idle()
         assert gtk_a11y.label_target_is_inner(label, listbox) is True
     finally:
         frame.Destroy()

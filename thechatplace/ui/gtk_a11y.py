@@ -83,7 +83,9 @@ def _load():
             gtk.gtk_widget_list_mnemonic_labels.argtypes = [vp]
             gtk.gtk_widget_remove_mnemonic_label.argtypes = [vp, vp]
             gtk.gtk_label_get_type.restype = ctypes.c_size_t
-            gtk.gtk_label_set_mnemonic_widget.argtypes = [vp, vp]
+            gtk.gtk_widget_get_can_focus.restype = b
+            gtk.gtk_widget_get_can_focus.argtypes = [vp]
+            gtk.gtk_widget_set_can_focus.argtypes = [vp, b]
             gtk.gtk_label_get_mnemonic_widget.restype = vp
             gtk.gtk_label_get_mnemonic_widget.argtypes = [vp]
             glib.g_list_free.argtypes = [vp]
@@ -260,8 +262,7 @@ def role_number(role: str) -> int | None:
 
 
 def _gtk_label(window):
-    """`window`'s GtkLabel: the widget itself, or the one inside it when wx
-    wraps it (an event box around an ellipsized label). None if neither."""
+    """`window`'s GtkLabel (a wx.StaticText's widget is one), or None."""
     libs = _load()
     widget = _widget(window) if libs else None
     if widget is None:
@@ -269,30 +270,35 @@ def _gtk_label(window):
     gtk, _atk, gobject, _glib = libs
     if gobject.g_type_check_instance_is_a(widget, gtk.gtk_label_get_type()):
         return widget
-    if gobject.g_type_check_instance_is_a(widget, gtk.gtk_container_get_type()):
-        for child in _list_items(gtk.gtk_container_get_children(widget)):
-            if gobject.g_type_check_instance_is_a(ctypes.c_void_p(child), gtk.gtk_label_get_type()):
-                return ctypes.c_void_p(child)
     return None
 
 
-def point_label_at(label, control) -> bool:
-    """Make `label`'s access key (its "&" letter) go to `control` as Orca
-    reads it: a list's tree view, not the scrolled window around it (#786).
-    wxGTK points a label at the control made after it, and for a list box
-    that's the scrolled window, so Alt+M from Your message landed on
-    "Messages in …: scroll pane", not on the selected message. It's GTK's own
-    way of tying a label to its control (gtk_label_set_mnemonic_widget), which
-    also gives the label its "label for" relation. True if it was applied.
-    False, never an exception, off Linux or without native widgets."""
+def focus_inside(window) -> bool:
+    """A list or multi-line text box takes focus on the widget inside its
+    scrolled window (the tree view or text view Orca reads), never on the
+    scrolled window itself (#786). GTK 3 lets a scrolled window take focus,
+    and wxGTK points the access key of the label before a control at the
+    control's outer widget whenever that can take focus. It does so again at
+    idle, each time the tab order changes (a control enabled, added or
+    removed: wxWindowGTK::RealizeTabOrder), so pointing it elsewhere once
+    doesn't last. With the outer widget unable to take focus, wxGTK itself
+    picks the inner one every time. Tab is unchanged: GTK passes focus from
+    the scrolled window to its child. True if it applied. False, never an
+    exception, off Linux or for any other widget."""
     if not IS_LINUX:
         return False
     try:
-        gtk_label = _gtk_label(label)
-        target = _target(control)
-        if gtk_label is None or target is None:
+        libs = _load()
+        outer = _widget(window) if libs else None
+        if outer is None:
             return False
-        _load()[0].gtk_label_set_mnemonic_widget(gtk_label, target)
+        gtk, _atk, gobject, _glib = libs
+        if not gobject.g_type_check_instance_is_a(outer, gtk.gtk_scrolled_window_get_type()):
+            return False
+        inner = gtk.gtk_bin_get_child(outer)
+        if not inner or not gtk.gtk_widget_get_can_focus(ctypes.c_void_p(inner)):
+            return False
+        gtk.gtk_widget_set_can_focus(outer, False)
         return True
     except Exception:  # noqa: BLE001 - never break the window over an access key
         return False

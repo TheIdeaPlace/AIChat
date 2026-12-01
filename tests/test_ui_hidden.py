@@ -10701,17 +10701,28 @@ def _alt_enter(frame, monkeypatch, focus):
 
 @atk
 def test_alt_l_and_alt_m_go_to_the_lists_not_their_scroll_panes(frame, env):
-    """On Linux the two list labels' access keys go to the lists' tree views,
-    the widgets Orca reads, as Ctrl+1 and Ctrl+2 do (#786); wxGTK pointed
-    them at the scrolled windows. Still so once a chat's name is in the label."""
+    """On Linux the list labels' access keys, and Your message's, go to the
+    lists' tree views and the box's text view, the widgets Orca reads, as
+    Ctrl+1, Ctrl+2 and Ctrl+3 do (#786); wxGTK pointed them at the scrolled
+    windows. Still so after idle, once a chat is open (its name in the
+    label, Send and the rest enabled), and after a turn's controls change."""
     from thechatplace.ui import gtk_a11y
+    settle(frame)
     assert gtk_a11y.label_target_is_inner(frame.sessions_label, frame.session_list) is True
     assert gtk_a11y.label_target_is_inner(frame.messages_label, frame.chat_list) is True
     select(frame, "Hub probe")
     frame.on_open_session()
     settle(frame)
     assert "Hub probe" in frame.messages_label.GetLabel()
+    reply_label = next(c for c in frame.reply_text.GetParent().GetChildren()
+                       if isinstance(c, wx.StaticText) and "Your message" in c.GetLabel())
+    frame.send_btn.Disable()
+    settle(frame)
+    frame.send_btn.Enable()
+    settle(frame)
+    assert gtk_a11y.label_target_is_inner(frame.sessions_label, frame.session_list) is True
     assert gtk_a11y.label_target_is_inner(frame.messages_label, frame.chat_list) is True
+    assert gtk_a11y.label_target_is_inner(reply_label, frame.reply_text) is True
 
 
 def test_alt_enter_in_the_session_list_shows_the_session_properties(frame, env, monkeypatch):
