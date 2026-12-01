@@ -162,6 +162,17 @@ STEPS = [
     Step("settings, startup update check", ["alt+d"],
          expect=["Check for updates when The Chat Place starts", "check box"]),
     Step("settings closed", ["Escape"], expect=["Messages in Visual probe"]),
+    # The lists' access keys from Your message land on the lists themselves,
+    # on their selected rows, as Ctrl+1 and Ctrl+2 do, never on the scroll
+    # panes around them (#786). Alt+Y is a guard; it was never broken.
+    Step("Your message", ["ctrl+3"], expect=["Your message"]),
+    Step("Alt+M from the message box, back in the messages", ["alt+m"],
+         expect=["Make the uploader flush before it signals"], refuse=["scroll pane"]),
+    Step("Alt+Y, Your message again", ["alt+y"], expect=["Your message"],
+         refuse=["scroll pane"]),
+    Step("Alt+L from the message box, the session list", ["alt+l"], expect=["Visual probe"],
+         refuse=["scroll pane"]),
+    Step("back in the messages", ["ctrl+2"], expect=["Messages in Visual probe"]),
     Step("F10, the menu bar", ["F10"], expect=["File", "menu"]),
     Step("menu closed, back in the messages", ["Escape"], expect=["Messages in Visual probe"]),
     Step("Alt alone, the menu bar", ["alt"], expect=["File", "menu"]),
