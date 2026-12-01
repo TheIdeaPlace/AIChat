@@ -205,6 +205,57 @@ def test_codex_more_chats_than_it_remembers_are_all_read_in_turn():
     assert set(connection.calls) == {str(i) for i in range(300)}
 
 
+def test_codex_a_failed_read_is_tried_first_again_after_a_backoff():
+    """One failed read (a brief drop of the connection) doesn't leave a
+    working chat out of Express for a whole round: after the backoff it's
+    among the first reads again, after chats that never failed."""
+    from test_codex_provider import thread
+    from thechatplace.providers.codex import CodexProvider, session_from_thread
+    connection = _Histories()
+    provider = CodexProvider(connection)
+    provider.LAST_READ_BUDGET = 2
+    rows = [session_from_thread(thread(str(i)), False) for i in range(50)]
+    for _ in range(30):
+        provider.fill_last_messages(rows)  # every chat read once
+    # A chat far from where the round is, so only going first reads it.
+    target = (provider._last_cursor + 25) % len(rows)
+    name = str(target)
+    connection.failing.add(name)
+    rows[target].last_activity_ms += 10  # the newest, working
+    mark = len(connection.calls)
+    provider.fill_last_messages(rows)
+    assert connection.calls[mark:] == [name]  # first, and it failed
+    connection.failing.clear()
+    provider.LAST_MESSAGE_SECONDS = 0  # the backoff has passed
+    rows[target].last_activity_ms += 1
+    mark = len(connection.calls)
+    provider.fill_last_messages(rows)
+    assert connection.calls[mark] == name and rows[target].last_message == "Codex: Ready"
+
+
+def test_codex_keeps_the_newest_chats_when_its_cache_is_full():
+    """Past MAX_LAST_MESSAGES the oldest chats' lines are dropped, never the
+    newest ones', which would leave them blank in Express for a pass."""
+    from test_codex_provider import thread
+    from thechatplace.providers.codex import CodexProvider, session_from_thread
+    provider = CodexProvider(_Histories())
+    provider.LAST_READ_BUDGET, provider.MAX_LAST_MESSAGES = 8, 20
+    rows = [session_from_thread(thread(str(i)), False) for i in range(60)]
+    for i, row in enumerate(rows):
+        row.last_activity_ms += i  # "59" is the newest
+    newest = {r.identity for r in rows[-10:]}
+    provider.LAST_MESSAGE_SECONDS = 0  # every pass re-reads, as after half a minute
+    for passes in range(40):
+        provider.fill_last_messages(rows)
+        if passes >= 2:  # by now each of the newest has been read once
+            assert newest <= set(provider._last_messages), passes
+            again = [session_from_thread(thread(str(i)), False) for i in range(60)]
+            for i, row in enumerate(again):
+                row.last_activity_ms += i
+            provider.cached_last_messages(again)
+            assert all(r.last_message for r in again[-10:]), passes
+
+
 def test_codex_a_chat_whose_read_keeps_failing_doesnt_stop_the_rest():
     from test_codex_provider import thread
     from thechatplace.providers.codex import CodexProvider, session_from_thread
@@ -218,11 +269,14 @@ def test_codex_a_chat_whose_read_keeps_failing_doesnt_stop_the_rest():
     rows[0].last_activity_ms += 1
     provider.fill_last_messages(rows)      # "0" goes first, and fails
     assert connection.calls[-1] == "0"
-    provider.LAST_MESSAGE_SECONDS = 0
-    for _ in range(4):
-        rows[0].last_activity_ms += 1      # still working, still failing
-        provider.fill_last_messages(rows)
-    assert {"1", "2"} <= set(connection.calls[4:])
+    # Within its backoff it isn't first, so new chats are still read while
+    # it works and its reads keep failing.
+    new = [session_from_thread(thread(f"n{i}"), False) for i in range(3)]
+    mark = len(connection.calls)
+    for _ in range(3):
+        rows[0].last_activity_ms += 1
+        provider.fill_last_messages(new + rows)
+    assert {"n0", "n1", "n2"} <= set(connection.calls[mark:])
 
 
 def test_frozen_order_keeps_your_row_and_adds_new_chats_at_the_end():

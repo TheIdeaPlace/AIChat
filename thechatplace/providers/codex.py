@@ -600,14 +600,23 @@ class CodexProvider:
         chat has its line by the next pass. The rest of the budget, always at
         least one read, goes to the round-robin, which alone moves the cursor:
         however many chats are busy, every chat is still read in turn. A chat
-        whose last read failed waits for the round-robin, so it can't end
-        every pass first.
+        whose last read failed goes after those, and only once
+        ``LAST_MESSAGE_SECONDS`` have passed, so it can't end every pass first
+        and a passing failure costs half a minute, not a whole round.
+
+        The cache keeps the newest chats: before reading, its entries are put
+        in the order of their chats' activity, so the ones pushed out past
+        ``MAX_LAST_MESSAGES`` are the oldest chats', not the newest ones read
+        least lately (they'd drop out of Express for a pass).
         """
         rows = list(sessions)
         now = time.monotonic()
         with self._last_lock:
             if self._last_closed:
                 return
+            for info in sorted(rows, key=lambda s: s.last_activity_ms):
+                if info.identity in self._last_messages:
+                    self._last_messages.move_to_end(info.identity)
             cache = dict(self._last_messages)
             start = self._last_cursor % len(rows) if rows else 0
             generation = self._last_generation
@@ -617,10 +626,19 @@ class CodexProvider:
         reads = 0
         turn = [(start + offset) % len(rows) for offset in range(len(rows))]
         def no_line_yet(i):
+            """0: read first; 1: a failed read, due again after a backoff,
+            after those; None: not first."""
             cached = cache.get(rows[i].identity)
-            return cached is None or (cached[0] != rows[i].last_activity_ms and not cached[3])
-        first = sorted((i for i in range(len(rows)) if no_line_yet(i)),
-                       key=lambda i: -rows[i].last_activity_ms)[:max(self.LAST_READ_BUDGET - 1, 0)]
+            if cached is None:
+                return 0
+            if cached[0] == rows[i].last_activity_ms:
+                return None
+            if not cached[3]:
+                return 0
+            return 1 if now - cached[1] >= self.LAST_MESSAGE_SECONDS else None
+        due = [(no_line_yet(i), -rows[i].last_activity_ms, i) for i in range(len(rows))]
+        first = [i for rank, _, i in sorted(d for d in due if d[0] is not None)]
+        first = first[:max(self.LAST_READ_BUDGET - 1, 0)]
         moved = set(first)
         for index in first + [i for i in turn if i not in moved]:
             info = rows[index]
