@@ -369,8 +369,11 @@ def main(argv: Optional[list] = None) -> int:
     app.SetAppName(APP_TITLE)
     # A Mac: no Command+letter on buttons, so Command+V and the rest always
     # do their jobs (#675), before the first button is made. Nothing elsewhere.
-    from .ui import mac_keys
+    from .ui import default_button, mac_keys
     mac_keys.install(app)
+    # Windows: a dialog's default button stays the default as focus moves
+    # through its buttons and back, as in Windows' own dialogs.
+    default_button.install(app)
     # One copy at a time: two would both run turns, announce everything
     # twice, and write the same session list.
     checker = wx.SingleInstanceChecker(f"TheChatPlace-{getpass.getuser()}")

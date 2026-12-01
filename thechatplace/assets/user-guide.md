@@ -348,7 +348,7 @@ applies only to Claude. Codex is told these limits in each chat, including reope
 and copies, so it can explain them instead of sending you to a setting.
 
 An MCP browser server you have configured and explicitly enabled through
-**View, Connected Tools** is a separate tool. Codex can use tools actually available in that chat, or ask you to
+**Tools, Connected Tools (MCP)** is a separate tool. Codex can use tools actually available in that chat, or ask you to
 check a page in your own browser.
 
 ### You're asked too often, or you want more control
@@ -2621,7 +2621,7 @@ In a chat started here, the AI may need your permission before it acts, ask you 
    that's waiting.
 3. Read the whole request: the command, or the file and what would change.
 4. Choose an answer. The safe answer is the default button, so pressing Enter by mistake never
-   allows anything.
+   allows anything. Enter in the request or plan box itself presses it too.
 
 **Escape answers later.** Nothing is allowed or refused by waiting: the turn keeps waiting, and
 Ctrl+Shift+A brings the same request back.
@@ -2904,6 +2904,37 @@ stop hearing this, use Tools, Connected Tools." It's on the status bar, and spok
 announcement level without cutting anything off. Each tool is mentioned once each time The Chat
 Place runs, and a tool turned off for the chat or for new chats isn't mentioned.
 
+### Use a tool in a Codex chat, step by step
+
+This is The Chat Place's first support for Codex's tools, and work to make it easier is under way.
+
+A Codex chat starts with its tools off, and The Chat Place can't add a tool to Codex. So using one
+takes two things: adding it to Codex once, in a terminal, and then turning it on in a copy of your
+chat.
+
+1. **Add the tool to Codex.** In PowerShell, Command Prompt or Terminal, run Codex's own command
+   for the tool you want. For example, MCP's harmless test server, whose tools echo text and add
+   numbers (it needs Node.js):
+   `codex mcp add everything -- npx -y @modelcontextprotocol/server-everything@2.4.0`
+
+   `codex mcp list` then shows it. You only do this once for each tool.
+   `codex mcp remove everything` takes it out again.
+2. **Open a Codex chat started in The Chat Place,** and choose **Tools, Connected Tools (MCP)**
+   (Alt+T, C). The tool is listed as "off for this chat". If it isn't listed, press **Refresh**
+   (Alt+F).
+3. **Select it and press Copy with Tool On** (Alt+O), then answer Yes. A copy of the chat opens
+   with the tool on, keeping the original's settings; the original chat is left as it was. It's a
+   copy because Codex fixes a chat's tools when the chat is made.
+4. **Ask in the copy.** For example: "Use the everything tool's get-sum tool to add 2 and 3."
+   Connected Tools in the copy now says the tool is connected and how many tools it offers.
+
+Codex decides whether to ask you before it uses a tool, from what the tool says about itself. It
+uses one that says it only reads, such as get-sum, without asking. It asks first for one that says
+it can change things or reach the internet: **Answer** (Ctrl+Shift+A) opens the question, and
+**Send** lets that one call run.
+
+Each new Codex chat starts with its tools off again, so a new chat needs its own tools copy.
+
 ### Codex's connected tools
 
 Select or load a Codex chat started here, then choose **Tools, Connected Tools (MCP)**. It lists
@@ -2924,7 +2955,9 @@ on or off in the chat itself.
   you trust. The question before a copy with a tool on says so.
 - The list also has the apps from ChatGPT you can use, and **The Chat Place's session tools**,
   which stay on while The Chat Place is running. An app is turned on in a copy the same way as a
-  server.
+  server. Codex can take most of a minute to list ChatGPT's apps, longer than The Chat Place
+  waits, and then the list ends with **Apps unavailable** instead. Your configured servers still
+  work.
 - **Sign In** (Alt+S) reads you the sign-in page's real address and opens it only if you agree;
   finish in your browser, and you hear when it's done, or press **Refresh**. For an app, it
   opens the app's page instead. Codex signs in to a server only in a chat that has it on, so for

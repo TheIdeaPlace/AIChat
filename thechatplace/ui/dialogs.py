@@ -72,13 +72,8 @@ class UnpricedApiDialog(wx.Dialog):
         self.cancel.SetDefault()
         self.SetEscapeId(wx.ID_CANCEL)
         # Start on the warning so every reader can read it, including macOS.
-        # Enter on this read-only field must still choose Cancel, never Send.
-        def key(event):
-            if event.GetKeyCode() in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER):
-                self.EndModal(wx.ID_CANCEL)
-            else:
-                event.Skip()
-        self.warning.Bind(wx.EVT_KEY_DOWN, key)
+        # Enter in it presses Cancel, the default, never Send, as in any
+        # read-only box (default_button.read_only_box_keys).
         wx.CallAfter(self.warning.SetFocus)
 
 
@@ -688,9 +683,16 @@ class NewSessionDialog(wx.Dialog):
             return
         if (self.continuing and event.GetKeyCode() in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER)
                 and self._focus() is self.folder):
-            # A read-only box keeps Enter for itself, so Start never heard it,
-            # and a key that says nothing sounds like a broken one.
+            # Says where to go, rather than pressing Start as Enter in another
+            # read-only box presses the default button (default_button). It
+            # was written when the box kept Enter and said nothing, which
+            # sounds like a broken key.
             self._feedback("Tab to Title, or on to Start.")
+            return
+        if plain_enter(event) and self._focus() is self.note:
+            # Start begins work, so reading about permissions never starts it,
+            # as in Retry from Here (Kelly, on #785): Enter says where to go.
+            self._feedback("Tab to First message, or on to Start.")
             return
         event.Skip()
 
@@ -4931,11 +4933,12 @@ class AgentConversationDialog(wx.Dialog):
                "&Check the facts:", "Third a&gent's new chat permission:"))
 
     def __init__(self, parent, existing, new_kinds, folders=(), auto_allowed=False,
-                 turn_limit=6):
+                 turn_limit=6, feedback=None):
         super().__init__(parent, title="New Agent Conversation",
                          size=dialog_size(parent, 720, 760),
                          style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
         from ..agents import MAX_TURN_LIMIT, TEMPLATES
+        self._feedback = feedback or (lambda text: None)
         from .permission_hosts import CODEX_REVIEW_MODES, CODEX_REVIEW_NOTE
         self.result = None
         self._templates = TEMPLATES
@@ -5184,6 +5187,11 @@ class AgentConversationDialog(wx.Dialog):
         if (event.GetKeyCode() in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER)
                 and event.ControlDown() and not event.AltDown()):
             self._start()
+            return
+        if plain_enter(event) and wx.Window.FindFocus() is self.codex_note:
+            # Start begins work, so reading about permissions never starts it,
+            # as in Retry from Here (Kelly, on #785): Enter says where to go.
+            self._feedback("Tab to the folder for new chats, or on to Start.")
             return
         if press_focused_button_on_a_mac(event):
             return
@@ -6386,9 +6394,9 @@ class RewindDialog(wx.Dialog):
             return
         if (event.GetKeyCode() in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER)
                 and self._focus() is self.happens):
-            # A read-only box keeps Enter for itself, so this was silent. It
-            # says where to go, and doesn't press the button: nothing that
-            # may change files should start from reading about it.
+            # It says where to go, and doesn't press the button as Enter in a
+            # read-only box otherwise does (default_button): nothing that may
+            # change files should start from reading about it.
             self._feedback(f"Tab to {self.button_label()}, or to Cancel.")
             return
         if press_focused_button_on_a_mac(event):
@@ -6710,18 +6718,22 @@ class ConnectedToolsDialog(wx.Dialog):
         self.host.reconnect(server, done)
 
     def on_toggle(self):
-        server = self._server_for("turn off", self.toggle_btn)
-        if server is None or self._not_here(server, self.toggle_btn):
+        """Turn Off (or On) for This Chat, from its button or Delete in the
+        list. Whatever it says, focus goes back where you were: the list for
+        Delete, where it went to the button instead (bld12's acceptance test)."""
+        focus = wx.Window.FindFocus()
+        back = focus if focus is not None and focus.GetTopLevelParent() is self else self.toggle_btn
+        server = self._server_for("turn off", back)
+        if server is None or self._not_here(server, back):
             return
         if not self.host.can_turn_off:
             self._tell("Tools can be turned off only for chats The Chat Place started.",
-                       back_to=self.toggle_btn)
+                       back_to=back)
             return
         if not getattr(server, "can_be_denied", True):
-            self._tell(f"{server.label} can't be turned off here.", back_to=self.toggle_btn)
+            self._tell(f"{server.label} can't be turned off here.", back_to=back)
             return
         index = self.list.GetSelection()
-        focus = wx.Window.FindFocus()
         # Turning one on again can need the list read afresh.
         self.busy = "Still changing that tool. Try again in a moment."
 
@@ -6730,7 +6742,7 @@ class ConnectedToolsDialog(wx.Dialog):
                 return
             self.busy = ""
             if error:
-                self._tell(error, wx.ICON_WARNING, back_to=self.toggle_btn)
+                self._tell(error, wx.ICON_WARNING, back_to=back)
                 return
             self._fill(rows, index)
             if focus is not None and focus.GetTopLevelParent() is self:
@@ -7047,9 +7059,11 @@ class ElicitationDialog(wx.Dialog):
             return
         if event.GetKeyCode() in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER):
             focus = self._focus()
-            # Here, not left to the default button: a read-only rich edit keeps
-            # Enter for itself, so nothing was sent and nothing was said. A
-            # key that does nothing and says nothing sounds like a broken one.
+            # Here, before the box, which would press the default button
+            # (default_button): Enter in a page's boxes never acts, it says
+            # where to go (the user guide says so). It was written when a
+            # read-only box kept Enter and said nothing, which sounds like a
+            # broken key.
             if self._in_read_only_box(focus) and (self.request.is_url or self.send_btn is None):
                 self._feedback(self._where_to_go())
                 return

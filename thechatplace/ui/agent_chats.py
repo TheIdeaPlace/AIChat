@@ -244,7 +244,7 @@ class AgentChats:
                 folders.append(info.cwd)
         dialog = AgentConversationDialog(
             self, existing, new_kinds, folders=folders[:20],
-            auto_allowed=self.speech.agent_auto_mode)
+            auto_allowed=self.speech.agent_auto_mode, feedback=self._feedback)
         try:
             if dialog.ShowModal() != wx.ID_OK or dialog.result is None:
                 return
