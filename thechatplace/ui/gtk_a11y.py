@@ -274,11 +274,12 @@ def _gtk_label(window):
 
 
 def focus_inside(window) -> bool:
-    """A list or multi-line text box takes focus on the widget inside its
-    scrolled window (the tree view or text view Orca reads), never on the
-    scrolled window itself (#786). GTK 3 lets a scrolled window take focus,
-    and wxGTK points the access key of the label before a control at the
-    control's outer widget whenever that can take focus. It does so again at
+    """A list takes focus on the tree view inside its scrolled window, the
+    widget Orca reads, never on the scrolled window itself (#786). GTK 3 lets
+    a scrolled window take focus, and wxGTK points the access key of the
+    label before a control at the control's outer widget whenever that can
+    take focus. (A multi-line text box's scrolled window wxGTK already makes
+    unfocusable, so this changes nothing for one.) It does so again at
     idle, each time the tab order changes (a control enabled, added or
     removed: wxWindowGTK::RealizeTabOrder), so pointing it elsewhere once
     doesn't last. With the outer widget unable to take focus, wxGTK itself

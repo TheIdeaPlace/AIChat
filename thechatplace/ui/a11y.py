@@ -152,8 +152,8 @@ def set_accessible_name(control: wx.Window, label: str, read_only_box: bool = Fa
     control.SetName(label)
     mac_a11y.set_label(control, label)
     gtk_a11y.set_label(control, label)
-    # On Linux, a list's or multi-line box's label's access key goes to the
-    # list or box itself, not the scroll pane around it (#786).
+    # On Linux, a list's label's access key goes to the list itself, not
+    # the scroll pane around it (#786).
     gtk_a11y.focus_inside(control)
     _tie_label_before(control, label)
     if mac_a11y.IS_MACOS and isinstance(control, wx.SpinCtrl):

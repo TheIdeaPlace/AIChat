@@ -164,7 +164,7 @@ STEPS = [
     Step("settings closed", ["Escape"], expect=["Messages in Visual probe"]),
     # The lists' access keys from Your message land on the lists themselves,
     # on their selected rows, as Ctrl+1 and Ctrl+2 do, never on the scroll
-    # panes around them (#786).
+    # panes around them (#786). Alt+Y is a guard; it was never broken.
     Step("Your message", ["ctrl+3"], expect=["Your message"]),
     Step("Alt+M from the message box, back in the messages", ["alt+m"],
          expect=["Make the uploader flush before it signals"], refuse=["scroll pane"]),

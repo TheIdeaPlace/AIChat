@@ -380,18 +380,20 @@ def test_a_list_is_named_where_orca_lands(app):
 @atk
 def test_a_lists_access_key_goes_to_the_list_not_its_scroll_pane(app):
     """wxGTK points a label's access key at the control after it, at idle
-    and again each time the tab order changes, and for a list box or a
-    multi-line box that was the scrolled window around it: Alt+M landed on
-    "scroll pane" (#786). Named through set_accessible_name, the scrolled
-    window can't take focus, so wxGTK itself points the key at the list or
-    box inside, every time."""
+    and again each time the tab order changes, and for a list box that was
+    the scrolled window around it: Alt+M landed on "scroll pane" (#786).
+    Named through set_accessible_name, the scrolled window can't take focus,
+    so wxGTK itself points the key at the list inside, every time. The
+    multi-line box is a guard: wxGTK already gets it right."""
     import wx
     from thechatplace.ui.a11y import set_accessible_name
 
     def idle():
+        # A yield runs wx's idle processing (wxEventLoopBase::YieldFor calls
+        # ProcessIdle), so each window's OnInternalIdle and RealizeTabOrder.
         for _ in range(5):
             wx.GetApp().ProcessPendingEvents()
-            wx.GetApp().ProcessIdle()
+            wx.WakeUpIdle()
             wx.YieldIfNeeded()
 
     frame = wx.Frame(None)
