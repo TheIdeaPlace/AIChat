@@ -5,7 +5,7 @@ wxPython>=4.2
 # no builder needs git.
 theideaplace-appkit @ https://github.com/TheIdeaPlace/app-kit/archive/9a23a6312068c71f0a4371c1ea80b9a20b81fdc6.zip#subdirectory=python
 # Full messages as formatted pages (rendering.py, issue #190).
-markdown==3.11.3
+markdown==3.11.4
 # Automatic updates (installed copies only; a source run ignores it).
 velopack==1.2.161
 # JAWS speech from the app itself (screen_readers.py, issue #98).
