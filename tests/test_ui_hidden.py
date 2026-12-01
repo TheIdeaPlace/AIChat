@@ -9830,7 +9830,7 @@ def test_change_effort_goes_on_every_turn(frame, env, fake_runner, monkeypatch):
     assert frame.store.get("own-1").effort == "xhigh"
     assert env["feedback"][-1] == "Effort for Hub probe: extra high effort, from its next turn."
     _title, prompt, choices, selection = offered[0]
-    assert prompt.startswith("Effort for Hub probe, now the default effort. ")
+    assert prompt.startswith("Effort for Hub probe. ")  # the list marks the current one (now)
     assert choices[selection] == "Default (your Claude Code setting) (now)"
     assert frame.session_heading.GetLabel().endswith(
         "on the default model at extra high effort.")
@@ -14834,7 +14834,7 @@ def test_change_permission_mode_switches_a_copilot_chat_to_plan(frame, env, monk
         frame.on_change_permission_mode()
         # Auto is the third choice (#426), and choosing a mode turns it off
         # at once, before the switch goes to Copilot.
-        assert asked == [("Mode for Planning Copilot, now agent mode:",
+        assert asked == [("Mode for Planning Copilot:",
                           [AGENT_MODE, PLAN_MODE, "auto"], AGENT_MODE)]
         assert pump(lambda: calls == [("set_mode", (PLAN_MODE,))]
                     and env["feedback"][-1:] == ["Planning Copilot: plan mode."])
