@@ -6,24 +6,32 @@ import re
 import wx
 
 from . import default_button, gtk_a11y, mac_a11y
-from .. import platform_paths
-
-
 def set_row_text(listbox, row: int, text: str) -> None:
     """Row ``row`` of ``listbox`` rewritten as ``text``, every list's one way
     of doing it. On Windows, wx rewrites a list box's row by deleting it and
     inserting it again; with the last row selected, deleting a row above it
     leaves the list one row short for a moment, and Windows pulls the caret
-    back onto the row above, where it stayed while the selection didn't.
-    Measured in the test VM: only with the last row selected, whatever row
-    above is rewritten (bld02's acceptance test heard the row above read on
-    Express's last row, and Enter act on the last). So the caret is put back
-    on the selected row when it moved (``platform_paths.keep_list_caret_on``).
-    Any other control, or any other system, just has its text set."""
-    selected = listbox.GetSelection() if isinstance(listbox, wx.ListBox) else wx.NOT_FOUND
-    listbox.SetString(row, text)
-    if selected != wx.NOT_FOUND and row != selected:
-        platform_paths.keep_list_caret_on(listbox.GetHandle(), selected)
+    (its focus) back onto the row above, where it stayed while the selection
+    didn't. Measured in the test VM and on CI: only with the last row
+    selected, whatever row above is rewritten (bld02's acceptance test heard
+    the row above read on Express's last row, and Enter act on the last). A
+    single-selection list box's caret can't be set back on its own
+    (LB_SETCARETINDEX is for multiple selection), so it's never let move: for
+    that one case a blank row is added after the last while the row is
+    rewritten, and taken away again, so the selected row is never the last
+    one. Any other control, or any other system, just has its text set."""
+    last = (wx.Platform == "__WXMSW__" and isinstance(listbox, wx.ListBox)
+            and row < listbox.GetSelection() == listbox.GetCount() - 1)
+    if not last:
+        listbox.SetString(row, text)
+        return
+    listbox.Freeze()
+    try:
+        spare = listbox.Append("")
+        listbox.SetString(row, text)
+        listbox.Delete(spare)
+    finally:
+        listbox.Thaw()
 
 
 class _NamedAccessible(wx.Accessible):

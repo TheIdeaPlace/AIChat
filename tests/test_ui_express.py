@@ -518,8 +518,12 @@ def test_rewriting_the_row_above_keeps_focus_on_the_selected_row(frame, env):
         assert caret() == 7
         listbox.SetString(5, "Row 5, plain SetString")
         assert listbox.GetSelection() == 7 and caret() == 6, "the bug this guards against"
+        # Afresh: selecting the same row again doesn't move a caret back.
+        listbox.Set([f"Row {n}" for n in range(8)])
         listbox.SetSelection(7)
+        assert caret() == 7
         set_row_text(listbox, 6, "Row 6, now working")
+        assert listbox.GetCount() == 8  # the spare row is gone again
         assert listbox.GetString(6) == "Row 6, now working"
         assert listbox.GetSelection() == 7 and caret() == 7
         # A middle row selected: nothing moves, nothing to put back.

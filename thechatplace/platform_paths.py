@@ -1894,9 +1894,6 @@ def _user32_for_dialogs():
     user32.GetWindowLongW.argtypes = (wintypes.HWND, ctypes.c_int)
     user32.IsDialogMessageW.restype = wintypes.BOOL
     user32.IsDialogMessageW.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.MSG))
-    user32.SendMessageW.restype = wintypes.LPARAM
-    user32.SendMessageW.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM,
-                                    wintypes.LPARAM)
     return user32
 
 
@@ -1939,28 +1936,6 @@ def press_access_key(container: int, focus: int, char: str, flags: int) -> bool:
     message.lParam = flags
     try:
         return bool(_user32_for_dialogs().IsDialogMessageW(container, ctypes.byref(message)))
-    except (OSError, AttributeError, ctypes.ArgumentError):
-        return False
-
-
-def keep_list_caret_on(listbox: int, row: int) -> bool:
-    """Put a Windows list box's focus (its caret) back on ``row``, its
-    selected row, if it has moved off it. wx rewrites a row by deleting it
-    and inserting it again, and rewriting the row just above the selected one
-    left the caret on that row while the selection stayed below: a screen
-    reader read the row above while Enter acted on the selected one (bld02's
-    acceptance test, on Express's last row). A native list box's caret and
-    selection are the same row. True if it was moved. Windows only."""
-    if sys.platform != "win32" or not listbox or row < 0:
-        return False
-    import ctypes
-    lb_setcaretindex, lb_getcaretindex = 0x019E, 0x019F
-    try:
-        user32 = _user32_for_dialogs()
-        if user32.SendMessageW(listbox, lb_getcaretindex, 0, 0) == row:
-            return False
-        user32.SendMessageW(listbox, lb_setcaretindex, row, 0)
-        return True
     except (OSError, AttributeError, ctypes.ArgumentError):
         return False
 
