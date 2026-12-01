@@ -2246,7 +2246,7 @@ def test_chat_permissions_is_for_chats_started_here(frame, env, monkeypatch):
 
 def test_chat_permissions_change_uses_change_permission_mode(frame, env, monkeypatch):
     select(frame, "Hub probe")
-    monkeypatch.setattr(frame, "_change_setting", lambda *args: "acceptEdits")
+    monkeypatch.setattr(frame, "_change_setting", lambda *args, **kwargs: "acceptEdits")
 
     def drive(dialog):
         dialog.on_change()
@@ -2398,7 +2398,7 @@ def test_change_permission_mode_for_chat_permissions_changes_that_chat(frame, en
     frame.store.add(other)
     select(frame, "Hub probe")
     frame.on_open_session()          # Hub probe is loaded...
-    monkeypatch.setattr(frame, "_change_setting", lambda *args: "plan")
+    monkeypatch.setattr(frame, "_change_setting", lambda *args, **kwargs: "plan")
     frame.on_change_permission_mode(other.to_info())   # ...but Chat Permissions shows Second chat
     assert frame.store.get("own-2").permission_mode == "plan"
     assert frame.store.get("own-1").permission_mode != "plan"
@@ -14848,7 +14848,7 @@ def test_change_permission_mode_switches_a_copilot_chat_to_plan(frame, env, monk
         frame._codex_states[info.key] = CopilotChatState("cp-p", "idle", mode=AGENT_MODE)
         asked, calls = [], []
 
-        def change_setting(title, prompt, choices, now):
+        def change_setting(title, prompt, choices, now, now_label=''):
             asked.append((prompt, [value for value, _label in choices], now))
             return PLAN_MODE
         monkeypatch.setattr(frame, "_change_setting", change_setting)
@@ -14887,7 +14887,7 @@ def test_change_permission_mode_unblocks_a_chat_plan_mode_was_refused_for(frame,
                                                      problem=PLAN_NOT_SET)
     nows, calls = [], []
 
-    def change_setting(title, prompt, choices, now):
+    def change_setting(title, prompt, choices, now, now_label=''):
         nows.append(now)
         # As _change_setting: the current value chosen again is no change.
         return None if now == AGENT_MODE else AGENT_MODE
@@ -15098,7 +15098,7 @@ def test_change_model_in_a_copilot_chat(frame, env, monkeypatch):
         models=(("auto", "Auto (1x)"), ("gpt-mini", "GPT Mini (0.33x)")))
     asked, calls = [], []
 
-    def change_setting(title, prompt, choices, now):
+    def change_setting(title, prompt, choices, now, now_label=''):
         asked.append((prompt, tuple(choices), now))
         return "gpt-mini"
     monkeypatch.setattr(frame, "_change_setting", change_setting)
@@ -15123,7 +15123,7 @@ def test_auto_in_a_copilot_chat_comes_with_a_warning(frame, env, monkeypatch):
     monkeypatch.setattr(frame, "_selected_session", lambda: info)
     monkeypatch.setattr(frame, "_can_edit", lambda chat: True)
     frame._codex_states[info.key] = CopilotChatState("cp-f", "idle", mode=PLAN_MODE)
-    monkeypatch.setattr(frame, "_change_setting", lambda title, prompt, choices, now: COPILOT_AUTO)
+    monkeypatch.setattr(frame, "_change_setting", lambda title, prompt, choices, now, now_label='': COPILOT_AUTO)
     calls, warned = [], []
     # Copilot confirms the mode asked for (#424 says what it reports).
     monkeypatch.setattr(frame.sessions, "owned_action",
@@ -15175,7 +15175,7 @@ def test_a_failed_copilot_model_switch_is_said(frame, env, monkeypatch):
     frame._codex_states[info.key] = CopilotChatState(
         "cp-f", "idle", model="auto",
         models=(("auto", "Auto (1x)"), ("gpt-mini", "GPT Mini (0.33x)")))
-    monkeypatch.setattr(frame, "_change_setting", lambda *a: "gpt-mini")
+    monkeypatch.setattr(frame, "_change_setting", lambda *a, **k: "gpt-mini")
 
     def refuse(action, record, *args):
         raise CopilotChatError("Copilot couldn't switch to that model.")
@@ -15294,7 +15294,7 @@ def test_leaving_auto_says_so_and_the_heading_says_auto(frame, env, monkeypatch)
         assert ", Auto." in heading
         # Off to plan mode: it says the chat is no longer in Auto.
         calls = []
-        monkeypatch.setattr(frame, "_change_setting", lambda *a: PLAN_MODE)
+        monkeypatch.setattr(frame, "_change_setting", lambda *a, **k: PLAN_MODE)
         monkeypatch.setattr(frame.sessions, "owned_action",
                             lambda action, record, *args: (calls.append((action, args)),
                                                            PLAN_MODE)[1])
@@ -15408,7 +15408,7 @@ def test_auto_isnt_offered_where_copilot_is_managed(frame, env, monkeypatch):
     frame._codex_states[info.key] = CopilotChatState("cp-m2", "idle", mode=AGENT_MODE)
     offered = []
     monkeypatch.setattr(frame, "_change_setting",
-                        lambda title, prompt, choices, now: offered.append(
+                        lambda title, prompt, choices, now, now_label='': offered.append(
                             [value for value, _label in choices]))
     try:
         frame.on_change_permission_mode()
@@ -17024,7 +17024,7 @@ def test_a_copilot_mode_change_calls_after_once_however_it_ends(frame, env, monk
     try:
         for chosen, box in ((None, wx.NO), (COPILOT_AUTO, wx.NO), (PLAN_MODE, wx.NO)):
             monkeypatch.setattr(frame, "_change_setting",
-                                lambda title, prompt, choices, now, chosen=chosen: chosen)
+                                lambda title, prompt, choices, now, now_label='', chosen=chosen: chosen)
             monkeypatch.setattr(codex_chats.wx, "MessageBox", lambda *a, box=box, **k: box)
             called = []
             frame._change_copilot_mode(info, after=lambda: called.append(1))
@@ -17052,7 +17052,7 @@ def test_chat_permissions_shows_auto_once_the_switch_is_done(frame, env, monkeyp
                 frame._codex_states[info.key], auto=True)
         return AGENT_MODE if action == "set_mode" else None
     monkeypatch.setattr(frame.sessions, "owned_action", owned_action)
-    monkeypatch.setattr(frame, "_change_setting", lambda *args: COPILOT_AUTO)
+    monkeypatch.setattr(frame, "_change_setting", lambda *args, **kwargs: COPILOT_AUTO)
     monkeypatch.setattr(codex_chats.wx, "MessageBox", lambda *a, **k: wx.YES)
     host = CopilotPermissions(frame, info, record)
     seen = []
