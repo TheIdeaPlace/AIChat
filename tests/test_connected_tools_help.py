@@ -60,6 +60,22 @@ def test_only_the_users_own_tools_count():
     assert help_text.own_tools(None) == []
 
 
+def test_chatgpts_app_directory_isnt_the_users_until_one_is_connected():
+    """``app/list`` gives every app ChatGPT offers (#746 review)."""
+    offered = CodexTool("app:a", "needs sign-in or installation", app_id="a", display_name="A")
+    connected = CodexTool("app:b", "available", app_id="b", display_name="B")
+    chosen = CodexTool("app:c", "needs sign-in or installation", off_for_chat=False,
+                       app_id="c", display_name="C")
+    gone = CodexTool("app:d", "unavailable", off_for_chat=False, missing=True, app_id="d")
+    elsewhere = CodexTool("app:e", "needs sign-in or installation", off_for_chat=False,
+                          read_only=True, app_id="e")
+    unlisted = CodexTool("Apps unavailable", "Codex could not list apps", read_only=True,
+                         display_name="Apps unavailable", placeholder=True)
+    assert help_text.own_tools([offered, connected, chosen, gone, elsewhere, unlisted]) == [
+        connected, chosen, gone]
+    assert help_text.own_tools([offered, unlisted, elsewhere]) == []
+
+
 def test_the_user_guide_has_the_section_it_points_to():
     guide = (ROOT / "thechatplace" / "assets" / "user-guide.md").read_text(encoding="utf-8")
     assert f"### {help_text.GUIDE_SECTION}\n" in guide

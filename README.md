@@ -834,14 +834,6 @@ Copilot chats don't have these yet.
   (`claude mcp`) or on claude.ai, and Codex's with Codex in a terminal (`codex mcp add`), then press Refresh.
   "3 tools" on a row means it offers three separate things the AI can use; Details lists their
   names, not what each one does.
-- **A chat with no tools of your own** (#746) ends its list with a line saying why: "Codex has no
-  connected tools set up yet." or "Claude has no connected tools in this chat's folder.", then the
-  count from the last chat of the other provider you checked in this run ("The last Claude chat
-  you checked has 4 connected tools."), and "Details (Alt+D) says how to add one." The list opens on
-  that line, which selects no tool. Details names where that provider's tools come from and the
-  user guide's "Getting started with connected tools", which adds MCP's "everything" test server
-  with `claude mcp add everything -- npx -y @modelcontextprotocol/server-everything@2.4.0` (or
-  `codex mcp add` with the same arguments). The Chat Place's own session tools don't count as yours.
 - **Tools, Connected Tools (MCP)** (#468; Alt+T, C) lists the
   tools a Claude chat can use in its folder: MCP servers from your Claude Code settings, the
   project's `.mcp.json` and plugins, the connectors you've added on claude.ai, and, for a chat
@@ -853,6 +845,16 @@ Copilot chats don't have these yet.
   its tools' names, or why it failed. Asking runs `claude -p` in the chat's folder with no
   message, so nothing is billed, and that process ends when the dialog closes or after 15
   minutes. It starts the tools that are on; a tool turned off for the chat isn't started.
+- **A chat with no tools of your own** (#746) ends its list with a line saying why: "Codex has no
+  connected tools set up yet." or "Claude has no connected tools in this chat's folder.", then the
+  count from the last chat of the other provider you checked in this run ("The last Claude chat
+  you checked has 4 connected tools."), and "Details (Alt+D) says how to add one." The list opens on
+  that line, which selects no tool, and Refresh goes back to it if your last tool has gone, or from
+  it to the first row once one is added. Details names where that provider's tools come from and the
+  user guide's "Getting started with connected tools", which adds MCP's "everything" test server
+  with `claude mcp add everything -- npx -y @modelcontextprotocol/server-everything@2.4.0` (or
+  `codex mcp add` with the same arguments). The Chat Place's own session tools don't count as
+  yours, and nor do ChatGPT's apps until one is connected or chosen for the chat.
 - **Sign In** (Alt+S) opens the sign-in page in your browser: claude.ai for a connector, after
   which every chat's next turn can use it, or the server's own page for one with its own
   sign-in, which waits up to 15 minutes for the browser to come back, so keep the dialog open

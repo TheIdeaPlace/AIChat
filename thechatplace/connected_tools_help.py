@@ -35,10 +35,13 @@ WHERE = {
 
 def own_tools(rows) -> list:
     """The rows that are tools the user set up: not The Chat Place's own
-    session tools, and not a Claude tool listed only because it's off for new
-    chats in another folder (``not_in_folder``)."""
+    session tools, not a Claude tool listed only because it's off for new
+    chats in another folder (``not_in_folder``), and, for Codex, not a row
+    saying apps couldn't be listed or a ChatGPT app nobody has connected
+    (``CodexTool.is_users_own``)."""
     return [r for r in rows or ()
-            if not getattr(r, "is_session_tools", False)
+            if getattr(r, "is_users_own", True)
+            and not getattr(r, "is_session_tools", False)
             and not getattr(r, "not_in_folder", False)]
 
 
@@ -74,5 +77,5 @@ def empty_help(provider: str) -> str:
     where = WHERE.get(provider, f"{provider}'s connected tools are set up in {provider} itself.")
     return (f"{where} The Chat Place can't add one for you yet. Once you've added one, press "
             f"Refresh here. The user guide's \"{GUIDE_SECTION}\" section (Help, User Guide) "
-            "explains what a connected tool is, and walks through adding a harmless test "
-            "server to try.")
+            "explains what a connected tool is, and walks through adding a test server to "
+            "try, and removing it afterwards.")

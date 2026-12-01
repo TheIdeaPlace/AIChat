@@ -296,6 +296,41 @@ def test_session_tools_alone_still_say_none_are_set_up(frame, env):
         dialog.Destroy()
 
 
+def test_refresh_moves_between_the_line_and_the_tools_as_they_come_and_go(frame, env):
+    """Added one and pressed Refresh: on it, not on the session tools after it.
+    Removed the last and pressed Refresh: on the line Refresh says (#746)."""
+    from thechatplace.providers.codex_tools import CodexTool
+    from thechatplace.ui.codex_tools_host import CodexConnectedTools
+    from thechatplace.ui.dialogs import ConnectedToolsDialog
+    session_tools = CodexTool("ccd_session_mgmt", "connected", off_for_chat=False,
+                              is_session_tools=True)
+    added = CodexTool("everything", "off")
+    offered = CodexTool("app:a", "needs sign-in or installation", app_id="a", display_name="A")
+    rows = [[offered, session_tools]]
+    host = CodexConnectedTools(frame, _codex_info())
+    host.load = lambda done: done(rows[0], "")
+    said = []
+    dialog = ConnectedToolsDialog(frame, "Chat", host, feedback=said.append)
+    try:
+        # ChatGPT's unconnected apps aren't the user's tools.
+        assert dialog._empty and dialog.list.GetSelection() == 2
+        rows[0] = [added, offered, session_tools]
+        dialog.on_refresh()
+        assert not dialog._empty and dialog.list.GetSelection() == 0
+        assert dialog._selected() is added and said[-1] == "3 connected tools, 2 off for this chat"
+        rows[0] = [offered, session_tools]
+        dialog.on_refresh()
+        assert dialog._empty and dialog.list.GetSelection() == 2 and dialog._selected() is None
+        assert said[-1] == dialog.list.GetString(2)
+        assert frame.connected_tool_counts["Codex"] == 0
+        # Already empty, on the session tools: Refresh stays there.
+        dialog.list.SetSelection(1)
+        dialog.on_refresh()
+        assert dialog.list.GetSelection() == 1
+    finally:
+        dialog.Destroy()
+
+
 def test_an_empty_claude_list_says_where_claudes_tools_come_from(frame, env, monkeypatch):
     env["mcp"]["servers"] = []
     select(frame, "Tools probe")

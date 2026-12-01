@@ -28,6 +28,21 @@ class CodexTool:
     app_id: str = ''
     display_name: str = ''
     install_url: str = ''
+    #: A row saying something couldn't be listed ("Apps unavailable"), not a
+    #: tool (#746).
+    placeholder: bool = False
+
+    @property
+    def is_users_own(self):
+        """Set up by the user (#746): a configured server, or an app that's
+        connected in ChatGPT or chosen for this chat. ``app/list`` also gives
+        ChatGPT's whole directory of apps, which aren't anyone's until
+        they're connected."""
+        if self.is_session_tools or self.placeholder:
+            return False
+        if self.app_id:
+            return self.status == 'available' or not (self.off_for_chat or self.read_only)
+        return True
 
     @property
     def can_be_denied(self):

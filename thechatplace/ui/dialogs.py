@@ -6566,7 +6566,7 @@ class ConnectedToolsDialog(wx.Dialog):
         self.loaded = True
         self.load_error = ""
         mine = own_tools(self.rows)
-        self._empty = not mine
+        was_empty, self._empty = self._empty, not mine
         counts = self._tool_counts()
         if counts is not None:
             counts[self._provider()] = len(mine)
@@ -6575,7 +6575,9 @@ class ConnectedToolsDialog(wx.Dialog):
             # A row of its own after any of The Chat Place's session tools, so
             # it's what's read as the list opens; no tool is selected on it.
             strings.append(empty_line(self._provider(), counts))
-            if select is None:
+            # Also when the last tool has just gone (Refresh): the row you
+            # were on is another now, and the line is what Refresh says.
+            if select is None or not was_empty:
                 select = len(self.rows)
         self.list.Set(strings)
         self.list.SetSelection(max(0, min(select or 0, len(strings) - 1)))
@@ -6586,6 +6588,7 @@ class ConnectedToolsDialog(wx.Dialog):
     def _failed(self, error: str):
         self.loaded = True
         self.rows = []
+        self._empty = False  # not known: the read failed
         self.load_error = f"Couldn't read the connected tools. {error}"
         self.list.Set([self.load_error])
         self.list.SetSelection(0)
@@ -6596,7 +6599,12 @@ class ConnectedToolsDialog(wx.Dialog):
     def on_refresh(self):
         """Read the list again, staying on the same row and saying how it
         came out: focus stays on the button, so nothing else would."""
-        self.reload(self.list.GetSelection(), announce=True)
+        index = self.list.GetSelection()
+        # On the line saying there were none, the first row once there are
+        # some, which is the tool just added (#746), not the session tools.
+        if self.loaded and not self.load_error and self._empty and index >= len(self.rows):
+            index = None
+        self.reload(index, announce=True)
 
     def reload(self, select=None, announce: bool = False):
         from ..claude_mcp import tools_summary
