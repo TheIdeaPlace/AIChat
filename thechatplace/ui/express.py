@@ -22,7 +22,7 @@ from typing import List, Optional
 
 import wx
 
-from .. import express
+from .. import express, platform_paths
 from ..express import EXPRESS_KEY, ExpressRow
 from ..sessions import (EXPRESS_FIELD_IDS, EXPRESS_FIELDS, DEFAULT_EXPRESS_FIELDS,
                         FIELD_ACTIVITY, FIELD_LAST_MESSAGE, FIELD_LAST_REPLY,
@@ -161,6 +161,12 @@ class ExpressView:
         self._express_keys = []
         self._express_rows = {}
         self._express_steady = {}
+        # The messages list was Express's: the chat opening names it at once,
+        # never as a change of state held back while you're in the list, and
+        # Express's own held-back name never comes back after it. JAWS heard
+        # "Messages in Express" while a chat opened from it loaded (bld02).
+        self._messages_label_key = None
+        self._pending_messages_label = None
         self.express_note_panel.Hide()  # the chat opening lays the window out
         if show_nothing:
             self.SetTitle(self._app_name())
@@ -227,7 +233,7 @@ class ExpressView:
                     continue
                 if hold(key):
                     continue  # nothing that matters changed: don't make it read again
-                self.chat_list.SetString(i, line)
+                self._express_set_row(i, line)
         elif frozen and keys and self._express_keys and not select_first:
             # Vanished rows out from the bottom up, the rest rewritten where
             # changed, new ones added at the end (as the session list does).
@@ -237,7 +243,7 @@ class ExpressView:
             kept = [k for k in self._express_keys if k in steady]
             for i, key in enumerate(kept):
                 if self.chat_list.GetString(i) != lines[i] and not hold(key):
-                    self.chat_list.SetString(i, lines[i])
+                    self._express_set_row(i, lines[i])
             if len(keys) > len(kept):
                 self.chat_list.Append(lines[len(kept):])
             if selected in keys:
@@ -254,12 +260,12 @@ class ExpressView:
             # on Windows), which would read another chat on your old row.
             mine = keys.index(selected)
             if self.chat_list.GetString(mine) != lines[mine]:
-                self.chat_list.SetString(mine, lines[mine])
+                self._express_set_row(mine, lines[mine])
             if self.chat_list.GetSelection() != mine:
                 self.chat_list.SetSelection(mine)
             for i, line in enumerate(lines):
                 if i != mine and self.chat_list.GetString(i) != line:
-                    self.chat_list.SetString(i, line)
+                    self._express_set_row(i, line)
         else:
             self.chat_list.Set(lines or [express.EMPTY_LINE])
             if select_first or selected not in keys:
@@ -295,9 +301,15 @@ class ExpressView:
         is now. None of them is selected, so nothing reads them again, and
         arrowing back to one reads its newest line. Every row, not just the
         one left: the selection also moves without this event (a right-click,
-        or the window's own SetSelection)."""
+        or the window's own SetSelection). After the list has finished moving
+        (wx.CallAfter): rewriting rows while Windows is still moving its caret
+        left the caret a row off the selection (bld02's acceptance test)."""
         event.Skip()
-        if not self._express_open:
+        if self._express_open:
+            wx.CallAfter(self._express_write_held)
+
+    def _express_write_held(self):
+        if self._gone() or not self._express_open:
             return
         index = self.chat_list.GetSelection()
         fresh_rows, fresh_steady = self._express_fresh
@@ -305,10 +317,20 @@ class ExpressView:
             line = self._express_lines.get(key)
             if row == index or line is None or self.chat_list.GetString(row) == line:
                 continue
-            self.chat_list.SetString(row, line)
+            self._express_set_row(row, line)
             if key in fresh_rows:
                 self._express_rows[key] = fresh_rows[key]
                 self._express_steady[key] = fresh_steady[key]
+
+    def _express_set_row(self, row: int, line: str):
+        """Row ``row`` rewritten as ``line``, with the list's focus kept on
+        its selected row (``platform_paths.keep_list_caret_on``): wx rewrites
+        a row by deleting and inserting it, which moved Windows' caret off the
+        selection when the row was just above it."""
+        self.chat_list.SetString(row, line)
+        selected = self.chat_list.GetSelection()
+        if selected != wx.NOT_FOUND:
+            platform_paths.keep_list_caret_on(self.chat_list.GetHandle(), selected)
 
     def _express_item_text(self, index: int) -> Optional[str]:
         """What a screen reader reads for an Express row: the row with as
@@ -453,15 +475,19 @@ class ExpressView:
             wx.MessageBox(note, express.reply_title(info), wx.OK | wx.ICON_INFORMATION, self)
             self.chat_list.SetFocus()
             return
+        # OK and Cancel, not Yes and No relabeled: a box with Cancel closes
+        # on Escape, as Windows' own do; Yes/No ignores it (bld02's
+        # acceptance test). Cancel is the default, so Enter doesn't start a
+        # copy you didn't ask for.
         question = wx.MessageDialog(self, f"{note}\n\nContinue it here, as a copy you can reply to?",
                                     express.reply_title(info),
-                                    wx.YES_NO | wx.NO_DEFAULT | wx.ICON_INFORMATION)
-        question.SetYesNoLabels("&Continue Here...", "Cancel")
+                                    wx.OK | wx.CANCEL | wx.CANCEL_DEFAULT | wx.ICON_INFORMATION)
+        question.SetOKCancelLabels("&Continue Here...", "Cancel")
         try:
             answer = question.ShowModal()
         finally:
             question.Destroy()
-        if answer == wx.ID_YES:
+        if answer == wx.ID_OK:
             self.on_continue_here(source=info)
         elif self._express_open:
             self.chat_list.SetFocus()

@@ -469,7 +469,14 @@ def one_line(text: str, limit: int = LAST_MESSAGE_LIMIT) -> str:
     text = _BARE_URL.sub(lambda m: m.group(1), text)
     text = _LINE_MARK.sub("", markdown_as_text(text))
     text = _SINGLE_EMPHASIS.sub(r"\2", text)
-    text = " ".join(text.replace("|", " ").split())
+    return cut_line(text.replace("|", " "), limit)
+
+
+def cut_line(text: str, limit: int = LAST_MESSAGE_LIMIT) -> str:
+    """Plain text as one line of about ``limit`` characters: all whitespace
+    one space, and a long one cut at a word with "…". Nothing else changed,
+    so a word like test_upload_order keeps its underscores."""
+    text = " ".join(text.split())
     if len(text) <= limit:
         return text
     cut = text[:limit]
@@ -479,17 +486,38 @@ def one_line(text: str, limit: int = LAST_MESSAGE_LIMIT) -> str:
     return cut.rstrip(" ,.;:-") + "…"
 
 
+def spoken_line(text: str, limit: int = LAST_MESSAGE_LIMIT) -> str:
+    """A message as one line in the words the open chat reads it in
+    (``announce.spoken_markdown``): marks dropped, headings and list items
+    ending sentences, a code block said as what it is ("Code block, Python,
+    3 lines."), then cut to ``limit``. bld02's acceptance test heard Express
+    read "*test_upload_cleanup_order*" with its stars, a code block's code
+    and list items run together, where the chat read the same message as
+    words. Where nothing is left to say, the plain line."""
+    from .announce import spoken_markdown  # announce imports this module
+    spoken = spoken_markdown(text or "", describe_code=True).strip()
+    if not spoken:
+        return one_line(text or "", limit)
+    # The words end sentences with stops; a message whose plain form didn't
+    # end with one keeps its own ending ("Ready", not "Ready."). A heading's
+    # stop stays: its plain form has one too (#744).
+    if spoken.endswith(".") and not one_line(text or "", len(text or "") + 1).endswith("."):
+        spoken = spoken[:-1]
+    return cut_line(spoken, limit)
+
+
 def last_message_line(label: str, text: str) -> str:
     """The Last message column (#146): the provider's name or "You: …", or ""
-    when there's nothing to read."""
-    plain = one_line(text)
+    when there's nothing to read. In the chat's own words (``spoken_line``)."""
+    plain = spoken_line(text)
     return f"{label}: {plain}" if plain else ""
 
 
 def reply_line(text: str) -> str:
-    """A chat's latest reply as Express keeps it (#737): one plain line, up
-    to ``REPLY_LIMIT``, without a label (the row's Provider column says whose)."""
-    return one_line(text, REPLY_LIMIT) if text else ""
+    """A chat's latest reply as Express keeps it (#737): one line in the
+    chat's own words, up to ``REPLY_LIMIT``, without a label (the row's
+    Provider column says whose)."""
+    return spoken_line(text, REPLY_LIMIT) if text else ""
 
 
 #: A key named in the shortcuts list's key column: modifiers, then an F key,

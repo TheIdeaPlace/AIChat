@@ -288,6 +288,28 @@ def test_a_heading_ends_with_a_stop(markdown, plain):
     assert one_line(markdown) == plain
 
 
+def test_the_line_says_a_message_in_the_chats_own_words():
+    """bld02's acceptance test: Express (and this column) read a starred
+    word with its stars, a code block's code and list items run together,
+    where the open chat said the same message as words. The line now uses
+    the chat's words (announce.spoken_markdown), then is cut."""
+    from thechatplace.ui_text import reply_line
+    message = ("A new test, *test_upload_cleanup_order*, runs first.\n\n"
+               "```python\ndef on_done(handle):\n    handle.wait_for_callbacks()\n"
+               "    handle.cleanup()\n```\n\n"
+               "- Connected Tools for Codex chats\n- Faster session list\n- A fix for copy")
+    said = ("A new test, test_upload_cleanup_order, runs first. Code block, Python, 3 lines. "
+            "Connected Tools for Codex chats. Faster session list. A fix for copy")
+    assert reply_line(message) == said
+    column = last_message_line("Claude", message)
+    assert column.startswith("Claude: A new test, test_upload_cleanup_order, runs first. "
+                             "Code block, Python, 3 lines.")
+    assert "*" not in column and "handle.cleanup" not in column
+    # A message that didn't end with a stop keeps its own ending.
+    assert reply_line("Ready") == "Ready"
+    assert reply_line("**Done.**") == "Done."
+
+
 def test_every_one_line_form_ends_a_heading_with_a_stop():
     """The Last message column, Express's latest reply and its row (#744)."""
     from thechatplace.express import row_text
@@ -298,7 +320,7 @@ def test_every_one_line_form_ends_a_heading_with_a_stop():
         "Claude: What changed. The upload test failed one run in ten.")
     assert reply_line(reply) == "What changed. The upload test failed one run in ten."
     info = SessionInfo(source="own", key="k", title="Uploads", cwd="/w", cli_session_id="k",
-                       last_reply=reply)
+                       last_reply=reply_line(reply))  # as the app keeps it
     assert row_text(info, [FIELD_LAST_REPLY]) == (
         "What changed. The upload test failed one run in ten.")
 

@@ -93,9 +93,10 @@ too).
   an idle one keeps the time its own record gives. How long a turn has been running is in Turn Status (Ctrl+Shift+T). **Started**
   says when the session began ("started 2 days ago"). Last message says
   where each conversation ended without loading it: the provider's name ("Claude:" or "Codex:") or "You:" and the start of the
-  last message either of you wrote, as plain text on one line (about 150 characters, cut at a
-  word with "…"; a link reads as its words, a bare web address as its site, and a heading ends
-  with a full stop: "What changed. The upload test…"). Tool calls and their results don't count. Press Enter to load the session and
+  last message either of you wrote, in the words the open chat reads it in, on one line (about
+  150 characters, cut at a word with "…"; a link reads as its words, a bare web address as its
+  site, a heading or list item ends with a full stop: "What changed. The upload test…", and a
+  code block is said as what it is: "Code block, Python, 3 lines"). Tool calls and their results don't count. Press Enter to load the session and
   read the whole message. A session whose conversation is missing or can't be read says nothing
   there. For Claude chats, only the end of each conversation file is read, in the background, and again only when
   the file has changed. Codex reads its supported history API in cached background batches,

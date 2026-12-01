@@ -28,7 +28,7 @@ from typing import Callable, Dict, Iterable, List, Optional, Set
 
 from . import platform_paths
 from .transcript import SessionFactsCache
-from .ui_text import one_line
+from .ui_text import cut_line
 
 WORKING = "working"
 NEEDS_YOU = "needs you"
@@ -303,7 +303,7 @@ class SessionInfo:
             FIELD_GROUPS: groups,
             FIELD_LAST_MESSAGE: self.last_message,
             # Express's column only (#737); cut as the Last message column is.
-            FIELD_LAST_REPLY: one_line(self.last_reply) if self.last_reply else "",
+            FIELD_LAST_REPLY: cut_line(self.last_reply) if self.last_reply else "",
         }
 
 

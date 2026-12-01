@@ -189,10 +189,13 @@ def test_the_row_you_are_on_holds_while_its_chat_works(frame, env):
     away = (on + 1) % frame.chat_list.GetCount()
     frame.chat_list.SetSelection(away)
     frame._express_on_select(wx.CommandEvent(wx.wxEVT_LISTBOX, frame.chat_list.GetId()))
-    assert "Step two" in frame.chat_list.GetString(on)
+    # Once the list has finished moving (wx.CallAfter).
+    assert pump(lambda: "Step two" in frame.chat_list.GetString(on))
+    assert frame.chat_list.GetSelection() == away
     # Back on it, a status change writes it at once.
     frame.chat_list.SetSelection(on)
     frame._express_on_select(wx.CommandEvent(wx.wxEVT_LISTBOX, frame.chat_list.GetId()))
+    settle(frame)
     _set_chat(frame, "Quiet one", state=IDLE, last_message="Claude: All done")
     frame._express_fill(frozen=True)
     assert "All done" in frame.chat_list.GetString(on) and "idle" in frame.chat_list.GetString(on)
@@ -273,6 +276,26 @@ def test_enter_on_a_row_opens_that_chat(frame, env):
     assert not frame._express_open and frame._open.title == "Blocked one"
 
 
+def test_a_chat_opened_from_express_names_the_list_at_once(frame, env, monkeypatch):
+    """bld02: JAWS heard "Messages in Express" while a chat opened from it
+    loaded. With focus in the list, the new name was taken as a change of
+    the chat's state and held back, as it is for the same chat; and the chat
+    opened was the one open before Express. It's named as soon as it opens."""
+    replies(env)
+    select(frame, "Blocked one")
+    frame.on_open_session()
+    settle(frame)
+    turn_on(frame)
+    open_express(frame)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
+    monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: True)
+    row_of(frame, "Blocked one")
+    frame.express_open_chat()
+    assert "Express" not in frame.messages_label.GetLabel()
+    assert "Blocked one" in frame.messages_label.GetLabel()
+    assert frame._pending_messages_label is None or "Express" not in frame._pending_messages_label
+
+
 def test_escape_goes_back_to_the_express_row_and_enter_comes_back(frame, env):
     replies(env)
     turn_on(frame)
@@ -307,23 +330,29 @@ def test_r_on_a_desktop_chat_says_why_and_offers_continue_here(frame, env, dialo
 
     class Question:
         def __init__(self, parent, text, title, style):
-            asked.append((title, text))
+            asked.append((title, text, style))
 
-        def SetYesNoLabels(self, yes, no):
-            asked.append((yes, no))
+        def SetOKCancelLabels(self, ok, cancel):
+            asked.append((ok, cancel))
 
         def ShowModal(self):
-            return wx.ID_NO
+            return wx.ID_CANCEL  # Escape, or Cancel
 
         def Destroy(self):
             pass
+    continued = []
+    monkeypatch.setattr(frame, "on_continue_here", lambda source=None: continued.append(source))
     monkeypatch.setattr(express_ui.wx, "MessageDialog", Question)
     frame.express_reply()
     assert dialog.seen == []  # no reply box for it
-    assert asked[0][0] == "Reply to Quiet one (Claude)"
-    assert "Claude desktop app" in asked[0][1] or "desktop" in asked[0][1].lower()
+    title, text, style = asked[0]
+    assert title == "Reply to Quiet one (Claude)"
+    assert "Claude desktop app" in text or "desktop" in text.lower()
+    # A real Cancel, so Escape closes it as in Windows' own boxes (bld02),
+    # and the default, so Enter doesn't start a copy.
+    assert style & wx.CANCEL and style & wx.CANCEL_DEFAULT and not style & wx.YES_NO
     assert asked[1] == ("&Continue Here...", "Cancel")
-    assert frame._express_open
+    assert continued == [] and frame._express_open
 
 
 def test_a_failed_send_keeps_the_text(frame, env, dialog, monkeypatch):
@@ -472,6 +501,24 @@ def test_columns_dialog_opens_expresss_own(frame, env, monkeypatch):
     assert frame.speech.express_fields == ["status", "title"]
     first = frame._express_rows[frame._express_keys[0]]
     assert frame.chat_list.GetString(0) == express_text.row_text(first, ["status", "title"])
+
+
+@pytest.mark.skipif(wx.Platform != "__WXMSW__", reason="Windows' list box caret")
+def test_rewriting_the_row_above_keeps_focus_on_the_selected_row(frame, env):
+    """bld02: on Express's last row, rewriting the row above it moved Windows'
+    caret there while the selection stayed on the last row, so a screen
+    reader read the row above. The real list box, the real call."""
+    import ctypes
+    lb_getcaretindex = 0x019F
+    rows = [f"Chat {n}" for n in range(8)]
+    frame.chat_list.Set(rows)
+    frame.chat_list.SetSelection(7)
+    handle = frame.chat_list.GetHandle()
+    caret = lambda: ctypes.windll.user32.SendMessageW(handle, lb_getcaretindex, 0, 0)  # noqa: E731
+    assert caret() == 7
+    frame._express_set_row(6, "Chat 6, now working")
+    assert frame.chat_list.GetString(6) == "Chat 6, now working"
+    assert frame.chat_list.GetSelection() == 7 and caret() == 7
 
 
 def test_text_used_in_the_list():

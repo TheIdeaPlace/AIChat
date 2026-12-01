@@ -11,7 +11,7 @@ from __future__ import annotations
 from ..imported_store import ImportedStore
 from ..sessions import IDLE, SessionInfo
 from ..transcript import Transcript
-from ..ui_text import one_line, reply_line
+from ..ui_text import reply_line, spoken_line
 from .base import SessionCapabilities, Snapshot
 
 IMPORTED = "imported"
@@ -71,7 +71,7 @@ class ImportedChats:
             # ends with a stop (#744).
             line = self._indexed_reply(info)
             # Express keeps a reply as long as the others' (REPLY_LIMIT).
-            info.last_message, info.last_reply = one_line(line), reply_line(line)
+            info.last_message, info.last_reply = spoken_line(line), reply_line(line)
 
     def _indexed_reply(self, session: SessionInfo) -> str:
         try:
