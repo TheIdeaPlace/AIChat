@@ -603,8 +603,16 @@ class CodexProvider:
             self._check(info)
             self._from_cache(info, cache.get(info.identity))
         reads = 0
-        for offset in range(len(rows)):
-            index = (start + offset) % len(rows)
+        turn = [(start + offset) % len(rows) for offset in range(len(rows))]
+        # Chats active since they were last read go first: their line is
+        # blank until they're read again, and they're the ones Express and
+        # the Last message column are there for (#737). The round-robin of
+        # unchanged rows follows, and only it moves the cursor, so a busy
+        # chat can't starve the old ones.
+        changed = [i for i in turn if not (cache.get(rows[i].identity)
+                                           and cache[rows[i].identity][0] == rows[i].last_activity_ms)]
+        moved = set(changed)
+        for index in changed + [i for i in turn if i not in moved]:
             info = rows[index]
             cached = cache.get(info.identity)
             if (cached and cached[0] == info.last_activity_ms
@@ -636,7 +644,8 @@ class CodexProvider:
                 self._last_messages.move_to_end(info.identity)
                 while len(self._last_messages) > self.MAX_LAST_MESSAGES:
                     self._last_messages.popitem(last=False)
-                self._last_cursor = index + 1
+                if index not in moved:
+                    self._last_cursor = index + 1
             reads += 1
             if failed or reads >= self.LAST_READ_BUDGET:
                 break

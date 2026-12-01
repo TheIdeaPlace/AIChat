@@ -46,9 +46,10 @@ This guide uses Windows key names. On a Mac, use Command (Cmd) for Ctrl, Option 
 
 | Keys | What it does |
 | --- | --- |
-| Alt+V, X | Express on or off: one row at the top of the session list that lists the latest reply from each chat the list is showing, newest first (Settings sets how many) |
-| Enter on the Express row | Open Express in the messages, on the newest chat |
-| Up, Down, Home and End in Express | Move between the chats, each read with its latest reply |
+| Alt+V, X | Express on or off: one row at the top of the session list that lists what each chat the list is showing is doing, for the chats with the newest activity (Settings sets how many) |
+| Alt+V, P | Sort Express: needs you first, the same as the session list, or by name |
+| Enter on the Express row | Open Express in the messages, on its first chat |
+| Up, Down, Home and End in Express | Move between the chats, each read with what it's doing and its newest line |
 | Enter in Express | Open that chat |
 | Shift+Enter in Express | Read that chat's whole latest reply |
 | R in Express | Reply to that chat, in a box named for it: Enter sends, Shift+Enter starts a new line, and you stay in Express |

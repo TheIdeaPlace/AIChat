@@ -25,7 +25,8 @@ import wx
 from .. import express
 from ..express import EXPRESS_KEY, ExpressRow
 from ..sessions import (EXPRESS_FIELD_IDS, EXPRESS_FIELDS, DEFAULT_EXPRESS_FIELDS,
-                        FIELD_ACTIVITY, RUNTIME_PROVIDERS, WORKING, SessionInfo,
+                        FIELD_ACTIVITY, FIELD_LAST_MESSAGE, RUNTIME_PROVIDERS, WORKING,
+                        SessionInfo,
                         clean_express_fields,
                         field_short_name)
 from ..transcript import ASSISTANT, ChatMessage
@@ -46,8 +47,8 @@ class ExpressView:
         #: The chats in the list, in its order, and each row's chat.
         self._express_keys: List[str] = []
         self._express_rows = {}
-        #: Each chat's latest reply while it wasn't working (express.keep_replies).
-        self._express_memo = {}
+        #: View, Sort Express's radio items, by order (``_fill_express_sort_menu``).
+        self.express_sort_items = {}
         #: The selected row's text without its clock, so a tick doesn't make
         #: a screen reader read it again (as the session list does).
         self._express_steady = {}
@@ -82,11 +83,15 @@ class ExpressView:
     # -- the session list's row -----------------------------------------------
 
     def _express_listed(self, shown) -> List[SessionInfo]:
-        """Every chat Express could show, newest first, Last reply held while
-        it's working; the first ``express_count`` are the list."""
-        held = express.keep_replies([s for s in shown if s.key != EXPRESS_KEY],
-                                    self._express_memo)
-        return express.chats(held, len(held))
+        """Every chat Express could show, newest first, each as the snapshot
+        has it now (nothing held back: Express is what each chat is doing);
+        the first ``express_count`` are the list."""
+        rows = [s for s in shown if s.key != EXPRESS_KEY]
+        return express.chats(rows, len(rows))
+
+    def _express_sorted(self, rows) -> List[SessionInfo]:
+        """``rows`` in View, Sort Express's order."""
+        return express.sort(rows, self.speech.express_order, self.speech.session_order)
 
     def _with_express_row(self, sessions):
         """``sessions`` with the Express row first, when Express is on."""
@@ -122,7 +127,7 @@ class ExpressView:
         self.own_reply.Hide()
         self.desktop_reply.Hide()
         self.express_note_panel.Show()
-        self.session_heading.set_text("Express: the latest reply from each chat. "
+        self.session_heading.set_text("Express: what each chat is doing. "
                                       "Enter opens a chat, R replies to it.")
         self.SetTitle(f"Express — {self._app_name()}")
         self.session_view.Layout()
@@ -172,14 +177,21 @@ class ExpressView:
             frozen = wx.Window.FindFocus() is self.chat_list
         shown = self._in_current_view(list(self._snapshot.sessions))
         listed = self._express_listed(shown)
-        rows = express.ordered(self._express_keys, listed[:self.speech.express_count],
+        rows = express.ordered(self._express_keys,
+                               self._express_sorted(listed[:self.speech.express_count]),
                                listed, frozen)
         fields = self.speech.express_fields
         now = int(time.time() * 1000)
         keys = [r.key for r in rows]
         lines = [express.row_text(r, fields, now) for r in rows]
+        # The row you're on isn't rewritten for its age, nor, while its chat
+        # works, for each new line on the way (a screen reader would read it
+        # again at every step); it is when its status changes, as the
+        # session list's line is. Every other row changes at once.
         steady_fields = [f for f in fields if f != FIELD_ACTIVITY]
-        steady = {r.key: express.row_text(r, steady_fields, now) for r in rows}
+        working_steady = [f for f in steady_fields if f != FIELD_LAST_MESSAGE]
+        steady = {r.key: express.row_text(
+            r, working_steady if r.state == WORKING else steady_fields, now) for r in rows}
         index = self.chat_list.GetSelection()
         selected = (self._express_keys[index]
                     if 0 <= index < len(self._express_keys) else None)
@@ -309,21 +321,16 @@ class ExpressView:
         self._express_whole_reply(info, show)
 
     def _express_reply_kept(self, info) -> str:
-        """The reply ``info``'s row shows (held while it's working)."""
-        row = self._express_rows.get(info.key)
-        return row.last_reply if row is not None else info.last_reply
+        """``info``'s latest reply, as the snapshot has it now."""
+        return info.last_reply
 
     def _express_whole_reply(self, info, then):
-        """``then(text)`` with ``info``'s whole latest reply, or what Express
-        kept of it when the chat can't say (an agent conversation, a read
-        that failed), once it's read, if Express is still on the same row."""
+        """``then(text)`` with ``info``'s whole latest reply, or the line the
+        snapshot has when the chat can't say (an agent conversation, a read
+        that failed), once it's read, if Express is still on the same row.
+        A working chat's is its latest so far, as the end of the chat shows."""
         key = info.key
         kept = self._express_reply_kept(info)
-        if info.state == WORKING:
-            # Its row holds the reply from before this turn; the chat's own
-            # latest is a step on the way. What you read is what the row says.
-            then(kept)
-            return
 
         def work():
             try:
@@ -522,6 +529,37 @@ class ExpressView:
         if (on, count) != (before.express_enabled, before.express_count):
             self._refresh_list_in_place()
             self._express_fill(frozen=False)
+
+    def _fill_express_sort_menu(self, menu):
+        """View, Sort Express: radio items, so a screen reader says which
+        order is checked, as Sort Sessions' do."""
+        self.express_sort_items = {}
+        for order, label in express.ORDERS:
+            item = menu.AppendRadioItem(wx.ID_ANY, label)
+            item.Check(order == self.speech.express_order)
+            self.Bind(wx.EVT_MENU, lambda e, o=order: self.on_sort_express(o), item)
+            self.express_sort_items[order] = item
+
+    def on_sort_express(self, order: str):
+        """View, Sort Express: Express's rows in ``order`` now, on the same
+        chat, and the choice remembered. Which chats are in it doesn't
+        change: they're always the newest (``express.sort``)."""
+        if order == self.speech.express_order:
+            self._feedback(f"Express is already sorted {express.ORDER_SPOKEN[order]}.")
+            return
+        self.speech.express_order = order
+        item = self.express_sort_items.get(order)
+        if item is not None and not item.IsChecked():
+            item.Check(True)
+        spoken = f"Express sorted {express.ORDER_SPOKEN[order]}."
+        try:
+            self.speech.save()
+        except OSError as exc:
+            spoken = (f"{spoken[:-1]}, but couldn't be saved, so it lasts until you close "
+                      f"The Chat Place: {exc}")
+        # Put in order now even with the list focused, keeping you on your chat.
+        self._express_fill(frozen=False)
+        self._feedback(spoken)
 
     def on_express_columns(self):
         """View, Session List Columns while Express is open: Express's own

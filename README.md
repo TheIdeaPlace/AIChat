@@ -98,7 +98,8 @@ too).
   with a full stop: "What changed. The upload test…"). Tool calls and their results don't count. Press Enter to load the session and
   read the whole message. A session whose conversation is missing or can't be read says nothing
   there. For Claude chats, only the end of each conversation file is read, in the background, and again only when
-  the file has changed. Codex reads its supported history API in cached background batches;
+  the file has changed. Codex reads its supported history API in cached background batches,
+  chats active since they were last read first;
   neither provider reads Last message while the column isn't shown and Express (below) is off. While a session is working,
   the line you're on keeps its last message until the status changes, so a screen reader doesn't
   read it again each time the provider writes; other lines change at once. The
@@ -128,25 +129,31 @@ too).
   VoiceOver on a Mac, or a right-click) has the commands for the selected session:
   load, open in Claude, continue here, rename, Remote Control, groups, export, and hide or delete.
 
-### Express: the latest reply from every chat
+### Express: what every chat is doing
 
 Express is off until you turn it on, with **View, Express** (Alt+V, X) or the check box **Show
 Express at the top of the session list** in Settings (Ctrl+Comma). It works the same for every
 kind of chat: Claude, Codex, Copilot and agent conversations.
 
 - **The Express row** is then always the first row of the session list, whatever the sort, the
-  view or what you've typed to filter it. It reads "Express, 7 chats, 2 with new replies": how
-  many chats it lists, and how many of those have a reply you haven't loaded yet.
+  view or what you've typed to filter it. It reads "Express, 7 chats, 1 needs you, 2 working, 2
+  with new replies": how many chats it lists, how many are waiting for you or working, and how
+  many have a reply you haven't loaded yet. Each part is left out when it's none.
 - **Which chats.** The ones the session list is showing right now (the same view, groups and
-  hidden chats, so to cover only some chats, use a view or a group), newest activity first, up to
-  the number Settings gives in **Chats Express shows at most** (10 at first, 1 to 50). Chats with
-  nothing in them yet are left out.
+  hidden chats, so to cover only some chats, use a view or a group) with the newest activity, up
+  to the number Settings gives in **Chats Express shows at most** (10 at first, 1 to 50). Chats
+  with nothing in them yet are left out.
 - **Enter on the Express row** shows Express in the messages list, one row per chat, on the
-  newest one. Each row reads the chat's name, its provider, its latest reply and when it was last
-  active: "Release notes, Claude, Drafted the notes for 0.6.4, active 2 minutes ago". The latest
-  reply is the AI's, never your own message; while a chat is working, its row says so if Status
-  is one of its columns, and its reply stays the previous one until the turn ends. The status bar
-  says "Express, 7 chats". The reply box's place says "Press R to reply to the chat you're on."
+  first one. Each row reads the chat's name, its provider, what it's doing (needs you and why,
+  working, or idle), its newest line and when it was last active: "Release notes, Claude,
+  working, Claude: Running the tests now, active 1 minute ago". The newest line is the same as
+  the end of the chat and the session list's Last message column: yours or the AI's, whichever
+  came last. The status bar says "Express, 7 chats". The reply box's place says "Press R to
+  reply to the chat you're on."
+- **Sort Express.** **View, Sort Express** (Alt+V, P) puts Express's rows in its own order, apart
+  from the session list's: **Needs You First** (then working, then the rest, newest first in
+  each; the order at first), **Same as the Session List**, or **By Name**. The order doesn't
+  change which chats are in Express: they're always the ones with the newest activity.
 - **In Express**, Up, Down, Home and End move between the chats. **Enter** opens that chat, as
   Enter on it in the session list does. **Shift+Enter** reads its whole latest reply (the row
   shows only the start of it; with Settings reading whole messages in the list, a screen reader
@@ -164,13 +171,15 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   `/compact`, `/skills` and the rest) is done as in its reply box: anything below it stays in
   the box, and a skill chosen with `/skills` goes with the message. A control needs the chat
   ready; if it isn't, it's got ready and the control stays in the box to send again.
-- **Live.** Rows change as chats finish. While you're in Express its rows don't move, so the one
+- **Live.** Rows change as chats work and finish. The row you're on changes when its chat's status
+  does, not at each new line while it works, so it isn't read again at every step; arrow away
+  and back to hear its newest line. While you're in Express its rows don't move, so the one
   you're on stays put (a chat that has something new is updated where it is, and a new chat is
   added at the end); they're put back in order when you come back to Express.
 - **Columns.** View, Session List Columns (Alt+V, C) while Express is open chooses Express's own
-  columns, with the same dialog: Name, Provider, Last reply, Last activity, Status (needs you,
-  working or idle), Kind and Folder. Name, Provider, Last reply and Last activity are shown at
-  first.
+  columns, with the same dialog: Name, Provider, Status (needs you, working or idle), Newest line,
+  Last activity, Last reply (the AI's latest, never your own message), Kind and Folder. Name,
+  Provider, Status, Newest line and Last activity are shown at first.
 - The Express row isn't a chat: Rename, Hide, groups, Delete and the rest say no session is
   selected on it.
 
@@ -2092,7 +2101,8 @@ kept in `keys.json`. The user guide's "Changing keyboard shortcuts" has the deta
 | Anywhere | Ctrl+Shift+U | Usage and context: a list of how full the context is, and each plan limit |
 | Anywhere | Alt+V, H | Show Sessions: choose which sessions are listed |
 | Anywhere | Alt+V, C | Session List Columns: choose what each session's line says, and in what order |
-| Anywhere | Alt+V, X | Express on or off: one row at the top of the session list with the latest reply from every chat |
+| Anywhere | Alt+V, X | Express on or off: one row at the top of the session list with what every chat is doing |
+| Anywhere | Alt+V, P | Sort Express: needs you first, the same as the session list, or by name |
 | Express | Enter, Shift+Enter, R | Open that chat; read its whole latest reply; reply to it in a box named for it |
 | Express | Ctrl+C, Escape | Copy the chat's latest reply; back to the session list, on the Express row |
 | Anywhere | Ctrl+Shift+N | Continue the selected (or loaded) chat from the desktop app, a terminal or another app here, as a copy |

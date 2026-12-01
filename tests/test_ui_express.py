@@ -106,16 +106,22 @@ def test_the_express_row_is_never_a_chat(frame, env):
     assert frame._list_keys[0] == EXPRESS_KEY  # nothing hid or deleted it
 
 
-def test_enter_opens_the_list_on_the_newest_chat(frame, env):
+def test_enter_opens_the_list_on_its_first_chat(frame, env):
+    from thechatplace.sessions import SORT_STATUS, sort_sessions
     replies(env)
     turn_on(frame)
     open_express(frame)
     assert frame.chat_list.GetCount() == 3 and frame.chat_list.GetSelection() == 0
-    newest = frame._express_rows[frame._express_keys[0]]
-    assert newest.last_activity_ms == max(r.last_activity_ms for r in frame._express_rows.values())
+    # Needs you first, then working, then the rest, unless Sort Express says.
+    rows = [frame._express_rows[k] for k in frame._express_keys]
+    assert [r.key for r in rows] == [r.key for r in sort_sessions(rows, SORT_STATUS)]
     quiet = frame._express_rows[next(k for k in frame._express_keys
                                      if frame._express_rows[k].title == "Quiet one")]
     assert quiet.last_reply == "Tidied."  # the reply, not "Thanks"
+    # The row says what the chat is doing and its newest line, as the
+    # session list's Last message column does: here your "Thanks".
+    line = frame.chat_list.GetString(frame._express_keys.index(quiet.key))
+    assert line.startswith(f"Quiet one, Claude, {quiet.field_values()['status']}, You: Thanks")
     assert not frame.own_reply.IsShown() and not frame.desktop_reply.IsShown()
     assert frame.express_note_panel.IsShown()
     assert callable(frame.express_reply)  # R's handler, never hidden by a control's name
@@ -124,6 +130,31 @@ def test_enter_opens_the_list_on_the_newest_chat(frame, env):
     assert frame.messages_label.GetLabel() == "&Messages in Express, 3 chats:"
     assert status_field(frame.GetStatusBar(), 1) == "Express, 3 chats"
     assert frame._open is None
+
+
+def test_sort_express_reorders_on_the_same_chat_and_is_kept(frame, env):
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    frame.chat_list.SetFocus()
+    row_of(frame, "Quiet one")
+    items = frame.express_sort_items
+    assert items[express_text.ORDER_NEEDS_YOU].IsChecked()
+    env["feedback"].clear()
+    frame.on_sort_express(express_text.ORDER_NAME)
+    titles = [frame._express_rows[k].title for k in frame._express_keys]
+    assert titles == sorted(titles, key=str.casefold)
+    assert frame._express_rows[frame._express_keys[frame.chat_list.GetSelection()]].title == "Quiet one"
+    assert items[express_text.ORDER_NAME].IsChecked()
+    assert env["feedback"][-1] == "Express sorted by name."
+    assert frame.speech.express_order == express_text.ORDER_NAME
+    frame.on_sort_express(express_text.ORDER_NAME)
+    assert env["feedback"][-1] == "Express is already sorted by name."
+    # The session list's own order is untouched by it.
+    before = list(frame._list_keys)
+    frame.on_sort_express(express_text.ORDER_LIST)
+    settle(frame)
+    assert frame._list_keys == before
 
 
 def test_commands_in_express_act_on_the_row_you_are_on(frame, env):

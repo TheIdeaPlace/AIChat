@@ -10,7 +10,8 @@ from thechatplace import agents, express, hub
 from thechatplace.commands import MENU_BAR, command, menu_path
 from thechatplace.express import EXPRESS_KEY, ExpressRow
 from thechatplace.sessions import (DEFAULT_EXPRESS_FIELDS, EXPRESS_FIELD_IDS, FIELD_ACTIVITY,
-                                   FIELD_IDS, FIELD_LAST_REPLY, FIELD_PROVIDER, FIELD_STATUS,
+                                   FIELD_IDS, FIELD_LAST_MESSAGE, FIELD_LAST_REPLY,
+                                   FIELD_PROVIDER, FIELD_STATUS,
                                    FIELD_TITLE, IDLE, OWN, WORKING, SessionInfo,
                                    clean_express_fields, in_view)
 from thechatplace.speech import (EXPRESS_COUNT_DEFAULT, EXPRESS_COUNT_MAX, SpeechSettings)
@@ -51,31 +52,81 @@ def test_only_the_chats_the_session_list_shows():
     assert express.chats([pinned, claude], 10) == [claude]
 
 
-def test_a_working_chat_keeps_its_previous_reply():
-    memo = {}
-    idle = express.keep_replies([chat("a", 1, "The answer.")], memo)
-    assert idle[0].last_reply == "The answer." and memo == {"a": "The answer."}
+def test_a_working_chat_shows_what_its_chat_shows_now():
+    """Nothing is held back: a working chat's row is its newest line, as the
+    end of the chat says it, never the reply from before the turn (bld01 held
+    that, so a row lagged behind its chat)."""
     working = chat("a", 2, "Let me check the tests", state=WORKING)
-    kept = express.keep_replies([working], memo)
-    assert kept[0].last_reply == "The answer."
-    assert working.last_reply == "Let me check the tests"  # the snapshot's own isn't changed
-    done = express.keep_replies([chat("a", 3, "All green.")], memo)
-    assert done[0].last_reply == "All green." and memo["a"] == "All green."
-    # A chat working before Express ever saw it idle shows what it has.
-    fresh = express.keep_replies([chat("b", 1, "Starting", state=WORKING)], memo)
-    assert fresh[0].last_reply == "Starting"
+    line = express.row_text(working, DEFAULT_EXPRESS_FIELDS, now_ms=2)
+    assert line.startswith("A, Claude, working, Claude: Let me check the tests")
 
 
-def test_a_chat_not_read_again_yet_keeps_its_reply_and_its_place():
-    """Codex reads a few histories a pass and forgets a chat's line once it's
-    active: until it's read again the chat keeps the reply it had, rather
-    than drop out of Express (the window holds replies before choosing)."""
-    memo = {}
-    express.keep_replies([chat("codex", 1, "Tests pass.", provider="codex")], memo)
-    blank = chat("codex", 2, provider="codex")  # active since, not read yet
-    held = express.keep_replies([blank], memo)
-    assert held[0].last_reply == "Tests pass."
-    assert [r.key for r in express.chats(held, 10)] == ["codex"]
+@pytest.mark.parametrize("order, keys", [
+    # Needs you, then working, then the rest, newest first in each.
+    (express.ORDER_NEEDS_YOU, ["ask", "busy", "zed", "old"]),
+    (express.ORDER_NAME, ["ask", "busy", "old", "zed"]),
+    # The session list's own order, here newest first.
+    (express.ORDER_LIST, ["zed", "busy", "ask", "old"]),
+])
+def test_express_sorts_its_own_way(order, keys):
+    from thechatplace.sessions import NEEDS_YOU, SORT_NEWEST
+    rows = [chat("old", 1, "x"), chat("zed", 9, "x"), chat("busy", 5, "x", state=WORKING),
+            chat("ask", 3, "x", state=NEEDS_YOU)]
+    assert [r.key for r in express.sort(rows, order, SORT_NEWEST)] == keys
+
+
+def test_sorting_never_changes_which_chats_are_in_express():
+    """By name, a chat named "Zed" with the newest activity stays in, and an
+    old "Aardvark" stays out: the count picks the newest, then they're sorted."""
+    rows = [chat("aardvark", 1, "x"), chat("zed", 9, "x"), chat("mid", 5, "x")]
+    shown = express.sort(express.chats(rows, 2), express.ORDER_NAME, "status")
+    assert [r.key for r in shown] == ["mid", "zed"]
+
+
+def test_an_unknown_saved_order_is_needs_you_first(tmp_path):
+    assert SpeechSettings().express_order == express.DEFAULT_ORDER == express.ORDER_NEEDS_YOU
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"express_order": "sideways"}), encoding="utf-8")
+    assert SpeechSettings.load(path).express_order == express.ORDER_NEEDS_YOU
+    settings = SpeechSettings()
+    settings.express_order = express.ORDER_NAME
+    settings.save(path)
+    assert SpeechSettings.load(path).express_order == express.ORDER_NAME
+
+
+def test_codex_reads_chats_active_since_first():
+    """Codex reads a few histories a pass: a chat active since it was read
+    is read before the round of unchanged ones, so its row isn't left blank
+    behind them, and the round's place isn't moved by it."""
+    from test_codex_provider import history, history_pages, thread
+    from thechatplace.providers.codex import CodexProvider, session_from_thread
+
+    class Histories:
+        calls = []
+
+        def request(self, method, params):
+            if method == "thread/read":
+                self.calls.append(params["threadId"])
+            pages = history_pages(history(params["threadId"]))
+            return pages[{"thread/read": 0, "thread/turns/list": 1, "thread/items/list": 2}[method]]
+
+    connection = Histories()
+    provider = CodexProvider(connection)
+    provider.LAST_READ_BUDGET = 1
+    rows = [session_from_thread(thread(str(i)), False) for i in range(4)]
+    for _ in range(4):
+        provider.fill_last_messages(rows)
+    assert connection.calls == ["0", "1", "2", "3"]
+    # Every row is due its routine re-read, and the round is back at "0";
+    # "3" has been active since, so it goes first.
+    provider.LAST_MESSAGE_SECONDS = 0
+    rows[3].last_activity_ms += 1
+    provider.fill_last_messages(rows)
+    assert connection.calls[-1] == "3"
+    assert rows[3].last_message == "Codex: Ready"
+    # Reading it didn't move the round: "0" is next, as it was.
+    provider.fill_last_messages(rows)
+    assert connection.calls[-1] == "0"
 
 
 def test_frozen_order_keeps_your_row_and_adds_new_chats_at_the_end():
@@ -100,6 +151,11 @@ def test_frozen_order_keeps_your_row_and_adds_new_chats_at_the_end():
     ([chat("a", 1, "x", unread=True), chat("b", 2, "y")], "Express, 2 chats, 1 with a new reply"),
     ([chat("a", 1, "x", unread=True), chat("b", 2, "y", unread=True)],
      "Express, 2 chats, 2 with new replies"),
+    ([chat("a", 1, "x", state="needs you"), chat("b", 2, "y", state=WORKING),
+      chat("c", 3, "z", state=WORKING, unread=True)],
+     "Express, 3 chats, 1 needs you, 2 working, 1 with a new reply"),
+    ([chat("a", 1, "x", state="needs you"), chat("b", 2, "y", state="needs you")],
+     "Express, 2 chats, 2 need you"),
 ])
 def test_the_session_lists_express_row(rows, said):
     assert express.summary(rows) == said
@@ -118,13 +174,17 @@ def test_heading_and_reply_title():
 def test_rows_read_the_chosen_columns_and_the_reply_cut_short():
     long = " ".join(["word"] * 400)
     info = chat("build", 1, long)
-    line = express.row_text(info, DEFAULT_EXPRESS_FIELDS, now_ms=60_001)
+    columns = [FIELD_TITLE, FIELD_PROVIDER, FIELD_LAST_REPLY, FIELD_ACTIVITY]
+    line = express.row_text(info, columns, now_ms=60_001)
     assert line.startswith("Build, Claude, word word")
     assert line.endswith(", active 1 minute ago")
     reply_part = line.split(", ")[2]
     assert len(reply_part) <= LAST_MESSAGE_LIMIT + 1
-    whole = express.row_text(info, DEFAULT_EXPRESS_FIELDS, now_ms=60_001, whole=True)
+    whole = express.row_text(info, columns, now_ms=60_001, whole=True)
     assert long in whole
+    # The default: name, provider, what it's doing, its newest line, when.
+    assert express.row_text(chat("t", 1, "Done."), DEFAULT_EXPRESS_FIELDS, now_ms=60_001) == (
+        "T, Claude, idle, Claude: Done., active 1 minute ago")
     assert express.row_text(info, [FIELD_STATUS, FIELD_TITLE]) == "idle, Build"
     # Never empty: with nothing in any shown column, the name.
     assert express.row_text(chat("quiet", 0), [FIELD_LAST_REPLY]) == "Quiet"
@@ -239,7 +299,7 @@ def test_settings_off_by_default_and_kept(tmp_path):
     assert not settings.express_enabled
     assert settings.express_count == EXPRESS_COUNT_DEFAULT == 10
     assert settings.express_fields == DEFAULT_EXPRESS_FIELDS == [
-        FIELD_TITLE, FIELD_PROVIDER, FIELD_LAST_REPLY, FIELD_ACTIVITY]
+        FIELD_TITLE, FIELD_PROVIDER, FIELD_STATUS, FIELD_LAST_MESSAGE, FIELD_ACTIVITY]
     path = tmp_path / "settings.json"
     settings.express_enabled, settings.express_count = True, 25
     settings.express_fields = [FIELD_STATUS, FIELD_TITLE]
@@ -266,6 +326,22 @@ def test_express_columns_are_cleaned_and_separate_from_the_lists():
     assert clean_express_fields([]) == DEFAULT_EXPRESS_FIELDS
     # Last reply is Express's only: the session list never offers it.
     assert FIELD_LAST_REPLY in EXPRESS_FIELD_IDS and FIELD_LAST_REPLY not in FIELD_IDS
+    # bld01's default, saved because it was the default, becomes the new one;
+    # a choice that only looks like it is kept.
+    old = [FIELD_TITLE, FIELD_PROVIDER, FIELD_LAST_REPLY, FIELD_ACTIVITY]
+    assert clean_express_fields(old) == DEFAULT_EXPRESS_FIELDS
+    assert clean_express_fields([FIELD_TITLE, FIELD_LAST_REPLY]) == [FIELD_TITLE, FIELD_LAST_REPLY]
+
+
+def test_view_sort_express_is_its_own_submenu():
+    view = next(m for m in MENU_BAR if m.label == "&View")
+    sort_express = next(m for m in view.items if getattr(m, "id", "") == "sort_express")
+    assert sort_express.label == "Sort Ex&press"
+    assert [v for v, _ in express.ORDERS] == express.ORDER_VALUES
+    # Access keys in the View menu don't clash with it.
+    keys = [item.label.split("&")[1][0].lower() for item in view.items
+            if item is not None and "&" in item.label]
+    assert len(keys) == len(set(keys))
 
 
 def test_view_express_is_a_check_item():

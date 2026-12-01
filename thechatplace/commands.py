@@ -169,6 +169,8 @@ MENU_BAR: Tuple[Menu, ...] = (
         Command("session_list_columns", "Session List &Columns..."),
         # A row at the top of the list with every chat's latest reply (#737).
         Command("express_toggle", "E&xpress", check=True),
+        # Express's own order, apart from the session list's: radio items.
+        Menu("Sort Ex&press", id="sort_express"),
         Command("show_tool_activity", "Show &Tool Activity", "Ctrl+T", check=True),
         Command("refresh", "Re&fresh", "F5"),
         SEPARATOR,

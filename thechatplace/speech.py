@@ -290,12 +290,15 @@ class SpeechSettings:
     #: Say what each reply on API credits cost ("Reply finished, 6 cents").
     api_say_cost: bool = True
     #: Express (#737): one row at the top of the session list that opens a
-    #: list of the latest reply from each chat. Off until turned on.
+    #: list of what each chat is doing. Off until turned on.
     express_enabled: bool = False
-    #: How many chats Express shows at most, newest first.
+    #: How many chats Express shows at most: the ones with the newest activity.
     express_count: int = EXPRESS_COUNT_DEFAULT
     #: Express's own columns, ids from ``sessions.EXPRESS_FIELD_IDS``.
     express_fields: List[str] = field(default_factory=_default_express_fields)
+    #: View, Sort Express: one of ``express.ORDER_VALUES``, needs you first
+    #: unless chosen.
+    express_order: str = "needs_you"
 
     def includes_codex(self) -> bool:
         """Only a found native CLI enables discovery, even with an explicit on."""
@@ -437,6 +440,8 @@ class SpeechSettings:
                                   else EXPRESS_COUNT_DEFAULT)
         from .sessions import clean_express_fields
         settings.express_fields = clean_express_fields(raw.get("express_fields"))
+        from .express import clean_order
+        settings.express_order = clean_order(raw.get("express_order"))
         return settings
 
     #: True when settings.json was there but couldn't be read, so these are

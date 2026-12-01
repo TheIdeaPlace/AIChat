@@ -1,20 +1,38 @@
-"""Express (#737): the latest reply from every chat, in one list.
+"""Express (#737): what every chat is doing, in one list.
 
 One row pinned at the top of the session list opens a list with a row per
-chat: its name, provider and latest reply. It's built only from what the
-session list already has (``SessionInfo``s from the snapshot, with
-``last_reply`` filled in by each provider), so it works the same for every
-provider and needs nothing of their own.
+chat: its name, provider, what it's doing now (needs you, working, idle) and
+its newest line, as the session list's Last message column and the end of the
+chat itself say it. It's built only from what the session list already has
+(``SessionInfo``s from the snapshot, with ``last_message`` and ``last_reply``
+filled in by each provider), so it works the same for every provider and
+needs nothing of their own.
 
 Plain data and words, no wx: ``ui/express.py`` is the window's side.
 """
 from __future__ import annotations
 
-import dataclasses
 from dataclasses import dataclass
-from typing import Dict, Iterable, List, Optional, Sequence
+from typing import Iterable, List, Optional, Sequence
 
-from .sessions import FIELD_LAST_REPLY, FIELD_TITLE, WORKING, SessionInfo
+from .sessions import (FIELD_LAST_REPLY, FIELD_TITLE, NEEDS_YOU, SORT_STATUS, SORT_TITLE,
+                       WORKING, SessionInfo, sort_sessions)
+
+#: Express's own orders (View, Sort Express), as (value, menu label). Saved
+#: as ``SpeechSettings.express_order``; never rename a value.
+ORDER_NEEDS_YOU = "needs_you"
+ORDER_LIST = "list"
+ORDER_NAME = "name"
+ORDERS = [
+    (ORDER_NEEDS_YOU, "Needs You &First (then working, then the rest)"),
+    (ORDER_LIST, "&Same as the Session List"),
+    (ORDER_NAME, "By &Name (A to Z)"),
+]
+ORDER_VALUES = [value for value, _label in ORDERS]
+DEFAULT_ORDER = ORDER_NEEDS_YOU
+#: Said after choosing one: "Express sorted by name."
+ORDER_SPOKEN = {ORDER_NEEDS_YOU: "needs you first", ORDER_LIST: "the same as the session list",
+                ORDER_NAME: "by name"}
 
 #: The Express row's key in the session list. Never a chat's: no provider's
 #: keys look like this ("claude:...", "codex:...", a bare UUID), so nothing
@@ -46,30 +64,28 @@ def has_something(info: SessionInfo) -> bool:
 def chats(shown: Iterable[SessionInfo], count: int) -> List[SessionInfo]:
     """The chats Express lists: those the session list shows (its view,
     groups, hidden chats and filter already applied), with something in
-    them, newest activity first, at most ``count``."""
+    them, the ``count`` with the newest activity, newest first. ``sort``
+    puts them in the order chosen."""
     rows = [s for s in shown if s.key != EXPRESS_KEY and has_something(s)]
     rows.sort(key=lambda s: s.last_activity_ms, reverse=True)
     return rows[:max(count, 0)]
 
 
-def keep_replies(rows: Sequence[SessionInfo], memo: Dict[str, str]) -> List[SessionInfo]:
-    """While a chat is working its Last reply stays the one it had (a turn
-    writes "Let me check the tests" on its way to the answer), and while a
-    provider hasn't read it again yet (Codex reads a few histories a pass,
-    and forgets a chat's line as soon as it's active) it keeps the one it
-    had, rather than drop out of Express: copies of ``rows`` with that reply
-    put back, and ``memo`` (key -> the last reply seen while it wasn't
-    working) brought up to date. Run before ``chats``, which leaves out
-    chats with nothing in them."""
-    kept = []
-    for info in rows:
-        if (info.state == WORKING or not info.last_reply) and memo.get(info.key):
-            if info.last_reply != memo[info.key]:
-                info = dataclasses.replace(info, last_reply=memo[info.key])
-        elif info.last_reply:
-            memo[info.key] = info.last_reply
-        kept.append(info)
-    return kept
+def sort(rows: Sequence[SessionInfo], order: str, list_order: str) -> List[SessionInfo]:
+    """``rows`` in Express's ``order``; ``list_order`` is the session list's
+    (``SpeechSettings.session_order``), for "Same as the Session List". Which
+    chats are in Express doesn't depend on the order: they're always the
+    newest (``chats``), so sorting by name never pushes out a busy chat."""
+    if order == ORDER_LIST:
+        return sort_sessions(rows, list_order)
+    if order == ORDER_NAME:
+        return sort_sessions(rows, SORT_TITLE)
+    return sort_sessions(rows, SORT_STATUS)
+
+
+def clean_order(raw) -> str:
+    """A saved Express order made safe: an unknown one is the default."""
+    return raw if raw in ORDER_VALUES else DEFAULT_ORDER
 
 
 def ordered(previous_keys: Sequence[str], rows: Sequence[SessionInfo],
@@ -93,10 +109,17 @@ def _chats(count: int) -> str:
 
 
 def summary(rows: Sequence[SessionInfo]) -> str:
-    """The session list's Express row: "Express, 7 chats, 2 with new
-    replies". New replies are the chats' own New reply marks, as their rows
-    in the session list say "new reply"."""
+    """The session list's Express row: "Express, 7 chats, 1 needs you, 2
+    working, 2 with new replies", each part only when it isn't none. New
+    replies are the chats' own New reply marks, as their rows in the session
+    list say "new reply"."""
     text = f"Express, {_chats(len(rows))}"
+    needs = sum(1 for s in rows if s.state == NEEDS_YOU)
+    if needs:
+        text += f", {needs} {'needs' if needs == 1 else 'need'} you"
+    working = sum(1 for s in rows if s.state == WORKING)
+    if working:
+        text += f", {working} working"
     new = sum(1 for s in rows if s.unread)
     if new:
         text += ", 1 with a new reply" if new == 1 else f", {new} with new replies"

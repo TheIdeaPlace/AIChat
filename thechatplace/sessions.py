@@ -357,21 +357,28 @@ OPTIONAL_FIELDS = (FIELD_STARTED, FIELD_LAST_MESSAGE)
 #: just after it.
 DEFAULT_FIELDS = [f for f in FIELD_IDS if f not in OPTIONAL_FIELDS]
 
-#: Express's own columns (#737): one row per chat, with its latest reply.
+#: Express's own columns (#737): one row per chat, saying what it's doing.
 #: Chosen apart from the session list's, with the same dialog; saved as
 #: ``SpeechSettings.express_fields``. The ids are saved; never rename one.
+#: Newest line is the session list's Last message, the end of the chat as
+#: it is now; Last reply skips your own messages.
 FIELD_LAST_REPLY = "last_reply"
 EXPRESS_FIELDS = [
     (FIELD_TITLE, "Name"),
     (FIELD_PROVIDER, "Provider (Claude, Codex or Copilot)"),
-    (FIELD_LAST_REPLY, "Last reply"),
-    (FIELD_ACTIVITY, "Last activity"),
     (FIELD_STATUS, "Status (needs you, working or idle)"),
+    (FIELD_LAST_MESSAGE, "Newest line (yours or the AI's)"),
+    (FIELD_ACTIVITY, "Last activity"),
+    (FIELD_LAST_REPLY, "Last reply (the AI's only)"),
     (FIELD_KIND, "Kind (desktop app, Cowork, terminal or The Chat Place)"),
     (FIELD_FOLDER, "Folder"),
 ]
 EXPRESS_FIELD_IDS = [field_id for field_id, _name in EXPRESS_FIELDS]
-DEFAULT_EXPRESS_FIELDS = [FIELD_TITLE, FIELD_PROVIDER, FIELD_LAST_REPLY, FIELD_ACTIVITY]
+DEFAULT_EXPRESS_FIELDS = [FIELD_TITLE, FIELD_PROVIDER, FIELD_STATUS, FIELD_LAST_MESSAGE,
+                          FIELD_ACTIVITY]
+#: The default before Express said what each chat is doing; a saved copy of
+#: it, from a test build, becomes the new default (``clean_express_fields``).
+_OLD_DEFAULT_EXPRESS_FIELDS = [FIELD_TITLE, FIELD_PROVIDER, FIELD_LAST_REPLY, FIELD_ACTIVITY]
 
 
 def field_short_name(field_id: str, columns=None) -> str:
@@ -398,8 +405,12 @@ def clean_fields(raw, known_ids=None, default=None) -> List[str]:
 
 
 def clean_express_fields(raw) -> List[str]:
-    """Express's saved columns made safe, as ``clean_fields`` does (#737)."""
-    return clean_fields(raw, EXPRESS_FIELD_IDS, DEFAULT_EXPRESS_FIELDS)
+    """Express's saved columns made safe, as ``clean_fields`` does (#737).
+    The old default, saved by a test build before Express said what each
+    chat is doing, is the new default: no release ever had it, and it was
+    saved because it was the default, not because anyone chose it."""
+    fields = clean_fields(raw, EXPRESS_FIELD_IDS, DEFAULT_EXPRESS_FIELDS)
+    return list(DEFAULT_EXPRESS_FIELDS) if fields == _OLD_DEFAULT_EXPRESS_FIELDS else fields
 
 
 def how_long_ago(then_ms: int, now_ms: Optional[int]) -> str:

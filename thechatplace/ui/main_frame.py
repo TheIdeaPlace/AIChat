@@ -681,6 +681,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                         self.view_items = {}
                     elif entry.id == "sort_sessions":
                         self._fill_sort_menu(submenu)
+                    elif entry.id == "sort_express":
+                        self._fill_express_sort_menu(submenu)  # #737
                     fill(submenu, entry.items)
                     menu.AppendSubMenu(submenu, entry.label)
                     if entry.id == "show_sessions":
