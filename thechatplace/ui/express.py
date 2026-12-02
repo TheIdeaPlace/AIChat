@@ -639,9 +639,25 @@ class ExpressView:
         self._express_fill(frozen=False, keep=on.key if on is not None else None)
         self._feedback(spoken)
 
+    def _express_focus_back(self, came_from):
+        """Focus to ``came_from``, which had it when a dialog opened, or to
+        Express's list if that can't take it any more (a refresh hid the
+        status bar's button you were on). Not if it's there already, as
+        Windows may have put it: setting it again can be read twice (#468)."""
+        if not came_from or not came_from.IsShown() or not came_from.IsEnabled():
+            if not self._express_open:
+                return
+            came_from = self.chat_list
+        if wx.Window.FindFocus() is not came_from:
+            came_from.SetFocus()
+
     def on_express_columns(self):
         """View, Session List Columns while Express is open: Express's own
-        columns, with the same dialog."""
+        columns, with the same dialog. OK and Cancel go back to where it was
+        opened from, the session list as much as Express (#802)."""
+        # Now, before the dialog has the focus. A menu doesn't take it from
+        # the control you were on.
+        came_from = wx.Window.FindFocus()
         sample = self._express_selected() or next(iter(self._express_rows.values()), None)
         dialog = SessionColumnsDialog(
             self, self.speech.express_fields, sample, self._feedback,
@@ -652,15 +668,12 @@ class ExpressView:
             preview_label="&Preview of the selected chat's line:",
             line=lambda info, fields: express.row_text(info, fields))
         try:
-            if dialog.ShowModal() != wx.ID_OK:
-                if self._express_open:
-                    self.chat_list.SetFocus()
-                return
-            fields = dialog.fields()
+            fields = dialog.fields() if dialog.ShowModal() == wx.ID_OK else None
         finally:
             dialog.Destroy()
-        if self._express_open:
-            self.chat_list.SetFocus()
+        self._express_focus_back(came_from)
+        if fields is None:
+            return
         if fields == self.speech.express_fields:
             self._feedback("Express columns unchanged.")
             return
