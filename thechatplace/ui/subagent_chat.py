@@ -23,7 +23,7 @@ from ..ui_text import key_name
 from .a11y import (refresh_list_item, set_accessible_name, set_list_items_accessible,
                    set_voiceover_menu)
 from .dialogs import press_focused_button_on_a_mac
-from .message_rows import MessageRows
+from .message_rows import MessageRows, prepare_words
 from .sizes import dialog_size
 
 #: How often a running subagent's conversation is read again.
@@ -105,8 +105,13 @@ class SubagentChatDialog(wx.Dialog):
         """"code-reviewer's conversation, running": heard on arriving."""
         return f"{self.subagent.name}'s conversation, {STATUS_WORDS[self.subagent.status].lower()}"
 
+    def _transcript(self):
+        """The conversation as it's shown: a Codex one's copy, while a thread
+        reads it again."""
+        return getattr(self, "_display_transcript", self.reader.transcript)
+
     def visible(self) -> List[ChatMessage]:
-        messages = getattr(self, "_display_transcript", self.reader.transcript).messages
+        messages = self._transcript().messages
         return list(messages) if self.show_activity else [m for m in messages if not m.is_activity]
 
     def _fill(self, newest: bool = False):
@@ -115,7 +120,8 @@ class SubagentChatDialog(wx.Dialog):
         are added at the end."""
         shown = self.visible()
         keys = [m.key for m in shown]
-        lines = self._rows.lines(shown) or ["No messages yet."]
+        lines = (self._rows.lines(shown, self._transcript().messages)
+                 or ["No messages yet."])
         held = None
         index = self.list.GetSelection()
         selected = self._keys[index] if 0 <= index < len(self._keys) else None
@@ -182,7 +188,7 @@ class SubagentChatDialog(wx.Dialog):
         activity turned off) that of the nearest message shown before it,
         so you stay where you were rather than land on the last row."""
         rows = {m.key: i for i, m in enumerate(self._shown)}
-        messages = getattr(self, "_display_transcript", self.reader.transcript).messages
+        messages = self._transcript().messages
         # By key when it isn't the same object: a Codex conversation is shown
         # from a copy while it's read again, and the row was made from another.
         at = next((i for i, m in enumerate(messages) if m is message),
@@ -200,10 +206,12 @@ class SubagentChatDialog(wx.Dialog):
             self._refresh_busy = True
             from copy import deepcopy
             self._display_transcript = deepcopy(self.reader.transcript)
+            words = dict(self._rows.known)
             import threading
             def work():
                 try:
                     changed = self.reader.refresh()
+                    prepare_words(self.reader.transcript.messages, words)
                 except Exception:
                     changed = False
                 wx.CallAfter(finish, changed)
@@ -212,6 +220,7 @@ class SubagentChatDialog(wx.Dialog):
                     return
                 self._refresh_busy = False
                 self._display_transcript = self.reader.transcript
+                self._rows.known.update(words)
                 self._apply_refresh(changed)
             threading.Thread(target=work, name='codex-child-read', daemon=True).start()
             return False

@@ -297,6 +297,34 @@ def test_the_row_you_are_on_is_held_while_it_grows_and_written_after(frame, env,
     wx.Yield()
 
 
+def test_a_conversations_words_are_worked_out_where_its_read(frame, env, monkeypatch):
+    """#799: its tool activity's too, so turning that on has none to work out."""
+    import threading
+    from thechatplace import announce
+    worked, real = [], announce.spoken_markdown
+
+    def spoken(text, *args, **kwargs):
+        if kwargs.get("describe_code"):
+            worked.append((text, threading.current_thread() is threading.main_thread()))
+        return real(text, *args, **kwargs)
+    _session_with_subagent(frame, env)
+    monkeypatch.setattr(announce, "spoken_markdown", spoken)
+    shown = []
+
+    def show(dialog):
+        for on in (True, False, True):
+            dialog.set_activity(on)
+        shown.extend(dialog.list.GetStrings())
+        return wx.ID_CANCEL
+    monkeypatch.setattr(frame, "_show_subagent_chat", show)
+    frame._open_subagent(frame._chat_subagents[0])
+    assert pump(lambda: shown)
+    assert "Tool: Bash: git diff main" in shown
+    ours = [main for text, main in worked if text in ("Bash: git diff main",
+                                                      "Review the branch against main.")]
+    assert ours == [False, False]
+
+
 def test_with_first_lines_only_the_rows_are_clean_first_lines(frame, env, tmp_path):
     records = [user_text("## Review\n\nthe branch", timestamp=_at(0)),
                assistant_block(tool_use_block("Bash", {"command": "git diff main"}, "tb0"), "s0",
@@ -307,7 +335,7 @@ def test_with_first_lines_only_the_rows_are_clean_first_lines(frame, env, tmp_pa
         assert list(dialog.list.GetStrings()) == ["Claude: Review. the branch.",
                                                   "Tool: Bash: git diff main"]
         dialog._whole_in_list = False
-        dialog._rows.rewrite_all()
+        dialog._keys = []
         dialog._fill()
         assert dialog.list.GetString(0) == "Claude: Review." and dialog._item_text(0) is None
     finally:

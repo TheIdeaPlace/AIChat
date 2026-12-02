@@ -152,7 +152,6 @@ class SubagentsHost:
         generation = self._open_generation
         mark = self._codex_mark()
         tracker = self._subagent_tracker
-        whole, activity = self.speech.full_messages_in_list, self._show_activity
         words = {}
 
         def work():
@@ -165,9 +164,7 @@ class SubagentsHost:
                         wx.CallAfter(self._feedback, f"Reading {sub.name}'s conversation…")
                     reader = subagents.open_conversation(sub.path, sub.agent_type)
                 reader.refresh()
-                if whole:
-                    prepare_words((m for m in reader.transcript.messages
-                                   if activity or not m.is_activity), words)
+                prepare_words(reader.transcript.messages, words)
             except Exception as exc:  # noqa: BLE001 - said in the window
                 problem = exc
             wx.CallAfter(self._subagent_read, generation, info, sub, parent, closed, reader,

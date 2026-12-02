@@ -51,6 +51,7 @@ import sys
 import tempfile
 import threading
 import time
+from bisect import bisect_left
 from collections import deque
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
@@ -684,16 +685,83 @@ def list_speech_options(timeout: float = 25.0) -> List[SpeechOption]:
 CODE_NOTE = "Code block omitted."
 # An unclosed fence (a pasted, truncated snippet) runs to the end of the text.
 _INLINE_CODE = re.compile(r"`([^`\n]+)`")
-_LINK = re.compile(r"\[([^\]]+)\]\([^)]+\)")
 _HEADING = re.compile(r"^#{1,6}\s*", re.MULTILINE)
 _QUOTE = re.compile(r"^[ \t]*(?:>[ \t]?)+", re.MULTILINE)
 _RULE = re.compile(r"^[ \t]*(?:[-*_][ \t]*){3,}$", re.MULTILINE)
-_EMPHASIS = re.compile(r"(\*{1,3})(\S(?:.*?\S)?)\1")
 # Underscores only count as emphasis at a word boundary. Without the
 # lookarounds this ate the internal underscores of snake_case identifiers:
 # "MAX_TOOL_ROUNDS" was spoken as "MAXTOOLROUNDS" and "some_var_name" as
 # "somevarname" — names that do not exist in the code being discussed.
-_EMPHASIS_UNDERSCORE = re.compile(r"(?<!\w)(_{1,3})(\S(?:.*?\S)?)\1(?!\w)")
+#
+# Where an emphasis of each width can end: these marks, after something that
+# isn't a space (and, for underscores, at a word's end).
+_EMPHASIS_ENDS = {
+    "*": [re.compile(r"(?<=\S)(?=\*{%d})" % width) for width in (1, 2, 3)],
+    "_": [re.compile(r"(?<=\S)(?=_{%d}(?!\w))" % width) for width in (1, 2, 3)],
+}
+#: Anything strip_for_speech could take out.
+_MARKS = re.compile(r"[`\[#>\-*_|]")
+_EMPHASIS_STARTS = {"*": re.compile(r"\*\S"), "_": re.compile(r"(?<!\w)_\S")}
+_WORD_CHARACTER = re.compile(r"\w")
+
+
+def _without_emphasis(text: str, mark: str) -> str:
+    """``text`` without its ``mark`` emphasis: one to three marks, words that
+    neither start nor end with a space, and the same marks, all on one line.
+    The same as substituting ``(\\*{1,3})(\\S(?:.*?\\S)?)\\1`` away, but that
+    searched to the end of the text for every mark with no partner: a long
+    message of C pointers or _private names took seconds, and held up the
+    whole window (#799). Here the ends are found once."""
+    if text.count(mark) < 2 or not _EMPHASIS_STARTS[mark].search(text):
+        return text  # most lines, snake_case names and all
+    ends = [[m.start() for m in pattern.finditer(text)] for pattern in _EMPHASIS_ENDS[mark]]
+    newlines = [m.start() for m in re.finditer("\n", text)]
+    parts, done, at = [], 0, text.find(mark)
+    while at != -1:
+        after = at + 1
+        if mark == "*" or not (at and _WORD_CHARACTER.match(text[at - 1])):
+            for width in (3, 2, 1):
+                start = at + width
+                if (not text.startswith(mark * width, at) or start >= len(text)
+                        or text[start].isspace()):
+                    continue
+                here = ends[width - 1]
+                found = bisect_left(here, start + 2)
+                if (found < len(here)
+                        and bisect_left(newlines, start) == bisect_left(newlines, here[found])):
+                    end = here[found]  # on the same line
+                elif found and here[found - 1] == start + 1:
+                    end = start + 1  # one character, as the pattern tried it: last
+                else:
+                    continue
+                parts += [text[done:at], text[start:end]]
+                done = after = end + width
+                break
+        at = text.find(mark, after)
+    return "".join(parts) + text[done:]
+
+
+def _without_links(text: str) -> str:
+    """``text`` with each "[words](address)" as its words. In one pass, where
+    ``\\[([^\\]]+)\\]\\([^)]+\\)`` searched on from every "[" (#799)."""
+    parts, done, at = [], 0, text.find("[")
+    close = stop = -1
+    while at != -1:
+        if close <= at:
+            close = text.find("]", at + 1)
+        if close == -1:
+            break
+        after = at + 1
+        if close > at + 1 and text.startswith("(", close + 1):
+            if stop < close + 2:
+                stop = text.find(")", close + 2)
+            if stop == -1:
+                break
+            if stop > close + 2:
+                parts += [text[done:at], text[at + 1:close]]
+                done = after = stop + 1
+        at = text.find("[", after)
+    return "".join(parts) + text[done:]
 
 
 def without_code_blocks(text: str, replacement: str) -> str:
@@ -711,14 +779,21 @@ def strip_for_speech(text: str) -> str:
     markers vanish, and so do quote markers and horizontal rules.
     Deliberately light-handed — the goal is listenable, not a full renderer.
     """
-    text = without_code_blocks(text or "", f" {CODE_NOTE} ")
+    text = text or ""
+    # Asked for every line of every message in a chat (#799), and most lines
+    # have no marks at all.
+    if "```" in text or "~~~" in text:
+        text = without_code_blocks(text, f" {CODE_NOTE} ")
+    else:
+        text = text.replace("\r\n", "\n")  # as that does
+    if not _MARKS.search(text):
+        return text.strip()
     text = _INLINE_CODE.sub(r"\1", text)
-    text = _LINK.sub(r"\1", text)
+    text = _without_links(text)
     text = _HEADING.sub("", text)
     text = _QUOTE.sub("", text)
     text = _RULE.sub("", text)
-    text = _EMPHASIS.sub(r"\2", text)
-    text = _EMPHASIS_UNDERSCORE.sub(r"\2", text)
+    text = _without_emphasis(_without_emphasis(text, "*"), "_")
     text = text.replace("|", " ")
     return text.strip()
 

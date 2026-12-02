@@ -13,14 +13,18 @@ written once you leave it.
 """
 from __future__ import annotations
 
-from typing import Callable, Dict, Iterable, List, Optional, Sequence
+from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 import wx
 
 from .. import announce
 from ..transcript import TOOL, ChatMessage
-from ..ui_text import one_line
 from .a11y import set_row_text
+
+
+#: Windows draws a list box row of 65,536 or more characters (as it counts
+#: them, in UTF-16) as a blank one.
+ROW_LIMIT = 60_000
 
 
 def _key(message: ChatMessage) -> tuple:
@@ -29,20 +33,34 @@ def _key(message: ChatMessage) -> tuple:
     return message.label, message.text, message.cost, message.kind == TOOL
 
 
-def prepare_words(messages: Iterable[ChatMessage], known: Dict[tuple, str]) -> str:
-    """The messages' words, added to ``known``; returns the last one's. Run
-    where a chat is read, off the window's thread: a long chat's take seconds,
-    and its rows need them all at once."""
-    said = ""
+def prepare_words(messages: Iterable[ChatMessage], known: Dict[tuple, Tuple[str, str]]) -> None:
+    """Each message's words, whole and as a first line, added to ``known``. Run
+    where a chat is read, off the window's thread: its rows need them all at
+    once. Tool activity's too, shown or not, and whichever Settings reads, so
+    turning either on or off has nothing to work out."""
     for message in messages:
         key = _key(message)
-        said = known.get(key, "")
-        if not said:
-            # A command isn't a sentence: it gets no stop of ours at its end.
-            spoken = announce.spoken_markdown(message.text, describe_code=True,
-                                              end_stop=message.kind != TOOL) or message.first_line()
-            said = known[key] = _with_cost(f"{message.label}: {spoken}", message)
-    return said
+        if key in known:
+            continue
+        # A command isn't a sentence: it gets no stop of ours at its end.
+        whole = announce.spoken_markdown(message.text, describe_code=True,
+                                         end_stop=message.kind != TOOL) or message.first_line()
+        first = announce.first_spoken_line(message.text) or message.first_line()
+        known[key] = (_with_cost(f"{message.label}: {whole}", message),
+                      _with_cost(f"{message.label}: {first}", message))
+
+
+def shown_text(text: str) -> str:
+    """``text`` as a row shows it: all of it, up to ``ROW_LIMIT``, cut at a word
+    with "…". The row's accessible name isn't cut."""
+    if len(text) <= ROW_LIMIT // 2:
+        return text  # whatever its characters, it fits
+    units = text.encode("utf-16-le", "surrogatepass")
+    if len(units) <= ROW_LIMIT * 2:
+        return text
+    cut = units[:(ROW_LIMIT - 1) * 2].decode("utf-16-le", "ignore")
+    space = cut.rfind(" ")
+    return (cut[:space] if space > ROW_LIMIT // 4 else cut).rstrip(" ,.;:-") + "…"
 
 
 class MessageRows:
@@ -60,9 +78,10 @@ class MessageRows:
         self._basis: List[str] = []
         #: The row waiting to be written, if one is.
         self.held: Optional[int] = None
-        #: The words of each message shown, so a long chat isn't worked out
-        #: again with every piece of a reply (``prepare_words`` fills it).
-        self.known: Dict[tuple, str] = {}
+        #: Every message's words, so a long chat isn't worked out again with
+        #: every piece of a reply. Only the window's thread touches it: a
+        #: read fills a dict of its own (``prepare_words``), then added here.
+        self.known: Dict[tuple, Tuple[str, str]] = {}
         listbox.Bind(wx.EVT_LISTBOX, self._moved)
         listbox.Bind(wx.EVT_KILL_FOCUS, self._moved)
 
@@ -70,24 +89,27 @@ class MessageRows:
 
     def words(self, message: ChatMessage) -> str:
         """The whole message as one line of words, with who said it."""
-        return prepare_words([message], self.known)
+        prepare_words([message], self.known)
+        return self.known[_key(message)][0]
 
     def row(self, message: ChatMessage) -> str:
         """A message's row: the same words as its name, or, with Settings
         reading only first lines, the first line without its markdown marks."""
         if self._whole():
-            return self.words(message)
-        first = message.first_line()
-        return _with_cost(f"{message.label}: {one_line(first, 300) or first}", message)
+            return shown_text(self.words(message))
+        prepare_words([message], self.known)
+        return self.known[_key(message)][1]
 
-    def lines(self, messages: Sequence[ChatMessage]) -> List[str]:
-        """Every message's row. Words no longer shown are forgotten."""
+    def lines(self, shown: Sequence[ChatMessage], every: Sequence[ChatMessage]) -> List[str]:
+        """The row of each message in ``shown``. Words of messages that are in
+        neither it nor ``every`` (tool activity too, shown or hidden) are
+        forgotten."""
         before, self.known = self.known, {}
-        for message in messages:
+        for message in (*every, *shown):
             key = _key(message)
             if key in before:
                 self.known[key] = before[key]
-        return [self.row(message) for message in messages]
+        return [self.row(message) for message in shown]
 
     # -- keeping them up to date ---------------------------------------------
 
@@ -114,14 +136,9 @@ class MessageRows:
         self.held = held
         self._basis = [message.list_line() for message in messages]
 
-    def rewrite_all(self) -> None:
-        """Hold nothing the next time: what rows say was changed in Settings."""
-        self._basis, self.held = [], None
-
     def clear(self) -> None:
         """The list shows no messages now: another chat is loading, say."""
-        self.rewrite_all()
-        self.known = {}
+        self._basis, self.held, self.known = [], None, {}
 
     def settle(self) -> None:
         """Write the held row if you've left it. Called after the selection or

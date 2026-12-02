@@ -11,7 +11,7 @@ from typing import Optional
 from .speech import (ANNOUNCE_FULL, ANNOUNCE_SILENT, ANNOUNCE_SUMMARY, CODE_NOTE,
                      strip_for_speech, without_code_blocks)
 from .sessions import NEEDS_YOU, STATUS_UNAVAILABLE, end_sentence, state_with_detail
-from .ui_text import headings_as_sentences
+from .ui_text import cut_line, headings_as_sentences
 
 
 #: Words a full stop follows without ending the sentence ("e.g. the docs").
@@ -212,9 +212,40 @@ def spoken_markdown(message: str, describe_code: bool = False, end_stop: bool = 
     return flat
 
 
+def first_spoken_line(message: str, limit: int = 300) -> str:
+    """The first line of ``message`` with anything to say, without its markdown
+    marks and otherwise as it's written: a web address is whole, a heading ends
+    as a sentence and a code block is what it is, as in ``spoken_markdown``.
+    "" if nothing is left (#799)."""
+    lines = _spoken_lines(message, first_only=True)
+    if not lines:
+        return ""
+    spoken, _ends, heading = lines[0]
+    if spoken == CODE_NOTE:
+        from .codeblocks import find_code_blocks
+        blocks = find_code_blocks(message)
+        return f"{blocks[0].describe()}." if blocks else spoken
+    if heading and not spoken.endswith((".", "?", "!", ":", "…")):
+        spoken += "."
+    return cut_line(spoken, limit)
+
+
 def _spoken_markdown(message: str, end_stop: bool = True) -> str:
+    lines = _spoken_lines(message)
+    if not lines:
+        return ""
+    last = len(lines) - 1
+    parts = [_end_sentence(spoken) if (end_stop if i == last else ends) else spoken
+             for i, (spoken, ends, _heading) in enumerate(lines)]
+    # Once more over the joined text: emphasis can span a line break.
+    return " ".join(strip_for_speech(" ".join(parts)).split())
+
+
+def _spoken_lines(message: str, first_only: bool = False) -> list:
+    """Each line with anything to say: (its words, whether a sentence must end
+    after it, whether it's a heading)."""
     text = without_code_blocks(message or "", f"\n{CODE_NOTE}\n")
-    lines = []  # (spoken text, whether a sentence must end after it)
+    lines = []
     quoting = False
     for raw in text.splitlines():
         structural = bool(_HEADING_LINE.match(raw) or _LIST_MARKER.match(raw)
@@ -223,20 +254,16 @@ def _spoken_markdown(message: str, end_stop: bool = True) -> str:
         spoken = " ".join(strip_for_speech(_LIST_MARKER.sub("", raw)).split())
         if _ONLY_MARKS.fullmatch(spoken):
             if lines:  # a blank or marker-only line ends the line before it
-                lines[-1] = (lines[-1][0], True)
+                lines[-1] = (lines[-1][0], True, lines[-1][2])
             continue
         # Moving into or out of a quote ends a sentence too.
         if lines and (structural or quote != quoting):
-            lines[-1] = (lines[-1][0], True)
+            lines[-1] = (lines[-1][0], True, lines[-1][2])
         quoting = quote
-        lines.append((spoken, structural))
-    if not lines:
-        return ""
-    last = len(lines) - 1
-    parts = [_end_sentence(spoken) if (end_stop if i == last else ends) else spoken
-             for i, (spoken, ends) in enumerate(lines)]
-    # Once more over the joined text: emphasis can span a line break.
-    return " ".join(strip_for_speech(" ".join(parts)).split())
+        lines.append((spoken, structural, bool(_HEADING_LINE.match(raw))))
+        if first_only:
+            break
+    return lines
 
 
 def api_sent_text(title: str) -> str:

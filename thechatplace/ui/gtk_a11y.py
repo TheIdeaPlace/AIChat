@@ -436,6 +436,8 @@ def rest_of(shown: str, full: str) -> str:
     there's nothing more, but for a held one that has grown. All of `full` when it doesn't start with the
     row's words. Pure, for tests."""
     full = full.strip()
+    if shown.strip() == full:
+        return ""  # with nothing left over, not even an emoji or a quote mark
     shortened = shown.rstrip().endswith("…")  # a long first line, cut mid-word
     shown_words = [w.lower() for w in re.findall(r"\w+", shown.rstrip().rstrip("…"))]
     if not full or not shown_words:
