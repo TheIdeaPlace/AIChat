@@ -2855,7 +2855,8 @@ permissions say to.
 
 **When a chat has none,** the list says so and why, for example "Codex has no connected tools set
 up yet. The last Claude chat you checked has 4 connected tools." **Details** (Alt+D) then says
-where that provider's tools come from and how to add one.
+where that provider's tools come from and how to add one. If Codex couldn't list ChatGPT's apps,
+it says that instead: "No servers are set up in Codex, and its ChatGPT apps couldn't be listed."
 
 ### Getting started with connected tools
 
@@ -2884,21 +2885,23 @@ on Windows, Terminal on a Mac or Linux), then press **Refresh** (Alt+F) in Conne
 numbers and `echo` repeats what it's given. It signs in to nothing and holds none of your data.
 It's for testing, though, not for keeping: one of its tools can download a web address it's
 given, and another shows the environment it runs in, which can include your computer's
-settings, so remove it when you've finished. It needs [Node.js](https://nodejs.org). The commands below were checked against Claude Code 2.1.331 and
-Codex 0.172.
+settings, so remove it when you've finished. It needs [Node.js](https://nodejs.org). The commands
+below were checked against Claude Code 2.1.331 and Codex 0.172.
 
 - **For Claude,** in the folder your chats are in:
   `claude mcp add everything -- npx -y @modelcontextprotocol/server-everything@2.4.0`
 
-  That adds it for that folder only. To have it in every folder, add `--scope user` before
-  `everything`. `claude mcp list` shows it, and `claude mcp remove everything` takes it out.
-  Every chat in that folder has it from its next turn; open Connected Tools to see it connect.
+    That adds it for that folder only. To have it in every folder, add `--scope user` before
+    `everything`. `claude mcp list` shows it, and `claude mcp remove everything` takes it out.
+    Every chat in that folder has it from its next turn; open Connected Tools, or press Refresh
+    there, to see it connect.
+
 - **For Codex,** from any folder:
   `codex mcp add everything -- npx -y @modelcontextprotocol/server-everything@2.4.0`
 
-  `codex mcp list` shows it, and `codex mcp remove everything` takes it out. A Codex chat starts
-  with its tools off, so turn it on in a copy of the chat, as in "Use a tool in a Codex chat, step
-  by step" below.
+    `codex mcp list` shows it, and `codex mcp remove everything` takes it out. A Codex chat starts
+    with its tools off, so turn it on in a copy of the chat, as in "Use a tool in a Codex chat, step
+    by step" below.
 
 Then ask, for example: "Use the everything tool's get-sum tool to add 2 and 3." Only add tools you
 trust: a tool is a program of its own, and can reach whatever its program or service can.
@@ -2934,8 +2937,12 @@ long as the dialog is open; a tool turned off for the chat isn't started.
   claude.ai, and once you've signed in, every chat's next turn can use it. A server with its own
   sign-in waits up to 15 minutes for your browser to come back to it, so keep Connected Tools
   open until you've finished; past that, you're told it expired and can press Sign In again.
-  Then press **Refresh** (Alt+F), which stays on the same row and says the result, for example
+  Then press **Refresh** (Alt+F), which stays on the same tool and says the result, for example
   "3 connected tools, 1 needs sign-in".
+- **Refresh** also finds tools you've added or removed since the list was read, as it starts Claude
+  Code again to ask. The one time it doesn't is while a server's own sign-in is still waiting for
+  your browser, as starting again would lose the sign-in. Finish the sign-in and press Refresh
+  twice, or close Connected Tools and open it again.
 - **Reconnect** (Alt+R) tries a tool that failed again, and says how it's doing now.
 - **Turn Off for This Chat** (Alt+O), or Delete in the list, keeps the tool out of this chat's
   turns from the next one; the row then says "off for this chat", and the button becomes
@@ -2968,8 +2975,9 @@ chat.
    add numbers (it needs Node.js; see "Getting started with connected tools" for what else it does):
    `codex mcp add everything -- npx -y @modelcontextprotocol/server-everything@2.4.0`
 
-   `codex mcp list` then shows it. You only do this once for each tool.
-   `codex mcp remove everything` takes it out again.
+    `codex mcp list` then shows it. You only do this once for each tool.
+    `codex mcp remove everything` takes it out again.
+
 2. **Open a Codex chat started in The Chat Place,** and choose **Tools, Connected Tools (MCP)**
    (Alt+T, C). The tool is listed as "off for this chat". If it isn't listed, press **Refresh**
    (Alt+F).

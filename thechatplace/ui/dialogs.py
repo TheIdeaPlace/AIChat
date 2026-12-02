@@ -6427,7 +6427,8 @@ class ConnectedToolsDialog(wx.Dialog):
 
     The window does the work through ``host`` (``mcp_host.ClaudeConnectedTools``:
     ``load(done)``, ``sign_in(server, done)``, ``reconnect(server, done)``,
-    ``set_off(server, off, done)``, ``note()`` and ``can_turn_off``), whose
+    ``set_off(server, off, done)``, ``note()`` and ``can_turn_off``, and
+    ``refresh(done)`` where Refresh has to do more than load), whose
     ``done`` comes back on the UI thread once the work is finished; whoever
     opens it closes the host afterwards. Delete turns the row's server off for this chat (or on again),
     unless the host's ``delete_toggles`` is False (Codex, whose change is a new copy): then Delete
@@ -6524,7 +6525,9 @@ class ConnectedToolsDialog(wx.Dialog):
             if self.loaded and not self.load_error and self._empty:
                 # The line saying there's nothing: how to add one (#746).
                 from ..connected_tools_help import empty_help
-                text = empty_help(self._provider()) + "\n\n" + self.host.note()
+                # The row's own text first, as for a tool's row.
+                text = "\n\n".join((self.list.GetString(len(self.rows)),
+                                    empty_help(self._provider()), self.host.note()))
             else:
                 text = self.load_error or self.host.note()
             self.details.ChangeValue(text)
@@ -6559,29 +6562,44 @@ class ConnectedToolsDialog(wx.Dialog):
         counts = getattr(getattr(self.host, 'frame', None), 'connected_tool_counts', None)
         return counts if isinstance(counts, dict) else None
 
-    def _fill(self, rows, select=None, refreshed: bool = False):
+    def _fill(self, rows, select=None, refreshed: bool = False, stay_on: str = ""):
         """Show ``rows``, on row ``select``. None, as when the dialog opens,
-        is the first row, or the line saying why there are none (#746).
-        ``refreshed``: read again by Refresh, which goes to that line if the
-        last tool has gone since."""
-        from ..connected_tools_help import empty_line, own_tools
+        is the first of the user's own tools, or the line saying why there are
+        none (#746). ``stay_on``: the name of the tool row ``select`` was,
+        which can be on another row now. ``refreshed``: read again by Refresh,
+        which goes to that line if the last tool has gone since."""
+        from ..connected_tools_help import empty_line, not_all_listed, own_tools
         self.rows = list(rows or [])
         self.loaded = True
         self.load_error = ""
         mine = own_tools(self.rows)
         was_empty, self._empty = self._empty, not mine
+        not_known = not_all_listed(self.rows)
         counts = self._tool_counts()
         if counts is not None:
-            counts[self._provider()] = len(mine)
+            if not_known:
+                # Nor an earlier chat's: this is the last one checked now.
+                counts.pop(self._provider(), None)
+            else:
+                counts[self._provider()] = len(mine)
+        if stay_on and not (0 <= (select or 0) < len(self.rows)
+                            and self.rows[select or 0].name == stay_on):
+            # A new idle Claude Code lists a turned-off tool after the rest,
+            # and a tool added since can come before this one.
+            select = next((i for i, r in enumerate(self.rows) if r.name == stay_on), select)
         strings = [r.text() for r in self.rows]
         if self._empty:
             # A row of its own after any of The Chat Place's session tools, so
             # it's what's read as the list opens; no tool is selected on it.
-            strings.append(empty_line(self._provider(), counts))
+            strings.append(empty_line(self._provider(), counts, not_known=not_known))
             # Also when the last tool has just gone (Refresh): the row you
             # were on is another now, and the line is what Refresh says.
             if select is None or (refreshed and not was_empty):
                 select = len(self.rows)
+        elif select is None:
+            # Not always the first row: Codex lists its servers, then The Chat
+            # Place's session tools, then ChatGPT's apps.
+            select = next(i for i, r in enumerate(self.rows) if r is mine[0])
         self.list.Set(strings)
         self.list.SetSelection(max(0, min(select or 0, len(strings) - 1)))
         self._name_list()
@@ -6602,14 +6620,16 @@ class ConnectedToolsDialog(wx.Dialog):
     def on_refresh(self):
         """Read the list again, staying on the same row and saying how it
         came out: focus stays on the button, so nothing else would."""
-        index = self.list.GetSelection()
-        # On the line saying there were none, the first row once there are
-        # some, which is the tool just added (#746), not the session tools.
-        if self.loaded and not self.load_error and self._empty and index >= len(self.rows):
-            index = None
-        self.reload(index, announce=True)
+        server = self._selected()
+        if server is None:
+            # On the line saying there were none (#746), or that the list
+            # couldn't be read: the first of the user's own once there are
+            # some, such as the tool just added, not the session tools.
+            self.reload(announce=True)
+            return
+        self.reload(self.list.GetSelection(), announce=True, stay_on=server.name)
 
-    def reload(self, select=None, announce: bool = False):
+    def reload(self, select=None, announce: bool = False, stay_on: str = ""):
         from ..claude_mcp import tools_summary
         if self.busy:
             self._tell(self.busy, back_to=self.refresh_btn)
@@ -6628,12 +6648,14 @@ class ConnectedToolsDialog(wx.Dialog):
             if error:
                 self._failed(error)
             else:
-                self._fill(rows, select, refreshed=announce)
+                self._fill(rows, select, refreshed=announce, stay_on=stay_on)
             if announce:
                 # With nothing of the user's, the reason, as the list's row says it.
                 self._feedback(self.load_error or (self.list.GetString(len(self.rows))
                                                    if self._empty else tools_summary(self.rows)))
-        self.host.load(done)
+        # A Claude chat's Refresh starts a new idle Claude Code, which a load
+        # doesn't need to; Codex reads its settings each time either way.
+        ((announce and getattr(self.host, 'refresh', None)) or self.host.load)(done)
 
     # -- keys -------------------------------------------------------------------
 
@@ -6785,7 +6807,9 @@ class ConnectedToolsDialog(wx.Dialog):
             if error:
                 self._tell(error, wx.ICON_WARNING, back_to=back)
                 return
-            self._fill(rows, index)
+            # On the same tool: turned on again, a new idle Claude Code may
+            # list it on another row.
+            self._fill(rows, index, stay_on=server.name)
             if focus is not None and focus.GetTopLevelParent() is self:
                 focus.SetFocus()
         self.host.set_off(server, not server.off_for_chat, done)

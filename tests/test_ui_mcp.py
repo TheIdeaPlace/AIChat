@@ -236,7 +236,7 @@ def test_a_list_that_comes_back_as_nothing_doesnt_stick_on_reading(frame):
 
 
 def test_an_empty_codex_list_says_why_and_how_to_add_one(frame, env, monkeypatch):
-    """Nothing set up in Codex (#746): the list's one row says so, and the
+    """Nothing set up in Codex (#746): the list's last row says so, and the
     Claude count from earlier; Details says where tools come from; Refresh
     says the same row; and no tool is selected on it."""
     from thechatplace.connected_tools_help import GUIDE_SECTION
@@ -256,6 +256,7 @@ def test_an_empty_codex_list_says_why_and_how_to_add_one(frame, env, monkeypatch
                                "you checked has 4 connected tools.")
         assert dialog.list.GetName() == "Connected tools"  # its label, never the message
         details = dialog.details.GetValue()
+        assert details.startswith(line + "\n")  # the row's own text first, as for a tool
         assert "codex mcp add" in details and GUIDE_SECTION in details
         assert details.endswith(host.note())
         assert frame.connected_tool_counts == {"Claude": 4, "Codex": 0}
@@ -296,9 +297,42 @@ def test_session_tools_alone_still_say_none_are_set_up(frame, env):
         dialog.Destroy()
 
 
+def test_apps_codex_couldnt_list_arent_none(frame, env):
+    """``app/list`` failed and there are no servers (#746): not known isn't
+    none, so the line says what is known and no count is kept, not even an
+    earlier chat's."""
+    from thechatplace.providers.codex_tools import CodexTool
+    from thechatplace.ui.codex_tools_host import CodexConnectedTools
+    from thechatplace.ui.dialogs import ConnectedToolsDialog
+    unlisted = CodexTool("Apps unavailable", "Codex could not list apps", read_only=True,
+                         display_name="Apps unavailable", placeholder=True)
+    rows = [[unlisted]]
+    frame.connected_tool_counts.update({"Claude": 4, "Codex": 2})
+    host = CodexConnectedTools(frame, _codex_info())
+    host.load = lambda done: done(rows[0], "")
+    dialog = ConnectedToolsDialog(frame, "Chat", host)
+    try:
+        line = dialog.list.GetString(1)
+        assert line.startswith("No servers are set up in Codex, and its ChatGPT apps couldn't be "
+                               "listed. The last Claude chat you checked has 4 connected tools.")
+        assert dialog.list.GetSelection() == 1 and dialog.details.GetValue().startswith(line)
+        assert frame.connected_tool_counts == {"Claude": 4}
+        # With a server there are some, but still not a count of them all.
+        rows[0] = [CodexTool("notes", "off"), unlisted]
+        dialog.on_refresh()
+        assert dialog.list.GetCount() == 2 and dialog.list.GetSelection() == 0
+        assert frame.connected_tool_counts == {"Claude": 4}
+        rows[0] = [CodexTool("notes", "off")]
+        dialog.on_refresh()
+        assert frame.connected_tool_counts == {"Claude": 4, "Codex": 1}
+    finally:
+        dialog.Destroy()
+
+
 def test_refresh_moves_between_the_line_and_the_tools_as_they_come_and_go(frame, env):
-    """Added one and pressed Refresh: on it, not on the session tools after it.
-    Removed the last and pressed Refresh: on the line Refresh says (#746)."""
+    """Added one and pressed Refresh: on it, not on the session tools. Removed
+    the last and pressed Refresh: on the line Refresh says (#746). In the order
+    Codex gives them: servers, session tools, apps."""
     from thechatplace.providers.codex_tools import CodexTool
     from thechatplace.ui.codex_tools_host import CodexConnectedTools
     from thechatplace.ui.dialogs import ConnectedToolsDialog
@@ -306,7 +340,8 @@ def test_refresh_moves_between_the_line_and_the_tools_as_they_come_and_go(frame,
                               is_session_tools=True)
     added = CodexTool("everything", "off")
     offered = CodexTool("app:a", "needs sign-in or installation", app_id="a", display_name="A")
-    rows = [[offered, session_tools]]
+    connected = CodexTool("app:b", "available", app_id="b", display_name="B")
+    rows = [[session_tools, offered]]
     host = CodexConnectedTools(frame, _codex_info())
     host.load = lambda done: done(rows[0], "")
     said = []
@@ -314,21 +349,118 @@ def test_refresh_moves_between_the_line_and_the_tools_as_they_come_and_go(frame,
     try:
         # ChatGPT's unconnected apps aren't the user's tools.
         assert dialog._empty and dialog.list.GetSelection() == 2
-        rows[0] = [added, offered, session_tools]
+        rows[0] = [added, session_tools, offered]
         dialog.on_refresh()
         assert not dialog._empty and dialog.list.GetSelection() == 0
         assert dialog._selected() is added and said[-1] == "3 connected tools, 2 off for this chat"
-        rows[0] = [offered, session_tools]
+        rows[0] = [session_tools, offered]
         dialog.on_refresh()
         assert dialog._empty and dialog.list.GetSelection() == 2 and dialog._selected() is None
         assert said[-1] == dialog.list.GetString(2)
         assert frame.connected_tool_counts["Codex"] == 0
-        # Already empty, on the session tools: Refresh stays there.
-        dialog.list.SetSelection(1)
+        # An app just connected in ChatGPT comes after the session tools and
+        # the apps nobody has connected: on it, all the same.
+        rows[0] = [session_tools, offered, connected]
         dialog.on_refresh()
-        assert dialog.list.GetSelection() == 1
+        assert dialog.list.GetSelection() == 2 and dialog._selected() is connected
+        # A server added before it: Refresh stays on the app, on its new row.
+        rows[0] = [added, session_tools, offered, connected]
+        dialog.on_refresh()
+        assert dialog.list.GetSelection() == 3 and dialog._selected() is connected
+        # Already empty, on the session tools: Refresh stays there.
+        rows[0] = [session_tools, offered]
+        dialog.on_refresh()
+        dialog.list.SetSelection(0)
+        dialog.on_refresh()
+        assert dialog.list.GetSelection() == 0
     finally:
         dialog.Destroy()
+
+
+def _refresh(dialog):
+    dialog.on_refresh()
+    assert pump(lambda: not dialog.busy, timeout=10)
+
+
+def test_refresh_in_a_claude_chat_finds_a_tool_added_since(frame, env, monkeypatch):
+    """Claude Code reads its settings as it starts, so the idle one never lists
+    a server added after it (#746): Refresh, and only Refresh, asks a new one,
+    started once the old one has ended."""
+    everything = {"name": "everything", "status": "connected", "scope": "local"}
+    env["mcp"]["servers"] = []
+    select(frame, "Tools probe")
+
+    def drive(dialog):
+        assert dialog._empty
+        env["mcp"]["servers"].append(everything)
+        _refresh(dialog)
+        assert not dialog._empty and dialog._selected().name == "everything"
+        assert env["feedback"][-1] == "1 connected tool"
+        return [call[0] for call in env["mcp"]["calls"]]
+    assert _connected_tools(frame, monkeypatch, drive) == [
+        "open", "status", "close", "open", "status"]
+    assert pump(lambda: env["mcp"]["closed"] == 2)
+
+
+def test_refresh_never_ends_a_process_a_sign_in_waits_on(frame, env, monkeypatch):
+    """A server's own sign-in (OAuth) comes back to the idle Claude Code that
+    asked for it: Refresh asks that one again until the sign-in is over."""
+    from thechatplace.claude_mcp import SignIn
+    env["mcp"]["sign_in"] = SignIn("https://example.com/authorize", callback_expected=True)
+    select(frame, "Tools probe")
+
+    def drive(dialog):
+        dialog.list.SetSelection(1)
+        dialog.on_sign_in()
+        assert pump(lambda: not dialog.busy, timeout=10)
+        _refresh(dialog)
+        assert env["mcp"]["closed"] == 0
+        assert [c[0] for c in env["mcp"]["calls"]] == ["open", "status", "sign_in", "status"]
+        dialog.host._session.awaiting_sign_in = False  # the browser came back
+        _refresh(dialog)
+        assert env["mcp"]["closed"] == 1
+    _connected_tools(frame, monkeypatch, drive)
+
+
+def test_refresh_stays_on_a_tool_whose_row_has_moved(frame, env, monkeypatch):
+    """A new idle Claude Code isn't started with a tool turned off for the
+    chat, so its row comes after the rest; turned on again, it goes back."""
+    select(frame, "Tools probe")
+
+    def drive(dialog):
+        dialog.list.SetSelection(2)
+        dialog.on_toggle()
+        github = env["mcp"]["servers"].pop(2)
+        _refresh(dialog)
+        assert dialog.list.GetSelection() == 3 and dialog._selected().name == "github"
+        assert dialog.list.GetString(3) == "github: off for this chat"
+        env["mcp"]["servers"].insert(2, github)
+        dialog.on_toggle()
+        assert pump(lambda: not dialog.busy, timeout=10)
+        assert dialog.list.GetSelection() == 2 and dialog._selected().name == "github"
+    _connected_tools(frame, monkeypatch, drive)
+
+
+def test_closing_while_refresh_ends_the_old_process_starts_no_new_one(frame, env):
+    import threading
+    select(frame, "Tools probe")
+    host, answers = _host(frame), []
+    session = host._open()
+    ending, carry_on, ended = threading.Event(), threading.Event(), session.close
+
+    def slow_close():
+        ending.set()
+        carry_on.wait(10)
+        ended()
+    session.close = slow_close
+    host.refresh(lambda *a: answers.append(a))
+    assert ending.wait(10)
+    host.close()  # doesn't wait for the old one, and has nothing to end twice
+    carry_on.set()
+    assert pump(lambda: env["mcp"]["closed"] == 1)
+    pump(lambda: False, timeout=0.5)
+    assert answers == [] and host._session is None
+    assert [c[0] for c in env["mcp"]["calls"]] == ["open", "close"]
 
 
 def test_an_empty_claude_list_says_where_claudes_tools_come_from(frame, env, monkeypatch):

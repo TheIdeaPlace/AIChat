@@ -74,6 +74,15 @@ def test_chatgpts_app_directory_isnt_the_users_until_one_is_connected():
     assert help_text.own_tools([offered, connected, chosen, gone, elsewhere, unlisted]) == [
         connected, chosen, gone]
     assert help_text.own_tools([offered, unlisted, elsewhere]) == []
+    assert help_text.not_all_listed([offered, unlisted])
+    assert not help_text.not_all_listed([offered, connected]) and not help_text.not_all_listed(None)
+
+
+def test_apps_that_couldnt_be_listed_arent_said_to_be_none():
+    line = help_text.empty_line("Codex", {"Claude": 4}, platform="win32", not_known=True)
+    assert line == ("No servers are set up in Codex, and its ChatGPT apps couldn't be listed. The "
+                    "last Claude chat you checked has 4 connected tools. Details (Alt+D) says how "
+                    "to add one.")
 
 
 def test_the_user_guide_has_the_section_it_points_to():

@@ -843,15 +843,17 @@ Copilot chats don't have these yet.
   "Reading this chat's connected tools..." while Claude Code is asked; a tool still connecting
   is asked about again for a few seconds. **Details** (Alt+D) says more about the row you're on:
   its tools' names, or why it failed. Asking runs `claude -p` in the chat's folder with no
-  message, so nothing is billed, and that process ends when the dialog closes or after 15
+  message, so nothing is billed, and that process ends at Refresh, when the dialog closes or after 15
   minutes. It starts the tools that are on; a tool turned off for the chat isn't started.
 - **A chat with no tools of your own** (#746) ends its list with a line saying why: "Codex has no
   connected tools set up yet." or "Claude has no connected tools in this chat's folder.", then the
   count from the last chat of the other provider you checked in this run ("The last Claude chat
   you checked has 4 connected tools."), and "Details (Alt+D) says how to add one." The list opens on
   that line, which selects no tool, and Refresh goes back to it if your last tool has gone, or from
-  it to the first row once one is added. Details names where that provider's tools come from and the
-  user guide's "Getting started with connected tools", which adds MCP's "everything" test server
+  it to the first of your own tools once there is one, wherever it is in the list. When Codex
+  couldn't list ChatGPT's apps, the line is "No servers are set up in Codex, and its ChatGPT apps
+  couldn't be listed." and no count is kept for that chat. Details repeats the line, then names
+  where that provider's tools come from and the user guide's "Getting started with connected tools", which adds MCP's "everything" test server
   with `claude mcp add everything -- npx -y @modelcontextprotocol/server-everything@2.4.0` (or
   `codex mcp add` with the same arguments). The Chat Place's own session tools don't count as
   yours, and nor do ChatGPT's apps until one is connected or chosen for the chat.
@@ -859,7 +861,11 @@ Copilot chats don't have these yet.
   which every chat's next turn can use it, or the server's own page for one with its own
   sign-in, which waits up to 15 minutes for the browser to come back, so keep the dialog open
   until you've finished; past that you're told it expired. **Refresh** (Alt+F) reads the list
-  again, stays on the same row and says the result ("3 connected tools, 1 needs sign-in").
+  again, stays on the same tool and says the result ("3 connected tools, 1 needs sign-in"). In a
+  Claude chat it ends that `claude -p` and starts another, since Claude Code reads its settings only
+  as it starts, so a tool added or removed since is found (#746). While a server's own sign-in is
+  waiting for the browser it asks the same one instead, which keeps the sign-in but doesn't find
+  a tool added since; once the sign-in shows as connected, the next Refresh does.
   **Reconnect** (Alt+R) tries a failed tool again.
 - **Turn Off for New Chats** (Alt+N, Claude chats) keeps a tool out of every new chat from then
   on, and stops the message saying Claude can't use it, in every chat. It's saved by The Chat

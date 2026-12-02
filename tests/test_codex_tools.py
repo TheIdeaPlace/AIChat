@@ -59,6 +59,20 @@ def test_the_provider_never_sends_another_chats_thread_id_to_discovery():
     assert connection.calls == ["config/read", "app/list"] and rows[0].read_only
 
 
+def test_apps_codex_cant_list_are_a_row_that_says_so():
+    """The dialog then knows the list isn't all there (#746)."""
+    from thechatplace.connected_tools_help import not_all_listed, own_tools
+
+    class NoApps(FakeConnection):
+        def request(self, method, params):
+            if method == "app/list":
+                raise CodexRpcError("Codex request failed")
+            return super().request(method, params)
+    rows = codex.CodexProvider.connected_tools(_provider(NoApps(servers={})), INFO)
+    assert [r.name for r in rows] == ["Apps unavailable"] and rows[0].placeholder
+    assert own_tools(rows) == [] and not_all_listed(rows)
+
+
 def test_a_row_counts_tools_in_words_and_says_needs_sign_in():
     def row(tools=(), status="connected"):
         return CodexTool("notes", status, tools, False).text()
