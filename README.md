@@ -176,7 +176,9 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   does, not at each new line while it works, so it isn't read again at every step; arrow away
   and back to hear its newest line. While you're in Express its rows don't move, so the one
   you're on stays put (a chat that has something new is updated where it is, and a new chat is
-  added at the end); they're put back in order when you come back to Express.
+  added at the end); they're put back in order when you come back to Express. Whatever arrives,
+  in a dialog or another app too, you stay on the same chat until it's hidden, archived or
+  deleted, or you change what the session list shows.
 - **Columns.** View, Session List Columns (Alt+V, C) while Express is open chooses Express's own
   columns, with the same dialog: Name, Provider, Status (needs you, working or idle), Newest line,
   Last activity, Last reply (the AI's latest, never your own message), Kind and Folder. Name,

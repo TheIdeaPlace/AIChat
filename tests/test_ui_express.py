@@ -631,6 +631,175 @@ def test_express_columns_rewrites_the_row_you_are_on_once(frame, env, monkeypatc
     assert bool(written) == ("activity" in frame.speech.express_fields)
 
 
+def test_express_columns_goes_to_the_messages_when_a_chat_opened_under_it(frame, env, monkeypatch,
+                                                                          focus):
+    """A Codex or Copilot chat made in the background opens in Express's place
+    while the dialog is up: the note you were on is in a hidden panel, though
+    its own IsShown still says yes."""
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    info = frame._current_info(frame._express_keys[0])
+    focus["window"] = frame.express_note
+    columns_dialog(frame, monkeypatch, focus, wx.ID_CANCEL,
+                   during=lambda: frame.open_session(info))
+    frame.on_session_columns()
+    assert not frame._express_open and frame.express_note.IsShown()
+    assert focus["window"] is frame.chat_list
+    settle(frame)
+
+
+def on_the_oldest(frame, count=2):
+    """On the chat with the oldest activity, with more chats than Express
+    shows, so the next refresh finds yours isn't one of the newest."""
+    newest_first(frame)
+    frame._express_fill(frozen=False)
+    oldest = frame._express_listed(frame._in_current_view(list(frame._snapshot.sessions)))[-1]
+    row_of(frame, oldest.title)
+    assert frame.chat_list.GetSelection() > 0  # not where a reset would put you
+    frame.speech.express_count = count
+    assert len(frame._express_keys) > count
+    return oldest.key
+
+
+def still_on(frame, key):
+    return (frame._express_keys[frame.chat_list.GetSelection()] == key
+            and frame._express_selected().key == key)
+
+
+def test_a_refresh_during_express_columns_keeps_you_on_your_chat(frame, env, monkeypatch, focus):
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    key = on_the_oldest(frame)
+    focus["window"] = frame.chat_list
+    seen = []
+
+    def refresh():
+        for _ in range(2):  # kept by the next one too, not only the first
+            frame.refresh_sessions()
+            settle(frame)
+            seen.append(still_on(frame, key))
+    columns_dialog(frame, monkeypatch, focus, wx.ID_CANCEL, during=refresh)
+    frame.on_session_columns()
+    assert seen == [True, True] and still_on(frame, key)
+
+
+def test_a_refresh_during_a_reply_keeps_you_on_your_chat(frame, env, monkeypatch, focus):
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    key = on_the_oldest(frame)
+    monkeypatch.setattr(frame, "_can_edit", lambda info: True)
+    focus["window"] = frame.chat_list
+    seen = []
+
+    class Reply:
+        def __init__(self, *args, **kwargs):
+            self.text = None
+
+        def ShowModal(self):
+            focus["window"] = None
+            frame.refresh_sessions()
+            settle(frame)
+            seen.append(still_on(frame, key))
+            return wx.ID_CANCEL
+
+        def Destroy(self):
+            pass
+    monkeypatch.setattr(express_ui, "ExpressReplyDialog", Reply)
+    frame.express_reply()
+    assert seen == [True] and still_on(frame, key)
+    assert focus["window"] is frame.chat_list
+
+
+@pytest.mark.parametrize("where", [None, "session_list", "chat_list"])
+def test_a_refresh_keeps_you_on_your_chat_wherever_the_focus_is(frame, env, focus, where):
+    """None: another app in front, or focus in no window of ours."""
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    key = on_the_oldest(frame)
+    focus["window"] = getattr(frame, where) if where else None
+    for _ in range(2):
+        frame.refresh_sessions()
+        settle(frame)
+        assert still_on(frame, key)
+    # Asking for the first chat (Enter on the Express row) is what resets it.
+    frame.open_express()
+    assert frame.chat_list.GetSelection() == 0
+    assert len(frame._express_keys) == 2 and key not in frame._express_keys
+
+
+def test_the_order_holds_in_a_dialog_and_is_put_right_behind_another_app(frame, env, monkeypatch,
+                                                                         focus):
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    newest_first(frame)
+    frame._express_fill(frozen=False)
+    before = list(frame._express_keys)
+    row_of(frame, frame._express_rows[before[1]].title)
+    last = frame._express_rows[before[-1]]
+    _set_chat(frame, last.title, last_activity_ms=last.last_activity_ms + 10_000_000)
+    modal = [True]
+    monkeypatch.setattr(frame, "_modal_open", lambda: modal[0])
+    focus["window"] = None
+    frame._express_fill()
+    assert frame._express_keys == before and still_on(frame, before[1])
+    modal[0] = False
+    frame._express_fill()
+    assert frame._express_keys[0] == last.key and still_on(frame, before[1])
+
+
+@pytest.mark.parametrize("where", [None, "chat_list"])
+@pytest.mark.parametrize("how", ["hidden", "deleted"])
+def test_a_hidden_or_deleted_chat_still_leaves(frame, env, focus, where, how):
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    key = on_the_oldest(frame)
+    focus["window"] = getattr(frame, where) if where else None
+    frame._express_fill()
+    assert still_on(frame, key)
+    if how == "hidden":
+        frame.hidden.hide(key)
+    else:
+        frame._snapshot.sessions[:] = [s for s in frame._snapshot.sessions if s.key != key]
+    frame._express_fill()
+    assert key not in frame._express_keys and len(frame._express_keys) == 2
+    assert 0 <= frame.chat_list.GetSelection() < 2
+
+
+@pytest.mark.parametrize("where", [None, "chat_list"])
+def test_a_chat_whose_status_leaves_the_view_stays_while_you_are_on_it(frame, env, focus, where):
+    """In Show Sessions, Needs You, the chat you're on is answered: it stays,
+    as the session list's row does, until you hide it or change the view."""
+    from thechatplace.sessions import IDLE, NEEDS_YOU, VIEW_NEEDS_YOU, VIEW_WORKING
+    replies(env)
+    frame.speech.session_view = VIEW_NEEDS_YOU
+    turn_on(frame)
+    open_express(frame)
+    row_of(frame, "Blocked one")
+    key = frame._express_keys[0]
+    _set_chat(frame, "Blocked one", state=IDLE, detail="")
+    focus["window"] = getattr(frame, where) if where else None
+    for _ in range(2):
+        frame._express_fill()
+        assert frame._express_keys == [key] and still_on(frame, key)
+    frame.hidden.hide(key)
+    frame._express_fill()
+    assert frame._express_keys == []
+    frame.hidden.show(key)
+    _set_chat(frame, "Blocked one", state=NEEDS_YOU)
+    frame._express_fill()
+    assert frame._express_keys == [key] and still_on(frame, key)
+    frame._express_fill()
+    frame.speech.session_view = VIEW_WORKING
+    frame._express_fill()
+    assert frame._express_keys == []
+
+
 @pytest.mark.skipif(wx.Platform != "__WXMSW__", reason="Windows' list box caret")
 def test_rewriting_the_row_above_keeps_focus_on_the_selected_row(frame, env):
     """bld02: on Express's last row, rewriting a row above it moved Windows'
