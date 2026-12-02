@@ -180,7 +180,8 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
 - **Columns.** View, Session List Columns (Alt+V, C) while Express is open chooses Express's own
   columns, with the same dialog: Name, Provider, Status (needs you, working or idle), Newest line,
   Last activity, Last reply (the AI's latest, never your own message), Kind and Folder. Name,
-  Provider, Status, Newest line and Last activity are shown at first.
+  Provider, Status, Newest line and Last activity are shown at first. OK and Cancel take you back
+  to where you opened it, the session list or Express.
 - The Express row isn't a chat: Rename, Hide, groups, Delete and the rest say no session is
   selected on it.
 

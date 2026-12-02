@@ -499,6 +499,91 @@ def test_columns_dialog_opens_expresss_own(frame, env, monkeypatch):
     assert frame.chat_list.GetString(0) == express_text.row_text(first, ["status", "title"])
 
 
+@pytest.fixture
+def focus(frame, monkeypatch):
+    """Where the keyboard is, as the (hidden) window is told: ``window``, and
+    ``set``, each control given the focus."""
+    state = {"window": None, "set": []}
+
+    def give(name):
+        state["window"] = getattr(frame, name)
+        state["set"].append(name)
+    for name in ("session_list", "chat_list", "express_note"):
+        monkeypatch.setattr(getattr(frame, name), "SetFocus", lambda n=name: give(n))
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: state["window"]))
+    return state
+
+
+def columns_dialog(frame, monkeypatch, focus, answer, fields=None, during=lambda: None):
+    """Express Columns, answered: it has the focus while it's open, ``during``
+    happens then, and the window has no focus of its own as it closes."""
+    from thechatplace.ui import dialogs
+
+    def show(self):
+        focus["window"], focus["set"][:] = self.shown, []
+        during()
+        if fields:
+            self._shown = list(fields)
+        focus["window"] = None
+        return answer
+    monkeypatch.setattr(dialogs.SessionColumnsDialog, "ShowModal", show)
+
+
+@pytest.mark.parametrize("answer, fields", [
+    (wx.ID_CANCEL, None), (wx.ID_OK, None), (wx.ID_OK, ["status", "title"])],
+    ids=["cancel", "ok-unchanged", "ok-changed"])
+@pytest.mark.parametrize("where", ["session_list", "chat_list", "express_note"])
+def test_express_columns_goes_back_to_where_it_was_opened(frame, env, monkeypatch, focus,
+                                                          where, answer, fields):
+    """#802: opened from the session list, Cancel and OK went to Express's
+    messages. By the menu's own event, with a refresh while it's open."""
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    row_of(frame, "Blocked one")
+    select(frame, "Quiet one")
+    focus["window"] = getattr(frame, where)
+    refreshed = []
+
+    def refresh():
+        frame.refresh_sessions()
+        settle(frame)
+        refreshed.append(True)
+    columns_dialog(frame, monkeypatch, focus, answer, fields, during=refresh)
+    frame.ProcessEvent(wx.CommandEvent(wx.wxEVT_MENU,
+                                       frame.menu_items["session_list_columns"].GetId()))
+    assert refreshed
+    assert focus["window"] is getattr(frame, where)
+    assert focus["set"] == [where]  # there once, not by way of another control
+    # Still on the same row of each list.
+    assert frame._express_selected().title == "Blocked one"
+    assert "Quiet one" in frame.session_list.GetStringSelection()
+
+
+def test_express_columns_leaves_focus_that_is_already_back(frame, env, monkeypatch, focus):
+    from thechatplace.ui import dialogs
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    focus["window"], focus["set"][:] = frame.session_list, []
+    # Windows gives it back as the dialog closes.
+    monkeypatch.setattr(dialogs.SessionColumnsDialog, "ShowModal", lambda self: wx.ID_CANCEL)
+    frame.on_session_columns()
+    assert focus["window"] is frame.session_list and not focus["set"]
+
+
+def test_express_columns_goes_to_express_when_where_it_opened_is_hidden(frame, env, monkeypatch,
+                                                                        focus):
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    button = wx.Button(frame.session_view, label="Gone by then")
+    focus["window"] = button
+    columns_dialog(frame, monkeypatch, focus, wx.ID_CANCEL, during=button.Hide)
+    frame.on_session_columns()
+    assert focus["set"] == ["chat_list"]
+
+
 @pytest.mark.skipif(wx.Platform != "__WXMSW__", reason="Windows' list box caret")
 def test_rewriting_the_row_above_keeps_focus_on_the_selected_row(frame, env):
     """bld02: on Express's last row, rewriting a row above it moved Windows'
