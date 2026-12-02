@@ -3470,7 +3470,9 @@ def test_voiceover_reads_whole_messages_in_the_list(frame, env):
     assert mac_a11y.row_text(frame.chat_list, 1) == ("Claude: Result. It passes. tests: 352. "
                                                      "Code block, Python, 1 line. Ship it.")
     frame.speech.full_messages_in_list = False
-    assert mac_a11y.row_text(frame.chat_list, 1) == "Claude: ## Result"
+    frame._row_basis = {}  # as Settings does: every row is rewritten (#799)
+    frame._rebuild_chat_list()
+    assert mac_a11y.row_text(frame.chat_list, 1) == "Claude: Result."
 
 
 @voiceover
