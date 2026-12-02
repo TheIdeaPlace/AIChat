@@ -74,6 +74,7 @@ def test_chatgpts_app_directory_isnt_the_users_until_one_is_connected():
     assert help_text.own_tools([offered, connected, chosen, gone, elsewhere, unlisted]) == [
         connected, chosen, gone]
     assert help_text.own_tools([offered, unlisted, elsewhere]) == []
+    assert unlisted.text() == "Apps unavailable: Codex could not list apps"  # not a server
     assert help_text.not_all_listed([offered, unlisted])
     assert not help_text.not_all_listed([offered, connected]) and not help_text.not_all_listed(None)
 

@@ -55,6 +55,8 @@ class CodexTool:
     def text(self):
         if self.is_session_tools:
             return 'The Chat Place session tools: available while this app is running'
+        if self.placeholder:
+            return f'{self.label}: {self.status}'  # not a server, so not called one
         if self.app_id:
             state = 'off for this chat' if self.off_for_chat else self.status
             return f'{self.label}: {state}, Codex app'

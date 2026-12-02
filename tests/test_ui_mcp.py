@@ -317,6 +317,12 @@ def test_apps_codex_couldnt_list_arent_none(frame, env):
                                "listed. The last Claude chat you checked has 4 connected tools.")
         assert dialog.list.GetSelection() == 1 and dialog.details.GetValue().startswith(line)
         assert frame.connected_tool_counts == {"Claude": 4}
+        # Its own row doesn't call it a server, in the list or in Details.
+        assert dialog.list.GetString(0) == "Apps unavailable: Codex could not list apps"
+        dialog.list.SetSelection(0)
+        dialog._show_selected()
+        assert dialog.details.GetValue().startswith("Apps unavailable: Codex could not list apps\n")
+        dialog.list.SetSelection(1)  # back on the line, where Refresh looks for a tool
         # With a server there are some, but still not a count of them all.
         rows[0] = [CodexTool("notes", "off"), unlisted]
         dialog.on_refresh()

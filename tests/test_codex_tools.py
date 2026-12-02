@@ -71,6 +71,7 @@ def test_apps_codex_cant_list_are_a_row_that_says_so():
     rows = codex.CodexProvider.connected_tools(_provider(NoApps(servers={})), INFO)
     assert [r.name for r in rows] == ["Apps unavailable"] and rows[0].placeholder
     assert own_tools(rows) == [] and not_all_listed(rows)
+    assert rows[0].text() == "Apps unavailable: Codex could not list apps"  # not a server
 
 
 def test_a_row_counts_tools_in_words_and_says_needs_sign_in():
