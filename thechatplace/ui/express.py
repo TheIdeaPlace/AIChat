@@ -671,14 +671,22 @@ class ExpressView:
             fields = dialog.fields() if dialog.ShowModal() == wx.ID_OK else None
         finally:
             dialog.Destroy()
+        changed = fields is not None and fields != self.speech.express_fields
+        if changed:
+            self.speech.express_fields = [f for f in fields if f in EXPRESS_FIELD_IDS]
+            # The row you're on is written too, this once, even if only a
+            # column it's held for changed (Last activity; a working chat's
+            # newest line): the columns changed, not the clock. The fill keeps
+            # its new basis, so it's held again from here. Before focus goes
+            # back, so the new row is what's read.
+            self._express_steady = {}
+            self._express_fill(frozen=True)
         self._express_focus_back(came_from)
         if fields is None:
             return
-        if fields == self.speech.express_fields:
+        if not changed:
             self._feedback("Express columns unchanged.")
             return
-        self.speech.express_fields = [f for f in fields if f in EXPRESS_FIELD_IDS]
-        self._express_fill(frozen=True)
         names = ", ".join(field_short_name(f, EXPRESS_FIELDS) for f in fields)
         try:
             self.speech.save()

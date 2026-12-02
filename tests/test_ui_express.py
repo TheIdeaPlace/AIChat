@@ -1,5 +1,7 @@
 """Express (#737) in the window: the pinned row, the list, its keys and R.
 These tests construct windows: run them in the VM or CI only."""
+from types import SimpleNamespace
+
 import pytest
 
 wx = pytest.importorskip("wx")
@@ -582,6 +584,51 @@ def test_express_columns_goes_to_express_when_where_it_opened_is_hidden(frame, e
     columns_dialog(frame, monkeypatch, focus, wx.ID_CANCEL, during=button.Hide)
     frame.on_session_columns()
     assert focus["set"] == ["chat_list"]
+
+
+@pytest.mark.parametrize("answer", [wx.ID_OK, wx.ID_CANCEL], ids=["ok", "cancel"])
+@pytest.mark.parametrize("change", ["off", "first"])
+@pytest.mark.parametrize("where", ["session_list", "chat_list"])
+def test_express_columns_rewrites_the_row_you_are_on_once(frame, env, monkeypatch, focus,
+                                                          where, change, answer):
+    """Only Last activity changed: the selected row, held for its clock, kept
+    its old text until you left it. Written once, before focus goes back, and
+    held for the clock again after; Cancel writes nothing."""
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    row = row_of(frame, "Blocked one")
+    before = frame.chat_list.GetString(row)
+    assert "active just now" in before
+    old = list(frame.speech.express_fields)
+    rest = [f for f in old if f != "activity"]
+    fields = rest if change == "off" else ["activity"] + rest
+    assert "activity" in old and fields != old
+    focus["window"] = getattr(frame, where)
+    written = []
+    write = frame._express_set_row
+    monkeypatch.setattr(frame, "_express_set_row",
+                        lambda i, line: (written.append((i, focus["window"])), write(i, line)))
+    columns_dialog(frame, monkeypatch, focus, answer, fields)
+    frame.on_session_columns()
+    mine = [window for i, window in written if i == row]
+    after = frame.chat_list.GetString(row)
+    if answer == wx.ID_CANCEL:
+        assert not written and after == before
+        assert frame.speech.express_fields == old
+    else:
+        assert mine == [None]  # once, with focus not back yet
+        assert after.startswith("active just now") if change == "first" else "active" not in after
+    assert focus["window"] is getattr(frame, where) and focus["set"] == [where]
+    assert frame.chat_list.GetSelection() == row
+    # An hour on: the other rows' ages change, the row you're on isn't rewritten.
+    written.clear()
+    now = express_ui.time.time() + 3600
+    monkeypatch.setattr(express_ui, "time", SimpleNamespace(time=lambda: now))
+    frame._express_fill(frozen=True)
+    assert row not in [i for i, _window in written]
+    assert frame.chat_list.GetString(row) == after
+    assert bool(written) == ("activity" in frame.speech.express_fields)
 
 
 @pytest.mark.skipif(wx.Platform != "__WXMSW__", reason="Windows' list box caret")
