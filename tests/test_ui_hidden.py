@@ -4851,7 +4851,7 @@ def test_words_worked_out_as_the_list_changes_arent_lost(frame, env, monkeypatch
 
 
 def test_a_very_long_message_is_cut_in_its_row_and_whole_in_its_name(frame, env):
-    """#799: Windows draws a row of 65,536 or more characters as a blank one."""
+    """#799: Windows draws a very long row as a blank one."""
     from thechatplace.ui.message_rows import ROW_LIMIT, shown_text
     add_transcript(env, "C:\\G\\Repo", "cli-a", [
         user_text("q"), assistant_block(text_block("word " * 15_000 + "end"), "m1")])

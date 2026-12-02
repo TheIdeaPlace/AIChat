@@ -22,8 +22,10 @@ from ..transcript import TOOL, ChatMessage
 from .a11y import set_row_text
 
 
-#: Windows draws a list box row of 65,536 or more characters (as it counts
-#: them, in UTF-16) as a blank one.
+#: The most of a message its row shows, in characters as Windows counts them
+#: (UTF-16). Windows draws a very long list box row as a blank one, and not
+#: only past this: on CI 40,000 characters drew and 50,000 didn't, whatever
+#: the letters (tests/test_message_rows.py). Whether to lower it is open.
 ROW_LIMIT = 60_000
 
 
