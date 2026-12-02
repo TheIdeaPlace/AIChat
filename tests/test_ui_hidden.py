@@ -4800,17 +4800,18 @@ def test_a_chats_words_are_worked_out_where_its_read(frame, env, monkeypatch):
     add_transcript(env, "C:\\G\\Repo", "cli-a", [
         user_text("The question"),
         assistant_block(tool_use_block("Bash", {"command": "pytest -q"}, "t1"), "m1"),
+        tool_result("t1", "12 passed"),
         assistant_block(text_block("## Result\n\nPassed"), "m2"), user_text("Last words")])
     select(frame, "Quiet one")
     frame.on_open_session()
     assert pump(lambda: frame._chat_loaded and frame.chat_list.GetCount() == 3)
-    texts = {"The question", "Bash: pytest -q", "## Result\n\nPassed", "Last words"}
+    texts = ("The question", "12 passed", "## Result\n\nPassed", "Last words")
 
     def ours():
-        return [entry for entry in worked if entry[0] in texts]
-    assert {text for text, _main in ours()} == texts and len(ours()) == 4
+        return [entry for entry in worked if entry[0].endswith(texts)]
+    assert len(ours()) == 4  # the hidden tool result's too
     frame._set_activity(True)
-    assert frame.chat_list.GetCount() == 4
+    assert frame.chat_list.GetCount() == 5
     frame._set_activity(False)
     frame._set_activity(True)
     frame._set_activity(False)
@@ -4872,18 +4873,18 @@ def test_a_very_long_message_is_cut_in_its_row_and_whole_in_its_name(frame, env)
     assert written == []
 
 
-def test_a_tool_row_has_no_stop_after_its_command(frame, env):
-    """#799: "Tool: Bash: pytest -q.", as if the stop were typed."""
+def test_a_tool_rows_command_is_exactly_as_it_was_run(frame, env):
+    """#799: a stop after it, and no star in it, as if that's what was run."""
     add_transcript(env, "C:\\G\\Repo", "cli-a", [
-        user_text("q"), assistant_block(tool_use_block("Bash", {"command": "pytest -q"}, "t1"), "m1"),
+        user_text("q"), assistant_block(tool_use_block("Bash", {"command": "pytest -q *.py"}, "t1"), "m1"),
         assistant_block(text_block("Passed"), "m2")])
     select(frame, "Quiet one")
     frame.on_open_session()
     assert pump(lambda: frame._chat_loaded and frame.chat_list.GetCount() == 2)
     frame._set_activity(True)
     rows = list(frame.chat_list.GetStrings())
-    assert "Tool: Bash: pytest -q" in rows and rows[-1] == "Claude: Passed."
-    assert frame._message_item_text(rows.index("Tool: Bash: pytest -q")) == "Tool: Bash: pytest -q"
+    assert rows[1:] == ["Tool: Bash: pytest -q *.py", "Claude: Passed."]
+    assert frame._message_item_text(1) == rows[1]
 
 
 def test_code_blocks_are_described_listed_and_copied(frame, env, monkeypatch):

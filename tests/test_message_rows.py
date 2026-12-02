@@ -40,6 +40,25 @@ def _different(one, other):
     return sum(a != b for a, b in zip(first, second))
 
 
+@pytest.mark.parametrize("command", [
+    "cat __init__.py", "rm build/*.o dist/*.o", "a | b", "echo `date`", "python -c 'print(2**3**2)'",
+    "cat [a-z](b)", "# build", "pytest -k _private_", "git add .", "echo hi,", "ls  -la", "- x"])
+def test_a_command_is_exactly_as_it_was_run(command):
+    """#799: markdown's marks were taken out of commands: "cat init.py"."""
+    from thechatplace.transcript import ASSISTANT, TOOL, ChatMessage
+    from thechatplace.ui.message_rows import prepare_words
+    known = {}
+    prepare_words([ChatMessage(TOOL, command)], known)
+    assert list(known.values()) == [(f"Tool: {command}", f"Tool: {command}")]
+    # Line breaks are the only thing that goes.
+    known.clear()
+    prepare_words([ChatMessage(TOOL, f"{command}\n\n  **two**\n")], known)
+    assert list(known.values()) == [(f"Tool: {command} **two**", f"Tool: {command}")]
+    # Not another kind of message with the same text.
+    prepare_words([ChatMessage(ASSISTANT, "**done**"), ChatMessage(TOOL, "**done**")], known)
+    assert [whole for whole, _first in known.values()][1:] == ["Claude: done.", "Tool: **done**"]
+
+
 @pictures
 def test_the_longest_row_is_drawn(tmp_path):
     app = wx.GetApp() or wx.App(False)  # noqa: F841 - kept alive

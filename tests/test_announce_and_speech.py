@@ -254,20 +254,6 @@ def test_spoken_markdown_reads_a_whole_message():
     assert spoken_markdown("") == "" and spoken_markdown("```\nonly code\n```") == "Code block omitted."
 
 
-@pytest.mark.parametrize("text, said", [
-    ("Bash: pytest -q", "Bash: pytest -q"),        # no stop of ours
-    ("Bash: git add .", "Bash: git add ."),        # its own stays
-    ("Bash: ls\n\n", "Bash: ls"),
-    ("Bash: for x in 1 2;", "Bash: for x in 1 2;"),  # nor is its own end dropped for one
-])
-def test_a_command_gets_no_stop_at_its_end(text, said):
-    """#799: a tool row ended "pytest -q.", as if the stop were the command's."""
-    from thechatplace.announce import spoken_markdown
-    assert spoken_markdown(text, describe_code=True, end_stop=False) == said
-    assert spoken_markdown("One\n\nTwo", end_stop=False) == "One. Two"  # only the last line
-    assert spoken_markdown("Done") == "Done."
-
-
 #: What strip_for_speech's emphasis and link passes replaced (#799).
 _OLD_LINK = re.compile(r"\[([^\]]+)\]\([^)]+\)")
 _OLD_STARS = re.compile(r"(\*{1,3})(\S(?:.*?\S)?)\1")

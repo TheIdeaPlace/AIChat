@@ -320,8 +320,8 @@ def test_a_conversations_words_are_worked_out_where_its_read(frame, env, monkeyp
     frame._open_subagent(frame._chat_subagents[0])
     assert pump(lambda: shown)
     assert "Tool: Bash: git diff main" in shown
-    ours = [main for text, main in worked if text in ("Bash: git diff main",
-                                                      "Review the branch against main.")]
+    ours = [main for text, main in worked
+            if text.endswith(("diff output", "Review the branch against main."))]
     assert ours == [False, False]
 
 

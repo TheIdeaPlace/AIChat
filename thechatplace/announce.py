@@ -192,15 +192,14 @@ def _own_words(message: str, level: str, read_back: bool) -> Optional[str]:
     return f"{cut}… and {' and '.join(more)}." if more else f"{cut}…"
 
 
-def spoken_markdown(message: str, describe_code: bool = False, end_stop: bool = True) -> str:
+def spoken_markdown(message: str, describe_code: bool = False) -> str:
     """A message's markdown as words to be spoken, whole: headings, list
     items, code blocks and blank lines end sentences, wrapped lines read on,
     markdown marks are dropped, and a code block is "Code block omitted", or
     with ``describe_code`` says what it is ("Code block, Python, 14 lines.",
     #17). "" if nothing is left. Used for read-back and for reading a whole
-    message in the messages list (#11). Without ``end_stop`` the last line
-    keeps the ending it was written with: a command isn't a sentence (#799)."""
-    flat = _spoken_markdown(message, end_stop)
+    message in the messages list (#11)."""
+    flat = _spoken_markdown(message)
     if describe_code and CODE_NOTE in flat:
         from .codeblocks import find_code_blocks
         blocks = find_code_blocks(message)
@@ -230,12 +229,11 @@ def first_spoken_line(message: str, limit: int = 300) -> str:
     return cut_line(spoken, limit)
 
 
-def _spoken_markdown(message: str, end_stop: bool = True) -> str:
+def _spoken_markdown(message: str) -> str:
     lines = _spoken_lines(message)
     if not lines:
         return ""
-    last = len(lines) - 1
-    parts = [_end_sentence(spoken) if (end_stop if i == last else ends) else spoken
+    parts = [_end_sentence(spoken) if ends or i == len(lines) - 1 else spoken
              for i, (spoken, ends, _heading) in enumerate(lines)]
     # Once more over the joined text: emphasis can span a line break.
     return " ".join(strip_for_speech(" ".join(parts)).split())

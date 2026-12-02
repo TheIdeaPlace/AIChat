@@ -42,10 +42,16 @@ def prepare_words(messages: Iterable[ChatMessage], known: Dict[tuple, Tuple[str,
         key = _key(message)
         if key in known:
             continue
-        # A command isn't a sentence: it gets no stop of ours at its end.
-        whole = announce.spoken_markdown(message.text, describe_code=True,
-                                         end_stop=message.kind != TOOL) or message.first_line()
-        first = announce.first_spoken_line(message.text) or message.first_line()
+        if message.kind == TOOL:
+            # A command is exactly as it was run: its stars, underscores, pipes
+            # and backticks aren't markdown, and it isn't a sentence. Only its
+            # line breaks go, as a row is one line.
+            whole = " ".join(filter(None, map(str.strip, message.text.splitlines())))
+            first = message.first_line()
+        else:
+            whole = announce.spoken_markdown(message.text, describe_code=True)
+            first = announce.first_spoken_line(message.text)
+        whole, first = whole or message.first_line(), first or message.first_line()
         known[key] = (_with_cost(f"{message.label}: {whole}", message),
                       _with_cost(f"{message.label}: {first}", message))
 
