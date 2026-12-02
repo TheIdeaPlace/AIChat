@@ -6774,7 +6774,9 @@ class ConnectedToolsDialog(wx.Dialog):
                 self._tell(f"Couldn't reconnect {server.label}. {error}", wx.ICON_WARNING,
                            back_to=self.reconnect_btn)
                 return
-            self._fill(rows, index)
+            # As in on_toggle: a new idle Claude Code can list it on another
+            # row, and the next Turn Off would be for the one now here.
+            self._fill(rows, index, stay_on=server.name)
             now = next((r for r in self.rows if r.name == server.name), None)
             self._tell(now.text() if now is not None else f"{server.label} reconnected.",
                        back_to=self.list)
@@ -6840,7 +6842,7 @@ class ConnectedToolsDialog(wx.Dialog):
                 self.list.SetSelection(index)
                 self._show_selected()
             else:
-                self._fill(rows, index)
+                self._fill(rows, index, stay_on=server.name)
             if focus is not None and focus.GetTopLevelParent() is self:
                 focus.SetFocus()
         self.host.set_off_for_new(server, not server.off_for_new, done)

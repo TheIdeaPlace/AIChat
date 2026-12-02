@@ -441,6 +441,26 @@ def test_refresh_stays_on_a_tool_whose_row_has_moved(frame, env, monkeypatch):
     _connected_tools(frame, monkeypatch, drive)
 
 
+def test_reconnect_and_new_chats_stay_on_a_tool_whose_row_has_moved(frame, env, monkeypatch):
+    """Reconnect can start a new idle Claude Code too, which lists the tools
+    turned off for the chat last: still on the tool it reconnected, not the one
+    now on its old row, which the next Turn Off would be for."""
+    select(frame, "Tools probe")
+
+    def drive(dialog):
+        def moved(*args):
+            args[-1](dialog.rows[1:] + dialog.rows[:1], "")
+        monkeypatch.setattr(dialog.host, "reconnect", moved)
+        monkeypatch.setattr(dialog.host, "set_off_for_new", moved)
+        dialog.list.SetSelection(2)
+        assert dialog._selected().name == "github"
+        dialog.on_reconnect()
+        assert dialog.list.GetSelection() == 1 and dialog._selected().name == "github"
+        dialog.on_toggle_new_chats()
+        assert dialog.list.GetSelection() == 0 and dialog._selected().name == "github"
+    _connected_tools(frame, monkeypatch, drive)
+
+
 def test_closing_while_refresh_ends_the_old_process_starts_no_new_one(frame, env):
     import threading
     select(frame, "Tools probe")
