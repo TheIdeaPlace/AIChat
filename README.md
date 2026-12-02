@@ -186,10 +186,12 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
 
 ### Reading a chat
 
-- **Messages:** newest last, with focus on the newest. Each row shows "You:" or the provider's name, such as "Claude:" or "Codex:", and its
-  first line, but your screen reader reads the **whole message** as you arrow onto it, as words
-  (headings and list items as sentences, and each code block as what it is: "Code block, Python, 14
-  lines"). Settings, Reading messages turns that off, to hear just the first line. The list's name
+- **Messages:** newest last, with focus on the newest. Each row is "You:" or the provider's name, such as "Claude:" or "Codex:", and the
+  **whole message** as words on one line, cut off on screen at the list's edge (headings and list
+  items as sentences, and each code block as what it is: "Code block, Python, 14 lines"). Settings,
+  Reading messages turns that off, for just the first line, without its markdown marks. While a
+  reply is being written, the row you're on is left as it is until you leave it, unless its first
+  line changes. The list's name
   says the session's state and whether it's read-only. **Enter** (or the context menu's Read Full
   Message, with the Applications key, Shift+F10, VO+Shift+M or a right-click) shows the whole
   message as a formatted page. It starts with who wrote it as heading 1, and your screen reader's
@@ -349,7 +351,7 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   sessions whose title, folder or "needs you" note contains it, within the current view; the
   list's name says so ("Session list, matching \"build\", 3 of 139") and Escape shows them
   all again. In the messages it finds the next message containing the text, searching each
-  message's whole text, not just the first line you see; F3 and Shift+F3 find the next and
+  message's whole text, not just what its row shows; F3 and Shift+F3 find the next and
   previous, going round from the other end when they reach one (and saying so).
 - **Find in All Sessions** (Ctrl+Shift+S, View, Find in All Sessions) answers "which session did
   we talk about that in?". It asks for some text and searches the whole text of every message in

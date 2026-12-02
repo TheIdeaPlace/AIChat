@@ -473,8 +473,8 @@ def set_list_items_accessible(listbox: wx.ListBox, name, item_text,
 
 
 def _read_rows_on_mac(listbox: wx.ListBox, item_text) -> None:
-    """macOS (#11): VoiceOver reads each row as ``item_text`` says, the whole
-    message in the messages lists, where it read only the row's first line
+    """macOS (#11): VoiceOver reads each row as ``item_text`` says, not as it's
+    drawn: a held message row (#799) is read as it is now
     (see ``mac_a11y.set_row_text``). The list's name is ``set_accessible_name``'s."""
     if not mac_a11y.set_row_text(listbox, item_text):
         return

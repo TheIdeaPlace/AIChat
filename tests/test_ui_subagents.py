@@ -101,11 +101,10 @@ def test_lists_subagents_and_reading_one(frame, env, monkeypatch):
     assert seen["detail"].endswith("Final report:\nTwo problems found.")
     assert opened["title"] == "Subagent code-reviewer, in Quiet one"
     assert opened["rows"] == ["Claude: Review the branch against main.",
-                              "code-reviewer: Two problems found."]
+                              "code-reviewer: Two problems found. Details follow."]
     assert opened["name"] == "code-reviewer's conversation, done"
     assert opened["selected"] == 1  # on the newest, as the messages list opens
-    assert opened["whole"].startswith("code-reviewer: Two problems found.")
-    assert "Details follow." in opened["whole"]
+    assert opened["whole"] == opened["rows"][1]  # one text, not two (#799)
     assert opened["with_activity"][1] == "Tool: Bash: git diff main"
     assert opened["copied"] == ["code-reviewer:\nTwo problems found.\n\nDetails follow."]
     assert env["feedback"][-2:] == ["Showing tool activity.", "Message copied."]
@@ -253,6 +252,81 @@ def test_a_finished_subagent_sent_on_again_updates_and_says_when_it_ends(frame, 
         dialog.refresh()
         assert said == ["Subagent Explore finished."]
         assert dialog.timer.GetInterval() == subagent_chat.FINISHED_REFRESH_MS
+    finally:
+        dialog.Destroy()
+
+
+def test_the_row_you_are_on_is_held_while_it_grows_and_written_after(frame, env, tmp_path,
+                                                                     monkeypatch):
+    """#799: the conversation's rows are the messages list's: the whole message,
+    and the one you're on rewritten once you leave it, not with each piece."""
+    records = _reviewer_records(finished=False) + [
+        assistant_block(text_block("## Found\n\n**One** problem."), "s9", timestamp=_at(3))]
+    dialog, path, _said = _conversation_dialog(frame, tmp_path, records)
+
+    def add(text):
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(sidechain(assistant_block(text_block(text), "s9",
+                                                              timestamp=_at(4)), "a1")) + "\n")
+        assert dialog.refresh()
+    try:
+        monkeypatch.setattr(dialog.list, "HasFocus", lambda: True)
+        before = "Explore: Found. One problem."
+        assert list(dialog.list.GetStrings())[-1] == before and dialog.list.GetSelection() == 1
+        written = []
+        real = dialog.list.SetString
+        monkeypatch.setattr(dialog.list, "SetString",
+                            lambda row, text: (written.append(text), real(row, text)))
+        add("Another one.")
+        add("And a third.")
+        assert written == [] and dialog.list.GetString(1) == before
+        assert dialog._item_text(1) == f"{before} Another one. And a third."
+        dialog.list.SetSelection(0)
+        event = wx.CommandEvent(wx.wxEVT_LISTBOX, dialog.list.GetId())
+        event.SetEventObject(dialog.list)
+        dialog.list.GetEventHandler().ProcessEvent(event)
+        assert pump(lambda: written == [f"{before} Another one. And a third."])
+        assert dialog.list.GetSelection() == 0
+        # Held again, and the window closes with the write still owed.
+        dialog.list.SetSelection(1)
+        add("A fourth.")
+        assert dialog._rows.held == 1
+        dialog._rows._moved(wx.CommandEvent())
+    finally:
+        dialog.Destroy()
+    wx.Yield()
+
+
+def test_with_first_lines_only_the_rows_are_clean_first_lines(frame, env, tmp_path):
+    records = [user_text("## Review\n\nthe branch", timestamp=_at(0)),
+               assistant_block(tool_use_block("Bash", {"command": "git diff main"}, "tb0"), "s0",
+                               timestamp=_at(1))]
+    dialog, _path, _said = _conversation_dialog(frame, tmp_path, records)
+    try:
+        dialog.set_activity(True)
+        assert list(dialog.list.GetStrings()) == ["Claude: Review. the branch.",
+                                                  "Tool: Bash: git diff main"]
+        dialog._whole_in_list = False
+        dialog._rows.rewrite_all()
+        dialog._fill()
+        assert dialog.list.GetString(0) == "Claude: Review." and dialog._item_text(0) is None
+    finally:
+        dialog.Destroy()
+
+
+def test_a_codex_row_is_found_again_while_its_conversation_is_read(frame, env, tmp_path):
+    """A Codex conversation is shown from a copy while a thread reads it again,
+    so hiding tool activity then must still find the row's place."""
+    from copy import deepcopy
+    records = _reviewer_records() + [assistant_block(text_block("And another thing."), "s4",
+                                                     timestamp=_at(5))]
+    dialog, _path, _said = _conversation_dialog(frame, tmp_path, records)
+    try:
+        dialog.set_activity(True)
+        dialog.list.SetSelection(list(dialog.list.GetStrings()).index("Tool: Bash: git diff main"))
+        dialog._display_transcript = deepcopy(dialog.reader.transcript)
+        dialog.set_activity(False)
+        assert dialog.selected().text == "Review the branch against main."
     finally:
         dialog.Destroy()
 

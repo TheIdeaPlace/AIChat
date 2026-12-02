@@ -209,8 +209,8 @@ class SpeechSettings:
     #: How the session list is sorted (View, Sort Sessions): a value from
     #: ``sessions.SORT_VALUES``. Kept here so the choice survives a restart.
     session_order: str = "status"
-    #: The screen reader reads each message in the messages list whole, not
-    #: just the first line the row shows (#11).
+    #: Each message's row in the messages list is the whole message in words,
+    #: not just its first line (#11, #799).
     full_messages_in_list: bool = True
     #: Which sessions the list shows (View, Show Sessions, #32): a value from
     #: ``sessions.VIEWS`` or "group:<name>".

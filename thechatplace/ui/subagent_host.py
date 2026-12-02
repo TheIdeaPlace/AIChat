@@ -16,6 +16,7 @@ from .. import subagents
 from ..sessions import NEEDS_YOU, WORKING, SessionInfo
 from ..speech import ANNOUNCE_FULL
 from ..transcript import Transcript
+from .message_rows import prepare_words
 from .subagent_chat import SubagentChatDialog
 
 
@@ -151,6 +152,8 @@ class SubagentsHost:
         generation = self._open_generation
         mark = self._codex_mark()
         tracker = self._subagent_tracker
+        whole, activity = self.speech.full_messages_in_list, self._show_activity
+        words = {}
 
         def work():
             reader, problem = None, None
@@ -162,10 +165,13 @@ class SubagentsHost:
                         wx.CallAfter(self._feedback, f"Reading {sub.name}'s conversation…")
                     reader = subagents.open_conversation(sub.path, sub.agent_type)
                 reader.refresh()
+                if whole:
+                    prepare_words((m for m in reader.transcript.messages
+                                   if activity or not m.is_activity), words)
             except Exception as exc:  # noqa: BLE001 - said in the window
                 problem = exc
             wx.CallAfter(self._subagent_read, generation, info, sub, parent, closed, reader,
-                         problem, mark, still_on)
+                         problem, mark, still_on, words)
 
         self._subagent_opening = True
         try:
@@ -174,7 +180,7 @@ class SubagentsHost:
             self._subagent_opening = False
 
     def _subagent_read(self, generation, info, sub, parent, closed, reader, problem,
-                       mark, still_on=None) -> None:
+                       mark, still_on=None, words=None) -> None:
         self._subagent_opening = False
         if self._gone() or self._closing:
             return
@@ -193,7 +199,7 @@ class SubagentsHost:
             read_message=self._read_whole_message, copy=self._copy_text,
             feedback=self._feedback, latest=lambda: self._latest_subagent(sub.agent_id),
             show_activity=self._show_activity,
-            whole_in_list=self.speech.full_messages_in_list)
+            whole_in_list=self.speech.full_messages_in_list, words=words)
         self._subagent_open_id = sub.agent_id
         try:
             self._show_subagent_chat(dialog)
