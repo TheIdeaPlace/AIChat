@@ -6558,9 +6558,11 @@ class ConnectedToolsDialog(wx.Dialog):
         counts = getattr(getattr(self.host, 'frame', None), 'connected_tool_counts', None)
         return counts if isinstance(counts, dict) else None
 
-    def _fill(self, rows, select=None):
+    def _fill(self, rows, select=None, refreshed: bool = False):
         """Show ``rows``, on row ``select``. None, as when the dialog opens,
-        is the first row, or the line saying why there are none (#746)."""
+        is the first row, or the line saying why there are none (#746).
+        ``refreshed``: read again by Refresh, which goes to that line if the
+        last tool has gone since."""
         from ..connected_tools_help import empty_line, own_tools
         self.rows = list(rows or [])
         self.loaded = True
@@ -6577,7 +6579,7 @@ class ConnectedToolsDialog(wx.Dialog):
             strings.append(empty_line(self._provider(), counts))
             # Also when the last tool has just gone (Refresh): the row you
             # were on is another now, and the line is what Refresh says.
-            if select is None or not was_empty:
+            if select is None or (refreshed and not was_empty):
                 select = len(self.rows)
         self.list.Set(strings)
         self.list.SetSelection(max(0, min(select or 0, len(strings) - 1)))
@@ -6625,7 +6627,7 @@ class ConnectedToolsDialog(wx.Dialog):
             if error:
                 self._failed(error)
             else:
-                self._fill(rows, select)
+                self._fill(rows, select, refreshed=announce)
             if announce:
                 # With nothing of the user's, the reason, as the list's row says it.
                 self._feedback(self.load_error or (self.list.GetString(len(self.rows))
