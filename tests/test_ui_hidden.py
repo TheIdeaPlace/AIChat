@@ -3553,13 +3553,15 @@ def test_an_empty_session_list_reads_no_sessions_not_unknown(frame, monkeypatch)
 
 
 @msaa
-def test_the_session_list_with_rows_leaves_its_focused_row_to_windows(frame, monkeypatch):
-    # #800: the list said it had focus itself (#647), so after a menu closed NVDA was given the
-    # list and read no row. Windows answers with the row, with focus or without.
+def test_the_session_list_with_rows_says_it_has_focus_so_nvda_reads_the_row_once(frame,
+                                                                                 monkeypatch):
+    # Windows reports focus on the list, then on its row, and NVDA read the row for both
+    # (#647). While the list has focus, its accessible says the list itself has it, as the
+    # dialogs' lists do (#616); without focus, Windows answers.
     accessible = frame.session_list.GetAccessible()
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
     assert frame.session_list.GetCount() == 3
-    assert accessible.GetFocus() == (wx.ACC_NOT_IMPLEMENTED, 0, None)
+    assert accessible.GetFocus() == (wx.ACC_OK, 0, accessible)
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
     assert accessible.GetFocus() == (wx.ACC_NOT_IMPLEMENTED, 0, None)
 

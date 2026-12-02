@@ -301,13 +301,13 @@ EMPTY_LIST_TEXT = "No items"
 
 
 class ListAccessible(wx.Accessible):
-    """Every list box's accessible on Windows: an empty list read as empty, and rows' own text
-    and names (#616, #621, #647, #648, #800).
+    """Every list box's accessible on Windows: one row read once, and an empty list read as
+    empty (#616, #621, #647, #648).
 
-    - **Focus** (#800). Which row has focus is Windows' to answer, as for any list box. From #616
-      and #647 until #800 a list with focus said the list itself had it, so that NVDA, told of
-      focus on the list and then on its row, read the row once on Tab. But with a menu closing,
-      nothing tells of the row again: NVDA asked, was given the list, and read no row at all.
+    - **Focus** (#616, #647). Tabbing to a list box, Windows reports focus on the list, then on
+      its row, and NVDA reads the row for each: on the first it asks the list which row has
+      focus. While the list has focus, this says the list itself has it, which leaves the row
+      to the second report, so it's read once.
     - **Empty** (#621, #648). An empty Windows list box still reports focus on its row 1, which
       doesn't exist, and says row 1 has focus when asked. Every question about that row
       failed, so NVDA read it as "unknown". While the list is empty, row 1 answers as a list
@@ -388,13 +388,12 @@ class ListAccessible(wx.Accessible):
         return (wx.ACC_NOT_IMPLEMENTED, wx.Rect())
 
     def GetFocus(self):
-        """The focused row, as Windows answers, except in an empty list, which has none: then the
-        list itself (see the class docstring).
+        """The list itself while it has focus, not its row (see the class docstring).
 
         wxPython calls this with no arguments and takes (status, child id, child accessible),
         whatever its docstring says; the accessible itself is what wx gives as CHILDID_SELF.
-        Checked through oleacc's accFocus in the test VM: 0 with this, the row's id without."""
-        if self._has_focus() and self._empty():
+        Checked through oleacc's accFocus in the test VM: 0 with focus, the row's id without."""
+        if self._has_focus():
             return (wx.ACC_OK, 0, self)
         return (wx.ACC_NOT_IMPLEMENTED, 0, None)
 
