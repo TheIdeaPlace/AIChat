@@ -539,12 +539,17 @@ STEPS = [
          expect=["project-notes"], refuse=["Turn Off for This Chat"]),
     Step("Connected Tools from elsewhere closed", ["Escape"], expect=["Fix the flaky upload test"]),
     # With none set up (#746) it opens on the line saying why, after the
-    # session tools, and Details says how to add one.
+    # session tools, and Details says it again, as it does any row's text, then
+    # how to add one. Orca reads the line the cursor is on, so that's further
+    # down: past the rest of the text, which wraps, and a blank line.
     Step("Codex Connected Tools, none set up", [], trigger="codex-tools-empty",
          expect=["Connected Tools: Codex review", "Codex has no connected tools set up yet"],
          refuse=["unlabeled", "unlabelled"]),
-    Step("Details says how to add one", ["alt+d"],
-         expect=["Details", "codex mcp add"], refuse=["unlabeled", "unlabelled"]),
+    Step("Details starts with the row's text", ["alt+d"],
+         expect=["Details", "Codex has no connected tools set up yet"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("Down in Details to how to add one", ["Down", "Down", "Down", "Down"],
+         expect=["Codex's connected tools come from", "codex mcp add"]),
     Step("Connected Tools with none closed", ["Escape"], expect=["Fix the flaky upload test"]),
     # A GTK message box is read as "alert Warning" and its text, not its title
     # (CI on #634), so the question is checked, and No, the default, focused.

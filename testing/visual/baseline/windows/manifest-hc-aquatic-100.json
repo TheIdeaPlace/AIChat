@@ -2134,6 +2134,34 @@
    "capture": "PrintWindow",
    "problems": [],
    "about": "Use usage credits? when a Fable turn would be charged to usage credits, Cancel default (#722)"
+  },
+  "codex-tools-empty": {
+   "kind": "dialog",
+   "png": "codex-tools-empty-hc-aquatic-100.png",
+   "json": "codex-tools-empty-hc-aquatic-100.json",
+   "title": "Connected Tools: Codex review",
+   "class": "ConnectedToolsDialog",
+   "size": [
+    700,
+    540
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Codex Connected Tools with none set up: why, and how to add one"
+  },
+  "connected-tools-empty": {
+   "kind": "dialog",
+   "png": "connected-tools-empty-hc-aquatic-100.png",
+   "json": "connected-tools-empty-hc-aquatic-100.json",
+   "title": "Connected Tools: Visual probe",
+   "class": "ConnectedToolsDialog",
+   "size": [
+    700,
+    540
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Tools, Connected Tools in a Claude chat with none: why, and how to add one"
   }
  },
  "seconds": 280.2
