@@ -608,11 +608,13 @@ STEPS = [
     Step("Express Columns, from the session list again", ["alt+v", "c"],
          expect=["Express Columns"]),
     # The button itself: on GTK, Enter in Shown columns also removes the column.
-    Step("Shift+Tab round to OK", ["shift+Tab", "shift+Tab", "shift+Tab"],
-         expect=["OK", "push button"]),
-    Step("OK, back on the Express row", ["Return"], expect=["Express", "chats"],
-         refuse=["Messages in Express", "removed", "columns saved"],
-         expect_dbus=["Express columns unchanged"]),
+    # GTK puts OK last, after Cancel, and only OK says "unchanged", so this
+    # can't pass on Cancel.
+    Step("Shift+Tab round to OK", ["shift+Tab", "shift+Tab"],
+         expect=["OK push button"], refuse=["Cancel push button"]),
+    Step("OK, back on the Express row", ["Return"],
+         expect=["Express", "chats", "Express columns unchanged"],
+         refuse=["Messages in Express", "removed", "columns saved"]),
     Step("Express off", [], trigger="express-off", after_trigger=True,
          expect_dbus=["Express is off"]),
     # Copilot's Auto (#426), last, as the Copilot chat replaces the session
