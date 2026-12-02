@@ -321,8 +321,10 @@ class CodexChats(SoundHost, CodexExtras):
         now = getattr(state, 'model', '')
         names = dict(models)
         current = names.get(now, now or "Copilot's own")
-        chosen = self._change_setting('Change Model', f'Model for {info.title}, now {current}:',
-                                      models, now)
+        # The label alone; when the list can't mark the current model
+        # (Copilot's own, not offered), _change_setting adds it.
+        chosen = self._change_setting('Change Model', f'Model for {info.title}:', models, now,
+                                      now_label=current)
         if chosen is None:
             return
         def done(result, error):
@@ -385,9 +387,10 @@ class CodexChats(SoundHost, CodexExtras):
         from ..providers.copilot_runtime import copilot_managed
         offered = COPILOT_SESSION_MODES + (() if copilot_managed() and not auto_now
                                            else ((COPILOT_AUTO, COPILOT_AUTO_LABEL),))
-        chosen = self._change_setting('Change Permission Mode',
-                                      f'Mode for {info.title}, now {now_name}:',
-                                      offered, '' if blocked else now)
+        # Blocked, or a mode Copilot reports that isn't offered, nothing is
+        # marked "(now)", so _change_setting says it in the label.
+        chosen = self._change_setting('Change Permission Mode', f'Mode for {info.title}:',
+                                      offered, '' if blocked else now, now_label=now_name)
         if chosen is None:
             return False
         folder = record.cwd

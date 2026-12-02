@@ -303,6 +303,14 @@ class ListAccessible(wx.Accessible):
         self._name = name
         self._item_text = item_text
         self._empty_text = empty_text
+        #: The list's description (``set_list_description``): a hint such as
+        #: "Delete removes one", read after its name and role, never in it.
+        self._description = ""
+
+    def GetDescription(self, childId):
+        if not childId and self._description:
+            return (wx.ACC_OK, self._description)
+        return (wx.ACC_NOT_IMPLEMENTED, "")
 
     def _empty(self) -> bool:
         window = self.GetWindow()
@@ -378,6 +386,23 @@ def _list_accessible(listbox: wx.ListBox):
         return None
     listbox._hub_accessible = accessible  # keep it alive
     return accessible
+
+
+def set_list_description(listbox: wx.ListBox, text: str) -> None:
+    """A hint for ``listbox`` ("Delete removes one") as its description, read
+    after its name and role, so the name stays its label, as a native list's
+    is (bld13's acceptance test): MSAA's accDescription on Windows, AXHelp on
+    a Mac, the ATK description on Linux. A count or the current value is
+    never put here: the screen reader says those for a list itself."""
+    if gtk_a11y.IS_LINUX:
+        gtk_a11y.set_description(listbox, text)
+        return
+    if mac_a11y.IS_MACOS:
+        mac_a11y.set_help(listbox, text)
+        return
+    accessible = _list_accessible(listbox)
+    if accessible is not None:
+        accessible._description = text
 
 
 def set_empty_list_text(listbox: wx.ListBox, empty_text: str) -> None:

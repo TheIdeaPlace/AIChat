@@ -559,16 +559,20 @@ def test_focus_is_given_back_only_if_it_isnt_there_already(monkeypatch):
 
 @msaa
 def test_list_hints_reach_jaws_and_nvda(frame, folder):
+    """A list's name is its label and its hint is its description, read
+    after its name and role, as a native list's would be (bld13)."""
     from thechatplace.ui.dialogs import AskAsideDialog, ChatOptionsDialog
     options = ChatOptionsDialog(frame, "Mine", folder)
     aside = AskAsideDialog(frame, "Mine", lambda question, on_event: None)
     try:
-        assert options.folders.GetAccessible().GetName(0) == (
-            wx.ACC_OK, "More folders, Delete removes one")
-        assert aside.history.GetAccessible().GetName(0) == (
-            wx.ACC_OK, "Questions and answers, Enter reads one")
-        # A row is still read as itself.
-        assert options.folders.GetAccessible().GetName(1)[1] == ""
+        folders, history = options.folders.GetAccessible(), aside.history.GetAccessible()
+        assert folders.GetName(0) == (wx.ACC_OK, "More folders")
+        assert folders.GetDescription(0) == (wx.ACC_OK, "Delete removes one")
+        assert history.GetName(0) == (wx.ACC_OK, "Questions and answers")
+        assert history.GetDescription(0) == (wx.ACC_OK, "Enter reads one")
+        # A row is still read as itself, with no description of its own.
+        assert folders.GetName(1)[1] == ""
+        assert folders.GetDescription(1)[0] == wx.ACC_NOT_IMPLEMENTED
     finally:
         options.Destroy()
         aside.Destroy()

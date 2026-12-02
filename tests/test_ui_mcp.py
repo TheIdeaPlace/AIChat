@@ -78,7 +78,7 @@ def test_connected_tools_lists_each_tool_in_words(frame, env, monkeypatch):
 
     def drive(dialog):
         assert dialog.GetTitle() == "Connected Tools: Tools probe"
-        assert dialog.list.GetName() == "Connected tools, 4"
+        assert dialog.list.GetName() == "Connected tools"  # its label; the count is the list's own
         details = dialog.details.GetValue()
         return list(dialog.list.GetStrings()), details
     rows, details = _connected_tools(frame, monkeypatch, drive)
@@ -254,7 +254,7 @@ def test_an_empty_codex_list_says_why_and_how_to_add_one(frame, env, monkeypatch
         assert dialog.list.GetCount() == 1 and dialog.list.GetSelection() == 0
         assert line.startswith("Codex has no connected tools set up yet. The last Claude chat "
                                "you checked has 4 connected tools.")
-        assert dialog.list.GetName() == "Connected tools, 0"  # a label, never the message
+        assert dialog.list.GetName() == "Connected tools"  # its label, never the message
         details = dialog.details.GetValue()
         assert "codex mcp add" in details and GUIDE_SECTION in details
         assert details.endswith(host.note())
