@@ -3269,13 +3269,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if cached is None or cached[0] != (message.label, message.text, message.cost):
             spoken = announce.spoken_markdown(message.text, describe_code=True) \
                 or message.first_line()
-            said = self._with_cost(f"{message.label}: {spoken}", message)
+            said = self._words_with_cost(f"{message.label}: {spoken}", message)
             cached = ((message.label, message.text, message.cost), said)
             self._spoken[message.key] = cached
         return cached[1]
 
     @staticmethod
-    def _with_cost(said: str, message: ChatMessage) -> str:
+    def _words_with_cost(said: str, message: ChatMessage) -> str:
         """``said`` with a reply's cost as its last words (#692)."""
         if not message.cost:
             return said
@@ -3290,7 +3290,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if self.speech.full_messages_in_list:
             return self._message_words(message)
         first = message.first_line()
-        return self._with_cost(f"{message.label}: {one_line(first, 300) or first}", message)
+        return self._words_with_cost(f"{message.label}: {one_line(first, 300) or first}", message)
 
     def _write_held_row(self):
         """The messages list's row that was held while you were on it

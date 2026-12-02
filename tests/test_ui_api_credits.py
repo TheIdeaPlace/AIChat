@@ -1290,6 +1290,7 @@ def _chat_rows(frame):
 
 
 def test_each_reply_ends_with_its_cost_even_when_it_isnt_said(frame, env, monkeypatch, folder):
+    frame.speech.full_messages_in_list = False  # rows are first lines (#799)
     add_key()
     asked(frame, monkeypatch)
     frame.speech.api_say_cost = False  # Settings only stops it being said

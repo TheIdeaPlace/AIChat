@@ -321,6 +321,7 @@ def tab_order(frame):
 
 
 def test_desktop_session_loads_in_the_same_window(frame, env):
+    frame.speech.full_messages_in_list = False  # rows are first lines (#799)
     add_transcript(env, "C:\\G\\Repo", "cli-a", [
         user_text("Please check the build"),
         assistant_block(text_block("It passes.\nAll green."), "m1"),
@@ -512,6 +513,7 @@ def test_missing_transcript_says_so(frame):
 
 
 def test_tool_activity_toggle_keeps_the_place(frame, env):
+    frame.speech.full_messages_in_list = False  # rows are first lines (#799)
     add_transcript(env, "C:\\G\\Repo", "cli-a", [
         user_text("q"),
         assistant_block(tool_use_block("Bash", {"command": "ls"}, "t1"), "m1"),
@@ -3430,7 +3432,8 @@ def test_screen_reader_reads_whole_messages_in_the_list(frame, env):
     select(frame, "Quiet one")
     frame.on_open_session()
     assert pump(lambda: frame._chat_loaded and frame.chat_list.GetCount() == 2)
-    assert frame.chat_list.GetString(1) == "Claude: ## Result"  # the row shows the first line
+    assert frame.chat_list.GetString(1) == (  # the same words as its name (#799)
+        "Claude: Result. It passes. tests: 352. Code block, Python, 1 line. Ship it.")
     accessible = frame.chat_list._hub_accessible
     assert accessible.GetName(2) == (wx.ACC_OK, "Claude: Result. It passes. tests: 352. "
                                                 "Code block, Python, 1 line. Ship it.")
@@ -3461,7 +3464,8 @@ def test_voiceover_reads_whole_messages_in_the_list(frame, env):
     select(frame, "Quiet one")
     frame.on_open_session()
     assert pump(lambda: frame._chat_loaded and frame.chat_list.GetCount() == 2)
-    assert frame.chat_list.GetString(1) == "Claude: ## Result"  # the row shows the first line
+    assert frame.chat_list.GetString(1) == (  # the same words as its name (#799)
+        "Claude: Result. It passes. tests: 352. Code block, Python, 1 line. Ship it.")
     _shown_for_voiceover(frame)
     assert mac_a11y.row_text(frame.chat_list, 1) == ("Claude: Result. It passes. tests: 352. "
                                                      "Code block, Python, 1 line. Ship it.")
@@ -3547,15 +3551,13 @@ def test_an_empty_session_list_reads_no_sessions_not_unknown(frame, monkeypatch)
 
 
 @msaa
-def test_the_session_list_with_rows_says_it_has_focus_so_nvda_reads_the_row_once(frame,
-                                                                                 monkeypatch):
-    # Windows reports focus on the list, then on its row, and NVDA read the row for both
-    # (#647). While the list has focus, its accessible says the list itself has it, as the
-    # dialogs' lists do (#616); without focus, Windows answers.
+def test_the_session_list_with_rows_leaves_its_focused_row_to_windows(frame, monkeypatch):
+    # #800: the list said it had focus itself (#647), so after a menu closed NVDA was given the
+    # list and read no row. Windows answers with the row, with focus or without.
     accessible = frame.session_list.GetAccessible()
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
     assert frame.session_list.GetCount() == 3
-    assert accessible.GetFocus() == (wx.ACC_OK, 0, accessible)
+    assert accessible.GetFocus() == (wx.ACC_NOT_IMPLEMENTED, 0, None)
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
     assert accessible.GetFocus() == (wx.ACC_NOT_IMPLEMENTED, 0, None)
 
@@ -5048,6 +5050,7 @@ def test_empty_parts_and_the_update_button_going_away(frame, env):
 
 
 def test_queued_messages_are_in_the_list_to_edit_or_remove(frame, env, fake_runner, monkeypatch):
+    frame.speech.full_messages_in_list = False  # rows are first lines (#799)
     _start(frame, fake_runner)
     for text in ("second", "third"):
         frame.reply_text.SetValue(text)
@@ -5110,6 +5113,7 @@ def test_queued_before_the_transcript_exists_is_not_acted_on(frame, env, fake_ru
 
 def test_new_messages_go_in_above_the_queue_without_rewriting_the_list(
         frame, env, fake_runner, monkeypatch):
+    frame.speech.full_messages_in_list = False  # rows are first lines (#799)
     path = add_transcript(env, "C:\\G\\Scratch", "own-1", [user_text("first")])
     _start(frame, fake_runner)
     frame._refresh_chat()
@@ -14018,6 +14022,7 @@ def test_agent_conversation_dialog_keeps_choices_as_chats_change(app, monkeypatc
     finally:
         parent.Destroy()
 def test_copilot_history_opens_read_only_from_its_session_folder(frame, tmp_path):
+    frame.speech.full_messages_in_list = False  # rows are first lines (#799)
     import json
     from thechatplace.providers.claude import ClaudeConversations
     from thechatplace.providers.copilot import CopilotProvider
@@ -15971,6 +15976,7 @@ def test_steer_on_a_queued_message_after_the_turn_ended_says_so(frame, env, fake
 
 def test_a_steered_message_is_a_row_until_the_chat_has_it(frame, env, fake_runner):
     # Readable once sent, like a queued message (#238).
+    frame.speech.full_messages_in_list = False  # rows are first lines (#799)
     from thechatplace.transcript import USER, ChatMessage
     _start_steering(frame, fake_runner)
     frame.reply_text.SetValue("Also update the README")
