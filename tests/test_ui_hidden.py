@@ -4609,6 +4609,50 @@ def _load_code(frame, env):
     assert pump(lambda: frame._chat_loaded and frame.chat_list.GetCount() == 3)
 
 
+def test_a_message_rows_text_and_name_are_the_same_words(frame, env):
+    """#799: JAWS read a row's text, the raw first line ("## Results"), on
+    arriving in a chat, and its name, the whole message in words, on arrowing.
+    They're one text now; with only first lines read, the first line clean."""
+    add_transcript(env, "C:\\G\\Repo", "cli-a", [
+        user_text("How did it go?"),
+        assistant_block(text_block("## Test results\n\n**12 of 12** passed."), "m1")])
+    select(frame, "Quiet one")
+    frame.on_open_session()
+    assert pump(lambda: frame._chat_loaded and frame.chat_list.GetCount() == 2)
+    words = "Claude: Test results. 12 of 12 passed."
+    assert frame.chat_list.GetString(1) == frame._message_item_text(1) == words
+    frame.speech.full_messages_in_list = False
+    frame._row_basis = {}
+    frame._rebuild_chat_list()
+    assert frame._message_item_text(1) is None  # its name is its own text
+    assert "#" not in frame.chat_list.GetString(1)
+    assert frame.chat_list.GetString(1).startswith("Claude: Test results")
+
+
+def test_the_message_you_are_on_isnt_rewritten_as_it_grows(frame, env, monkeypatch):
+    """#799: a row holds its whole message, so a reply being written would
+    change the row under focus with every piece, and be read each time. It's
+    held until you leave it; another row changes at once, and so does yours
+    when its first line changes."""
+    _load_code(frame, env)
+    monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: True)
+    frame.chat_list.SetSelection(1)
+    before = frame.chat_list.GetString(1)
+    frame._chat_messages[1] = dataclasses.replace(
+        frame._chat_messages[1], text=frame._chat_messages[1].text + "\n\nAnd more.")
+    frame._rebuild_chat_list()
+    assert frame.chat_list.GetString(1) == before and frame._row_held
+    assert frame._message_item_text(1).endswith("And more.")  # read afresh on arrowing
+    frame.chat_list.SetSelection(0)
+    frame._on_chat_list_moved(wx.CommandEvent(wx.wxEVT_LISTBOX, frame.chat_list.GetId()))
+    assert pump(lambda: frame.chat_list.GetString(1).endswith("And more."))
+    assert not frame._row_held and frame.chat_list.GetSelection() == 0
+    frame.chat_list.SetSelection(1)
+    frame._chat_messages[1] = dataclasses.replace(frame._chat_messages[1], text="Rewritten.")
+    frame._rebuild_chat_list()
+    assert frame.chat_list.GetString(1) == "Claude: Rewritten."
+
+
 def test_code_blocks_are_described_listed_and_copied(frame, env, monkeypatch):
     _load_code(frame, env)
     assert frame._message_item_text(1) == ("Claude: Two ways. Code block, Python, 1 line. or. "

@@ -134,7 +134,7 @@ from .mcp_host import ClaudeConnectedTools
 from ..claude_mcp import (ElicitationRequest, elicitation_response, init_servers,
                           is_web_url, problems_short, problems_text)
 from ..rendering import html_page, message_page
-from ..ui_text import (markdown_as_text, set_your_keys, shortcuts_html, update_item_label,
+from ..ui_text import (markdown_as_text, one_line, set_your_keys, shortcuts_html, update_item_label,
                        your_key,
                        update_item_spoken, key_name)
 from .dialogs import (ALLOW, ALLOW_SESSION, ID_PLAIN_TEXT, PLAN_HOLD, AboutYouDialog, BackupScheduleDialog,
@@ -911,9 +911,15 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self.chat_list = wx.ListBox(root, style=wx.LB_SINGLE, name="Messages")
         self.chat_list.SetMinSize(dip(self, LIST_MIN_WIDTH))  # see session_list
         set_accessible_name(self.chat_list, "Messages")
-        # Each row shows the first line; the screen reader reads it whole (#11).
+        # Each row is the message in words, its text and its name alike (#11,
+        # #799): whole, or its first line if Settings says so.
         set_list_items_accessible(self.chat_list, self.chat_list.GetName,
                                   self._message_item_text, empty_text="No messages")
+        #: Each row's first line when it was last written, and whether the
+        #: row you're on is waiting to be (_rebuild_chat_list).
+        self._row_basis: Dict[str, str] = {}
+        self._row_held = False
+        self.chat_list.Bind(wx.EVT_LISTBOX, self._on_chat_list_moved)
         self._spoken: Dict[str, tuple] = {}  # message key -> (text, spoken words)
         vsizer.Add(self.chat_list, 2, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
         self.chat_list.Bind(wx.EVT_CONTEXT_MENU, self._on_message_menu)
@@ -2815,6 +2821,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         event.Skip()
         if self._pending_messages_label is not None:
             self._set_messages_label(self._pending_messages_label)
+        if self._row_held:
+            wx.CallAfter(self._write_held_row)
 
     def _on_chat_timer(self, _event=None):
         self._sound_tick()
@@ -3161,8 +3169,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if self._express_open:
             return  # the list is Express's (#737); no chat is loaded
         visible = self._visible_messages()
-        lines = [m.list_line() for m in visible] or ["No messages yet."]
+        lines = [self._message_row(m) for m in visible] or ["No messages yet."]
         keys = [m.key for m in visible]
+        # Each row's first line as written: what decides whether the row
+        # you're on is rewritten. Its whole text grows with every piece of a
+        # reply, and a rewritten row under focus is read again (#799).
+        basis = {m.key: m.list_line() for m in visible}
+        held = False
         index = self.chat_list.GetSelection()
         old_keys = self._chat_keys
         selected_key = keep_key or (old_keys[index] if 0 <= index < len(old_keys) else None)
@@ -3176,8 +3189,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 and body[: len(old_body)] == old_body and len(current) == len(old_keys)
                 and old_keys[: len(old_body)] == old_body):
             for i, line in enumerate(lines[: len(old_body)]):
-                if current[i] != line:
-                    set_row_text(self.chat_list, i, line)
+                if current[i] == line:
+                    continue
+                if (i == index and self.chat_list.HasFocus()
+                        and self._row_basis.get(keys[i]) == basis[keys[i]]):
+                    held = True  # written once you leave it (_write_held_row)
+                    continue
+                set_row_text(self.chat_list, i, line)
             if len(body) > len(old_body):
                 self.chat_list.Insert(lines[len(old_body):len(body)], len(old_body))
             tail_start = len(body)
@@ -3206,6 +3224,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             else:
                 self.chat_list.SetSelection(self._nearest_visible(selected_key, keys))
         self._chat_keys = keys
+        self._row_basis, self._row_held = basis, held
         refresh_list_item(self.chat_list)  # Linux: the rest of the row's message, for Orca
 
     def _nearest_visible(self, key: Optional[str], visible_keys: List[str]) -> int:
@@ -3239,22 +3258,50 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         visible = self._visible_messages()
         if index >= len(visible) or visible[index].key != self._chat_keys[index]:
             return None  # the list and the messages are mid-update
-        message = visible[index]
+        return self._message_words(visible[index])
+
+    def _message_words(self, message: ChatMessage) -> str:
+        """The whole message as one line of words, with who said it: a row's
+        text and its name with Settings reading messages whole (#799)."""
         # Keyed by label too: a steering row's label says where it is, and
         # changes while its text doesn't (#238).
         cached = self._spoken.get(message.key)
         if cached is None or cached[0] != (message.label, message.text, message.cost):
             spoken = announce.spoken_markdown(message.text, describe_code=True) \
                 or message.first_line()
-            said = f"{message.label}: {spoken}"
-            if message.cost:
-                # A reply's cost is its last words (#692), as in its row.
-                said = said.rstrip()
-                said = (f"{said}{'' if said.endswith(('.', '!', '?', '…', ':')) else '.'}"
-                        f" {message.cost}")
+            said = self._with_cost(f"{message.label}: {spoken}", message)
             cached = ((message.label, message.text, message.cost), said)
             self._spoken[message.key] = cached
         return cached[1]
+
+    @staticmethod
+    def _with_cost(said: str, message: ChatMessage) -> str:
+        """``said`` with a reply's cost as its last words (#692)."""
+        if not message.cost:
+            return said
+        said = said.rstrip()
+        return f"{said}{'' if said.endswith(('.', '!', '?', '…', ':')) else '.'} {message.cost}"
+
+    def _message_row(self, message: ChatMessage) -> str:
+        """A message's row as it's shown (#799): the same words as its name,
+        so JAWS, which reads the row's text on arriving and its name on
+        arrowing, reads one thing. With Settings reading only first lines,
+        the first line without its markdown marks."""
+        if self.speech.full_messages_in_list:
+            return self._message_words(message)
+        first = message.first_line()
+        return self._with_cost(f"{message.label}: {one_line(first, 300) or first}", message)
+
+    def _write_held_row(self):
+        """The messages list's row that was held while you were on it
+        (_rebuild_chat_list) is written, now that you've left it."""
+        if not self._gone() and self._row_held and self._open is not None:
+            self._rebuild_chat_list()
+
+    def _on_chat_list_moved(self, event):
+        event.Skip()
+        if self._row_held:
+            wx.CallAfter(self._write_held_row)
 
     def _selected_message(self) -> Optional[ChatMessage]:
         """The selected message, only while the list shows the messages (not
@@ -8795,6 +8842,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             if previous_providers != (self.speech.includes_codex(), self.speech.copilot_enabled)
             else ""))
         self._express_settings_changed(before)  # Express on, off, or its count (#737)
+        if (before.full_messages_in_list != self.speech.full_messages_in_list
+                and self._open is not None and self._chat_keys):
+            self._row_basis = {}  # every row is rewritten, the one you're on too
+            self._rebuild_chat_list()
         # The Remote Control default shows in rows and the heading (#96).
         self.refresh_sessions()
         self._update_heading()
