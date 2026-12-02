@@ -774,7 +774,8 @@ def test_a_hidden_or_deleted_chat_still_leaves(frame, env, focus, where, how):
 @pytest.mark.parametrize("where", [None, "chat_list"])
 def test_a_chat_whose_status_leaves_the_view_stays_while_you_are_on_it(frame, env, focus, where):
     """In Show Sessions, Needs You, the chat you're on is answered: it stays,
-    as the session list's row does, until you hide it or change the view."""
+    wherever the focus is, until you hide it or change the view. (The session
+    list keeps its own row only while it has the focus, and not on F5.)"""
     from thechatplace.sessions import IDLE, NEEDS_YOU, VIEW_NEEDS_YOU, VIEW_WORKING
     replies(env)
     frame.speech.session_view = VIEW_NEEDS_YOU
@@ -819,7 +820,7 @@ def test_rewriting_the_row_above_keeps_focus_on_the_selected_row(frame, env):
         assert caret() == 7
         listbox.SetString(5, "Row 5, plain SetString")
         assert listbox.GetSelection() == 7 and caret() == 6, "the bug this guards against"
-        # Afresh: selecting the same row again doesn't move a caret back.
+        # Afresh, with the caret on the selected row again.
         listbox.Set([f"Row {n}" for n in range(8)])
         listbox.SetSelection(7)
         assert caret() == 7
@@ -831,6 +832,63 @@ def test_rewriting_the_row_above_keeps_focus_on_the_selected_row(frame, env):
         listbox.SetSelection(4)
         set_row_text(listbox, 3, "Row 3 again")
         assert listbox.GetSelection() == 4 and caret() == 4
+
+
+@pytest.mark.skipif(wx.Platform != "__WXMSW__", reason="Windows' list box caret")
+def test_select_row_puts_windows_caret_back(frame, env):
+    """What Windows does, so select_row's reasons stay true: a row deleted
+    above the selected one moves the selection and not the caret, and
+    LB_SETCARETINDEX can't move it, but selecting the same row again does."""
+    import ctypes
+    from thechatplace.platform_paths import list_box_caret
+    from thechatplace.ui.a11y import select_row
+    for listbox in (frame.chat_list, frame.session_list):
+        handle = listbox.GetHandle()
+        state = lambda: (listbox.GetSelection(), list_box_caret(handle))  # noqa: B023,E731
+        for count, on, gone, broken in ((5, 1, [0], (0, 1)), (8, 4, [1, 0], (2, 4))):
+            listbox.Set([f"Row {n}" for n in range(count)])
+            listbox.SetSelection(on)
+            assert state() == (on, on)
+            for row in gone:
+                listbox.Delete(row)
+            assert state() == broken, "the bug this guards against"
+            assert ctypes.windll.user32.SendMessageW(handle, 0x019E, broken[0], 0) == -1
+            assert state() == broken  # LB_SETCARETINDEX did nothing
+            select_row(listbox, broken[0])
+            assert state() == (broken[0], broken[0])
+
+
+def test_select_row_leaves_a_row_already_selected_alone(frame, env, monkeypatch):
+    from thechatplace.ui.a11y import select_row
+    frame.chat_list.Set(["One", "Two", "Three"])
+    frame.chat_list.SetSelection(1)
+    selected = []
+    real = frame.chat_list.SetSelection
+    monkeypatch.setattr(frame.chat_list, "SetSelection",
+                        lambda row: (selected.append(row), real(row)))
+    select_row(frame.chat_list, 1)
+    assert selected == []
+    select_row(frame.chat_list, 2)
+    assert selected == [2] and frame.chat_list.GetSelection() == 2
+
+
+@pytest.mark.parametrize("on", [1, 2])
+def test_a_chat_gone_from_above_leaves_the_focus_on_your_row(frame, env, on):
+    """While you're in Express (the order held), the first chat is hidden:
+    you're still on your chat, and so is Windows' caret, not on the row
+    below it, which a screen reader would read and arrowing start from."""
+    from thechatplace.platform_paths import list_box_caret
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    mine = frame._express_keys[on]
+    frame.chat_list.SetSelection(on)
+    frame.hidden.hide(frame._express_keys[0])
+    frame._express_fill(frozen=True)
+    assert len(frame._express_keys) == 2 and still_on(frame, mine)
+    assert frame.chat_list.GetSelection() == on - 1
+    if wx.Platform == "__WXMSW__":
+        assert list_box_caret(frame.chat_list.GetHandle()) == on - 1
 
 
 

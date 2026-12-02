@@ -5,7 +5,10 @@ import re
 
 import wx
 
+from .. import platform_paths
 from . import default_button, gtk_a11y, mac_a11y
+
+
 def set_row_text(listbox, row: int, text: str) -> None:
     """Row ``row`` of ``listbox`` rewritten as ``text``, every list's one way
     of doing it. On Windows, wx rewrites a list box's row by deleting it and
@@ -14,12 +17,12 @@ def set_row_text(listbox, row: int, text: str) -> None:
     (its focus) back onto the row above, where it stayed while the selection
     didn't. Measured in the test VM and on CI: only with the last row
     selected, whatever row above is rewritten (bld02's acceptance test heard
-    the row above read on Express's last row, and Enter act on the last). A
-    single-selection list box's caret can't be set back on its own
-    (LB_SETCARETINDEX is for multiple selection), so it's never let move: for
-    that one case a blank row is added after the last while the row is
-    rewritten, and taken away again, so the selected row is never the last
-    one. Any other control, or any other system, just has its text set."""
+    the row above read on Express's last row, and Enter act on the last).
+    Selecting the row again would put the caret back (``select_row``), but
+    here it's never let move, so there's no focus change to be read: for that
+    one case a blank row is added after the last while the row is rewritten,
+    and taken away again, so the selected row is never the last one. Any
+    other control, or any other system, just has its text set."""
     last = (wx.Platform == "__WXMSW__" and isinstance(listbox, wx.ListBox)
             and row < listbox.GetSelection() == listbox.GetCount() - 1)
     if not last:
@@ -32,6 +35,24 @@ def set_row_text(listbox, row: int, text: str) -> None:
         listbox.Delete(spare)
     finally:
         listbox.Thaw()
+
+
+def select_row(listbox, row: int) -> None:
+    """``row`` selected, with Windows' caret (its focus, what a screen reader
+    reads) on it too, and nothing done if both already are: selecting a row
+    again can be read twice. For after rows are deleted or added: deleting a
+    row above the selected one, or adding one, moves Windows' selection with
+    its row but leaves the caret where it was, on a neighbour, so GetSelection
+    alone says all is well. Selecting the same row again puts the caret back;
+    LB_SETCARETINDEX does nothing to a single-selection list box. All measured
+    on CI (``test_select_row_puts_windows_caret_back``). GTK and a Mac have no
+    such caret: there only the selection is looked at (#634)."""
+    if listbox.GetSelection() == row:
+        caret = (platform_paths.list_box_caret(listbox.GetHandle())
+                 if isinstance(listbox, wx.ListBox) else None)
+        if caret is None or caret == row:
+            return
+    listbox.SetSelection(row)
 
 
 class _NamedAccessible(wx.Accessible):

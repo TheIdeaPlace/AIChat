@@ -32,7 +32,7 @@ from ..sessions import (EXPRESS_FIELD_IDS, EXPRESS_FIELDS, DEFAULT_EXPRESS_FIELD
                         clean_express_fields,
                         field_short_name, in_view)
 from ..transcript import ASSISTANT, ChatMessage
-from .a11y import refresh_list_item, set_accessible_name, set_row_text
+from .a11y import refresh_list_item, select_row, set_accessible_name, set_row_text
 from .dialogs import ContinueHereQuestionDialog, ExpressReplyDialog, SessionColumnsDialog
 
 #: Not a chat's open generation (they count up from 0): a chat Express got
@@ -209,9 +209,11 @@ class ExpressView:
 
     def _express_shown(self, selected) -> List[SessionInfo]:
         """The chats the session list shows, and the one you're on if only
-        its status took it out of the view (it stopped needing you), as the
-        session list keeps its own row. Hidden, archived, deleted, moved out
-        of the group shown, or a view or filter you've changed: it goes."""
+        its status took it out of the view (it stopped needing you). The
+        session list keeps its own row too, but only while it has the focus
+        and on an ordinary refresh, not F5; here it's wherever the focus is.
+        Hidden, archived, deleted, moved out of the group shown, or a view or
+        filter you've changed: it goes."""
         sessions = list(self._snapshot.sessions)
         shown = self._in_current_view(sessions)
         view = self.speech.session_view
@@ -286,11 +288,10 @@ class ExpressView:
                     self._express_set_row(i, lines[i])
             if len(keys) > len(kept):
                 self.chat_list.Append(lines[len(kept):])
-            if selected in keys:
-                if self.chat_list.GetSelection() != keys.index(selected):
-                    self.chat_list.SetSelection(keys.index(selected))
-            else:
-                self.chat_list.SetSelection(min(max(index, 0), len(keys) - 1))
+            # By select_row: a row gone from above yours leaves Windows' caret
+            # on the row below it, though the selection is right.
+            select_row(self.chat_list, keys.index(selected) if selected in keys
+                       else min(max(index, 0), len(keys) - 1))
         elif (keys and not select_first and set(keys) == set(self._express_keys)
                 and len(keys) == len(self._express_keys) and selected in keys):
             # The same chats in another order (Sort Express): rewritten where
