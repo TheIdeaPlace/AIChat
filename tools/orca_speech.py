@@ -616,7 +616,7 @@ STEPS = [
     Step("OK, the row with its age", ["Return"],
          expect=["Fix the flaky upload test", "active", "Express columns saved"]),
     Step("Escape, back on the Express row", ["Escape"], expect=["Express", "chats"]),
-    Step("Express Columns, from the session list",["alt+v", "c"], expect=["Express Columns"],
+    Step("Express Columns, from the session list", ["alt+v", "c"], expect=["Express Columns"],
          refuse=["unlabeled", "unlabelled"]),
     Step("Escape closes it, back on the Express row", ["Escape"], expect=["Express", "chats"],
          refuse=["Messages in Express"]),
