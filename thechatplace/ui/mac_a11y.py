@@ -560,8 +560,7 @@ def _install_row_text() -> bool:
     list's ``item_text``, once (#11).
 
     VoiceOver reads a row of the list's table from the row's one cell, an
-    ``NSTableViewCellProxy`` whose AXValue is the row's text as drawn: for the
-    messages list, a message's first line. Labelling the rows doesn't work, as
+    ``NSTableViewCellProxy`` whose AXValue is the row's text as drawn. Labelling the rows doesn't work, as
     the table makes new row and cell objects each time it's asked, so a label
     set on one is gone by the next question. Instead the proxy class's
     ``accessibilityAttributeValue:`` is replaced: for AXValue, a cell in a

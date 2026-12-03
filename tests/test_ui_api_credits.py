@@ -1290,6 +1290,7 @@ def _chat_rows(frame):
 
 
 def test_each_reply_ends_with_its_cost_even_when_it_isnt_said(frame, env, monkeypatch, folder):
+    frame.speech.full_messages_in_list = False  # rows are first lines (#799)
     add_key()
     asked(frame, monkeypatch)
     frame.speech.api_say_cost = False  # Settings only stops it being said
@@ -1323,7 +1324,7 @@ def test_each_reply_ends_with_its_cost_even_when_it_isnt_said(frame, env, monkey
     assert transcript.read_bytes() == before
     # A subscription chat's replies have no cost line.
     open_chat(frame, "own-1")
-    assert pump(lambda: "Claude: Hi" in _chat_rows(frame))
+    assert pump(lambda: "Claude: Hi." in _chat_rows(frame))  # whole messages again (#799)
     assert not any("Cost:" in row for row in _chat_rows(frame))
 
 
