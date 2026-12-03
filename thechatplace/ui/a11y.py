@@ -283,7 +283,7 @@ def set_accessible_name(control: wx.Window, label: str, read_only_box: bool = Fa
 
 #: The text wx gives the window of a panel, or of a scrolling area, when the app
 #: gives none: wx's own name for it, never anything meant to be read.
-WX_PANEL_TEXT = wx.PanelNameStr  # "panel"
+WX_PANEL_TEXT = "panel"
 
 
 def _unname_panels_around(control: wx.Window) -> None:

@@ -18,13 +18,15 @@ from thechatplace.ui.a11y import set_accessible_name  # noqa: E402
 def _asked_from_outside(hwnds):
     """{hwnd: (MSAA role, MSAA name, UI Automation control type, its name)},
     asked from a thread of its own while the windows' thread answers."""
+    # Here, not in the thread: its first import makes the importing thread's
+    # COM single-threaded, and then the thread couldn't be what it needs to be.
+    import comtypes
+    import comtypes.client
     found, failed = {}, []
 
     def ask():
-        import comtypes
-        import comtypes.client
-        comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
         try:
+            comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
             oleacc = comtypes.client.GetModule("oleacc.dll")
             uia = comtypes.client.GetModule("UIAutomationCore.dll")
             automation = comtypes.client.CreateObject(
@@ -70,6 +72,7 @@ def test_naming_a_box_unnames_every_panel_around_it_but_not_the_dialog(app):
         # What wx does, so the reason for this stays true.
         assert (area.GetLabel(), inner.GetLabel()) == ("panel", "panel")
         set_accessible_name(box, "Notes")
+        assert (area.GetLabel(), inner.GetLabel()) == ("", "")
         assert dialog.GetTitle() == "Panels probe" and titled.GetLabel() == "Named on purpose"
         found = _asked_from_outside([area.GetHandle(), inner.GetHandle()])
         assert [names[1::2] for names in found.values()] == [("", ""), ("", "")]
