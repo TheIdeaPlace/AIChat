@@ -220,6 +220,21 @@ def test_from_a_status_bar_button_that_goes_the_focus_moves_once(frame, env, key
     assert keys.given == ["message"]  # the button isn't there yet: the bar's first part
 
 
+def test_alt_enter_in_express_is_the_chats_properties(frame, env, keys, monkeypatch):
+    """It said "No message selected." (found by Orca's steps, on every platform)."""
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    row_of(frame, "Blocked one")
+    keys.on("chat_list")
+    shown = []
+    monkeypatch.setattr(frame, "_show_properties", lambda title, *a, **k: shown.append(title))
+    env["feedback"].clear()
+    frame._run_command("properties")
+    assert pump(lambda: shown)
+    assert shown == ["Properties of Blocked one"] and not env["feedback"]
+
+
 def test_held_down_the_key_goes_one_way_once(frame, env, keys, monkeypatch):
     """Its repeats are taken before the menu's accelerator can have them."""
     open_chat(frame, env)

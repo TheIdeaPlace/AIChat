@@ -161,9 +161,9 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
 - **In Express**, Up, Down, Home and End move between the chats. **Enter** opens that chat, as
   Enter on it in the session list does. **Shift+Enter** reads its whole latest reply (the row
   shows only the start of it; with Settings reading whole messages in the list, a screen reader
-  hears more). **Ctrl+C** copies that reply. **Escape** goes back to the session list, on the
-  Express row; Express stays in the messages until you open a chat, and Enter on its row comes
-  back to it, in order again.
+  hears more). **Ctrl+C** copies that reply. **Alt+Enter** shows the chat's Properties. **Escape**
+  goes back to the session list, on the Express row; Express stays in the messages until you open
+  a chat, and Enter on its row comes back to it, in order again.
 - **Go to Express.** **View, Go to Express** (Ctrl+4, Cmd+4 on a Mac) opens Express from anywhere
   in the window, on its first chat. Press it again in Express to go back to where you were: the
   same chat opens again, with focus in the control you left, or the nearest to it, if it's gone.

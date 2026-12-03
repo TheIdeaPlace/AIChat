@@ -3742,10 +3742,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         """Session, Properties (Alt+Enter, #214): the focused message's
         properties in the messages list; anywhere else, the session's
         (_selected_session: the highlighted one in the session list, else
-        the loaded one). A session's need its whole transcript read, so
+        the loaded one, or in Express the chat you're on). A session's need its whole transcript read, so
         that's done in the background and the dialog opens when it's read."""
         returning_to = wx.Window.FindFocus()
-        if returning_to is self.chat_list:
+        if returning_to is self.chat_list and not self._express_open:
             message = self._selected_message()
             if message is None:
                 self._feedback("No message selected.")
