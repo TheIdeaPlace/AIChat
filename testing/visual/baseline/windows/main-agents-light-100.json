@@ -128,7 +128,7 @@
     323
    ],
    "best": [
-    633,
+    3889,
     79
    ],
    "depth": 1,
@@ -137,7 +137,7 @@
    "problems": [],
    "items": [
     "You, to Claude 1: Make the uploader flush before it signals.",
-    "Claude 1: ## What changed",
+    "Claude 1: What changed. The upload test failed one run in ten because it read the progress file before the writer had flushed it. It now waits for the writer to say it's done. uploader.py: flush and close before signalling. test_upload.py: wait on the signal, not on a sleep. Code block, Python, 4 lines. File Lines added Lines removed. uploader.py 4 1 test_upload.py 6 3. See the issue for the history. A long line follows so wrapping shows: wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping.",
     "Relay: Setup sent to Claude 2: who the other agent is, the roles, and to end with DONE when the work is finished.",
     "Relay: Claude 1's reply passed to Claude 2, with your changes. Enter reads what went.",
     "Claude 2: One problem: close() can run twice when the upload is cancelled. Guard it with a flag."
@@ -262,7 +262,7 @@
   {
    "class": "Button",
    "name": "button",
-   "label": "A&ttach Files...",
+   "label": "Attach F&iles...",
    "rect": [
     662,
     525,
