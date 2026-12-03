@@ -5486,8 +5486,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return f"{nothing} If a chat asked you something in its reply, press R on its row to reply."
         if self._open is not None and not self._can_edit(self._open):
             return f"No request is waiting here. {self._read_only_note(self._open)}"
-        return key_name(f"{nothing} If a chat asked you something in its reply, type your "
-                        f"answer in the reply box ({your_key('Ctrl+3')}).")
+        # With no chat open there's no reply box on screen: open it first.
+        opening = "open it and " if self._open is None else ""
+        return key_name(f"{nothing} If a chat asked you something in its reply, {opening}type "
+                        f"your answer in the reply box ({your_key('Ctrl+3')}).")
 
     def _answer_claude(self, session_id: str):
         request = self._pending[session_id][0]

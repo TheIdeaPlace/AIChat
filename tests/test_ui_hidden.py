@@ -1965,11 +1965,14 @@ NOTHING_TO_ANSWER = key_name("No session is waiting for an answer. If a chat ask
                              "in its reply, type your answer in the reply box (Ctrl+3).")
 
 
-def test_nothing_to_answer_with_no_chat_open_points_to_the_reply_box(frame, env):
+def test_nothing_to_answer_with_no_chat_open_says_to_open_it(frame, env):
     settle(frame)
     assert frame._open is None
     frame.on_answer()
-    assert env["feedback"][-1] == NOTHING_TO_ANSWER
+    # No reply box is on screen, so it says to open the chat first.
+    assert env["feedback"][-1] == key_name(
+        "No session is waiting for an answer. If a chat asked you something in its reply, open "
+        "it and type your answer in the reply box (Ctrl+3).")
 
 
 def test_nothing_to_answer_in_a_read_only_chat_says_where_to_reply(frame, env):
