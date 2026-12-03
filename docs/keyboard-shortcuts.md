@@ -56,6 +56,7 @@ This guide uses Windows key names. On a Mac, use Command (Cmd) for Ctrl, Option 
 | Shift+Enter in Express | Read that chat's whole latest reply |
 | R in Express | Reply to that chat, in a box named for it: Enter sends, Shift+Enter starts a new line, and you stay in Express |
 | Ctrl+C in Express | Copy that chat's latest reply |
+| Alt+Enter in Express | That chat's Properties |
 | Escape in Express | Back to the session list, on the Express row |
 
 ## Messages
@@ -105,7 +106,7 @@ This guide uses Windows key names. On a Mac, use Command (Cmd) for Ctrl, Option 
 | Ctrl+Shift+Y | Ask Aside (Claude and Codex chats): a quick question about the selected (or loaded) chat, answered without the question or answer being added to it; Ctrl+Enter asks, and the answer is read and goes in the Answer box |
 | Ctrl+Shift+K | What AI knows about you: choose Claude or Codex, then read local instructions, memories, skills and settings, or open them in your editor |
 | Ctrl+Shift+P | Prompts: your saved prompts, to use (Enter puts one in the reply box), add, edit, reorder or delete |
-| Alt+Enter | Properties: what can be known about the selected session (or, in the messages, the selected message), one line each; Ctrl+C copies a line. Option+Return on a Mac |
+| Alt+Enter | Properties: what can be known about the selected session (or, in the messages, the selected message, and in Express, the chat you're on), one line each; Ctrl+C copies a line. Option+Return on a Mac |
 | F1 | This list of shortcuts |
 | Alt+H, G | The user guide, read by heading |
 | Ctrl+Comma | Settings: announcements, speech, notifications and more |

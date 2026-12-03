@@ -195,6 +195,7 @@ SHORTCUTS = [
         ("R in Express", "Reply to that chat, in a box named for it: Enter sends, Shift+Enter "
                          "starts a new line, and you stay in Express"),
         ("Ctrl+C in Express", "Copy that chat's latest reply"),
+        ("Alt+Enter in Express", "That chat's Properties"),
         ("Escape in Express", "Back to the session list, on the Express row"),
     ]),
     ("Messages", [
@@ -299,7 +300,8 @@ SHORTCUTS = [
         ("Ctrl+Shift+P", "Prompts: your saved prompts, to use (Enter puts one in the reply "
                          "box), add, edit, reorder or delete"),
         ("Alt+Enter", "Properties: what can be known about the selected session (or, in the "
-                      "messages, the selected message), one line each; Ctrl+C copies a line. "
+                      "messages, the selected message, and in Express, the chat you're on), one "
+                      "line each; Ctrl+C copies a line. "
                       "Option+Return on a Mac"),
         ("F1", "This list of shortcuts"),
         ("Alt+H, G", "The user guide, read by heading"),

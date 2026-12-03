@@ -586,13 +586,9 @@ def activated_by() -> tuple | None:
                      if key.state & bit)
         return ("enter" if key.keyval in _ENTER_KEYVALS else "key"), held
     finally:
-        try:
-            gdk = ctypes.CDLL("libgdk-3.so.0")
-            gdk.gdk_event_free.argtypes = [ctypes.c_void_p]
-            gdk.gdk_event_free.restype = None
+        gdk = _load_gdk()
+        if gdk is not None:
             gdk.gdk_event_free(event)  # GTK hands over a copy
-        except OSError:
-            pass
 
 
 def watch_alt_tap(window, on_tap) -> bool:
