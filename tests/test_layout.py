@@ -13,6 +13,7 @@ does a known one that has gone, so its entry is removed when the issue is
 fixed. Windows only: what's cut off depends on the controls' and fonts'
 sizes, and the probe's baseline is Windows.
 """
+import ctypes
 import re
 import sys
 from pathlib import Path
@@ -27,6 +28,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import fake_env  # noqa: E402
 import ui_probe  # noqa: E402
 from markers import windows_layout  # noqa: E402
+from thechatplace.ui.a11y import WX_PANEL_TEXT  # noqa: E402
 
 pytestmark = windows_layout
 
@@ -39,7 +41,61 @@ def _problems(window) -> list:
     window.Layout()
     info = ui_probe.describe(window)
     return [f"{c['class']} {c['label'] or c['name']!r}: {p}"
-            for c in info["controls"] for p in c["problems"]]
+            for c in info["controls"] for p in c["problems"]] + _panels_named_by_wx(window)
+
+
+def _panels_named_by_wx(window) -> list:
+    """Panels and scrolling areas with a name nobody gave them (#829): wx's
+    "panel", where no named control is inside to have it taken away, or a
+    label's. In a dialog, Windows names a window with no text from the label
+    before it, past any hidden control and any shown one that isn't a Tab
+    stop. So Windows is asked, rather than its rule written out again."""
+    found = []
+    for child in window.GetChildren():
+        if child.IsTopLevel():
+            continue
+        if isinstance(child, wx.Panel):
+            name, text = _msaa_name(child), child.GetLabel()
+            if name and (name != text or text == WX_PANEL_TEXT):
+                found.append(f"{type(child).__name__}: Windows names it {name!r}")
+        found += _panels_named_by_wx(child)
+    return found
+
+
+def _msaa_name(window) -> str:
+    """``window``'s name, as Windows gives it to a screen reader."""
+    from comtypes.client import GetModule
+    oleacc = GetModule("oleacc.dll")
+    accessible = ctypes.POINTER(oleacc.IAccessible)()
+    assert ctypes.oledll.oleacc.AccessibleObjectFromWindow(
+        ctypes.c_void_p(window.GetHandle()), ctypes.c_uint(0xFFFFFFFC),  # OBJID_CLIENT
+        ctypes.byref(oleacc.IAccessible._iid_), ctypes.byref(accessible)) == 0
+    return accessible.accName(0) or ""
+
+
+def test_a_panel_windows_names_is_found(app):
+    """The check itself, against Windows' rule: a label names the panel after
+    it even with a hidden box between them; a shown one stops it."""
+    def found(*between):
+        dialog = wx.Dialog(None, title="Panels probe")
+        try:
+            wx.StaticText(dialog, label="Before:")
+            for shown in between:
+                wx.TextCtrl(dialog).Show(shown)
+            wx.Panel(dialog).SetLabel("")
+            return _panels_named_by_wx(dialog)
+        finally:
+            dialog.Destroy()
+    named = ["Panel: Windows names it 'Before:'"]
+    assert found() == named
+    assert found(False) == named
+    assert found(True) == []
+    dialog = wx.Dialog(None, title="Panels probe")
+    try:
+        wx.Panel(dialog)
+        assert _panels_named_by_wx(dialog) == ["Panel: Windows names it 'panel'"]
+    finally:
+        dialog.Destroy()
 
 
 def _check(name, found):
