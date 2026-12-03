@@ -459,7 +459,10 @@ def test_a_folder_changed_after_the_check_is_never_updated(portable_zip):
     assert svc.check().status == AVAILABLE and svc.download()
     (portable_zip / "nvda.exe").write_text("")
     assert svc.apply_and_restart() is False and manager.applied == []
+    # Why, to be said instead of a retry the next start would refuse too.
+    assert svc.install_blocker().startswith("it isn't in a folder of its own")
     (portable_zip / "nvda.exe").unlink()
+    assert svc.install_blocker() == ""
     assert svc.apply_and_restart() is True and manager.applied
 
 

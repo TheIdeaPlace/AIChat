@@ -28,8 +28,9 @@ is Windows-only (``PORTABLE_COPIES_EXIST``).
 
 On Windows the portable zip updates itself too (#747): it carries Velopack's
 Update.exe beside ``current\\``, which an update replaces. It doesn't when it
-can't write that folder or holds the data folder (``portable_update_blocker``),
-or when it's a test build. It still never registers links, its What's New
+isn't in a folder of its own (Velopack's Update.exe stops every program
+running from that folder), can't write that folder or holds the data folder
+(``portable_update_blocker``), or when it's a test build. It still never registers links, its What's New
 notice goes by its own record (``portable_update_started``), and bug reports
 call it portable.
 
@@ -254,7 +255,9 @@ def portable_folder(executable: Optional[str] = None) -> Path:
 
 #: What an extracted portable zip holds (checked against 0.6.3's), with the
 #: ``packages`` folder Velopack downloads into, in lower case. Velopack's log
-#: goes to %LOCALAPPDATA%\\velopack, not here.
+#: goes to %LOCALAPPDATA%\\velopack, not here. Names are only ever added, never
+#: removed: a copy already updated in place may still hold an old one.
+#: tools/check_portable_zip.py checks each release's zip against it.
 PORTABLE_ENTRIES = frozenset({".portable", "update.exe", "the chat place.exe", "current",
                               "packages"})
 
@@ -336,8 +339,10 @@ def auto_apply_allowed() -> bool:
     window: never where it couldn't be applied from Help either. On Windows
     that's a portable copy ``portable_update_blocker`` stops, or a portable
     test build, and any copy whose data folder is inside what's replaced.
-    A portable copy with no package waiting has nothing to apply, so a
-    normal start writes nothing to its folder. Never raises: when it can't
+    A portable copy with no package in ``packages\\`` has nothing to apply,
+    so its start writes nothing to its folder. (Velopack may keep the last
+    package there after an update, so later starts may still check the
+    folder: harmless, just not needed.) Never raises: when it can't
     tell, nothing is applied, and bootstrap still goes on to Velopack's hooks."""
     try:
         if sys.platform != "win32":
@@ -753,22 +758,33 @@ class UpdateService:
             logger.error("download failed: %s", exc)
             return False
 
+    def install_blocker(self) -> str:
+        """Why the downloaded update can't be installed now, in words, or ""
+        if it can. The portable folder is looked at again: it may have
+        changed since the check (a program put beside the copy, say, in a
+        session left running for days). Said instead of promising a retry
+        that would be refused too, at the next start, silently."""
+        if not data_is_outside_install_dir():
+            logger.error("refusing to update: the data folder is inside the install folder")
+            return ("its settings and sessions are inside the folder an update replaces. "
+                    "Download The Chat Place again")
+        with self._lock:
+            copy = self._copy
+        blocker = (self._folder_blocker(copy, fresh=True)
+                   if copy is not None and copy.portable else "")
+        if blocker:
+            logger.error("refusing to update: the portable folder changed since the check")
+        return blocker
+
     def apply_and_restart(self) -> bool:
         """Install the downloaded update and start the new version. The
-        process exits on success, so a True return is rarely seen."""
+        process exits on success, so a True return is rarely seen. When it
+        refuses, ``install_blocker`` says why."""
         with self._lock:
             manager, pending = self._manager, self._pending
         if manager is None or pending is None or not self._downloaded:
             return False
-        if not data_is_outside_install_dir():
-            logger.error("refusing to update: the data folder is inside the install folder")
-            return False
-        # The folder may have changed since the check (a program put beside
-        # the portable copy, say, in a session left running for days).
-        with self._lock:
-            copy = self._copy
-        if copy is not None and copy.portable and self._folder_blocker(copy, fresh=True):
-            logger.error("refusing to update: the portable folder changed since the check")
+        if self.install_blocker():
             return False
         try:
             manager.apply_updates_and_restart(pending)

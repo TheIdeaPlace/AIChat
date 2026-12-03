@@ -9072,7 +9072,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                       f"{self._update_item_spoken()} again later.", force=True)
             return
         self._record_update_applied(result.version)
-        later = self._install_later_text(result)
+        later = self._install_later_text(result, self._update_blocker())
         # The download took a while; things may have changed since the yes.
         if self._active_owned_turn_count() or self._modal_open():
             self._say(later, force=True)
@@ -9114,8 +9114,20 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         except OSError:
             pass  # the update still installs; only its notice is lost
 
+    def _update_blocker(self) -> str:
+        """Why the downloaded update can't be installed, or "" (#747)."""
+        try:
+            return str(self.updates.install_blocker() or "")
+        except Exception:  # noqa: BLE001 - installing says so itself if it can't
+            return ""
+
     @staticmethod
-    def _install_later_text(result: CheckResult) -> str:
+    def _install_later_text(result: CheckResult, blocker: str = "") -> str:
+        """Never promises an install at the next start that would be refused
+        then, silently: it says why instead (#747)."""
+        if blocker:
+            return (f"The Chat Place {result.version} is downloaded, but can't be installed: "
+                    f"{blocker}.")
         return (f"The Chat Place {result.version} is downloaded. It will be installed the "
                 "next time The Chat Place starts.")
 
@@ -9135,12 +9147,14 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # while the announcement played would be lost.
         if self._active_owned_turn_count() or self._modal_open() or self._unsent_text():
             self._restart_timers()
-            self._say(self._install_later_text(result), force=True)
+            self._say(self._install_later_text(result, self._update_blocker()), force=True)
             return
         speaker.stop()
         if not self.updates.apply_and_restart():
             self._restart_timers()
-            self._say("Couldn't install the update. It will be tried again the next time "
+            blocker = self._update_blocker()
+            self._say(f"Couldn't install the update: {blocker}." if blocker else
+                      "Couldn't install the update. It will be tried again the next time "
                       "The Chat Place starts.", force=True)
 
     # ------------------------------------------- slash commands and skills (#23)

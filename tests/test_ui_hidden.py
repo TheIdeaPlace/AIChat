@@ -1382,12 +1382,17 @@ def test_a_turn_ending_in_an_unloaded_session_marks_it_and_leaves_the_loaded_one
 class FakeUpdates:
     portable_folder = ""   # not a portable zip, so no What's New record (#747)
 
-    def __init__(self, result, download_ok=True, apply_ok=True, during_download=None):
+    def __init__(self, result, download_ok=True, apply_ok=True, during_download=None,
+                 blocker=""):
         self.result = result
         self.download_ok = download_ok
         self.apply_ok = apply_ok
         self.during_download = during_download
+        self.blocker = blocker
         self.calls = []
+
+    def install_blocker(self):
+        return self.blocker
 
     def check(self, manual=True):
         self.calls.append("check" if manual else "quiet check")
@@ -1487,6 +1492,36 @@ def test_failed_apply_restarts_the_timers_and_says_so(frame, env, monkeypatch):
     assert pump(lambda: "apply" in frame.updates.calls and not frame._update_busy)
     assert env["spoken"][-1].startswith("Couldn't install the update.")
     assert frame._list_timer.IsRunning()
+
+
+def test_an_update_that_cant_be_installed_says_why_not_that_it_will_retry(frame, env,
+                                                                          monkeypatch):
+    # #747: the portable folder changed since the check. The next start would
+    # refuse too, silently, so no retry is promised: the reason is said.
+    from thechatplace.updater import AVAILABLE, CheckResult
+    why = "it isn't in a folder of its own. Unzip it into a new, empty folder"
+    frame.updates = FakeUpdates(CheckResult(AVAILABLE, "0.1.0", "0.2.0"), apply_ok=False,
+                                blocker=why)
+    monkeypatch.setattr(wx, "MessageBox", lambda *a, **k: wx.YES)
+    run_check(frame)
+    assert pump(lambda: "apply" in frame.updates.calls and not frame._update_busy)
+    assert env["spoken"][-1] == f"Couldn't install the update: {why}."
+    assert "next time" not in env["spoken"][-1]
+
+
+def test_install_later_says_why_it_cant_rather_than_promising(frame, env, monkeypatch):
+    # The same for "installed the next time The Chat Place starts".
+    from thechatplace.updater import AVAILABLE, CheckResult
+    result = CheckResult(AVAILABLE, "0.1.0", "0.2.0")
+    why = "it can't change the folder it's running from"
+    frame.updates = FakeUpdates(result, blocker=why)
+    monkeypatch.setattr(frame, "_active_owned_turn_count", lambda: 1)   # installs later
+    frame._on_update_downloaded(result, True)
+    assert env["spoken"][-1] == (f"The Chat Place 0.2.0 is downloaded, but can't be "
+                                 f"installed: {why}.")
+    frame.updates.blocker = ""
+    frame._on_update_downloaded(result, True)
+    assert "installed the next time" in env["spoken"][-1]
 
 
 def test_unsent_text_is_warned_about(frame, env, monkeypatch):
