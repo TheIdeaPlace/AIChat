@@ -27,6 +27,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import fake_env  # noqa: E402
 import ui_probe  # noqa: E402
 from markers import windows_layout  # noqa: E402
+from thechatplace.ui.a11y import WX_PANEL_TEXT  # noqa: E402
 
 pytestmark = windows_layout
 
@@ -39,7 +40,20 @@ def _problems(window) -> list:
     window.Layout()
     info = ui_probe.describe(window)
     return [f"{c['class']} {c['label'] or c['name']!r}: {p}"
-            for c in info["controls"] for p in c["problems"]]
+            for c in info["controls"] for p in c["problems"]] + _panels_named_by_wx(window)
+
+
+def _panels_named_by_wx(window) -> list:
+    """Panels and scrolling areas Windows would name "panel" (#829). One with
+    no named control in it needs its text taken away where it's made."""
+    found = []
+    for child in window.GetChildren():
+        if child.IsTopLevel():
+            continue
+        if isinstance(child, wx.Panel) and child.GetLabel() == WX_PANEL_TEXT:
+            found.append(f"{type(child).__name__}: named 'panel' by wx")
+        found += _panels_named_by_wx(child)
+    return found
 
 
 def _check(name, found):

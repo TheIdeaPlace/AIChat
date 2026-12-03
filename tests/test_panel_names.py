@@ -1,0 +1,77 @@
+"""The panels and scrolling areas around controls have no name, as a
+container in a Windows dialog has none (#829). ``test_layout.py`` checks every
+probe surface for one left named by wx. This asks Windows, as a screen reader
+does. These tests construct windows: run them in the VM or CI only."""
+import ctypes
+import threading
+
+import pytest
+
+wx = pytest.importorskip("wx")
+
+from fake_env import pump  # noqa: E402
+from markers import msaa  # noqa: E402
+from test_ui_hidden import env, frame  # noqa: F401,E402
+from thechatplace.ui.a11y import set_accessible_name  # noqa: E402
+
+
+def _asked_from_outside(hwnds):
+    """{hwnd: (MSAA role, MSAA name, UI Automation control type, its name)},
+    asked from a thread of its own while the windows' thread answers."""
+    found, failed = {}, []
+
+    def ask():
+        import comtypes
+        import comtypes.client
+        comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
+        try:
+            oleacc = comtypes.client.GetModule("oleacc.dll")
+            uia = comtypes.client.GetModule("UIAutomationCore.dll")
+            automation = comtypes.client.CreateObject(
+                "{ff48dba4-60ef-4201-aa87-54103eef594e}", interface=uia.IUIAutomation)
+            for hwnd in hwnds:
+                accessible = ctypes.POINTER(oleacc.IAccessible)()
+                ctypes.oledll.oleacc.AccessibleObjectFromWindow(
+                    ctypes.c_void_p(hwnd), ctypes.c_uint(0xFFFFFFFC),  # OBJID_CLIENT
+                    ctypes.byref(oleacc.IAccessible._iid_), ctypes.byref(accessible))
+                element = automation.ElementFromHandle(ctypes.c_void_p(hwnd))
+                found[hwnd] = (accessible.accRole(0), accessible.accName(0) or "",
+                               element.CurrentControlType, element.CurrentName or "")
+        except Exception as exc:  # noqa: BLE001 - reported by the test
+            failed.append(repr(exc))
+    worker = threading.Thread(target=ask, daemon=True)
+    worker.start()
+    assert pump(lambda: not worker.is_alive(), timeout=60), "Windows didn't answer"
+    assert failed == []
+    return found
+
+
+CLIENT, PANE = 10, 50033  # ROLE_SYSTEM_CLIENT, UIA_PaneControlTypeId
+
+
+@msaa
+def test_the_main_windows_panels_have_no_name_in_msaa_or_ui_automation(frame):
+    panels = [frame.session_view, frame.own_reply, frame.desktop_reply, frame.express_note_panel]
+    found = _asked_from_outside([p.GetHandle() for p in panels])
+    assert list(found.values()) == [(CLIENT, "", PANE, "")] * len(panels)
+
+
+@msaa
+def test_naming_a_box_unnames_every_panel_around_it_but_not_the_dialog(app):
+    dialog = wx.Dialog(None, title="Panels probe")
+    try:
+        # A label just before it: Windows names some windows by that.
+        wx.StaticText(dialog, label="Before:")
+        area = wx.ScrolledWindow(dialog)
+        inner = wx.Panel(area)
+        titled = wx.Panel(inner)
+        titled.SetLabel("Named on purpose")
+        box = wx.TextCtrl(titled, style=wx.TE_MULTILINE | wx.TE_RICH2)
+        # What wx does, so the reason for this stays true.
+        assert (area.GetLabel(), inner.GetLabel()) == ("panel", "panel")
+        set_accessible_name(box, "Notes")
+        assert dialog.GetTitle() == "Panels probe" and titled.GetLabel() == "Named on purpose"
+        found = _asked_from_outside([area.GetHandle(), inner.GetHandle()])
+        assert [names[1::2] for names in found.values()] == [("", ""), ("", "")]
+    finally:
+        dialog.Destroy()
