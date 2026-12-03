@@ -678,8 +678,9 @@ STEPS = [
     Step("Up, the message above", ["Up"], expect=["Make the uploader flush before it signals"]),
     Step("Ctrl+3, the reply box", ["ctrl+3"], expect=["Your message"]),
     Step("a letter held", ["hold:x"]),
-    Step("it repeated", ["ctrl+a"], expect=["xxx"]),
-    Step("the letters deleted", ["Delete"]),
+    # Left and come back to, as Orca reads what's in the box then.
+    Step("it repeated", ["ctrl+2", "ctrl+3"], expect=["Your message", "xxx"]),
+    Step("the letters deleted", ["ctrl+a", "Delete"], expect=["Selection deleted"]),
     Step("a draft typed", ["q", "z"], expect=[]),
     Step("Ctrl+4, Express from the reply box", ["ctrl+4"],
          expect=["Messages in Express", "Fix the flaky upload test"],
