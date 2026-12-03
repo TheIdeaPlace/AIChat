@@ -2634,6 +2634,15 @@ In a chat started here, the AI may need your permission before it acts, ask you 
 **Escape answers later.** Nothing is allowed or refused by waiting: the turn keeps waiting, and
 Ctrl+Shift+A brings the same request back.
 
+**A question in a reply isn't a request.** Claude and Codex decide how to ask you something:
+with their question tool, which Ctrl+Shift+A shows with its choices, or in the text of a reply.
+Copilot's requests here are permissions only, so Copilot asks its questions in its replies. With
+nothing waiting, Ctrl+Shift+A says so and where to type your answer: in the reply box
+(**Ctrl+3**); in Express, press **R** on the chat's row; in a chat that's read-only here, it says
+where that chat is replied to. To be asked with choices more often, ask the AI to use its
+question tool when it needs a decision from you, in a chat or in its instructions file
+(CLAUDE.md for Claude, AGENTS.md for Codex).
+
 Once you've answered and nothing else is waiting in the chat, the messages list says the chat is
 working again as soon as you're back in it.
 
