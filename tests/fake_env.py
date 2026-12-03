@@ -249,8 +249,12 @@ def install(root: Path, patch, formatted_view: bool = False) -> dict:
 
     class FakeMcpSession:
         closed = False
+        awaiting_sign_in = False
 
         def __init__(self, exe, cwd, disabled=(), mcp_config=None, chrome=False):
+            # As Claude Code does, it has the servers set up when it starts and
+            # never hears of one added later (#746).
+            self._servers = list(mcp["servers"])
             mcp["calls"].append(("open", cwd))
             mcp["opened_with"] = {"disabled": list(disabled), "mcp_config": mcp_config}
             mcp["chrome"] = chrome  # Claude in Chrome listed too (#319)
@@ -262,21 +266,23 @@ def install(root: Path, patch, formatted_view: bool = False) -> dict:
         def status(self):
             mcp["calls"].append(("status",))
             self._check()
-            return claude_mcp.parse_servers({"mcpServers": mcp["servers"]})
+            return claude_mcp.parse_servers({"mcpServers": self._servers})
 
         def sign_in(self, name):
             mcp["calls"].append(("sign_in", name))
             self._check()
+            self.awaiting_sign_in = mcp["sign_in"].callback_expected
             return mcp["sign_in"]
 
         def reconnect(self, name):
             mcp["calls"].append(("reconnect", name))
             self._check()
-            for server in mcp["servers"]:
+            for server in self._servers:
                 if server["name"] == name:
                     server.update(status="connected", error=None)
 
         def close(self):
+            mcp["calls"].append(("close",))
             mcp["closed"] += 1
     patch(claude_mcp, "open_session", FakeMcpSession)
     # Nor take the Mac's menu bar from the app you're using.

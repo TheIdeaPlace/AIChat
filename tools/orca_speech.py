@@ -540,6 +540,19 @@ STEPS = [
     Step("message closed, back on the tool, not the button", ["Return"],
          expect=["project-notes"], refuse=["Turn Off for This Chat"]),
     Step("Connected Tools from elsewhere closed", ["Escape"], expect=["Fix the flaky upload test"]),
+    # With none set up (#746) it opens on the line saying why, after the
+    # session tools, and Details says it again, as it does any row's text, then
+    # how to add one. Orca reads the line the cursor is on, so that's further
+    # down: past the rest of the text, which wraps, and a blank line.
+    Step("Codex Connected Tools, none set up", [], trigger="codex-tools-empty",
+         expect=["Connected Tools: Codex review", "Codex has no connected tools set up yet"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("Details starts with the row's text", ["alt+d"],
+         expect=["Details", "Codex has no connected tools set up yet"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("Down in Details to how to add one", ["Down", "Down", "Down", "Down"],
+         expect=["Codex's connected tools come from", "codex mcp add"]),
+    Step("Connected Tools with none closed", ["Escape"], expect=["Fix the flaky upload test"]),
     # A GTK message box is read as "alert Warning" and its text, not its title
     # (CI on #634), so the question is checked, and No, the default, focused.
     Step("Codex permanent deletion confirmation", [], trigger="codex-delete",
@@ -895,12 +908,13 @@ def codex_delete_confirmation(frame, env) -> None:
         frame.store.remove(record.cli_session_id, provider='codex')
 
 
-def codex_tools(frame, env, elsewhere: bool = False) -> None:
+def codex_tools(frame, env, elsewhere: bool = False, empty: bool = False) -> None:
     """Connected Tools for a Codex chat started here (#596), over the window
     without opening a Codex chat in it, so the steps after still have the
     probe's sessions as they were. Its message boxes are real while it's
     open: Delete says, in one, which button makes a copy. ``elsewhere``: a
-    chat started elsewhere, whose tools can't be turned off here."""
+    chat started elsewhere, whose tools can't be turned off here. ``empty``:
+    nothing set up in Codex, only The Chat Place's session tools (#746)."""
     from types import SimpleNamespace
     import wx
     import wx._core
@@ -911,7 +925,9 @@ def codex_tools(frame, env, elsewhere: bool = False) -> None:
                                                       title="Codex review"))
     host.record = SimpleNamespace(cli_session_id="codex-orca", provider_options={})
     host.can_turn_off = not elsewhere
-    host.load = lambda done: done([CodexTool("project-notes", "connected", ("find_notes",), False)], "")
+    row = (CodexTool("ccd_session_mgmt", "connected", off_for_chat=False, is_session_tools=True) if empty
+           else CodexTool("project-notes", "connected", ("find_notes",), False))
+    host.load = lambda done: done([row], "")
     stand_in = wx.MessageBox
     wx.MessageBox = wx._core.MessageBox
     try:
@@ -1066,6 +1082,7 @@ TRIGGERS = {
     "codex-aside": lambda frame, env: _codex_dialog("d_codex_aside", frame, env),
     "codex-tools": codex_tools,
     "codex-tools-elsewhere": lambda frame, env: codex_tools(frame, env, elsewhere=True),
+    "codex-tools-empty": lambda frame, env: codex_tools(frame, env, empty=True),
     "plan": lambda frame, env: ask_plan(frame),
     "codex-delete": codex_delete_confirmation,
     "copilot": copilot_chat,
