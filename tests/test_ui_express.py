@@ -1,5 +1,7 @@
 """Express (#737) in the window: the pinned row, the list, its keys and R.
 These tests construct windows: run them in the VM or CI only."""
+from types import SimpleNamespace
+
 import pytest
 
 wx = pytest.importorskip("wx")
@@ -584,6 +586,340 @@ def test_express_columns_goes_to_express_when_where_it_opened_is_hidden(frame, e
     assert focus["set"] == ["chat_list"]
 
 
+@pytest.mark.parametrize("answer", [wx.ID_OK, wx.ID_CANCEL], ids=["ok", "cancel"])
+@pytest.mark.parametrize("change", ["off", "first"])
+@pytest.mark.parametrize("where", ["session_list", "chat_list"])
+def test_express_columns_rewrites_the_row_you_are_on_once(frame, env, monkeypatch, focus,
+                                                          where, change, answer):
+    """Only Last activity changed: the selected row, held for its clock, kept
+    its old text until you left it. Written once, before focus goes back, and
+    held for the clock again after; Cancel writes nothing."""
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    row = row_of(frame, "Blocked one")
+    before = frame.chat_list.GetString(row)
+    assert "active just now" in before
+    old = list(frame.speech.express_fields)
+    rest = [f for f in old if f != "activity"]
+    fields = rest if change == "off" else ["activity"] + rest
+    assert "activity" in old and fields != old
+    focus["window"] = getattr(frame, where)
+    written = []
+    write = frame._express_set_row
+    monkeypatch.setattr(frame, "_express_set_row",
+                        lambda i, line: (written.append((i, focus["window"])), write(i, line)))
+    columns_dialog(frame, monkeypatch, focus, answer, fields)
+    frame.on_session_columns()
+    mine = [window for i, window in written if i == row]
+    after = frame.chat_list.GetString(row)
+    if answer == wx.ID_CANCEL:
+        assert not written and after == before
+        assert frame.speech.express_fields == old
+    else:
+        assert mine == [None]  # once, with focus not back yet
+        assert after.startswith("active just now") if change == "first" else "active" not in after
+    assert focus["window"] is getattr(frame, where) and focus["set"] == [where]
+    assert frame.chat_list.GetSelection() == row
+    # An hour on: the other rows' ages change, the row you're on isn't rewritten.
+    written.clear()
+    now = express_ui.time.time() + 3600
+    monkeypatch.setattr(express_ui, "time", SimpleNamespace(time=lambda: now))
+    frame._express_fill(frozen=True)
+    assert row not in [i for i, _window in written]
+    assert frame.chat_list.GetString(row) == after
+    assert bool(written) == ("activity" in frame.speech.express_fields)
+
+
+def test_express_columns_goes_to_the_messages_when_a_chat_opened_under_it(frame, env, monkeypatch,
+                                                                          focus):
+    """A Codex or Copilot chat made in the background opens in Express's place
+    while the dialog is up: the note you were on is in a hidden panel, though
+    its own IsShown still says yes."""
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    info = frame._current_info(frame._express_keys[0])
+    focus["window"] = frame.express_note
+    columns_dialog(frame, monkeypatch, focus, wx.ID_CANCEL,
+                   during=lambda: frame.open_session(info))
+    frame.on_session_columns()
+    assert not frame._express_open and frame.express_note.IsShown()
+    assert focus["window"] is frame.chat_list
+    settle(frame)
+
+
+def on_the_oldest(frame, count=2):
+    """On the chat with the oldest activity, with more chats than Express
+    shows, so the next refresh finds yours isn't one of the newest."""
+    newest_first(frame)
+    frame._express_fill(frozen=False)
+    oldest = frame._express_listed(frame._in_current_view(list(frame._snapshot.sessions)))[-1]
+    row_of(frame, oldest.title)
+    assert frame.chat_list.GetSelection() > 0  # not where a reset would put you
+    frame.speech.express_count = count
+    assert len(frame._express_keys) > count
+    return oldest.key
+
+
+def still_on(frame, key):
+    return (frame._express_keys[frame.chat_list.GetSelection()] == key
+            and frame._express_selected().key == key)
+
+
+def test_a_refresh_during_express_columns_keeps_you_on_your_chat(frame, env, monkeypatch, focus):
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    key = on_the_oldest(frame)
+    focus["window"] = frame.chat_list
+    seen = []
+
+    def refresh():
+        for _ in range(2):  # kept by the next one too, not only the first
+            frame.refresh_sessions()
+            settle(frame)
+            seen.append(still_on(frame, key))
+    columns_dialog(frame, monkeypatch, focus, wx.ID_CANCEL, during=refresh)
+    frame.on_session_columns()
+    assert seen == [True, True] and still_on(frame, key)
+
+
+def test_a_refresh_during_a_reply_keeps_you_on_your_chat(frame, env, monkeypatch, focus):
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    key = on_the_oldest(frame)
+    monkeypatch.setattr(frame, "_can_edit", lambda info: True)
+    focus["window"] = frame.chat_list
+    seen = []
+
+    class Reply:
+        def __init__(self, *args, **kwargs):
+            self.text = None
+
+        def ShowModal(self):
+            focus["window"] = None
+            frame.refresh_sessions()
+            settle(frame)
+            seen.append(still_on(frame, key))
+            return wx.ID_CANCEL
+
+        def Destroy(self):
+            pass
+    monkeypatch.setattr(express_ui, "ExpressReplyDialog", Reply)
+    frame.express_reply()
+    assert seen == [True] and still_on(frame, key)
+    assert focus["window"] is frame.chat_list
+
+
+@pytest.mark.parametrize("where", [None, "session_list", "chat_list"])
+def test_a_refresh_keeps_you_on_your_chat_wherever_the_focus_is(frame, env, focus, where):
+    """None: another app in front, or focus in no window of ours."""
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    key = on_the_oldest(frame)
+    focus["window"] = getattr(frame, where) if where else None
+    for _ in range(2):
+        frame.refresh_sessions()
+        settle(frame)
+        assert still_on(frame, key)
+    # Asking for the first chat (Enter on the Express row) is what resets it.
+    frame.open_express()
+    assert frame.chat_list.GetSelection() == 0
+    assert len(frame._express_keys) == 2 and key not in frame._express_keys
+
+
+def test_the_order_holds_in_a_dialog_and_is_put_right_behind_another_app(frame, env, monkeypatch,
+                                                                         focus):
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    newest_first(frame)
+    frame._express_fill(frozen=False)
+    before = list(frame._express_keys)
+    row_of(frame, frame._express_rows[before[1]].title)
+    last = frame._express_rows[before[-1]]
+    _set_chat(frame, last.title, last_activity_ms=last.last_activity_ms + 10_000_000)
+    modal = [True]
+    monkeypatch.setattr(frame, "_modal_open", lambda: modal[0])
+    focus["window"] = None
+    frame._express_fill()
+    assert frame._express_keys == before and still_on(frame, before[1])
+    modal[0] = False
+    frame._express_fill()
+    assert frame._express_keys[0] == last.key and still_on(frame, before[1])
+
+
+@pytest.mark.parametrize("where", [None, "chat_list"])
+@pytest.mark.parametrize("how", ["hidden", "deleted"])
+def test_a_hidden_or_deleted_chat_still_leaves(frame, env, focus, where, how):
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    key = on_the_oldest(frame)
+    focus["window"] = getattr(frame, where) if where else None
+    frame._express_fill()
+    assert still_on(frame, key)
+    if how == "hidden":
+        frame.hidden.hide(key)
+    else:
+        frame._snapshot.sessions[:] = [s for s in frame._snapshot.sessions if s.key != key]
+    frame._express_fill()
+    assert key not in frame._express_keys and len(frame._express_keys) == 2
+    assert 0 <= frame.chat_list.GetSelection() < 2
+
+
+@pytest.mark.parametrize("where", [None, "chat_list"])
+def test_a_chat_whose_status_leaves_the_view_stays_while_you_are_on_it(frame, env, focus, where):
+    """In Show Sessions, Needs You, the chat you're on is answered: it stays,
+    until you hide it or change the view. None: a dialog or another app."""
+    from thechatplace.sessions import IDLE, NEEDS_YOU, VIEW_NEEDS_YOU, VIEW_WORKING
+    replies(env)
+    frame.speech.session_view = VIEW_NEEDS_YOU
+    turn_on(frame)
+    open_express(frame)
+    row_of(frame, "Blocked one")
+    key = frame._express_keys[0]
+    _set_chat(frame, "Blocked one", state=IDLE, detail="")
+    focus["window"] = getattr(frame, where) if where else None
+    for _ in range(2):
+        frame._express_fill()
+        assert frame._express_keys == [key] and still_on(frame, key)
+    frame.hidden.hide(key)
+    frame._express_fill()
+    assert frame._express_keys == []
+    frame.hidden.show(key)
+    _set_chat(frame, "Blocked one", state=NEEDS_YOU)
+    frame._express_fill()
+    if where is None:  # elsewhere: not meant by a command until you've heard it
+        assert frame._express_selected() is None
+    frame._express_focused(wx.FocusEvent(wx.wxEVT_SET_FOCUS))  # back in the list
+    assert frame._express_keys == [key] and still_on(frame, key)
+    frame._express_fill()
+    frame.speech.session_view = VIEW_WORKING
+    frame._express_fill()
+    assert frame._express_keys == []
+
+
+def answered_in_needs_you(frame, env):
+    """On "Blocked one" in Needs You, with "Quiet one" above or below it
+    needing you too; then yours is answered, with you in Express."""
+    from thechatplace.sessions import IDLE, NEEDS_YOU, VIEW_NEEDS_YOU
+    replies(env)
+    frame.speech.session_view = VIEW_NEEDS_YOU
+    turn_on(frame)
+    _set_chat(frame, "Quiet one", state=NEEDS_YOU)
+    open_express(frame)
+    assert len(frame._express_keys) == 2
+    key = frame._express_keys[row_of(frame, "Blocked one")]
+    _set_chat(frame, "Blocked one", state=IDLE, detail="")
+    return key, next(k for k in frame._express_keys if k != key)
+
+
+@pytest.mark.parametrize("where", ["chat_list", "express_note", "activity_check", "new_btn",
+                                   "refresh_btn", "status_text", "dialog", "another app"])
+def test_an_answered_chat_stays_while_you_are_not_in_the_session_list(frame, env, monkeypatch,
+                                                                      focus, where):
+    focus["window"] = frame.chat_list
+    key, other = answered_in_needs_you(frame, env)
+    focus["window"] = getattr(frame, where, None)
+    monkeypatch.setattr(frame, "_modal_open", lambda: where == "dialog")
+    for _ in range(2):
+        frame._update_session_list(frame._in_current_view(list(frame._snapshot.sessions)))
+        assert still_on(frame, key) and set(frame._express_keys) == {key, other}
+
+
+def test_an_answered_chat_goes_once_you_move_to_another_row(frame, env, focus):
+    focus["window"] = frame.chat_list
+    key, other = answered_in_needs_you(frame, env)
+    frame._express_fill()
+    frame.chat_list.SetSelection(frame._express_keys.index(other))
+    frame._express_on_select(wx.CommandEvent(wx.wxEVT_LISTBOX, frame.chat_list.GetId()))
+    frame._express_fill()
+    assert frame._express_keys == [other] and still_on(frame, other)
+
+
+def test_an_answered_chat_goes_when_you_are_back_in_the_session_list(frame, env, focus):
+    """At once, not at a later refresh. The selection has to move: no command
+    means the new chat until you're in Express's list, which reads its row."""
+    focus["window"] = frame.chat_list
+    key, other = answered_in_needs_you(frame, env)
+    frame._express_fill()
+    assert still_on(frame, key)
+    focus["window"] = frame.session_list
+    frame._express_session_list_focused(wx.FocusEvent(wx.wxEVT_SET_FOCUS))
+    assert pump(lambda: frame._express_keys == [other])
+    # Straight to the note (Ctrl+3), past the list: F2, Properties and the
+    # rest, and R, have no chat to act on.
+    focus["window"] = frame.express_note
+    assert frame._express_selected() is None and frame._selected_session() is None
+    env["feedback"].clear()
+    frame.on_rename()
+    assert "selected" in env["feedback"][-1].lower()
+    # In the list, its row read as you land: that chat, there and after.
+    focus["window"] = frame.chat_list
+    frame._express_focused(wx.FocusEvent(wx.wxEVT_SET_FOCUS))
+    assert still_on(frame, other)
+    focus["window"] = frame.express_note
+    assert frame._selected_session().key == other
+
+
+def test_the_focus_passing_through_the_session_list_lets_nothing_go(frame, env, focus):
+    """The window coming forward can put it there for a moment."""
+    focus["window"] = frame.chat_list
+    key, _other = answered_in_needs_you(frame, env)
+    frame._express_fill()
+    frame._express_session_list_focused(wx.FocusEvent(wx.wxEVT_SET_FOCUS))
+    done = []
+    wx.CallAfter(done.append, True)
+    assert pump(lambda: done)
+    assert still_on(frame, key) and len(frame._express_keys) == 2
+
+
+@pytest.mark.parametrize("where", ["chat_list", "express_note"])
+def test_an_answered_chat_goes_on_f5(frame, env, monkeypatch, focus, where):
+    """Through the window's own refresh; in the list you're on the chat that
+    took its place, and from the note nothing is meant until you're back."""
+    from thechatplace.ui import main_frame
+    focus["window"] = frame.chat_list
+    key, other = answered_in_needs_you(frame, env)
+    frame._express_fill()
+    focus["window"] = getattr(frame, where)
+    calls = []
+    fill = frame._express_fill
+    monkeypatch.setattr(frame, "_express_fill",
+                        lambda **kw: (calls.append(kw.get("let_go")), fill(**kw)))
+    # The snapshot as it is, so the chats made to need you aren't read again.
+    monkeypatch.setattr(main_frame.MainFrame, "_agent_rows", lambda self, rows: rows)
+    frame._apply_snapshot(frame._snapshot, [], {}, False)
+    assert calls == [False] and still_on(frame, key)
+    frame._apply_snapshot(frame._snapshot, [], {}, True, True)
+    assert calls == [False, True] and frame._express_keys == [other]
+    if where == "chat_list":
+        assert still_on(frame, other)
+    else:
+        assert frame._express_selected() is None
+
+
+def test_a_chat_hidden_while_you_are_elsewhere_leaves_nothing_to_act_on(frame, env, focus):
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    key = on_the_oldest(frame)
+    focus["window"] = frame.express_note
+    frame._express_fill()
+    assert frame._express_selected().key == key  # the one you heard, still
+    frame.hidden.hide(key)
+    frame._express_fill()
+    assert frame._express_selected() is None
+    frame._express_fill()
+    assert frame._express_selected() is None  # not forgotten by the next refresh
+    frame.open_express()
+    assert frame._express_selected() is not None
+
+
 @pytest.mark.skipif(wx.Platform != "__WXMSW__", reason="Windows' list box caret")
 def test_rewriting_the_row_above_keeps_focus_on_the_selected_row(frame, env):
     """bld02: on Express's last row, rewriting a row above it moved Windows'
@@ -603,7 +939,7 @@ def test_rewriting_the_row_above_keeps_focus_on_the_selected_row(frame, env):
         assert caret() == 7
         listbox.SetString(5, "Row 5, plain SetString")
         assert listbox.GetSelection() == 7 and caret() == 6, "the bug this guards against"
-        # Afresh: selecting the same row again doesn't move a caret back.
+        # Afresh, with the caret on the selected row again.
         listbox.Set([f"Row {n}" for n in range(8)])
         listbox.SetSelection(7)
         assert caret() == 7
@@ -615,6 +951,219 @@ def test_rewriting_the_row_above_keeps_focus_on_the_selected_row(frame, env):
         listbox.SetSelection(4)
         set_row_text(listbox, 3, "Row 3 again")
         assert listbox.GetSelection() == 4 and caret() == 4
+
+
+@pytest.mark.skipif(wx.Platform != "__WXMSW__", reason="Windows' list box caret")
+def test_select_row_puts_windows_caret_back(frame, env):
+    """What Windows does, so select_row's reasons stay true: a row deleted
+    above the selected one moves the selection and not the caret, and
+    LB_SETCARETINDEX can't move it, but selecting the same row again does."""
+    import ctypes
+    from thechatplace.platform_paths import list_box_caret
+    from thechatplace.ui.a11y import select_row
+    for listbox in (frame.chat_list, frame.session_list):
+        handle = listbox.GetHandle()
+        state = lambda: (listbox.GetSelection(), list_box_caret(handle))  # noqa: B023,E731
+        for count, on, gone, broken in ((5, 1, [0], (0, 1)), (8, 4, [1, 0], (2, 4))):
+            listbox.Set([f"Row {n}" for n in range(count)])
+            listbox.SetSelection(on)
+            assert state() == (on, on)
+            for row in gone:
+                listbox.Delete(row)
+            assert state() == broken, "the bug this guards against"
+            assert ctypes.windll.user32.SendMessageW(handle, 0x019E, broken[0], 0) == -1
+            assert state() == broken  # LB_SETCARETINDEX did nothing
+            select_row(listbox, broken[0])
+            assert state() == (broken[0], broken[0])
+
+
+@pytest.mark.parametrize("count, on, gone", [
+    (5, 2, [0]), (5, 1, [0]), (5, 4, [0]), (8, 4, [0, 1, 6]), (8, 4, [6]), (3, 1, [0, 2]),
+    (60, 30, [3, 5]), (5, 2, [])])
+def test_rows_go_without_moving_windows_caret(frame, env, monkeypatch, count, on, gone):
+    """Your row stays selected with Windows' caret on it, and nothing selects
+    it again, which is what would be read: the rows left are the right ones."""
+    from thechatplace.platform_paths import list_box_caret
+    from thechatplace.ui.a11y import delete_rows, select_row
+    listbox = frame.chat_list
+    listbox.Set([f"Row {n}" for n in range(count)])
+    listbox.SetSelection(on)
+    selected = []
+    real = listbox.SetSelection
+    monkeypatch.setattr(listbox, "SetSelection", lambda row: (selected.append(row), real(row)))
+    delete_rows(listbox, gone)
+    row = on - sum(1 for r in gone if r < on)
+    assert list(listbox.GetStrings()) == [f"Row {n}" for n in range(count) if n not in gone]
+    if wx.Platform == "__WXMSW__":
+        assert (listbox.GetSelection(), list_box_caret(listbox.GetHandle())) == (row, row)
+        select_row(listbox, row)
+        assert selected == []
+    else:
+        select_row(listbox, row)
+    assert listbox.GetStringSelection() == f"Row {on}"
+
+
+def test_every_row_in_sight_can_go(app):
+    """Scrolled away from your row, with every row from the first in sight to
+    the end going, and one above yours: the row to scroll to was one past the
+    last, which wx refuses, after the rows had changed."""
+    from thechatplace.ui.a11y import delete_rows, select_row
+    parent = wx.Frame(None, size=(300, 200))
+    try:
+        listbox = wx.ListBox(parent, size=(200, 60))
+        listbox.Set([f"Row {n}" for n in range(20)])
+        listbox.SetSelection(3)
+        listbox.SetFirstItem(12)
+        if wx.Platform == "__WXMSW__":
+            assert listbox.GetTopItem() == 12
+        delete_rows(listbox, [0, *range(12, 20)])
+        select_row(listbox, 2)
+        assert list(listbox.GetStrings()) == [f"Row {n}" for n in range(1, 12)]
+        assert listbox.GetStringSelection() == "Row 3"
+    finally:
+        parent.Destroy()
+
+
+def test_rows_half_written_act_on_no_chat_until_the_next_refresh(frame, env, monkeypatch, focus):
+    """Something raises while the rows are written: which chat a row is isn't
+    known, so Enter and R mean none, and the next refresh puts it right."""
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    focus["window"] = frame.chat_list
+    row_of(frame, "Blocked one")
+    frame.hidden.hide(frame._express_keys[0] if frame._express_rows[
+        frame._express_keys[0]].title != "Blocked one" else frame._express_keys[1])
+
+    real = express_ui.delete_rows
+
+    def breaks(listbox, rows):
+        listbox.Delete(0)
+        raise RuntimeError("half written")
+    monkeypatch.setattr(express_ui, "delete_rows", breaks)
+    with pytest.raises(RuntimeError, match="half written"):
+        frame._express_fill()
+    assert frame._express_selected() is None
+    env["feedback"].clear()
+    frame.express_open_chat()
+    frame.express_reply()
+    assert env["feedback"] == ["No chat selected."] * 2 and frame._express_open
+    monkeypatch.setattr(express_ui, "delete_rows", real)  # not undo(): env's go with it
+    frame._express_fill()
+    assert len(frame._express_keys) == frame.chat_list.GetCount() == 2
+    for row, key in enumerate(frame._express_keys):
+        assert frame.chat_list.GetString(row).startswith(frame._express_rows[key].title)
+    assert 0 <= frame.chat_list.GetSelection() < 2
+
+
+def test_deleting_the_selected_row_leaves_it_to_the_caller(frame, env):
+    from thechatplace.ui.a11y import delete_rows, select_row
+    listbox = frame.chat_list
+    listbox.Set(["Row 0", "Row 1", "Row 2", "Row 3"])
+    listbox.SetSelection(1)
+    delete_rows(listbox, [0, 1])
+    assert list(listbox.GetStrings()) == ["Row 2", "Row 3"]
+    select_row(listbox, 0)
+    assert listbox.GetStringSelection() == "Row 2"
+
+
+@pytest.mark.skipif(wx.Platform != "__WXMSW__", reason="Windows' accessibility events")
+def test_a_row_gone_from_above_sends_no_focus_event(app):
+    """What Windows tells a screen reader, on a list that has the focus: rows
+    destroyed and created, never FOCUS or SELECTION, which would read your
+    row again. Selecting a row is heard first, so silence means something."""
+    import ctypes
+    import time
+    from ctypes import wintypes
+    from thechatplace.platform_paths import list_box_caret
+    from thechatplace.ui.a11y import delete_rows
+    user32 = ctypes.WinDLL("user32")
+    proc_type = ctypes.WINFUNCTYPE(None, wintypes.HANDLE, wintypes.DWORD, wintypes.HWND,
+                                   wintypes.LONG, wintypes.LONG, wintypes.DWORD, wintypes.DWORD)
+    user32.SetWinEventHook.restype = wintypes.HANDLE
+    user32.SetWinEventHook.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.HMODULE,
+                                       proc_type, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD]
+    user32.UnhookWinEvent.argtypes = [wintypes.HANDLE]
+    heard = []
+    parent = wx.Frame(None, size=(400, 300))
+    listbox = wx.ListBox(parent)
+    handle = listbox.GetHandle()
+
+    @proc_type
+    def proc(_hook, event, hwnd, _object, child, _thread, _when):
+        if hwnd == handle and event in (0x8005, 0x8006):  # FOCUS, SELECTION
+            heard.append((event, child))
+
+    def deliver():  # the events, straight from Windows' queue: no event loop runs here
+        message = wintypes.MSG()
+        end = time.monotonic() + 0.4
+        while time.monotonic() < end:
+            while user32.PeekMessageW(ctypes.byref(message), None, 0, 0, 1):
+                user32.TranslateMessage(ctypes.byref(message))
+                user32.DispatchMessageW(ctypes.byref(message))
+            time.sleep(0.005)
+    hook = user32.SetWinEventHook(0x8005, 0x8006, None, proc, 0, 0, 0)
+    assert hook
+    try:
+        listbox.Set([f"Row {n}" for n in range(6)])
+        parent.Show()
+        parent.Raise()
+        listbox.SetFocus()
+        deliver()
+        if user32.GetForegroundWindow() != parent.GetHandle():
+            pytest.skip("the window couldn't come to the front, so it has no focus to lose")
+        heard.clear()
+        listbox.SetSelection(3)
+        deliver()
+        assert heard, "selecting a row should have been heard"
+        heard.clear()
+        delete_rows(listbox, [0, 5])
+        deliver()
+        assert heard == []
+        assert listbox.GetStringSelection() == "Row 3"
+        assert listbox.GetSelection() == list_box_caret(handle) == 2
+        # Down, as a key press arrives: the next row, and its focus event,
+        # though it has the number yours had.
+        user32.PostMessageW(wintypes.HWND(handle), 0x0100, 0x28, 0x01500001)
+        deliver()
+        assert listbox.GetStringSelection() == "Row 4"
+        assert heard == [(0x8005, 4), (0x8006, 4)]
+    finally:
+        user32.UnhookWinEvent(hook)
+        parent.Destroy()
+
+
+def test_select_row_leaves_a_row_already_selected_alone(frame, env, monkeypatch):
+    from thechatplace.ui.a11y import select_row
+    frame.chat_list.Set(["One", "Two", "Three"])
+    frame.chat_list.SetSelection(1)
+    selected = []
+    real = frame.chat_list.SetSelection
+    monkeypatch.setattr(frame.chat_list, "SetSelection",
+                        lambda row: (selected.append(row), real(row)))
+    select_row(frame.chat_list, 1)
+    assert selected == []
+    select_row(frame.chat_list, 2)
+    assert selected == [2] and frame.chat_list.GetSelection() == 2
+
+
+@pytest.mark.parametrize("on", [1, 2])
+def test_a_chat_gone_from_above_leaves_the_focus_on_your_row(frame, env, on):
+    """While you're in Express (the order held), the first chat is hidden:
+    you're still on your chat, and so is Windows' caret, not on the row
+    below it, which a screen reader would read and arrowing start from."""
+    from thechatplace.platform_paths import list_box_caret
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    mine = frame._express_keys[on]
+    frame.chat_list.SetSelection(on)
+    frame.hidden.hide(frame._express_keys[0])
+    frame._express_fill(frozen=True)
+    assert len(frame._express_keys) == 2 and still_on(frame, mine)
+    assert frame.chat_list.GetSelection() == on - 1
+    if wx.Platform == "__WXMSW__":
+        assert list_box_caret(frame.chat_list.GetHandle()) == on - 1
 
 
 

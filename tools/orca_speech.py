@@ -602,6 +602,21 @@ STEPS = [
          refuse=["unlabeled", "unlabelled"]),
     Step("Escape closes it, back in Express", ["Escape"],
          expect=["Fix the flaky upload test", "active"]),
+    # Only Last activity taken off: the row you come back to is read without
+    # it at once, then with it again after Reset to Default.
+    Step("Express Columns again", ["alt+v", "c"], expect=["Express Columns"]),
+    Step("End and Delete, Last activity off", ["End", "Delete"],
+         expect=["Last activity removed"]),
+    Step("Shift+Tab round to OK", ["shift+Tab", "shift+Tab"], expect=["OK push button"]),
+    Step("OK, the row without its age", ["Return"],
+         expect=["Fix the flaky upload test", "Express columns saved"],
+         refuse=["active", "Last activity"]),
+    Step("Express Columns, to put it back", ["alt+v", "c"], expect=["Express Columns"]),
+    Step("Alt+E, Reset to Default", ["alt+e"],
+         expect=["Columns reset to the default"]),
+    Step("Shift+Tab round to OK again", ["shift+Tab", "shift+Tab"], expect=["OK push button"]),
+    Step("OK, the row with its age", ["Return"],
+         expect=["Fix the flaky upload test", "active", "Express columns saved"]),
     Step("Escape, back on the Express row", ["Escape"], expect=["Express", "chats"]),
     Step("Express Columns, from the session list", ["alt+v", "c"], expect=["Express Columns"],
          refuse=["unlabeled", "unlabelled"]),
@@ -610,11 +625,13 @@ STEPS = [
     Step("Express Columns, from the session list again", ["alt+v", "c"],
          expect=["Express Columns"]),
     # The button itself: on GTK, Enter in Shown columns also removes the column.
-    Step("Shift+Tab round to OK", ["shift+Tab", "shift+Tab", "shift+Tab"],
-         expect=["OK", "push button"]),
-    Step("OK, back on the Express row", ["Return"], expect=["Express", "chats"],
-         refuse=["Messages in Express", "removed", "columns saved"],
-         expect_dbus=["Express columns unchanged"]),
+    # GTK puts OK last, after Cancel, and only OK says "unchanged", so this
+    # can't pass on Cancel.
+    Step("Shift+Tab round to OK", ["shift+Tab", "shift+Tab"],
+         expect=["OK push button"], refuse=["Cancel push button"]),
+    Step("OK, back on the Express row", ["Return"],
+         expect=["Express", "chats", "Express columns unchanged"],
+         refuse=["Messages in Express", "removed", "columns saved"]),
     Step("Express off", [], trigger="express-off", after_trigger=True,
          expect_dbus=["Express is off"]),
     # Copilot's Auto (#426), last, as the Copilot chat replaces the session

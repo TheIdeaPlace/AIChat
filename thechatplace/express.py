@@ -90,11 +90,11 @@ def clean_order(raw) -> str:
 
 def ordered(previous_keys: Sequence[str], rows: Sequence[SessionInfo],
             listed: Sequence[SessionInfo], frozen: bool) -> List[SessionInfo]:
-    """The rows in the order to show them. ``frozen`` (the list has focus):
-    the rows already shown stay where they are, even one that's dropped out
-    of the newest ``count`` (``listed`` has every chat Express could show),
-    and new ones go at the end, so the row you're on never moves. Otherwise
-    ``rows``, newest first."""
+    """The rows in the order to show them. ``frozen`` (you're in the list, or
+    in a dialog over it): the rows already shown stay where they are, even
+    one that's dropped out of the newest ``count`` (``listed`` has every chat
+    Express could show), and new ones go at the end, so the row you're on
+    never moves. Otherwise ``rows``, as they come."""
     if not frozen or not previous_keys:
         return list(rows)
     by_key = {s.key: s for s in listed}

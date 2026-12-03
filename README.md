@@ -138,8 +138,10 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
 
 - **The Express row** is then always the first row of the session list, whatever the sort, the
   view or what you've typed to filter it. It reads "Express, 7 chats, 1 needs you, 2 working, 2
-  with new replies": how many chats it lists, how many are waiting for you or working, and how
-  many have a reply you haven't loaded yet. Each part is left out when it's none.
+  with new replies": how many chats have the newest activity, up to the most Express shows, how
+  many are waiting for you or working, and how many have a reply you haven't loaded yet. Each
+  part is left out when it's none. The open list can hold more than this says: the chat you're
+  on, and any others it's keeping in place, stay after they stop being among the newest.
 - **Which chats.** The ones the session list is showing right now (the same view, groups and
   hidden chats, so to cover only some chats, use a view or a group) with the newest activity, up
   to the number Settings gives in **Chats Express shows at most** (10 at first, 1 to 50). Chats
@@ -154,7 +156,8 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
 - **Sort Express.** **View, Sort Express** (Alt+V, P) puts Express's rows in its own order, apart
   from the session list's: **Needs You First** (then working, then the rest, newest first in
   each; the order at first), **Same as the Session List**, or **By Name**. The order doesn't
-  change which chats are in Express: they're always the ones with the newest activity.
+  change which chats are in Express: they're the ones with the newest activity, and the one
+  you're on.
 - **In Express**, Up, Down, Home and End move between the chats. **Enter** opens that chat, as
   Enter on it in the session list does. **Shift+Enter** reads its whole latest reply (the row
   shows only the start of it; with Settings reading whole messages in the list, a screen reader
@@ -163,7 +166,7 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   back to it, in order again.
 - **R** opens a small box titled "Reply to Release notes (Claude)", the same words as its text
   box's name, so you always know where it's going. Enter sends it (Shift+Enter starts a new
-  line), the chat starts working, and you're back in Express on the same row. If it can't be
+  line), the chat starts working, and you're back in Express on the same chat. If it can't be
   sent, the box stays open with your text in it and you hear why. A Codex or Copilot chat that
   isn't ready yet is got ready first, and the message goes as soon as it is; if that fails, it's
   put in that chat's reply box. On a chat you can't reply to here (a desktop app, Cowork or
@@ -174,9 +177,17 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   ready; if it isn't, it's got ready and the control stays in the box to send again.
 - **Live.** Rows change as chats work and finish. The row you're on changes when its chat's status
   does, not at each new line while it works, so it isn't read again at every step; arrow away
-  and back to hear its newest line. While you're in Express its rows don't move, so the one
-  you're on stays put (a chat that has something new is updated where it is, and a new chat is
-  added at the end); they're put back in order when you come back to Express.
+  and back to hear its newest line. While you're in Express, or in one of The Chat Place's
+  dialogs, its rows stay in the order they're in: a chat that has something new is updated where
+  it is, and a new chat is added at the end. They're put back in order while you're in another
+  app or elsewhere in the window, and when you press Enter on the Express row. Whatever arrives,
+  you stay on the same chat until it's hidden, archived or deleted, it leaves the group shown, or
+  you change the view or filter. A chat that leaves the view by its status (answered, in Needs
+  You) stays while you're on it, in Express, a dialog or another app, or on the window's other
+  controls (the note, the buttons, Show tool activity and the status bar). It goes when you move
+  to another row, go back to the session list, or press F5 or the Refresh button. If your chat
+  goes while you're elsewhere, you hear the row you're on as you come back to Express, and until
+  then commands say no session is selected. Enter on the Express row starts at the first chat.
 - **Columns.** View, Session List Columns (Alt+V, C) while Express is open chooses Express's own
   columns, with the same dialog: Name, Provider, Status (needs you, working or idle), Newest line,
   Last activity, Last reply (the AI's latest, never your own message), Kind and Folder. Name,

@@ -1841,6 +1841,22 @@ def bring_window_forward(title_matches) -> bool:
     return bool(user32.SetForegroundWindow(hwnd))
 
 
+def list_box_caret(hwnd: int):
+    """The row Windows' list box ``hwnd`` has its caret on: the row with the
+    focus, which a screen reader reads, and not always the selected one
+    (``a11y.select_row``). None where there's no such thing."""
+    if sys.platform != "win32" or not hwnd:
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.WinDLL("user32")  # its own, so these types are no one else's
+    user32.SendMessageW.restype = ctypes.c_ssize_t
+    user32.SendMessageW.argtypes = (wintypes.HWND, wintypes.UINT, ctypes.c_size_t,
+                                    ctypes.c_ssize_t)
+    return user32.SendMessageW(hwnd, 0x019F, 0, 0)  # LB_GETCARETINDEX
+
+
 def bring_last_popup_forward(hwnd: int) -> bool:
     """Bring forward ``hwnd``'s open dialog: the frontmost visible, enabled
     window it owns, directly or through another dialog, so the innermost of

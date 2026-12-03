@@ -894,6 +894,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         set_empty_list_text(self.session_list, "No sessions")
         left.Add(self.session_list, 1, wx.EXPAND | wx.ALL, 8)
         self.session_list.Bind(wx.EVT_LISTBOX_DCLICK, self.on_open_session)
+        self.session_list.Bind(wx.EVT_SET_FOCUS, self._express_session_list_focused)
         self.session_list.Bind(wx.EVT_CONTEXT_MENU, self._on_session_menu)
         set_voiceover_menu(self.session_list, self._on_session_menu)
         outer.Add(left, 2, wx.EXPAND)
@@ -928,6 +929,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._pending_messages_label: Optional[str] = None
         self._messages_label_key: Optional[tuple] = None  # (key, title, kind)
         self.chat_list.Bind(wx.EVT_KILL_FOCUS, self._on_chat_list_left)
+        self.chat_list.Bind(wx.EVT_SET_FOCUS, self._express_focused)
         # The end-of-list sound plays once per press, not on a held key's
         # repeats (#714): letting go of a key lets it play again.
         #: (list, key) of the end-of-list cue last played and still held.
@@ -1429,7 +1431,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 if selected not in {s.key for s in shown}:
                     shown += [s for s in snap.sessions if s.key == selected]
         had_rows = self.session_list.GetCount() > 0
-        self._update_session_list(shown, keep_order=keep_order)
+        self._update_session_list(shown, keep_order=keep_order, let_go=force)
         self._update_list_label(len(shown))
         if had_rows and not force:  # F5 says how many sessions there are itself
             self._announce_if_list_emptied()
@@ -1498,10 +1500,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._run_pending_refresh()
 
     def _update_session_list(self, sessions: List[SessionInfo], keep_order: bool = False,
-                             rewrite: bool = False):
+                             rewrite: bool = False, let_go: bool = False):
         """The rows for ``sessions``, with Express's first when it's on
         (#737), whatever the sort, view or filter; and Express's own list,
-        if it's open, from the same sessions."""
+        if it's open, from the same sessions (``let_go``: F5 or Refresh,
+        ``_express_shown``)."""
         rows = self._with_express_row(sessions)
         if keep_order and rows and rows[0].key == EXPRESS_KEY and (
                 EXPRESS_KEY not in self._list_keys[:1]):
@@ -1510,7 +1513,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             keep_order = False
         self._write_session_rows(rows, keep_order=keep_order, rewrite=rewrite)
         if self._express_open:
-            self._express_fill()
+            self._express_fill(let_go=let_go)
 
     def _write_session_rows(self, sessions: List[SessionInfo], keep_order: bool = False,
                             rewrite: bool = False):
