@@ -136,6 +136,23 @@ def test_enter_opens_the_list_on_its_first_chat(frame, env):
     assert frame._open is None
 
 
+def test_answer_with_nothing_waiting_says_r_replies_in_express(frame, env):
+    """Express has no reply box: an answer in words goes with R on the
+    chat's row (#814)."""
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    frame.on_answer()
+    said = env["feedback"][-1]
+    assert said == ("No session is waiting for an answer. If a chat asked you something in its "
+                    "reply, press R on its row to reply.")
+    # Leaving Express for a chat brings the reply box, and its words, back.
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    frame.on_answer()
+    assert "type your answer in the reply box" in env["feedback"][-1]
+
+
 def test_sort_express_reorders_on_the_same_chat_and_is_kept(frame, env):
     replies(env)
     turn_on(frame)

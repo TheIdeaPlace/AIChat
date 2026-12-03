@@ -1957,7 +1957,81 @@ def test_answering_sends_the_response_and_announces_the_next(frame, env, monkeyp
     assert [r[0] for r in runner.responses] == ["r1", "r2"]
     assert frame._pending["own-1"] == []
     frame.on_answer()
-    assert env["feedback"][-1] == "No session is waiting for an answer."
+    assert env["feedback"][-1] == NOTHING_TO_ANSWER
+
+
+#: Answer with nothing waiting, where a reply box is or would be (#814).
+NOTHING_TO_ANSWER = key_name("No session is waiting for an answer. If a chat asked you something "
+                             "in its reply, type your answer in the reply box (Ctrl+3).")
+
+
+def test_nothing_to_answer_with_no_chat_open_says_to_open_it(frame, env):
+    settle(frame)
+    assert frame._open is None
+    frame.on_answer()
+    # No reply box is on screen, so it says to open the chat first.
+    assert env["feedback"][-1] == key_name(
+        "No session is waiting for an answer. If a chat asked you something in its reply, open "
+        "it and type your answer in the reply box (Ctrl+3).")
+
+
+def test_nothing_to_answer_in_a_read_only_chat_says_where_to_reply(frame, env):
+    """A desktop app chat has no reply box here: it says no request is
+    waiting, then where that chat is replied to, the note in its place (#814)."""
+    select(frame, "Quiet one")
+    frame.on_open_session()
+    assert not frame.own_reply.IsShown()
+    frame.on_answer()
+    said = env["feedback"][-1]
+    assert said == "No request is waiting here. " + frame._read_only_note(frame._open)
+    assert "belongs to the Claude desktop app" in said and "reply box" not in said
+
+
+def test_nothing_to_answer_in_a_copilot_cli_chat_says_to_reply_in_copilot_cli(frame, env,
+                                                                              monkeypatch):
+    from thechatplace.sessions import SessionInfo, home_app
+    settle(frame)
+    chat = SessionInfo("external", "copilot:cli-1", "Copilot CLI work", "C:/w", "cli-1",
+                       provider="copilot")
+    monkeypatch.setattr(frame, "_open", chat)
+    frame.on_answer()
+    said = env["feedback"][-1]
+    assert said.startswith("No request is waiting here. ")
+    assert f"Reply in {home_app('copilot')}." in said and "reply box" not in said
+
+
+def test_nothing_to_answer_in_an_owned_codex_chat_points_to_the_reply_box(frame, env, tmp_path,
+                                                                          monkeypatch):
+    from test_codex_runtime import policy_runtime
+    from thechatplace.providers.claude import ClaudeConversations
+    from thechatplace.providers.codex import CodexProvider
+    from thechatplace.session_controller import SessionController
+    settle(frame)
+    service, connection, record = policy_runtime(tmp_path)
+    try:
+        frame.store.add(record)
+        frame.sessions = SessionController([ClaudeConversations(),
+                                            CodexProvider(connection, runtime=service)])
+        info = record.to_info()
+        assert frame._can_edit(info)
+        monkeypatch.setattr(frame, "_open", info)
+        frame.on_answer()
+        assert env["feedback"][-1] == NOTHING_TO_ANSWER
+    finally:
+        service.close()
+
+
+def test_a_request_whose_chat_is_gone_is_not_called_nothing(frame, env):
+    """A runtime chat's request with no chat record to open it by: something
+    is waiting, so Answer doesn't say nothing is (#814)."""
+    from types import SimpleNamespace
+    settle(frame)
+    frame._codex_states["copilot:gone"] = SimpleNamespace(native_id="gone", requests=(object(),))
+    try:
+        frame.on_answer()
+        assert env["feedback"][-1] == "A chat is waiting for you, but it can't be opened here."
+    finally:
+        frame._codex_states.clear()
 
 
 def test_answer_later_leaves_it_waiting(frame, env, monkeypatch):
@@ -13964,6 +14038,32 @@ def test_answering_a_member_says_the_agent_conversation_is_working(frame, env, f
     assert "needs you" not in label and "(working" in label, label
 
 
+def test_nothing_to_answer_in_an_agent_conversation_points_to_the_reply_box(frame, env):
+    _agent_conversation(frame, env)
+    assert frame.own_reply.IsShown()
+    frame.on_answer()
+    assert env["feedback"][-1] == NOTHING_TO_ANSWER
+
+
+def test_a_conversation_members_request_with_no_chat_is_not_called_nothing(frame, env,
+                                                                          monkeypatch):
+    """A Codex member whose chat record wasn't found has a request waiting:
+    Answer can't open it, and says so rather than that nothing waits (#814)."""
+    from types import SimpleNamespace
+    from thechatplace import agents
+    _agent_conversation(frame, env)
+    conversation = frame._agent_conversation()  # the one on_answer reads
+    member = agents.Member("codex", "gone", "Codex", "Check")
+    monkeypatch.setattr(conversation, "members", [*conversation.members, member])
+    assert frame._agent_member_info(member) is None
+    frame._codex_states[member.key] = SimpleNamespace(native_id="gone", requests=(object(),))
+    try:
+        frame.on_answer()
+        assert env["feedback"][-1] == "A chat is waiting for you, but it can't be opened here."
+    finally:
+        frame._codex_states.clear()
+
+
 def test_agent_conversation_relayed_text_never_answers_a_waiting_question(frame, env, fake_runner):
     from thechatplace.claude_cli import PermissionRequest
     _agent_conversation(frame, env, mode="auto")
@@ -14884,6 +14984,23 @@ def test_a_new_copilot_chat_is_started_sent_to_and_kept_in_its_own_file(frame, e
                     and _copilot_state(frame).outcome == "completed", timeout=COPILOT_WAIT)
         # Only the new turn's reply is announced, not the first one again.
         assert said[-1].count("Hello there") == 1, said
+    finally:
+        runtime.close()
+
+
+def test_nothing_to_answer_in_an_owned_copilot_chat_points_to_the_reply_box(frame, env,
+                                                                            monkeypatch):
+    """Copilot's finished turn left no request: Answer says where a reply
+    in words goes, the reply box this chat has (#814)."""
+    runtime, folder = _copilot_window(frame, env, monkeypatch)
+    try:
+        frame._create_codex_owned(folder, "Owned Copilot", "Say hello", provider="copilot")
+        assert pump(lambda: _copilot_state(frame) is not None
+                    and _copilot_state(frame).outcome == "completed", timeout=COPILOT_WAIT)
+        assert frame._open.provider == "copilot" and frame.own_reply.IsShown()
+        assert not _copilot_state(frame).requests
+        frame.on_answer()
+        assert env["feedback"][-1] == NOTHING_TO_ANSWER
     finally:
         runtime.close()
 
