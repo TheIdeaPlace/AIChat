@@ -445,6 +445,9 @@ def test_gtks_cursor_goes_to_the_selected_row(app):
         listbox.SetSelection(0)
         gtk_a11y.set_list_cursor(listbox, 0)
         assert gtk_a11y.list_cursor(listbox) == 0
+        # One event came by here on CI, for row 0, as the first cursor was made;
+        # moving it to the selected row, which is what Alt+L does, sends none.
+        chosen.clear()
         listbox.SetSelection(2)
         assert gtk_a11y.list_cursor(listbox) == 0, "what this is against"
         assert gtk_a11y.set_list_cursor(listbox, 2)
