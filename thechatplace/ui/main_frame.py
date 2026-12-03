@@ -5465,9 +5465,31 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                     if record is not None:
                         self._answer_codex_owned(record.to_info(), state)
                         return
-            self._feedback("No session is waiting for an answer.")
+            self._feedback(self._nothing_to_answer())
             return
         self._answer_claude(session_id)
+
+    def _nothing_to_answer(self) -> str:
+        """What Answer says when it found no request it could open. A
+        question asked in a reply's text isn't a request: the AI decides
+        which it is, and people took "nothing waiting" for a fault (#814).
+        So it says where an answer in words goes, which depends on what's on
+        screen: Express has no reply box (R on a row replies), and a chat
+        that can't be sent to here says where it can."""
+        if any(state.requests for state in self._codex_states.values()):
+            # A runtime chat's request whose chat record wasn't found (on its
+            # own, or as a member of the open conversation): something is
+            # waiting, so "nothing is waiting" would be false.
+            return "A chat is waiting for you, but it can't be opened here."
+        nothing = "No session is waiting for an answer."
+        if self._express_open:
+            return f"{nothing} If a chat asked you something in its reply, press R on its row to reply."
+        if self._open is not None and not self._can_edit(self._open):
+            return f"No request is waiting here. {self._read_only_note(self._open)}"
+        # With no chat open there's no reply box on screen: open it first.
+        opening = "open it and " if self._open is None else ""
+        return key_name(f"{nothing} If a chat asked you something in its reply, {opening}type "
+                        f"your answer in the reply box ({your_key('Ctrl+3')}).")
 
     def _answer_claude(self, session_id: str):
         request = self._pending[session_id][0]
