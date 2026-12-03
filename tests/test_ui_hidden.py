@@ -5620,6 +5620,12 @@ def test_enter_starts_a_new_line_in_an_own_answer_and_ctrl_enter_sends(frame, mo
         assert press(t1, control=True) and closed == [wx.ID_OK]
         assert press(t3, control=True) and len(closed) == 2
         assert press(t1, key=wx.WXK_NUMPAD_ENTER, control=True) and len(closed) == 3
+        # With Shift or Alt too it's taken and only beeps: left alone, Windows
+        # would press Send Answers for it.
+        beeps = []
+        monkeypatch.setattr(wx, "Bell", lambda: beeps.append(1))
+        assert press(t1, control=True, shift=True) and press(t1, control=True, alt=True)
+        assert len(closed) == 3 and beeps == [1, 1]
         # The lines reach the answer; Claude's is tidied a line at a time.
         t1.SetValue("  Green   and\n\n with   stripes \n")
         assert dialog.answers()["First?"] == "Green and\n\nwith stripes"

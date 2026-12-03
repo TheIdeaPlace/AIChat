@@ -4791,9 +4791,9 @@ class ExpressReplyDialog(wx.Dialog):
     """Express's reply box (#737): R on a chat in Express. Its title and its
     box's label name the chat it goes to ("Reply to Release notes (Claude)"),
     so you always know where the text is going. It has the reply box's keys:
-    Enter starts a new line and Ctrl+Enter (or Send) sends. It had the Answer
-    dialog's at first, where Enter sends, and messages went before they were
-    finished. Escape or Cancel leaves it.
+    Enter starts a new line and Ctrl+Enter (or Send) sends (answer_box_key).
+    Enter sent here at first, and messages went before they were finished.
+    Escape or Cancel leaves it.
 
     ``send(text)`` sends it and says so; True closes the dialog, False keeps
     the text here (why it didn't go has been said), so it's never lost.
@@ -4832,13 +4832,11 @@ class ExpressReplyDialog(wx.Dialog):
         self.text.SetInsertionPointEnd()
 
     def _on_key(self, event):
-        if (event.GetKeyCode() in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER)
-                and event.GetModifiers() == wx.MOD_CONTROL):
-            self.on_send()
+        if answer_box_key(event, (self.text,), self.send_btn):
             return
         if press_focused_button_on_a_mac(event):
             return
-        event.Skip()  # Enter too: the box starts the new line itself
+        event.Skip()
 
     def on_send(self):
         text = self.text.GetValue().strip()
@@ -4860,13 +4858,17 @@ def plain_enter(event) -> bool:
 
 
 def answer_box_key(event, boxes, button) -> bool:
-    """Enter in a multi-line answer box (the Answer dialog's own answers, a
-    plan's note, a reason for Deny) is as in the reply box: Enter (and
-    Shift+Enter) starts a new line, and Ctrl+Enter (Command+Return on a Mac)
-    presses ``button``, the dialog's default. Enter pressed it until 0.6.5,
-    as when the box was one line, and answers went before they were
-    finished. The click goes through the button's own handler. True if the
-    key was taken.
+    """Enter in a multi-line box a message or answer is typed in (Express's
+    reply, the Answer dialog's own answers, a plan's note, a reason for Deny)
+    is as in the reply box: Enter (and Shift+Enter) starts a new line, and
+    Ctrl+Enter (Command+Return on a Mac) presses ``button``, the dialog's
+    default. Enter pressed it until 0.6.5, as when the box was one line, and
+    answers went before they were finished. The click goes through the
+    button's own handler. True if the key was taken.
+
+    Any other Enter with Ctrl (Ctrl+Shift, Ctrl+Alt, a Mac's own Control)
+    only beeps. Left alone, Windows presses the default button for it: wx
+    keeps Ctrl+Enter for the dialog even in a box that wants Enter.
 
     A new line isn't taken: the box itself starts it, as for a typed key, so
     a screen reader echoes it as it does in the reply box. A
@@ -4876,13 +4878,15 @@ def answer_box_key(event, boxes, button) -> bool:
     if (event.GetKeyCode() not in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER)
             or not any(focus is box for box in boxes)):
         return False
-    modifiers = event.GetModifiers()
-    if modifiers == wx.MOD_CONTROL and button.IsEnabled():
+    if not (event.ControlDown() or event.RawControlDown()):
+        return False
+    if event.GetModifiers() == wx.MOD_CONTROL and button.IsEnabled():
         click = wx.CommandEvent(wx.wxEVT_BUTTON, button.GetId())
         click.SetEventObject(button)
         button.GetEventHandler().ProcessEvent(click)
-        return True
-    return False
+    else:
+        wx.Bell()
+    return True
 
 
 def shift_enter_in_one_line_box(event, boxes) -> bool:

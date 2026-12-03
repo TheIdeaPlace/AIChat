@@ -716,10 +716,12 @@ def test_a_refresh_during_a_reply_keeps_you_on_your_chat(frame, env, monkeypatch
 
 
 @pytest.mark.skipif(sys.platform == "darwin", reason="a Mac's CI runner may not let a test post keys")
-def test_enter_starts_a_new_line_in_the_reply_box_and_ctrl_enter_sends(frame):
+def test_enter_starts_a_new_line_in_the_reply_box_and_ctrl_enter_sends(frame, monkeypatch):
     """Real keys, as in the reply box: Enter sent here at first, and messages
-    went before they were finished."""
-    sent, seen = [], {}
+    went before they were finished. Windows gives a Ctrl+Enter nobody takes to
+    the default button, Send, whatever else is held with it."""
+    sent, seen, beeps = [], {}, []
+    monkeypatch.setattr(wx, "Bell", lambda: beeps.append(1))
     frame.Show()
     frame.Raise()
     pump(lambda: False, timeout=0.2)
@@ -727,51 +729,79 @@ def test_enter_starts_a_new_line_in_the_reply_box_and_ctrl_enter_sends(frame):
                              lambda text: sent.append(text) or True)
     keys = wx.UIActionSimulator()
 
-    def finished():
-        seen["after Enter"] = (box.text.GetValue().splitlines(), list(sent))
-        keys.Char(wx.WXK_RETURN, wx.MOD_CONTROL)
+    def lines():
+        return [line.lower() for line in box.text.GetValue().splitlines()]
 
-    def second_line():
-        keys.Char(ord("B"))
-        wx.CallLater(500, finished)
+    # (what to wait for, the key then pressed). Each key only once the last
+    # has arrived, so a slow machine is waited for rather than guessed at.
+    steps = [
+        (lambda: wx.Window.FindFocus() is box.text, (ord("A"), 0)),
+        (lambda: lines() == ["a"], (wx.WXK_RETURN, 0)),
+        (lambda: box.text.GetNumberOfLines() == 2, (ord("B"), 0)),
+        (lambda: lines() == ["a", "b"], (wx.WXK_RETURN, wx.MOD_CONTROL | wx.MOD_SHIFT)),
+        (lambda: len(beeps) == 1, (wx.WXK_RETURN, wx.MOD_CONTROL | wx.MOD_ALT)),
+        (lambda: len(beeps) == 2, (wx.WXK_RETURN, wx.MOD_CONTROL)),
+    ]
 
-    def enter():
-        keys.Char(wx.WXK_RETURN)
-        wx.CallLater(500, second_line)
-
-    def start():
-        seen["focus"] = wx.Window.FindFocus() is box.text
-        keys.Char(ord("A"))
-        wx.CallLater(500, enter)
-    wx.CallLater(500, start)
-    guard = wx.CallLater(10000, lambda: box.EndModal(wx.ID_ABORT))
+    def run(tries=200):
+        if seen.get("over"):
+            return
+        ready, (key, modifiers) = steps[0]
+        if sent or not ready():
+            if sent or not tries:
+                seen["stuck"] = (len(steps), box.text.GetValue(), list(sent), len(beeps))
+                box.EndModal(wx.ID_ABORT)  # nothing more is pressed
+            else:
+                wx.CallLater(25, run, tries - 1)
+            return
+        steps.pop(0)
+        keys.Char(key, modifiers)
+        if steps:
+            wx.CallLater(50, run)
+    wx.CallLater(50, run)
+    guard = wx.CallLater(30000, lambda: box.EndModal(wx.ID_ABORT))
     try:
         result = box.ShowModal()
     finally:
+        seen["over"] = True
         guard.Stop()
         box.Destroy()
-    assert seen["focus"]
-    lines, sent_by_then = seen["after Enter"]
-    assert [line.lower() for line in lines] == ["a", "b"] and sent_by_then == []
-    assert result == wx.ID_OK
+    assert "stuck" not in seen, seen
+    assert not steps and result == wx.ID_OK
     assert [text.lower().splitlines() for text in sent] == [["a", "b"]]
 
 
 @pytest.mark.parametrize("code", [wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER], ids=["Enter", "keypad"])
-@pytest.mark.parametrize("ctrl, shift, sends", [(False, False, False), (False, True, False),
-                                                (True, False, True), (True, True, False)])
-def test_only_ctrl_enter_sends_from_the_express_reply_box(frame, code, ctrl, shift, sends):
-    sent = []
+@pytest.mark.parametrize("ctrl, shift, alt, what", [
+    (False, False, False, "line"), (False, True, False, "line"), (True, False, False, "sends"),
+    (True, True, False, "beeps"), (True, False, True, "beeps")])
+def test_only_ctrl_enter_sends_from_the_express_reply_box(frame, monkeypatch, code, ctrl, shift,
+                                                          alt, what):
+    sent, beeps = [], []
+    monkeypatch.setattr(wx, "Bell", lambda: beeps.append(1))
     box = ExpressReplyDialog(frame, "Reply to Quiet one (Claude)",
                              lambda text: bool(sent.append(text)), text="Half a thought")
-    try:
+
+    def press(focus):
+        monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: focus))
         event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
         event.SetKeyCode(code)
         event.SetControlDown(ctrl)
         event.SetShiftDown(shift)
+        event.SetAltDown(alt)
         box._on_key(event)
-        assert sent == (["Half a thought"] if sends else [])
-        assert event.GetSkipped() is not sends  # the box has every other Enter
+        return event.GetSkipped()
+    try:
+        skipped = press(box.text)
+        assert sent == (["Half a thought"] if what == "sends" else [])
+        assert len(beeps) == (what == "beeps")
+        # The box has an Enter that starts a line. One with Ctrl is always
+        # taken: left alone, Windows would press Send for it.
+        assert skipped is (what == "line")
+        # On Cancel, nothing here sends.
+        sent.clear()
+        press(box.FindWindow(wx.ID_CANCEL))
+        assert sent == []
     finally:
         box.Destroy()
 

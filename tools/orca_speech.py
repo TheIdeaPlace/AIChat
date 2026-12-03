@@ -588,7 +588,7 @@ STEPS = [
          refuse=["unlabeled", "unlabelled"]),
     # Enter starts a new line, as in the reply box: Up is back on the first.
     Step("Enter in it starts a new line", ["z", "e", "b", "r", "a", "Return", "o", "x", "Up"],
-         expect=["zebra"], refuse=["Type a message first"]),
+         expect=["zebra"], refuse=["Type a message first", "Messages in Express", "working"]),
     Step("reply box closed, back in Express", ["Escape"], expect=["Express"]),
     # R on a desktop app chat (first by name): why it can't be replied to,
     # Cancel focused, and Escape closes it (bld02).
