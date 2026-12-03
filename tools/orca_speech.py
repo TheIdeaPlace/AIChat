@@ -128,7 +128,9 @@ STEPS = [
     Step("start", [], expect=["Fix the flaky upload test", "needs you"],
          expect_50=["The Chat Place", "Session list"]),
     Step("next session", ["Down"], expect=["Visual probe", "Chat Place session"]),
-    Step("open it", ["Return"], expect=["Messages in Visual probe", "What changed"],
+    # The reply in words, not its raw first line (#799).
+    Step("open it", ["Return"], expect=["Messages in Visual probe", "What changed."],
+         refuse=["# What changed"],
          expect_dbus=["Loaded Visual probe"]),
     Step("previous message", ["Up"], expect=["Make the uploader flush before it signals"]),
     # Prompt suggestions (#474): the reply came with one, put in the empty
