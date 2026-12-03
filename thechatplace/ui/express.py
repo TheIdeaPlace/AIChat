@@ -32,7 +32,7 @@ from ..sessions import (EXPRESS_FIELD_IDS, EXPRESS_FIELDS, DEFAULT_EXPRESS_FIELD
                         clean_express_fields,
                         field_short_name, in_view)
 from ..transcript import ASSISTANT, ChatMessage
-from .a11y import refresh_list_item, select_row, set_accessible_name, set_row_text
+from .a11y import delete_rows, refresh_list_item, select_row, set_accessible_name, set_row_text
 from .dialogs import ContinueHereQuestionDialog, ExpressReplyDialog, SessionColumnsDialog
 
 #: Not a chat's open generation (they count up from 0): a chat Express got
@@ -315,19 +315,19 @@ class ExpressView:
                     continue  # nothing that matters changed: don't make it read again
                 self._express_set_row(i, line)
         elif frozen and keys and self._express_keys and not select_first:
-            # Vanished rows out from the bottom up, the rest rewritten where
-            # changed, new ones added at the end (as the session list does).
-            for i in range(len(self._express_keys) - 1, -1, -1):
-                if self._express_keys[i] not in steady:
-                    self.chat_list.Delete(i)
+            # Vanished rows out, the rest rewritten where changed, new ones
+            # added at the end (as the session list does). Out by delete_rows,
+            # so yours isn't read again when one goes from above it.
+            delete_rows(self.chat_list, [i for i, key in enumerate(self._express_keys)
+                                         if key not in steady])
             kept = [k for k in self._express_keys if k in steady]
             for i, key in enumerate(kept):
                 if self.chat_list.GetString(i) != lines[i] and not hold(key):
                     self._express_set_row(i, lines[i])
             if len(keys) > len(kept):
                 self.chat_list.Append(lines[len(kept):])
-            # By select_row: a row gone from above yours leaves Windows' caret
-            # on the row below it, though the selection is right.
+            # Yours is selected, with the caret on it, already on Windows; GTK
+            # and a Mac drop the selection, and a row that's gone needs another.
             select_row(self.chat_list, keys.index(selected) if selected in keys
                        else min(max(index, 0), len(keys) - 1))
         elif (keys and not select_first and set(keys) == set(self._express_keys)
