@@ -53,12 +53,7 @@ def frame(env, folder, monkeypatch):
         return original_action(action, record, *args, **kwargs)
     monkeypatch.setattr(window.sessions, 'owned_action', owned_action)
     yield window
-    window._runners.clear()
-    window.stop_timers()
-    window._pool.shutdown(wait=True)
-    wx.GetApp().ProcessPendingEvents()
-    window.Destroy()
-    wx.GetApp().ProcessPendingEvents()
+    fake_env.close_frame(window)
 
 
 def add_key():
@@ -797,6 +792,16 @@ def test_usage_has_an_api_credits_section(frame, monkeypatch):
                    "your $20.00 limit. For today, the last 7 days and spending by model and by chat, open Usage and Context from a chat that uses API credits."]
     assert lines[-len(expected_plan):] == expected_plan
     assert lines.index(api[0]) == len(lines) - len(expected_plan) - 1
+    # With the weekly Fable limit kept from a Fable turn (#722), it's one of
+    # the plan's lines: the API line still comes just before them.
+    import time as _time
+    frame._fable_limits = {"status": "allowed", "unifiedWindows": {
+        "seven_day_overage_included": {"utilization": 0.25,
+                                       "resetsAt": _time.time() + 86400}}}
+    frame.on_usage()
+    lines = shown[-1]
+    assert any(line.startswith("Weekly Fable limit 25% used") for line in lines[-3:])
+    assert lines.index(api[0]) == len(lines) - len(expected_plan) - 2
 
 
 def test_settings_show_the_api_credit_choices(frame):
@@ -1285,6 +1290,7 @@ def _chat_rows(frame):
 
 
 def test_each_reply_ends_with_its_cost_even_when_it_isnt_said(frame, env, monkeypatch, folder):
+    frame.speech.full_messages_in_list = False  # rows are first lines (#799)
     add_key()
     asked(frame, monkeypatch)
     frame.speech.api_say_cost = False  # Settings only stops it being said
@@ -1318,7 +1324,7 @@ def test_each_reply_ends_with_its_cost_even_when_it_isnt_said(frame, env, monkey
     assert transcript.read_bytes() == before
     # A subscription chat's replies have no cost line.
     open_chat(frame, "own-1")
-    assert pump(lambda: "Claude: Hi" in _chat_rows(frame))
+    assert pump(lambda: "Claude: Hi." in _chat_rows(frame))  # whole messages again (#799)
     assert not any("Cost:" in row for row in _chat_rows(frame))
 
 

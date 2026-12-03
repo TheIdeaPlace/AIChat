@@ -1,4 +1,7 @@
 import json
+import re
+import time
+from random import Random
 from dataclasses import fields as dataclasses_fields
 
 import pytest
@@ -249,6 +252,54 @@ def test_spoken_markdown_reads_a_whole_message():
     assert spoken_markdown("## Summary\nThe build **passes**.\n\n- one\n- two\n\n```py\nx=1\n```\nDone") == (
         "Summary. The build passes. one. two. Code block omitted. Done.")
     assert spoken_markdown("") == "" and spoken_markdown("```\nonly code\n```") == "Code block omitted."
+
+
+#: What strip_for_speech's emphasis and link passes replaced (#799).
+_OLD_LINK = re.compile(r"\[([^\]]+)\]\([^)]+\)")
+_OLD_STARS = re.compile(r"(\*{1,3})(\S(?:.*?\S)?)\1")
+_OLD_UNDERSCORES = re.compile(r"(?<!\w)(_{1,3})(\S(?:.*?\S)?)\1(?!\w)")
+
+
+def test_marks_are_dropped_as_the_patterns_they_replaced_did():
+    from thechatplace.speech import _without_emphasis, _without_links
+    random = Random(799)
+    for _ in range(20_000):
+        text = "".join(random.choice("**__ab \n[]()é\t") for _ in range(random.randrange(24)))
+        assert _without_emphasis(text, "*") == _OLD_STARS.sub(r"\2", text), repr(text)
+        assert _without_emphasis(text, "_") == _OLD_UNDERSCORES.sub(r"\2", text), repr(text)
+        assert _without_links(text) == _OLD_LINK.sub(r"\1", text), repr(text)
+    from thechatplace.speech import strip_for_speech
+    assert strip_for_speech("one\r\ntwo ") == "one\ntwo"  # no marks at all
+
+
+@pytest.mark.parametrize("piece", ["*a ", "char *name, ", "self._private = _other ", "[a ", "[a](b ",
+                                   "**", "_ ", "a_ _b "])
+def test_a_long_message_of_marks_with_no_partner_is_quick(piece):
+    """#799: 60 KB of "*a " took half a minute, on the window's lock. Every
+    chat's messages are put into words as it loads now."""
+    from thechatplace.announce import spoken_markdown
+    text = piece * (60_000 // len(piece))
+    start = time.perf_counter()
+    spoken_markdown(text, describe_code=True)
+    assert time.perf_counter() - start < 2  # about a tenth of a second on a slow PC
+
+
+@pytest.mark.parametrize("text, said", [
+    ("https://github.com/a/b/issues/3 fails", "https://github.com/a/b/issues/3 fails"),  # whole
+    ("```python\nprint(1)\n```\nDone", "Code block, Python, 1 line."),
+    ("~~~\na\nb\n~~~", "Code block, 2 lines."),
+    ("---\n\nAfter the line", "After the line"),
+    ("~~gone~~ stays", "~~gone~~ stays"),
+    ("## **Results**\n\nAll passed", "Results."),
+    ("## Results:", "Results:"),
+    ("- one\n- two", "one"),
+    ("Use `pytest` on test_a_b", "Use pytest on test_a_b"),
+    ("word " * 100, "word " * 59 + "word…"),
+    ("---", ""), ("", ""),
+])
+def test_a_first_line_loses_only_its_marks(text, said):
+    from thechatplace.announce import first_spoken_line
+    assert first_spoken_line(text) == said
 
 
 def test_peer_message_announcement():

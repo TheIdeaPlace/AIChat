@@ -15,6 +15,222 @@ def pytest_sessionfinish(session, exitstatus):
     with nothing in the log to say why. Exiting normally cancels this."""
     import faulthandler
     faulthandler.dump_traceback_later(90, exit=False)
+    session.config._tcp_exit_status = int(exitstatus)
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_unconfigure(config):
+    """On macOS CI, leave as soon as pytest has said its last word (#711).
+    The hang above was the main thread alone in native code after Python
+    had finished, wx's Cocoa teardown at exit, and it took a passing run past
+    the job's limit (#731, twice). Nothing is left to report by now, so the
+    process ends with pytest's own status rather than wait on it. Elsewhere,
+    and on a Mac outside CI, it exits as usual."""
+    import os
+    status = getattr(config, "_tcp_exit_status", None)
+    if status is not None and sys.platform == "darwin" and os.environ.get("CI"):
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os._exit(status)
+
+
+#: A test still running after this long has hung (the slowest take under a
+#: minute on a busy macOS runner). TCP_HANG_SECONDS changes it, to try it.
+HANG_SECONDS = float(__import__("os").environ.get("TCP_HANG_SECONDS", "300"))
+
+
+import subprocess as _subprocess  # noqa: E402
+
+#: The real one, kept before any test can replace it: a hang inside a test
+#: that fakes subprocess must still get its native report.
+_RUN = _subprocess.run
+_DEVNULL = _subprocess.DEVNULL
+
+
+def _report_hang(config, nodeid):
+    """Say where a hung test is, then end the run (#757): every thread's
+    Python stack, and on a Mac each command's output under its own heading:
+    the native stacks (sample), whether the display is asleep (pmset), and
+    the window server. The test run hung in the middle on macOS CI and was
+    cut off at the job's limit with nothing to say where: pytest -q doesn't
+    name the running test, and a thread stuck in native code answers no
+    signal. Whatever goes wrong while reporting, the run still ends."""
+    import faulthandler
+    import os
+    try:
+        capture = config.pluginmanager.getplugin("capturemanager")
+        try:
+            if capture is not None:
+                capture.suspend_global_capture(in_=False)  # back to the real stderr
+        except Exception:  # noqa: BLE001 - say what's known regardless
+            pass
+        err = sys.__stderr__
+        err.write(f"\n\n#757: {nodeid} has run for {HANG_SECONDS:g} seconds. Every thread:\n")
+        err.flush()
+        faulthandler.dump_traceback(file=err, all_threads=True)
+        err.flush()
+        if sys.platform == "darwin":
+            # The window server too: the first hang caught was the main thread
+            # waiting on it for a new window's fence (#757). sudo needs no
+            # password only on CI; -n makes it fail at once anywhere else.
+            for command in (["/usr/bin/sample", str(os.getpid()), "3"],
+                            ["/usr/bin/pmset", "-g"], ["/usr/bin/pmset", "-g", "assertions"],
+                            ["/usr/bin/sudo", "-n", "/usr/bin/sample", "WindowServer", "2"]):
+                err.write(f"\n$ {' '.join(command)}\n")
+                err.flush()
+                try:
+                    _RUN(command, stdout=err, stderr=err, stdin=_DEVNULL, timeout=60)
+                except Exception as exc:  # noqa: BLE001
+                    err.write(f"failed: {exc}\n")
+                err.flush()
+    finally:
+        os._exit(3)
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_protocol(item, nextitem):
+    """On CI, a test that hangs ends the run with every stack (#757), rather
+    than running out the job's time. Setup and teardown count too: the frame
+    fixtures build and destroy whole windows."""
+    import os
+    import threading
+    if not os.environ.get("CI"):
+        yield
+        return
+    timer = threading.Timer(HANG_SECONDS, _report_hang, args=(item.config, item.nodeid))
+    timer.daemon = True
+    timer.start()
+    try:
+        yield
+    finally:
+        timer.cancel()
+
+
+_LIBOBJC = None
+
+
+def _libobjc():
+    global _LIBOBJC
+    if _LIBOBJC is None:
+        import ctypes
+        lib = ctypes.cdll.LoadLibrary("/usr/lib/libobjc.A.dylib")
+        lib.objc_autoreleasePoolPush.restype = ctypes.c_void_p
+        lib.objc_autoreleasePoolPush.argtypes = []
+        lib.objc_autoreleasePoolPop.restype = None
+        lib.objc_autoreleasePoolPop.argtypes = [ctypes.c_void_p]
+        _LIBOBJC = lib
+    return _LIBOBJC
+
+
+def _window_key(window):
+    """A window's native address and class. A window deleted during the test
+    could in principle give its address to a new one; with the class too,
+    such a leak goes unnoticed only if it's the same kind of window."""
+    try:
+        import wx
+        return (wx.siplib.unwrapinstance(window), type(window).__name__)
+    except Exception:  # noqa: BLE001 - an older wx: the wrapper stands for it
+        return (id(window), type(window).__name__)
+
+
+def _close_left_windows(wx, fake_env, before) -> tuple:
+    """Each top-level window this test made and didn't destroy: closed (a
+    MainFrame as the tests' own close_frame does) and named. Ones it
+    destroyed are left for delete_destroyed. Also whether it's safe to run
+    the event loop to delete them: a leftover dialog may have a timer or a
+    delayed call of its own still set, which could fire into it as it goes,
+    so then the run carries on without, rather than risk a crash."""
+    app = wx.GetApp()
+    left, safe = [], True
+    windows = [w for w in fake_env.top_level_windows()
+               if _window_key(w) not in before and not app.IsScheduledForDestruction(w)]
+    # Main windows first, which run what was handed back before any is
+    # destroyed; then the rest. Nothing is deleted here: the guard does that
+    # once, and only if it's safe.
+    windows.sort(key=lambda w: not hasattr(w, "_pool"))
+    for window in windows:
+        try:
+            left.append(f"{type(window).__name__} {window.GetTitle()!r}")
+            if hasattr(window, "_pool"):
+                fake_env.close_frame(window, delete=False)
+                continue
+            safe = False
+            window.Destroy()
+        except Exception as exc:  # noqa: BLE001 - a half-made frame: close the rest anyway
+            left.append(f"{type(window).__name__} (couldn't close: {exc})")
+            safe = False
+            try:
+                window.Destroy()
+            except Exception:  # noqa: BLE001
+                pass
+    return left, safe
+
+
+def _hub_threads_left(before) -> list:
+    """A MainFrame's pool threads ("hub_N") this test started and didn't end."""
+    import threading
+    left = []
+    for thread in threading.enumerate():
+        if thread.ident in before or not thread.name.startswith("hub"):
+            continue
+        thread.join(timeout=5)  # a pool shut down without waiting is still finishing
+        if thread.is_alive():
+            left.append(thread.name)
+    return left
+
+
+@pytest.fixture(autouse=True)
+def _windows_gone_after_each_test(monkeypatch):
+    """Every test ends with its windows deleted and their threads ended, and
+    on a Mac with what AppKit made for them released (#757).
+
+    The tests drive wx with no event loop. So nothing did what a running
+    app does after each event: delete the windows ``Destroy()`` scheduled
+    (wx does that in idle time), and drain the main thread's autorelease
+    pool. AppKit's autoreleased objects were never released. In a full
+    macOS CI run, native windows piled up to 336 (all hidden: combo box lists
+    and text input popups), the process's Mach ports to 11,000 and its size
+    to 2.5 GB, against 2 windows, 400 ports and 0.7 GB with this in place.
+    That pile is the likely cause of window creation sometimes waiting
+    forever on the window server (#757): each hang came after it started.
+    Each test now runs in a pool of its own, drained once its windows are
+    deleted.
+
+    A window left undestroyed, or a frame's pool left running, fails the
+    test: the tests close frames with ``fake_env.close_frame``.
+
+    It asks for ``monkeypatch`` so that its end comes before the test's
+    patches are undone: a window still being deleted never reaches the
+    real speech, paths or clipboard."""
+    import threading
+    pool = _libobjc().objc_autoreleasePoolPush() if sys.platform == "darwin" else None
+    wx = sys.modules.get("wx")
+    before = set()
+    if wx is not None and wx.GetApp() is not None:
+        import fake_env  # wx's own list of windows, which a test may replace
+        before = {_window_key(w) for w in fake_env.top_level_windows()}
+    threads_before = {t.ident for t in threading.enumerate()}
+    problems = []
+    try:
+        yield
+    finally:
+        try:
+            wx = sys.modules.get("wx")
+            if wx is not None and wx.GetApp() is not None:
+                import fake_env
+                left, safe = _close_left_windows(wx, fake_env, before)
+                if left:
+                    problems.append(f"windows left open: {left}")
+                if safe and not fake_env.delete_destroyed():
+                    problems.append("destroyed windows were never deleted")
+            threads = _hub_threads_left(threads_before)
+            if threads:
+                problems.append(f"a window's pool left running: {threads}")
+        finally:
+            if pool is not None:
+                _libobjc().objc_autoreleasePoolPop(pool)
+    if problems:
+        pytest.fail("; ".join(problems) + " (#757: close frames with fake_env.close_frame)")
 
 
 @pytest.fixture(autouse=True)
@@ -79,9 +295,20 @@ def app():
     instance = wx.GetApp() or wx.App(False)
     # As the app does (#675): on a Mac, buttons get no Command+letter.
     # Nothing elsewhere.
-    from thechatplace.ui import mac_keys
+    from thechatplace.ui import default_button, mac_keys
     mac_keys.install(instance)
+    # As the app does: on Windows, a dialog's default button stays the
+    # default as focus moves. Nothing elsewhere.
+    default_button.install(instance)
     yield instance
+
+
+@pytest.fixture(autouse=True)
+def _no_build_label(monkeypatch):
+    """A labelled test build runs the suite with TCP_BUILD_LABEL set (build_info):
+    no test may see it, or the release-tag checks refuse the label."""
+    monkeypatch.delenv("TCP_BUILD_LABEL", raising=False)
+    monkeypatch.delenv("TCP_BUILD_COMMIT", raising=False)
 
 
 @pytest.fixture(autouse=True)

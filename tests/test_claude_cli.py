@@ -934,6 +934,17 @@ def test_plan_approval_switches_mode_and_deny_carries_the_reason():
     assert cli.deny_response("  ")["message"]  # never empty
 
 
+def test_approve_dont_start_denies_with_the_fixed_message_and_the_note():
+    """#738: ExitPlanMode has only allow and deny, and allow starts the work,
+    so the plan's approval without starting is a deny with no mode change."""
+    held = cli.plan_held_response()
+    assert held == {"behavior": "deny", "message": cli.PLAN_HELD_MESSAGE}
+    assert "updatedPermissions" not in held
+    assert cli.PLAN_HELD_MESSAGE.startswith("Plan approved, but don't start implementing it.")
+    noted = cli.plan_held_response("  File it as an issue.\n")
+    assert noted["message"] == cli.PLAN_HELD_MESSAGE + "\n\nFile it as an issue."
+
+
 def test_questions_answered_through_updated_input():
     questions = [{"question": "Which color?", "header": "Color", "multiSelect": False,
                   "options": [{"label": "Red", "description": "Warm"},
@@ -1173,6 +1184,18 @@ def test_an_old_claude_code_is_told_to_update():
     assert cli.exit_message(3, "boom") == \
         "Claude exited without finishing the turn (exit code 3). boom"
     assert cli.exit_message(3, "") == "Claude exited without finishing the turn (exit code 3)."
+
+
+def test_windows_ending_claude_at_restart_is_said_in_words():
+    """bld13: after the VM restarted, a chat said "(exit code 1073807364)",
+    a number that means nothing to anyone. That's the process being ended
+    from outside (0x40010004), as Windows does at restart or sign-out."""
+    text = cli.exit_message(1073807364, "")
+    assert text == ("Claude was closed by Windows before it finished the turn, as happens "
+                    "when Windows restarts or signs out.")
+    assert "exit code" not in text and "1073807364" not in text
+    # Its detail, when there is any, still follows.
+    assert cli.exit_message(0x40010004, "stderr line").endswith(" stderr line")
 
 
 def _with_answer(events_list, runner_box):

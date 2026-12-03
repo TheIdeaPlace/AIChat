@@ -1,0 +1,215 @@
+{
+ "title": "Connected Tools: Visual probe",
+ "class": "ConnectedToolsDialog",
+ "size": [
+  700,
+  540
+ ],
+ "client": [
+  684,
+  501
+ ],
+ "dpi": [
+  96,
+  96
+ ],
+ "content_scale": 1.0,
+ "controls": [
+  {
+   "class": "StaticText",
+   "name": "staticText",
+   "label": "&Connected tools:",
+   "rect": [
+    8,
+    8,
+    91,
+    16
+   ],
+   "best": [
+    91,
+    16
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "ListBox",
+   "name": "Connected tools",
+   "label": "",
+   "rect": [
+    10,
+    26,
+    668,
+    211
+   ],
+   "best": [
+    802,
+    170
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": [],
+   "items": [
+    "Claude has no connected tools in this chat's folder. The last Codex chat you checked has 2 connected tools. Details (Alt+D) says how to add one."
+   ],
+   "selection": 0
+  },
+  {
+   "class": "Button",
+   "name": "button",
+   "label": "&Sign In",
+   "rect": [
+    8,
+    243,
+    75,
+    23
+   ],
+   "best": [
+    75,
+    23
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "Button",
+   "name": "button",
+   "label": "&Reconnect",
+   "rect": [
+    89,
+    243,
+    77,
+    23
+   ],
+   "best": [
+    77,
+    23
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "Button",
+   "name": "button",
+   "label": "Turn &Off for This Chat",
+   "rect": [
+    172,
+    243,
+    137,
+    23
+   ],
+   "best": [
+    137,
+    23
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "Button",
+   "name": "button",
+   "label": "Turn Off for &New Chats",
+   "rect": [
+    315,
+    243,
+    144,
+    23
+   ],
+   "best": [
+    144,
+    23
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "Button",
+   "name": "button",
+   "label": "Re&fresh",
+   "rect": [
+    465,
+    243,
+    75,
+    23
+   ],
+   "best": [
+    75,
+    23
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "Button",
+   "name": "button",
+   "label": "C&lose",
+   "rect": [
+    601,
+    243,
+    75,
+    23
+   ],
+   "best": [
+    75,
+    23
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "StaticText",
+   "name": "staticText",
+   "label": "&Details:",
+   "rect": [
+    8,
+    274,
+    39,
+    16
+   ],
+   "best": [
+    39,
+    16
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "TextCtrl",
+   "name": "Details",
+   "label": "",
+   "rect": [
+    10,
+    300,
+    668,
+    195
+   ],
+   "best": [
+    127,
+    158
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": [],
+   "value": "Claude has no connected tools in this chat's folder. The last Codex chat you checked has 2 connected tools. Details (Alt+D) says how to add one.\n\nClaude's connected tools come from Claude Code's settings (claude mcp add in a terminal), the project's .mcp.json file, Claude Code plugins, and the connectors you add on claude.ai (Settings, Connectors). The Chat Place can't add one for you yet. Once yo"
+  }
+ ],
+ "capture": "PrintWindow"
+}

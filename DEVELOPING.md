@@ -93,11 +93,26 @@ disk image's README.txt says how to open it (System Settings, Privacy & Security
 
 ## Releasing
 
-The version lives in one place, `__version__` in `thechatplace/__init__.py`. To release:
+The version lives in one place, `__version__` in `thechatplace/__init__.py`. It's always the
+version being worked on, not the one last released:
 
-1. Set `__version__`, and write `release-notes/v<version>.md` (what it is, what's new, downloads,
-   requirements), in one commit on main.
-2. Tag it `v<version>` and push the tag.
+1. **Right after a release,** the next commit on main sets `__version__` to the next patch
+   version and starts its `release-notes/v<version>.md` (the intro and the footers, copied from
+   the release just made). Every PR after that adds its entry there. Kelly can choose a minor
+   version instead at any point, by renaming the file and changing `__version__`.
+2. **To release,** finish the notes (what it is, what's new, downloads, requirements) on main,
+   then tag `v<version>` and push the tag. No version change is needed then.
+
+**Which build is which.** Every build writes `thechatplace/_build.py` (never committed) with
+`tools/write_build_info.py` before PyInstaller runs: the commit, the branch, the date, and
+`TCP_BUILD_LABEL` if one is set. Help, About, bug reports and the smoke test say it, through
+`thechatplace/build_info.py`; a source run reads the commit from `.git`. A test build for Kelly is
+a hand run of the release workflow with **build label** set to its folder's name (`bld05` for
+`testing\tcp\<version>\bld05`). It's packed as `<version>-<label>` (`tools/check_version.py
+--pack`), a pre-release that Velopack and `updater._version_key` sort before `<version>`, so an
+installed test build still updates to the real release. The Windows file version and the Mac
+bundle version stay `<version>`, as both need plain numbers. A tag never takes a label: the
+version check refuses one.
 
 `.github/workflows/release-thechatplace.yml` then builds every platform side by side, and
 publishes one GitHub release (a pre-release before 1.0) only if Windows and macOS succeed. For
@@ -138,6 +153,22 @@ yet had a pass with NVDA. The Mac build is used with VoiceOver on Kelly's Mac, a
 the release workflow signs and notarizes it. The Linux build (AppImages for x64 and arm64) is a
 preview. It has been tested with Orca 51 on an MNT Pocket Reform, with Orca 48 on Debian 13
 (arm64) in a virtual machine, and on Ubuntu 26.04 (arm64) in a virtual machine.
+
+**What VoiceOver lands on is tested, not tried by hand.** `tests/test_mac_voiceover.py` runs on
+a Mac (CI's macOS job included): it focuses each control on every surface the visual probe
+opens, and runs each Go to command and F6 stop, and asks macOS for the app's focused
+accessibility element, the one VoiceOver reads. It fails if that is the window or has no
+name. It also selects and copies on a real formatted page in WebKit. Both of 0.6.3's Mac
+reports (#725, #726) were found and fixed this way; how VoiceOver sounds is still heard by a
+person. The windows come to the front, so run it with the screen unlocked and the Mac left alone.
+
+**Every test leaves no window behind (#757).** The tests run wx with no event loop, so
+`tests/conftest.py` does after each test what a running app does after each event: it deletes
+the windows the test destroyed and, on a Mac, drains an autorelease pool of the test's own,
+which releases what AppKit made for them. Without that, a full macOS run piled up hundreds of
+hidden native windows and thousands of Mach ports, and window creation sometimes hung. A test
+that leaves a window open, or a window's thread pool running, fails. Close a test's main window
+with `fake_env.close_frame`.
 
 **API credits are checked against the real API before a build reaches anyone.**
 `tests/test_live_api.py` runs Test Key, a new chat and its second message, and Stop through
@@ -319,6 +350,48 @@ that makes the app replace many more objects shows. So:
   messages, which do happen, have a step of their own that checks the arrows still read the
   rows around it. A step with `after_trigger` presses its keys only once its trigger has
   finished.
+- **No key is pressed until Orca has caught up with the app's events** (#754): its debug log
+  has to have been quiet for half a second (`OrcaLog.wait_idle`). Orca logs every event it
+  takes off its queue, and while idle only a line about every 1.5 seconds. Before most keys
+  Orca is already quiet, so there's no wait. After a trigger the half second is counted from
+  when the trigger finished, since its events may still be on their way. If Orca hasn't caught
+  up within the step timeout, the keys go anyway and the step fails, saying why. Orca 46
+  handles a key as soon as it comes, ahead of events still in its queue, and then handles
+  those events by what's true *after* the key. #751 and #754 were both that, so this is one
+  rule for every step rather than a fix for each step that meets it. It does mean the check no
+  longer presses a key while Orca is still busy with the app's events, which people using
+  Orca 46 can meet (#751's one held-chord failure came during a session list refresh). That
+  case is covered only by `orca-customizations.py`'s #751 correction, so a change that keeps
+  Orca busier around a key won't show here.
+- "a suggestion, then Tab to the message box" failed now and then (#754): Orca said "Write the
+  script, selected" but not "Your message". All five failures (in four runs) had the same
+  cause. The trigger puts the suggestion in the message box and selects it while the box
+  isn't focused. The keys used to go as soon as the check saw the trigger's `.done` file,
+  which it looked for every 0.1 seconds, so the Tab came anywhere from a few to about 100 ms
+  later; in the failures it came 6 to 13 ms later. Orca handled the Tab before the box's caret
+  move. By the time it got to the caret move, the Tab had focused the box, and
+  `default.onCaretMoved` checks whether the box is focused *now*. It found it was and quietly
+  took the box for its focus. When the box's own focus event came, Orca already had it and
+  said nothing. In a passing run the Tab came 40 ms later, after Orca had handled the caret
+  move and passed over it because the box wasn't focused. The app's focus and names were
+  right every time, and nobody presses Tab within milliseconds of a suggestion appearing. In
+  360 repeats of the step each way, it failed 19 times without the wait and never with it.
+- "answer the tool" and "answer Copilot" failed now and then (3 of about 45 runs looked at,
+  #751): Orca said the Answer dialog's title and "frame", but not the box the focus was in. Orca
+  46 asks which window is active as it handles each key. When the key opened a dialog that was
+  already active by the time Orca got to it, Orca took the dialog's frame for the focus, then
+  quietly moved its focus to the control focused in it (`presentKeyboardEvent`). It said nothing
+  then, and nothing when that control's own focus event came. The app's focus and names were
+  right every time. Holding chords as a person does didn't help: in 400 repeats each, held
+  chords failed once and instant chords not at all, and in the held failure Orca had been busy
+  with the app's own events (a session list refresh) when the key came. Later Orca doesn't make the quiet move, and
+  `orca-customizations.py` stops Orca 46 making it too (in CI only; `TCP_ORCA_KEEP_QUIET_MOVE=1`
+  leaves Orca as it is). People using Orca 46 can still hear a dialog's title without its first
+  control; Orca's Where Am I, or Tab then Shift+Tab, then says it. The app could only make that
+  rarer by opening dialogs later, or work round it by moving the focus away and back, which
+  would slow dialogs or say things twice for everyone. The report ends with how often the
+  correction acted, and which failed steps it acted in (most of its acts are Escape or Return
+  closing a dialog, which are harmless).
 
 `build_linux.sh`, and so the release workflow's Linux jobs, also start the packed AppImage on a
 virtual screen and wait for its window. Orca runs one copy per user, so to run these on a PC
@@ -374,6 +447,9 @@ the combined figure, because each skips the others' tests.
 | `thechatplace/openai_billing.py`, `thechatplace/openai_prices.py` | OpenAI's named system secret and one dated table for estimated standard text-token costs (#661) |
 | `thechatplace/providers/codex_api.py`, `codex_billing.py` | The isolated API-credit Codex backend: ephemeral login, route checks and pins, send events, provider-specific reservations, token settlement and bounded Stop (#661) |
 | `thechatplace/rewind.py`, `thechatplace/ui/rewind_chats.py` | Retry from Here (named Rewind to Here until #596) and Branch from Here (#468): where to cut a Claude chat's history, what each choice does, putting files back with `--rewind-files` |
+| `thechatplace/express.py`, `thechatplace/ui/express.py` | Express (#737): which chats it lists and in what order, its rows' words, and the window's side: the pinned row, the list in the messages, its keys, and R's reply through the reply box's own sends |
+| `thechatplace/ui/message_rows.py` | The rows of the messages list and of a subagent's conversation (#799): each message in words, its first line if Settings says so, and the row you're on held while its message grows |
+| `thechatplace/subagents.py`, `thechatplace/ui/subagent_host.py`, `thechatplace/ui/subagent_chat.py` | Subagents (#468): finding and reading them, keeping the loaded chat's up to date and saying when one ends, and the window that shows one's conversation |
 | `thechatplace/hub.py` | Gathering the list, noticing finished turns |
 | `thechatplace/announce.py` | What gets announced |
 | `thechatplace/console_paste.py`, `thechatplace/ui/paste.py` | Console output pasted into the reply box or New Session's First message goes in as a trimmed `console` code block (#701) |
@@ -395,9 +471,11 @@ the combined figure, because each skips the others' tests.
 | `thechatplace/session_tools.py`, `thechatplace/session_tools_mcp.py` | The session tools Claude turns get (`/wrap` and the like, #165): the tools' answers, the connection to the window, and the MCP server (`--session-tools-mcp`), whose stdio the built app's smoke test checks |
 | `thechatplace/ui/` | The wxPython window and dialogs |
 | `tests/` | pytest tests, built on made-up records shaped like the real ones |
+| `thechatplace/build_info.py` | Which build this is, for Help, About, bug reports and the smoke test |
 | `thechatplace/updater.py` | Velopack updates, adapted from GHManage's updater |
-| `tools/check_version.py` | Prints the version; checks a release tag against it |
+| `tools/check_version.py` | Prints the version (`--pack`: with a test build's label); checks a release tag against it |
 | `tools/make_version_info.py` | The Windows version resource for the built exe |
+| `tools/write_build_info.py` | Writes `thechatplace/_build.py`: which build this is (label, commit, branch, date) |
 | `tools/coverage_check.py`, `testing/coverage/baseline.json`, `.coveragerc` | The weekly coverage check, its baseline and its settings |
 | `winsetup.bat`, `macsetup.sh` (`.command`), `linuxsetup.sh` | Set up `.venv` on Windows, a Mac or Linux |
 | `BuildAndRelease/WinBuilds/build_windows.cmd` | Build on Windows (unsigned) |

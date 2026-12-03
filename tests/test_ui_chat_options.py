@@ -46,12 +46,7 @@ def frame(env, folder, monkeypatch):
     window = MainFrame(store=store, check_updates_at_start=False)
     assert pump(lambda: window.session_list.GetCount() == 2)
     yield window
-    window._runners.clear()
-    window.stop_timers()
-    window._pool.shutdown(wait=True)
-    wx.GetApp().ProcessPendingEvents()
-    window.Destroy()
-    wx.GetApp().ProcessPendingEvents()
+    fake_env.close_frame(window)
 
 
 def select(frame, title):
@@ -446,6 +441,7 @@ def test_continue_heres_folder_box_is_a_tab_stop_one_line_tall(frame, folder):
 
 
 def test_chat_options_dialog_lists_the_folders_agents_and_styles(frame, folder, tmp_path):
+    from thechatplace.chat_options import AGENT_LOADING_ABOUT
     from thechatplace.ui.dialogs import ChatOptionsDialog
     said = []
     dialog = ChatOptionsDialog(frame, "Mine", folder,
@@ -460,12 +456,13 @@ def test_chat_options_dialog_lists_the_folders_agents_and_styles(frame, folder, 
         assert "Run as &agent:" in labels
         # Before Claude Code answers: the chat's own agent is still there.
         assert dialog.agent.GetStringSelection() == "gone-agent"
+        assert dialog.agent_about.GetValue() == AGENT_LOADING_ABOUT
         assert pump(lambda: dialog.agent.GetCount() > 2)
         assert list(dialog.agent.GetStrings()) == [
-            "None (Claude Code's default)",
-            "code-reviewer (uses its own model, opus): Independent review of a change.",
-            "Explore: Read-only search agent.", "gone-agent (not found in this folder)"]
+            "None (Claude Code's default)", "code-reviewer (uses its own model, opus)",
+            "Explore", "gone-agent (not found in this folder)"]
         assert dialog.agent.GetStringSelection() == "gone-agent (not found in this folder)"
+        assert dialog.agent_about.GetValue().startswith("No description: Claude Code didn't")
         assert list(dialog.style.GetStrings()) == [
             "Your setting (Default)", "Default", "Concise", "Explanatory"]
         dialog.agent.SetSelection(1)
@@ -513,6 +510,37 @@ def test_ok_refuses_an_agent_whose_model_can_bill_credits(frame, folder):
         dialog.agent.SetSelection(2)
         dialog.on_ok()
         assert dialog.GetReturnCode() == wx.ID_OK
+    finally:
+        dialog.Destroy()
+
+
+def test_agent_description_box_shows_the_chosen_agents_whole_description(frame, folder):
+    # Cut to fit the list, a screen reader read "...searching for c…".
+    description = ("General-purpose agent for researching complex questions, searching for "
+                   "code, and executing multi-step tasks. " * 4).strip()
+    dialog = _agent_dialog(frame, folder, [], [{"name": "general-purpose",
+                                                "description": description},
+                                               {"name": "quiet"}])
+    try:
+        assert dialog.agent_about.GetValue() == "The chat runs as Claude Code's own agent."
+        for index, about in ((1, description), (2, "quiet has no description.")):
+            dialog.agent.SetSelection(index)
+            dialog.agent.ProcessWindowEvent(wx.CommandEvent(wx.EVT_CHOICE.typeId,
+                                                            dialog.agent.GetId()))
+            assert dialog.agent.GetString(index) == ("general-purpose", "quiet")[index - 1]
+            assert dialog.agent_about.GetValue() == about
+    finally:
+        dialog.Destroy()
+
+
+def test_agent_description_box_for_an_agent_the_folder_no_longer_lists(frame, folder):
+    from thechatplace.chat_options import ChatOptions, choices_from_init
+    from thechatplace.ui.dialogs import ChatOptionsDialog
+    dialog = ChatOptionsDialog(frame, "Mine", folder, options=ChatOptions(agent="gone"),
+                               choices=choices_from_init({"agents": []}))
+    try:
+        assert dialog.agent.GetStringSelection() == "gone (not found in this folder)"
+        assert dialog.agent_about.GetValue().startswith("No description: Claude Code didn't")
     finally:
         dialog.Destroy()
 
@@ -664,16 +692,20 @@ def test_focus_is_given_back_only_if_it_isnt_there_already(monkeypatch):
 
 @msaa
 def test_list_hints_reach_jaws_and_nvda(frame, folder):
+    """A list's name is its label and its hint is its description, read
+    after its name and role, as a native list's would be (bld13)."""
     from thechatplace.ui.dialogs import AskAsideDialog, ChatOptionsDialog
     options = ChatOptionsDialog(frame, "Mine", folder)
     aside = AskAsideDialog(frame, "Mine", lambda question, on_event: None)
     try:
-        assert options.folders.GetAccessible().GetName(0) == (
-            wx.ACC_OK, "More folders, Delete removes one")
-        assert aside.history.GetAccessible().GetName(0) == (
-            wx.ACC_OK, "Questions and answers, Enter reads one")
-        # A row is still read as itself.
-        assert options.folders.GetAccessible().GetName(1)[1] == ""
+        folders, history = options.folders.GetAccessible(), aside.history.GetAccessible()
+        assert folders.GetName(0) == (wx.ACC_OK, "More folders")
+        assert folders.GetDescription(0) == (wx.ACC_OK, "Delete removes one")
+        assert history.GetName(0) == (wx.ACC_OK, "Questions and answers")
+        assert history.GetDescription(0) == (wx.ACC_OK, "Enter reads one")
+        # A row is still read as itself, with no description of its own.
+        assert folders.GetName(1)[1] == ""
+        assert folders.GetDescription(1)[0] == wx.ACC_NOT_IMPLEMENTED
     finally:
         options.Destroy()
         aside.Destroy()

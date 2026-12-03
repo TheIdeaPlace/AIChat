@@ -37,3 +37,8 @@ atk = pytest.mark.skipif(not sys.platform.startswith("linux"),
 
 #: NTFS junctions, which only Windows makes and which a delete must never follow.
 windows_junctions = pytest.mark.skipif(sys.platform != "win32", reason="junctions are Windows-only")
+
+#: Windows' dialog manager: access keys found across panels, and the default
+#: button's style (platform_paths.press_access_key, has_default_button_look).
+windows_dialogs = pytest.mark.skipif(sys.platform != "win32",
+                                     reason="Windows' dialog manager is Windows-only")

@@ -994,6 +994,22 @@ def deny_response(message: str = "") -> dict:
                                            "without asking."}
 
 
+#: What Claude reads when a plan is approved but not to be started (#738).
+#: ExitPlanMode only has allow and deny, and allow starts the work, so this
+#: is a deny with a message saying the plan is right. The session stays in
+#: plan mode, so the next turn can't start editing by accident.
+PLAN_HELD_MESSAGE = ("Plan approved, but don't start implementing it. Stay in plan mode and "
+                     "make no changes. If the user asked for an issue or a written plan, say so "
+                     "and stop; they'll say when to start.")
+
+
+def plan_held_response(note: str = "") -> dict:
+    """The answer for Approve, Don't Start (#738): the fixed message, then
+    anything you typed in the note box (\"file it as an issue\")."""
+    note = (note or "").strip()
+    return deny_response(f"{PLAN_HELD_MESSAGE}\n\n{note}" if note else PLAN_HELD_MESSAGE)
+
+
 def answer_questions_response(request: PermissionRequest, answers: Dict[str, str]) -> dict:
     """Claude's questions answered: the tool runs with the answers added."""
     return allow_response(request, updated_input={**request.input, "answers": answers})
@@ -1588,8 +1604,21 @@ def exit_message(returncode, detail: str) -> str:
         return (f"Claude Code is too old for The Chat Place: it doesn't know the option "
                 f"{unknown.group(1)}. Update it (in a terminal, run: claude update), then "
                 "send again. The Chat Place is checked with Claude Code 2.1.286.")
-    message = f"Claude exited without finishing the turn (exit code {returncode})."
+    if returncode in _WINDOWS_ENDED_IT:
+        # The number means nothing to anyone reading it (bld13's acceptance
+        # test): something ended the process, most often Windows restarting
+        # or signing out. Other codes keep their number, for bug reports.
+        message = ("Claude was closed by Windows before it finished the turn, as happens "
+                   "when Windows restarts or signs out.")
+    else:
+        message = f"Claude exited without finishing the turn (exit code {returncode})."
     return f"{message} {detail}" if detail else message
+
+
+#: 0x40010004, DBG_TERMINATE_PROCESS: the exit code of a process ended from
+#: outside it, as Windows does at restart or sign-out (it's below 2**31, so
+#: it reads the same signed or not).
+_WINDOWS_ENDED_IT = (0x40010004,)
 
 
 class TurnRunner:

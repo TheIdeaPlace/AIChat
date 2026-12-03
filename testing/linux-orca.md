@@ -32,8 +32,7 @@ Each test says what to do and what you should hear. Note anything else, with the
 4. **Session list.** Arrow through it. Each row reads title, folder, state and age. With Orca
    50 or later, moving into the list (Ctrl+1 from elsewhere) also says "Session list"; with 49
    or earlier it doesn't, and Where Am I (Orca+Enter on the keypad, or Orca+Return) does.
-5. **Messages.** Enter on a session. Arrow through the messages: each reads its first line, a
-   short pause, then the rest of the message. Turn off Settings, Reading messages, "Read the whole
+5. **Messages.** Enter on a session. Arrow through the messages: each reads whole, in words. Turn off Settings, Reading messages, "Read the whole
    message on each item…" and check rows then read only their first line.
 6. **Full message.** Enter on a long message: a read-only box, "Claude said", read by line, word
    and character. Escape returns to the same message.

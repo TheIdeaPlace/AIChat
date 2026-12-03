@@ -82,6 +82,12 @@ def _load():
             gtk.gtk_widget_list_mnemonic_labels.restype = vp
             gtk.gtk_widget_list_mnemonic_labels.argtypes = [vp]
             gtk.gtk_widget_remove_mnemonic_label.argtypes = [vp, vp]
+            gtk.gtk_label_get_type.restype = ctypes.c_size_t
+            gtk.gtk_widget_get_can_focus.restype = b
+            gtk.gtk_widget_get_can_focus.argtypes = [vp]
+            gtk.gtk_widget_set_can_focus.argtypes = [vp, b]
+            gtk.gtk_label_get_mnemonic_widget.restype = vp
+            gtk.gtk_label_get_mnemonic_widget.argtypes = [vp]
             glib.g_list_free.argtypes = [vp]
             gobject.g_type_check_instance_is_a.restype = b
             gobject.g_type_check_instance_is_a.argtypes = [vp, ctypes.c_size_t]
@@ -176,6 +182,36 @@ def set_label(window, label: str) -> bool:
         return False
 
 
+def set_description(window, text: str) -> bool:
+    """Give `window` a description Orca reads after its name and role. True
+    if it was applied. False, never an exception, off Linux or without a
+    native widget."""
+    if not IS_LINUX or not text:
+        return False
+    try:
+        accessible = _accessible(window)
+        if accessible is None:
+            return False
+        _load()[1].atk_object_set_description(accessible, text.encode("utf-8"))
+        return True
+    except Exception:  # noqa: BLE001 - never break the window over a description
+        return False
+
+
+def get_description(window) -> str | None:
+    """The description Orca would read for `window`, or None. For tests."""
+    if not IS_LINUX:
+        return None
+    try:
+        accessible = _accessible(window)
+        if accessible is None:
+            return None
+        text = _load()[1].atk_object_get_description(accessible)
+        return text.decode("utf-8", "replace") if text is not None else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def get_label(window) -> str | None:
     """The name Orca would read for `window`, or None. For tests."""
     if not IS_LINUX:
@@ -223,6 +259,66 @@ def get_role(window) -> int | None:
 def role_number(role: str) -> int | None:
     libs = _load()
     return libs[1].atk_role_for_name(role.encode("ascii")) if libs else None
+
+
+def _gtk_label(window):
+    """`window`'s GtkLabel (a wx.StaticText's widget is one), or None."""
+    libs = _load()
+    widget = _widget(window) if libs else None
+    if widget is None:
+        return None
+    gtk, _atk, gobject, _glib = libs
+    if gobject.g_type_check_instance_is_a(widget, gtk.gtk_label_get_type()):
+        return widget
+    return None
+
+
+def focus_inside(window) -> bool:
+    """A list takes focus on the tree view inside its scrolled window, the
+    widget Orca reads, never on the scrolled window itself (#786). GTK 3 lets
+    a scrolled window take focus, and wxGTK points the access key of the
+    label before a control at the control's outer widget whenever that can
+    take focus. (A multi-line text box's scrolled window wxGTK already makes
+    unfocusable, so this changes nothing for one.) It does so again at
+    idle, each time the tab order changes (a control enabled, added or
+    removed: wxWindowGTK::RealizeTabOrder), so pointing it elsewhere once
+    doesn't last. With the outer widget unable to take focus, wxGTK itself
+    picks the inner one every time. Tab is unchanged: GTK passes focus from
+    the scrolled window to its child. True if it applied. False, never an
+    exception, off Linux or for any other widget."""
+    if not IS_LINUX:
+        return False
+    try:
+        libs = _load()
+        outer = _widget(window) if libs else None
+        if outer is None:
+            return False
+        gtk, _atk, gobject, _glib = libs
+        if not gobject.g_type_check_instance_is_a(outer, gtk.gtk_scrolled_window_get_type()):
+            return False
+        inner = gtk.gtk_bin_get_child(outer)
+        if not inner or not gtk.gtk_widget_get_can_focus(ctypes.c_void_p(inner)):
+            return False
+        gtk.gtk_widget_set_can_focus(outer, False)
+        return True
+    except Exception:  # noqa: BLE001 - never break the window over an access key
+        return False
+
+
+def label_target_is_inner(label, control) -> bool | None:
+    """Whether `label`'s access key goes to `control`'s inner widget (the one
+    Orca reads), or None off Linux or without native widgets. For tests."""
+    if not IS_LINUX:
+        return None
+    try:
+        gtk_label = _gtk_label(label)
+        target = _target(control)
+        if gtk_label is None or target is None:
+            return None
+        pointed = _load()[0].gtk_label_get_mnemonic_widget(gtk_label)
+        return bool(pointed) and pointed == target.value
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def forget_labels(window) -> int:
@@ -285,8 +381,8 @@ def announce(window, text: str, interrupt: bool = True) -> bool:
 def set_row_description(listbox, row: int, text: str) -> bool:
     """What Orca reads after row `row`'s own text (#11). Orca reads a list
     row's displayed text, not its accessible name, but it does read the
-    description after it, so a row that shows a message's first line gets
-    the rest of the message here. "" removes it."""
+    description after it, so a row that shows less than it should say gets
+    the rest here. "" removes it."""
     if not IS_LINUX or row < 0:
         return False
     try:
@@ -334,11 +430,14 @@ def get_row_description(listbox, row: int) -> str | None:
 
 def rest_of(shown: str, full: str) -> str:
     """What `full` says beyond `shown`, the row's own text, so Orca doesn't
-    read the first line twice. Matched word by word, since the row shows
-    the first line as written ("Claude: ## Plan") and `full` is it as words
-    ("Claude: Plan. ..."). All of `full` when it doesn't start with the
+    read the row twice. Matched word by word, since a row may be written
+    with marks ("Claude: ## Plan") that `full`, in words, leaves out
+    ("Claude: Plan. ..."). A message's row is `full` itself (#799), so
+    there's nothing more, but for a held one that has grown. All of `full` when it doesn't start with the
     row's words. Pure, for tests."""
     full = full.strip()
+    if shown.strip() == full:
+        return ""  # with nothing left over, not even an emoji or a quote mark
     shortened = shown.rstrip().endswith("…")  # a long first line, cut mid-word
     shown_words = [w.lower() for w in re.findall(r"\w+", shown.rstrip().rstrip("…"))]
     if not full or not shown_words:

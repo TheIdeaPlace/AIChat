@@ -1,0 +1,197 @@
+{
+ "title": "Connected Tools: Codex review",
+ "class": "ConnectedToolsDialog",
+ "size": [
+  1225,
+  945
+ ],
+ "client": [
+  1201,
+  881
+ ],
+ "dpi": [
+  168,
+  168
+ ],
+ "content_scale": 1.0,
+ "controls": [
+  {
+   "class": "StaticText",
+   "name": "staticText",
+   "label": "&Connected tools:",
+   "rect": [
+    8,
+    8,
+    157,
+    31
+   ],
+   "best": [
+    157,
+    31
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "ListBox",
+   "name": "Connected tools",
+   "label": "",
+   "rect": [
+    10,
+    41,
+    1185,
+    377
+   ],
+   "best": [
+    1326,
+    298
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": [],
+   "items": [
+    "The Chat Place session tools: available while this app is running",
+    "Codex has no connected tools set up yet. The last Claude chat you checked has 4 connected tools. Details (Alt+D) says how to add one."
+   ],
+   "selection": 1
+  },
+  {
+   "class": "Button",
+   "name": "button",
+   "label": "&Sign In",
+   "rect": [
+    8,
+    424,
+    133,
+    42
+   ],
+   "best": [
+    133,
+    42
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "Button",
+   "name": "button",
+   "label": "&Reconnect",
+   "rect": [
+    147,
+    424,
+    134,
+    42
+   ],
+   "best": [
+    134,
+    42
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "Button",
+   "name": "button",
+   "label": "Copy with Tool &Off",
+   "rect": [
+    287,
+    424,
+    210,
+    42
+   ],
+   "best": [
+    210,
+    42
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "Button",
+   "name": "button",
+   "label": "Re&fresh",
+   "rect": [
+    503,
+    424,
+    133,
+    42
+   ],
+   "best": [
+    133,
+    42
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "Button",
+   "name": "button",
+   "label": "C&lose",
+   "rect": [
+    1060,
+    424,
+    133,
+    42
+   ],
+   "best": [
+    133,
+    42
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "StaticText",
+   "name": "staticText",
+   "label": "&Details:",
+   "rect": [
+    8,
+    474,
+    69,
+    31
+   ],
+   "best": [
+    69,
+    31
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "TextCtrl",
+   "name": "Details",
+   "label": "",
+   "rect": [
+    10,
+    515,
+    1185,
+    360
+   ],
+   "best": [
+    222,
+    308
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": [],
+   "value": "Codex has no connected tools set up yet. The last Claude chat you checked has 4 connected tools. Details (Alt+D) says how to add one.\n\nCodex's connected tools come from Codex's own settings, which you add to with codex mcp add in a terminal, and from apps you connect in ChatGPT. The Chat Place can't add one for you yet. Once you've added one, press Refresh here. The user guide's \"Getting started w"
+  }
+ ],
+ "capture": "PrintWindow"
+}

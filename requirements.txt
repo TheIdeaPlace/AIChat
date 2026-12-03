@@ -5,11 +5,11 @@ wxPython>=4.2
 # no builder needs git.
 theideaplace-appkit @ https://github.com/TheIdeaPlace/app-kit/archive/9a23a6312068c71f0a4371c1ea80b9a20b81fdc6.zip#subdirectory=python
 # Full messages as formatted pages (rendering.py, issue #190).
-markdown==3.11.3
+markdown==3.11.4
 # Automatic updates (installed copies only; a source run ignores it).
 velopack==1.2.161
 # JAWS speech from the app itself (screen_readers.py, issue #98).
-comtypes==1.4.17; sys_platform == "win32"
+comtypes==1.5.0; sys_platform == "win32"
 # Certificate checks through Windows, for the update check (see updater._ssl_context).
 truststore==0.10.5
 # Encrypted backups (#435): AES-256 zips WinZip and 7-Zip can open too, and the
