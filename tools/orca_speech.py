@@ -578,6 +578,73 @@ STEPS = [
     Step("Branch, a branch only on the remote", ["Up", "Up"],
          expect=["release/next (on origin)"]),
     Step("New Session closed again", ["Escape"], expect=["Fix the flaky upload test"]),
+    # Express (#737), turned on as View, Express does: the session list's
+    # first row. Enter opens it on its first chat, Down reads the next, View,
+    # Sort Express sorts it by name (a radio submenu), R opens a reply box
+    # named for that chat, Escape closes it, and Escape again goes back to
+    # the Express row. Then it's off again.
+    Step("Express on, back to the session list", ["ctrl+1"], trigger="express-on",
+         after_trigger=True, expect=["Session list"]),
+    Step("Home, the Express row", ["Home"], expect=["Express", "chats"]),
+    Step("Enter opens Express", ["Return"], expect=["Messages in Express"],
+         refuse=["No session loaded"]),
+    Step("Down, the next chat", ["Down"], expect=["active"]),
+    # Tab reaches the one-line note in the reply box's place, and comes back.
+    Step("Tab, the note on replying", ["Tab"], expect=["About replying", "Press R"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("Shift+Tab, back to the chat", ["shift+Tab"], expect=["active"]),
+    Step("View, Sort Express", ["alt+v", "p"], expect=["Needs You First"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("By Name, the last order", ["End"], expect=["By Name"]),
+    Step("choosing it sorts Express", ["Return"], expect_dbus=["Express sorted by name"]),
+    Step("R, the reply box for that chat", ["r"], expect=["Reply to"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("reply box closed, back in Express", ["Escape"], expect=["Express"]),
+    # R on a desktop app chat (first by name): why it can't be replied to,
+    # Cancel focused, and Escape closes it (bld02).
+    Step("Home, the desktop app chat", ["Home"], expect=["Fix the flaky upload test"]),
+    Step("R, can't be replied to here", ["r"], expect=["Cancel"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("Escape closes it, back in Express", ["Escape"], expect=["Express"]),
+    # Express Columns, opened in Express, then from the session list: each way
+    # out goes back to where it was opened (#802). The messages' name is what
+    # says it went to Express instead.
+    Step("Express Columns, from Express", ["alt+v", "c"], expect=["Express Columns"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("Escape closes it, back in Express", ["Escape"],
+         expect=["Fix the flaky upload test", "active"]),
+    # Only Last activity taken off: the row you come back to is read without
+    # it at once, then with it again after Reset to Default.
+    Step("Express Columns again", ["alt+v", "c"], expect=["Express Columns"]),
+    Step("End and Delete, Last activity off", ["End", "Delete"],
+         expect=["Last activity removed"]),
+    Step("Shift+Tab round to OK", ["shift+Tab", "shift+Tab"], expect=["OK push button"]),
+    Step("OK, the row without its age", ["Return"],
+         expect=["Fix the flaky upload test", "Express columns saved"],
+         refuse=["active", "Last activity"]),
+    Step("Express Columns, to put it back", ["alt+v", "c"], expect=["Express Columns"]),
+    Step("Alt+E, Reset to Default", ["alt+e"],
+         expect=["Columns reset to the default"]),
+    Step("Shift+Tab round to OK again", ["shift+Tab", "shift+Tab"], expect=["OK push button"]),
+    Step("OK, the row with its age", ["Return"],
+         expect=["Fix the flaky upload test", "active", "Express columns saved"]),
+    Step("Escape, back on the Express row", ["Escape"], expect=["Express", "chats"]),
+    Step("Express Columns, from the session list", ["alt+v", "c"], expect=["Express Columns"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("Escape closes it, back on the Express row", ["Escape"], expect=["Express", "chats"],
+         refuse=["Messages in Express"]),
+    Step("Express Columns, from the session list again", ["alt+v", "c"],
+         expect=["Express Columns"]),
+    # The button itself: on GTK, Enter in Shown columns also removes the column.
+    # GTK puts OK last, after Cancel, and only OK says "unchanged", so this
+    # can't pass on Cancel.
+    Step("Shift+Tab round to OK", ["shift+Tab", "shift+Tab"],
+         expect=["OK push button"], refuse=["Cancel push button"]),
+    Step("OK, back on the Express row", ["Return"],
+         expect=["Express", "chats", "Express columns unchanged"],
+         refuse=["Messages in Express", "removed", "columns saved"]),
+    Step("Express off", [], trigger="express-off", after_trigger=True,
+         expect_dbus=["Express is off"]),
     # Copilot's Auto (#426), last, as the Copilot chat replaces the session
     # list's discovery (copilot_chat below): a chat of the app's own in agent
     # mode, with Copilot asking to run npm test and npm run lint already
@@ -966,6 +1033,15 @@ def usage_credits(frame) -> None:
     frame._say(f"Usage credits answer: {answer}", force=True)
 
 
+def express(frame, on: bool) -> None:
+    """Express (#737) on or off, as View, Express does, and on, the chats'
+    latest replies read before the step's keys."""
+    import fake_env
+    frame._express_set(on)
+    fake_env.pump(lambda: not frame._snapshot_busy and frame._pending_refresh is None,
+                  timeout=10)
+
+
 def suggestion(frame) -> None:
     """The open chat's last reply came with a suggested next message (#474)."""
     frame._suggestions[frame._open_claude_id()] = "Write the script"
@@ -1007,6 +1083,8 @@ TRIGGERS = {
     "copilot": copilot_chat,
     "copilot-asks": lambda frame, env: env.pop("copilot_asks")(),
     "refresh": lambda frame, env: refresh(frame),
+    "express-on": lambda frame, env: express(frame, True),
+    "express-off": lambda frame, env: express(frame, False),
 }
 
 

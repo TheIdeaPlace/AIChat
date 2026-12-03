@@ -638,6 +638,11 @@ not a bill.
 - **Two agents working together:** **Ctrl+Shift+G** (File, New Agent Conversation) passes each one's
   replies to the other, such as one building while the other reviews. Builder and reviewer, Second
   opinion, Debate, and Plan and do are ready-made.
+- **Seeing what every chat is doing:** turn on **Express** with View, Express (Alt+V, X). A row at the
+  top of the session list says how many chats need you and how many are working; Enter on it lists
+  them, chats that need you first, each with what it's doing and its newest line. Enter opens one, R
+  replies to it in a box named for it, and Escape goes back. View, Sort Express (Alt+V, P) sorts it
+  the same as the session list, or by name, instead. See "Express" in the README for the rest.
 - **Checking in when you're away:** Session, Remote Control lets you follow a chat started here on
   claude.ai or your phone. It copies the conversation to claude.ai, where it stays. See "Remote
   Control".
@@ -1679,7 +1684,8 @@ editable.
   reply box and sends the skill with your next message. Controls include `/model`, `/reasoning`,
   `/plan`, `/compact`, `/goal`, `/goal pause`, `/goal clear`, `/memories on`, `/memories off` and
   `/background`. Send a control on its own first line; any draft below it stays in the reply
-  box. These controls are handled here rather than sent as prompts.
+  box. These controls are handled here rather than sent as prompts, and the same goes for a
+  message to a Codex chat from Express (R) or Send Reply to Another Chat (Ctrl+Shift+E).
 - **Plan mode.** `/plan` opens **Plan Mode**, where you choose Codex's **Plan** or **Default** mode
   for later turns. **Plan** is also the last choice in **Change Permission Mode**
   (Ctrl+Shift+O; Chat, Chat Settings), as for Claude, and the two always agree. The chat's heading says when Plan is
@@ -3077,9 +3083,11 @@ running has taken is in Turn Status (Ctrl+Shift+T). **Started** ("started 2 days
 the chat began.
 
 **Last message** tells you where each conversation ended without loading it: the provider's
-name ("Claude:" or "Codex:") or "You:" and the start of the last message either of you wrote, as
-plain text on one line, cut at about 150 characters with "…". A link reads as its words, and a
-bare web address as its site. Tool calls and their results don't count. To read the whole
+name ("Claude:" or "Codex:") or "You:" and the start of the last message either of you wrote, in
+the words the open chat reads it in, on one line, cut at about 150 characters with "…". A link
+reads as its words, a bare web address as its site, a heading or a list item ends with a full
+stop ("What changed. The upload test…"), and a code block is said as what it is ("Code block,
+Python, 3 lines"). Tool calls and their results don't count. To read the whole
 message, press Enter to load the chat, then Enter on the message. A chat whose conversation is
 missing or can't be read says nothing in this column. While a chat is working, the line you're
 on keeps its last message until the status changes, so you don't hear the line again each time

@@ -23,7 +23,7 @@ from theideaplace_appkit import sounds as appkit_sounds
 
 from .. import sound_events
 from ..speech import SpeechSettings
-from .a11y import refresh_list_item, set_accessible_name, set_list_items_accessible
+from .a11y import set_row_text, refresh_list_item, set_accessible_name, set_list_items_accessible
 from .sizes import dialog_size, dip_width
 
 # The Scheme Actions menu.
@@ -515,7 +515,7 @@ class SoundsDialog(wx.Dialog):
         event = sound_events.BY_ID[self._event_id()]
         scheme.events[event.key] = ref
         row = self.events.GetSelection()
-        self.events.SetString(row, sound_events.row_label(event.id, scheme))
+        set_row_text(self.events, row, sound_events.row_label(event.id, scheme))
         self._show_count()
         refresh_list_item(self.events)  # Orca: the row changed under it
         current = sound_events.ref_for(scheme, event.id)

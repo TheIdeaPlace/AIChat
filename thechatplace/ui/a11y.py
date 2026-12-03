@@ -5,7 +5,98 @@ import re
 
 import wx
 
+from .. import platform_paths
 from . import default_button, gtk_a11y, mac_a11y
+
+
+def set_row_text(listbox, row: int, text: str) -> None:
+    """Row ``row`` of ``listbox`` rewritten as ``text``, every list's one way
+    of doing it. On Windows, wx rewrites a list box's row by deleting it and
+    inserting it again; with the last row selected, deleting a row above it
+    leaves the list one row short for a moment, and Windows pulls the caret
+    (its focus) back onto the row above, where it stayed while the selection
+    didn't. Measured in the test VM and on CI: only with the last row
+    selected, whatever row above is rewritten (bld02's acceptance test heard
+    the row above read on Express's last row, and Enter act on the last).
+    Selecting the row again would put the caret back (``select_row``), but
+    here it's never let move, so there's no focus change to be read: for that
+    one case a blank row is added after the last while the row is rewritten,
+    and taken away again, so the selected row is never the last one. Any
+    other control, or any other system, just has its text set."""
+    last = (wx.Platform == "__WXMSW__" and isinstance(listbox, wx.ListBox)
+            and row < listbox.GetSelection() == listbox.GetCount() - 1)
+    if not last:
+        listbox.SetString(row, text)
+        return
+    listbox.Freeze()
+    try:
+        spare = listbox.Append("")
+        listbox.SetString(row, text)
+        listbox.Delete(spare)
+    finally:
+        listbox.Thaw()
+
+
+def delete_rows(listbox, rows) -> None:
+    """``rows`` taken out of ``listbox``, with Windows' caret kept on the
+    selected row, so there's no focus change and a screen reader doesn't read
+    your row again. A row deleted above yours leaves the caret on the row
+    below it (``select_row``); selecting yours again puts it right but sends
+    a focus event. With yours the last row, Windows keeps the caret on it. So
+    the rows below yours come out first, then the ones above go, and the ones
+    below go back: Windows says rows went and came, never that the focus
+    moved. Measured on a focused list on CI, events and Down included
+    (``test_a_row_gone_from_above_sends_no_focus_event``). Windows' own list
+    view sends no focus event either when a row above the focused one goes
+    (measured once, on a throwaway CI branch, #741).
+
+    For lists without client data: the rows below yours come back as their
+    text alone.
+
+    If the selected row itself goes, or on another system, the rows are just
+    deleted, and the caller selects (``select_row``)."""
+    going = set(rows)
+    on = listbox.GetSelection()
+    last = listbox.GetCount() - 1
+    if (wx.Platform != "__WXMSW__" or not isinstance(listbox, wx.ListBox)
+            or on in (wx.NOT_FOUND, last) or on in going or not any(r < on for r in going)):
+        for row in sorted(going, reverse=True):
+            listbox.Delete(row)
+        return
+    below = [listbox.GetString(row) for row in range(on + 1, last + 1) if row not in going]
+    top = listbox.GetTopItem()
+    listbox.Freeze()
+    try:
+        for row in range(last, on, -1):
+            listbox.Delete(row)
+        for row in sorted((r for r in going if r < on), reverse=True):
+            listbox.Delete(row)
+        if below:
+            listbox.Append(below)
+        # The same rows in sight as before, less any gone from above them; the
+        # last row when all of those have gone (past it, wx raises).
+        first = top - sum(1 for r in going if r < top)
+        listbox.SetFirstItem(min(max(0, first), listbox.GetCount() - 1))
+    finally:
+        listbox.Thaw()
+
+
+def select_row(listbox, row: int) -> None:
+    """``row`` selected, with Windows' caret (its focus, what a screen reader
+    reads) on it too, and nothing done if both already are: selecting a row
+    again can be read twice. For after rows are deleted or added: deleting a
+    row above the selected one, or adding one, moves Windows' selection with
+    its row but leaves the caret where it was, on a neighbour, so GetSelection
+    alone says all is well. Selecting the same row again puts the caret back;
+    LB_SETCARETINDEX does nothing to a single-selection list box. All measured
+    on CI (``test_select_row_puts_windows_caret_back``). GTK and a Mac have no
+    such caret: there only the selection is looked at (#634)."""
+    if listbox.GetSelection() == row:
+        caret = (platform_paths.list_box_caret(listbox.GetHandle())
+                 if isinstance(listbox, wx.ListBox) else None)
+        if caret is None or caret == row:
+            return
+    listbox.SetSelection(row)
 
 
 class _NamedAccessible(wx.Accessible):

@@ -2162,7 +2162,50 @@
    "capture": "PrintWindow",
    "problems": [],
    "about": "Tools, Connected Tools in a Claude chat with none: why, and how to add one"
+  },
+  "main-express": {
+   "kind": "window",
+   "png": "main-express-hc-aquatic-100.png",
+   "json": "main-express-hc-aquatic-100.json",
+   "title": "Express — The Chat Place",
+   "class": "MainFrame",
+   "size": [
+    1000,
+    720
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Express (#737): its row first, and each chat's latest reply"
+  },
+  "express-reply": {
+   "kind": "dialog",
+   "png": "express-reply-hc-aquatic-100.png",
+   "json": "express-reply-hc-aquatic-100.json",
+   "title": "Reply to Visual probe (Claude)",
+   "class": "ExpressReplyDialog",
+   "size": [
+    560,
+    320
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Express's reply box (R), named for its chat"
+  },
+  "express-continue": {
+   "kind": "dialog",
+   "png": "express-continue-hc-aquatic-100.png",
+   "json": "express-continue-hc-aquatic-100.json",
+   "title": "Reply to Fix the flaky upload test (Claude)",
+   "class": "ContinueHereQuestionDialog",
+   "size": [
+    520,
+    204
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Express's R on a chat that can't be replied to: Continue Here or Cancel"
   }
  },
- "seconds": 280.2
+ "seconds": 280.2,
+ "complete": false
 }
