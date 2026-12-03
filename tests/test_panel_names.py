@@ -72,13 +72,27 @@ def test_naming_a_box_unnames_every_panel_around_it_but_not_the_dialog(app):
         set_accessible_name(box, "Notes")
         assert (area.GetLabel(), inner.GetLabel()) == ("", "")
         assert dialog.GetTitle() == "Panels probe" and titled.GetLabel() == "Named on purpose"
-        # Windows' own rule, so test_layout.py's check stays true: a plain
-        # window with no text takes the label just before it as its name.
+        found = _asked_from_outside([area.GetHandle(), inner.GetHandle()])
+        assert [names[1::2] for names in found.values()] == [("", ""), ("", "")]
+    finally:
+        dialog.Destroy()
+
+
+@msaa
+@pytest.mark.parametrize("between, name", [(None, "Before:"), ("hidden", "Before:"),
+                                           ("shown", "")])
+def test_windows_names_a_panel_with_no_text_from_a_label_before_it(app, between, name):
+    """Windows' own rule in a dialog, and why ``test_layout.py`` asks it of
+    every panel: a hidden control between the label and the panel doesn't
+    stop it; a shown Tab stop does."""
+    dialog = wx.Dialog(None, title="Panels probe")
+    try:
         wx.StaticText(dialog, label="Before:")
-        after = wx.Panel(dialog)
-        set_accessible_name(wx.TextCtrl(after), "Other notes")
-        found = _asked_from_outside([area.GetHandle(), inner.GetHandle(), after.GetHandle()])
-        assert [names[1::2] for names in found.values()] == [
-            ("", ""), ("", ""), ("Before:", "Before:")]
+        if between:
+            wx.TextCtrl(dialog).Show(between == "shown")
+        panel = wx.Panel(dialog)
+        set_accessible_name(wx.TextCtrl(panel), "Notes")
+        found = _asked_from_outside([panel.GetHandle()])
+        assert found[panel.GetHandle()][1::2] == (name, name)
     finally:
         dialog.Destroy()
