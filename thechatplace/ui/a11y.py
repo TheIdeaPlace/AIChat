@@ -37,6 +37,50 @@ def set_row_text(listbox, row: int, text: str) -> None:
         listbox.Thaw()
 
 
+def delete_rows(listbox, rows) -> None:
+    """``rows`` taken out of ``listbox``, with Windows' caret kept on the
+    selected row, so there's no focus change and a screen reader doesn't read
+    your row again. A row deleted above yours leaves the caret on the row
+    below it (``select_row``); selecting yours again puts it right but sends
+    a focus event. With yours the last row, Windows keeps the caret on it. So
+    the rows below yours come out first, then the ones above go, and the ones
+    below go back: Windows says rows went and came, never that the focus
+    moved. Measured on a focused list on CI, events and Down included
+    (``test_a_row_gone_from_above_sends_no_focus_event``). Windows' own list
+    view sends no focus event either when a row above the focused one goes
+    (measured once, on a throwaway CI branch, #741).
+
+    For lists without client data: the rows below yours come back as their
+    text alone.
+
+    If the selected row itself goes, or on another system, the rows are just
+    deleted, and the caller selects (``select_row``)."""
+    going = set(rows)
+    on = listbox.GetSelection()
+    last = listbox.GetCount() - 1
+    if (wx.Platform != "__WXMSW__" or not isinstance(listbox, wx.ListBox)
+            or on in (wx.NOT_FOUND, last) or on in going or not any(r < on for r in going)):
+        for row in sorted(going, reverse=True):
+            listbox.Delete(row)
+        return
+    below = [listbox.GetString(row) for row in range(on + 1, last + 1) if row not in going]
+    top = listbox.GetTopItem()
+    listbox.Freeze()
+    try:
+        for row in range(last, on, -1):
+            listbox.Delete(row)
+        for row in sorted((r for r in going if r < on), reverse=True):
+            listbox.Delete(row)
+        if below:
+            listbox.Append(below)
+        # The same rows in sight as before, less any gone from above them; the
+        # last row when all of those have gone (past it, wx raises).
+        first = top - sum(1 for r in going if r < top)
+        listbox.SetFirstItem(min(max(0, first), listbox.GetCount() - 1))
+    finally:
+        listbox.Thaw()
+
+
 def select_row(listbox, row: int) -> None:
     """``row`` selected, with Windows' caret (its focus, what a screen reader
     reads) on it too, and nothing done if both already are: selecting a row

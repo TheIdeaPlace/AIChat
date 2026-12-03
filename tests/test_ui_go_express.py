@@ -680,6 +680,28 @@ def test_turned_off_or_a_chat_opened_by_itself_forgets_the_place(frame, env, key
     assert frame._open.title == "Quiet one" and keys.given == ["desktop_note"]
 
 
+def test_rows_that_cant_be_written_leave_no_chat_to_act_on_and_a_way_back(frame, env, keys,
+                                                                          monkeypatch):
+    """No chat is open by then: you aren't left in its reply box, no command
+    means a row, the next refresh writes them, and the key still goes back."""
+    open_chat(frame, env)
+    frame.reply_text.SetValue("Half typed")
+    keys.on("reply_text")
+
+    def fails(*args):
+        raise RuntimeError("half written")
+    with monkeypatch.context() as patched:
+        patched.setattr(frame, "_express_write_rows", fails)
+        with pytest.raises(RuntimeError):
+            frame.go_to_express()
+    assert keys.given == ["chat_list"] and not frame.own_reply.IsShown()
+    assert frame._express_selected() is None
+    frame._express_fill()
+    assert len(frame._express_keys) == 3 and frame._express_selected() is not None
+    keys.go()
+    assert keys.given == ["reply_text"] and frame.reply_text.GetValue() == "Half typed"
+
+
 def test_a_control_that_has_gone_gives_the_nearest(frame, env, keys):
     open_chat(frame, env)
     frame._attachments["own-1"] = [str(env["tmp"] / "notes.txt")]

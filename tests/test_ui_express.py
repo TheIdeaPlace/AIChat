@@ -977,6 +977,162 @@ def test_select_row_puts_windows_caret_back(frame, env):
             assert state() == (broken[0], broken[0])
 
 
+@pytest.mark.parametrize("count, on, gone", [
+    (5, 2, [0]), (5, 1, [0]), (5, 4, [0]), (8, 4, [0, 1, 6]), (8, 4, [6]), (3, 1, [0, 2]),
+    (60, 30, [3, 5]), (5, 2, [])])
+def test_rows_go_without_moving_windows_caret(frame, env, monkeypatch, count, on, gone):
+    """Your row stays selected with Windows' caret on it, and nothing selects
+    it again, which is what would be read: the rows left are the right ones."""
+    from thechatplace.platform_paths import list_box_caret
+    from thechatplace.ui.a11y import delete_rows, select_row
+    listbox = frame.chat_list
+    listbox.Set([f"Row {n}" for n in range(count)])
+    listbox.SetSelection(on)
+    selected = []
+    real = listbox.SetSelection
+    monkeypatch.setattr(listbox, "SetSelection", lambda row: (selected.append(row), real(row)))
+    delete_rows(listbox, gone)
+    row = on - sum(1 for r in gone if r < on)
+    assert list(listbox.GetStrings()) == [f"Row {n}" for n in range(count) if n not in gone]
+    if wx.Platform == "__WXMSW__":
+        assert (listbox.GetSelection(), list_box_caret(listbox.GetHandle())) == (row, row)
+        select_row(listbox, row)
+        assert selected == []
+    else:
+        select_row(listbox, row)
+    assert listbox.GetStringSelection() == f"Row {on}"
+
+
+def test_every_row_in_sight_can_go(app):
+    """Scrolled away from your row, with every row from the first in sight to
+    the end going, and one above yours: the row to scroll to was one past the
+    last, which wx refuses, after the rows had changed."""
+    from thechatplace.ui.a11y import delete_rows, select_row
+    parent = wx.Frame(None, size=(300, 200))
+    try:
+        listbox = wx.ListBox(parent, size=(200, 60))
+        listbox.Set([f"Row {n}" for n in range(20)])
+        listbox.SetSelection(3)
+        listbox.SetFirstItem(12)
+        if wx.Platform == "__WXMSW__":
+            assert listbox.GetTopItem() == 12
+        delete_rows(listbox, [0, *range(12, 20)])
+        select_row(listbox, 2)
+        assert list(listbox.GetStrings()) == [f"Row {n}" for n in range(1, 12)]
+        assert listbox.GetStringSelection() == "Row 3"
+    finally:
+        parent.Destroy()
+
+
+def test_rows_half_written_act_on_no_chat_until_the_next_refresh(frame, env, monkeypatch, focus):
+    """Something raises while the rows are written: which chat a row is isn't
+    known, so Enter and R mean none, and the next refresh puts it right."""
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    focus["window"] = frame.chat_list
+    row_of(frame, "Blocked one")
+    frame.hidden.hide(frame._express_keys[0] if frame._express_rows[
+        frame._express_keys[0]].title != "Blocked one" else frame._express_keys[1])
+
+    real = express_ui.delete_rows
+
+    def breaks(listbox, rows):
+        listbox.Delete(0)
+        raise RuntimeError("half written")
+    monkeypatch.setattr(express_ui, "delete_rows", breaks)
+    with pytest.raises(RuntimeError, match="half written"):
+        frame._express_fill()
+    assert frame._express_selected() is None
+    env["feedback"].clear()
+    frame.express_open_chat()
+    frame.express_reply()
+    assert env["feedback"] == ["No chat selected."] * 2 and frame._express_open
+    monkeypatch.setattr(express_ui, "delete_rows", real)  # not undo(): env's go with it
+    frame._express_fill()
+    assert len(frame._express_keys) == frame.chat_list.GetCount() == 2
+    for row, key in enumerate(frame._express_keys):
+        assert frame.chat_list.GetString(row).startswith(frame._express_rows[key].title)
+    assert 0 <= frame.chat_list.GetSelection() < 2
+
+
+def test_deleting_the_selected_row_leaves_it_to_the_caller(frame, env):
+    from thechatplace.ui.a11y import delete_rows, select_row
+    listbox = frame.chat_list
+    listbox.Set(["Row 0", "Row 1", "Row 2", "Row 3"])
+    listbox.SetSelection(1)
+    delete_rows(listbox, [0, 1])
+    assert list(listbox.GetStrings()) == ["Row 2", "Row 3"]
+    select_row(listbox, 0)
+    assert listbox.GetStringSelection() == "Row 2"
+
+
+@pytest.mark.skipif(wx.Platform != "__WXMSW__", reason="Windows' accessibility events")
+def test_a_row_gone_from_above_sends_no_focus_event(app):
+    """What Windows tells a screen reader, on a list that has the focus: rows
+    destroyed and created, never FOCUS or SELECTION, which would read your
+    row again. Selecting a row is heard first, so silence means something."""
+    import ctypes
+    import time
+    from ctypes import wintypes
+    from thechatplace.platform_paths import list_box_caret
+    from thechatplace.ui.a11y import delete_rows
+    user32 = ctypes.WinDLL("user32")
+    proc_type = ctypes.WINFUNCTYPE(None, wintypes.HANDLE, wintypes.DWORD, wintypes.HWND,
+                                   wintypes.LONG, wintypes.LONG, wintypes.DWORD, wintypes.DWORD)
+    user32.SetWinEventHook.restype = wintypes.HANDLE
+    user32.SetWinEventHook.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.HMODULE,
+                                       proc_type, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD]
+    user32.UnhookWinEvent.argtypes = [wintypes.HANDLE]
+    heard = []
+    parent = wx.Frame(None, size=(400, 300))
+    listbox = wx.ListBox(parent)
+    handle = listbox.GetHandle()
+
+    @proc_type
+    def proc(_hook, event, hwnd, _object, child, _thread, _when):
+        if hwnd == handle and event in (0x8005, 0x8006):  # FOCUS, SELECTION
+            heard.append((event, child))
+
+    def deliver():  # the events, straight from Windows' queue: no event loop runs here
+        message = wintypes.MSG()
+        end = time.monotonic() + 0.4
+        while time.monotonic() < end:
+            while user32.PeekMessageW(ctypes.byref(message), None, 0, 0, 1):
+                user32.TranslateMessage(ctypes.byref(message))
+                user32.DispatchMessageW(ctypes.byref(message))
+            time.sleep(0.005)
+    hook = user32.SetWinEventHook(0x8005, 0x8006, None, proc, 0, 0, 0)
+    assert hook
+    try:
+        listbox.Set([f"Row {n}" for n in range(6)])
+        parent.Show()
+        parent.Raise()
+        listbox.SetFocus()
+        deliver()
+        if user32.GetForegroundWindow() != parent.GetHandle():
+            pytest.skip("the window couldn't come to the front, so it has no focus to lose")
+        heard.clear()
+        listbox.SetSelection(3)
+        deliver()
+        assert heard, "selecting a row should have been heard"
+        heard.clear()
+        delete_rows(listbox, [0, 5])
+        deliver()
+        assert heard == []
+        assert listbox.GetStringSelection() == "Row 3"
+        assert listbox.GetSelection() == list_box_caret(handle) == 2
+        # Down, as a key press arrives: the next row, and its focus event,
+        # though it has the number yours had.
+        user32.PostMessageW(wintypes.HWND(handle), 0x0100, 0x28, 0x01500001)
+        deliver()
+        assert listbox.GetStringSelection() == "Row 4"
+        assert heard == [(0x8005, 4), (0x8006, 4)]
+    finally:
+        user32.UnhookWinEvent(hook)
+        parent.Destroy()
+
+
 def test_select_row_leaves_a_row_already_selected_alone(frame, env, monkeypatch):
     from thechatplace.ui.a11y import select_row
     frame.chat_list.Set(["One", "Two", "Three"])
