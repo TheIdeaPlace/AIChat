@@ -584,7 +584,7 @@ STEPS = [
          refuse=["unlabeled", "unlabelled"]),
     Step("By Name, the last order", ["End"], expect=["By Name"]),
     Step("choosing it sorts Express", ["Return"], expect_dbus=["Express sorted by name"]),
-    Step("R, the reply box for that chat", ["r"], expect=["Reply to"],
+    Step("R, the reply box for that chat", ["r"], expect=["Reply to", "Ctrl+Enter sends"],
          refuse=["unlabeled", "unlabelled"]),
     # Enter starts a new line, as in the reply box: Up is back on the first.
     Step("Enter in it starts a new line", ["z", "e", "b", "r", "a", "Return", "o", "x", "Up"],

@@ -4814,6 +4814,13 @@ class ExpressReplyDialog(wx.Dialog):
         set_accessible_name(self.text, title)
         self.text.SetMinSize(dip(self, -1, 120))
         sizer.Add(self.text, 1, wx.EXPAND | wx.ALL, 8)
+        # How to send, as the reply box's label says. Text of its own, not more
+        # label: the box's name stays the chat's (is_label_for).
+        self.hint = wx.StaticText(self, label=key_name("Ctrl+Enter sends. Enter starts a new "
+                                                       "line."))
+        sizer.Add(self.hint, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
+        mac_a11y.set_help(self.text, self.hint.GetLabel())
+        gtk_a11y.set_description(self.text, self.hint.GetLabel())
         row = wx.BoxSizer(wx.HORIZONTAL)
         self.send_btn = wx.Button(self, wx.ID_OK, "&Send")
         self.send_btn.SetDefault()
@@ -4866,8 +4873,8 @@ def answer_box_key(event, boxes, button) -> bool:
     answers went before they were finished. The click goes through the
     button's own handler. True if the key was taken.
 
-    Any other Enter with Ctrl (Ctrl+Shift, Ctrl+Alt, a Mac's own Control)
-    only beeps. Left alone, Windows presses the default button for it: wx
+    Any other Enter with Ctrl (Ctrl+Shift, Ctrl+Alt, and a Mac's own Control
+    where the key gets this far) only beeps. Left alone, Windows presses the default button for it: wx
     keeps Ctrl+Enter for the dialog even in a box that wants Enter.
 
     A new line isn't taken: the box itself starts it, as for a typed key, so
