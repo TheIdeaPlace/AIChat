@@ -5,6 +5,8 @@ idle ``claude -p`` in the chat's folder (``claude_mcp.McpSession``), on the
 window's worker threads, and every answer comes back on the UI thread. The
 process stays while the dialog is open, because a server's own sign-in
 (OAuth) waits on it for the browser to come back, and ends when it closes.
+Claude Code reads its settings only as it starts, so Refresh asks a new one
+(#746): the same one would never list a server added since.
 
 Turning a server off is kept with the chat (``OwnSession.disabled_mcp``) and
 given to each later turn, so only The Chat Place's own chats can do it. The
@@ -38,7 +40,7 @@ NOTE_READ_ONLY = ("Connected tools are the MCP servers and claude.ai connectors 
 
 
 class ClaudeConnectedTools:
-    """The host ``ConnectedToolsDialog`` works through: ``load``,
+    """The host ``ConnectedToolsDialog`` works through: ``load``, ``refresh``,
     ``sign_in``, ``reconnect`` and ``set_off`` each call ``done`` on the UI
     thread once the work is finished."""
 
@@ -137,12 +139,36 @@ class ClaudeConnectedTools:
                                   self._turned_back_on)
 
     def load(self, done):
+        self._read(done)
+
+    def refresh(self, done):
+        """Refresh: read the list from a new idle Claude Code, which has the
+        servers added, changed or removed since the last one started (#746).
+        While a server's own sign-in waits on the last one, that's asked
+        again instead: ending it would lose the sign-in."""
+        self._read(done, before=lambda: self._end_idle(keep_sign_in=True))
+
+    def _read(self, done, before=lambda: None):
+        """Read the list on a worker, after ``before()`` there."""
         self._turned_back_on = []
 
         def read():
+            before()
             self._servers = self._open().status()
             return self._rows()
         self._work(read, done)
+
+    def _end_idle(self, keep_sign_in: bool = False):
+        """End the idle Claude Code and wait until it has gone (on a worker),
+        so the next one starts its servers only once this one's have ended: two
+        at once can want the same port or file. A dialog closing meanwhile finds
+        nothing to end here, and ``_open`` then refuses to start another."""
+        with self._lock:
+            session = self._session
+            if session is None or (keep_sign_in and session.awaiting_sign_in):
+                return
+            self._session = None
+        session.close()
 
     def sign_in(self, server: McpServer, done):
         """Ask Claude Code for the sign-in page and open it; ``done(text,
@@ -204,8 +230,7 @@ class ClaudeConnectedTools:
         if not off and server.name in self._denied:
             # This process was started without it, so it can say nothing about
             # it: a new one, which starts it, says how it's doing.
-            self._end_session()
-            self.load(done)
+            self._read(done, before=self._end_idle)
             return
         done(self._rows(), "")
 
@@ -232,14 +257,11 @@ class ClaudeConnectedTools:
             else f"{server.label} is on for new chats.")
         done(self._rows(), "")
 
-    def _end_session(self):
-        """End the idle Claude Code (on a worker: it may take a moment)."""
+    def close(self):
+        """The dialog has closed: end the idle Claude Code (on a worker, as it
+        may take a moment)."""
         with self._lock:
+            self._closed = True
             session, self._session = self._session, None
         if session is not None:
             threading.Thread(target=session.close, daemon=True).start()
-
-    def close(self):
-        with self._lock:
-            self._closed = True
-        self._end_session()

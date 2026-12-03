@@ -1102,6 +1102,28 @@ on aqua #8EE3F0 (7.8933:1), and focus #711C0F on aqua (7.6773:1). The native
 focus defect is unchanged from the prior baseline; accepting this layout does
 not mark that defect fixed.
 
+**codex-tools-empty (2026-12-02, #746):** The same 700 by 540 dialog with two rows at the top
+of the 668 by 211 list: The Chat Place session tools, then, selected, "Codex has no connected
+tools set up yet. The last Claude chat you checked has 4 connected tools. Details (Alt+D) says
+how to add one." That row is wider than the list, which cuts it off after "says how to" at
+100% (inside "add" at 175%), with a horizontal scroll bar below. The buttons are as in
+codex-tools, every label whole. Details starts with the row's whole text, on two lines, then a
+blank line, four lines on where Codex's tools come from and what to do after adding one, a blank line
+and the note. The note's last line ("you.") is cut through by the box's bottom edge at 100%, and so is the
+line of it ending "...it's declined for you." at 175%; the box has a vertical scroll bar.
+In Light, text is black on white (21:1), the selected row white on #0078D4 (4.53:1) and button text
+black on #FDFDFD (20.65:1), the same at 175%. In High Contrast Aquatic, text and button labels are
+white on #202020 (16.29:1) and the selected row is #263B50 on #8EE3F0 (7.89:1). Its dotted focus
+mark is the one described for codex-tools (#181).
+
+**connected-tools-empty (2026-12-02, #746):** The Claude dialog with one row, selected: "Claude has
+no connected tools in this chat's folder. The last Codex chat you checked has 2 connected tools.
+Details (Alt+D) says how to add one." The list cuts it off inside "says", with a horizontal scroll bar
+below. The button row is connected-tools', every label whole. Details has the row's whole text on
+two lines, a blank line, four lines on where Claude's tools come from, a blank line, and the note,
+whose fifth line is cut through by the box's bottom edge, with the rest below it; the box has a vertical
+scroll bar. The colours and ratios are codex-tools-empty's, in both Light and High Contrast Aquatic.
+
 **codex-commands:** Search at the top, a large command/skill list below, and
 Insert/Cancel at the lower right. The twelve synthetic rows include /plan,
 Goal/memory/background controls and an explicit $code-reviewer skill. Since #596 no row

@@ -589,6 +589,14 @@ class McpSession:
         the job and any server it left behind."""
         return self._closed or self._process.poll() is not None
 
+    @property
+    def awaiting_sign_in(self) -> bool:
+        """A server's own sign-in (OAuth) is waiting on this process for the
+        browser to come back, so ending it would lose the sign-in. It's over
+        once ``status`` says the server is connected, or ``MAX_LIFETIME`` is up."""
+        with self._lock:
+            return bool(self._callbacks) and not self.closed
+
     def request(self, subtype: str, timeout: float = REQUEST_WAIT, **fields) -> dict:
         """Send one control request; its answer's body, or McpError with
         Claude Code's reason."""
