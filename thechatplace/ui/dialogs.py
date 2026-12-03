@@ -3091,7 +3091,7 @@ class PermissionDialog(wx.Dialog):
         sizer.Add(self.request_text, 1, wx.EXPAND | wx.ALL, 8)
         sizer.Add(wx.StaticText(self, label="&Reason to give Claude if you deny (optional):"),
                   0, wx.LEFT, 8)
-        # A few lines: Shift+Enter starts a new one, Enter still presses Deny
+        # A few lines: Enter starts a new one, Ctrl+Enter presses Deny
         # (answer_box_key).
         self.reason = wx.TextCtrl(self, style=ANSWER_BOX_STYLE)
         self.reason.SetMinSize(dip(self, -1, ANSWER_BOX_HEIGHT))
@@ -3608,8 +3608,8 @@ class QuestionDialog(wx.Dialog):
                 other.Bind(wx.EVT_SET_FOCUS, self._on_option_focus)
                 controls.append(other)
                 box.Add(other, 0, wx.ALL, 4)
-                # A few lines, so an answer can have more than one: Shift+Enter
-                # starts a new line, Enter still sends (answer_box_key). A
+                # A few lines, so an answer can have more than one: Enter starts
+                # a new line, Ctrl+Enter sends (answer_box_key). A
                 # secret stays one line, as a password box.
                 if question.get("isSecret"):
                     other_text = wx.TextCtrl(parent_window, style=wx.TE_PASSWORD)
@@ -3866,8 +3866,8 @@ class PlanDialog(wx.Dialog):
         # Don't Start ("file it as an issue", #738).
         grid.Add(wx.StaticText(self, label="&Note (for Keep Planning or Don't Start):"), 0,
                  wx.ALIGN_TOP)
-        # A few lines: Shift+Enter starts a new one, Enter still presses
-        # Keep Planning (answer_box_key).
+        # A few lines: Enter starts a new one, Ctrl+Enter presses Keep
+        # Planning (answer_box_key).
         self.note = wx.TextCtrl(self, style=ANSWER_BOX_STYLE)
         self.note.SetMinSize(dip(self, -1, ANSWER_BOX_HEIGHT))
         set_accessible_name(self.note, "Note (for Keep Planning or Don't Start)")
@@ -4861,15 +4861,15 @@ def plain_enter(event) -> bool:
 
 def answer_box_key(event, boxes, button) -> bool:
     """Enter in a multi-line answer box (the Answer dialog's own answers, a
-    plan's note, a reason for Deny): Shift+Enter starts a new line, as in the
-    reply box, while Enter and Ctrl+Enter (Command+Return on a Mac) press
-    ``button``, the dialog's default, as Enter did when the box was one line.
-    Shift+Enter used to send, as Windows presses the default button for it
-    in a one-line box. The click goes through the button's own handler.
-    True if the key was taken.
+    plan's note, a reason for Deny) is as in the reply box: Enter (and
+    Shift+Enter) starts a new line, and Ctrl+Enter (Command+Return on a Mac)
+    presses ``button``, the dialog's default. Enter pressed it until 0.6.5,
+    as when the box was one line, and answers went before they were
+    finished. The click goes through the button's own handler. True if the
+    key was taken.
 
-    Shift+Enter isn't taken: the box itself starts the new line, as for a
-    typed key, so a screen reader echoes it as it does in the reply box. A
+    A new line isn't taken: the box itself starts it, as for a typed key, so
+    a screen reader echoes it as it does in the reply box. A
     multi-line box keeps Enter without a Ctrl for itself on Windows, and the
     box has the key before any default button on GTK and on a Mac."""
     focus = wx.Window.FindFocus()
@@ -4877,7 +4877,7 @@ def answer_box_key(event, boxes, button) -> bool:
             or not any(focus is box for box in boxes)):
         return False
     modifiers = event.GetModifiers()
-    if modifiers in (wx.MOD_NONE, wx.MOD_CONTROL) and button.IsEnabled():
+    if modifiers == wx.MOD_CONTROL and button.IsEnabled():
         click = wx.CommandEvent(wx.wxEVT_BUTTON, button.GetId())
         click.SetEventObject(button)
         button.GetEventHandler().ProcessEvent(click)

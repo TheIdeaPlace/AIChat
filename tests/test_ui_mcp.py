@@ -1013,8 +1013,8 @@ def test_enter_in_the_message_doesnt_send_what_the_server_filled_in(frame, env, 
 
 
 def test_shift_enter_in_a_form_s_text_box_sends_nothing(frame, env, monkeypatch):
-    """Shift+Enter starts a new line in the Answer dialog's own answers (#591);
-    in a one-line box, where there's no line to start, it used to send the
+    """Enter starts a new line in the Answer dialog's own answers (#591);
+    in a one-line box, where there's no line to start, Shift+Enter used to send the
     form, as Windows presses the default button for it. Now it only beeps;
     Enter still sends."""
     from thechatplace.ui import dialogs

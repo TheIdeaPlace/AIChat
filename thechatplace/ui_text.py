@@ -285,8 +285,8 @@ SHORTCUTS = [
         ("Ctrl+Shift+A", "Answer: approve or deny a tool, answer the provider's questions, or "
                          "approve its plan (the loaded session first, then another chat "
                          "waiting for an answer). Escape in the dialog answers later. In "
-                         "your own answer, What to Change, or a reason for Deny, Shift+Enter "
-                         "starts a new line"),
+                         "your own answer, a plan's note, or a reason for Deny, Enter "
+                         "starts a new line and Ctrl+Enter sends"),
         ("Ctrl+Shift+Y", "Ask Aside (Claude and Codex chats): a quick question about the selected (or "
                          "loaded) chat, answered without the question or answer being added "
                          "to it; Ctrl+Enter asks, and the answer is read and goes in the "
