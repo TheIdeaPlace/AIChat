@@ -274,6 +274,7 @@ def test_a_held_message_row_never_reaches_express(frame, env, monkeypatch):
     grows is forgotten as Express opens, with the write still owed for it, and
     Express's rows are written by Express alone, never held by MessageRows."""
     from test_ui_hidden import _held_row
+    replies(env)  # so Express has chats to list
     turn_on(frame)
     _held_row(frame, env, monkeypatch)
     frame._message_rows._moved(wx.CommandEvent())  # its write is on its way
@@ -293,7 +294,7 @@ def test_a_held_message_row_never_reaches_express(frame, env, monkeypatch):
     frame.chat_list.GetEventHandler().ProcessEvent(event)
     wx.Yield()
     assert used == [] and frame._message_rows.held is None
-    assert frame.chat_list.GetCount() == len(rows) == len(frame._express_keys)
+    assert frame.chat_list.GetCount() == len(rows) == len(frame._express_keys) == 3
 
 
 def test_enter_on_a_row_opens_that_chat(frame, env):
