@@ -269,6 +269,33 @@ def test_tab_goes_from_the_list_to_the_note_then_on(frame, env):
                                 frame.activity_check, frame.new_btn, frame.refresh_btn]
 
 
+def test_a_held_message_row_never_reaches_express(frame, env, monkeypatch):
+    """#799: the list is shared. A chat's message row held while its reply
+    grows is forgotten as Express opens, with the write still owed for it, and
+    Express's rows are written by Express alone, never held by MessageRows."""
+    from test_ui_hidden import _held_row
+    turn_on(frame)
+    _held_row(frame, env, monkeypatch)
+    frame._message_rows._moved(wx.CommandEvent())  # its write is on its way
+    open_express(frame)
+    rows = list(frame.chat_list.GetStrings())
+    assert frame._message_rows.held is None and frame._open is None
+    assert not any("And more." in row and row.startswith("Claude:") for row in rows)
+    used = []
+    for name in ("update", "filled", "lines", "row"):
+        monkeypatch.setattr(frame._message_rows, name, lambda *a, _name=name, **k: used.append(_name))
+    wx.Yield()
+    frame._message_rows.settle()
+    frame._express_fill()
+    frame._rebuild_chat_list()  # a turn's event for a chat that isn't loaded
+    event = wx.CommandEvent(wx.wxEVT_LISTBOX, frame.chat_list.GetId())
+    event.SetEventObject(frame.chat_list)
+    frame.chat_list.GetEventHandler().ProcessEvent(event)
+    wx.Yield()
+    assert used == [] and frame._message_rows.held is None
+    assert frame.chat_list.GetCount() == len(rows) == len(frame._express_keys)
+
+
 def test_enter_on_a_row_opens_that_chat(frame, env):
     replies(env)
     turn_on(frame)
