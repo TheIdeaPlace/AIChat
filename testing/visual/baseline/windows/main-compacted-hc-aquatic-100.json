@@ -73,7 +73,7 @@
    "problems": [],
    "items": [
     "Fix the flaky upload test, Claude, AIChat, needs you: Pick a name for the release branch, active 1 minute ago, desktop app session",
-    "Visual probe, Claude, Scratch, idle, active just now, Chat Place session",
+    "Visual probe, Claude, Claude subscription, Scratch, idle, active just now, Chat Place session",
     "Write the release notes for 0.2, Claude, AIChat, idle, active 1 hour ago, desktop app session",
     "A session whose title goes on and on to show what a very long title does to the session list and the heading above the messages, Claude, Website, idle, active yesterday, desktop app session"
    ],
@@ -128,7 +128,7 @@
     323
    ],
    "best": [
-    445,
+    3880,
     64
    ],
    "depth": 1,
@@ -137,9 +137,9 @@
    "problems": [],
    "items": [
     "You: Make the uploader flush before it signals.",
-    "Claude: ## What changed",
+    "Claude: What changed. The upload test failed one run in ten because it read the progress file before the writer had flushed it. It now waits for the writer to say it's done. uploader.py: flush and close before signalling. test_upload.py: wait on the signal, not on a sleep. Code block, Python, 4 lines. File Lines added Lines removed. uploader.py 4 1 test_upload.py 6 3. See the issue for the history. A long line follows so wrapping shows: wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping.",
     "Context: Conversation compacted (you asked), from 968,000 to 9,000 tokens.",
-    "Claude Code: Compacted"
+    "Claude Code: Compacted."
    ],
    "selection": 3
   },
@@ -261,7 +261,7 @@
   {
    "class": "Button",
    "name": "button",
-   "label": "A&ttach Files...",
+   "label": "Attach F&iles...",
    "rect": [
     662,
     525,

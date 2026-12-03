@@ -1,9 +1,10 @@
 """Reading a subagent's conversation (#468): what Claude asked it, what it
 did and what it said, in a messages list that behaves like the main one.
 
-Each row is who spoke and the first line ("Claude: Review the branch…",
-"code-reviewer: Found two problems…"), and on Windows a screen reader reads
-the whole message on arriving at it, as in the main messages list (#11).
+Each row is who spoke and the whole message in words ("Claude: Review the
+branch against main.", "code-reviewer: Found two problems. ..."), or its first
+line if Settings says so, as in the main messages list, whose rows these are
+too (``MessageRows``, #799).
 Enter reads a message in full, Ctrl+C copies it, the Applications key
 offers both, and Ctrl+T shows or hides tool activity. While the subagent is
 still working, or sent on again later, its new messages arrive at the end
@@ -16,13 +17,13 @@ from typing import Callable, List, Optional
 
 import wx
 
-from .. import announce
 from ..subagents import RUNNING, STATUS_WORDS, Subagent
 from ..transcript import ChatMessage, TranscriptReader
 from ..ui_text import key_name
-from .a11y import (set_row_text, refresh_list_item, set_accessible_name, set_list_items_accessible,
+from .a11y import (refresh_list_item, set_accessible_name, set_list_items_accessible,
                    set_voiceover_menu)
 from .dialogs import press_focused_button_on_a_mac
+from .message_rows import MessageRows, prepare_words
 from .sizes import dialog_size
 
 #: How often a running subagent's conversation is read again.
@@ -38,13 +39,15 @@ class SubagentChatDialog(wx.Dialog):
     copies, ``feedback`` speaks. ``latest()`` gives the subagent as last
     read by the window (None if it's gone), so a running one's ending is
     noticed; ``whole_in_list`` is Settings' "read whole messages in the
-    list"."""
+    list"; ``words``, the rows' words worked out as it was read
+    (``prepare_words``)."""
 
     def __init__(self, parent, subagent: Subagent, chat_title: str, reader: TranscriptReader,
                  read_message: Callable[[ChatMessage, wx.Window], None],
                  copy: Callable[[str], bool], feedback: Callable[[str], None],
                  latest: Optional[Callable[[], Optional[Subagent]]] = None,
-                 show_activity: bool = False, whole_in_list: bool = True):
+                 show_activity: bool = False, whole_in_list: bool = True,
+                 words: Optional[dict] = None):
         super().__init__(parent, title=f"Subagent {subagent.name}, in {chat_title}",
                          size=dialog_size(parent, 760, 560),
                          style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
@@ -58,13 +61,14 @@ class SubagentChatDialog(wx.Dialog):
         self._whole_in_list = whole_in_list
         self._keys: List[str] = []
         self._shown: List[ChatMessage] = []
-        self._spoken = {}  # key -> ((text), words)
         sizer = wx.BoxSizer(wx.VERTICAL)
         sizer.Add(wx.StaticText(self, label="&Messages:"), 0, wx.LEFT | wx.TOP, 8)
         self.list = wx.ListBox(self, style=wx.LB_SINGLE)
         set_accessible_name(self.list, self._list_name())
         set_list_items_accessible(self.list, self.list.GetName, self._item_text,
                                   empty_text="No messages")
+        self._rows = MessageRows(self.list, lambda: self._whole_in_list, self._fill)
+        self._rows.known.update(words or {})
         sizer.Add(self.list, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
         row = wx.BoxSizer(wx.HORIZONTAL)
         self.activity = wx.CheckBox(self, label=key_name("Show &tool activity (Ctrl+T)"))
@@ -101,23 +105,29 @@ class SubagentChatDialog(wx.Dialog):
         """"code-reviewer's conversation, running": heard on arriving."""
         return f"{self.subagent.name}'s conversation, {STATUS_WORDS[self.subagent.status].lower()}"
 
+    def _transcript(self):
+        """The conversation as it's shown: a Codex one's copy, while a thread
+        reads it again."""
+        return getattr(self, "_display_transcript", self.reader.transcript)
+
     def visible(self) -> List[ChatMessage]:
-        messages = getattr(self, "_display_transcript", self.reader.transcript).messages
+        messages = self._transcript().messages
         return list(messages) if self.show_activity else [m for m in messages if not m.is_activity]
 
     def _fill(self, newest: bool = False):
         """Bring the rows up to date without moving you: rows change in
-        place and new ones are added at the end."""
+        place (the one you're on once you leave it, MessageRows) and new ones
+        are added at the end."""
         shown = self.visible()
         keys = [m.key for m in shown]
-        lines = [m.list_line() for m in shown] or ["No messages yet."]
+        lines = (self._rows.lines(shown, self._transcript().messages)
+                 or ["No messages yet."])
+        held = None
         index = self.list.GetSelection()
         selected = self._keys[index] if 0 <= index < len(self._keys) else None
         current = list(self.list.GetStrings())
         if self._keys and keys[:len(self._keys)] == self._keys and current:
-            for i, line in enumerate(lines[:len(current)]):
-                if current[i] != line:
-                    set_row_text(self.list, i, line)
+            held = self._rows.update(shown, lines, current, len(current))
             if len(lines) > len(current):
                 self.list.Append(lines[len(current):])
         else:
@@ -125,6 +135,7 @@ class SubagentChatDialog(wx.Dialog):
             if selected in keys:
                 self.list.SetSelection(keys.index(selected))
         self._keys, self._shown = keys, shown
+        self._rows.filled(shown, held)
         if newest or self.list.GetSelection() == wx.NOT_FOUND:
             if self.list.GetCount():
                 self.list.SetSelection(self.list.GetCount() - 1)
@@ -134,13 +145,7 @@ class SubagentChatDialog(wx.Dialog):
         """The whole message, as words, with who said it (#11)."""
         if not self._whole_in_list or not 0 <= index < len(self._shown):
             return None
-        message = self._shown[index]
-        cached = self._spoken.get(message.key)
-        if cached is None or cached[0] != (message.label, message.text):
-            spoken = announce.spoken_markdown(message.text, describe_code=True) or message.first_line()
-            cached = ((message.label, message.text), f"{message.label}: {spoken}")
-            self._spoken[message.key] = cached
-        return cached[1]
+        return self._rows.words(self._shown[index])
 
     def selected(self) -> Optional[ChatMessage]:
         index = self.list.GetSelection()
@@ -183,8 +188,12 @@ class SubagentChatDialog(wx.Dialog):
         activity turned off) that of the nearest message shown before it,
         so you stay where you were rather than land on the last row."""
         rows = {m.key: i for i, m in enumerate(self._shown)}
-        messages = getattr(self, "_display_transcript", self.reader.transcript).messages
-        at = next((i for i, m in enumerate(messages) if m is message), len(messages))
+        messages = self._transcript().messages
+        # By key when it isn't the same object: a Codex conversation is shown
+        # from a copy while it's read again, and the row was made from another.
+        at = next((i for i, m in enumerate(messages) if m is message),
+                  next((i for i, m in enumerate(messages) if m.key == message.key),
+                       len(messages)))
         for candidate in [message, *reversed(messages[:at])]:
             if candidate.key in rows:
                 return rows[candidate.key]
@@ -197,10 +206,12 @@ class SubagentChatDialog(wx.Dialog):
             self._refresh_busy = True
             from copy import deepcopy
             self._display_transcript = deepcopy(self.reader.transcript)
+            words = dict(self._rows.known)
             import threading
             def work():
                 try:
                     changed = self.reader.refresh()
+                    prepare_words(self.reader.transcript.messages, words)
                 except Exception:
                     changed = False
                 wx.CallAfter(finish, changed)
@@ -209,6 +220,7 @@ class SubagentChatDialog(wx.Dialog):
                     return
                 self._refresh_busy = False
                 self._display_transcript = self.reader.transcript
+                self._rows.known.update(words)
                 self._apply_refresh(changed)
             threading.Thread(target=work, name='codex-child-read', daemon=True).start()
             return False
@@ -226,6 +238,8 @@ class SubagentChatDialog(wx.Dialog):
     def _apply_refresh(self, changed):
         if changed:
             self._fill()
+        else:
+            self._rows.settle()
         latest = self._latest() if self._latest is not None else None
         if latest is not None and latest.status != self.subagent.status:
             was_running = self.subagent.status == RUNNING

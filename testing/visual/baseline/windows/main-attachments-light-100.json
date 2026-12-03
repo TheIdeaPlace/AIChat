@@ -128,7 +128,7 @@
     269
    ],
    "best": [
-    286,
+    3880,
     49
    ],
    "depth": 1,
@@ -137,7 +137,7 @@
    "problems": [],
    "items": [
     "You: Make the uploader flush before it signals.",
-    "Claude: ## What changed"
+    "Claude: What changed. The upload test failed one run in ten because it read the progress file before the writer had flushed it. It now waits for the writer to say it's done. uploader.py: flush and close before signalling. test_upload.py: wait on the signal, not on a sleep. Code block, Python, 4 lines. File Lines added Lines removed. uploader.py 4 1 test_upload.py 6 3. See the issue for the history. A long line follows so wrapping shows: wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping wrapping."
    ],
    "selection": 1
   },
