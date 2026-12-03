@@ -2633,6 +2633,12 @@ In a chat started here, the AI may need your permission before it acts, ask you 
 **Escape answers later.** Nothing is allowed or refused by waiting: the turn keeps waiting, and
 Ctrl+Shift+A brings the same request back.
 
+**A question in a reply isn't a request.** The AI decides how to ask. When it asks with its
+question tool, Ctrl+Shift+A shows the question and its choices. When it asks in the text of its
+reply, there's nothing to answer there, and Ctrl+Shift+A says so: type your answer in the message
+box. To be asked with choices more often, tell Claude, in a chat or in your CLAUDE.md, to use its
+question tool when it needs a decision from you.
+
 Once you've answered and nothing else is waiting in the chat, the messages list says the chat is
 working again as soon as you're back in it.
 

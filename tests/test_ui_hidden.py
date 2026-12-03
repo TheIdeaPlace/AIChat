@@ -1957,7 +1957,8 @@ def test_answering_sends_the_response_and_announces_the_next(frame, env, monkeyp
     assert [r[0] for r in runner.responses] == ["r1", "r2"]
     assert frame._pending["own-1"] == []
     frame.on_answer()
-    assert env["feedback"][-1] == "No session is waiting for an answer."
+    assert env["feedback"][-1] == ("No session is waiting for an answer. If a chat asked you "
+                                   "something in its reply, type your answer in the message box.")
 
 
 def test_answer_later_leaves_it_waiting(frame, env, monkeypatch):

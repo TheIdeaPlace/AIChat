@@ -5461,7 +5461,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                     if record is not None:
                         self._answer_codex_owned(record.to_info(), state)
                         return
-            self._feedback("No session is waiting for an answer.")
+            # A question asked in a reply's text isn't a request: the AI
+            # decides which it is, and people took this for a fault (#814).
+            self._feedback("No session is waiting for an answer. If a chat asked you something "
+                           "in its reply, type your answer in the message box.")
             return
         self._answer_claude(session_id)
 
