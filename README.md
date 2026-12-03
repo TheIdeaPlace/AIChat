@@ -173,7 +173,8 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   the key goes into it. After you open a chat from Express with Enter, the key goes to Express,
   and pressed again it comes back to that chat. A chat that has left the view or been archived
   still opens. If it was deleted, or you've hidden it since, you go to the session list and hear
-  why. If you opened Express by its row, there's nowhere to go back to, and the key goes to the
+  why. If the session list's row you were on has left the view meanwhile, you're on the open chat's
+  row, or the Express row with none open. If you opened Express by its row, there's nowhere to go back to, and the key goes to the
   session list, as Escape does. With Express off, it says how to turn it on.
 - **R** opens a small box titled "Reply to Release notes (Claude)", the same words as its text
   box's name, so you always know where it's going. Enter sends it (Shift+Enter starts a new

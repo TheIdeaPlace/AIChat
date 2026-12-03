@@ -179,6 +179,12 @@ def test_voiceover_follows_the_focus_on_each_surface(name, active, tmp_path, mon
     _check(name, found[0])
 
 
+def test_a_key_that_isnt_held_down_isnt_repeating(active):
+    # The real call (#824). No key is down here, so Go to Express would act.
+    from thechatplace.ui import mac_a11y
+    assert mac_a11y.key_is_repeating() is False
+
+
 def test_voiceover_follows_every_go_to_command_and_f6(active, tmp_path, monkeypatch):
     # Command+1, 2, 3 and 9, and each F6 stop, as the keys run them; then
     # Command+4, to Express and back to the session list (#824).

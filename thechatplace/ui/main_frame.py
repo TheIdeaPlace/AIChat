@@ -123,7 +123,7 @@ from .agent_chats import AgentChats
 from .express import ExpressView
 from ..express import EXPRESS_KEY, heading as express_heading
 from .subagent_host import SubagentsHost
-from .keys_dialog import KeyboardShortcutsDialog
+from .keys_dialog import KeyboardShortcutsDialog, event_key
 from .live_turns import LiveTurns
 from .claude_extras import ClaudeExtras
 from ..aside import AsideRunner  # noqa: F401 - tests stand in for it here
@@ -2028,7 +2028,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
     def open_session(self, info: SessionInfo, land=None):
         """Load ``info``'s chat and go to its messages. ``land``: called in
         place of going there, to put the focus where you were (Go to
-        Express, #824); it hides Express's note once the focus has left it."""
+        Express, #824), with what puts the chat in the messages list, which
+        it calls; it hides Express's note once the focus has left it."""
         self._express_close(hide_note=land is None)  # a chat takes Express's place (#737)
         self._land_on_load = None  # for the chat it was set for, opened once
         self._forget_no_reply_box_key()  # another chat: a new press either way
@@ -2063,9 +2064,16 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 conversation.unread = False
                 self._agent_save(conversation)
             info.unread = False
-        self.chat_list.Set(["Loading messages\u2026"])
-        self.chat_list.SetSelection(0)
-        self._update_messages_label()
+
+        def show_loading():
+            if land is not None:
+                self._update_messages_label()  # before its rows (_express_land)
+            self.chat_list.Set(["Loading messages\u2026"])
+            self.chat_list.SetSelection(0)
+            if land is None:
+                self._update_messages_label()
+        if land is None:
+            show_loading()
         editable = self._can_edit(info)
         if editable and info.provider in RUNTIME_PROVIDERS:
             record = self.store.get(info.cli_session_id, provider=info.provider)
@@ -2085,7 +2093,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self.reply_claude_btn.Show(info.can_open_in_claude)
             self.desktop_reply.Layout()
         self.session_view.Layout()
-        self._update_heading()
+        if land is None:
+            self._update_heading()
+        else:  # it names the messages list, which land does in its turn
+            self._name_reply_box(self._is_api_chat(info))
         self._update_send_state()
         if info.key in self._list_keys:
             row = self._list_keys.index(info.key)
@@ -2097,7 +2108,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if editable and _folder_key(info.cwd) not in self._commands:
             self._fetch_commands(info.cwd)  # ready by the time you want them
         if land is not None:
-            land()
+            land(show_loading)
+            self._update_heading()
         else:
             self.chat_list.SetFocus()
         self._refresh_chat()
@@ -3206,11 +3218,17 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if landing is None or self._open is None or landing[0] != self._open.key:
             return None
         _chat, index, key, text = landing
-        row = self._row_of_message(index, key)
-        if row is not None and key.startswith(TAIL_PREFIXES) and (
-                self._visible_messages()[row].text != text):
-            return None  # queued messages are numbered: this is the next one
-        return row
+        row, visible = self._row_of_message(index, key), self._visible_messages()
+        if key.startswith(TAIL_PREFIXES):
+            # Queued messages are numbered: another may have its number now.
+            return row if row is not None and visible[row].text == text else None
+        sharing = [i for i, m in enumerate(visible) if m.key == key]
+        if len(sharing) < 2:
+            return row
+        # Several have its key: its text says which, or the start of it, as a
+        # reply still being written has grown. The one in its place, if it is.
+        same = [i for i in sharing if visible[i].text.startswith(text)]
+        return row if row in same else same[0] if len(same) == 1 else None
 
     def _rebuild_chat_list(self, focus_newest: bool = False,
                            keep_key: Optional[str] = None, land_row: Optional[int] = None):
@@ -9747,6 +9765,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         ctrl = event.ControlDown()
         in_session = focus is not None and focus is not self.session_list and \
             self._is_in_session_view(focus)
+        # Go to Express goes one way and then the other, so a key held a
+        # moment too long would flip to and fro (#824). Taken here, before
+        # the menu's accelerator; a Mac's menu bar takes it before this.
+        if (event.IsAutoRepeat()
+                and self.keymap.command_for(event_key(event)) == "go_to_express"):
+            return
         # Before anything else, and without taking the key: it goes on as usual.
         self._list_end_cue(event, key, focus)
         # From a reply area button or list (a text box passes it on as a
