@@ -225,6 +225,9 @@ def test_held_down_the_key_goes_one_way_once(frame, env, keys, monkeypatch):
     open_chat(frame, env)
     keys.on("reply_text")
 
+    from thechatplace.ui import gtk_a11y
+    monkeypatch.setattr(gtk_a11y, "IS_LINUX", False)  # its own way is below
+
     class Event(wx.KeyEvent):
         repeat = True
 
@@ -363,9 +366,36 @@ def test_opened_by_its_row_there_is_nowhere_to_go_back_to(frame, env, keys):
     assert frame.session_list.GetSelection() == frame._list_keys.index(EXPRESS_KEY)
 
 
-@pytest.mark.parametrize("linux, shift, opens", [(True, False, True), (True, True, False),
-                                                 (False, False, False)])
-def test_linux_enter_in_express_opens_the_chat(frame, env, monkeypatch, linux, shift, opens):
+def test_held_down_on_linux_the_key_is_asked_after_until_its_let_go(frame, env, keys,
+                                                                    monkeypatch):
+    from thechatplace.ui import gtk_a11y
+    open_chat(frame, env)
+    keys.on("reply_text")
+    down = [True]
+    asked = []
+    monkeypatch.setattr(wx, "GetKeyState", lambda code: asked.append(code) or down[0])
+
+    def press():
+        event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+        event.SetKeyCode(ord("4"))
+        event.SetControlDown(True)
+        with monkeypatch.context() as patched:
+            patched.setattr(gtk_a11y, "IS_LINUX", True)
+            frame._on_char_hook(event)
+        return event.GetSkipped()
+    assert press() and not press()
+    assert pump(lambda: len(asked) > 1) and not press()
+    down[0] = False
+    assert pump(lambda: frame._express_held is None)
+    assert press()
+    assert pump(lambda: frame._express_held is None)
+    assert set(asked) == {ord("4")}
+
+
+@pytest.mark.parametrize("linux, held, does", [
+    (True, "", "open"), (True, "Shift", "read"), (True, "Alt", "properties"), (True, "Ctrl", None),
+    (False, "", "read")])
+def test_linux_enter_in_express_opens_the_chat(frame, env, monkeypatch, linux, held, does):
     """GTK's list turns Enter into a double-click, before the window's hook."""
     from types import SimpleNamespace
     from thechatplace.ui import gtk_a11y
@@ -375,13 +405,16 @@ def test_linux_enter_in_express_opens_the_chat(frame, env, monkeypatch, linux, s
     row_of(frame, "Blocked one")
     did = []
     monkeypatch.setattr(gtk_a11y, "IS_LINUX", linux)
-    monkeypatch.setattr(wx, "GetMouseState", lambda: SimpleNamespace(ShiftDown=lambda: shift))
+    monkeypatch.setattr(wx, "GetMouseState", lambda: SimpleNamespace(
+        ShiftDown=lambda: held == "Shift", AltDown=lambda: held == "Alt",
+        ControlDown=lambda: held == "Ctrl"))
+    monkeypatch.setattr(frame, "_run_command", did.append)
     # Only recorded: the rest of the window isn't Linux's here.
     monkeypatch.setattr(frame, "express_read_reply", lambda: did.append("read"))
     monkeypatch.setattr(frame, "express_open_chat", lambda: did.append("open"))
     frame.chat_list.ProcessEvent(wx.CommandEvent(wx.wxEVT_LISTBOX_DCLICK,
                                                  frame.chat_list.GetId()))
-    assert did == ["open" if opens else "read"]
+    assert did == ([does] if does else [])
 
 
 def test_a_chat_opened_from_express_is_where_the_next_round_trip_ends(frame, env, keys):

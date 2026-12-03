@@ -9768,8 +9768,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # Go to Express goes one way and then the other, so a key held a
         # moment too long would flip to and fro (#824). Taken here, before
         # the menu's accelerator; a Mac's menu bar takes it before this.
-        if (event.IsAutoRepeat()
-                and self.keymap.command_for(event_key(event)) == "go_to_express"):
+        if (self.keymap.command_for(event_key(event)) == "go_to_express"
+                and self._express_key_held(event)):
             return
         # Before anything else, and without taking the key: it goes on as usual.
         self._list_end_cue(event, key, focus)

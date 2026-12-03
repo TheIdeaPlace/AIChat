@@ -94,6 +94,8 @@ class ExpressView:
         #: Where Go to Express was pressed (#824). Only while Express is open,
         #: and not once it's been opened by its row.
         self._express_place: Optional[_Place] = None
+        #: Linux: Go to Express's key while it's down (_express_key_held).
+        self._express_held: Optional[int] = None
 
     def _express_build_note(self, parent, sizer):
         """Where the reply box would be while Express is open: "About
@@ -271,6 +273,29 @@ class ExpressView:
                  else self._express_here(focus))
         self.open_express()
         self._express_place = place
+
+    def _express_key_held(self, event) -> bool:
+        """Whether this press of Go to Express's key is a held key repeating.
+        wxGTK never says so, so on Linux the key is asked after until it's
+        let go (under Wayland it can't be, and each repeat counts)."""
+        if event.IsAutoRepeat() or self._express_held is not None:
+            return True
+        if gtk_a11y.IS_LINUX:
+            self._express_held = event.GetKeyCode()
+            self._later(50, self._express_check_held)
+        return False
+
+    def _express_check_held(self):
+        if self._gone():
+            return
+        try:
+            down = self._express_held is not None and wx.GetKeyState(self._express_held)
+        except Exception:  # noqa: BLE001 - wx can't tell here: taken as let go
+            down = False
+        if down:
+            self._later(50, self._express_check_held)
+        else:
+            self._express_held = None
 
     def _express_here(self, focus) -> _Place:
         """Where you are, before Express takes the chat's place."""
@@ -671,15 +696,27 @@ class ExpressView:
         return False
 
     def _express_activated(self, _event):
-        """A double-click in the messages list: the message, read in full. On
-        Linux it's also how Enter arrives, as GTK's list takes the key before
-        the window's hook: in Express, Enter read the latest reply there
-        instead of opening the chat (#824). Shift+Enter still reads it."""
-        if (self._express_open and gtk_a11y.IS_LINUX
-                and not wx.GetMouseState().ShiftDown()):
-            self.express_open_chat()
-        else:
+        """A double-click in the messages list: the message, or in Express
+        the latest reply, read in full. On Linux it's also how every Enter
+        arrives, whatever is held with it, as GTK's list takes the key before
+        the window's hook: in Express, Enter read the reply there instead of
+        opening the chat (#824). So there it does what Enter does, and so
+        does a double-click, which can't be told from it."""
+        if not (self._express_open and gtk_a11y.IS_LINUX):
             self.on_read_message()
+            return
+        held = wx.GetMouseState()
+        if held.ControlDown() or held.AltDown():
+            # Properties (Alt+Enter), or a command you gave such a key.
+            command_id = self.keymap.command_for("+".join(
+                [name for name, down in (("Ctrl", held.ControlDown()), ("Alt", held.AltDown()),
+                                         ("Shift", held.ShiftDown())) if down] + ["Enter"]))
+            if command_id is not None:
+                self._run_command(command_id)
+        elif held.ShiftDown():
+            self.express_read_reply()
+        else:
+            self.express_open_chat()
 
     def express_open_chat(self):
         """Enter: the chat, opened as Enter on it in the session list opens it."""
