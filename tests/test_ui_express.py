@@ -774,8 +774,7 @@ def test_a_hidden_or_deleted_chat_still_leaves(frame, env, focus, where, how):
 @pytest.mark.parametrize("where", [None, "chat_list"])
 def test_a_chat_whose_status_leaves_the_view_stays_while_you_are_on_it(frame, env, focus, where):
     """In Show Sessions, Needs You, the chat you're on is answered: it stays,
-    wherever the focus is, until you hide it or change the view. (The session
-    list keeps its own row only while it has the focus, and not on F5.)"""
+    until you hide it or change the view. None: a dialog or another app."""
     from thechatplace.sessions import IDLE, NEEDS_YOU, VIEW_NEEDS_YOU, VIEW_WORKING
     replies(env)
     frame.speech.session_view = VIEW_NEEDS_YOU
@@ -799,6 +798,123 @@ def test_a_chat_whose_status_leaves_the_view_stays_while_you_are_on_it(frame, en
     frame.speech.session_view = VIEW_WORKING
     frame._express_fill()
     assert frame._express_keys == []
+
+
+def answered_in_needs_you(frame, env):
+    """On "Blocked one" in Needs You, with "Quiet one" above or below it
+    needing you too; then yours is answered, with you in Express."""
+    from thechatplace.sessions import IDLE, NEEDS_YOU, VIEW_NEEDS_YOU
+    replies(env)
+    frame.speech.session_view = VIEW_NEEDS_YOU
+    turn_on(frame)
+    _set_chat(frame, "Quiet one", state=NEEDS_YOU)
+    open_express(frame)
+    assert len(frame._express_keys) == 2
+    key = frame._express_keys[row_of(frame, "Blocked one")]
+    _set_chat(frame, "Blocked one", state=IDLE, detail="")
+    return key, next(k for k in frame._express_keys if k != key)
+
+
+@pytest.mark.parametrize("where", ["chat_list", "express_note", "activity_check", "new_btn",
+                                   "refresh_btn", "status_text", "dialog", "another app"])
+def test_an_answered_chat_stays_while_you_are_not_in_the_session_list(frame, env, monkeypatch,
+                                                                      focus, where):
+    focus["window"] = frame.chat_list
+    key, other = answered_in_needs_you(frame, env)
+    focus["window"] = getattr(frame, where, None)
+    monkeypatch.setattr(frame, "_modal_open", lambda: where == "dialog")
+    for _ in range(2):
+        frame._update_session_list(frame._in_current_view(list(frame._snapshot.sessions)))
+        assert still_on(frame, key) and set(frame._express_keys) == {key, other}
+
+
+def test_an_answered_chat_goes_once_you_move_to_another_row(frame, env, focus):
+    focus["window"] = frame.chat_list
+    key, other = answered_in_needs_you(frame, env)
+    frame._express_fill()
+    frame.chat_list.SetSelection(frame._express_keys.index(other))
+    frame._express_on_select(wx.CommandEvent(wx.wxEVT_LISTBOX, frame.chat_list.GetId()))
+    frame._express_fill()
+    assert frame._express_keys == [other] and still_on(frame, other)
+
+
+def test_an_answered_chat_goes_when_you_are_back_in_the_session_list(frame, env, focus):
+    """At once, not at a later refresh. The selection has to move: no command
+    means the new chat until you're in Express's list, which reads its row."""
+    focus["window"] = frame.chat_list
+    key, other = answered_in_needs_you(frame, env)
+    frame._express_fill()
+    assert still_on(frame, key)
+    focus["window"] = frame.session_list
+    frame._express_session_list_focused(wx.FocusEvent(wx.wxEVT_SET_FOCUS))
+    assert pump(lambda: frame._express_keys == [other])
+    # Straight to the note (Ctrl+3), past the list: F2, Properties and the
+    # rest, and R, have no chat to act on.
+    focus["window"] = frame.express_note
+    assert frame._express_selected() is None and frame._selected_session() is None
+    env["feedback"].clear()
+    frame.on_rename()
+    assert "selected" in env["feedback"][-1].lower()
+    # In the list, its row read as you land: that chat, there and after.
+    focus["window"] = frame.chat_list
+    frame._express_focused(wx.FocusEvent(wx.wxEVT_SET_FOCUS))
+    assert still_on(frame, other)
+    focus["window"] = frame.express_note
+    assert frame._selected_session().key == other
+
+
+def test_the_focus_passing_through_the_session_list_lets_nothing_go(frame, env, focus):
+    """The window coming forward can put it there for a moment."""
+    focus["window"] = frame.chat_list
+    key, _other = answered_in_needs_you(frame, env)
+    frame._express_fill()
+    frame._express_session_list_focused(wx.FocusEvent(wx.wxEVT_SET_FOCUS))
+    done = []
+    wx.CallAfter(done.append, True)
+    assert pump(lambda: done)
+    assert still_on(frame, key) and len(frame._express_keys) == 2
+
+
+@pytest.mark.parametrize("where", ["chat_list", "express_note"])
+def test_an_answered_chat_goes_on_f5(frame, env, monkeypatch, focus, where):
+    """Through the window's own refresh; in the list you're on the chat that
+    took its place, and from the note nothing is meant until you're back."""
+    from thechatplace.ui import main_frame
+    focus["window"] = frame.chat_list
+    key, other = answered_in_needs_you(frame, env)
+    frame._express_fill()
+    focus["window"] = getattr(frame, where)
+    calls = []
+    fill = frame._express_fill
+    monkeypatch.setattr(frame, "_express_fill",
+                        lambda **kw: (calls.append(kw.get("let_go")), fill(**kw)))
+    # The snapshot as it is, so the chats made to need you aren't read again.
+    monkeypatch.setattr(main_frame.MainFrame, "_agent_rows", lambda self, rows: rows)
+    frame._apply_snapshot(frame._snapshot, [], {}, False)
+    assert calls == [False] and still_on(frame, key)
+    frame._apply_snapshot(frame._snapshot, [], {}, True, True)
+    assert calls == [False, True] and frame._express_keys == [other]
+    if where == "chat_list":
+        assert still_on(frame, other)
+    else:
+        assert frame._express_selected() is None
+
+
+def test_a_chat_hidden_while_you_are_elsewhere_leaves_nothing_to_act_on(frame, env, focus):
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    key = on_the_oldest(frame)
+    focus["window"] = frame.express_note
+    frame._express_fill()
+    assert frame._express_selected().key == key  # the one you heard, still
+    frame.hidden.hide(key)
+    frame._express_fill()
+    assert frame._express_selected() is None
+    frame._express_fill()
+    assert frame._express_selected() is None  # not forgotten by the next refresh
+    frame.open_express()
+    assert frame._express_selected() is not None
 
 
 @pytest.mark.skipif(wx.Platform != "__WXMSW__", reason="Windows' list box caret")
