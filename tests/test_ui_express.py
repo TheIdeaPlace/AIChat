@@ -834,6 +834,19 @@ def test_only_ctrl_enter_sends_from_the_express_reply_box(frame, monkeypatch, co
         box.Destroy()
 
 
+def test_a_line_shift_enter_started_goes_as_a_line_break(frame):
+    """Shift+Enter in a Windows RichEdit starts the line with a vertical tab
+    (seen with real keys in the VM); it goes as a line break, not as \\v."""
+    sent = []
+    box = ExpressReplyDialog(frame, "Reply to Quiet one (Claude)",
+                             lambda text: bool(sent.append(text)), text="alpha\nbravo\vcharlie")
+    try:
+        box.on_send()
+        assert sent == ["alpha\nbravo\ncharlie"]
+    finally:
+        box.Destroy()
+
+
 @pytest.mark.parametrize("where", [None, "session_list", "chat_list"])
 def test_a_refresh_keeps_you_on_your_chat_wherever_the_focus_is(frame, env, focus, where):
     """None: another app in front, or focus in no window of ours."""

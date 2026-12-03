@@ -4846,7 +4846,10 @@ class ExpressReplyDialog(wx.Dialog):
         event.Skip()
 
     def on_send(self):
-        text = self.text.GetValue().strip()
+        # Shift+Enter in a Windows RichEdit starts a line with a vertical tab
+        # (\v), not a line break, so it would go to the chat as that
+        # character (#834, checked in the VM with real keys).
+        text = self.text.GetValue().replace("\v", "\n").strip()
         if not text:
             if self._say is not None:
                 self._say("Type a message first.")
