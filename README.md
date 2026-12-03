@@ -179,8 +179,9 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   Express row with none open. If you opened Express by its row, there's nowhere to go back to, and
   the key goes to the session list, as Escape does. With Express off, it says how to turn it on.
 - **R** opens a small box titled "Reply to Release notes (Claude)", the same words as its text
-  box's name, so you always know where it's going. Enter sends it (Shift+Enter starts a new
-  line), the chat starts working, and you're back in Express on the same chat. If it can't be
+  box's name, so you always know where it's going. Ctrl+Enter in the box, or Send, sends it
+  (Enter starts a new line, as in the reply box), the chat starts working, and you're back in
+  Express on the same chat. If it can't be
   sent, the box stays open with your text in it and you hear why. A Codex or Copilot chat that
   isn't ready yet is got ready first, and the message goes as soon as it is; if that fails, it's
   put in that chat's reply box. On a chat you can't reply to here (a desktop app, Cowork or
@@ -852,16 +853,17 @@ Copilot chats don't have these yet.
     with their descriptions, with Other and a box to type your own answer; a Preview box when
     an option has a preview, showing the one for the option you're on (#415); Send Answers, or
     Don't Answer. A question with one answer is a single Tab stop, on its chosen option, or its
-    first while none is chosen. Your own answer can have several lines: Shift+Enter starts a
-    new line, and Enter or Ctrl+Enter sends the answers. A secret answer is a one-line box,
-    where Shift+Enter does nothing but beep: Shift+Enter never sends an answer.
+    first while none is chosen. Your own answer can have several lines: Enter starts a new
+    line and Ctrl+Enter sends the answers, as in the reply box. A secret answer is a one-line
+    box, where Enter sends and Shift+Enter does nothing but beep: Shift+Enter never sends an
+    answer.
   - **Plan:** the plan to read (Read Formatted shows it as a page, by heading), then **Approve**, choosing the mode to carry on in (accept
     edits, auto or manual); **Approve, Don't Start** (Alt+D, #738), when the plan is right but
     you'll build it another day: Claude stays in plan mode, makes no changes and stops; or
     **Keep Planning** with what to change, which is the default. The Note box goes with Keep
     Planning or Approve, Don't Start ("file it as an issue"). In the Note box, and in a
-    permission's reason for Deny, Shift+Enter starts a new line, and Enter or Ctrl+Enter presses
-    the default button.
+    permission's reason for Deny, Enter starts a new line, and Ctrl+Enter presses the default
+    button.
   - **A connected tool asks** (#468): an MCP server or claude.ai connector can ask for input while
     it works ("Plan trip needs you. Trip planner asks: Where would you like to go?"). Answer
     opens on its message, read-only, then a form with one labeled control per thing it asks for
