@@ -404,12 +404,14 @@ def test_held_down_on_linux_the_key_is_asked_after_until_its_let_go(frame, env, 
     assert set(asked) == {ord("4")}
 
 
-@pytest.mark.parametrize("linux, held, does", [
-    (True, "", "open"), (True, "Shift", "read"), (True, "Alt", "properties"), (True, "Ctrl", None),
-    (False, "", "read")])
-def test_linux_enter_in_express_opens_the_chat(frame, env, monkeypatch, linux, held, does):
-    """GTK's list turns Enter into a double-click, before the window's hook."""
-    from types import SimpleNamespace
+@pytest.mark.parametrize("linux, by, does", [
+    (True, ("enter", ()), "open"), (True, ("enter", ("Shift",)), "read"),
+    (True, ("enter", ("Alt",)), "properties"), (True, ("enter", ("Ctrl",)), None),
+    (True, ("key", ()), None), (True, ("mouse", ()), "open"), (True, None, "open"),
+    (False, None, "read")])
+def test_linux_enter_in_express_opens_the_chat(frame, env, monkeypatch, linux, by, does):
+    """GTK's list turns Enter, and Space, into a double-click, before the
+    window's hook. Real ones are in tools/orca_speech.py."""
     from thechatplace.ui import gtk_a11y
     replies(env)
     turn_on(frame)
@@ -417,9 +419,7 @@ def test_linux_enter_in_express_opens_the_chat(frame, env, monkeypatch, linux, h
     row_of(frame, "Blocked one")
     did = []
     monkeypatch.setattr(gtk_a11y, "IS_LINUX", linux)
-    monkeypatch.setattr(wx, "GetMouseState", lambda: SimpleNamespace(
-        ShiftDown=lambda: held == "Shift", AltDown=lambda: held == "Alt",
-        ControlDown=lambda: held == "Ctrl"))
+    monkeypatch.setattr(gtk_a11y, "activated_by", lambda: by)
     monkeypatch.setattr(frame, "_run_command", did.append)
     # Only recorded: the rest of the window isn't Linux's here.
     monkeypatch.setattr(frame, "express_read_reply", lambda: did.append("read"))

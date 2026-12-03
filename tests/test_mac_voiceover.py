@@ -185,6 +185,74 @@ def test_a_key_that_isnt_held_down_isnt_repeating(active):
     assert mac_a11y.key_is_repeating() is False
 
 
+def _key_down(characters, key_code, flags, repeat):
+    """A key-down event as the keyboard sends it, posted and taken off the
+    app's queue, so it's the event being handled now."""
+    import ctypes
+    from thechatplace.ui.mac_a11y import _nsstring, _runtime, _send
+
+    class Point(ctypes.Structure):
+        _fields_ = [("x", ctypes.c_double), ("y", ctypes.c_double)]
+    vp, ul = ctypes.c_void_p, ctypes.c_ulong
+    objc = _runtime()
+    app = vp(_send(objc.objc_getClass(b"NSApplication"), "sharedApplication"))
+    window = _send(app, "keyWindow")
+    number = _send(vp(window), "windowNumber", restype=ctypes.c_long) if window else 0
+    text = _nsstring(characters)
+    event = _send(
+        objc.objc_getClass(b"NSEvent"),
+        "keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:"
+        "charactersIgnoringModifiers:isARepeat:keyCode:",
+        10, Point(0, 0), flags, 0.0, number, None, text, text, repeat, key_code,
+        argtypes=(ul, Point, ul, ctypes.c_double, ctypes.c_long, vp, vp, vp, ctypes.c_bool,
+                  ctypes.c_ushort))
+    _send(app, "postEvent:atStart:", event, True, restype=None, argtypes=(vp, ctypes.c_bool))
+    past = _send(objc.objc_getClass(b"NSDate"), "distantPast")
+    taken = _send(app, "nextEventMatchingMask:untilDate:inMode:dequeue:", 1 << 10, past,
+                  _nsstring("kCFRunLoopDefaultMode"), True,
+                  argtypes=(ul, vp, vp, ctypes.c_bool))
+    assert taken, "the key never reached the app's queue"
+    return app, vp(taken)
+
+
+def test_a_held_key_is_seen_repeating(active):
+    from thechatplace.ui import mac_a11y
+    _key_down("4", 21, 0, False)
+    assert mac_a11y.key_is_repeating() is False
+    _key_down("4", 21, 0, True)
+    assert mac_a11y.key_is_repeating() is True
+
+
+def test_command_4_held_goes_to_express_once(active, tmp_path, monkeypatch):
+    # Through the menu bar, as AppKit sends it (#824): the press goes there,
+    # its repeats do nothing, and the next press comes back.
+    import ctypes
+    from thechatplace.ui.mac_a11y import _send
+    env = ui_probe.build_world(tmp_path, monkeypatch.setattr, formatted_view=False)
+    frame = ui_probe.build_frame(env)
+    command = 1 << 20
+
+    def press(repeat):
+        app, event = _key_down("4", 21, command, repeat)
+        _send(app, "sendEvent:", event, restype=None, argtypes=(ctypes.c_void_p,))
+    try:
+        _activate(frame)
+        frame._express_set(True, say=False)
+        assert fake_env.pump(lambda: not frame._snapshot_busy and frame._pending_refresh is None)
+        frame.focus_sessions()
+        press(False)
+        assert fake_env.pump(lambda: frame._express_open, timeout=3)
+        assert fake_env.pump(lambda: wx.Window.FindFocus() is frame.chat_list, timeout=3)
+        for _ in range(3):
+            press(True)
+            fake_env.pump(lambda: False, timeout=0.1)
+        assert wx.Window.FindFocus() is frame.chat_list
+        press(False)
+        assert fake_env.pump(lambda: wx.Window.FindFocus() is frame.session_list, timeout=3)
+    finally:
+        ui_probe.close_frame(frame)
+
+
 def test_voiceover_follows_every_go_to_command_and_f6(active, tmp_path, monkeypatch):
     # Command+1, 2, 3 and 9, and each F6 stop, as the keys run them; then
     # Command+4, to Express and back to the session list (#824).

@@ -727,19 +727,20 @@ class ExpressView:
         arrives, whatever is held with it, as GTK's list takes the key before
         the window's hook: in Express, Enter read the reply there instead of
         opening the chat (#824). So there it does what Enter does, and so
-        does a double-click, which can't be told from it."""
+        does a double-click. Space, which GTK's list takes as one too, does
+        nothing, as on Windows."""
         if not (self._express_open and gtk_a11y.IS_LINUX):
             self.on_read_message()
             return
-        held = wx.GetMouseState()
-        if held.ControlDown() or held.AltDown():
+        how, held = gtk_a11y.activated_by() or ("mouse", ())
+        if how == "key":
+            return
+        if "Ctrl" in held or "Alt" in held:
             # Properties (Alt+Enter), or a command you gave such a key.
-            command_id = self.keymap.command_for("+".join(
-                [name for name, down in (("Ctrl", held.ControlDown()), ("Alt", held.AltDown()),
-                                         ("Shift", held.ShiftDown())) if down] + ["Enter"]))
+            command_id = self.keymap.command_for("+".join(held + ("Enter",)))
             if command_id is not None:
                 self._run_command(command_id)
-        elif held.ShiftDown():
+        elif held:
             self.express_read_reply()
         else:
             self.express_open_chat()
