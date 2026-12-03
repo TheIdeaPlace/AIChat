@@ -1,0 +1,550 @@
+"""View, Go to Express (Ctrl+4, #824): to Express, and back to where you were.
+
+The way back is checked by what the next key does, through the window's own key
+hook: Enter reads the message you're on or opens the row you're on, Ctrl+Enter
+sends the draft. These tests construct windows: run them in the VM or CI only."""
+import dataclasses
+import threading
+
+import pytest
+
+wx = pytest.importorskip("wx")
+
+from test_ui_express import open_express, replies, row_of, turn_on  # noqa: E402
+from test_ui_hidden import env, fake_runner, frame, select, settle  # noqa: F401,E402
+from fake_env import add_transcript, pump  # noqa: E402
+from records import assistant_block, text_block, tool_use_block, user_text  # noqa: E402
+from thechatplace.claude_cli import TurnEvent  # noqa: E402
+from thechatplace.express import EXPRESS_KEY  # noqa: E402
+from thechatplace.own_store import OwnSession  # noqa: E402
+
+#: Text either side of a tool call is one reply's, so both have its key.
+CHAT = [user_text("Probe it"),
+        assistant_block(text_block("Looking first."), "a1"),
+        assistant_block(tool_use_block("Bash", {"command": "ls"}, "t1"), "a1"),
+        assistant_block(text_block("Looked: three files."), "a1"),
+        user_text("And now?"),
+        assistant_block(text_block("Nothing more."), "a2")]
+
+
+class Keys:
+    """Where the keyboard is, as the hidden window is told, each control given
+    the focus, and real key events through the window's hook."""
+
+    def __init__(self, frame, monkeypatch):
+        self.frame, self.window, self.given = frame, None, []
+        #: What was on screen as each control was given the focus.
+        self.seen = []
+        names = ("session_list", "chat_list", "express_note", "reply_text", "desktop_note",
+                 "send_btn", "attach_list", "activity_check", "status_text")
+        for name in names:
+            monkeypatch.setattr(getattr(frame, name), "SetFocus", lambda n=name: self.give(n))
+        monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: self.window))
+
+    def give(self, name):
+        self.window = getattr(self.frame, name)
+        self.given.append(name)
+        self.seen.append((self.frame.own_reply.IsShown(), self.frame.express_note_panel.IsShown(),
+                          list(self.frame.chat_list.GetStrings())))
+
+    def on(self, name):
+        self.window = getattr(self.frame, name)
+        self.given.clear()
+        self.seen.clear()
+
+    def go(self):
+        """Ctrl+4, as its accelerator comes."""
+        self.given.clear()
+        self.seen.clear()
+        self.frame._run_command("go_to_express")
+
+    def press(self, key, ctrl=False):
+        event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+        event.SetKeyCode(key)
+        event.SetControlDown(ctrl)
+        self.frame._on_char_hook(event)
+
+
+@pytest.fixture
+def keys(frame, monkeypatch):
+    return Keys(frame, monkeypatch)
+
+
+def open_chat(frame, env, title="Hub probe"):
+    replies(env)
+    add_transcript(env, "C:\\G\\Scratch", "own-1", CHAT)
+    turn_on(frame)
+    select(frame, title)
+    frame.on_open_session()
+    assert loaded(frame, title)
+
+
+def loaded(frame, title):
+    return pump(lambda: frame._open is not None and frame._open.title == title
+                and frame._chat_loaded and not frame._reader_busy)
+
+
+def read_by_enter(frame, keys, monkeypatch):
+    """The message Enter reads: the one you're on."""
+    read = []
+    monkeypatch.setattr(frame, "_read_whole_message", lambda m, **kw: read.append(m.text))
+    keys.press(wx.WXK_RETURN)
+    return read
+
+
+def test_its_key_is_ctrl_4_and_the_menu_has_it_after_go_to_reply(frame):
+    item = frame.menu_items["go_to_express"]
+    assert item.GetItemLabel() == "&Go to Express\tCtrl+4"
+    ids = [i.GetId() for i in item.GetMenu().GetMenuItems()]
+    assert ids.index(item.GetId()) == ids.index(frame.menu_items["go_to_reply"].GetId()) + 1
+
+
+def test_off_it_says_so_and_leaves_you_where_you_are(frame, env, keys):
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    keys.on("reply_text")
+    env["feedback"].clear()
+    keys.go()
+    assert env["feedback"] == ["Express is off. View, Express turns it on."]
+    assert frame._open.title == "Hub probe" and not keys.given and keys.window is frame.reply_text
+
+
+def test_from_a_message_and_back_to_it(frame, env, keys, monkeypatch):
+    """Its key is another message's too, and the chat has grown meanwhile."""
+    open_chat(frame, env)
+    keys.on("chat_list")
+    row = next(i for i, m in enumerate(frame._visible_messages()) if "three files" in m.text)
+    twin = next(i for i, m in enumerate(frame._visible_messages()) if "Looking first" in m.text)
+    assert frame._chat_keys[row] == frame._chat_keys[twin]
+    frame.chat_list.SetSelection(row)
+    set_rows = []
+    real = frame.chat_list.Set
+    monkeypatch.setattr(frame.chat_list, "Set", lambda rows: (set_rows.append(list(rows)), real(rows)))
+    keys.go()
+    assert frame._express_open and frame._open is None
+    assert frame.chat_list.GetSelection() == 0 and frame._express_selected() is not None
+    # Straight to Express's rows, with the focus, which was there, left alone.
+    assert len(set_rows) == 1 and not keys.given
+    assert frame.session_list.GetSelection() == frame._list_keys.index(EXPRESS_KEY)
+    assert frame.express_note_panel.IsShown() and not frame.own_reply.IsShown()
+
+    add_transcript(env, "C:\\G\\Scratch", "own-1", CHAT + [
+        user_text("More?"), assistant_block(text_block("Plenty more."), "a3")])
+    env["feedback"].clear()
+    selected = []
+    select_row = frame.chat_list.SetSelection
+    monkeypatch.setattr(frame.chat_list, "SetSelection",
+                        lambda n: (selected.append(n), select_row(n)))
+    keys.go()
+    assert loaded(frame, "Hub probe")
+    assert not frame._express_open and not frame.express_note_panel.IsShown()
+    assert selected == [0, row]  # "Loading messages…", then the message, never the newest
+    assert not keys.given
+    assert [t for t in env["feedback"] if "Loaded" in t] == ["Loaded Hub probe, 7 messages."]
+    assert read_by_enter(frame, keys, monkeypatch) == ["Looked: three files."]
+
+
+def test_a_message_that_cant_be_found_lands_on_the_newest(frame, env, keys, monkeypatch):
+    open_chat(frame, env)
+    keys.on("chat_list")
+    frame.chat_list.SetSelection(1)  # its key is shared, and its place is another's now
+    keys.go()
+    add_transcript(env, "C:\\G\\Scratch", "own-1", [user_text("Compacted"),
+                                                    user_text("So far")] + CHAT[1:])
+    keys.go()
+    assert loaded(frame, "Hub probe")
+    assert read_by_enter(frame, keys, monkeypatch) == ["Nothing more."]
+
+
+def test_a_queued_message_is_only_the_same_one(frame, env, keys, fake_runner, monkeypatch):
+    """Queued messages are numbered: the first, sent meanwhile, isn't the next."""
+    open_chat(frame, env)
+    frame._runners["own-1"] = fake_runner([], "", "", None)
+    frame._queued["own-1"] = ["First in line", "Second in line"]
+    frame._rebuild_chat_list()
+    keys.on("chat_list")
+    frame.chat_list.SetSelection(frame.chat_list.GetCount() - 2)
+    here = frame._message_here()
+    assert here[0] == -1 and here[2] == "First in line"
+    frame._land_on_load = (frame._open.key,) + here
+    assert frame._landing_row() == frame.chat_list.GetCount() - 2
+    frame._queued["own-1"] = ["Second in line"]
+    frame._land_on_load = (frame._open.key,) + here
+    assert frame._landing_row() is None
+    frame._queued.clear()
+    frame._runners.clear()
+
+
+def test_from_the_reply_box_and_back_to_the_draft(frame, env, keys, fake_runner):
+    open_chat(frame, env)
+    frame._attachments["own-1"] = [str(env["tmp"] / "notes.txt")]
+    frame.reply_text.SetValue("Ship it today")
+    frame.reply_text.SetInsertionPoint(4)
+    keys.on("reply_text")
+    keys.go()
+    # One move, to Express's rows, made while the reply box was still there
+    # to leave: hiding it first dropped the focus wherever the system liked.
+    assert keys.given == ["chat_list"]
+    own_shown, _note, rows = keys.seen[0]
+    assert own_shown and len(rows) == 3 and "Loading" not in rows[0]
+    assert not frame.own_reply.IsShown()
+    keys.go()
+    assert keys.given == ["reply_text"]
+    assert keys.seen[0][0]  # shown before it's given the focus
+    assert not frame.express_note_panel.IsShown()
+    assert frame.reply_text.GetValue() == "Ship it today"
+    assert frame.reply_text.GetInsertionPoint() == 4
+    assert frame._attachments["own-1"] and frame.attach_list.IsShown()
+    frame._attachments.clear()
+    assert loaded(frame, "Hub probe")
+    assert keys.given == ["reply_text"]  # the messages loading took nothing
+    frame.reply_text.WriteText("X")  # what typing does: at the cursor
+    keys.press(wx.WXK_RETURN, ctrl=True)
+    assert fake_runner.instances[-1].prompt == "ShipX it today"
+
+
+def test_from_the_note_on_replying_in_express_back_to_the_reply_box(frame, env, keys):
+    open_chat(frame, env)
+    keys.on("reply_text")
+    keys.go()
+    keys.on("express_note")
+    keys.go()
+    assert keys.given == ["reply_text"]
+    assert keys.seen[0][1]  # the note was hidden only once the focus had left it
+    assert not frame.express_note_panel.IsShown()
+
+
+def test_from_the_session_list_and_back_to_its_row(frame, env, keys):
+    """The list is on another chat than the open one."""
+    open_chat(frame, env)
+    select(frame, "Quiet one")
+    quiet = frame._list_keys[frame.session_list.GetSelection()]
+    keys.on("session_list")
+    keys.go()
+    assert keys.given == ["chat_list"] and frame._express_open
+    keys.go()
+    assert keys.given == ["session_list"] and frame._open.title == "Hub probe"
+    assert frame._list_keys[frame.session_list.GetSelection()] == quiet
+    assert loaded(frame, "Hub probe") and keys.given == ["session_list"]
+    keys.press(wx.WXK_RETURN)
+    assert frame._open.title == "Quiet one"
+
+
+def test_with_nothing_loaded_it_goes_back_to_the_row(frame, env, keys):
+    replies(env)
+    turn_on(frame)
+    select(frame, "Quiet one")
+    keys.on("session_list")
+    keys.go()
+    assert frame._express_open and keys.given == ["chat_list"]
+    keys.go()
+    assert keys.given == ["session_list"]
+    assert frame._express_open  # it stays in the messages, as after Escape
+    keys.press(wx.WXK_RETURN)
+    assert frame._open.title == "Quiet one"
+
+
+def test_from_elsewhere_with_express_open_it_goes_in_and_back(frame, env, keys):
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    row_of(frame, "Quiet one")
+    keys.on("activity_check")
+    keys.go()
+    assert keys.given == ["chat_list"] and frame.chat_list.GetSelection() == 0
+    keys.go()
+    assert keys.given == ["activity_check"] and frame._express_open
+
+
+def test_opened_by_its_row_there_is_nowhere_to_go_back_to(frame, env, keys):
+    open_chat(frame, env)
+    keys.on("reply_text")
+    keys.go()
+    keys.press(wx.WXK_ESCAPE)
+    assert keys.window is frame.session_list
+    keys.press(wx.WXK_RETURN)  # Express, by its row
+    keys.on("chat_list")
+    keys.go()
+    assert keys.given == ["session_list"] and frame._open is None
+    assert frame.session_list.GetSelection() == frame._list_keys.index(EXPRESS_KEY)
+
+
+def test_a_chat_opened_from_express_is_where_the_next_round_trip_ends(frame, env, keys):
+    open_chat(frame, env)
+    keys.on("reply_text")
+    keys.go()
+    row_of(frame, "Blocked one")
+    keys.press(wx.WXK_RETURN)
+    assert loaded(frame, "Blocked one") and frame._express_place is None
+    keys.on("chat_list")
+    keys.go()
+    assert frame._express_open
+    keys.go()
+    assert frame._open.title == "Blocked one" and keys.window is frame.chat_list
+
+
+@pytest.mark.parametrize("how", ["deleted", "deleted, not yet refreshed", "hidden"])
+def test_a_chat_that_has_gone_goes_to_the_session_list_and_says_why(frame, env, keys, how):
+    open_chat(frame, env)
+    keys.on("reply_text")
+    keys.go()
+    info = frame._current_info("own:own-1")
+    if how == "hidden":
+        frame.hidden.hide(info.key)
+    else:
+        frame.store.remove("own-1")
+    if how == "deleted":
+        frame.refresh_sessions()
+        settle(frame)
+        assert frame._current_info(info.key) is None
+    else:
+        frame._leave_list(info)
+        assert frame._current_info(info.key) is not None
+    env["feedback"].clear()
+    keys.on("chat_list")
+    keys.go()
+    assert keys.given == ["session_list"] and frame._open is None
+    assert env["feedback"] == [
+        "Hub probe is hidden now. View, Show Sessions, Hidden lists it." if how == "hidden" else
+        "Hub probe isn't in the session list any more."]
+    settle(frame)
+
+
+def test_a_chat_out_of_the_view_archived_or_renamed_still_opens(frame, env, keys):
+    open_chat(frame, env, "Quiet one")
+    keys.on("desktop_note")
+    keys.go()
+    frame._set_session_filter("Blocked")
+    for i, info in enumerate(frame._snapshot.sessions):
+        if info.title == "Quiet one":
+            frame._snapshot.sessions[i] = dataclasses.replace(info, archived=True,
+                                                              title="Quiet two")
+    keys.go()
+    assert frame._open.title == "Quiet two" and keys.given == ["desktop_note"]
+    assert loaded(frame, "Quiet two")
+
+
+def test_a_chat_already_hidden_when_you_left_it_opens_again(frame, env, keys):
+    open_chat(frame, env)
+    frame.hidden.hide("own:own-1")
+    keys.on("reply_text")
+    keys.go()
+    keys.go()
+    assert frame._open.key == "own:own-1" and keys.given == ["reply_text"]
+
+
+def test_a_chat_too_new_for_the_session_list_opens_again(frame, env, keys):
+    replies(env)
+    turn_on(frame)
+    own = OwnSession("own-2", "Just made", "C:\\G\\Scratch", started=False)
+    frame.store.add(own)
+    frame.open_session(own.to_info())
+    keys.on("reply_text")
+    keys.go()
+    assert frame._current_info("own:own-2") is None
+    keys.go()
+    assert frame._open.title == "Just made" and keys.given == ["reply_text"]
+
+
+def test_a_chat_given_a_new_id_while_you_are_in_express(frame, env, keys, fake_runner):
+    """Left with its turn running; Claude's first word is its real id."""
+    open_chat(frame, env)
+    frame.reply_text.SetValue("go")
+    frame.on_send()
+    frame.reply_text.SetValue("next")
+    keys.on("reply_text")
+    keys.go()
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent("started", session_id="own-9"))
+    keys.go()
+    assert frame._open.key == "own:own-9" and "own-9" in frame._runners
+    assert keys.given == ["reply_text"] and frame.reply_text.GetValue() == "next"
+    frame._runners.clear()
+
+
+def test_a_chat_given_a_new_id_while_it_loads_again(frame, env, keys, fake_runner):
+    open_chat(frame, env)
+    keys.on("chat_list")
+    frame.chat_list.SetSelection(0)
+    keys.go()
+    keys.go()
+    assert frame._land_on_load[0] == "own:own-1"
+    frame._express_renamed("own-1", "own-9")
+    assert frame._land_on_load[0] == "own:own-9"
+    settle(frame)
+
+
+@pytest.fixture
+def slow(frame, monkeypatch):
+    """Hub probe's messages don't load until ``release`` is set."""
+    gate = threading.Event()
+    real = frame.sessions.open_reader
+
+    def open_reader(info):
+        if info.title == "Hub probe":
+            gate.wait(10)
+        return real(info)
+    yield lambda: monkeypatch.setattr(frame.sessions, "open_reader", open_reader), gate
+    gate.set()
+
+
+def test_a_slow_chat_lands_on_the_message_without_taking_the_focus(frame, env, keys, slow,
+                                                                   monkeypatch):
+    open_chat(frame, env)
+    keys.on("chat_list")
+    frame.chat_list.SetSelection(1)
+    keys.go()
+    hold, gate = slow
+    hold()
+    keys.go()
+    assert not frame._chat_loaded and frame.chat_list.GetCount() == 1
+    keys.on("session_list")  # moved on while it loads
+    gate.set()
+    assert loaded(frame, "Hub probe")
+    assert keys.window is frame.session_list and not keys.given
+    keys.on("chat_list")
+    assert read_by_enter(frame, keys, monkeypatch) == ["Looking first."]
+
+
+def test_another_chat_opened_while_it_loads_is_left_alone(frame, env, keys, slow, monkeypatch):
+    open_chat(frame, env)
+    keys.on("chat_list")
+    frame.chat_list.SetSelection(0)
+    keys.go()
+    hold, gate = slow
+    hold()
+    keys.go()
+    assert frame._land_on_load is not None
+    frame.open_session(next(s for s in frame._snapshot.sessions if s.title == "Quiet one"))
+    assert frame._land_on_load is None
+    gate.set()
+    assert loaded(frame, "Quiet one")
+    assert frame._open.title == "Quiet one"
+    assert read_by_enter(frame, keys, monkeypatch) == ["Thanks"]
+
+
+@pytest.mark.parametrize("presses", [2, 3, 6, 7])
+def test_pressed_quickly_it_still_knows_the_message(frame, env, keys, slow, monkeypatch, presses):
+    open_chat(frame, env)
+    keys.on("chat_list")
+    frame.chat_list.SetSelection(1)
+    hold, gate = slow
+    hold()
+    for _ in range(presses):
+        keys.go()
+    assert frame._express_open == bool(presses % 2)
+    if presses % 2:
+        keys.go()
+    gate.set()
+    assert loaded(frame, "Hub probe")
+    assert read_by_enter(frame, keys, monkeypatch) == ["Looking first."]
+
+
+def test_left_while_it_loads_it_opens_on_the_newest(frame, env, keys, slow, monkeypatch):
+    replies(env)
+    add_transcript(env, "C:\\G\\Scratch", "own-1", CHAT)
+    turn_on(frame)
+    hold, gate = slow
+    hold()
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    keys.on("chat_list")
+    keys.go()
+    assert frame._express_open and frame.chat_list.GetCount() == 3
+    keys.go()
+    gate.set()
+    assert loaded(frame, "Hub probe")
+    assert read_by_enter(frame, keys, monkeypatch) == ["Nothing more."]
+
+
+def test_a_message_waiting_for_the_chat_to_get_ready_is_in_its_reply_box(frame, env, keys,
+                                                                         monkeypatch):
+    """As when you open another chat; and it's there when you come back."""
+    from types import SimpleNamespace
+    from thechatplace.transcript import ASSISTANT, ChatMessage, Transcript
+    replies(env)
+    turn_on(frame)
+    frame.store.add(OwnSession("cx-1", "Codex one", "C:\\G\\Scratch", provider="codex",
+                               started=True))
+    info = frame.store.get("cx-1", provider="codex").to_info()
+    reader = SimpleNamespace(refresh=lambda: True, transcript=Transcript(
+        messages=[ChatMessage(ASSISTANT, "Ready soon", key="c1")]))
+    monkeypatch.setattr(frame.sessions, "open_reader", lambda i: reader)
+    monkeypatch.setattr(frame.sessions, "owned_action", lambda *a, **k: False)
+    monkeypatch.setattr(frame, "_can_edit", lambda i: True)
+    monkeypatch.setattr(frame, "_prepare_runtime_chat", lambda i: None)
+    frame.open_session(info)
+    frame._relay_waiting[info.key] = "Forwarded words"
+    frame.reply_text.SetValue("Half typed")
+    keys.on("reply_text")
+    env["feedback"].clear()
+    keys.go()
+    assert info.key not in frame._relay_waiting
+    assert env["feedback"] == ["The message for Codex one wasn't sent. It's in that chat's "
+                               "reply box."]
+    keys.go()
+    assert frame._open.key == info.key and keys.given == ["reply_text"]
+    assert frame.reply_text.GetValue() == "Forwarded words\n\nHalf typed"
+    frame._codex_preparing.clear()
+    frame._codex_drafts.clear()
+
+
+def test_a_dialog_open_or_the_window_closing_it_does_nothing(frame, env, keys, monkeypatch):
+    open_chat(frame, env)
+    keys.on("reply_text")
+    with monkeypatch.context() as patched:
+        patched.setattr(frame, "_modal_open", lambda: True)
+        keys.go()
+        assert frame._open is not None and not keys.given
+    with monkeypatch.context() as patched:
+        patched.setattr(frame, "_closing", True)
+        frame.go_to_express()
+        assert frame._open is not None and not keys.given
+    keys.go()
+    assert frame._express_open
+
+
+def test_turned_off_or_a_chat_opened_by_itself_forgets_the_place(frame, env, keys):
+    open_chat(frame, env)
+    keys.on("reply_text")
+    keys.go()
+    frame._express_set(False, say=False)
+    assert frame._express_place is None
+    env["feedback"].clear()
+    keys.on("chat_list")
+    keys.go()
+    assert env["feedback"] == ["Express is off. View, Express turns it on."]
+    frame._express_set(True, say=False)
+    settle(frame)
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    keys.on("reply_text")
+    keys.go()
+    # A new Codex or Copilot chat made in the background opens in its place.
+    frame.open_session(next(s for s in frame._snapshot.sessions if s.title == "Quiet one"))
+    assert frame._express_place is None
+    keys.on("desktop_note")
+    keys.go()
+    keys.go()
+    assert frame._open.title == "Quiet one" and keys.given == ["desktop_note"]
+
+
+def test_a_control_that_has_gone_gives_the_nearest(frame, env, keys):
+    open_chat(frame, env)
+    frame._attachments["own-1"] = [str(env["tmp"] / "notes.txt")]
+    frame._show_attachments()
+    keys.on("attach_list")
+    keys.go()
+    frame._attachments.clear()
+    keys.go()
+    assert keys.given == ["reply_text"]
+
+
+def test_with_the_focus_in_nothing_it_goes_to_express_and_keeps_the_place(frame, env, keys):
+    open_chat(frame, env)
+    keys.on("reply_text")
+    keys.go()
+    keys.window = None
+    keys.go()
+    assert keys.given == ["chat_list"] and frame._express_open
+    keys.go()
+    assert frame._open.title == "Hub probe" and keys.given == ["reply_text"]

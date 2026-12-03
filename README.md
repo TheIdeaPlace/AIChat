@@ -164,6 +164,17 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   hears more). **Ctrl+C** copies that reply. **Escape** goes back to the session list, on the
   Express row; Express stays in the messages until you open a chat, and Enter on its row comes
   back to it, in order again.
+- **Go to Express.** **View, Go to Express** (Ctrl+4, Cmd+4 on a Mac) opens Express from anywhere
+  in the window, on its first chat. Press it again in Express to go back to where you were: the
+  same chat opens again, with focus in the control you left. In the messages you're on the same
+  message once the chat has loaded (the newest, if that one can't be found); in the reply box your
+  draft is there, with the cursor where it was. If you were in the session list or somewhere else
+  in the window, you go back there. If Express is already open and you're elsewhere in the window,
+  the key goes into it. After you open a chat from Express with Enter, the key goes to Express,
+  and pressed again it comes back to that chat. A chat that has left the view or been archived
+  still opens. If it was deleted, or you've hidden it since, you go to the session list and hear
+  why. If you opened Express by its row, there's nowhere to go back to, and the key goes to the
+  session list, as Escape does. With Express off, it says how to turn it on.
 - **R** opens a small box titled "Reply to Release notes (Claude)", the same words as its text
   box's name, so you always know where it's going. Enter sends it (Shift+Enter starts a new
   line), the chat starts working, and you're back in Express on the same chat. If it can't be
@@ -2088,6 +2099,7 @@ kept in `keys.json`. The user guide's "Changing keyboard shortcuts" has the deta
 | Anywhere | Ctrl+Shift+S | Find in All Sessions: search every listed session's messages, then load one on the message found |
 | Anywhere | Tab, Shift+Tab | Session list, messages, reply box, and back |
 | Anywhere | Ctrl+1, Ctrl+2, Ctrl+3 | Go to the session list, the messages, the reply box |
+| Anywhere | Ctrl+4 | Go to Express; in Express, back to where you were |
 | Anywhere | F6, Shift+F6 | Next or previous part: session list, messages, reply box, status bar |
 | Anywhere | Ctrl+9 | Go to the status bar; Left and Right move between its parts |
 | Messages, reply box or status bar | Escape | Back to the session list, on the same session |

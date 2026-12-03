@@ -180,7 +180,8 @@ def test_voiceover_follows_the_focus_on_each_surface(name, active, tmp_path, mon
 
 
 def test_voiceover_follows_every_go_to_command_and_f6(active, tmp_path, monkeypatch):
-    # Command+1, 2, 3 and 9, and each F6 stop, as the keys run them.
+    # Command+1, 2, 3 and 9, and each F6 stop, as the keys run them; then
+    # Command+4, to Express and back to the session list (#824).
     env = ui_probe.build_world(tmp_path, monkeypatch.setattr, formatted_view=False)
     frame = ui_probe.build_frame(env)
     frame.SetSize(ui_probe.DEFAULT_SIZE)
@@ -196,6 +197,10 @@ def test_voiceover_follows_every_go_to_command_and_f6(active, tmp_path, monkeypa
         moves = [("Go to Messages", frame.focus_messages), ("Go to Reply", frame.focus_reply),
                  ("Go to Status Bar", frame.focus_status), ("Go to Sessions", frame.focus_sessions)]
         moves += [(f"F6 stop {n + 1}", frame.cycle_focus) for n in range(4)]
+        frame._express_set(True, say=False)
+        assert fake_env.pump(lambda: not frame._snapshot_busy and frame._pending_refresh is None)
+        moves += [("Go to Express", frame.go_to_express),
+                  ("Go to Express, back to the session list", frame.go_to_express)]
         for what, move in moves:
             before = mac_a11y.focused_element()
             move()

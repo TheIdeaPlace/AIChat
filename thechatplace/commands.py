@@ -159,6 +159,8 @@ MENU_BAR: Tuple[Menu, ...] = (
         Command("go_to_sessions", "Go to &Sessions", "Ctrl+1"),
         Command("go_to_messages", "Go to &Messages", "Ctrl+2"),
         Command("go_to_reply", "Go to &Reply", "Ctrl+3"),
+        # To Express, and back to where you were (#824).
+        Command("go_to_express", "&Go to Express", "Ctrl+4"),
         Command("go_to_status_bar", "Go to Status &Bar", "Ctrl+9"),
         SEPARATOR,
         # Radio items: a screen reader says which order is checked.

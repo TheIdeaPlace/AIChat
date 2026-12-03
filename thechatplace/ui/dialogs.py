@@ -6029,7 +6029,7 @@ class ListsDialog(wx.Dialog):
         if command and event.ShiftDown() and key in (ord("["), ord("{")):
             return ("by", -1)
         # Ctrl+1 to Ctrl+8 jump to a kind on Windows. On a Mac, Cmd+1 to
-        # Cmd+3 are the main window's Go To keys, and the menu bar takes
+        # Cmd+4 are the main window's Go To keys, and the menu bar takes
         # them before the dialog (real keys, #282), so none are used there.
         if ((platform or sys.platform) != "darwin" and command and not event.ShiftDown()
                 and ord("1") <= key < ord("1") + len(lists.CATEGORY_IDS)):

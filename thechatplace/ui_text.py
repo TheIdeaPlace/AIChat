@@ -114,6 +114,7 @@ SHORTCUTS = [
         ("Ctrl+1", "Go to the session list"),
         ("Ctrl+2", "Go to the messages"),
         ("Ctrl+3", "Go to the reply box (or the note, for a read-only session)"),
+        ("Ctrl+4", "Go to Express, or from Express back to where you were"),
         ("F6, Shift+F6", "Next or previous part of the window: session list, messages, "
                          "reply box (when a session is loaded), status bar, and round again"),
         ("Ctrl+9", "Go to the status bar: what was last said, the loaded session, and "
@@ -185,6 +186,7 @@ SHORTCUTS = [
                      "what each chat the list is showing is doing, for the chats with the "
                      "newest activity (Settings sets how many)"),
         ("Alt+V, P", "Sort Express: needs you first, the same as the session list, or by name"),
+        ("Ctrl+4", "Go to Express from anywhere in the window; in Express, back to where you were"),
         ("Enter on the Express row", "Open Express in the messages, on its first chat"),
         ("Up, Down, Home and End in Express", "Move between the chats, each read with what "
                                               "it's doing and its newest line"),
