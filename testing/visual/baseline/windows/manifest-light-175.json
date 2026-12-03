@@ -1448,6 +1448,20 @@
    "capture": "PrintWindow",
    "problems": [],
    "about": "OpenAI Usage with estimated maximum and unknown spending"
+  },
+  "codex-tools-empty": {
+   "kind": "dialog",
+   "png": "codex-tools-empty-light-175.png",
+   "json": "codex-tools-empty-light-175.json",
+   "title": "Connected Tools: Codex review",
+   "class": "ConnectedToolsDialog",
+   "size": [
+    1225,
+    945
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Codex Connected Tools with none set up: why, and how to add one"
   }
  },
  "seconds": 94.1
