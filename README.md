@@ -191,7 +191,7 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   **whole message** as words on one line (headings and list items as sentences, and each code block
   as what it is: "Code block, Python, 14 lines"; a tool row's command keeps its every character).
   On screen it's cut off at the list's edge, and a
-  row shows at most 60,000 characters; its accessible name is whole. Settings,
+  row shows at most 40,000 characters; its accessible name is whole. Settings,
   Reading messages turns that off, for just the first line, without its markdown marks. While a
   reply is being written, the row you're on is left as it is until you leave it, unless its first
   line changes. The list's name
