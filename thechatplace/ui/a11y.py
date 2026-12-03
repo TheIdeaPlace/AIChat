@@ -251,6 +251,7 @@ def set_accessible_name(control: wx.Window, label: str, read_only_box: bool = Fa
     # the scroll pane around it (#786).
     gtk_a11y.focus_inside(control)
     _tie_label_before(control, label)
+    _unname_panels_around(control)
     if mac_a11y.IS_MACOS and isinstance(control, wx.SpinCtrl):
         # On a Mac a number box is a text box and a stepper of wx's own, and
         # Tab stops on each: VoiceOver reads the part, so both are named.
@@ -282,6 +283,33 @@ def set_accessible_name(control: wx.Window, label: str, read_only_box: bool = Fa
         control._hub_accessible = accessible  # keep it alive
     except (NotImplementedError, AttributeError):
         pass
+
+
+#: The text wx gives the window of a panel, or of a scrolling area, when the app
+#: gives none: wx's own name for it, never anything meant to be read.
+WX_PANEL_TEXT = "panel"
+
+
+def _unname_panels_around(control: wx.Window) -> None:
+    """The panels and scrolling areas ``control`` is in, with no name, as a
+    container in a Windows dialog has none (#829). Each is only there to lay
+    controls out, but wx makes its own name the window's text, and Windows
+    takes a window's text for its name, in MSAA and UI Automation alike: the
+    one around Your message was "panel", and JAWS said so. Its role is
+    Windows' own for any plain window (client, or pane) and is left alone.
+
+    Here, where every box is named, so no window has to remember it. Windows
+    only: nothing has that text as its name on a Mac or Linux."""
+    if wx.Platform != "__WXMSW__":
+        return
+    try:
+        around = control.GetParent()
+        while around is not None and not around.IsTopLevel():
+            if isinstance(around, wx.Panel) and around.GetLabel() == WX_PANEL_TEXT:
+                around.SetLabel("")
+            around = around.GetParent()
+    except (AttributeError, RuntimeError):
+        return
 
 
 def _msaa_name(control: wx.Window):

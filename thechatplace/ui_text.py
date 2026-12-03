@@ -202,7 +202,7 @@ SHORTCUTS = [
                                               "it's doing and its newest line"),
         ("Enter in Express", "Open that chat"),
         ("Shift+Enter in Express", "Read that chat's whole latest reply"),
-        ("R in Express", "Reply to that chat, in a box named for it: Enter sends, Shift+Enter "
+        ("R in Express", "Reply to that chat, in a box named for it: Ctrl+Enter sends, Enter "
                          "starts a new line, and you stay in Express"),
         ("Ctrl+C in Express", "Copy that chat's latest reply"),
         ("Escape in Express", "Back to the session list, on the Express row"),
@@ -297,8 +297,8 @@ SHORTCUTS = [
         ("Ctrl+Shift+A", "Answer: approve or deny a tool, answer the provider's questions, or "
                          "approve its plan (the loaded session first, then another chat "
                          "waiting for an answer). Escape in the dialog answers later. In "
-                         "your own answer, What to Change, or a reason for Deny, Shift+Enter "
-                         "starts a new line"),
+                         "your own answer, a plan's note, or a reason for Deny, Enter "
+                         "starts a new line and Ctrl+Enter sends"),
         ("Ctrl+Shift+Y", "Ask Aside (Claude and Codex chats): a quick question about the selected (or "
                          "loaded) chat, answered without the question or answer being added "
                          "to it; Ctrl+Enter asks, and the answer is read and goes in the "

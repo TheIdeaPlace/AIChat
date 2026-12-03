@@ -6009,10 +6009,9 @@ def _enter_presser(dialog, monkeypatch):
     return press, closed
 
 
-def test_shift_enter_starts_a_new_line_in_an_own_answer_and_enter_sends(frame, monkeypatch):
-    """Shift+Enter in a question's own answer starts a new line, as in the
-    reply box; it used to send the answers, as Windows presses the default
-    button for it in a one-line box. Enter and Ctrl+Enter still send."""
+def test_enter_starts_a_new_line_in_an_own_answer_and_ctrl_enter_sends(frame, monkeypatch):
+    """Enter and Shift+Enter in a question's own answer start a new line, as
+    in the reply box; Enter used to send the answers. Ctrl+Enter sends."""
     from thechatplace.ui.dialogs import QuestionDialog
     dialog = QuestionDialog(frame, "Probe", _Questions())
     try:
@@ -6024,17 +6023,25 @@ def test_shift_enter_starts_a_new_line_in_an_own_answer_and_enter_sends(frame, m
         assert t1.GetName() == "One: your own answer"
         assert dialog._answer_boxes == [t for _k, _c, t in dialog._controls]
         press, closed = _enter_presser(dialog, monkeypatch)
-        # Shift+Enter goes on to the box, which starts the line itself (as
-        # typed, so it's echoed); nothing is sent.
+        # Enter goes on to the box, which starts the line itself (as typed,
+        # so it's echoed); nothing is sent.
         assert not press(t1, shift=True) and not closed
+        assert not press(t1) and not press(t1, key=wx.WXK_NUMPAD_ENTER) and not closed
         t1.SetValue("Green\nwith stripes")
         assert first[-1].GetValue()  # typing chose Other
         multi[0].SetValue(True)
         t3.SetValue("Third")
         fourth[0].SetValue(True)
-        assert press(t1) and closed == [wx.ID_OK]  # Enter sends, through Send Answers
-        assert press(t3, control=True) and len(closed) == 2  # and Ctrl+Enter
-        assert press(t1, key=wx.WXK_NUMPAD_ENTER) and len(closed) == 3
+        # Ctrl+Enter sends, through Send Answers.
+        assert press(t1, control=True) and closed == [wx.ID_OK]
+        assert press(t3, control=True) and len(closed) == 2
+        assert press(t1, key=wx.WXK_NUMPAD_ENTER, control=True) and len(closed) == 3
+        # With Shift or Alt too it's taken and only beeps: left alone, Windows
+        # would press Send Answers for it.
+        beeps = []
+        monkeypatch.setattr(wx, "Bell", lambda: beeps.append(1))
+        assert press(t1, control=True, shift=True) and press(t1, control=True, alt=True)
+        assert len(closed) == 3 and beeps == [1, 1]
         # The lines reach the answer; Claude's is tidied a line at a time.
         t1.SetValue("  Green   and\n\n with   stripes \n")
         assert dialog.answers()["First?"] == "Green and\n\nwith stripes"
@@ -6083,7 +6090,7 @@ def test_a_secret_answer_stays_one_line(frame, monkeypatch):
         dialog.Destroy()
 
 
-def test_shift_enter_starts_a_new_line_in_a_plan_s_note(frame, monkeypatch):
+def test_enter_starts_a_new_line_in_a_plan_s_note(frame, monkeypatch):
     from thechatplace.ui.dialogs import PlanDialog
 
     class Plan:
@@ -6096,18 +6103,19 @@ def test_shift_enter_starts_a_new_line_in_a_plan_s_note(frame, monkeypatch):
         assert note.GetName() == "Note (for Keep Planning or Don't Start)"
         assert dialog.GetDefaultItem() is dialog.keep_button
         press, closed = _enter_presser(dialog, monkeypatch)
-        assert not press(note, shift=True) and not closed  # the box's own new line
+        # The box's own new line.
+        assert not press(note, shift=True) and not press(note) and not closed
         note.SetValue("Fewer steps\nand tests first\n")
         assert dialog.note_text() == "Fewer steps\nand tests first"
-        assert press(note) and closed == [wx.ID_OK] and not dialog.approved  # Keep Planning
-        assert press(note, control=True) and len(closed) == 2 and not dialog.approved
+        assert press(note, control=True) and closed == [wx.ID_OK]
+        assert not dialog.approved  # Keep Planning
         assert not press(dialog.plan_text) and not press(dialog.mode)
-        assert len(closed) == 2
+        assert len(closed) == 1
     finally:
         dialog.Destroy()
 
 
-def test_shift_enter_starts_a_new_line_in_a_reason_for_deny(frame, monkeypatch):
+def test_enter_starts_a_new_line_in_a_reason_for_deny(frame, monkeypatch):
     from thechatplace.ui.dialogs import DENY, PermissionDialog
     dialog = PermissionDialog(frame, "Hub probe", _request(tool="WebFetch",
                                                            tool_input={"url": "https://x"}))
@@ -6116,10 +6124,11 @@ def test_shift_enter_starts_a_new_line_in_a_reason_for_deny(frame, monkeypatch):
         assert reason.IsMultiLine() and not reason.HasFlag(wx.TE_PROCESS_TAB)
         assert reason.GetName() == "Reason to give Claude if you deny (optional)"
         press, closed = _enter_presser(dialog, monkeypatch)
-        assert not press(reason, shift=True) and not closed  # the box's own new line
+        # The box's own new line.
+        assert not press(reason, shift=True) and not press(reason) and not closed
         reason.SetValue("Not that site\nuse the docs")
         assert dialog.reason_text() == "Not that site\nuse the docs"
-        assert press(reason) and closed == [wx.ID_OK] and dialog.choice == DENY
+        assert press(reason, control=True) and closed == [wx.ID_OK] and dialog.choice == DENY
         assert not press(dialog.request_text) and len(closed) == 1
     finally:
         dialog.Destroy()
