@@ -2158,7 +2158,8 @@ list; Chat on the chat you've loaded and replying to it; View on moving around, 
 reading; Tools holds Lists, your AI sign-ins, Sounds and Settings. Every item has its own Alt
 letter. Controls have their own too (Alt+L the session list, Alt+M the messages, Alt+Y the reply
 box, Alt+D Send, Alt+I Attach Files or Open in Claude, Alt+E Continue Here), and none of them
-takes a menu's letter.
+takes a menu's letter. Alt+L lands on the open chat's row, or Express's when it's open. With no
+chat open, or when the list isn't showing its row, it's the row you were on, as with Ctrl+1.
 
 On a Mac, Ctrl is the Command key, the menus are in the menu bar (VO+M) rather than on Alt, and
 Settings is in the app menu.
