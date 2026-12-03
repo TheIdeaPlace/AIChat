@@ -1798,6 +1798,16 @@ def d_connected_tools(frame, env):
     return frame.on_connected_tools
 
 
+def d_connected_tools_empty(frame, env):
+    """Connected Tools in a Claude chat whose folder has none (#746): the line
+    saying why, with Details saying how to add one. A Codex chat checked
+    earlier had 2."""
+    _open(frame, "Visual probe")
+    env["mcp"]["servers"] = []
+    frame.connected_tool_counts['Codex'] = 2
+    return frame.on_connected_tools
+
+
 def s_codex_attachments(frame, env):
     s_main_codex_owned(frame, env)
     info = frame._open
@@ -1820,6 +1830,21 @@ def d_codex_tools(frame, env):
                                   CodexTool('reference-search', 'off', (), True),
                                   CodexTool('ccd_session_mgmt', 'connected', off_for_chat=False, is_session_tools=True),
                                   CodexTool('app:demo', 'available', app_id='demo', display_name='Project documents')], '')
+    return lambda: frame._modal(ConnectedToolsDialog(frame, 'Codex review', host))
+
+
+def d_codex_tools_empty(frame, env):
+    """Connected Tools in a Codex chat with no servers or apps set up (#746):
+    only The Chat Place's session tools, then the line saying why, with
+    Details saying how to add one. A Claude chat checked earlier had 4."""
+    from thechatplace.providers.codex_tools import CodexTool
+    from thechatplace.ui.dialogs import ConnectedToolsDialog
+    from thechatplace.ui.codex_tools_host import CodexConnectedTools
+    s_main_codex_owned(frame, env)
+    frame.connected_tool_counts['Claude'] = 4
+    host = CodexConnectedTools(frame, frame._open)
+    host.load = lambda done: done([CodexTool('ccd_session_mgmt', 'connected', off_for_chat=False,
+                                             is_session_tools=True)], '')
     return lambda: frame._modal(ConnectedToolsDialog(frame, 'Codex review', host))
 
 
@@ -2770,6 +2795,8 @@ SURFACES = {
     "ask-aside": ("dialog", d_ask_aside, "Ask Aside: questions about a chat, one answered"),
     "codex-aside": ("dialog", d_codex_aside, "Codex Ask Aside using the shared question history"),
     "codex-tools": ("dialog", d_codex_tools, "Codex MCP selection through explicitly authorised copies"),
+    "codex-tools-empty": ("dialog", d_codex_tools_empty,
+                          "Codex Connected Tools with none set up: why, and how to add one"),
     "codex-commands": ("dialog", d_codex_commands, "Codex commands and explicit skills"),
     "codex-collaboration": ("dialog", d_codex_collaboration, "Choose Codex Plan or Default mode"),
     "codex-rewind": ("dialog", d_codex_rewind, "Codex Retry from Here with files left unchanged"),
@@ -2783,6 +2810,8 @@ SURFACES = {
     "question": ("dialog", d_question, "Claude asks questions (one choice and several choices)"),
     "connected-tools": ("dialog", d_connected_tools,
                         "Tools, Connected Tools: a Claude chat's MCP servers and connectors"),
+    "connected-tools-empty": ("dialog", d_connected_tools_empty,
+                              "Tools, Connected Tools in a Claude chat with none: why, and how to add one"),
     "elicitation-form": ("dialog", d_elicitation_form, "A connected tool asks for input: a form"),
     "elicitation-url": ("dialog", d_elicitation_url,
                         "A connected tool asks you to open a web page"),
@@ -2939,6 +2968,7 @@ DIALOG_CLASSES = {
     "ask-aside": "AskAsideDialog",
     "codex-aside": "AskAsideDialog",
     "codex-tools": "ConnectedToolsDialog",
+    "codex-tools-empty": "ConnectedToolsDialog",
     "codex-commands": "CommandPickerDialog",
     "codex-collaboration": "SingleChoiceDialog",
     "codex-rewind": "RewindDialog",
@@ -2948,6 +2978,7 @@ DIALOG_CLASSES = {
     "codex-question": "QuestionDialog",
     "question": "QuestionDialog",
     "connected-tools": "ConnectedToolsDialog",
+    "connected-tools-empty": "ConnectedToolsDialog",
     "elicitation-form": "ElicitationDialog",
     "elicitation-url": "ElicitationDialog",
     "elicitation-cant-show": "ElicitationDialog",

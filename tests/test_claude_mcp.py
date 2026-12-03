@@ -458,7 +458,7 @@ def test_a_sign_in_still_waiting_is_said_to_have_expired(tmp_path):
     try:
         assert session.sign_in("own-oauth").callback_expected
         assert expired.wait(15)
-        assert heard == ["own-oauth"] and session.closed
+        assert heard == ["own-oauth"] and session.closed and not session.awaiting_sign_in
     finally:
         session.close()
     assert claude_mcp.expired_text(heard) == (
@@ -496,8 +496,11 @@ def test_a_sign_in_that_finished_isnt_said_to_have_expired(tmp_path):
     session.on_expired = heard.append
     try:
         session.sign_in("claude.ai Docs")
+        assert not session.awaiting_sign_in  # claude.ai's own page: nothing waits here
         session._callbacks.add("claude.ai Docs")
+        assert session.awaiting_sign_in  # so Refresh won't end it (#746)
         session.status(wait=5, poll=0.01)  # the fake says connected on its third asking
+        assert not session.awaiting_sign_in
         session._expire()
     finally:
         session.close()

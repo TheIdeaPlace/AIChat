@@ -823,7 +823,7 @@ class CodexProvider:
         except CodexRpcError:
             # Older servers can still show and operate configured MCP tools.
             rows.append(CodexTool('Apps unavailable', 'Codex could not list apps',
-                read_only=True, display_name='Apps unavailable'))
+                read_only=True, display_name='Apps unavailable', placeholder=True))
         return rows
 
     def connected_tool_action(self, session, name, action, login_id=None):

@@ -302,6 +302,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self.hidden = HiddenStore()
         # The sessions Show Tool Activity is on for: it's each session's own (#162).
         self.tool_activity = ToolActivityStore()
+        # How many connected tools each provider's chat had when Connected
+        # Tools last read it, so an empty list can say "The last Claude chat
+        # you checked has 4" (#746). Kept for this run only.
+        self.connected_tool_counts = {}
         self.titles = TitleStore()  # names given to desktop app sessions (#93)
         # Folders taken off New Session's recent list (#215).
         self.recent_removed = workplaces.RemovedFolders()
