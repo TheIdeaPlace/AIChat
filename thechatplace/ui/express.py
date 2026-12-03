@@ -195,9 +195,9 @@ class ExpressView:
 
     # The chat you're on, and the focus. Enter, R and the rest act on the
     # selected row, so which chat that is doesn't depend on where the focus is
-    # at the moment, with one exception, decided on purpose: a refresh can
-    # land with a dialog open, another app in front, or focus in no window of
-    # ours, and you come back to that row.
+    # at the moment, with one exception (below). A refresh can land with a
+    # dialog open, another app in front, or focus in no window of ours, and
+    # you come back to that row.
     #
     # - Which chat is selected: not the focus. It stays selected, and in the
     #   list, until it's gone (_express_shown) or ``select_first``. The
@@ -305,6 +305,45 @@ class ExpressView:
                 held.add(key)
                 return True
             return False
+        try:
+            self._express_write_rows(keys, lines, selected, index, frozen, select_first, hold)
+        except Exception:
+            # Some rows written and not others: no key says which chat a row
+            # is, so nothing may act on one. The next refresh writes them all.
+            self._express_keys = []
+            raise
+        self._express_keys = keys
+        row = self.chat_list.GetSelection()
+        if wx.Window.FindFocus() is self.chat_list or select_first:
+            self._express_unheard = False
+        elif (keys[row] if 0 <= row < len(keys) else None) != selected:
+            self._express_unheard = True  # until you're back in the list
+        # What each row should say now, and the chats as they are now; a
+        # held row keeps what it was written with (its line, what a screen
+        # reader reads for it, and its basis) until you leave it.
+        self._express_lines = dict(zip(keys, lines))
+        self._express_fresh = ({r.key: r for r in rows}, dict(steady))
+        rows_now = {r.key: r for r in rows}
+        for key in held:
+            rows_now[key] = self._express_rows.get(key, rows_now[key])
+            steady[key] = self._express_steady[key]
+        self._express_rows = rows_now
+        self._express_steady = steady
+        # "Messages in", as a chat's list is named, so Alt+M still reaches it.
+        label = f"Messages in {express.heading(len(keys))}"
+        if (self.chat_list.HasFocus() and not select_first
+                and self.messages_label.GetLabel() != self._messages_label_text(label)):
+            # Said on leaving, not over the row you're on (_update_messages_label).
+            self._pending_messages_label = label
+        else:
+            self._set_messages_label(label)
+        self._update_status_session()
+        refresh_list_item(self.chat_list)  # Linux: the row's whole text, for Orca
+
+    def _express_write_rows(self, keys, lines, selected, index, frozen, select_first, hold):
+        """The list's rows made ``keys``'s ``lines`` (``_express_fill``), from
+        ``_express_keys``'s, touching as few as it can. ``hold(key)``: leave
+        this row as it is."""
         if not keys and list(self.chat_list.GetStrings()) == [express.EMPTY_LINE]:
             pass  # still empty: setting it again would make it read again
         elif keys and keys == self._express_keys and not select_first:
@@ -319,8 +358,8 @@ class ExpressView:
             # added at the end (as the session list does). Out by delete_rows,
             # so yours isn't read again when one goes from above it.
             delete_rows(self.chat_list, [i for i, key in enumerate(self._express_keys)
-                                         if key not in steady])
-            kept = [k for k in self._express_keys if k in steady]
+                                         if key not in keys])
+            kept = [k for k in self._express_keys if k in keys]
             for i, key in enumerate(kept):
                 if self.chat_list.GetString(i) != lines[i] and not hold(key):
                     self._express_set_row(i, lines[i])
@@ -351,33 +390,6 @@ class ExpressView:
                 self.chat_list.SetSelection(0)
             else:
                 self.chat_list.SetSelection(keys.index(selected))
-        self._express_keys = keys
-        row = self.chat_list.GetSelection()
-        if wx.Window.FindFocus() is self.chat_list or select_first:
-            self._express_unheard = False
-        elif (keys[row] if 0 <= row < len(keys) else None) != selected:
-            self._express_unheard = True  # until you're back in the list
-        # What each row should say now, and the chats as they are now; a
-        # held row keeps what it was written with (its line, what a screen
-        # reader reads for it, and its basis) until you leave it.
-        self._express_lines = dict(zip(keys, lines))
-        self._express_fresh = ({r.key: r for r in rows}, dict(steady))
-        rows_now = {r.key: r for r in rows}
-        for key in held:
-            rows_now[key] = self._express_rows.get(key, rows_now[key])
-            steady[key] = self._express_steady[key]
-        self._express_rows = rows_now
-        self._express_steady = steady
-        # "Messages in", as a chat's list is named, so Alt+M still reaches it.
-        label = f"Messages in {express.heading(len(keys))}"
-        if (self.chat_list.HasFocus() and not select_first
-                and self.messages_label.GetLabel() != self._messages_label_text(label)):
-            # Said on leaving, not over the row you're on (_update_messages_label).
-            self._pending_messages_label = label
-        else:
-            self._set_messages_label(label)
-        self._update_status_session()
-        refresh_list_item(self.chat_list)  # Linux: the row's whole text, for Orca
 
     def _express_on_select(self, event):
         """The selection moved in Express: every row but the one you're on

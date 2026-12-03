@@ -45,9 +45,13 @@ def delete_rows(listbox, rows) -> None:
     a focus event. With yours the last row, Windows keeps the caret on it. So
     the rows below yours come out first, then the ones above go, and the ones
     below go back: Windows says rows went and came, never that the focus
-    moved, as its own list view says when a row above the focused one goes.
-    Measured on a focused list on CI, events included
-    (``test_a_row_gone_from_above_sends_no_focus_event``).
+    moved. Measured on a focused list on CI, events and Down included
+    (``test_a_row_gone_from_above_sends_no_focus_event``). Windows' own list
+    view sends no focus event either when a row above the focused one goes
+    (measured once, on a throwaway CI branch, #741).
+
+    For lists without client data: the rows below yours come back as their
+    text alone.
 
     If the selected row itself goes, or on another system, the rows are just
     deleted, and the caller selects (``select_row``)."""
@@ -69,8 +73,10 @@ def delete_rows(listbox, rows) -> None:
             listbox.Delete(row)
         if below:
             listbox.Append(below)
-        # The same rows in sight as before, less any gone from above them.
-        listbox.SetFirstItem(max(0, top - sum(1 for r in going if r < top)))
+        # The same rows in sight as before, less any gone from above them; the
+        # last row when all of those have gone (past it, wx raises).
+        first = top - sum(1 for r in going if r < top)
+        listbox.SetFirstItem(min(max(0, first), listbox.GetCount() - 1))
     finally:
         listbox.Thaw()
 
