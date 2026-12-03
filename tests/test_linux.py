@@ -432,6 +432,33 @@ def test_a_lists_access_key_goes_to_the_list_not_its_scroll_pane(app):
 
 
 @atk
+def test_gtks_cursor_goes_to_the_selected_row(app):
+    """wx's SetSelection leaves GTK's cursor behind, so the arrow keys went on
+    from another row (#830)."""
+    import wx
+    frame = wx.Frame(None)
+    try:
+        listbox = wx.ListBox(frame, choices=["One", "Two", "Three"])
+        chosen = []
+        listbox.Bind(wx.EVT_LISTBOX, lambda e: chosen.append(e.GetSelection()))
+        frame.Show()
+        listbox.SetSelection(0)
+        gtk_a11y.set_list_cursor(listbox, 0)
+        assert gtk_a11y.list_cursor(listbox) == 0
+        # One event came by here on CI, for row 0, as the first cursor was made;
+        # moving it to the selected row, which is what Alt+L does, sends none.
+        chosen.clear()
+        listbox.SetSelection(2)
+        assert gtk_a11y.list_cursor(listbox) == 0, "what this is against"
+        assert gtk_a11y.set_list_cursor(listbox, 2)
+        assert (listbox.GetSelection(), gtk_a11y.list_cursor(listbox)) == (2, 2)
+        assert not gtk_a11y.set_list_cursor(listbox, 2)  # there already
+        assert chosen == []
+    finally:
+        frame.Destroy()
+
+
+@atk
 def test_the_selected_row_gets_the_rest_of_its_message(app):
     import wx
     from thechatplace.ui.a11y import refresh_list_item, set_list_items_accessible

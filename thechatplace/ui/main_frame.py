@@ -108,8 +108,8 @@ from ..updater import (AVAILABLE, FAILED, CheckResult, UpdateService, installed_
                        release_notes_url)
 from . import gtk_a11y, mac_a11y
 from .sizes import dialog_size, dip
-from .a11y import (announce_list_emptied, refresh_list_item, set_accessible_name,
-                   set_empty_list_text, set_list_description, set_list_items_accessible,
+from .a11y import (access_key, announce_list_emptied, refresh_list_item, set_accessible_name,
+                   select_row, set_empty_list_text, set_list_description, set_list_items_accessible,
                    set_row_text, set_voiceover_menu)
 from .notify import Notifier
 from .statusbar import StatusParts
@@ -9677,6 +9677,32 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._list_end_held = (focus, key)
         self._sound(sound_events.LIST_END)
 
+    def _before_access_key(self, event: wx.KeyEvent, key: int) -> None:
+        """Readies the window for an access key about to move the focus. The
+        key is never taken: Windows' dialog manager or GTK moves the focus,
+        from wherever it is, as for every other key (#795). For Alt+L, the
+        session list's, the open chat's row is selected first, so the focus
+        lands on it and it's read once (#830). The letter is the label's own.
+        A Mac has no access keys."""
+        if (wx.Platform == "__WXMAC__" or not event.AltDown() or event.ControlDown()
+                or not 32 < key < 127):
+            return
+        if event.ShiftDown() and wx.Platform != "__WXMSW__":
+            return  # only Windows takes Shift with it for the same key
+        if chr(key).lower() == access_key(self.sessions_label.GetLabel()).lower():
+            self._select_open_row()
+
+    def _select_open_row(self) -> None:
+        """The session list's selection, and Windows' caret or GTK's cursor, on
+        the open chat's row, or Express's when it's open. Nothing is touched if
+        they're there already, or if the list doesn't have the row: no chat is
+        open, or the view or filter leaves it out."""
+        key = EXPRESS_KEY if self._express_open else self._open.key if self._open else None
+        if key in self._list_keys:
+            row = self._list_keys.index(key)
+            select_row(self.session_list, row)
+            gtk_a11y.set_list_cursor(self.session_list, row)
+
     def _on_list_key_up(self, event: wx.KeyEvent):
         self._list_end_held = None
         self._no_reply_box_held = None
@@ -9697,6 +9723,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._is_in_session_view(focus)
         # Before anything else, and without taking the key: it goes on as usual.
         self._list_end_cue(event, key, focus)
+        self._before_access_key(event, key)
         # From a reply area button or list (a text box passes it on as a
         # character instead: _on_reply_area_char).
         # Alt+Y is Your message's key; in a chat with no reply box it found

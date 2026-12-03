@@ -795,7 +795,8 @@ The window has three parts, in Tab order:
 Tab and Shift+Tab move between them, and Ctrl+1, Ctrl+2 and Ctrl+3 go straight to each one. F6
 and Shift+F6 move between the parts and the **status bar**; Ctrl+9 goes straight to the status
 bar. Escape in the messages, the reply box or the status bar takes you back to the session
-list, on the same chat.
+list, on the same chat. On Windows and Linux, Alt+L goes to the open chat's row in the session
+list (or Express's, when it's open), whichever row you were on.
 
 If you haven't started any supported chats yet, the session list is empty and the messages say
 so: start a chat with File, New Session (Ctrl+N), or in a supported desktop app or a terminal,
