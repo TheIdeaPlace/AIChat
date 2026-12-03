@@ -20,7 +20,7 @@ from .. import announce
 from ..subagents import RUNNING, STATUS_WORDS, Subagent
 from ..transcript import ChatMessage, TranscriptReader
 from ..ui_text import key_name
-from .a11y import (refresh_list_item, set_accessible_name, set_list_items_accessible,
+from .a11y import (set_row_text, refresh_list_item, set_accessible_name, set_list_items_accessible,
                    set_voiceover_menu)
 from .dialogs import press_focused_button_on_a_mac
 from .sizes import dialog_size
@@ -117,7 +117,7 @@ class SubagentChatDialog(wx.Dialog):
         if self._keys and keys[:len(self._keys)] == self._keys and current:
             for i, line in enumerate(lines[:len(current)]):
                 if current[i] != line:
-                    self.list.SetString(i, line)
+                    set_row_text(self.list, i, line)
             if len(lines) > len(current):
                 self.list.Append(lines[len(current):])
         else:

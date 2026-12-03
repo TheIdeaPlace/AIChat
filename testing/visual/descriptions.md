@@ -818,6 +818,24 @@ The Send Reply to Another Chat dialog with its own title, "Hand Off: Uploader fi
 
 **What looks off:** Nothing; with one possible target the list is mostly empty, as in the relay surface.
 
+## main-express: Express open: what each chat is doing (#737)
+
+The main window, about 986 by 713, titled "Express — The Chat Place". In the session list on the left, the first row is "Express, 2 chats, 1 needs you", selected, above the probe's four chats. On the right, a line reads "Express: what each chat is doing. Enter opens a chat, R replies to it." "Messages in Express, 2 chats:" heads the list, 574 by 481, with one row per chat, needs you first, the first selected: "Fix the flaky upload test, Claude, needs you: Pick a name for the release branch, You: Thanks. Which branch…" and "Visual probe, Claude, idle, Claude: What changed. The upload test failed one run in ten because it read the p…". Each row is name, provider, status and newest line, and runs past the list's right edge, as long session rows do. A heading in a reply ends with a stop (#744). Below the list, where the reply box would be, "About replying:" sits beside a read-only box one line high, 485 wide, white-backed (it is a multi-line box sized to one line, so Tab stops on it), saying "Press R to reply to the chat you're on." It was a tall box until #741's fixes, and the list took its room. Show tool activity, New Session and Refresh are under it as usual. The status bar's middle part reads "Express, 2 chats". In High Contrast Aquatic the list's selected row is aqua with dark text and the rest white on near-black. Seen in light-100 and hc-aquatic-100 at commit dd0974eb.
+
+**What looks off:** The Express rows run past the list's right edge, as the session list's long rows do; a screen reader reads the whole row.
+
+## express-continue: Express, R on a chat you can't reply to here (#737)
+
+A small dialog, 506 by 197 in the picture, titled "Reply to Fix the flaky upload test (Claude)". A five-line paragraph, 480 wide, says the session belongs to the Claude desktop app, that The Chat Place only reads it, what Open in Claude does, and that Continue Here starts a copy you can reply to. A blank line under it comes before "Continue it here, as a copy you can reply to?" "Continue Here..." (C underlined) and "Cancel" are at the bottom right. Cancel has the focus and is the default, outlined in blue. All the text shows whole. Text is #000000 on #F0F0F0 (18.4:1), and the blue outline is #006BBE on #F0F0F0 (4.8:1). In High Contrast Aquatic the dialog is near-black with white text (16.3:1), Continue Here is outlined in white, and Cancel is filled aqua (#8EE3F0) with dark text (#263B50, 7.9:1) and a dotted focus outline. Seen in light-100 and hc-aquatic-100 at commit 0d487124.
+
+**What looks off:** Nothing.
+
+## express-reply: Express, R: the reply box for one chat (#737)
+
+A 546 by 313 dialog titled "Reply to Visual probe (Claude)". The same words label a multi-line text box, with its caret at the start and a scroll bar, filling most of the dialog. Send (default, S underlined) and Cancel are at the bottom right. Seen in light-100 and hc-aquatic-100 at commit 3b9e290c; in High Contrast Aquatic the box and buttons are white-outlined on near-black.
+
+**What looks off:** Nothing.
+
 ## relay: Send Reply to Another Chat: a Codex reply going to a Claude chat (#248)
 
 This is a 700 by 560 dialog titled "Send Reply to Another Chat: Codex history preview (still working; this is its latest reply so far)", since the probe's Codex chat is mid-turn. "Send to:" heads a list about 120 high with three rows: "Visual probe, Claude, Scratch, idle", selected, then "New Claude chat" and "New Codex chat" (#378). Under it are two radio buttons, "Just send it" (chosen) and "Start an agent conversation with both chats (unavailable: this chat is still working)", on one line that fits the dialog, then "Agent conversation title:" over a one-line box holding "Codex history preview", both greyed while Just send it is chosen. "Message:" heads a large multi-line box filling the rest of the dialog: its first line is "From Codex, another AI agent, forwarded by the user from their chat "Codex history preview":", then the reply's Markdown as plain text, with a scroll bar. "Send" (default) and "Cancel" are at the bottom right. In High Contrast Aquatic the boxes are dark with white text, and the selected row and Send button are cyan with dark text. Measured contrast: 4.53:1 for the light theme's selected row (Windows' highlight), 7.89:1 for High Contrast's, 16:1 or more for the rest.

@@ -1080,6 +1080,33 @@ def s_main_last_message(frame, env):
     _pump(0.5)
 
 
+def s_main_express(frame, env):
+    """Express (#737): its row first in the session list, and its list of
+    each chat's latest reply in the messages list, the reply box's place
+    saying R replies."""
+    import fake_env
+    frame._express_set(True, say=False)
+    fake_env.pump(lambda: not frame._snapshot_busy and frame._pending_refresh is None, timeout=10)
+    frame.session_list.SetSelection(0)
+    frame.on_open_session()
+    if not frame._express_open:
+        raise RuntimeError("Express didn't open")
+    _pump(0.5)
+
+
+def d_express_reply(frame, env):
+    """R in Express: the reply box for the probe's own chat, named for it."""
+    s_main_express(frame, env)
+    for index, key in enumerate(frame._express_keys):
+        if frame._express_rows[key].title == "Visual probe":
+            frame.chat_list.SetSelection(index)
+            break
+    else:
+        raise RuntimeError("Visual probe isn't in Express")
+    frame.chat_list.SetFocus()
+    return frame.express_reply
+
+
 def s_main_status_bar(frame, env):
     _open(frame, "Visual probe")
     frame.status_parts.set("context", "Context 42% full")
@@ -1390,6 +1417,18 @@ def d_usage_credits(frame, env):
     from thechatplace.ui.dialogs import UsageCreditsDialog
     question = frame._overage_question("Visual probe", "fable")
     return lambda: frame._modal(UsageCreditsDialog(frame, question))
+
+
+def d_express_continue(frame, env):
+    """R in Express on a desktop app chat (#737): why it can't be replied to
+    here, and whether to continue it here, Cancel the default (bld02)."""
+    from thechatplace.ui.dialogs import ContinueHereQuestionDialog
+    info = next(s for s in frame._snapshot.sessions if s.title == "Fix the flaky upload test")
+    from thechatplace import express
+    question = (f"{frame._read_only_note(info)}\n\n"
+                "Continue it here, as a copy you can reply to?")
+    return lambda: frame._modal(ContinueHereQuestionDialog(frame, express.reply_title(info),
+                                                           question))
 
 
 def d_codex_new(frame, env):
@@ -2650,6 +2689,8 @@ SURFACES = {
     "main-activity": ("window", s_main_activity, "Show tool activity turned on"),
     "main-last-message": ("window", s_main_last_message,
                           "The session list with the Last message column (#146)"),
+    "main-express": ("window", s_main_express,
+                     "Express (#737): its row first, and each chat's latest reply"),
     "main-status-bar": ("window", s_main_status_bar,
                         "The status bar with every button showing: context, needs you, update"),
     "main-narrow": ("window", s_main_narrow, "An own session in a 640 by 480 window"),
@@ -2682,6 +2723,8 @@ SURFACES = {
     'new-session-openai': ('dialog', d_new_session_openai, 'Codex New Session charged to OpenAI API credits'),
     'new-session-unpriced': ('dialog', d_new_session_unpriced, 'New Session offers a model with price unknown'),
     'openai-unpriced-confirm': ('dialog', d_openai_unpriced, 'Mandatory price-unknown warning, Cancel default'),
+    "express-continue": ("dialog", d_express_continue,
+                         "Express's R on a chat that can't be replied to: Continue Here or Cancel"),
     "usage-credits": ("dialog", d_usage_credits,
                       "Use usage credits? when a Fable turn would be charged to usage credits, "
                       "Cancel default (#722)"),
@@ -2808,6 +2851,7 @@ SURFACES = {
     'openai-properties': ('dialog', d_openai_properties, 'Codex API Properties with unknown spending'),
     'openai-usage': ('dialog', d_openai_usage, 'OpenAI Usage with estimated maximum and unknown spending'),
     "relay": ("dialog", d_relay, "Send Reply to Another Chat: a Codex reply going to a Claude chat"),
+    "express-reply": ("dialog", d_express_reply, "Express's reply box (R), named for its chat"),
     "rewind": ("dialog", d_rewind, "Retry from Here on your first message: Conversation only chosen"),
     "rewind-files": ("dialog", d_rewind_files,
                      "Retry from Here with Conversation and files chosen: the warning in What Happens"),
@@ -2861,6 +2905,7 @@ DIALOG_CLASSES = {
     'new-session-openai': 'NewSessionDialog',
     'new-session-unpriced': 'NewSessionDialog',
     'openai-unpriced-confirm': 'UnpricedApiDialog',
+    "express-continue": "ContinueHereQuestionDialog",
     "usage-credits": "UsageCreditsDialog",
     "new-session-worktree": "NewSessionDialog",
     "new-session-branch-in-use": "NewSessionDialog",
@@ -2958,6 +3003,7 @@ DIALOG_CLASSES = {
     'openai-properties': 'PropertiesDialog',
     'openai-usage': 'UsageDialog',
     "relay": "RelayDialog",
+    "express-reply": "ExpressReplyDialog",
     "rewind": "RewindDialog",
     "rewind-files": "RewindDialog",
     "rewind-files-only": "RewindDialog",
