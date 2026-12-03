@@ -41,6 +41,36 @@ def typing_steps(box):
     ]
 
 
+def press_in_turn(steps, box, seen, done):
+    """Press each step's key once its wait is over, from timers, so the keys
+    arrive through a running event loop (the dialog's, or one of the test's
+    own): pumped by hand between keys, the reply box got none of them, and
+    the first turned up in the next test's dialog. A step with no key ends
+    it; ``done()`` ends the loop, and is called, with ``seen["stuck"]`` set,
+    when a wait never ends."""
+    keys = wx.UIActionSimulator()
+
+    def run(tries=200):
+        if seen.get("over"):
+            return
+        ready, key = steps[0]
+        if not ready():
+            if not tries:
+                seen["stuck"] = (len(steps), raw(box), wx.Window.FindFocus())
+                done()  # nothing more is pressed
+            else:
+                wx.CallLater(25, run, tries - 1)
+            return
+        steps.pop(0)
+        if key is None:
+            done()
+            return
+        keys.Char(*key)
+        if steps:
+            wx.CallLater(50, run)
+    wx.CallLater(50, run)
+
+
 @real_keys
 def test_shift_enter_in_the_reply_box_sends_a_line_break(frame, env, fake_runner):
     shown(frame)
@@ -48,11 +78,18 @@ def test_shift_enter_in_the_reply_box_sends_a_line_break(frame, env, fake_runner
     frame.on_open_session()
     box = frame.reply_text
     box.SetFocus()
-    keys = wx.UIActionSimulator()
-    for ready, (key, modifiers) in typing_steps(box):
-        assert pump(ready), (raw(box), wx.Window.FindFocus())
-        keys.Char(key, modifiers)
-    assert pump(lambda: len(raw(box)) == 3), repr(raw(box))
+    steps = typing_steps(box) + [(lambda: len(raw(box)) == 3, None)]
+    seen = {}
+    loop = wx.GUIEventLoop()
+    press_in_turn(steps, box, seen, loop.Exit)
+    guard = wx.CallLater(30000, loop.Exit)
+    try:
+        loop.Run()
+    finally:
+        seen["over"] = True
+        guard.Stop()
+    assert "stuck" not in seen, seen
+    assert not steps
     if sys.platform == "win32":
         # Shift arrived, and the box has its own character, as typed by hand;
         # a screen reader is still given it, as by Windows' own box.
@@ -75,25 +112,8 @@ def test_shift_enter_in_a_prompts_text_saves_a_line_break(frame):
     dialog = PromptEditDialog(frame, "New Prompt", name="Two lines", focus_name=False)
     steps = typing_steps(dialog.text) + [
         (lambda: len(raw(dialog.text)) == 3, (wx.WXK_RETURN, wx.MOD_CONTROL))]
-    keys = wx.UIActionSimulator()
     seen = {}
-
-    def run(tries=200):
-        if seen.get("over"):
-            return
-        ready, (key, modifiers) = steps[0]
-        if not ready():
-            if not tries:
-                seen["stuck"] = (len(steps), raw(dialog.text), wx.Window.FindFocus())
-                dialog.EndModal(wx.ID_ABORT)  # nothing more is pressed
-            else:
-                wx.CallLater(25, run, tries - 1)
-            return
-        steps.pop(0)
-        keys.Char(key, modifiers)
-        if steps:
-            wx.CallLater(50, run)
-    wx.CallLater(50, run)
+    press_in_turn(steps, dialog.text, seen, lambda: dialog.EndModal(wx.ID_ABORT))
     guard = wx.CallLater(30000, lambda: dialog.EndModal(wx.ID_ABORT))
     try:
         result = dialog.ShowModal()
