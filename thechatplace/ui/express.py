@@ -396,7 +396,9 @@ class ExpressView:
         load (``_landing_row``). ``show_loading`` puts the chat in the
         messages list, which is still Express's: before the focus goes there,
         but after it has gone anywhere else, where it isn't read."""
-        self._express_select_row(place.row)
+        # One move: NVDA read the open chat's row, then yours, when the list went
+        # to one and then the other on the way back to it.
+        self._express_select_row(place.row if place.row in self._list_keys else self._open.key)
         if place.reply is not None and self.own_reply.IsShown():
             text, (start, end) = place.reply
             now = self.reply_text.GetValue()

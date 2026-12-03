@@ -183,6 +183,8 @@ The main window with a Copilot chat made by Continue Here opened (#423). Its row
 
 This is an 820 by 620 dialog. A web page fills almost all of it (796 by 534) inside a thin grey border, with a grey vertical scroll bar on the right. The page has a large bold "Keyboard shortcuts" heading, an intro paragraph (five lines in 0.1.7, now naming the Provider and Kind columns), then a "Moving around" heading and a two-column table, "Keys" and "What it does". Keys are in bold, and the table has thin grey grid lines and generous row padding. The text is about 12 point, noticeably bigger than the rest of the app. At the bottom right are two small buttons, "Read as Plain Text" (115 wide) and "Close".
 
+The 2026-12-03 light and High Contrast Aquatic captures add a row to the Moving around table, "Ctrl+4" and "Go to Express, or from Express back to where you were" (#824), on one line between Ctrl+3 and F6. Nothing else moves but the rows below it. Measured contrast of the text: black on white 21:1 in light, white on #202020 16.3:1 in High Contrast Aquatic.
+
 **What looks off:** The table's last visible row is cut through mid-line at the bottom, which is normal for a page that scrolls. The buttons look tiny next to the large page text. Nothing else.
 
 ## shortcuts-plain: Keyboard Shortcuts as plain text
@@ -192,6 +194,8 @@ Changed Files shortcut's text. The opening viewport and layout are unchanged;
 the High Contrast scrollbar thumb shifts slightly with the new text length.
 The 2026-11-02 text adds Rewind to Here (Ctrl+Shift+Z), Ask Aside (Ctrl+Shift+Y), Codex to Insert a Command, Attach Files and pasting a picture, subagents to Lists, and restored or kept chats to Shift+Delete. All of it is below the first screenful, so the pictures look as before except that the scroll thumb is a little shorter.
 The 2026-11-09 light and High Contrast Aquatic captures reword the Ctrl+Shift+Z line: Codex doesn't restore files, and a Codex copy can't change files without asking (#602). It's below the first screenful, so the pictures look as before. Measured contrast of the text: black on white 21:1 in light, white on #202020 16.3:1 in High Contrast Aquatic.
+
+The 2026-12-03 light and High Contrast Aquatic captures add the line "Ctrl+4: Go to Express, or from Express back to where you were" after Ctrl+3 (#824), so the lines below are one lower. Same measured contrast.
 
 This is a smaller 620 by 520 dialog. "Shortcuts:" heads a white read-only text box 588 by 402 that fills most of the dialog. It holds the same content as plain text. It opens with a five-line paragraph about the window's three parts in Tab order, ending with Provider and Kind as default session-list columns, then section names such as "Moving around:" and "Session list:" on their own lines, and each shortcut indented two spaces, as in "Ctrl+1: Go to the session list". Long lines wrap with no hanging indent, so continuation lines start at the left margin. The text is the small standard font. A single "Close" button sits at the bottom right. The 2026-10-25 run's text adds New Agent Conversation (Ctrl+Shift+G) and the agent-conversation use of Ctrl+Shift+E (#347), What AI Knows About You with Claude or Codex (Ctrl+Shift+K, #371) and Codex's approval reviewer under Change Permission Mode (Ctrl+Shift+O, #374); all of these are below the first screenful, so the light-100 and hc-aquatic-100 pictures look as before. At 175% the first screenful now shows the longer opening paragraph, five lines, so everything below it starts two lines lower. Since the user guide review (#392), the Session list section's Ctrl+Shift+L line reads "Copy Session Link (Claude chats): ..." and wraps onto three lines at 100% (two at 150% and 175%). "Ctrl+N: New Chat Place session" is gone from that section, so Ctrl+Shift+N follows Ctrl+Shift+L directly; Ctrl+N is now listed among the shortcuts that work from anywhere, below the first screenful.
 
@@ -755,6 +759,8 @@ This is a 700 by 560 dialog. A two-line intro runs across the top (668 by 31): "
 ## keyboard-shortcuts: Tools, Customize Keyboard Shortcuts (#635)
 
 A dialog, 666 by 553 at 100%. "Filter:" (F underlined) over an empty box the dialog's width. "Commands:" (m underlined) over a list filling the middle, with a vertical scroll bar: the first row, "New Session, Ctrl+N, File menu", selected, then New Agent Conversation, Continue Here, Export Session, Export Chats, the four Backup items ("Back Up Now, no key, File, Backup"), Exit, then the Session menu's commands, and Answer to Turn Status of the Chat menu at the bottom edge. In one row along the bottom, "Change Key...", "Remove Key", "Reset to Default" and "Reset All..." (C, R, D, A underlined), and "Close" (l underlined) at the right. In High Contrast Aquatic the list is white on #202020 and the selected row light aqua with dark text.
+
+The 2026-12-03 captures list 77 commands, Go to Express among them (#824); it's below the first screenful, so only the scroll thumb differs.
 
 **What looks off:** Nothing.
 

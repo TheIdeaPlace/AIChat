@@ -311,7 +311,7 @@ def test_from_the_note_on_replying_in_express_back_to_the_reply_box(frame, env, 
     assert not frame.express_note_panel.IsShown()
 
 
-def test_from_the_session_list_and_back_to_its_row(frame, env, keys):
+def test_from_the_session_list_and_back_to_its_row(frame, env, keys, monkeypatch):
     """The list is on another chat than the open one."""
     open_chat(frame, env)
     select(frame, "Quiet one")
@@ -319,12 +319,26 @@ def test_from_the_session_list_and_back_to_its_row(frame, env, keys):
     keys.on("session_list")
     keys.go()
     assert keys.given == ["chat_list"] and frame._express_open
+    moves, move = [], frame.session_list.SetSelection
+    monkeypatch.setattr(frame.session_list, "SetSelection", lambda n: (moves.append(n), move(n)))
     keys.go()
     assert keys.given == ["session_list"] and frame._open.title == "Hub probe"
+    assert moves == [frame._list_keys.index(quiet)]  # not by way of the open chat's row
     assert frame._list_keys[frame.session_list.GetSelection()] == quiet
     assert loaded(frame, "Hub probe") and keys.given == ["session_list"]
     keys.press(wx.WXK_RETURN)
     assert frame._open.title == "Quiet one"
+
+
+def test_a_row_that_has_left_the_view_gives_the_open_chats(frame, env, keys):
+    open_chat(frame, env)
+    select(frame, "Quiet one")
+    keys.on("session_list")
+    keys.go()
+    frame._set_session_filter("Hub")
+    keys.on("chat_list")
+    keys.go()
+    assert frame._list_keys[frame.session_list.GetSelection()] == "own:own-1"
 
 
 def test_with_nothing_loaded_it_goes_back_to_the_row(frame, env, keys):

@@ -2098,7 +2098,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         else:  # it names the messages list, which land does in its turn
             self._name_reply_box(self._is_api_chat(info))
         self._update_send_state()
-        if info.key in self._list_keys:
+        if land is None and info.key in self._list_keys:  # else land's to choose
             row = self._list_keys.index(info.key)
             if self.session_list.GetSelection() != row:
                 self.session_list.SetSelection(row)
