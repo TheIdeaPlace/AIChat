@@ -889,7 +889,7 @@ This guide gives the Windows keys. On a Mac:
 
 The keys are the Windows ones: Ctrl+N, Alt for the menus (F10 works too), and the Menu key or
 Shift+F10 for a context menu.
-Orca reads a message's first line and then the rest of it as you arrow through the messages. Orca
+Orca reads each message whole as you arrow through the messages. Orca
 before version 50 doesn't say a list's name as you move into it; Orca's Where Am I says it.
 
 ## Reading a chat
@@ -935,11 +935,13 @@ Pressing Enter on the chat that's already loaded takes you back to where you wer
 
 ### Reading the messages
 
-The newest message is last, and you start on it. Each line shows "You:" or the provider's name,
-such as "Claude:" or "Codex:", and the message's first line. Your screen reader
-reads the **whole message** as you arrow onto it. Headings and list items are read as sentences,
-and a code block is read as what it is, such as "Code block, Python, 14 lines". If you'd rather
-hear just the first line, turn that off in Settings, Reading messages.
+The newest message is last, and you start on it. Each line is "You:" or the provider's name,
+such as "Claude:" or "Codex:", and the **whole message** in words. On screen it's cut off at the
+list's edge. Headings and list items are sentences, and a code block is what it is, such as "Code
+block, Python, 14 lines". With Show Tool Activity on, marks such as stars, underscores, pipes and
+backticks stay in a command. If you'd rather have just the first line, turn that off in Settings,
+Reading messages. While a reply is being written, the line you're on stays as it is until you
+leave it, unless the message's first line changes.
 
 To read a full chat that way, press **Ctrl+Shift+W** (View, **Read Full Chat as a Web Page**). It
 works for every provider and opens on the selected message. Each message is a level 2 heading
@@ -1175,7 +1177,7 @@ On Windows, sounds that happen on their own hold back during a presentation or w
 ### In this chat
 
 **Ctrl+F** in the messages (View, Find) finds the next message containing some text. It searches
-each message's whole text, not just the first line you see. **F3** and **Shift+F3** find the next
+each message's whole text, not just what its line shows. **F3** and **Shift+F3** find the next
 and previous match, going round from the other end when they reach one, and saying so.
 
 ### In every chat
@@ -1313,10 +1315,9 @@ with Show Tool Activity on.
 Claude and Codex can hand part of their work to a subagent, which works in a conversation of its
 own. The examples here are Claude's; a Codex chat's subagents are listed and read the same way. Enter on
 a subagent in Lists opens that conversation, titled "Subagent code-reviewer, in" and the chat's
-name. It reads like the messages list: each row is who spoke and the first line, where Claude is
-the one who asked and the subagent answers ("Claude: Review the branch…", "code-reviewer: Found two
-problems…"), and your screen reader reads the whole message as you arrive on it if Settings says
-so for the messages list. **Enter** reads a message in full, **Ctrl+C** copies it, the
+name. It reads like the messages list: each row is who spoke and the whole message (or its first
+line, if Settings says so for the messages list), where Claude is the one who asked and the
+subagent answers ("Claude: Review the branch…", "code-reviewer: Found two problems…"). **Enter** reads a message in full, **Ctrl+C** copies it, the
 Applications key offers both, and **Ctrl+T** shows or hides its tool activity (here only, not in
 the main window). While the subagent is still working, its new messages arrive at the end without
 moving you, and you hear "Subagent code-reviewer finished." when it ends. **Escape** goes back to
@@ -3151,8 +3152,8 @@ setting moves straight to it.
 - **Reading messages:**
     - **Open full messages as a formatted page** (Alt+P): Enter on a message opens the formatted
       page. Off, it opens the plain text box. On at first (off on Linux).
-    - **Read the whole message on each item in the messages list** (Alt+W): off, you hear only
-      each message's first line. On at first.
+    - **Read the whole message on each item in the messages list** (Alt+W): off, each item is
+      only the message's first line. On at first.
 - **Speech engine** (Alt+E): Automatic, the default, speaks through your screen reader when one
   is running, otherwise a system voice. You can also choose a screen reader (JAWS or NVDA on
   Windows, VoiceOver on a Mac) or one system voice. With both JAWS and NVDA running, choosing one

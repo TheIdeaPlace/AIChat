@@ -321,6 +321,7 @@ def tab_order(frame):
 
 
 def test_desktop_session_loads_in_the_same_window(frame, env):
+    frame.speech.full_messages_in_list = False  # rows are first lines (#799)
     add_transcript(env, "C:\\G\\Repo", "cli-a", [
         user_text("Please check the build"),
         assistant_block(text_block("It passes.\nAll green."), "m1"),
@@ -512,6 +513,7 @@ def test_missing_transcript_says_so(frame):
 
 
 def test_tool_activity_toggle_keeps_the_place(frame, env):
+    frame.speech.full_messages_in_list = False  # rows are first lines (#799)
     add_transcript(env, "C:\\G\\Repo", "cli-a", [
         user_text("q"),
         assistant_block(tool_use_block("Bash", {"command": "ls"}, "t1"), "m1"),
@@ -3430,7 +3432,8 @@ def test_screen_reader_reads_whole_messages_in_the_list(frame, env):
     select(frame, "Quiet one")
     frame.on_open_session()
     assert pump(lambda: frame._chat_loaded and frame.chat_list.GetCount() == 2)
-    assert frame.chat_list.GetString(1) == "Claude: ## Result"  # the row shows the first line
+    assert frame.chat_list.GetString(1) == (  # the same words as its name (#799)
+        "Claude: Result. It passes. tests: 352. Code block, Python, 1 line. Ship it.")
     accessible = frame.chat_list._hub_accessible
     assert accessible.GetName(2) == (wx.ACC_OK, "Claude: Result. It passes. tests: 352. "
                                                 "Code block, Python, 1 line. Ship it.")
@@ -3461,12 +3464,14 @@ def test_voiceover_reads_whole_messages_in_the_list(frame, env):
     select(frame, "Quiet one")
     frame.on_open_session()
     assert pump(lambda: frame._chat_loaded and frame.chat_list.GetCount() == 2)
-    assert frame.chat_list.GetString(1) == "Claude: ## Result"  # the row shows the first line
+    assert frame.chat_list.GetString(1) == (  # the same words as its name (#799)
+        "Claude: Result. It passes. tests: 352. Code block, Python, 1 line. Ship it.")
     _shown_for_voiceover(frame)
     assert mac_a11y.row_text(frame.chat_list, 1) == ("Claude: Result. It passes. tests: 352. "
                                                      "Code block, Python, 1 line. Ship it.")
     frame.speech.full_messages_in_list = False
-    assert mac_a11y.row_text(frame.chat_list, 1) == "Claude: ## Result"
+    frame._rebuild_chat_list(keep_key=frame._chat_keys[1])  # as Settings does (#799)
+    assert mac_a11y.row_text(frame.chat_list, 1) == "Claude: Result."
 
 
 @voiceover
@@ -4609,6 +4614,341 @@ def _load_code(frame, env):
     assert pump(lambda: frame._chat_loaded and frame.chat_list.GetCount() == 3)
 
 
+def test_a_message_rows_text_and_name_are_the_same_words(frame, env):
+    """#799: JAWS read a row's text, the raw first line ("## Results"), on
+    arriving in a chat, and its name, the whole message in words, on arrowing.
+    They're one text now; with only first lines read, the first line clean."""
+    add_transcript(env, "C:\\G\\Repo", "cli-a", [
+        user_text("How did it go?"),
+        assistant_block(text_block("## Test results\n\n**12 of 12** passed."), "m1")])
+    select(frame, "Quiet one")
+    frame.on_open_session()
+    assert pump(lambda: frame._chat_loaded and frame.chat_list.GetCount() == 2)
+    words = "Claude: Test results. 12 of 12 passed."
+    assert frame.chat_list.GetString(1) == frame._message_item_text(1) == words
+    frame.speech.full_messages_in_list = False
+    frame._rebuild_chat_list(keep_key=frame._chat_keys[1])
+    assert frame._message_item_text(1) is None  # its name is its own text
+    assert "#" not in frame.chat_list.GetString(1)
+    assert frame.chat_list.GetString(1).startswith("Claude: Test results")
+
+
+def _grow(frame, row, text="\n\nAnd more."):
+    """A piece more of the reply in ``row``, as a read of its history brings it."""
+    frame._chat_messages[row] = dataclasses.replace(
+        frame._chat_messages[row], text=frame._chat_messages[row].text + text)
+    frame._rebuild_chat_list()
+
+
+def _moved(listbox):
+    """What an arrow key sends once the selection has moved."""
+    event = wx.CommandEvent(wx.wxEVT_LISTBOX, listbox.GetId())
+    event.SetEventObject(listbox)
+    listbox.GetEventHandler().ProcessEvent(event)
+
+
+def _held_row(frame, env, monkeypatch):
+    """A reply growing under you: its row, held as it was."""
+    _load_code(frame, env)
+    monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: True)
+    frame.chat_list.SetSelection(1)
+    before = frame.chat_list.GetString(1)
+    _grow(frame, 1)
+    assert frame.chat_list.GetString(1) == before and frame._message_rows.held == 1
+    return before
+
+
+def test_the_message_you_are_on_isnt_rewritten_as_it_grows(frame, env, monkeypatch):
+    """#799: a row holds its whole message, so a reply being written would
+    change the row under focus with every piece, and be read each time. It's
+    held until you leave it; another row changes at once, and so does yours
+    when its first line changes."""
+    before = _held_row(frame, env, monkeypatch)
+    assert frame._message_item_text(1).endswith("And more.")  # read afresh on arrowing
+    # The session list being refreshed doesn't end the hold: its rows once kept
+    # what they were written from in the same place, and each wiped the other's.
+    sessions = dict(frame._row_basis)
+    frame.refresh_sessions(force=True)
+    settle(frame)
+    assert frame._row_basis.keys() >= sessions.keys() and sessions
+    _grow(frame, 1)
+    assert frame.chat_list.GetString(1) == before
+    _grow(frame, 2)
+    assert frame.chat_list.GetString(2).endswith("And more.")  # not the one you're on
+    frame.chat_list.SetSelection(0)
+    _moved(frame.chat_list)
+    assert pump(lambda: frame.chat_list.GetString(1).endswith("And more."))
+    assert frame._message_rows.held is None and frame.chat_list.GetSelection() == 0
+    frame.chat_list.SetSelection(1)
+    frame._chat_messages[1] = dataclasses.replace(frame._chat_messages[1], text="Rewritten.")
+    frame._rebuild_chat_list()
+    assert frame.chat_list.GetString(1) == "Claude: Rewritten."
+
+
+def test_a_held_row_is_written_when_find_takes_you_off_it(frame, env, monkeypatch):
+    """#799: Find moves the selection itself, with no event from the list."""
+    before = _held_row(frame, env, monkeypatch)
+    frame._find_text = "Thanks"
+    frame.find_again()
+    assert frame.chat_list.GetSelection() == 2
+    assert frame.chat_list.GetString(1) != before
+    assert frame.chat_list.GetString(1).endswith("And more.")
+
+
+def test_a_held_row_is_written_when_a_search_result_takes_you_off_it(frame, env, monkeypatch):
+    from thechatplace.search import Match
+    _held_row(frame, env, monkeypatch)
+    thanks = frame._chat_messages[2]
+    frame._go_to_match(Match(frame._open.key, "Quiet one", thanks.key, "You", "", "Thanks", 2))
+    assert frame.chat_list.GetSelection() == 2
+    assert frame.chat_list.GetString(1).endswith("And more.")
+
+
+def test_a_held_row_is_written_when_a_right_click_takes_you_off_it(frame, env, monkeypatch):
+    _held_row(frame, env, monkeypatch)
+    monkeypatch.setattr(frame.chat_list, "HitTest", lambda point: 2)
+    monkeypatch.setattr(frame.chat_list, "SetFocus", lambda: None)
+    seen = []
+    monkeypatch.setattr(frame.chat_list, "PopupMenu",
+                        lambda menu, position: seen.append(frame.chat_list.GetString(1)))
+    frame._on_message_menu(_RightClick())
+    assert len(seen) == 1 and seen[0].endswith("And more.")  # before the menu opens
+
+
+def test_a_held_row_is_written_when_the_list_loses_focus(frame, env, monkeypatch):
+    before = _held_row(frame, env, monkeypatch)
+    monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: False)
+    event = wx.FocusEvent(wx.wxEVT_KILL_FOCUS, frame.chat_list.GetId())
+    event.SetEventObject(frame.chat_list)
+    frame.chat_list.GetEventHandler().ProcessEvent(event)
+    assert frame.chat_list.GetString(1) == before  # once the focus has finished moving
+    assert pump(lambda: frame.chat_list.GetString(1).endswith("And more."))
+    assert frame.chat_list.GetSelection() == 1
+
+
+def test_a_held_row_is_written_on_the_next_refresh_if_you_left_it_quietly(frame, env, monkeypatch):
+    _held_row(frame, env, monkeypatch)
+    frame._on_chat_timer()
+    assert frame._message_rows.held == 1  # still on it
+    frame.chat_list.SetSelection(0)  # no event
+    frame._on_chat_timer()
+    assert frame.chat_list.GetString(1).endswith("And more.")
+
+
+def test_a_held_row_is_forgotten_when_another_chat_loads(frame, env, monkeypatch):
+    """#799: the write still owed for it must not put "No messages yet." over
+    the chat that's loading."""
+    _held_row(frame, env, monkeypatch)
+    frame._message_rows._moved(wx.CommandEvent())  # one is already on its way
+    monkeypatch.setattr(frame, "_refresh_chat", lambda: None)  # still loading
+    frame.open_session(frame._open)
+    assert frame._message_rows.held is None
+    wx.Yield()
+    assert list(frame.chat_list.GetStrings()) == ["Loading messages\u2026"]
+
+
+def test_messages_sharing_a_key_are_held_by_their_own_first_line(frame, env, monkeypatch):
+    """#799: text either side of a tool call is one reply's, with one key. The
+    first one's row must not be held by the other's first line."""
+    _load_code(frame, env)
+    for row, text in ((1, "One."), (2, "Two.")):
+        frame._chat_messages[row] = dataclasses.replace(
+            frame._chat_messages[row], key="shared", text=text)
+    frame._rebuild_chat_list()
+    monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: True)
+    frame.chat_list.SetSelection(1)
+    frame._chat_messages[1] = dataclasses.replace(frame._chat_messages[1], text="Changed.")
+    frame._rebuild_chat_list()
+    assert frame.chat_list.GetString(1) == "Claude: Changed."
+
+
+def test_a_queued_row_stays_put_while_the_reply_above_it_grows(frame, env, monkeypatch):
+    """#799: the queue's rows come after the conversation, and aren't rewritten
+    for it; nor is the row you're on held once a queued one goes."""
+    before = _held_row(frame, env, monkeypatch)
+    from thechatplace.transcript import QUEUED, ChatMessage
+    queued = [ChatMessage(QUEUED, "**Next** thing", key="queued:a:0")]
+    monkeypatch.setattr(frame, "_queued_rows", lambda: list(queued))
+    frame._rebuild_chat_list()
+    assert frame.chat_list.GetString(3) == "Queued: Next thing."
+    assert frame.chat_list.GetString(1) == before and frame._message_rows.held == 1
+    queued.clear()
+    frame._rebuild_chat_list()
+    assert frame.chat_list.GetCount() == 3 and frame._message_rows.held == 1
+
+
+def _words_by_thread(monkeypatch):
+    """Which thread worked out each message's words."""
+    import threading
+    from thechatplace import announce
+    worked, real = [], announce.spoken_markdown
+
+    def spoken(text, *args, **kwargs):
+        if kwargs.get("describe_code"):
+            worked.append((text, threading.current_thread() is threading.main_thread()))
+        return real(text, *args, **kwargs)
+    monkeypatch.setattr(announce, "spoken_markdown", spoken)
+    return worked
+
+
+def test_a_chats_words_are_worked_out_where_its_read(frame, env, monkeypatch):
+    """#799: never on the window's thread, as it loads, as tool activity is
+    turned on and off, or as Settings changes what a row is. Settings sets the
+    rows once and keeps your place."""
+    from thechatplace.ui import main_frame
+    worked = _words_by_thread(monkeypatch)
+    add_transcript(env, "C:\\G\\Repo", "cli-a", [
+        user_text("The question"),
+        assistant_block(tool_use_block("Bash", {"command": "pytest -q"}, "t1"), "m1"),
+        tool_result("t1", "12 passed"),
+        assistant_block(text_block("## Result\n\nPassed"), "m2"), user_text("Last words")])
+    select(frame, "Quiet one")
+    frame.on_open_session()
+    assert pump(lambda: frame._chat_loaded and frame.chat_list.GetCount() == 3)
+    texts = ("The question", "12 passed", "## Result\n\nPassed", "Last words")
+
+    def ours():
+        return [entry for entry in worked if entry[0].endswith(texts)]
+    assert len(ours()) == 4  # the hidden tool result's too
+    frame._set_activity(True)
+    assert frame.chat_list.GetCount() == 5
+    frame._set_activity(False)
+    frame._set_activity(True)
+    frame._set_activity(False)
+    frame.chat_list.SetSelection(1)
+
+    class Picks(main_frame.SettingsDialog):
+        def ShowModal(self):
+            self.whole_in_list.SetValue(not self.whole_in_list.GetValue())
+            return wx.ID_OK
+    monkeypatch.setattr(main_frame, "SettingsDialog", Picks)
+    rewritten = []
+    monkeypatch.setattr(frame.chat_list, "SetString", lambda *a: rewritten.append(a))
+    frame.on_settings()
+    assert list(frame.chat_list.GetStrings()) == ["You: The question", "Claude: Result.",
+                                                  "You: Last words"]
+    assert frame.chat_list.GetSelection() == 1
+    frame.on_settings()
+    assert frame.chat_list.GetString(1) == "Claude: Result. Passed."
+    assert frame.chat_list.GetSelection() == 1 and rewritten == []
+    assert len(ours()) == 4 and not any(main for _text, main in ours())
+
+
+def test_settings_keeps_your_row_when_two_messages_share_a_key(frame, env, monkeypatch):
+    """#799: text either side of a tool call is one reply's, with one key."""
+    from thechatplace.ui import main_frame
+    _load_code(frame, env)
+    frame._chat_timer.Stop()
+    for row, text in ((1, "One."), (2, "Two.")):
+        frame._chat_messages[row] = dataclasses.replace(
+            frame._chat_messages[row], key="shared", text=text)
+    frame._rebuild_chat_list()
+    frame.chat_list.SetSelection(2)
+
+    class Picks(main_frame.SettingsDialog):
+        def ShowModal(self):
+            self.whole_in_list.SetValue(not self.whole_in_list.GetValue())
+            return wx.ID_OK
+    monkeypatch.setattr(main_frame, "SettingsDialog", Picks)
+    frame.on_settings()
+    assert not frame.speech.full_messages_in_list
+    assert frame.chat_list.GetSelection() == 2
+    frame.on_settings()
+    assert frame.chat_list.GetSelection() == 2
+
+
+def test_a_read_fills_a_dict_of_its_own(frame, env, monkeypatch):
+    """#799: a real read, stopped with its words worked out and not yet handed
+    over. The list's own dict mustn't have them, nor lose them when it's
+    refilled meanwhile; they arrive with the read, worked out once."""
+    from thechatplace.ui import main_frame
+    path = add_transcript(env, "C:\\G\\Repo", "cli-a", [
+        user_text("q"), assistant_block(text_block("First"), "m1")])
+    select(frame, "Quiet one")
+    frame.on_open_session()
+    assert pump(lambda: frame._chat_loaded and not frame._reader_busy)
+    frame._chat_timer.Stop()
+    worked = _words_by_thread(monkeypatch)
+    ready, release, real = threading.Event(), threading.Event(), main_frame.prepare_words
+
+    def prepare(messages, words):
+        real(messages, words)
+        ready.set()
+        assert release.wait(20)
+    monkeypatch.setattr(main_frame, "prepare_words", prepare)
+    with open(path, "a", encoding="utf-8") as handle:
+        handle.write("\n".join(lines(assistant_block(text_block("Brand new"), "m2"))) + "\n")
+    frame._refresh_chat()
+    try:
+        assert ready.wait(20)
+        listed = frame._message_rows.known
+
+        def has_it(known):
+            return any("Brand new" in key for key in known)
+        assert not has_it(listed)
+        frame._rebuild_chat_list()
+        assert not has_it(frame._message_rows.known) and frame.chat_list.GetCount() == 2
+    finally:
+        release.set()
+    assert pump(lambda: frame.chat_list.GetCount() == 3)
+    assert frame.chat_list.GetString(2) == "Claude: Brand new."
+    assert has_it(frame._message_rows.known) and not has_it(listed)
+    assert [main for text, main in worked if text == "Brand new"] == [False]
+
+
+def test_words_worked_out_as_the_list_changes_arent_lost(frame, env, monkeypatch):
+    """#799: the read has a dict of its own, as filling the list makes a new one."""
+    from thechatplace.transcript import ASSISTANT, ChatMessage
+    from thechatplace.ui.message_rows import prepare_words
+    _load_code(frame, env)
+    worked = _words_by_thread(monkeypatch)
+    new = ChatMessage(ASSISTANT, "Brand new", key="new")
+    words = dict(frame._message_rows.known)
+    frame._rebuild_chat_list()  # while the read is still going
+    prepare_words([new], words)
+    frame._apply_chat(frame._open_generation, True, [*frame._chat_messages, new], 0, None,
+                      words=words)
+    assert frame.chat_list.GetString(3) == "Claude: Brand new."
+    assert [text for text, _main in worked].count("Brand new") == 1
+
+
+def test_a_very_long_message_is_cut_in_its_row_and_whole_in_its_name(frame, env):
+    """#799: Windows draws a very long row as a blank one."""
+    from thechatplace.ui.message_rows import ROW_LIMIT, shown_text
+    add_transcript(env, "C:\\G\\Repo", "cli-a", [
+        user_text("q"), assistant_block(text_block("word " * 15_000 + "end"), "m1")])
+    select(frame, "Quiet one")
+    frame.on_open_session()
+    assert pump(lambda: frame._chat_loaded and frame.chat_list.GetCount() == 2)
+    row, name = frame.chat_list.GetString(1), frame._message_item_text(1)
+    assert len(row) <= ROW_LIMIT and row.endswith("word…") and name.endswith("word end.")
+    assert name.startswith(row[:-1])
+    # As Windows counts them: an emoji is two.
+    emoji = shown_text("\U0001F600" * 40_000)
+    assert len(emoji.encode("utf-16-le")) // 2 <= ROW_LIMIT and emoji.endswith("\U0001F600…")
+    assert shown_text("a" * ROW_LIMIT) == "a" * ROW_LIMIT
+    # The same row again isn't a change: nothing is rewritten.
+    written = []
+    frame.chat_list.SetString = lambda *args: written.append(args)
+    frame._rebuild_chat_list()
+    del frame.chat_list.SetString
+    assert written == []
+
+
+def test_a_tool_rows_command_is_exactly_as_it_was_run(frame, env):
+    """#799: a stop after it, and no star in it, as if that's what was run."""
+    add_transcript(env, "C:\\G\\Repo", "cli-a", [
+        user_text("q"), assistant_block(tool_use_block("Bash", {"command": "pytest -q *.py"}, "t1"), "m1"),
+        assistant_block(text_block("Passed"), "m2")])
+    select(frame, "Quiet one")
+    frame.on_open_session()
+    assert pump(lambda: frame._chat_loaded and frame.chat_list.GetCount() == 2)
+    frame._set_activity(True)
+    rows = list(frame.chat_list.GetStrings())
+    assert rows[1:] == ["Tool: Bash: pytest -q *.py", "Claude: Passed."]
+    assert frame._message_item_text(1) == rows[1]
+
+
 def test_code_blocks_are_described_listed_and_copied(frame, env, monkeypatch):
     _load_code(frame, env)
     assert frame._message_item_text(1) == ("Claude: Two ways. Code block, Python, 1 line. or. "
@@ -5004,6 +5344,7 @@ def test_empty_parts_and_the_update_button_going_away(frame, env):
 
 
 def test_queued_messages_are_in_the_list_to_edit_or_remove(frame, env, fake_runner, monkeypatch):
+    frame.speech.full_messages_in_list = False  # rows are first lines (#799)
     _start(frame, fake_runner)
     for text in ("second", "third"):
         frame.reply_text.SetValue(text)
@@ -5066,6 +5407,7 @@ def test_queued_before_the_transcript_exists_is_not_acted_on(frame, env, fake_ru
 
 def test_new_messages_go_in_above_the_queue_without_rewriting_the_list(
         frame, env, fake_runner, monkeypatch):
+    frame.speech.full_messages_in_list = False  # rows are first lines (#799)
     path = add_transcript(env, "C:\\G\\Scratch", "own-1", [user_text("first")])
     _start(frame, fake_runner)
     frame._refresh_chat()
@@ -13974,6 +14316,7 @@ def test_agent_conversation_dialog_keeps_choices_as_chats_change(app, monkeypatc
     finally:
         parent.Destroy()
 def test_copilot_history_opens_read_only_from_its_session_folder(frame, tmp_path):
+    frame.speech.full_messages_in_list = False  # rows are first lines (#799)
     import json
     from thechatplace.providers.claude import ClaudeConversations
     from thechatplace.providers.copilot import CopilotProvider
@@ -15927,6 +16270,7 @@ def test_steer_on_a_queued_message_after_the_turn_ended_says_so(frame, env, fake
 
 def test_a_steered_message_is_a_row_until_the_chat_has_it(frame, env, fake_runner):
     # Readable once sent, like a queued message (#238).
+    frame.speech.full_messages_in_list = False  # rows are first lines (#799)
     from thechatplace.transcript import USER, ChatMessage
     _start_steering(frame, fake_runner)
     frame.reply_text.SetValue("Also update the README")
