@@ -4790,9 +4790,10 @@ class PromptEditDialog(wx.Dialog):
 class ExpressReplyDialog(wx.Dialog):
     """Express's reply box (#737): R on a chat in Express. Its title and its
     box's label name the chat it goes to ("Reply to Release notes (Claude)"),
-    so you always know where the text is going. Enter sends, as in the
-    Answer dialog's boxes, and Shift+Enter starts a new line; Escape or
-    Cancel leaves it.
+    so you always know where the text is going. It has the reply box's keys:
+    Enter starts a new line and Ctrl+Enter (or Send) sends. It had the Answer
+    dialog's at first, where Enter sends, and messages went before they were
+    finished. Escape or Cancel leaves it.
 
     ``send(text)`` sends it and says so; True closes the dialog, False keeps
     the text here (why it didn't go has been said), so it's never lost.
@@ -4831,11 +4832,13 @@ class ExpressReplyDialog(wx.Dialog):
         self.text.SetInsertionPointEnd()
 
     def _on_key(self, event):
-        if answer_box_key(event, (self.text,), self.send_btn):
+        if (event.GetKeyCode() in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER)
+                and event.GetModifiers() == wx.MOD_CONTROL):
+            self.on_send()
             return
         if press_focused_button_on_a_mac(event):
             return
-        event.Skip()
+        event.Skip()  # Enter too: the box starts the new line itself
 
     def on_send(self):
         text = self.text.GetValue().strip()

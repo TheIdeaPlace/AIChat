@@ -52,7 +52,7 @@ This guide uses Windows key names. On a Mac, use Command (Cmd) for Ctrl, Option 
 | Up, Down, Home and End in Express | Move between the chats, each read with what it's doing and its newest line |
 | Enter in Express | Open that chat |
 | Shift+Enter in Express | Read that chat's whole latest reply |
-| R in Express | Reply to that chat, in a box named for it: Enter sends, Shift+Enter starts a new line, and you stay in Express |
+| R in Express | Reply to that chat, in a box named for it: Ctrl+Enter sends, Enter starts a new line, and you stay in Express |
 | Ctrl+C in Express | Copy that chat's latest reply |
 | Escape in Express | Back to the session list, on the Express row |
 

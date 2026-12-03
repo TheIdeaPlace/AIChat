@@ -190,7 +190,7 @@ SHORTCUTS = [
                                               "it's doing and its newest line"),
         ("Enter in Express", "Open that chat"),
         ("Shift+Enter in Express", "Read that chat's whole latest reply"),
-        ("R in Express", "Reply to that chat, in a box named for it: Enter sends, Shift+Enter "
+        ("R in Express", "Reply to that chat, in a box named for it: Ctrl+Enter sends, Enter "
                          "starts a new line, and you stay in Express"),
         ("Ctrl+C in Express", "Copy that chat's latest reply"),
         ("Escape in Express", "Back to the session list, on the Express row"),

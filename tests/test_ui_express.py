@@ -1,5 +1,6 @@
 """Express (#737) in the window: the pinned row, the list, its keys and R.
 These tests construct windows: run them in the VM or CI only."""
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -13,6 +14,7 @@ from thechatplace import express as express_text  # noqa: E402
 from thechatplace.express import EXPRESS_KEY  # noqa: E402
 from thechatplace.sessions import SORT_VALUES  # noqa: E402
 from thechatplace.ui import express as express_ui  # noqa: E402
+from thechatplace.ui.dialogs import ExpressReplyDialog  # noqa: E402
 
 
 def replies(env):
@@ -711,6 +713,67 @@ def test_a_refresh_during_a_reply_keeps_you_on_your_chat(frame, env, monkeypatch
     frame.express_reply()
     assert seen == [True] and still_on(frame, key)
     assert focus["window"] is frame.chat_list
+
+
+@pytest.mark.skipif(sys.platform == "darwin", reason="a Mac's CI runner may not let a test post keys")
+def test_enter_starts_a_new_line_in_the_reply_box_and_ctrl_enter_sends(frame):
+    """Real keys, as in the reply box: Enter sent here at first, and messages
+    went before they were finished."""
+    sent, seen = [], {}
+    frame.Show()
+    frame.Raise()
+    pump(lambda: False, timeout=0.2)
+    box = ExpressReplyDialog(frame, "Reply to Quiet one (Claude)",
+                             lambda text: sent.append(text) or True)
+    keys = wx.UIActionSimulator()
+
+    def finished():
+        seen["after Enter"] = (box.text.GetValue().splitlines(), list(sent))
+        keys.Char(wx.WXK_RETURN, wx.MOD_CONTROL)
+
+    def second_line():
+        keys.Char(ord("B"))
+        wx.CallLater(500, finished)
+
+    def enter():
+        keys.Char(wx.WXK_RETURN)
+        wx.CallLater(500, second_line)
+
+    def start():
+        seen["focus"] = wx.Window.FindFocus() is box.text
+        keys.Char(ord("A"))
+        wx.CallLater(500, enter)
+    wx.CallLater(500, start)
+    guard = wx.CallLater(10000, lambda: box.EndModal(wx.ID_ABORT))
+    try:
+        result = box.ShowModal()
+    finally:
+        guard.Stop()
+        box.Destroy()
+    assert seen["focus"]
+    lines, sent_by_then = seen["after Enter"]
+    assert [line.lower() for line in lines] == ["a", "b"] and sent_by_then == []
+    assert result == wx.ID_OK
+    assert [text.lower().splitlines() for text in sent] == [["a", "b"]]
+
+
+@pytest.mark.parametrize("code", [wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER], ids=["Enter", "keypad"])
+@pytest.mark.parametrize("ctrl, shift, sends", [(False, False, False), (False, True, False),
+                                                (True, False, True), (True, True, False)])
+def test_only_ctrl_enter_sends_from_the_express_reply_box(frame, code, ctrl, shift, sends):
+    sent = []
+    box = ExpressReplyDialog(frame, "Reply to Quiet one (Claude)",
+                             lambda text: bool(sent.append(text)), text="Half a thought")
+    try:
+        event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+        event.SetKeyCode(code)
+        event.SetControlDown(ctrl)
+        event.SetShiftDown(shift)
+        box._on_key(event)
+        assert sent == (["Half a thought"] if sends else [])
+        assert event.GetSkipped() is not sends  # the box has every other Enter
+    finally:
+        box.Destroy()
 
 
 @pytest.mark.parametrize("where", [None, "session_list", "chat_list"])

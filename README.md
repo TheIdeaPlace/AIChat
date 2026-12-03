@@ -165,8 +165,9 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   Express row; Express stays in the messages until you open a chat, and Enter on its row comes
   back to it, in order again.
 - **R** opens a small box titled "Reply to Release notes (Claude)", the same words as its text
-  box's name, so you always know where it's going. Enter sends it (Shift+Enter starts a new
-  line), the chat starts working, and you're back in Express on the same chat. If it can't be
+  box's name, so you always know where it's going. Ctrl+Enter or Send sends it (Enter starts a
+  new line, as in the reply box), the chat starts working, and you're back in Express on the same
+  chat. If it can't be
   sent, the box stays open with your text in it and you hear why. A Codex or Copilot chat that
   isn't ready yet is got ready first, and the message goes as soon as it is; if that fails, it's
   put in that chat's reply box. On a chat you can't reply to here (a desktop app, Cowork or
