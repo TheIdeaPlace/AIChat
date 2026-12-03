@@ -170,7 +170,11 @@ class _TextBoxAccessible(_NamedAccessible):
         # Lines as Windows' own box gives them: "\r" in a rich edit box, "\r\n"
         # in a plain one (checked in the VM). wx's GetValue has "\n".
         newline = "\r" if is_rich_box(box) else "\r\n"
-        return (wx.ACC_OK, box.GetValue().replace("\n", newline))
+        # A TypingBox's own text, as Windows' box has it: its GetValue gives
+        # a line break for Shift+Enter's vertical tab (#841), which is only
+        # for what the app reads, not for what a screen reader is given.
+        raw = getattr(box, "raw_value", None)
+        return (wx.ACC_OK, (raw() if callable(raw) else box.GetValue()).replace("\n", newline))
 
 
 def text_box_state(box: wx.TextCtrl) -> int:

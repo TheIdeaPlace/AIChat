@@ -53,6 +53,11 @@ def test_shift_enter_in_the_reply_box_sends_a_line_break(frame, env, fake_runner
         assert pump(ready), (raw(box), wx.Window.FindFocus())
         keys.Char(key, modifiers)
     assert pump(lambda: len(raw(box)) == 3), repr(raw(box))
+    if sys.platform == "win32":
+        # Shift arrived, and the box has its own character, as typed by hand;
+        # a screen reader is still given it, as by Windows' own box.
+        assert raw(box).lower() == "a\vb"
+        assert box.GetAccessible().GetValue(0) == (wx.ACC_OK, raw(box))
     # What's read out of the box, and so sent and kept as a draft.
     assert box.GetValue().lower() == "a\nb"
     frame.on_send()
@@ -92,11 +97,13 @@ def test_shift_enter_in_a_prompts_text_saves_a_line_break(frame):
     guard = wx.CallLater(30000, lambda: dialog.EndModal(wx.ID_ABORT))
     try:
         result = dialog.ShowModal()
-        values = dialog.values()
+        values, typed = dialog.values(), raw(dialog.text)
     finally:
         seen["over"] = True
         guard.Stop()
         dialog.Destroy()
     assert "stuck" not in seen, seen
     assert not steps and result == wx.ID_OK
+    if sys.platform == "win32":
+        assert typed.lower() == "a\vb"  # Shift arrived: the box's own character
     assert (values[0], values[1].lower()) == ("Two lines", "a\nb")
