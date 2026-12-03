@@ -938,8 +938,8 @@ Pressing Enter on the chat that's already loaded takes you back to where you wer
 The newest message is last, and you start on it. Each line is "You:" or the provider's name,
 such as "Claude:" or "Codex:", and the **whole message** in words. On screen it's cut off at the
 list's edge. Headings and list items are sentences, and a code block is what it is, such as "Code
-block, Python, 14 lines". With Show Tool Activity on, a command keeps every character, such as
-stars and underscores. If you'd rather have just the first line, turn that off in Settings,
+block, Python, 14 lines". With Show Tool Activity on, marks such as stars, underscores, pipes and
+backticks stay in a command. If you'd rather have just the first line, turn that off in Settings,
 Reading messages. While a reply is being written, the line you're on stays as it is until you
 leave it, unless the message's first line changes.
 

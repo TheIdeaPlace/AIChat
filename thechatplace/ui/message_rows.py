@@ -45,7 +45,8 @@ def prepare_words(messages: Iterable[ChatMessage], known: Dict[tuple, Tuple[str,
         if key in known:
             continue
         if message.kind == TOOL:
-            # A command is exactly as it was run: its stars, underscores, pipes
+            # A tool row's text is as the transcript's reader made it (a Claude
+            # command's description or the command, cut short): its stars, underscores, pipes
             # and backticks aren't markdown, and it isn't a sentence. Only its
             # line breaks go, as a row is one line.
             whole = " ".join(filter(None, map(str.strip, message.text.splitlines())))

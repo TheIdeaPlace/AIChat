@@ -4834,6 +4834,68 @@ def test_a_chats_words_are_worked_out_where_its_read(frame, env, monkeypatch):
     assert len(ours()) == 4 and not any(main for _text, main in ours())
 
 
+def test_settings_keeps_your_row_when_two_messages_share_a_key(frame, env, monkeypatch):
+    """#799: text either side of a tool call is one reply's, with one key."""
+    from thechatplace.ui import main_frame
+    _load_code(frame, env)
+    frame._chat_timer.Stop()
+    for row, text in ((1, "One."), (2, "Two.")):
+        frame._chat_messages[row] = dataclasses.replace(
+            frame._chat_messages[row], key="shared", text=text)
+    frame._rebuild_chat_list()
+    frame.chat_list.SetSelection(2)
+
+    class Picks(main_frame.SettingsDialog):
+        def ShowModal(self):
+            self.whole_in_list.SetValue(not self.whole_in_list.GetValue())
+            return wx.ID_OK
+    monkeypatch.setattr(main_frame, "SettingsDialog", Picks)
+    frame.on_settings()
+    assert not frame.speech.full_messages_in_list
+    assert frame.chat_list.GetSelection() == 2
+    frame.on_settings()
+    assert frame.chat_list.GetSelection() == 2
+
+
+def test_a_read_fills_a_dict_of_its_own(frame, env, monkeypatch):
+    """#799: a real read, stopped with its words worked out and not yet handed
+    over. The list's own dict mustn't have them, nor lose them when it's
+    refilled meanwhile; they arrive with the read, worked out once."""
+    from thechatplace.ui import main_frame
+    path = add_transcript(env, "C:\\G\\Repo", "cli-a", [
+        user_text("q"), assistant_block(text_block("First"), "m1")])
+    select(frame, "Quiet one")
+    frame.on_open_session()
+    assert pump(lambda: frame._chat_loaded and not frame._reader_busy)
+    frame._chat_timer.Stop()
+    worked = _words_by_thread(monkeypatch)
+    ready, release, real = threading.Event(), threading.Event(), main_frame.prepare_words
+
+    def prepare(messages, words):
+        real(messages, words)
+        ready.set()
+        assert release.wait(20)
+    monkeypatch.setattr(main_frame, "prepare_words", prepare)
+    with open(path, "a", encoding="utf-8") as handle:
+        handle.write("\n".join(lines(assistant_block(text_block("Brand new"), "m2"))) + "\n")
+    frame._refresh_chat()
+    try:
+        assert ready.wait(20)
+        listed = frame._message_rows.known
+
+        def has_it(known):
+            return any("Brand new" in key for key in known)
+        assert not has_it(listed)
+        frame._rebuild_chat_list()
+        assert not has_it(frame._message_rows.known) and frame.chat_list.GetCount() == 2
+    finally:
+        release.set()
+    assert pump(lambda: frame.chat_list.GetCount() == 3)
+    assert frame.chat_list.GetString(2) == "Claude: Brand new."
+    assert has_it(frame._message_rows.known) and not has_it(listed)
+    assert [main for text, main in worked if text == "Brand new"] == [False]
+
+
 def test_words_worked_out_as_the_list_changes_arent_lost(frame, env, monkeypatch):
     """#799: the read has a dict of its own, as filling the list makes a new one."""
     from thechatplace.transcript import ASSISTANT, ChatMessage

@@ -3215,6 +3215,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 newest = next((i for i in range(len(visible) - 1, -1, -1)
                                if visible[i].kind not in TAIL_KINDS), len(lines) - 1)
                 self.chat_list.SetSelection(newest)
+            elif keys == old_keys and 0 <= index < len(keys) and keys[index] == selected_key:
+                # The same messages: the same row, as two can share a key
+                # (text either side of a tool call).
+                self.chat_list.SetSelection(index)
             elif selected_key in keys:
                 self.chat_list.SetSelection(keys.index(selected_key))
             else:
