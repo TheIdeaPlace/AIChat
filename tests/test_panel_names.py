@@ -62,8 +62,6 @@ def test_the_main_windows_panels_have_no_name_in_msaa_or_ui_automation(frame):
 def test_naming_a_box_unnames_every_panel_around_it_but_not_the_dialog(app):
     dialog = wx.Dialog(None, title="Panels probe")
     try:
-        # A label just before it: Windows names some windows by that.
-        wx.StaticText(dialog, label="Before:")
         area = wx.ScrolledWindow(dialog)
         inner = wx.Panel(area)
         titled = wx.Panel(inner)
@@ -74,7 +72,13 @@ def test_naming_a_box_unnames_every_panel_around_it_but_not_the_dialog(app):
         set_accessible_name(box, "Notes")
         assert (area.GetLabel(), inner.GetLabel()) == ("", "")
         assert dialog.GetTitle() == "Panels probe" and titled.GetLabel() == "Named on purpose"
-        found = _asked_from_outside([area.GetHandle(), inner.GetHandle()])
-        assert [names[1::2] for names in found.values()] == [("", ""), ("", "")]
+        # Windows' own rule, so test_layout.py's check stays true: a plain
+        # window with no text takes the label just before it as its name.
+        wx.StaticText(dialog, label="Before:")
+        after = wx.Panel(dialog)
+        set_accessible_name(wx.TextCtrl(after), "Other notes")
+        found = _asked_from_outside([area.GetHandle(), inner.GetHandle(), after.GetHandle()])
+        assert [names[1::2] for names in found.values()] == [
+            ("", ""), ("", ""), ("Before:", "Before:")]
     finally:
         dialog.Destroy()
