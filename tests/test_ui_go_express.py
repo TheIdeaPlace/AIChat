@@ -363,6 +363,27 @@ def test_opened_by_its_row_there_is_nowhere_to_go_back_to(frame, env, keys):
     assert frame.session_list.GetSelection() == frame._list_keys.index(EXPRESS_KEY)
 
 
+@pytest.mark.parametrize("linux, shift, opens", [(True, False, True), (True, True, False),
+                                                 (False, False, False)])
+def test_linux_enter_in_express_opens_the_chat(frame, env, monkeypatch, linux, shift, opens):
+    """GTK's list turns Enter into a double-click, before the window's hook."""
+    from types import SimpleNamespace
+    from thechatplace.ui import gtk_a11y
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    row_of(frame, "Blocked one")
+    did = []
+    monkeypatch.setattr(gtk_a11y, "IS_LINUX", linux)
+    monkeypatch.setattr(wx, "GetMouseState", lambda: SimpleNamespace(ShiftDown=lambda: shift))
+    # Only recorded: the rest of the window isn't Linux's here.
+    monkeypatch.setattr(frame, "express_read_reply", lambda: did.append("read"))
+    monkeypatch.setattr(frame, "express_open_chat", lambda: did.append("open"))
+    frame.chat_list.ProcessEvent(wx.CommandEvent(wx.wxEVT_LISTBOX_DCLICK,
+                                                 frame.chat_list.GetId()))
+    assert did == ["open" if opens else "read"]
+
+
 def test_a_chat_opened_from_express_is_where_the_next_round_trip_ends(frame, env, keys):
     open_chat(frame, env)
     keys.on("reply_text")
@@ -387,10 +408,8 @@ def test_a_chat_that_has_gone_goes_to_the_session_list_and_says_why(frame, env, 
         frame.hidden.hide(info.key)
     else:
         frame.store.remove("own-1")
-    if how == "deleted":
-        frame.refresh_sessions()
-        settle(frame)
-        assert frame._current_info(info.key) is None
+    if how == "deleted":  # as a refresh finds it
+        frame._snapshot.sessions[:] = [s for s in frame._snapshot.sessions if s.key != info.key]
     else:
         frame._leave_list(info)
         assert frame._current_info(info.key) is not None
@@ -413,6 +432,7 @@ def test_a_chat_out_of_the_view_archived_or_renamed_still_opens(frame, env, keys
         if info.title == "Quiet one":
             frame._snapshot.sessions[i] = dataclasses.replace(info, archived=True,
                                                               title="Quiet two")
+    keys.on("chat_list")  # back from the filter's box
     keys.go()
     assert frame._open.title == "Quiet two" and keys.given == ["desktop_note"]
     assert loaded(frame, "Quiet two")

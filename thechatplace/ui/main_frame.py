@@ -923,7 +923,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         vsizer.Add(self.chat_list, 2, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
         self.chat_list.Bind(wx.EVT_CONTEXT_MENU, self._on_message_menu)
         set_voiceover_menu(self.chat_list, self._on_message_menu)
-        self.chat_list.Bind(wx.EVT_LISTBOX_DCLICK, lambda e: self.on_read_message())
+        self.chat_list.Bind(wx.EVT_LISTBOX_DCLICK, self._express_activated)
         # The list's name says the chat's state; a change waits while you're
         # in the list (_update_messages_label) and is made on leaving it.
         self._pending_messages_label: Optional[str] = None

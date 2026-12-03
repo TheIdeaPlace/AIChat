@@ -34,7 +34,7 @@ from ..sessions import (EXPRESS_FIELD_IDS, EXPRESS_FIELDS, DEFAULT_EXPRESS_FIELD
                         clean_express_fields,
                         field_short_name, in_view)
 from ..transcript import ASSISTANT, ChatMessage
-from . import mac_a11y
+from . import gtk_a11y, mac_a11y
 from .a11y import refresh_list_item, select_row, set_accessible_name, set_row_text
 from .dialogs import ContinueHereQuestionDialog, ExpressReplyDialog, SessionColumnsDialog
 
@@ -669,6 +669,17 @@ class ExpressView:
             self._express_copy()
             return True
         return False
+
+    def _express_activated(self, _event):
+        """A double-click in the messages list: the message, read in full. On
+        Linux it's also how Enter arrives, as GTK's list takes the key before
+        the window's hook: in Express, Enter read the latest reply there
+        instead of opening the chat (#824). Shift+Enter still reads it."""
+        if (self._express_open and gtk_a11y.IS_LINUX
+                and not wx.GetMouseState().ShiftDown()):
+            self.express_open_chat()
+        else:
+            self.on_read_message()
 
     def express_open_chat(self):
         """Enter: the chat, opened as Enter on it in the session list opens it."""
