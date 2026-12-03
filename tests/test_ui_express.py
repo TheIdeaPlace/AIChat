@@ -793,6 +793,9 @@ def test_a_chat_whose_status_leaves_the_view_stays_while_you_are_on_it(frame, en
     frame.hidden.show(key)
     _set_chat(frame, "Blocked one", state=NEEDS_YOU)
     frame._express_fill()
+    if where is None:  # elsewhere: not meant by a command until you've heard it
+        assert frame._express_selected() is None
+    frame._express_focused(wx.FocusEvent(wx.wxEVT_SET_FOCUS))  # back in the list
     assert frame._express_keys == [key] and still_on(frame, key)
     frame._express_fill()
     frame.speech.session_view = VIEW_WORKING

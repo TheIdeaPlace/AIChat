@@ -824,6 +824,12 @@ The main window, about 986 by 713, titled "Express — The Chat Place". In the s
 
 **What looks off:** The Express rows run past the list's right edge, as the session list's long rows do; a screen reader reads the whole row.
 
+## express-continue: Express, R on a chat you can't reply to here (#737)
+
+A small dialog, 506 by 197 in the picture, titled "Reply to Fix the flaky upload test (Claude)". A five-line paragraph, 480 wide, says the session belongs to the Claude desktop app, that The Chat Place only reads it, what Open in Claude does, and that Continue Here starts a copy you can reply to. A blank line under it comes before "Continue it here, as a copy you can reply to?" "Continue Here..." (C underlined) and "Cancel" are at the bottom right. Cancel has the focus and is the default, outlined in blue. All the text shows whole. Text is #000000 on #F0F0F0 (18.4:1), and the blue outline is #006BBE on #F0F0F0 (4.8:1). In High Contrast Aquatic the dialog is near-black with white text (16.3:1), Continue Here is outlined in white, and Cancel is filled aqua (#8EE3F0) with dark text (#263B50, 7.9:1) and a dotted focus outline. Seen in light-100 and hc-aquatic-100 at commit 0d487124.
+
+**What looks off:** Nothing.
+
 ## express-reply: Express, R: the reply box for one chat (#737)
 
 A 546 by 313 dialog titled "Reply to Visual probe (Claude)". The same words label a multi-line text box, with its caret at the start and a scroll bar, filling most of the dialog. Send (default, S underlined) and Cancel are at the bottom right. Seen in light-100 and hc-aquatic-100 at commit 3b9e290c; in High Contrast Aquatic the box and buttons are white-outlined on near-black.

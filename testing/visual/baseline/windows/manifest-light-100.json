@@ -2162,6 +2162,20 @@
    "capture": "PrintWindow",
    "problems": [],
    "about": "Express's reply box (R), named for its chat"
+  },
+  "express-continue": {
+   "kind": "dialog",
+   "png": "express-continue-light-100.png",
+   "json": "express-continue-light-100.json",
+   "title": "Reply to Fix the flaky upload test (Claude)",
+   "class": "ContinueHereQuestionDialog",
+   "size": [
+    520,
+    204
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Express's R on a chat that can't be replied to: Continue Here or Cancel"
   }
  },
  "seconds": 278.6,
