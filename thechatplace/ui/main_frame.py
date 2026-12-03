@@ -9693,13 +9693,15 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._select_open_row()
 
     def _select_open_row(self) -> None:
-        """The session list's selection, and Windows' caret, on the open chat's
-        row, or Express's when it's open. Nothing is touched if they're there
-        already, or if the list doesn't have the row: no chat is open, or the
-        view or filter leaves it out."""
+        """The session list's selection, and Windows' caret or GTK's cursor, on
+        the open chat's row, or Express's when it's open. Nothing is touched if
+        they're there already, or if the list doesn't have the row: no chat is
+        open, or the view or filter leaves it out."""
         key = EXPRESS_KEY if self._express_open else self._open.key if self._open else None
         if key in self._list_keys:
-            select_row(self.session_list, self._list_keys.index(key))
+            row = self._list_keys.index(key)
+            select_row(self.session_list, row)
+            gtk_a11y.set_list_cursor(self.session_list, row)
 
     def _on_list_key_up(self, event: wx.KeyEvent):
         self._list_end_held = None

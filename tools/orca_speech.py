@@ -181,6 +181,9 @@ STEPS = [
     Step("Your message, from another chat's row", ["ctrl+3"], expect=["Your message"]),
     Step("Alt+L from the message box, the open chat's row", ["alt+l"], expect=["Visual probe"],
          refuse=["Fix the flaky upload test", "scroll pane"]),
+    # The arrow keys go on from that row, not from the one left.
+    Step("Up from the open chat's row", ["Up"], expect=["Fix the flaky upload test"]),
+    Step("Alt+L, the open chat's row once more", ["alt+l"], expect=["Visual probe"]),
     Step("back in the messages", ["ctrl+2"], expect=["Messages in Visual probe"]),
     Step("F10, the menu bar", ["F10"], expect=["File", "menu"]),
     Step("menu closed, back in the messages", ["Escape"], expect=["Messages in Visual probe"]),

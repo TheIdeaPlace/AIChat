@@ -109,6 +109,17 @@ def _load():
             atk.atk_table_ref_at.argtypes = [vp, i, i]
             atk.atk_table_get_type.restype = ctypes.c_size_t
             gobject.g_object_unref.argtypes = [vp]
+            gtk.gtk_tree_view_get_type.restype = ctypes.c_size_t
+            gtk.gtk_tree_view_get_cursor.restype = None
+            gtk.gtk_tree_view_get_cursor.argtypes = [vp, ctypes.POINTER(vp), vp]
+            gtk.gtk_tree_view_set_cursor.restype = None
+            gtk.gtk_tree_view_set_cursor.argtypes = [vp, vp, vp, i]
+            gtk.gtk_tree_path_new_from_string.restype = vp
+            gtk.gtk_tree_path_new_from_string.argtypes = [cp]
+            gtk.gtk_tree_path_get_indices.restype = ctypes.POINTER(i)
+            gtk.gtk_tree_path_get_indices.argtypes = [vp]
+            gtk.gtk_tree_path_free.restype = None
+            gtk.gtk_tree_path_free.argtypes = [vp]
             # Variadic: its arguments are given types at each call.
             gobject.g_signal_emit_by_name.restype = None
             _libs = (gtk, atk, gobject, glib)
@@ -302,6 +313,53 @@ def focus_inside(window) -> bool:
         gtk.gtk_widget_set_can_focus(outer, False)
         return True
     except Exception:  # noqa: BLE001 - never break the window over an access key
+        return False
+
+
+def list_cursor(listbox) -> int | None:
+    """The row GTK's cursor is on in `listbox`: the one the arrow keys move
+    from and Orca follows, and not always the selected one
+    (``set_list_cursor``). None off Linux, or with no cursor."""
+    if not IS_LINUX:
+        return None
+    try:
+        libs = _load()
+        tree = _target(listbox) if libs else None
+        if tree is None or not libs[2].g_type_check_instance_is_a(
+                tree, libs[0].gtk_tree_view_get_type()):
+            return None
+        path = ctypes.c_void_p()
+        libs[0].gtk_tree_view_get_cursor(tree, ctypes.byref(path), None)
+        if not path:
+            return None
+        try:
+            return libs[0].gtk_tree_path_get_indices(path)[0]
+        finally:
+            libs[0].gtk_tree_path_free(path)
+    except Exception:  # noqa: BLE001 - never break the window over a cursor
+        return None
+
+
+def set_list_cursor(listbox, row: int) -> bool:
+    """GTK's cursor on `row`, already selected. wx's SetSelection moves only
+    the selection, so the arrow keys went on from the row you'd left, and in
+    a list with the focus Orca said nothing (#830). Nothing is done if it's
+    there already. True if it was moved."""
+    if not IS_LINUX or row < 0 or list_cursor(listbox) == row:
+        return False
+    try:
+        libs = _load()
+        tree = _target(listbox) if libs else None
+        if tree is None or not libs[2].g_type_check_instance_is_a(
+                tree, libs[0].gtk_tree_view_get_type()):
+            return False
+        path = ctypes.c_void_p(libs[0].gtk_tree_path_new_from_string(str(row).encode()))
+        try:
+            libs[0].gtk_tree_view_set_cursor(tree, path, None, 0)
+        finally:
+            libs[0].gtk_tree_path_free(path)
+        return True
+    except Exception:  # noqa: BLE001
         return False
 
 
