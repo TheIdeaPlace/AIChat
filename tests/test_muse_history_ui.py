@@ -35,11 +35,12 @@ def test_muse_is_a_listed_read_only_provider_with_a_named_filter():
     assert "Muse Code" in info.list_line(fields=["title", "provider", "kind"])
 
 
-def test_shared_provider_labels_name_muse_without_granting_agent_membership():
+def test_muse_code_is_an_agent_conversation_member_by_its_own_name():
+    """Muse Code joins agent conversations (#701), named as the list names it."""
     from thechatplace import agents
 
     assert agents.provider_name("muse") == "Muse Code"
-    assert "muse" not in agents.MEMBER_PROVIDERS
+    assert "muse" in agents.MEMBER_PROVIDERS
 
 
 def test_properties_use_the_muse_code_display_name():

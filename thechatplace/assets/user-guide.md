@@ -86,6 +86,10 @@ normal" ("nearly full" or "full" as it fills), and the last turn's tokens. A cha
 Muse Code itself says its context is known only for chats started in The Chat Place. Then
 come your Muse Code plan and whether it's active, and the 5-hour and weekly limits when
 Muse Code reports them.
+A Muse Code chat started here can be in an agent conversation (Ctrl+Shift+G), as an
+existing chat or a new one, and Send Reply to Another Chat can send a reply into it. Its
+replies are handed on like any other agent's; a request it makes is announced with the
+chat's title, and denying it pauses the hand-offs.
 For bigger jobs, such as reviewing a whole code base, Muse Code can start a workflow:
 several sub-agents that work in the background after its reply. You hear that Muse Code
 is working in the background; each sub-agent's permission request is announced like any
@@ -2604,7 +2608,7 @@ other agent: those still come to you, in each chat, as they always do.
 
 ### Agent conversations
 
-An **agent conversation** puts two chats, any of Claude, Codex and Copilot or two of one, in one
+An **agent conversation** puts two chats, any of Claude, Codex, Copilot and Muse Code or two of one, in one
 conversation with you, and passes each one's replies to the other. A third chat can join, and then replies
 go round in turn: the first agent's to the second, the second's to the third, the third's back
 to the first, and each agent is sent the replies it missed along with the one passed to it.
@@ -2623,7 +2627,7 @@ It's Send Reply to Another Chat done for you, turn after turn.
       decide.
     - **Plan and do:** one makes a plan without changing anything; the other carries it out.
 - **Title:** the conversation's name. Left empty, it's the opening message's first line.
-- **First agent's chat** and **Second agent's chat:** a new Claude, Codex or Copilot chat, or
+- **First agent's chat** and **Second agent's chat:** a new Claude, Codex, Copilot or Muse Code chat, or
   one of your chats started here, which keeps its history. New Copilot chats are offered once
   the Copilot preview is on in Settings and Copilot CLI is installed. A chat can be in one conversation at a time.
 - **Third agent's chat** (optional): "No third agent" unless you choose one.
@@ -2635,6 +2639,10 @@ It's Send Reply to Another Chat done for you, turn after turn.
   Copilot has one, "Asks you before it changes files or runs commands": it asks you about each
   edit and command that your rules, Auto or a kept command doesn't answer, whatever the template, so a reviewer told not to edit files is trusting
   Copilot to keep to its role, and you to refuse if it asks.
+  A new Muse Code chat offers the four profiles New Session does: Read only, Ask me (where it
+  starts), Auto-review and Unrestricted; a template's reviewer starts on Read only. Start asks
+  you first, with No as the default, before Auto-review or Unrestricted, since in a
+  conversation that hands work on by itself nothing would ask you.
   **Folder for new chats** is where they work.
 - **Hand-offs:** approve each one, or automatic (offered once it's on in Settings), with a
   **Turn limit**.

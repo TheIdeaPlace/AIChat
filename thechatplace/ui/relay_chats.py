@@ -195,6 +195,11 @@ class RelayChats:
             state = self._codex_states.get(info.key)
             if state is not None:
                 return state.outcome == "inProgress" or state.state == WORKING
+        elif info.provider == "muse" and info.is_own:
+            # Its monitor's state (#701), work left running in the background too.
+            runtime = getattr(self, "_muse_runtime", {}).get(info.cli_session_id, {})
+            return (runtime.get("state") in ("running", "waiting", "submitting", "cancelling")
+                    or bool(runtime.get("background")))
         if info.is_own:
             return False
         return info.state == WORKING

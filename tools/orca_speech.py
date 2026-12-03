@@ -322,6 +322,13 @@ STEPS = [
          refuse=["unlabeled", "unlabelled"]),
     Step("Muse New Session closed, back in the messages", ["Escape"],
          expect=["Messages in Visual probe"]),
+    # New Agent Conversation with a new Muse Code chat as the second agent
+    # (#701): named, with its permission profiles. Escape closes it unchanged.
+    Step("Muse agent conversation", [], trigger="agent-new-muse",
+         expect=["New Agent Conversation"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("Muse agent conversation closed, back in the messages", ["Escape"],
+         expect=["Messages in Visual probe"]),
     # Review the request before its decisions; Escape leaves it unanswered.
     Step("Muse asks permission", [], trigger="muse-approval",
          expect=["Permission: Muse probe chat", "Muse Code wants to run"],
@@ -1146,6 +1153,14 @@ def muse_new(frame, env) -> None:
     wx.CallAfter(ui_probe.d_muse_new(frame, env))
 
 
+def _agent_new_muse(frame, env) -> None:
+    """New Agent Conversation with a new Muse Code chat, as the visual
+    probe shows it (#701)."""
+    import wx
+    import ui_probe
+    wx.CallAfter(ui_probe.d_agent_new_muse(frame, env))
+
+
 def muse_approval(frame, env) -> None:
     """A Muse Code permission request in a chat started here: Allow Once,
     Deny or Not Yet, with the request read-only for review."""
@@ -1262,6 +1277,7 @@ TRIGGERS = {
     "muse-restore": muse_restore,
     "muse-empty": muse_empty,
     "muse-new": muse_new,
+    "agent-new-muse": lambda frame, env: _agent_new_muse(frame, env),
     "muse-approval": muse_approval,
     "muse-question": muse_question,
     "muse-permissions": muse_permissions,

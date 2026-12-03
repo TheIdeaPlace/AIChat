@@ -663,6 +663,21 @@ def d_agent_new_copilot(frame, env):
     return show
 
 
+def d_agent_new_muse(frame, env):
+    """A new Muse Code chat as the second agent (#701): its permission is
+    New Session's four profiles, on Ask me."""
+    from thechatplace.ui.dialogs import AgentConversationDialog
+    folder = env["folders"]["Scratch"]
+
+    def show():
+        dialog = AgentConversationDialog(frame, [], ["claude", "codex", "copilot", "muse"],
+                                         folders=[folder])
+        dialog.chats[1].SetSelection(3)
+        dialog._sync()
+        frame._modal(dialog)
+    return show
+
+
 def d_agent_hand_off(frame, env):
     s_main_agents(frame, env)
     return frame.on_send_reply_to
@@ -3059,6 +3074,8 @@ SURFACES = {
                               "Three new Codex agents with automatic approval review selected"),
     "agent-new-copilot": ("dialog", d_agent_new_copilot,
                           "New Agent Conversation with a new Claude chat and a new Copilot chat"),
+    "agent-new-muse": ("dialog", d_agent_new_muse,
+                       "New Agent Conversation with a new Claude chat and a new Muse Code chat"),
     "agent-hand-off": ("dialog", d_agent_hand_off, "An agent conversation's hand-off "
                                                    "(Ctrl+Shift+E): a reply going to the other agent"),
     "rename": ("dialog", d_rename, "Rename Session (wx's own text entry dialog)"),
@@ -3211,6 +3228,7 @@ DIALOG_CLASSES = {
     "agent-new": "AgentConversationDialog",
     "agent-new-three": "AgentConversationDialog",
     "agent-new-copilot": "AgentConversationDialog",
+    "agent-new-muse": "AgentConversationDialog",
     "agent-new-auto-review": "AgentConversationDialog",
     "agent-hand-off": "RelayDialog",
     "rename": "TextEntryDialog",

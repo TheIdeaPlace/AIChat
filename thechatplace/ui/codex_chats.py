@@ -356,7 +356,9 @@ class CodexChats(SoundHost, CodexExtras):
             return
         cancelled = threading.Event()
         self._muse_monitors[ident] = cancelled
+        conversations = getattr(self, "agents", None)
         def work():
+            replied = False  # the reply was read when background work began
             while not cancelled.is_set():
                 try:
                     update = self.sessions.owned_action("poll", record)
@@ -364,6 +366,18 @@ class CodexChats(SoundHost, CodexExtras):
                     update = {"state": "unknown", "notice":
                         "Muse Code's running state could not be confirmed. "
                         "Check the chat before sending again."}
+                # An agent conversation's member hands its reply on (#701):
+                # read here, off the window's thread, once when the turn ends
+                # and once when it leaves work running in the background.
+                ended = update.get("state") == "idle"
+                if (ended and not (update.get("background") and replied)
+                        and conversations is not None
+                        and conversations.containing("muse", ident) is not None):
+                    try:
+                        update["reply"] = self.sessions.owned_action("turn_reply", record)
+                    except Exception:  # noqa: BLE001 - the conversation says none came
+                        update["reply"] = ""
+                    replied = bool(update.get("background"))
                 wx.CallAfter(self._apply_muse_owned_update, record, update, cancelled)
                 if update.get("background"):
                     # A workflow or a background command outlives its turn
@@ -403,6 +417,11 @@ class CodexChats(SoundHost, CodexExtras):
                 self._muse_approvals[key] = approval
                 if fresh:
                     self._announce_muse_approval(record, approval)
+            agent_asked = getattr(self, "_agent_member_asked", None)
+            if pending and agent_asked is not None:
+                # It needs you mid-turn: an agent conversation doesn't hand
+                # its reply on by itself after this turn (#701).
+                agent_asked("muse", ident)
         notice = update.get("notice", "")
         if notice and notice != previous.get("notice"):
             self._say(f"{record.title}: {notice}", interrupt=False)
@@ -410,13 +429,24 @@ class CodexChats(SoundHost, CodexExtras):
         background = bool(update.get("background"))
         if state in ("idle", "completed", "failed", "unknown") and not background:
             self._muse_monitors.pop(ident, None)
+        # A turn an agent conversation started: the conversation says it, by
+        # its own name, as for its other members (#701).
+        agent_quiet = getattr(self, "_agent_quiet", None)
+        quiet = agent_quiet is not None and agent_quiet("muse", ident)
+        busy_before = previous.get("state") in ("running", "waiting", "submitting", "cancelling")
+        began_background = (background and state == "idle" and not previous.get("background")
+                            and update.get("terminal", "") not in ("cancelled", "failed"))
+        turn_ended = (state in ("idle", "completed") and not background
+                      and (busy_before or bool(previous.get("background"))))
         if background and state == "idle" and update.get("terminal", "") not in ("cancelled", "failed"):
             # Not "finished": Muse ended the turn to work in the background,
             # and answers again when that work is done. Said once, not each
             # time a sub-agent's request is answered.
-            if not previous.get("background"):
+            if not previous.get("background") and not quiet:
                 self._say(f"{record.title}: Muse Code is working in the background. "
                           "You'll hear its reply when the work is done.", interrupt=False)
+        elif quiet and state in ("idle", "completed") and busy_before:
+            pass  # the conversation says how it ended
         elif state in ("idle", "completed") and previous.get("state") in (
                 "running", "waiting", "submitting", "cancelling"):
             # Say how Muse says it ended: Stop gives "cancelled" (seen on
@@ -431,9 +461,37 @@ class CodexChats(SoundHost, CodexExtras):
             if update.get("terminal") == "failed" and update.get("failure") in why:
                 ended = why[update["failure"]]
             self._say(f"{record.title}: {ended}", interrupt=False)
+        self._muse_agent_turn(record, update, began_background, turn_ended, quiet)
         if self._open is not None and self._open.identity == record.identity:
             self._refresh_chat()
         self._update_send_state()
+
+    def _muse_agent_turn(self, record, update, began_background, turn_ended, quiet):
+        """Hand an agent conversation member's reply to the conversation
+        (#701), as Codex's and Copilot's are: when it leaves work running in
+        the background (its reply goes now, as Codex's does, #161), and when
+        the turn really ends. ``reply`` was read on the monitor's worker."""
+        ident = record.cli_session_id
+        terminal = update.get("terminal", "")
+        if began_background and "reply" in update:
+            answered = getattr(self, "_agent_answered", None)
+            if answered is not None:
+                answered("muse", ident, update["reply"])
+        if not turn_ended:
+            return
+        ended = getattr(self, "_agent_turn_ended", None)
+        if ended is None:
+            return
+        if quiet and terminal not in ("cancelled", "failed"):
+            # Its reply sound is the conversation's to play, as handed on or
+            # as waiting for you.
+            self._agent_owe_reply_sound("muse", ident)
+        why = {"cancelled": "It was stopped.", "failed": "Its turn failed."}.get(terminal, "")
+        try:
+            ended("muse", ident, update.get("reply", ""), terminal in ("cancelled", "failed"),
+                  detail=why)
+        finally:
+            self._agent_pay_reply_sound("muse", ident)
 
     def _announce_muse_approval(self, record, approval):
         """Say a Muse Code permission request once, with how to answer it."""
@@ -490,6 +548,11 @@ class CodexChats(SoundHost, CodexExtras):
                                 approval_decision_text(approval, decision)))
                 self._feedback('Answer sent to Muse Code.' if approval.kind == "question"
                                and decision != "deny" else 'Decision sent to Muse Code.')
+                agent_answered = getattr(self, '_agent_member_answered', None)
+                if agent_answered is not None:
+                    # An approval or an answer lets an agent conversation's
+                    # automatic hand-offs go on; a refusal pauses them (#701).
+                    agent_answered("muse", approval.native_id, allowed=decision != "deny")
                 self._poll_muse_owned(record)
             self._update_send_state()
         self._codex_work(lambda: self.sessions.owned_action(

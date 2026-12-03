@@ -552,3 +552,97 @@ def test_new_muse_chat_with_muse_defaults_sets_nothing_after_start(frame, monkey
     monkeypatch.setattr(frame, "open_session", lambda info: None)
     frame._create_muse_owned("C:\\work", "Plain", "")
     assert calls == [{}]
+
+
+def _muse_member(frame, monkeypatch):
+    """A Muse Code chat started here, with the agent conversation's hooks
+    recorded (#701)."""
+    from thechatplace.own_store import OwnSession
+    record = OwnSession("synthetic-member", "Synthetic member", r"C:\work", provider="muse",
+                        started=True)
+    frame.store.add(record)
+    calls = []
+    monkeypatch.setattr(frame, "_agent_quiet", lambda provider, native: True)
+    monkeypatch.setattr(frame, "_agent_owe_reply_sound",
+                        lambda provider, native: calls.append(("owe", provider, native)) or True)
+    monkeypatch.setattr(frame, "_agent_pay_reply_sound",
+                        lambda provider, native: calls.append(("pay", provider, native)))
+    monkeypatch.setattr(frame, "_agent_turn_ended",
+                        lambda provider, native, reply, failed, **k: calls.append(
+                            ("ended", provider, native, reply, failed, k.get("detail", ""))))
+    monkeypatch.setattr(frame, "_agent_answered",
+                        lambda provider, native, reply, **k: calls.append(("answered", reply)))
+    monkeypatch.setattr(frame, "_agent_member_asked",
+                        lambda provider, native: calls.append(("asked", native)))
+    token = object()
+    frame._muse_monitors[record.cli_session_id] = token
+    return record, calls, token
+
+
+def test_a_muse_member_hands_its_reply_to_the_conversation_quietly(frame, env, monkeypatch):
+    record, calls, token = _muse_member(frame, monkeypatch)
+    said = list(env["spoken"])
+    frame._apply_muse_owned_update(record, {"state": "running", "pending": ()}, token)
+    frame._muse_monitors[record.cli_session_id] = token
+    frame._apply_muse_owned_update(record, {"state": "idle", "pending": (), "terminal": "completed",
+                                            "reply": "Looks right.\nDONE"}, token)
+    assert calls == [("owe", "muse", "synthetic-member"), (
+        "ended", "muse", "synthetic-member", "Looks right.\nDONE", False, ""),
+        ("pay", "muse", "synthetic-member")]
+    # The conversation says it, by its own name: the member chat doesn't.
+    assert not any("Muse Code finished" in text for text in env["spoken"][len(said):])
+
+
+def test_a_stopped_muse_member_is_said_as_stopped_to_the_conversation(frame, monkeypatch):
+    record, calls, token = _muse_member(frame, monkeypatch)
+    frame._apply_muse_owned_update(record, {"state": "running", "pending": ()}, token)
+    frame._muse_monitors[record.cli_session_id] = token
+    frame._apply_muse_owned_update(record, {"state": "idle", "pending": (), "terminal": "cancelled",
+                                            "reply": ""}, token)
+    assert ("ended", "muse", "synthetic-member", "", True, "It was stopped.") in calls
+    assert not any(call[0] == "owe" for call in calls)
+
+
+def test_a_muse_member_that_works_on_in_the_background_answers_now(frame, monkeypatch):
+    """Its reply goes through the conversation when the work begins (#161);
+    the turn's real end comes when the work is done."""
+    record, calls, token = _muse_member(frame, monkeypatch)
+    frame._apply_muse_owned_update(record, {"state": "running", "pending": ()}, token)
+    frame._apply_muse_owned_update(record, {"state": "idle", "pending": (), "background": True,
+                                            "terminal": "completed",
+                                            "reply": "Started a review."}, token)
+    assert calls == [("answered", "Started a review.")]
+    frame._apply_muse_owned_update(record, {"state": "idle", "pending": (), "background": False,
+                                            "terminal": "completed",
+                                            "reply": "Started a review.\n\nNo bugs."}, token)
+    assert calls[-2][:4] == ("ended", "muse", "synthetic-member", "Started a review.\n\nNo bugs.")
+
+
+def test_a_muse_members_request_and_answer_reach_the_conversation(frame, env, monkeypatch):
+    from types import SimpleNamespace
+    record, calls, token = _muse_member(frame, monkeypatch)
+    monkeypatch.setattr(frame, "_announce_muse_approval", lambda *a: None)
+    approval = SimpleNamespace(native_id=record.cli_session_id, request_id="permission-1",
+                               kind="approval", summary="Run a synthetic command", details="",
+                               choices=(), questions=())
+    frame._apply_muse_owned_update(record, {"state": "waiting", "pending": (approval,)}, token)
+    assert ("asked", record.cli_session_id) in calls
+    answered = []
+    monkeypatch.setattr(frame, "_agent_member_answered",
+                        lambda provider, native, allowed: answered.append((provider, allowed)))
+
+    class Dialog:
+        def __init__(self, *a, **k):
+            self.decision, self.answers = "deny", None
+
+        def ShowModal(self):
+            return wx.ID_OK
+
+        def Destroy(self):
+            pass
+    from thechatplace.ui import dialogs
+    monkeypatch.setattr(dialogs, "MuseApprovalDialog", Dialog)
+    monkeypatch.setattr(frame, "_codex_work", lambda action, done: done({}, False))
+    monkeypatch.setattr(frame, "_poll_muse_owned", lambda record: None)
+    frame._answer_muse_owned(record.to_info(), approval)
+    assert answered == [("muse", False)]  # a refusal pauses the relay

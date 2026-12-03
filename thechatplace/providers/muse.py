@@ -451,6 +451,10 @@ class MuseProvider:
         """This chat's efforts for Change Effort: ((tier, label), ...), now."""
         return self._owned_chats().efforts(record)
 
+    def turn_reply_owned(self, record):
+        """The ended turn's reply, for an agent conversation (#701)."""
+        return self._owned_chats().turn_reply(record)
+
     def set_effort_owned(self, record, tier):
         return self._owned_chats().set_effort(record, tier)
 
@@ -1020,6 +1024,22 @@ class MuseOwnedChats:
             if not isinstance(cursor, str) or not cursor or len(cursor) > 4096:
                 raise MuseHistoryError("Muse Code sent an unreadable view page.")
         return None
+
+    def turn_reply(self, record: OwnSession) -> str:
+        """What Muse Code said after the last message it was sent, its
+        replies joined, for an agent conversation to hand on (#701). Read
+        once a turn has ended, not on each poll: it reads the whole chat."""
+        with self._lock:
+            self._check(record)
+            self._require_available()
+            result = self.execution.request("session/read", {
+                "sessionId": record.cli_session_id, "excludeItems": False})
+            self._session(result, record.cli_session_id)
+            messages = transcript_from_muse(result, record.cli_session_id).messages
+            last_user = max((i for i, m in enumerate(messages) if m.kind == USER), default=-1)
+            # Its own words: the relay labels the reply with who wrote it.
+            return "\n\n".join(m.text.strip() for m in messages[last_user + 1:]
+                               if m.kind == ASSISTANT and m.text.strip())
 
     def usage_events(self, native_id: str) -> tuple:
         """(newest ``session/contextUsage`` params, newest ``session/tokenUsage``

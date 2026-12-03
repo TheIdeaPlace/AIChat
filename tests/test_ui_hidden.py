@@ -14215,6 +14215,63 @@ def test_agent_conversation_with_a_new_copilot_chat(env, app, monkeypatch, tmp_p
         parent.Destroy()
 
 
+@pytest.mark.parametrize("answer", ["yes", "no"])
+def test_agent_conversation_with_a_new_muse_code_chat(env, app, monkeypatch, tmp_path, answer):
+    """#701: a new Muse Code chat offers New Session's four profiles, on Ask
+    me; a template's reviewer starts on Read only, as its Codex chat can't
+    write; and a profile you don't review is confirmed at Start, No the
+    default and going back to the permission."""
+    from thechatplace.agents import TEMPLATES
+    from thechatplace.ui.dialogs import AgentConversationDialog
+    parent = wx.Frame(None)
+    try:
+        dialog = AgentConversationDialog(parent, [], ["claude", "codex", "muse"],
+                                         folders=[str(tmp_path)])
+        ended = []
+        monkeypatch.setattr(dialog, "EndModal", ended.append)
+        assert dialog.chats[1].GetString(2) == "New Muse Code chat"
+        dialog.chats[1].SetSelection(2)
+        dialog._sync()
+        assert dialog.permissions[1].IsShown()
+        assert list(dialog.permissions[1].GetStrings()) == [
+            "Read only", "Ask me", "Auto-review", "Unrestricted"]
+        assert dialog.permissions[1].GetStringSelection() == "Ask me"
+        template = next(t for t in TEMPLATES if t.key == "build-review")
+        dialog.template.SetSelection(TEMPLATES.index(template) + 1)
+        dialog._apply_template()
+        reviewer_reads_only = template.permissions[1][1] == "read-only"
+        assert dialog.permissions[1].GetStringSelection() == (
+            "Read only" if reviewer_reads_only else "Ask me")
+        dialog.permissions[1].SetStringSelection("Unrestricted")
+        asked = []
+        monkeypatch.setattr(wx, "MessageBox", lambda text, *a, **k: (
+            asked.append(text), wx.YES if answer == "yes" else wx.NO)[1])
+        dialog._start()
+        assert len(asked) == 1 and "the second agent's new chat runs with no file sandbox" in asked[0]
+        if answer == "yes":
+            muse = dialog.result.members[1]
+            assert (muse.info, muse.provider, muse.permission) == (None, "muse", ":unrestricted")
+        else:
+            assert dialog.result is None and not ended
+        dialog.Destroy()
+    finally:
+        parent.Destroy()
+
+
+def test_agent_conversation_names_an_existing_muse_code_chat_as_the_list_does(env, app, tmp_path):
+    from thechatplace.ui.dialogs import AgentConversationDialog
+    existing = [OwnSession("muse-existing", "Existing Muse", str(tmp_path),
+                           provider="muse").to_info()]
+    parent = wx.Frame(None)
+    try:
+        dialog = AgentConversationDialog(parent, existing, ["claude"], folders=[str(tmp_path)])
+        strings = list(dialog.chats[0].GetStrings())
+        assert any(s.startswith("Existing Muse, Muse Code,") for s in strings)
+        dialog.Destroy()
+    finally:
+        parent.Destroy()
+
+
 def test_agent_codex_permission_explanation_follows_new_chats(env, app, tmp_path):
     from thechatplace.ui.dialogs import AgentConversationDialog
     from thechatplace.ui.permission_hosts import CODEX_REVIEW_NOTE

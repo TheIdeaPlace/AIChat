@@ -1499,14 +1499,16 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
 ### Agent conversations
 
 - **Agent conversations (File, New Agent Conversation, Ctrl+Shift+G).** Two of The Chat
-  Place's own chats, any of Claude, Codex and Copilot (or two of one), talk to each other in
+  Place's own chats, any of Claude, Codex, Copilot and Muse Code (or two of one), talk to each other in
   one conversation, with you in it. Choose each agent's chat: one of yours, keeping its
-  history, or a new Claude, Codex or Copilot chat (with its permission, in a folder you
+  history, or a new Claude, Codex, Copilot or Muse Code chat (with its permission, in a folder you
   choose; Copilot only with its preview on in Settings), and give each a role if you like
   ("Build the fix", "Review each change; don't edit files"). Each new Codex chat offers four
   permission choices: read-only or edits in its folder, with human or automatic approval
   review, as in New Session. Templates keep human review unless you explicitly choose
-  automatic review. A new Copilot chat has one choice, "Asks you before it changes files or
+  automatic review. A new Muse Code chat offers New Session's four profiles, starting on Ask
+  me (a template's reviewer on Read only), and Start asks first before Auto-review or
+  Unrestricted. A new Copilot chat has one choice, "Asks you before it changes files or
   runs commands": Copilot asks you about each edit and command that its rules, Auto or a kept command doesn't
   answer, so a reviewer's role ("don't
   edit files") is up to it to keep, and to you when it asks. Kind of conversation fills in the roles, new chats'
@@ -1967,6 +1969,10 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   Muse Code itself says its context is known only for chats started in The Chat Place. Then
   come your Muse Code plan and whether it's active, and the 5-hour and weekly limits when
   Muse Code reports them.
+  A Muse Code chat started here can be in an agent conversation (Ctrl+Shift+G), as an
+  existing chat or a new one, and Send Reply to Another Chat can send a reply into it. Its
+  replies are handed on like any other agent's; a request it makes is announced with the
+  chat's title, and denying it pauses the hand-offs.
   For bigger jobs, such as reviewing a whole code base, Muse Code can start a workflow:
   several sub-agents that work in the background after its reply. You hear that Muse Code
   is working in the background; each sub-agent's permission request is announced like any

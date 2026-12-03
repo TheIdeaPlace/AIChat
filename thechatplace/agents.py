@@ -9,9 +9,9 @@ record, in its own companion file that older releases never read.
 What this module decides, so it can be tested without a window:
 
 - the record and its store (``agent-conversations.json``, and
-  ``provider-agent-conversations-copilot.json`` for those with a Copilot
-  member; written atomically, an unreadable file set aside rather than
-  overwritten);
+  ``provider-agent-conversations-muse.json`` or ``-copilot.json`` for those
+  with a Muse Code or Copilot member; written atomically, an unreadable file
+  set aside rather than overwritten);
 - the text each agent is sent: a one-time setup, your words, and the other
   agent's reply with a label saying who wrote it;
 - who a message is for ("@Codex ..." addresses one member);
@@ -67,13 +67,18 @@ SETUP_END = "[End of setup]"
 ALL_NAMES = ("all", "both", "everyone")
 
 #: The providers a member can be, by the name the conversation calls it.
-#: Copilot joined in #369, once its chats could run in the window (#352).
-_PROVIDER_NAMES = {"claude": "Claude", "codex": "Codex", "copilot": "Copilot"}
+#: Copilot joined in #369, once its chats could run in the window (#352),
+#: and Muse Code in #701.
+_PROVIDER_NAMES = {"claude": "Claude", "codex": "Codex", "copilot": "Copilot",
+                   "muse": "Muse Code"}
 #: A conversation with a member of one of these is kept in a companion file
 #: of its own: releases before #369 drop a conversation with a member they
 #: don't know, and their next save would lose it (as own_store keeps
-#: Copilot's chats out of provider-sessions.json).
-SEPARATE_PROVIDERS = ("copilot",)
+#: Copilot's chats out of provider-sessions.json). Newest first: a
+#: conversation with members of two of them goes in the newer one's file,
+#: where only releases that know both read it. In Copilot's, a release that
+#: knew Copilot but not Muse Code would drop it, then save without it.
+SEPARATE_PROVIDERS = ("muse", "copilot")
 #: The providers a member can be, in the order New Agent Conversation
 #: offers a new chat of each.
 MEMBER_PROVIDERS = tuple(_PROVIDER_NAMES)
@@ -952,9 +957,12 @@ class AgentConversationStore:
             self._save_blocked = True
 
     def _file_for(self, conversation: AgentConversation) -> Path:
-        for member in conversation.members:
-            if member.provider in self._separate:
-                return self._separate[member.provider]
+        # By SEPARATE_PROVIDERS' order, not the members': the newest
+        # provider's file, whatever order the members are in (#701).
+        providers = {member.provider for member in conversation.members}
+        for name in SEPARATE_PROVIDERS:
+            if name in providers:
+                return self._separate[name]
         return self.path
 
     def save(self) -> None:

@@ -991,3 +991,21 @@ def test_usage_without_muse_code_execution_still_opens(owned):
     foreign = session_from_muse({"sessionId": NATIVE_ID, "name": "Synthetic foreign chat"})
     assert provider.usage_lines(foreign)[-1].startswith("Muse Code plan usage isn't available.")
     provider.close()
+
+
+def test_turn_reply_is_what_muse_said_after_the_last_message(owned):
+    """An agent conversation hands on the ended turn's reply (#701): every
+    reply after the last message Muse Code was sent, not an earlier turn's."""
+    own = record(owned)
+    def said(kind, ident, text):
+        return {"kind": kind, "itemId": ident, "turnId": "t", "revision": 1,
+                "status": "completed", "text": text}
+    owned.execution.items = [
+        said("userMessage", "u1", "Synthetic first message."),
+        said("agentMessage", "a1", "An earlier turn's reply."),
+        said("userMessage", "u2", "Synthetic second message."),
+        said("agentMessage", "a2", "Checked the change."),
+        said("agentMessage", "a3", "Looks right.\nDONE")]
+    assert owned.turn_reply(own) == "Checked the change.\n\nLooks right.\nDONE"
+    owned.execution.items = [said("userMessage", "u1", "Nothing answered yet.")]
+    assert owned.turn_reply(own) == ""

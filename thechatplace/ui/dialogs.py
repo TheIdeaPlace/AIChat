@@ -5403,17 +5403,21 @@ class AgentConversationDialog(wx.Dialog):
     """File, New Agent Conversation (#248): what kind of conversation (a
     template fills in roles, permissions and who goes first, or your own);
     two chats, and an optional third, each an existing one of The Chat
-    Place's own or a new Claude, Codex or Copilot chat, with a role each; how
+    Place's own or a new Claude, Codex, Copilot or Muse Code chat, with a role each; how
     hand-offs go; who answers first; and the opening message. Ctrl+Enter
     starts it from anywhere, as Send does in the reply box. ``result`` holds
     what was chosen once Start is pressed."""
 
     NEW_LABELS = {"claude": "New Claude chat", "codex": "New Codex chat",
-                  "copilot": "New Copilot chat"}
+                  "copilot": "New Copilot chat", "muse": "New Muse Code chat"}
     #: A new Copilot chat has nothing to choose (#369): it always asks
     #: before it acts, and the runtime makes sure it still does (#364). The
     #: one choice says so where the others' permission would be.
     COPILOT_MODES = (("ask", "Asks you before it changes files or runs commands"),)
+    #: A new Muse Code chat's permission profiles, as New Session offers
+    #: them; Ask me, the second, is where it starts (#701).
+    MUSE_MODES = ((":read-only", "Read only"), (":ask-me", "Ask me"),
+                  (":auto-review", "Auto-review"), (":unrestricted", "Unrestricted"))
     NO_THIRD = "No third agent"
     SLOT_NAMES = ("First agent", "Second agent", "Third agent")
     #: Each agent's labels, with access keys no other control here uses.
@@ -5442,7 +5446,8 @@ class AgentConversationDialog(wx.Dialog):
         self._options = ([("new", kind) for kind in self._new_kinds]
                          + [("chat", info) for info in self._existing])
         labels = ([self.NEW_LABELS[kind] for kind in self._new_kinds]
-                  + [f"{i.title}, {i.provider.capitalize()}, {i.repo}" for i in self._existing])
+                  # Each provider's own name, as the session list says it.
+                  + [f"{i.title}, {provider_label(i.provider)}, {i.repo}" for i in self._existing])
         body = wx.ScrolledWindow(self, style=wx.VSCROLL)
         body.SetScrollRate(0, 10)
         outer = wx.BoxSizer(wx.VERTICAL)
@@ -5582,7 +5587,8 @@ class AgentConversationDialog(wx.Dialog):
 
     def _modes(self, provider):
         return (self._claude_modes if provider == "claude"
-                else self.COPILOT_MODES if provider == "copilot" else self._codex_modes)
+                else self.COPILOT_MODES if provider == "copilot"
+                else self.MUSE_MODES if provider == "muse" else self._codex_modes)
 
     def _sync(self):
         """Each new chat's permission choice, the third agent's role, the
@@ -5643,10 +5649,14 @@ class AgentConversationDialog(wx.Dialog):
         no part in it; otherwise the first choice, as in New Session."""
         template = self._template()
         if template is None or provider == "copilot":
-            return 0
+            return 1 if template is None and provider == "muse" else 0  # Ask me (#701)
         claude_mode, codex_sandbox = (template.permissions[slot]
                                       if slot < len(template.permissions)
                                       else ("plan", "read-only"))
+        if provider == "muse":
+            # Read only where the template's Codex chat can't write, such
+            # as a reviewer's; Ask me otherwise (#701).
+            return 0 if codex_sandbox == "read-only" else 1
         wanted = claude_mode if provider == "claude" else codex_sandbox
         for position, (value, _label) in enumerate(self._modes(provider)):
             if (value if provider == "claude" else value[0]) == wanted:
@@ -5722,7 +5732,7 @@ class AgentConversationDialog(wx.Dialog):
             if info is None:
                 index = max(self.permissions[slot].GetSelection(), 0)
                 value = self._modes(provider)[index][0]
-                if provider == "claude":
+                if provider in ("claude", "muse"):
                     permission = value
                 elif provider in ('codex', 'codex-api'):
                     permission, approval_policy, approvals_reviewer = value
@@ -5731,6 +5741,8 @@ class AgentConversationDialog(wx.Dialog):
                                            permission=permission,
                                            approval_policy=approval_policy,
                                            approvals_reviewer=approvals_reviewer))
+        if not self._muse_profiles_confirmed(members):
+            return
         first = self.first.GetSelection()
         to_all = first == slots
         self.result = SimpleNamespace(
@@ -5740,6 +5752,22 @@ class AgentConversationDialog(wx.Dialog):
             turn_limit=self.limit.GetValue(), message=self.message.GetValue().strip(),
             first=0 if to_all else max(first, 0), to_all=to_all)
         self.EndModal(wx.ID_OK)
+
+    def _muse_profiles_confirmed(self, members) -> bool:
+        """A new Muse Code member on a profile you don't review yourself
+        starts only after Yes in the warning Change Permission Mode and New
+        Session give, No the default; No goes back to its permission (#701).
+        A relay that hands work on by itself is where that matters most."""
+        from ..ui_text import MUSE_MODE_WARNINGS
+        for slot, member in enumerate(members):
+            warning = (MUSE_MODE_WARNINGS.get(member.permission)
+                       if member.info is None and member.provider == "muse" else None)
+            if warning and wx.MessageBox(
+                    warning.format(title=f"the {self.SLOT_NAMES[slot].lower()}'s new chat"),
+                    self.GetTitle(), wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING, self) != wx.YES:
+                self.permissions[slot].SetFocus()
+                return False
+        return True
 
     def _default_title(self):
         line = self.message.GetValue().strip().split("\n")[0]

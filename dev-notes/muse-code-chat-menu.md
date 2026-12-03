@@ -211,6 +211,42 @@ Checked natively through `send()`: "/plan ..." loaded the plan skill and the
 reply followed it; "/not-a-skill ..." was answered as plain text.
 
 
+### Step 3, agent conversations done (2026-12-03)
+
+Native check first (installed 1.4.24), on a scratch chat started on Ask me:
+
+- The relay's setup, then "end with DONE": the turn completed and the reply's
+  last line was exactly `DONE`.
+- A request needing permission (a shell command): the chat went to `waiting`
+  with one request whose choices were `approved`, `approvedPolicyAmendment`
+  and `abort` (no plain `denied`). Denying it still let the turn complete,
+  with a reply written around the request.
+- A background workflow wasn't rechecked here; the monitor's detection of one
+  was checked natively earlier in #701, and the relay uses it.
+
+What changed:
+
+- `agents.py`: Muse Code is a member provider. A conversation with a Muse Code
+  member goes in `provider-agent-conversations-muse.json`, and the file is
+  chosen by provider, newest first, not by the first member: in Copilot's
+  file, a release that knew Copilot but not Muse Code would drop it.
+- The relay learns of a member's turn from Codex's and Copilot's runtime
+  state, which Muse Code chats don't have. Muse Code's monitor
+  (`_apply_muse_owned_update`) now calls the same hooks: a request
+  (`_agent_member_asked`), an answer (`_agent_member_answered`, a denial
+  pausing hand-offs), work left in the background (`_agent_answered`) and the
+  turn's end (`_agent_turn_ended`). The reply is read once, on the monitor's
+  worker, with the new `turn_reply` owned action: what Muse Code said after the
+  last message, without the speaker's label (the relay adds its own).
+- Status, Turn Status, Answer and Stop read a Muse Code member's state from
+  `_muse_runtime` and `_muse_approvals` (`_agent_muse_state`).
+- New Agent Conversation offers a new Muse Code chat with New Session's four
+  profiles, on Ask me (a template's reviewer on Read only), and the Change
+  Permission Mode warning at Start for Auto-review and Unrestricted.
+  `relay.NEW_KINDS` includes Muse Code, so Send Reply to Another Chat agrees.
+- Not done: the usage check before automatic hand-offs has no Muse Code
+  warning, as Muse Code reports no percentages for the checking account.
+
 ### Step 3, Usage and Context done (2026-11-25)
 
 Native check first (installed 1.4.24):

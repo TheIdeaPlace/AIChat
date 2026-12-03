@@ -5608,6 +5608,15 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 if member.provider == "claude" and self._pending.get(member.native_id):
                     self._answer_claude(member.native_id)
                     return
+                if member.provider == "muse":
+                    # Its requests are its monitor's, not runtime state (#701).
+                    waiting = [approval for (native_id, _), approval in self._muse_approvals.items()
+                               if native_id == member.native_id]
+                    info = self._agent_member_info(member)
+                    if waiting and info is not None:
+                        self._answer_muse_owned(info, waiting[0])
+                        return
+                    continue
                 state = self._codex_states.get(member.key)
                 if member.provider in RUNTIME_PROVIDERS and state is not None and state.requests:
                     info = self._agent_member_info(member)
