@@ -227,7 +227,8 @@ between Claude and a website, so you can say "post this as a draft" instead.</p>
 <li><strong>Tools, Connected Tools (MCP)</strong> (Alt+T, C) lists what the chat has, and whether each is
   working. Sign In (Alt+S) signs one in, and Details (Alt+D) names what it can do.</li>
 <li>You add new ones outside The Chat Place, on <a href="https://claude.ai/customize/connectors">claude.ai's connector settings</a>
-  or with <code>claude mcp</code> in a terminal. See "Connected tools".</li>
+  or with <code>claude mcp</code> in a terminal. "Getting started with connected tools" walks through
+  adding one to try.</li>
 <li>If a command-line tool does the job, such as <code>gh</code> for GitHub, Claude can use that without
   connecting anything. Just ask.</li>
 </ul>
@@ -331,7 +332,7 @@ API-credit chats. No setting here turns these features on for Codex; <strong>Let
 applies only to Claude. Codex is told these limits in each chat, including reopened chats
 and copies, so it can explain them instead of sending you to a setting.</p>
 <p>An MCP browser server you have configured and explicitly enabled through
-<strong>View, Connected Tools</strong> is a separate tool. Codex can use tools actually available in that chat, or ask you to
+<strong>Tools, Connected Tools (MCP)</strong> is a separate tool. Codex can use tools actually available in that chat, or ask you to
 check a page in your own browser.</p>
 <h3>You're asked too often, or you want more control</h3>
 <ul>
@@ -590,6 +591,11 @@ not a bill.</p>
 <li><strong>Two agents working together:</strong> <strong>Ctrl+Shift+G</strong> (File, New Agent Conversation) passes each one's
   replies to the other, such as one building while the other reviews. Builder and reviewer, Second
   opinion, Debate, and Plan and do are ready-made.</li>
+<li><strong>Seeing what every chat is doing:</strong> turn on <strong>Express</strong> with View, Express (Alt+V, X). A row at the
+  top of the session list says how many chats need you and how many are working; Enter on it lists
+  them, chats that need you first, each with what it's doing and its newest line. Enter opens one, R
+  replies to it in a box named for it, and Escape goes back. View, Sort Express (Alt+V, P) sorts it
+  the same as the session list, or by name, instead. See "Express" in the README for the rest.</li>
 <li><strong>Checking in when you're away:</strong> Session, Remote Control lets you follow a chat started here on
   claude.ai or your phone. It copies the conversation to claude.ai, where it stays. See "Remote
   Control".</li>
@@ -801,7 +807,7 @@ read-status-bar key reads all the parts at once.</p>
 <h3>On Linux</h3>
 <p>The keys are the Windows ones: Ctrl+N, Alt for the menus (F10 works too), and the Menu key or
 Shift+F10 for a context menu.
-Orca reads a message's first line and then the rest of it as you arrow through the messages. Orca
+Orca reads each message whole as you arrow through the messages. Orca
 before version 50 doesn't say a list's name as you move into it; Orca's Where Am I says it.</p>
 <h2 id="reading-a-chat">Reading a chat</h2>
 <h3>Finding it in the list</h3>
@@ -837,11 +843,13 @@ matching "build", 3 of 139"). Escape shows them all again.</p>
 load it: you move to its messages and hear, for example, "Loaded Fix the build, 12 messages."
 Pressing Enter on the chat that's already loaded takes you back to where you were in it.</p>
 <h3>Reading the messages</h3>
-<p>The newest message is last, and you start on it. Each line shows "You:" or the provider's name,
-such as "Claude:" or "Codex:", and the message's first line. Your screen reader
-reads the <strong>whole message</strong> as you arrow onto it. Headings and list items are read as sentences,
-and a code block is read as what it is, such as "Code block, Python, 14 lines". If you'd rather
-hear just the first line, turn that off in Settings, Reading messages.</p>
+<p>The newest message is last, and you start on it. Each line is "You:" or the provider's name,
+such as "Claude:" or "Codex:", and the <strong>whole message</strong> in words. On screen it's cut off at the
+list's edge. Headings and list items are sentences, and a code block is what it is, such as "Code
+block, Python, 14 lines". With Show Tool Activity on, marks such as stars, underscores, pipes and
+backticks stay in a command. If you'd rather have just the first line, turn that off in Settings,
+Reading messages. While a reply is being written, the line you're on stays as it is until you
+leave it, unless the message's first line changes.</p>
 <p>To read a full chat that way, press <strong>Ctrl+Shift+W</strong> (View, <strong>Read Full Chat as a Web Page</strong>). It
 works for every provider and opens on the selected message. Each message is a level 2 heading
 saying who wrote it and when, so <strong>2</strong> moves from message to message, and <strong>H</strong> also stops at the
@@ -1119,7 +1127,7 @@ off at first.</p>
 <h2 id="finding-things">Finding things</h2>
 <h3>In this chat</h3>
 <p><strong>Ctrl+F</strong> in the messages (View, Find) finds the next message containing some text. It searches
-each message's whole text, not just the first line you see. <strong>F3</strong> and <strong>Shift+F3</strong> find the next
+each message's whole text, not just what its line shows. <strong>F3</strong> and <strong>Shift+F3</strong> find the next
 and previous match, going round from the other end when they reach one, and saying so.</p>
 <h3>In every chat</h3>
 <p>When you can't remember which chat you talked about something in, press <strong>Ctrl+Shift+S</strong>
@@ -1245,10 +1253,9 @@ with Show Tool Activity on.</p>
 <p>Claude and Codex can hand part of their work to a subagent, which works in a conversation of its
 own. The examples here are Claude's; a Codex chat's subagents are listed and read the same way. Enter on
 a subagent in Lists opens that conversation, titled "Subagent code-reviewer, in" and the chat's
-name. It reads like the messages list: each row is who spoke and the first line, where Claude is
-the one who asked and the subagent answers ("Claude: Review the branch…", "code-reviewer: Found two
-problems…"), and your screen reader reads the whole message as you arrive on it if Settings says
-so for the messages list. <strong>Enter</strong> reads a message in full, <strong>Ctrl+C</strong> copies it, the
+name. It reads like the messages list: each row is who spoke and the whole message (or its first
+line, if Settings says so for the messages list), where Claude is the one who asked and the
+subagent answers ("Claude: Review the branch…", "code-reviewer: Found two problems…"). <strong>Enter</strong> reads a message in full, <strong>Ctrl+C</strong> copies it, the
 Applications key offers both, and <strong>Ctrl+T</strong> shows or hides its tool activity (here only, not in
 the main window). While the subagent is still working, its new messages arrive at the end without
 moving you, and you hear "Subagent code-reviewer finished." when it ends. <strong>Escape</strong> goes back to
@@ -1778,7 +1785,8 @@ editable.</p>
   reply box and sends the skill with your next message. Controls include <code>/model</code>, <code>/reasoning</code>,
   <code>/plan</code>, <code>/compact</code>, <code>/goal</code>, <code>/goal pause</code>, <code>/goal clear</code>, <code>/memories on</code>, <code>/memories off</code> and
   <code>/background</code>. Send a control on its own first line; any draft below it stays in the reply
-  box. These controls are handled here rather than sent as prompts.</li>
+  box. These controls are handled here rather than sent as prompts, and the same goes for a
+  message to a Codex chat from Express (R) or Send Reply to Another Chat (Ctrl+Shift+E).</li>
 <li><strong>Plan mode.</strong> <code>/plan</code> opens <strong>Plan Mode</strong>, where you choose Codex's <strong>Plan</strong> or <strong>Default</strong> mode
   for later turns. <strong>Plan</strong> is also the last choice in <strong>Change Permission Mode</strong>
   (Ctrl+Shift+O; Chat, Chat Settings), as for Claude, and the two always agree. The chat's heading says when Plan is
@@ -2645,7 +2653,7 @@ first.</p>
    that's waiting.</li>
 <li>Read the whole request: the command, or the file and what would change.</li>
 <li>Choose an answer. The safe answer is the default button, so pressing Enter by mistake never
-   allows anything.</li>
+   allows anything. Enter in the request or plan box itself presses it too.</li>
 </ol>
 <p><strong>Escape answers later.</strong> Nothing is allowed or refused by waiting: the turn keeps waiting, and
 Ctrl+Shift+A brings the same request back.</p>
@@ -2864,6 +2872,55 @@ such as searching or fetching a page. <strong>Details</strong> (Alt+D) lists the
 them; The Chat Place doesn't say what each one does. The count is only known once it's connected.
 The AI decides when to use them as it works. In a Claude chat, you're asked first if your
 permissions say to.</p>
+<p><strong>When a chat has none,</strong> the list says so and why, for example "Codex has no connected tools set
+up yet. The last Claude chat you checked has 4 connected tools." <strong>Details</strong> (Alt+D) then says
+where that provider's tools come from and how to add one. If Codex couldn't list ChatGPT's apps,
+it says that instead: "No servers are set up in Codex, and its ChatGPT apps couldn't be listed."</p>
+<h3>Getting started with connected tools</h3>
+<p>A <strong>connected tool</strong> is a small program, or a web service, that gives the AI more things it can
+do: search a site's documentation, read your calendar, post to a blog. They're also called MCP
+servers, after the Model Context Protocol they all speak. Claude and Codex use the same kind, so
+a tool server that works with one works with the other, though each has to be set up in each.</p>
+<p><strong>Where Claude's come from:</strong></p>
+<ul>
+<li>Claude Code's settings, which you add to with <code>claude mcp add</code> in a terminal.</li>
+<li>A project's <code>.mcp.json</code> file, shared with everyone who works in that folder.</li>
+<li>Claude Code plugins that include one.</li>
+<li>Connectors you add on claude.ai (<a href="https://claude.ai/customize/connectors">Settings, Connectors</a>).
+  These need no setup on your computer, and every Claude chat can use them once you've signed in.</li>
+</ul>
+<p><strong>Where Codex's come from:</strong></p>
+<ul>
+<li>Codex's own settings, which you add to with <code>codex mcp add</code> in a terminal.</li>
+<li>Apps you've connected in ChatGPT.</li>
+</ul>
+<p>The Chat Place can't add a tool for you yet. Add it in a terminal (PowerShell or Command Prompt
+on Windows, Terminal on a Mac or Linux), then press <strong>Refresh</strong> (Alt+F) in Connected Tools.</p>
+<p><strong>One to try.</strong> MCP's "everything" test server is made for trying tools out: <code>get-sum</code> adds two
+numbers and <code>echo</code> repeats what it's given. It signs in to nothing and holds none of your data.
+It's for testing, though, not for keeping: one of its tools can download a web address it's
+given, and another shows the environment it runs in, which can include your computer's
+settings, so remove it when you've finished. It needs <a href="https://nodejs.org">Node.js</a>. The commands
+below were checked against Claude Code 2.1.331 and Codex 0.172.</p>
+<ul>
+<li>
+<p><strong>For Claude,</strong> in the folder your chats are in:
+  <code>claude mcp add everything -- npx -y @modelcontextprotocol/server-everything@2.4.0</code></p>
+<p>That adds it for that folder only. To have it in every folder, add <code>--scope user</code> before
+<code>everything</code>. <code>claude mcp list</code> shows it, and <code>claude mcp remove everything</code> takes it out.
+Every chat in that folder has it from its next turn; open Connected Tools, or press Refresh
+there, to see it connect.</p>
+</li>
+<li>
+<p><strong>For Codex,</strong> from any folder:
+  <code>codex mcp add everything -- npx -y @modelcontextprotocol/server-everything@2.4.0</code></p>
+<p><code>codex mcp list</code> shows it, and <code>codex mcp remove everything</code> takes it out. A Codex chat starts
+with its tools off, so turn it on in a copy of the chat, as in "Use a tool in a Codex chat, step
+by step" below.</p>
+</li>
+</ul>
+<p>Then ask, for example: "Use the everything tool's get-sum tool to add 2 and 3." Only add tools you
+trust: a tool is a program of its own, and can reach whatever its program or service can.</p>
 <h3>Claude's connected tools</h3>
 <p>Claude can use tools from outside Claude Code: MCP servers from your Claude Code settings, the
 project or plugins, and the connectors you've added on claude.ai. A connector that needs signing
@@ -2891,8 +2948,12 @@ long as the dialog is open; a tool turned off for the chat isn't started.</p>
   claude.ai, and once you've signed in, every chat's next turn can use it. A server with its own
   sign-in waits up to 15 minutes for your browser to come back to it, so keep Connected Tools
   open until you've finished; past that, you're told it expired and can press Sign In again.
-  Then press <strong>Refresh</strong> (Alt+F), which stays on the same row and says the result, for example
+  Then press <strong>Refresh</strong> (Alt+F), which stays on the same tool and says the result, for example
   "3 connected tools, 1 needs sign-in".</li>
+<li><strong>Refresh</strong> also finds tools you've added or removed since the list was read, as it starts Claude
+  Code again to ask. The one time it doesn't is while a server's own sign-in is still waiting for
+  your browser, as starting again would lose the sign-in. Finish the sign-in and press Refresh
+  twice, or close Connected Tools and open it again.</li>
 <li><strong>Reconnect</strong> (Alt+R) tries a tool that failed again, and says how it's doing now.</li>
 <li><strong>Turn Off for This Chat</strong> (Alt+O), or Delete in the list, keeps the tool out of this chat's
   turns from the next one; the row then says "off for this chat", and the button becomes
@@ -2910,6 +2971,36 @@ starts, for example "Claude can't use claude.ai Morningstar: it needs sign-in. T
 stop hearing this, use Tools, Connected Tools." It's on the status bar, and spoken at the Full
 announcement level without cutting anything off. Each tool is mentioned once each time The Chat
 Place runs, and a tool turned off for the chat or for new chats isn't mentioned.</p>
+<h3>Use a tool in a Codex chat, step by step</h3>
+<p>This is The Chat Place's first support for Codex's tools, and work to make it easier is under way.</p>
+<p>A Codex chat starts with its tools off, and The Chat Place can't add a tool to Codex. So using one
+takes two things: adding it to Codex once, in a terminal, and then turning it on in a copy of your
+chat.</p>
+<ol>
+<li>
+<p><strong>Add the tool to Codex.</strong> In PowerShell, Command Prompt or Terminal, run Codex's own command
+   for the tool you want. For example, MCP's "everything" test server, whose tools echo text and
+   add numbers (it needs Node.js; see "Getting started with connected tools" for what else it does):
+   <code>codex mcp add everything -- npx -y @modelcontextprotocol/server-everything@2.4.0</code></p>
+<p><code>codex mcp list</code> then shows it. You only do this once for each tool.
+<code>codex mcp remove everything</code> takes it out again.</p>
+</li>
+<li>
+<p><strong>Open a Codex chat started in The Chat Place,</strong> and choose <strong>Tools, Connected Tools (MCP)</strong>
+   (Alt+T, C). The tool is listed as "off for this chat". If it isn't listed, press <strong>Refresh</strong>
+   (Alt+F).</p>
+</li>
+<li><strong>Select it and press Copy with Tool On</strong> (Alt+O), then answer Yes. A copy of the chat opens
+   with the tool on, keeping the original's settings; the original chat is left as it was. It's a
+   copy because Codex fixes a chat's tools when the chat is made.</li>
+<li><strong>Ask in the copy.</strong> For example: "Use the everything tool's get-sum tool to add 2 and 3."
+   Connected Tools in the copy now says the tool is connected and how many tools it offers.</li>
+</ol>
+<p>Codex decides whether to ask you before it uses a tool, from what the tool says about itself. It
+uses one that says it only reads, such as get-sum, without asking. It asks first for one that says
+it can change things or reach the internet: <strong>Answer</strong> (Ctrl+Shift+A) opens the question, and
+<strong>Send</strong> lets that one call run.</p>
+<p>Each new Codex chat starts with its tools off again, so a new chat needs its own tools copy.</p>
 <h3>Codex's connected tools</h3>
 <p>Select or load a Codex chat started here, then choose <strong>Tools, Connected Tools (MCP)</strong>. It lists
 the servers set up in Codex for the chat's folder, with how each is doing. <strong>Details</strong> (Alt+D)
@@ -2929,7 +3020,9 @@ on or off in the chat itself.</p>
   you trust. The question before a copy with a tool on says so.</li>
 <li>The list also has the apps from ChatGPT you can use, and <strong>The Chat Place's session tools</strong>,
   which stay on while The Chat Place is running. An app is turned on in a copy the same way as a
-  server.</li>
+  server. Codex can take most of a minute to list ChatGPT's apps, longer than The Chat Place
+  waits, and then the list ends with <strong>Apps unavailable</strong> instead. Your configured servers still
+  work.</li>
 <li><strong>Sign In</strong> (Alt+S) reads you the sign-in page's real address and opens it only if you agree;
   finish in your browser, and you hear when it's done, or press <strong>Refresh</strong>. For an app, it
   opens the app's page instead. Codex signs in to a server only in a chat that has it on, so for
@@ -2981,9 +3074,11 @@ middle of a long turn, or while it's being run outside The Chat Place. How long 
 running has taken is in Turn Status (Ctrl+Shift+T). <strong>Started</strong> ("started 2 days ago") is when
 the chat began.</p>
 <p><strong>Last message</strong> tells you where each conversation ended without loading it: the provider's
-name ("Claude:" or "Codex:") or "You:" and the start of the last message either of you wrote, as
-plain text on one line, cut at about 150 characters with "…". A link reads as its words, and a
-bare web address as its site. Tool calls and their results don't count. To read the whole
+name ("Claude:" or "Codex:") or "You:" and the start of the last message either of you wrote, in
+the words the open chat reads it in, on one line, cut at about 150 characters with "…". A link
+reads as its words, a bare web address as its site, a heading or a list item ends with a full
+stop ("What changed. The upload test…"), and a code block is said as what it is ("Code block,
+Python, 3 lines"). Tool calls and their results don't count. To read the whole
 message, press Enter to load the chat, then Enter on the message. A chat whose conversation is
 missing or can't be read says nothing in this column. While a chat is working, the line you're
 on keeps its last message until the status changes, so you don't hear the line again each time
@@ -3092,8 +3187,8 @@ setting moves straight to it.</p>
 <li><strong>Reading messages:</strong><ul>
 <li><strong>Open full messages as a formatted page</strong> (Alt+P): Enter on a message opens the formatted
   page. Off, it opens the plain text box. On at first (off on Linux).</li>
-<li><strong>Read the whole message on each item in the messages list</strong> (Alt+W): off, you hear only
-  each message's first line. On at first.</li>
+<li><strong>Read the whole message on each item in the messages list</strong> (Alt+W): off, each item is
+  only the message's first line. On at first.</li>
 </ul>
 </li>
 <li><strong>Speech engine</strong> (Alt+E): Automatic, the default, speaks through your screen reader when one

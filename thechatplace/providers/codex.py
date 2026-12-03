@@ -14,8 +14,9 @@ from typing import Protocol
 
 from .. import codex_long_messages
 from ..sessions import IDLE, NEEDS_YOU, WORKING, STATUS_UNAVAILABLE, TERMINAL, SessionInfo
-from ..transcript import ASSISTANT, ERROR, PLAN, TOOL, TOOL_RESULT, USER, THINKING, AgentCall, ChatMessage, Transcript
-from ..ui_text import last_message_line
+from ..transcript import (ASSISTANT, ERROR, PLAN, REPLY_KINDS, TOOL, TOOL_RESULT, USER, THINKING,
+                          AgentCall, ChatMessage, Transcript)
+from ..ui_text import last_message_line, reply_line
 from ..changes import FileEdit, Hunk, parse_unified_diff
 from .base import Snapshot
 from .codex_connection import ManagedCodexConnection
@@ -571,8 +572,18 @@ class CodexProvider:
             cache = dict(self._last_messages)
         for info in sessions:
             self._check(info)
-            cached = cache.get(info.identity)
-            info.last_message = cached[2] if cached and cached[0] == info.last_activity_ms else ""
+            self._from_cache(info, cache.get(info.identity))
+
+    @staticmethod
+    def _from_cache(info, cached):
+        """A row's Last message and latest reply (Express, #737) from what's
+        remembered for it, or nothing if it's been active since. A read
+        newer than the row counts too: discovery can hand out the previous
+        snapshot while a job reads on, and a newer read is never older text
+        (a working chat would otherwise drop out of Express for a pass)."""
+        fresh = cached and cached[0] >= info.last_activity_ms
+        info.last_message = cached[2] if fresh else ""
+        info.last_reply = cached[4] if fresh else ""
 
     def fill_last_messages(self, sessions):
         """Warm the optional column fairly, without reading every history at once.
@@ -582,22 +593,54 @@ class CodexProvider:
         refreshed. Round-robin budgeting prevents a large catalog starving old
         rows. A read failure stops this pass rather than spawning reconnects for
         every remaining history (#184) (#171).
+
+        Which first (#737): chats with no line to show (never read, pushed out
+        of the cache, or active since a read that worked), newest activity
+        first, take up to ``LAST_READ_BUDGET - 1`` reads, so a new or working
+        chat has its line by the next pass. The rest of the budget, always at
+        least one read, goes to the round-robin, which alone moves the cursor:
+        however many chats are busy, every chat is still read in turn. A chat
+        whose last read failed goes after those, and only once
+        ``LAST_MESSAGE_SECONDS`` have passed, so it can't end every pass first
+        and a passing failure costs half a minute, not a whole round.
+
+        The cache keeps the newest chats: before reading, its entries are put
+        in the order of their chats' activity, so the ones pushed out past
+        ``MAX_LAST_MESSAGES`` are the oldest chats', not the newest ones read
+        least lately (they'd drop out of Express for a pass).
         """
         rows = list(sessions)
         now = time.monotonic()
         with self._last_lock:
             if self._last_closed:
                 return
+            for info in sorted(rows, key=lambda s: s.last_activity_ms):
+                if info.identity in self._last_messages:
+                    self._last_messages.move_to_end(info.identity)
             cache = dict(self._last_messages)
             start = self._last_cursor % len(rows) if rows else 0
             generation = self._last_generation
         for info in rows:
             self._check(info)
-            cached = cache.get(info.identity)
-            info.last_message = cached[2] if cached and cached[0] == info.last_activity_ms else ""
+            self._from_cache(info, cache.get(info.identity))
         reads = 0
-        for offset in range(len(rows)):
-            index = (start + offset) % len(rows)
+        turn = [(start + offset) % len(rows) for offset in range(len(rows))]
+        def no_line_yet(i):
+            """0: read first; 1: a failed read, due again after a backoff,
+            after those; None: not first."""
+            cached = cache.get(rows[i].identity)
+            if cached is None:
+                return 0
+            if cached[0] == rows[i].last_activity_ms:
+                return None
+            if not cached[3]:
+                return 0
+            return 1 if now - cached[1] >= self.LAST_MESSAGE_SECONDS else None
+        due = [(no_line_yet(i), -rows[i].last_activity_ms, i) for i in range(len(rows))]
+        first = [i for rank, _, i in sorted(d for d in due if d[0] is not None)]
+        first = first[:max(self.LAST_READ_BUDGET - 1, 0)]
+        moved = set(first)
+        for index in first + [i for i in turn if i not in moved]:
             info = rows[index]
             cached = cache.get(info.identity)
             if (cached and cached[0] == info.last_activity_ms
@@ -613,17 +656,24 @@ class CodexProvider:
                     # A long message sent as a file reads as written (#625).
                     message = codex_long_messages.expand_messages([message])[0]
                 line = last_message_line(message.label, message.text) if message else ""
+                # Express's latest reply (#737): one plain line, not the
+                # history; never your own message.
+                reply = next((m for m in reversed(reader.transcript.messages)
+                              if m.kind in REPLY_KINDS and m.text.strip()), None)
+                reply_text = reply_line(reply.text) if reply is not None else ""
             except Exception:  # noqa: BLE001 - optional history cannot erase the catalog
-                line, failed = "", True
+                line, reply_text, failed = "", "", True
             with self._last_lock:
                 if self._last_closed or generation != self._last_generation:
                     return  # a hidden column/closed owner cannot regain old reads
-                info.last_message = line
-                self._last_messages[info.identity] = (info.last_activity_ms, now, line, failed)
+                info.last_message, info.last_reply = line, reply_text
+                self._last_messages[info.identity] = (info.last_activity_ms, now, line, failed,
+                                                      reply_text)
                 self._last_messages.move_to_end(info.identity)
                 while len(self._last_messages) > self.MAX_LAST_MESSAGES:
                     self._last_messages.popitem(last=False)
-                self._last_cursor = index + 1
+                if index not in moved:
+                    self._last_cursor = index + 1
             reads += 1
             if failed or reads >= self.LAST_READ_BUDGET:
                 break
@@ -773,7 +823,7 @@ class CodexProvider:
         except CodexRpcError:
             # Older servers can still show and operate configured MCP tools.
             rows.append(CodexTool('Apps unavailable', 'Codex could not list apps',
-                read_only=True, display_name='Apps unavailable'))
+                read_only=True, display_name='Apps unavailable', placeholder=True))
         return rows
 
     def connected_tool_action(self, session, name, action, login_id=None):

@@ -192,7 +192,7 @@
   },
   {
    "class": "ListBox",
-   "name": "More folders, Delete removes one",
+   "name": "More folders",
    "label": "",
    "rect": [
     12,

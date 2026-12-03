@@ -1186,6 +1186,18 @@ def test_an_old_claude_code_is_told_to_update():
     assert cli.exit_message(3, "") == "Claude exited without finishing the turn (exit code 3)."
 
 
+def test_windows_ending_claude_at_restart_is_said_in_words():
+    """bld13: after the VM restarted, a chat said "(exit code 1073807364)",
+    a number that means nothing to anyone. That's the process being ended
+    from outside (0x40010004), as Windows does at restart or sign-out."""
+    text = cli.exit_message(1073807364, "")
+    assert text == ("Claude was closed by Windows before it finished the turn, as happens "
+                    "when Windows restarts or signs out.")
+    assert "exit code" not in text and "1073807364" not in text
+    # Its detail, when there is any, still follows.
+    assert cli.exit_message(0x40010004, "stderr line").endswith(" stderr line")
+
+
 def _with_answer(events_list, runner_box):
     """on_event that answers a permission at once, recording whether it went."""
     def on_event(event):

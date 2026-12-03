@@ -128,7 +128,9 @@ STEPS = [
     Step("start", [], expect=["Fix the flaky upload test", "needs you"],
          expect_50=["The Chat Place", "Session list"]),
     Step("next session", ["Down"], expect=["Visual probe", "Chat Place session"]),
-    Step("open it", ["Return"], expect=["Messages in Visual probe", "What changed"],
+    # The reply in words, not its raw first line (#799).
+    Step("open it", ["Return"], expect=["Messages in Visual probe", "What changed."],
+         refuse=["# What changed"],
          expect_dbus=["Loaded Visual probe"]),
     Step("previous message", ["Up"], expect=["Make the uploader flush before it signals"]),
     # Prompt suggestions (#474): the reply came with one, put in the empty
@@ -162,6 +164,17 @@ STEPS = [
     Step("settings, startup update check", ["alt+d"],
          expect=["Check for updates when The Chat Place starts", "check box"]),
     Step("settings closed", ["Escape"], expect=["Messages in Visual probe"]),
+    # The lists' access keys from Your message land on the lists themselves,
+    # on their selected rows, as Ctrl+1 and Ctrl+2 do, never on the scroll
+    # panes around them (#786). Alt+Y is a guard; it was never broken.
+    Step("Your message", ["ctrl+3"], expect=["Your message"]),
+    Step("Alt+M from the message box, back in the messages", ["alt+m"],
+         expect=["Make the uploader flush before it signals"], refuse=["scroll pane"]),
+    Step("Alt+Y, Your message again", ["alt+y"], expect=["Your message"],
+         refuse=["scroll pane"]),
+    Step("Alt+L from the message box, the session list", ["alt+l"], expect=["Visual probe"],
+         refuse=["scroll pane"]),
+    Step("back in the messages", ["ctrl+2"], expect=["Messages in Visual probe"]),
     Step("F10, the menu bar", ["F10"], expect=["File", "menu"]),
     Step("menu closed, back in the messages", ["Escape"], expect=["Messages in Visual probe"]),
     Step("Alt alone, the menu bar", ["alt"], expect=["File", "menu"]),
@@ -309,6 +322,17 @@ STEPS = [
     # (#596): the state came later, held back while you were in the list.
     Step("Enter sends the answer", ["Return"], expect=["Messages in Visual probe", "working"],
          refuse=["needs you"], expect_dbus=["Answer sent"]),
+    # Claude's plan: Answer opens on the Plan box, and Enter there presses
+    # Keep Planning, the default button, even after a round of the buttons
+    # (Shift+Tab to Answer Later and back), as in Windows' own dialogs
+    # (bld12's acceptance test).
+    Step("Claude has a plan", [], trigger="plan", expect=["needs you"]),
+    Step("answer the plan", ["ctrl+shift+a"], expect=["Claude's plan", "Add a note for Linux"]),
+    Step("Shift+Tab to Answer Later", ["shift+Tab"], expect=["Answer Later", "push button"]),
+    Step("Tab back to the plan", ["Tab"], expect=["Plan", "Add a note for Linux"]),
+    Step("Enter in the plan keeps planning", ["Return"],
+         expect=["Messages in Visual probe"], refuse=["Plan approved"],
+         expect_dbus=["Claude will keep planning"]),
     # A connected tool asks for input (#468): Answer opens on its message,
     # and Tab goes to the form's first box.
     Step("a connected tool asks", [], trigger="elicitation", expect=["needs you"]),
@@ -371,7 +395,9 @@ STEPS = [
     # comes back to Add Folder, as there's no folder to go to in the list.
     Step("Codex Chat Options", [], trigger="codex-chat-options",
          expect=["Chat Options: Codex review", "Instructions for this chat"]),
-    Step("Codex more folders", ["Tab"], expect=["More folders"]),
+    # Its hint is its description: JAWS and NVDA read it after the name, and
+    # Orca, as for a native GTK list, reads the name and the row only (bld13).
+    Step("Codex more folders", ["Tab"], expect=["More folders"], refuse=["Delete removes one"]),
     Step("Codex add folder", ["Tab"], expect=["Add Folder"]),
     Step("Close Codex Chat Options", ["Escape"]),
     Step("Chat Options", [], trigger="chat-options", expect=["Chat Options: Visual probe", "Run as agent"],
@@ -503,6 +529,30 @@ STEPS = [
          refuse=["Make a new copy of this chat"]),
     Step("message closed, back on the tool", ["Return"], expect=["project-notes"]),
     Step("Codex Connected Tools closed", ["Escape"], expect=["Fix the flaky upload test"]),
+    # In a Codex chat started elsewhere, Delete says tools can't be turned off,
+    # and focus goes back to the list, not to Turn Off for This Chat (bld12's
+    # acceptance test).
+    Step("Codex Connected Tools, a chat from elsewhere", [], trigger="codex-tools-elsewhere",
+         expect=["Connected Tools: Codex review", "project-notes"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("Delete says only chats started here", ["Delete"],
+         expect=["Tools can be turned off only for chats The Chat Place started"]),
+    Step("message closed, back on the tool, not the button", ["Return"],
+         expect=["project-notes"], refuse=["Turn Off for This Chat"]),
+    Step("Connected Tools from elsewhere closed", ["Escape"], expect=["Fix the flaky upload test"]),
+    # With none set up (#746) it opens on the line saying why, after the
+    # session tools, and Details says it again, as it does any row's text, then
+    # how to add one. Orca reads the line the cursor is on, so that's further
+    # down: past the rest of the text, which wraps, and a blank line.
+    Step("Codex Connected Tools, none set up", [], trigger="codex-tools-empty",
+         expect=["Connected Tools: Codex review", "Codex has no connected tools set up yet"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("Details starts with the row's text", ["alt+d"],
+         expect=["Details", "Codex has no connected tools set up yet"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("Down in Details to how to add one", ["Down", "Down", "Down", "Down"],
+         expect=["Codex's connected tools come from", "codex mcp add"]),
+    Step("Connected Tools with none closed", ["Escape"], expect=["Fix the flaky upload test"]),
     # A GTK message box is read as "alert Warning" and its text, not its title
     # (CI on #634), so the question is checked, and No, the default, focused.
     Step("Codex permanent deletion confirmation", [], trigger="codex-delete",
@@ -517,6 +567,11 @@ STEPS = [
     # so Start from is two Tabs on from Branch's text (CI on #562).
     Step("Start from", ["Tab", "Tab"], expect=["Start from", "origin/main, fetched first"]),
     Step("Start from, the current branch", ["Down"], expect=["work, what the folder has"]),
+    # Start begins work, so Enter in About permissions doesn't press it: it
+    # says where to go, and New Session stays open (Kelly, on #785).
+    Step("About permissions", ["alt+p"], expect=["About permissions"]),
+    Step("Enter there says where to go", ["Return"],
+         expect_dbus=["Tab to First message, or on to Start"], refuse=["Sent to"]),
     Step("New Session closed", ["Escape"], expect=["Fix the flaky upload test"]),
     # A branch checked out in another worktree is listed, saying so (#587).
     Step("New Session, a branch in use in another worktree", [], trigger="branch-in-use",
@@ -525,6 +580,73 @@ STEPS = [
     Step("Branch, a branch only on the remote", ["Up", "Up"],
          expect=["release/next (on origin)"]),
     Step("New Session closed again", ["Escape"], expect=["Fix the flaky upload test"]),
+    # Express (#737), turned on as View, Express does: the session list's
+    # first row. Enter opens it on its first chat, Down reads the next, View,
+    # Sort Express sorts it by name (a radio submenu), R opens a reply box
+    # named for that chat, Escape closes it, and Escape again goes back to
+    # the Express row. Then it's off again.
+    Step("Express on, back to the session list", ["ctrl+1"], trigger="express-on",
+         after_trigger=True, expect=["Session list"]),
+    Step("Home, the Express row", ["Home"], expect=["Express", "chats"]),
+    Step("Enter opens Express", ["Return"], expect=["Messages in Express"],
+         refuse=["No session loaded"]),
+    Step("Down, the next chat", ["Down"], expect=["active"]),
+    # Tab reaches the one-line note in the reply box's place, and comes back.
+    Step("Tab, the note on replying", ["Tab"], expect=["About replying", "Press R"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("Shift+Tab, back to the chat", ["shift+Tab"], expect=["active"]),
+    Step("View, Sort Express", ["alt+v", "p"], expect=["Needs You First"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("By Name, the last order", ["End"], expect=["By Name"]),
+    Step("choosing it sorts Express", ["Return"], expect_dbus=["Express sorted by name"]),
+    Step("R, the reply box for that chat", ["r"], expect=["Reply to"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("reply box closed, back in Express", ["Escape"], expect=["Express"]),
+    # R on a desktop app chat (first by name): why it can't be replied to,
+    # Cancel focused, and Escape closes it (bld02).
+    Step("Home, the desktop app chat", ["Home"], expect=["Fix the flaky upload test"]),
+    Step("R, can't be replied to here", ["r"], expect=["Cancel"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("Escape closes it, back in Express", ["Escape"], expect=["Express"]),
+    # Express Columns, opened in Express, then from the session list: each way
+    # out goes back to where it was opened (#802). The messages' name is what
+    # says it went to Express instead.
+    Step("Express Columns, from Express", ["alt+v", "c"], expect=["Express Columns"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("Escape closes it, back in Express", ["Escape"],
+         expect=["Fix the flaky upload test", "active"]),
+    # Only Last activity taken off: the row you come back to is read without
+    # it at once, then with it again after Reset to Default.
+    Step("Express Columns again", ["alt+v", "c"], expect=["Express Columns"]),
+    Step("End and Delete, Last activity off", ["End", "Delete"],
+         expect=["Last activity removed"]),
+    Step("Shift+Tab round to OK", ["shift+Tab", "shift+Tab"], expect=["OK push button"]),
+    Step("OK, the row without its age", ["Return"],
+         expect=["Fix the flaky upload test", "Express columns saved"],
+         refuse=["active", "Last activity"]),
+    Step("Express Columns, to put it back", ["alt+v", "c"], expect=["Express Columns"]),
+    Step("Alt+E, Reset to Default", ["alt+e"],
+         expect=["Columns reset to the default"]),
+    Step("Shift+Tab round to OK again", ["shift+Tab", "shift+Tab"], expect=["OK push button"]),
+    Step("OK, the row with its age", ["Return"],
+         expect=["Fix the flaky upload test", "active", "Express columns saved"]),
+    Step("Escape, back on the Express row", ["Escape"], expect=["Express", "chats"]),
+    Step("Express Columns, from the session list", ["alt+v", "c"], expect=["Express Columns"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("Escape closes it, back on the Express row", ["Escape"], expect=["Express", "chats"],
+         refuse=["Messages in Express"]),
+    Step("Express Columns, from the session list again", ["alt+v", "c"],
+         expect=["Express Columns"]),
+    # The button itself: on GTK, Enter in Shown columns also removes the column.
+    # GTK puts OK last, after Cancel, and only OK says "unchanged", so this
+    # can't pass on Cancel.
+    Step("Shift+Tab round to OK", ["shift+Tab", "shift+Tab"],
+         expect=["OK push button"], refuse=["Cancel push button"]),
+    Step("OK, back on the Express row", ["Return"],
+         expect=["Express", "chats", "Express columns unchanged"],
+         refuse=["Messages in Express", "removed", "columns saved"]),
+    Step("Express off", [], trigger="express-off", after_trigger=True,
+         expect_dbus=["Express is off"]),
     # Copilot's Auto (#426), last, as the Copilot chat replaces the session
     # list's discovery (copilot_chat below): a chat of the app's own in agent
     # mode, with Copilot asking to run npm test and npm run lint already
@@ -648,6 +770,22 @@ def ask_question(frame) -> None:
                          TurnEvent("permission", text=request.summary(), request=request))
 
 
+#: The plan "plan" has Claude send (STEPS above).
+PLAN = "Add a note for Linux to the README.\n\n1. Write it.\n2. Run the tests."
+
+
+def ask_plan(frame) -> None:
+    """Claude, in the probe's own session, sends PLAN for approval, as a turn
+    in plan mode reports it."""
+    import fake_env
+    from thechatplace.claude_cli import PermissionRequest, TurnEvent
+    frame._pending.clear()
+    frame._runners["own-1"] = fake_env.FakeRunner([], "", "", None)
+    request = PermissionRequest("p1", "ExitPlanMode", {"plan": PLAN}, suggestions=[])
+    frame._on_turn_event({"id": "own-1"}, "Visual probe",
+                         TurnEvent("permission", text=request.summary(), request=request))
+
+
 #: What the "elicitation" trigger's connected tool asks (#468), shaped as
 #: Claude Code 2.1.296 sends it.
 ELICITATION = {
@@ -767,11 +905,13 @@ def codex_delete_confirmation(frame, env) -> None:
         frame.store.remove(record.cli_session_id, provider='codex')
 
 
-def codex_tools(frame, env) -> None:
+def codex_tools(frame, env, elsewhere: bool = False, empty: bool = False) -> None:
     """Connected Tools for a Codex chat started here (#596), over the window
     without opening a Codex chat in it, so the steps after still have the
     probe's sessions as they were. Its message boxes are real while it's
-    open: Delete says, in one, which button makes a copy."""
+    open: Delete says, in one, which button makes a copy. ``elsewhere``: a
+    chat started elsewhere, whose tools can't be turned off here. ``empty``:
+    nothing set up in Codex, only The Chat Place's session tools (#746)."""
     from types import SimpleNamespace
     import wx
     import wx._core
@@ -781,8 +921,10 @@ def codex_tools(frame, env) -> None:
     host = CodexConnectedTools(frame, SimpleNamespace(cli_session_id="codex-orca", is_own=False,
                                                       title="Codex review"))
     host.record = SimpleNamespace(cli_session_id="codex-orca", provider_options={})
-    host.can_turn_off = True
-    host.load = lambda done: done([CodexTool("project-notes", "connected", ("find_notes",), False)], "")
+    host.can_turn_off = not elsewhere
+    row = (CodexTool("ccd_session_mgmt", "connected", off_for_chat=False, is_session_tools=True) if empty
+           else CodexTool("project-notes", "connected", ("find_notes",), False))
+    host.load = lambda done: done([row], "")
     stand_in = wx.MessageBox
     wx.MessageBox = wx._core.MessageBox
     try:
@@ -893,6 +1035,15 @@ def usage_credits(frame) -> None:
     frame._say(f"Usage credits answer: {answer}", force=True)
 
 
+def express(frame, on: bool) -> None:
+    """Express (#737) on or off, as View, Express does, and on, the chats'
+    latest replies read before the step's keys."""
+    import fake_env
+    frame._express_set(on)
+    fake_env.pump(lambda: not frame._snapshot_busy and frame._pending_refresh is None,
+                  timeout=10)
+
+
 def suggestion(frame) -> None:
     """The open chat's last reply came with a suggested next message (#474)."""
     frame._suggestions[frame._open_claude_id()] = "Write the script"
@@ -927,10 +1078,15 @@ TRIGGERS = {
     "codex-commands": lambda frame, env: _codex_dialog("d_codex_commands", frame, env),
     "codex-aside": lambda frame, env: _codex_dialog("d_codex_aside", frame, env),
     "codex-tools": codex_tools,
+    "codex-tools-elsewhere": lambda frame, env: codex_tools(frame, env, elsewhere=True),
+    "codex-tools-empty": lambda frame, env: codex_tools(frame, env, empty=True),
+    "plan": lambda frame, env: ask_plan(frame),
     "codex-delete": codex_delete_confirmation,
     "copilot": copilot_chat,
     "copilot-asks": lambda frame, env: env.pop("copilot_asks")(),
     "refresh": lambda frame, env: refresh(frame),
+    "express-on": lambda frame, env: express(frame, True),
+    "express-off": lambda frame, env: express(frame, False),
 }
 
 

@@ -5,7 +5,98 @@ import re
 
 import wx
 
-from . import gtk_a11y, mac_a11y
+from .. import platform_paths
+from . import default_button, gtk_a11y, mac_a11y
+
+
+def set_row_text(listbox, row: int, text: str) -> None:
+    """Row ``row`` of ``listbox`` rewritten as ``text``, every list's one way
+    of doing it. On Windows, wx rewrites a list box's row by deleting it and
+    inserting it again; with the last row selected, deleting a row above it
+    leaves the list one row short for a moment, and Windows pulls the caret
+    (its focus) back onto the row above, where it stayed while the selection
+    didn't. Measured in the test VM and on CI: only with the last row
+    selected, whatever row above is rewritten (bld02's acceptance test heard
+    the row above read on Express's last row, and Enter act on the last).
+    Selecting the row again would put the caret back (``select_row``), but
+    here it's never let move, so there's no focus change to be read: for that
+    one case a blank row is added after the last while the row is rewritten,
+    and taken away again, so the selected row is never the last one. Any
+    other control, or any other system, just has its text set."""
+    last = (wx.Platform == "__WXMSW__" and isinstance(listbox, wx.ListBox)
+            and row < listbox.GetSelection() == listbox.GetCount() - 1)
+    if not last:
+        listbox.SetString(row, text)
+        return
+    listbox.Freeze()
+    try:
+        spare = listbox.Append("")
+        listbox.SetString(row, text)
+        listbox.Delete(spare)
+    finally:
+        listbox.Thaw()
+
+
+def delete_rows(listbox, rows) -> None:
+    """``rows`` taken out of ``listbox``, with Windows' caret kept on the
+    selected row, so there's no focus change and a screen reader doesn't read
+    your row again. A row deleted above yours leaves the caret on the row
+    below it (``select_row``); selecting yours again puts it right but sends
+    a focus event. With yours the last row, Windows keeps the caret on it. So
+    the rows below yours come out first, then the ones above go, and the ones
+    below go back: Windows says rows went and came, never that the focus
+    moved. Measured on a focused list on CI, events and Down included
+    (``test_a_row_gone_from_above_sends_no_focus_event``). Windows' own list
+    view sends no focus event either when a row above the focused one goes
+    (measured once, on a throwaway CI branch, #741).
+
+    For lists without client data: the rows below yours come back as their
+    text alone.
+
+    If the selected row itself goes, or on another system, the rows are just
+    deleted, and the caller selects (``select_row``)."""
+    going = set(rows)
+    on = listbox.GetSelection()
+    last = listbox.GetCount() - 1
+    if (wx.Platform != "__WXMSW__" or not isinstance(listbox, wx.ListBox)
+            or on in (wx.NOT_FOUND, last) or on in going or not any(r < on for r in going)):
+        for row in sorted(going, reverse=True):
+            listbox.Delete(row)
+        return
+    below = [listbox.GetString(row) for row in range(on + 1, last + 1) if row not in going]
+    top = listbox.GetTopItem()
+    listbox.Freeze()
+    try:
+        for row in range(last, on, -1):
+            listbox.Delete(row)
+        for row in sorted((r for r in going if r < on), reverse=True):
+            listbox.Delete(row)
+        if below:
+            listbox.Append(below)
+        # The same rows in sight as before, less any gone from above them; the
+        # last row when all of those have gone (past it, wx raises).
+        first = top - sum(1 for r in going if r < top)
+        listbox.SetFirstItem(min(max(0, first), listbox.GetCount() - 1))
+    finally:
+        listbox.Thaw()
+
+
+def select_row(listbox, row: int) -> None:
+    """``row`` selected, with Windows' caret (its focus, what a screen reader
+    reads) on it too, and nothing done if both already are: selecting a row
+    again can be read twice. For after rows are deleted or added: deleting a
+    row above the selected one, or adding one, moves Windows' selection with
+    its row but leaves the caret where it was, on a neighbour, so GetSelection
+    alone says all is well. Selecting the same row again puts the caret back;
+    LB_SETCARETINDEX does nothing to a single-selection list box. All measured
+    on CI (``test_select_row_puts_windows_caret_back``). GTK and a Mac have no
+    such caret: there only the selection is looked at (#634)."""
+    if listbox.GetSelection() == row:
+        caret = (platform_paths.list_box_caret(listbox.GetHandle())
+                 if isinstance(listbox, wx.ListBox) else None)
+        if caret is None or caret == row:
+            return
+    listbox.SetSelection(row)
 
 
 class _NamedAccessible(wx.Accessible):
@@ -28,20 +119,116 @@ class _NamedAccessible(wx.Accessible):
         return (wx.ACC_OK, self._label)
 
 
-class _ReadOnlyBoxAccessible(_NamedAccessible):
-    """A read-only box holds text to read, which isn't a label: Windows took
-    the "&" in a server's "Pick & choose" for an access key and reported a
-    shortcut of "Alt+ ". It has no shortcut of its own."""
+class _TextBoxAccessible(_NamedAccessible):
+    """A rich text box (typed in or read-only), or any read-only box of text:
+    what Windows' own edit box says.
+
+    - **Name**: its label, as for any box, never its text.
+    - **Role, state and value** (bld12's acceptance test): editable text, read
+      only when it is, and its text. What this accessible doesn't answer, wx
+      asks Windows' stand-in accessible for the window, which knows a plain
+      edit box but not the rich edit box (RICHEDIT50W) these are: it said
+      "client", with no read-only state and no value, where Windows' own rich
+      edit box says editable text, read only, and its text (checked in the test
+      VM). The rich edit box's own accessible is never asked, as wx answers
+      for the window itself. Its other answers (where it is, its parent, its
+      keyboard focus) are the stand-in's, which are right.
+    - **Keyboard shortcut**: its label's access key ("Alt+p" after "&Plan:"),
+      as Windows' own box reports, never anything from its text: the stand-in
+      took the "&" in a server's "Pick & choose" for an access key and
+      reported "Alt+ " (#468). None when the label before it has no access key.
+
+    Each answer is asked of the box each time, so one made editable, disabled
+    or given new text says so. Nothing here changes with the caret or the text
+    but the value, as in Windows' own box."""
 
     def GetKeyboardShortcut(self, childId):
         if childId:
             return (wx.ACC_NOT_IMPLEMENTED, "")
-        return (wx.ACC_OK, "")
+        box = self.GetWindow()
+        return (wx.ACC_OK, label_shortcut(box) if box else "")
+
+    def _box(self, childId):
+        box = self.GetWindow() if not childId else None
+        return box if isinstance(box, wx.TextCtrl) and box else None
+
+    def GetRole(self, childId):
+        if self._box(childId) is None:
+            return (wx.ACC_NOT_IMPLEMENTED, wx.ROLE_NONE)
+        return (wx.ACC_OK, wx.ROLE_SYSTEM_TEXT)
+
+    def GetState(self, childId):
+        box = self._box(childId)
+        if box is None:
+            return (wx.ACC_NOT_IMPLEMENTED, 0)
+        return (wx.ACC_OK, text_box_state(box))
+
+    def GetValue(self, childId):
+        box = self._box(childId)
+        if box is None:
+            return (wx.ACC_NOT_IMPLEMENTED, "")
+        # Lines as Windows' own box gives them: "\r" in a rich edit box, "\r\n"
+        # in a plain one (checked in the VM). wx's GetValue has "\n".
+        newline = "\r" if is_rich_box(box) else "\r\n"
+        return (wx.ACC_OK, box.GetValue().replace("\n", newline))
+
+
+def text_box_state(box: wx.TextCtrl) -> int:
+    """The MSAA state of a text box, as Windows gives its own: focusable (or
+    unavailable when it's disabled), read only when it can't be typed in,
+    focused when it has the keyboard, invisible when it isn't on screen."""
+    state = wx.ACC_STATE_SYSTEM_FOCUSABLE if box.IsEnabled() else wx.ACC_STATE_SYSTEM_UNAVAILABLE
+    if not box.IsEditable():
+        state |= wx.ACC_STATE_SYSTEM_READONLY
+    if wx.Window.FindFocus() is box:
+        state |= wx.ACC_STATE_SYSTEM_FOCUSED
+    if not box.IsShownOnScreen():
+        state |= wx.ACC_STATE_SYSTEM_INVISIBLE
+    return state
+
+
+def is_read_only_box(control: wx.Window) -> bool:
+    """A multi-line text box that can't be typed in: text to read, not a field."""
+    return (isinstance(control, wx.TextCtrl) and control.IsMultiLine()
+            and not control.IsEditable())
+
+
+def is_rich_box(control: wx.Window) -> bool:
+    """A rich edit text box (TE_RICH or TE_RICH2), which Windows' stand-in
+    accessible doesn't know (``_TextBoxAccessible``)."""
+    return (isinstance(control, wx.TextCtrl)
+            and bool(control.GetWindowStyleFlag() & (wx.TE_RICH | wx.TE_RICH2)))
+
+
+def access_key(label: str) -> str:
+    """The access key in a label ("P" in "&Plan:"), or "" if it has none ("&&"
+    is a plain "&")."""
+    match = re.search(r"&([^&])", label.replace("&&", ""))
+    return match.group(1) if match else ""
+
+
+def label_shortcut(control: wx.Window) -> str:
+    """The keyboard shortcut Windows gives a box from the label just before it
+    ("Alt+p" for "&Plan:"), or "" if there's none."""
+    try:
+        before = control.GetPrevSibling()
+    except (AttributeError, RuntimeError):
+        return ""
+    if not isinstance(before, wx.StaticText):
+        return ""
+    key = access_key(before.GetLabel())
+    # In lower case, as Windows gives it ("Alt+p" for "&Plan:", checked in the VM).
+    return f"Alt+{key.lower()}" if key else ""
 
 
 def set_accessible_name(control: wx.Window, label: str, read_only_box: bool = False) -> None:
     """Name a control for JAWS and NVDA. ``read_only_box``: it's a read-only
-    box of text, which mustn't be parsed for an access key.
+    box of text; a multi-line text box made read-only is taken as one anyway.
+    Enter in one presses the dialog's default button
+    (``default_button.read_only_box_keys``), on every system. A read-only box
+    and a rich text box report Windows' role, state, value and shortcut for an
+    edit box (``_TextBoxAccessible``): the shortcut is the label's access key,
+    never anything in the text.
 
     ``SetName`` doesn't reach MSAA. Text controls, check boxes and choice
     lists also get a wx.Accessible, so their name does. A list box on Windows
@@ -56,6 +243,9 @@ def set_accessible_name(control: wx.Window, label: str, read_only_box: bool = Fa
     control.SetName(label)
     mac_a11y.set_label(control, label)
     gtk_a11y.set_label(control, label)
+    # On Linux, a list's label's access key goes to the list itself, not
+    # the scroll pane around it (#786).
+    gtk_a11y.focus_inside(control)
     _tie_label_before(control, label)
     if mac_a11y.IS_MACOS and isinstance(control, wx.SpinCtrl):
         # On a Mac a number box is a text box and a stepper of wx's own, and
@@ -74,12 +264,16 @@ def set_accessible_name(control: wx.Window, label: str, read_only_box: bool = Fa
     # says about being required, or its description, was otherwise lost.
     if not isinstance(control, (wx.TextCtrl, wx.ComboBox, wx.CheckBox, wx.Choice)):
         return
+    read_only_box = read_only_box or is_read_only_box(control)
+    if read_only_box:
+        default_button.read_only_box_keys(control)
+    text_box = read_only_box or is_rich_box(control)
     existing = getattr(control, "_hub_accessible", None)
     if existing is not None:
         existing.set_label(label)
         return
     try:
-        accessible = (_ReadOnlyBoxAccessible if read_only_box else _NamedAccessible)(control, label)
+        accessible = (_TextBoxAccessible if text_box else _NamedAccessible)(control, label)
         control.SetAccessible(accessible)
         control._hub_accessible = accessible  # keep it alive
     except (NotImplementedError, AttributeError):
@@ -200,6 +394,14 @@ class ListAccessible(wx.Accessible):
         self._name = name
         self._item_text = item_text
         self._empty_text = empty_text
+        #: The list's description (``set_list_description``): a hint such as
+        #: "Delete removes one", read after its name and role, never in it.
+        self._description = ""
+
+    def GetDescription(self, childId):
+        if not childId and self._description:
+            return (wx.ACC_OK, self._description)
+        return (wx.ACC_NOT_IMPLEMENTED, "")
 
     def _empty(self) -> bool:
         window = self.GetWindow()
@@ -277,6 +479,23 @@ def _list_accessible(listbox: wx.ListBox):
     return accessible
 
 
+def set_list_description(listbox: wx.ListBox, text: str) -> None:
+    """A hint for ``listbox`` ("Delete removes one") as its description, read
+    after its name and role, so the name stays its label, as a native list's
+    is (bld13's acceptance test): MSAA's accDescription on Windows, AXHelp on
+    a Mac, the ATK description on Linux. A count or the current value is
+    never put here: the screen reader says those for a list itself."""
+    if gtk_a11y.IS_LINUX:
+        gtk_a11y.set_description(listbox, text)
+        return
+    if mac_a11y.IS_MACOS:
+        mac_a11y.set_help(listbox, text)
+        return
+    accessible = _list_accessible(listbox)
+    if accessible is not None:
+        accessible._description = text
+
+
 def set_empty_list_text(listbox: wx.ListBox, empty_text: str) -> None:
     """What a screen reader reads on ``listbox`` while it has no rows (#621, #648), in place of
     "No items". Windows only: the missing row is the Windows list box's."""
@@ -319,8 +538,8 @@ def set_list_items_accessible(listbox: wx.ListBox, name, item_text,
 
 
 def _read_rows_on_mac(listbox: wx.ListBox, item_text) -> None:
-    """macOS (#11): VoiceOver reads each row as ``item_text`` says, the whole
-    message in the messages lists, where it read only the row's first line
+    """macOS (#11): VoiceOver reads each row as ``item_text`` says, not as it's
+    drawn: a held message row (#799) is read as it is now
     (see ``mac_a11y.set_row_text``). The list's name is ``set_accessible_name``'s."""
     if not mac_a11y.set_row_text(listbox, item_text):
         return
