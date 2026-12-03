@@ -17,7 +17,8 @@ Accessibility decisions, and why
 * **Both lists are ``wx.ListBox``.** One tab stop, arrow keys, and every item
   is one string a screen reader reads whole (IDT's chat app made the same
   choice). A session reads "title, repo, state, age"; a message reads
-  "You: first line" or "Claude: first line".
+  "You:" or "Claude:" and the whole message in words, or its first line if
+  Settings says so (``MessageRows``).
 * **The full message opens from the list** (Enter, or the context menu) in a
   read-only multiline text box in a dialog, to read by line, word and
   character. Escape closes it, back on the same message.
@@ -130,6 +131,7 @@ from ..aside import AsideRunner  # noqa: F401 - tests stand in for it here
 from ..agents import AGENTS, AgentConversationStore, provider_name
 from ..providers.agents import AgentConversations
 from .permission_hosts import ClaudePermissions, CodexPermissions, CopilotPermissions
+from .message_rows import MessageRows, prepare_words
 from .mcp_host import ClaudeConnectedTools
 from ..claude_mcp import (ElicitationRequest, elicitation_response, init_servers,
                           is_web_url, problems_short, problems_text)
@@ -916,10 +918,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self.chat_list = wx.ListBox(root, style=wx.LB_SINGLE, name="Messages")
         self.chat_list.SetMinSize(dip(self, LIST_MIN_WIDTH))  # see session_list
         set_accessible_name(self.chat_list, "Messages")
-        # Each row shows the first line; the screen reader reads it whole (#11).
+        # Each row is the message in words, its text and its name alike (#11,
+        # #799): whole, or its first line if Settings says so.
         set_list_items_accessible(self.chat_list, self.chat_list.GetName,
                                   self._message_item_text, empty_text="No messages")
-        self._spoken: Dict[str, tuple] = {}  # message key -> (text, spoken words)
+        self._message_rows = MessageRows(
+            self.chat_list, lambda: self.speech.full_messages_in_list, self._write_held_row)
         vsizer.Add(self.chat_list, 2, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
         self.chat_list.Bind(wx.EVT_CONTEXT_MENU, self._on_message_menu)
         set_voiceover_menu(self.chat_list, self._on_message_menu)
@@ -2050,7 +2054,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._chat_tasks, self._task_statuses = [], None
         self._reset_subagents()
         self._changes_due = False
-        self._spoken.clear()
+        self._message_rows.clear()
         self._chat_loaded = False
         self._history_known = False
         self._announce_load = True
@@ -2136,7 +2140,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         take the chat's place in it at once (``open_express``)."""
         self._chat_timer.Stop()
         self._clear_activity()
-        self._spoken.clear()
+        self._message_rows.clear()
         self._select_on_load = self._land_on_load = None
         self._drop_waiting_relay()
         self._open = None
@@ -2849,6 +2853,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
     def _on_chat_timer(self, _event=None):
         self._sound_tick()
         self._update_send_state()
+        self._message_rows.settle()
         self._refresh_chat()
 
     def _refresh_chat(self):
@@ -2872,6 +2877,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         shown_costs = (info.key, tuple(costs.items()))
         costs_changed = shown_costs != self._chat_costs_shown
         self._chat_costs_pending = shown_costs  # shown once a read is applied
+        # The rows' words are worked out with the read (#799), in a dict of
+        # its own: the list's changes while this runs.
+        words = dict(self._message_rows.known)
 
         def work():
             active_reader = reader
@@ -2888,11 +2896,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                     # the short prompt Codex was sent.
                     copies = codex_long_messages.expand_messages(copies)
                 copies = reply_costs.with_costs(copies, costs, ASSISTANT)
+                prepare_words(copies, words)
                 wx.CallAfter(self._apply_reader_chat, generation, active_reader, changed, copies,
                              transcript.unreadable_lines, None,
                              list(transcript.edits), transcript.turns,
                              list(transcript.commands),
-                             [dataclasses.replace(t) for t in transcript.tasks])
+                             [dataclasses.replace(t) for t in transcript.tasks], words=words)
             except Exception as exc:  # noqa: BLE001
                 wx.CallAfter(self._apply_reader_chat, generation, active_reader, False, [], 0, exc)
 
@@ -2915,10 +2924,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if pending:
             wx.CallAfter(self._refresh_chat)
 
-    def _apply_reader_chat(self, generation, reader, *result):
+    def _apply_reader_chat(self, generation, reader, *result, words=None):
         if not self._gone() and generation == self._open_generation:
             self._reader = reader
-        self._apply_chat(generation, *result)
+        self._apply_chat(generation, *result, words=words)
         if not self._gone() and len(result) > 3 and result[3] is None:
             self._refresh_subagents(generation, reader)  # #468
         if (not self._gone() and generation == self._open_generation and self._open is not None
@@ -2966,6 +2975,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return  # already showing it: don't make the reader re-read every tick
         self.chat_list.Set([line])
         self._chat_keys = []  # a note, not messages: nothing to act on
+        self._message_rows.clear()
         self.chat_list.SetSelection(0)
 
     def _announce_compaction(self, session_id, title, text, source, key=''):
@@ -3013,7 +3023,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._status(f"{title}: Claude Code command {'failed' if failed else 'finished'}.")
 
     def _apply_chat(self, generation, changed, messages, unreadable, error,
-                    edits=None, turns=0, commands=None, tasks=None):
+                    edits=None, turns=0, commands=None, tasks=None, words=None):
         self._reader_busy = False
         pending, self._chat_refresh_pending = self._chat_refresh_pending, False
         if self._gone() or self._closing or self._open is None:
@@ -3038,10 +3048,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                         else f"Couldn't read this transcript: {error}")
                 self.chat_list.Set([line])
                 self._chat_keys = []
+                self._message_rows.clear()
                 self.chat_list.SetSelection(0)
                 self._chat_loaded = True
             return
         first_load = not self._chat_loaded
+        self._message_rows.known.update(words or {})
         self._history_known = True
         if edits is not None:
             self._chat_edits, self._chat_turns = edits, turns
@@ -3242,8 +3254,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if self._express_open:
             return  # the list is Express's (#737); no chat is loaded
         visible = self._visible_messages()
-        lines = [m.list_line() for m in visible] or ["No messages yet."]
+        lines = self._message_rows.lines(visible, self._chat_messages) or ["No messages yet."]
         keys = [m.key for m in visible]
+        held = None
         index = self.chat_list.GetSelection()
         old_keys = self._chat_keys
         selected_key = keep_key or (old_keys[index] if 0 <= index < len(old_keys) else None)
@@ -3256,9 +3269,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if (not focus_newest and keep_key is None and old_keys and keys
                 and body[: len(old_body)] == old_body and len(current) == len(old_keys)
                 and old_keys[: len(old_body)] == old_body):
-            for i, line in enumerate(lines[: len(old_body)]):
-                if current[i] != line:
-                    set_row_text(self.chat_list, i, line)
+            held = self._message_rows.update(visible, lines, current, len(old_body))
             if len(body) > len(old_body):
                 self.chat_list.Insert(lines[len(old_body):len(body)], len(old_body))
             tail_start = len(body)
@@ -3282,11 +3293,16 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 newest = next((i for i in range(len(visible) - 1, -1, -1)
                                if visible[i].kind not in TAIL_KINDS), len(lines) - 1)
                 self.chat_list.SetSelection(newest if land_row is None else land_row)
+            elif keys == old_keys and 0 <= index < len(keys) and keys[index] == selected_key:
+                # The same messages: the same row, as two can share a key
+                # (text either side of a tool call).
+                self.chat_list.SetSelection(index)
             elif selected_key in keys:
                 self.chat_list.SetSelection(keys.index(selected_key))
             else:
                 self.chat_list.SetSelection(self._nearest_visible(selected_key, keys))
         self._chat_keys = keys
+        self._message_rows.filled(visible, held)
         refresh_list_item(self.chat_list)  # Linux: the rest of the row's message, for Orca
 
     def _nearest_visible(self, key: Optional[str], visible_keys: List[str]) -> int:
@@ -3320,22 +3336,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         visible = self._visible_messages()
         if index >= len(visible) or visible[index].key != self._chat_keys[index]:
             return None  # the list and the messages are mid-update
-        message = visible[index]
-        # Keyed by label too: a steering row's label says where it is, and
-        # changes while its text doesn't (#238).
-        cached = self._spoken.get(message.key)
-        if cached is None or cached[0] != (message.label, message.text, message.cost):
-            spoken = announce.spoken_markdown(message.text, describe_code=True) \
-                or message.first_line()
-            said = f"{message.label}: {spoken}"
-            if message.cost:
-                # A reply's cost is its last words (#692), as in its row.
-                said = said.rstrip()
-                said = (f"{said}{'' if said.endswith(('.', '!', '?', '…', ':')) else '.'}"
-                        f" {message.cost}")
-            cached = ((message.label, message.text, message.cost), said)
-            self._spoken[message.key] = cached
-        return cached[1]
+        return self._message_rows.words(visible[index])
+
+    def _write_held_row(self):
+        """The row that was held while you were on it (MessageRows) is
+        written, now that you've left it."""
+        if not self._gone() and self._open is not None and self._chat_keys:
+            self._rebuild_chat_list()
 
     def _selected_message(self) -> Optional[ChatMessage]:
         """The selected message, only while the list shows the messages (not
@@ -3982,6 +3989,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             if row == wx.NOT_FOUND:
                 return
             self.chat_list.SetSelection(row)
+            self._message_rows.settle()
         self.chat_list.SetFocus()
         menu = self._message_menu()
         try:
@@ -8109,6 +8117,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._feedback(f"{where}{count} message{('s' if count != 1 else '')}. The message found isn't in the list now; if it was a tool call, {key_name(your_key('Ctrl+T'))} shows them.")
             return False
         self.chat_list.SetSelection(row)
+        self._message_rows.settle()
         self.chat_list.SetFocus()
         self._feedback(f"{where}Message {row + 1} of {self.chat_list.GetCount()}: "
                        f"{visible[row].list_line()}")
@@ -8149,6 +8158,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             else:
                 note = ""
             self.chat_list.SetSelection(index)
+            self._message_rows.settle()
             self.chat_list.SetFocus()
             self._feedback(f"Found in message {index + 1} of {count}: "
                            f"{visible[index].list_line()}.{note}")
@@ -8868,6 +8878,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             if previous_providers != (self.speech.includes_codex(), self.speech.copilot_enabled)
             else ""))
         self._express_settings_changed(before)  # Express on, off, or its count (#737)
+        if (before.full_messages_in_list != self.speech.full_messages_in_list
+                and self._open is not None and self._chat_keys):
+            # Every row changes: set at once and your place found, as Show
+            # Tool Activity does, not rewritten one by one.
+            index = self.chat_list.GetSelection()
+            keep = self._chat_keys[index] if 0 <= index < len(self._chat_keys) else None
+            self._rebuild_chat_list(keep_key=keep or "")
         # The Remote Control default shows in rows and the heading (#96).
         self.refresh_sessions()
         self._update_heading()

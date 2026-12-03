@@ -383,8 +383,8 @@ def announce(window, text: str, interrupt: bool = True) -> bool:
 def set_row_description(listbox, row: int, text: str) -> bool:
     """What Orca reads after row `row`'s own text (#11). Orca reads a list
     row's displayed text, not its accessible name, but it does read the
-    description after it, so a row that shows a message's first line gets
-    the rest of the message here. "" removes it."""
+    description after it, so a row that shows less than it should say gets
+    the rest here. "" removes it."""
     if not IS_LINUX or row < 0:
         return False
     try:
@@ -432,11 +432,14 @@ def get_row_description(listbox, row: int) -> str | None:
 
 def rest_of(shown: str, full: str) -> str:
     """What `full` says beyond `shown`, the row's own text, so Orca doesn't
-    read the first line twice. Matched word by word, since the row shows
-    the first line as written ("Claude: ## Plan") and `full` is it as words
-    ("Claude: Plan. ..."). All of `full` when it doesn't start with the
+    read the row twice. Matched word by word, since a row may be written
+    with marks ("Claude: ## Plan") that `full`, in words, leaves out
+    ("Claude: Plan. ..."). A message's row is `full` itself (#799), so
+    there's nothing more, but for a held one that has grown. All of `full` when it doesn't start with the
     row's words. Pure, for tests."""
     full = full.strip()
+    if shown.strip() == full:
+        return ""  # with nothing left over, not even an emoji or a quote mark
     shortened = shown.rstrip().endswith("…")  # a long first line, cut mid-word
     shown_words = [w.lower() for w in re.findall(r"\w+", shown.rstrip().rstrip("…"))]
     if not full or not shown_words:

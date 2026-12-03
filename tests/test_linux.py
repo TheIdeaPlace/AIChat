@@ -321,6 +321,9 @@ def test_a_rows_description_is_the_rest_of_its_message():
                 "Claude: The plan has three steps and more") == "and more"
     assert rest("Claude: Let me think…", "Claude: Let me think… Now, step one") == "Now, step one"
     assert rest("You: hello", "You: hello") == ""
+    # Nor the punctuation after the last word, when the row is the whole message (#799).
+    for said in ("Claude: Done ✅.", 'Claude: He said "yes".', "Tool: Bash: ls *"):
+        assert rest(said, said) == "" and rest(said, said + " ") == ""
     assert rest("Tool: x", "Claude: other") == "Claude: other"  # no match: all of it
     assert rest("Loading messages…", "") == ""
 
