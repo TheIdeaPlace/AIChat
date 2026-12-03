@@ -633,6 +633,10 @@ STEPS = [
     # Go to Express (#824), there and back from the session list, a message
     # and the reply box. What's typed after each way back is what proves it:
     # an arrow reads the row above or below, and letters go in the box.
+    # Between a chat's messages and Express the focus stays in the one list,
+    # whose rows all change: Orca 46 says the window's new title but not the
+    # row (nor, opening a chat from Express with Enter, the message), so there
+    # the next key's row is what shows you're in the right place (#825).
     Step("Down, a chat's row", ["Down"], expect=["A session whose title goes on"]),
     Step("Ctrl+4, Express from the session list", ["ctrl+4"],
          expect=["Messages in Express", "active"], refuse=["No session loaded"]),
@@ -641,13 +645,13 @@ STEPS = [
     Step("Up, the Express row above it", ["Up"], expect=["Express", "chats"]),
     Step("Ctrl+4, Express again", ["ctrl+4"], expect=["Messages in Express"]),
     Step("End, the app's own chat", ["End"], expect=["Visual probe"]),
-    Step("Enter opens it", ["Return"], expect=["What changed"],
+    Step("Enter opens it", ["Return"], expect=["Visual probe — The Chat Place"],
          expect_dbus=["Loaded Visual probe"]),
     Step("Home, its first message", ["Home"], expect=["Make the uploader flush before it signals"]),
-    Step("Ctrl+4, Express from a message", ["ctrl+4"], expect=["Fix the flaky upload test"],
+    Step("Ctrl+4, Express from a message", ["ctrl+4"], expect=["Express — The Chat Place"],
          refuse=["No session loaded", "Loading"]),
-    Step("Ctrl+4, back on that message", ["ctrl+4"],
-         expect=["Make the uploader flush before it signals"],
+    Step("Down, Express's second chat", ["Down"], expect=["Visual probe", "active"]),
+    Step("Ctrl+4, back on that message", ["ctrl+4"], expect=["Visual probe — The Chat Place"],
          expect_dbus=["Loaded Visual probe"]),
     Step("Down, the message after it", ["Down"], expect=["What changed"]),
     Step("Ctrl+3, the reply box", ["ctrl+3"], expect=["Your message"]),

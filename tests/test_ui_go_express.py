@@ -366,9 +366,9 @@ def test_opened_by_its_row_there_is_nowhere_to_go_back_to(frame, env, keys):
     assert frame.session_list.GetSelection() == frame._list_keys.index(EXPRESS_KEY)
 
 
+@pytest.mark.skipif(wx.Platform != "__WXGTK__", reason="wxGTK never says a key is repeating")
 def test_held_down_on_linux_the_key_is_asked_after_until_its_let_go(frame, env, keys,
                                                                     monkeypatch):
-    from thechatplace.ui import gtk_a11y
     open_chat(frame, env)
     keys.on("reply_text")
     down = [True]
@@ -379,9 +379,7 @@ def test_held_down_on_linux_the_key_is_asked_after_until_its_let_go(frame, env, 
         event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
         event.SetKeyCode(ord("4"))
         event.SetControlDown(True)
-        with monkeypatch.context() as patched:
-            patched.setattr(gtk_a11y, "IS_LINUX", True)
-            frame._on_char_hook(event)
+        frame._on_char_hook(event)
         return event.GetSkipped()
     assert press() and not press()
     assert pump(lambda: len(asked) > 1) and not press()
