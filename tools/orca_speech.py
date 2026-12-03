@@ -668,19 +668,18 @@ STEPS = [
          expect_dbus=["Loaded Visual probe"]),
     Step("Down, the message after it", ["Down"], expect=["What changed"]),
     # Held, its repeats don't flip to and fro: one way, so Express is where it
-    # ends, then back. A held Down, to the list's last row, shows that keys
-    # held this way do repeat here.
+    # ends, then back. A letter held in the reply box shows that keys held
+    # this way do repeat here.
     Step("Ctrl+4 held, Express once", ["hold:ctrl+4"], expect=["Express — The Chat Place"],
          refuse=["Loaded Visual probe", "Visual probe — The Chat Place"]),
     Step("Down, Express's second chat again", ["Down"], expect=["Visual probe", "active"]),
     Step("Ctrl+4 held, back once", ["hold:ctrl+4"], expect=["Visual probe — The Chat Place"],
          expect_dbus=["Loaded Visual probe"], refuse=["Express — The Chat Place"]),
     Step("Up, the message above", ["Up"], expect=["Make the uploader flush before it signals"]),
-    Step("the session list", ["ctrl+1"], expect=["Session list"]),
-    Step("Home, its first row", ["Home"], expect=["Express", "chats"]),
-    Step("Down held, its last row", ["hold:Down"], expect=["Write the release notes"]),
-    Step("Ctrl+2, the messages", ["ctrl+2"], expect=["Messages in Visual probe"]),
     Step("Ctrl+3, the reply box", ["ctrl+3"], expect=["Your message"]),
+    Step("a letter held", ["hold:x"]),
+    Step("it repeated", ["ctrl+a"], expect=["xxx"]),
+    Step("the letters deleted", ["Delete"]),
     Step("a draft typed", ["q", "z"], expect=[]),
     Step("Ctrl+4, Express from the reply box", ["ctrl+4"],
          expect=["Messages in Express", "Fix the flaky upload test"],
@@ -690,9 +689,7 @@ STEPS = [
          refuse=["Show tool activity", "Loading messages", "Messages in"]),
     Step("Left, in the draft, before the z", ["Left"], expect=["z"]),
     Step("the draft cleared", ["ctrl+a", "Delete"], expect=[]),
-    # On the row it was left on, as the held Down left it.
-    Step("Escape, the session list", ["Escape"],
-         expect=["Session list", "Write the release notes"]),
+    Step("Escape, the session list", ["Escape"], expect=["Session list", "Visual probe"]),
     Step("Express off", [], trigger="express-off", after_trigger=True,
          expect_dbus=["Express is off"]),
     # Copilot's Auto (#426), last, as the Copilot chat replaces the session
