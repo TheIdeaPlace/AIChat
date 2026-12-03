@@ -106,6 +106,7 @@ from ..transcript import (ASSISTANT, COMPACTION, COMMAND_ERROR, COMMAND_OUTPUT, 
                           ChatMessage,
                           clean_command_output)
 from ..updater import (AVAILABLE, FAILED, CheckResult, UpdateService, installed_notice,
+                       gone_portable_folders, portable_update_record, portable_update_started,
                        release_notes_url)
 from . import gtk_a11y, mac_a11y
 from .sizes import dialog_size, dip
@@ -8959,25 +8960,52 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
 
         def work():
             try:
-                installed = bool(self.updates.can_update)
+                installed = bool(self.updates.installed_copy)
             except Exception:  # noqa: BLE001 - can't tell: not an installed copy
                 installed = False
-            wx.CallAfter(self._on_update_installed_known, installed)
+            try:
+                # Known once installed_copy has worked out what this copy is.
+                folder = str(self.updates.portable_folder or "")
+            except Exception:  # noqa: BLE001 - can't tell: not a portable copy
+                folder = ""
+            try:
+                # Records of portable folders since deleted (#747), looked
+                # for here: the disk may be slow, a network share say.
+                gone = gone_portable_folders(dict(records))
+            except Exception:  # noqa: BLE001 - tidied another time
+                gone = []
+            wx.CallAfter(self._on_update_installed_known, installed, folder, gone)
+        records = self.speech.portable_updates
         try:
             self._pool.submit(work)
         except RuntimeError:
             pass  # closing
 
-    def _on_update_installed_known(self, installed: bool):
+    def _on_update_installed_known(self, installed: bool, folder: str = "",
+                                   gone: Optional[list] = None):
+        """``folder``: this copy's, if it's a portable zip that updates
+        itself, whose own update record (#747) is the only one it reads.
+        ``gone``: recorded portable folders that no longer exist."""
         if not self or self._closing:
             return
+        updated_here, done = portable_update_started(self.speech.portable_updates, folder,
+                                                     __version__)
         decision = installed_notice(self.speech.last_run_version, __version__, installed,
-                                    self.speech.update_installed_notice)
-        if decision.record and not self.speech.unreadable:
+                                    self.speech.update_installed_notice, updated_here)
+        drop = {where.casefold() for where in gone or []}
+        if done:
+            drop.add(folder.casefold())
+        drop &= {where.casefold() for where in self.speech.portable_updates}
+        if (decision.record or drop) and not self.speech.unreadable:
             # Never over a settings file that couldn't be read: that would
             # replace every setting with the defaults. Recorded before anything is shown, so it's shown once even if
             # The Chat Place is closed before the dialog appears.
-            self.speech.last_run_version = __version__
+            if decision.record:
+                self.speech.last_run_version = __version__
+            if drop:
+                self.speech.portable_updates = {
+                    where: version for where, version in self.speech.portable_updates.items()
+                    if where.casefold() not in drop}
             try:
                 self.speech.save()
             except OSError:
@@ -9065,7 +9093,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._say(f"Couldn't download The Chat Place {result.version}. Try Help, "
                       f"{self._update_item_spoken()} again later.", force=True)
             return
-        later = self._install_later_text(result)
+        self._record_update_applied(result.version)
+        later = self._install_later_text(result, self._update_blocker())
         # The download took a while; things may have changed since the yes.
         if self._active_owned_turn_count() or self._modal_open():
             self._say(later, force=True)
@@ -9087,8 +9116,40 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # folder Velopack replaces. Applying exits the process.
         self._apply_update_when_quiet(time.monotonic() + APPLY_SPEECH_WAIT_S, result)
 
+    def _record_update_applied(self, version: str):
+        """Record the version about to be applied, now or at the next start,
+        so the portable zip's first start on it says it was updated (#747).
+        Only a portable copy that updates itself keeps one, under its folder;
+        the check that found the update has already worked that out."""
+        if self.speech.unreadable:
+            return  # never over a settings file that couldn't be read
+        try:
+            folder = str(self.updates.portable_folder or "")
+        except Exception:  # noqa: BLE001 - can't tell: not a portable copy
+            folder = ""
+        if not folder:
+            return
+        self.speech.portable_updates = portable_update_record(self.speech.portable_updates,
+                                                              folder, version)
+        try:
+            self.speech.save()
+        except OSError:
+            pass  # the update still installs; only its notice is lost
+
+    def _update_blocker(self) -> str:
+        """Why the downloaded update can't be installed, or "" (#747)."""
+        try:
+            return str(self.updates.install_blocker() or "")
+        except Exception:  # noqa: BLE001 - installing says so itself if it can't
+            return ""
+
     @staticmethod
-    def _install_later_text(result: CheckResult) -> str:
+    def _install_later_text(result: CheckResult, blocker: str = "") -> str:
+        """Never promises an install at the next start that would be refused
+        then, silently: it says why instead (#747)."""
+        if blocker:
+            return (f"The Chat Place {result.version} is downloaded, but can't be installed: "
+                    f"{blocker}.")
         return (f"The Chat Place {result.version} is downloaded. It will be installed the "
                 "next time The Chat Place starts.")
 
@@ -9108,12 +9169,14 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # while the announcement played would be lost.
         if self._active_owned_turn_count() or self._modal_open() or self._unsent_text():
             self._restart_timers()
-            self._say(self._install_later_text(result), force=True)
+            self._say(self._install_later_text(result, self._update_blocker()), force=True)
             return
         speaker.stop()
         if not self.updates.apply_and_restart():
             self._restart_timers()
-            self._say("Couldn't install the update. It will be tried again the next time "
+            blocker = self._update_blocker()
+            self._say(f"Couldn't install the update: {blocker}." if blocker else
+                      "Couldn't install the update. It will be tried again the next time "
                       "The Chat Place starts.", force=True)
 
     # ------------------------------------------- slash commands and skills (#23)
