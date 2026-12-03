@@ -194,12 +194,15 @@ class ExpressView:
     # -- the rows -----------------------------------------------------------------
 
     # The chat you're on, and the focus. Enter, R and the rest act on the
-    # selected row, so which chat that is never depends on where the focus is
-    # at the moment: a refresh can land with a dialog open, another app in
-    # front, or focus in no window of ours, and you come back to that row.
+    # selected row, so which chat that is doesn't depend on where the focus is
+    # at the moment, with one exception, decided on purpose: a refresh can
+    # land with a dialog open, another app in front, or focus in no window of
+    # ours, and you come back to that row.
     #
-    # - Which chat is selected: never the focus. It stays selected, and in the
-    #   list, until it's gone (_express_shown) or ``select_first``.
+    # - Which chat is selected: not the focus. It stays selected, and in the
+    #   list, until it's gone (_express_shown) or ``select_first``. The
+    #   exception: a chat that only its status took out of the view (answered,
+    #   in Needs You) goes when the focus is in the session list.
     #   If it goes while you're elsewhere, the selection has to move: the new
     #   row is read as you come back to the list, and until then no command
     #   means it (_express_selected), so nothing acts on a chat you haven't

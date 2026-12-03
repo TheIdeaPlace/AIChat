@@ -183,8 +183,9 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   app or elsewhere in the window, and when you press Enter on the Express row. Whatever arrives,
   you stay on the same chat until it's hidden, archived or deleted, it leaves the group shown, or
   you change the view or filter. A chat that leaves the view by its status (answered, in Needs
-  You) stays while you're on it, in Express, a dialog or another app; it goes when you move to
-  another row, go back to the session list or press F5. If your chat goes while you're elsewhere,
+  You) stays while you're on it, in Express, a dialog or another app, or on the window's other
+  controls (the note, the buttons, Show tool activity and the status bar). It goes when you move
+  to another row, go back to the session list, or press F5 or the Refresh button. If your chat goes while you're elsewhere,
   you hear the row you're on as you come back to Express, and until then commands say no session
   is selected. Enter on the Express row starts at the first chat.
 - **Columns.** View, Session List Columns (Alt+V, C) while Express is open chooses Express's own
