@@ -583,7 +583,7 @@ STEPS = [
     Step("New Session closed again", ["Escape"], expect=["Fix the flaky upload test"]),
     # Express (#737), turned on as View, Express does: the session list's
     # first row. Enter opens it on its first chat, Down reads the next, View,
-    # Sort Express sorts it by name (a radio submenu), R opens a reply box
+    # Sort Express sorts it by folder (a radio submenu), R opens a reply box
     # named for that chat, Escape closes it, and Escape again goes back to
     # the Express row. Then it's off again.
     Step("Express on, back to the session list", ["ctrl+1"], trigger="express-on",
@@ -596,17 +596,17 @@ STEPS = [
     Step("Tab, the note on replying", ["Tab"], expect=["About replying", "Press R"],
          refuse=["unlabeled", "unlabelled"]),
     Step("Shift+Tab, back to the chat", ["shift+Tab"], expect=["active"]),
-    Step("View, Sort Express", ["alt+v", "p"], expect=["Needs You First"],
+    Step("View, Sort Express", ["alt+v", "p"], expect=["Same as the Session List"],
          refuse=["unlabeled", "unlabelled"]),
-    Step("By Name, the last order", ["End"], expect=["By Name"]),
-    Step("choosing it sorts Express", ["Return"], expect_dbus=["Express sorted by name"]),
+    Step("By Folder, the last order", ["End"], expect=["By Folder"]),
+    Step("choosing it sorts Express", ["Return"], expect_dbus=["Express sorted by folder"]),
     Step("R, the reply box for that chat", ["r"], expect=["Reply to", "Ctrl+Enter sends"],
          refuse=["unlabeled", "unlabelled"]),
     # Enter starts a new line, as in the reply box: Up is back on the first.
     Step("Enter in it starts a new line", ["z", "e", "b", "r", "a", "Return", "o", "x", "Up"],
          expect=["zebra"], refuse=["Type a message first", "Messages in Express", "working"]),
     Step("reply box closed, back in Express", ["Escape"], expect=["Express"]),
-    # R on a desktop app chat (first by name): why it can't be replied to,
+    # R on a desktop app chat (first by folder): why it can't be replied to,
     # Cancel focused, and Escape closes it (bld02).
     Step("Home, the desktop app chat", ["Home"], expect=["Fix the flaky upload test"]),
     Step("R, can't be replied to here", ["r"], expect=["Cancel"],

@@ -61,37 +61,71 @@ def test_a_working_chat_shows_what_its_chat_shows_now():
     assert line.startswith("A, Claude, working, Claude: Let me check the tests")
 
 
-@pytest.mark.parametrize("order, keys", [
-    # Needs you, then working, then the rest, newest first in each.
-    (express.ORDER_NEEDS_YOU, ["ask", "busy", "zed", "old"]),
-    (express.ORDER_NAME, ["ask", "busy", "old", "zed"]),
-    # The session list's own order, here newest first.
-    (express.ORDER_LIST, ["zed", "busy", "ask", "old"]),
+@pytest.mark.parametrize("order, list_order, keys", [
+    # The session list's own order, whichever it is (#848).
+    (express.ORDER_LIST, "newest", ["zed", "busy", "ask", "old"]),
+    (express.ORDER_LIST, "status", ["ask", "busy", "zed", "old"]),
+    # Any of the session list's orders, whatever the list's is.
+    ("status", "newest", ["ask", "busy", "zed", "old"]),
+    ("newest", "status", ["zed", "busy", "ask", "old"]),
+    ("oldest", "status", ["old", "ask", "busy", "zed"]),
+    ("title", "newest", ["ask", "busy", "old", "zed"]),
+    ("folder", "newest", ["ask", "busy", "old", "zed"]),
 ])
-def test_express_sorts_its_own_way(order, keys):
-    from thechatplace.sessions import NEEDS_YOU, SORT_NEWEST
+def test_express_sorts_its_own_way(order, list_order, keys):
+    from thechatplace.sessions import NEEDS_YOU
     rows = [chat("old", 1, "x"), chat("zed", 9, "x"), chat("busy", 5, "x", state=WORKING),
             chat("ask", 3, "x", state=NEEDS_YOU)]
-    assert [r.key for r in express.sort(rows, order, SORT_NEWEST)] == keys
+    assert [r.key for r in express.sort(rows, order, list_order)] == keys
+
+
+def test_express_offers_every_session_list_order_after_the_lists_own():
+    """Sort Express is Same as the Session List, then Sort Sessions' orders
+    with their own labels and words, so the two menus never disagree."""
+    from thechatplace.sessions import SORT_ORDERS, SORT_SPOKEN
+    assert express.ORDERS[0][0] == express.ORDER_LIST
+    assert express.ORDERS[1:] == SORT_ORDERS
+    assert all(express.ORDER_SPOKEN[value] == SORT_SPOKEN[value] for value, _ in SORT_ORDERS)
+    access = [label[label.index("&") + 1].lower() for _value, label in express.ORDERS]
+    assert len(set(access)) == len(access)
 
 
 def test_sorting_never_changes_which_chats_are_in_express():
-    """By name, a chat named "Zed" with the newest activity stays in, and an
+    """By title, a chat named "Zed" with the newest activity stays in, and an
     old "Aardvark" stays out: the count picks the newest, then they're sorted."""
     rows = [chat("aardvark", 1, "x"), chat("zed", 9, "x"), chat("mid", 5, "x")]
-    shown = express.sort(express.chats(rows, 2), express.ORDER_NAME, "status")
+    shown = express.sort(express.chats(rows, 2), "title", "status")
     assert [r.key for r in shown] == ["mid", "zed"]
 
 
-def test_an_unknown_saved_order_is_needs_you_first(tmp_path):
-    assert SpeechSettings().express_order == express.DEFAULT_ORDER == express.ORDER_NEEDS_YOU
+@pytest.mark.parametrize("saved, loaded", [
+    # Unchosen or unknown: the session list's order.
+    (None, express.ORDER_LIST),
+    ("sideways", express.ORDER_LIST),
+    (7, express.ORDER_LIST),
+    # 0.6.5 test builds saved their default whole, so it's no choice (#848),
+    # and By Name is By Title now.
+    ("needs_you", express.ORDER_LIST),
+    ("name", "title"),
+    # Chosen orders stay.
+    ("newest", "newest"),
+    ("folder", "folder"),
+    ("list", express.ORDER_LIST),
+])
+def test_a_saved_order_loads_as_the_session_list_unless_chosen(tmp_path, saved, loaded):
+    assert SpeechSettings().express_order == express.DEFAULT_ORDER == express.ORDER_LIST
     path = tmp_path / "settings.json"
-    path.write_text(json.dumps({"express_order": "sideways"}), encoding="utf-8")
-    assert SpeechSettings.load(path).express_order == express.ORDER_NEEDS_YOU
+    path.write_text(json.dumps({} if saved is None else {"express_order": saved}),
+                    encoding="utf-8")
+    assert SpeechSettings.load(path).express_order == loaded
+
+
+def test_a_chosen_order_survives_a_restart(tmp_path):
+    path = tmp_path / "settings.json"
     settings = SpeechSettings()
-    settings.express_order = express.ORDER_NAME
+    settings.express_order = "oldest"
     settings.save(path)
-    assert SpeechSettings.load(path).express_order == express.ORDER_NAME
+    assert SpeechSettings.load(path).express_order == "oldest"
 
 
 def test_codex_reads_chats_active_since_first():
