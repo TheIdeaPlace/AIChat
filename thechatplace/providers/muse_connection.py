@@ -306,6 +306,8 @@ class ExecutionConnection(HistoryConnection):
         # Usage and Context: the plan's usage, fetched fresh at most once a
         # minute by Muse Code, with no model call and no chat touched.
         "usage/refresh",
+        # Compacting a chat started here, asked for with /compact (#701).
+        "session/compact",
         "permissionProfile/list",
     })
     EVENTS = True

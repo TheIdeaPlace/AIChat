@@ -6634,6 +6634,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 if self.reply_text.GetValue().strip() == message:
                     self.reply_text.SetValue('')
                 return
+            if info.provider == "muse" and self._handle_muse_command(info, message):
+                return  # /compact, done instead of sent (#701)
             if not message and not (info.provider in ('codex', 'codex-api', 'muse')
                                     and self._attachments.get(self._attachment_key(info))):
                 self._feedback("Type a message first.")

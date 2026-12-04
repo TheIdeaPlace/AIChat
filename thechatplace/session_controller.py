@@ -242,7 +242,8 @@ class SessionController:
                           "recover", "set_model", "set_mode", "set_auto", "restart_warning", "restart",
                           "prepare_settings", "prepare_mode", "prepare_chat_options", "feature", "delete", "api_billing",
                           "prepare_effort", "set_effort", "skills", "aside", "retry", "branch", "tasks", "stop_task",
-                          "settle", "pending_approvals", "turn_in_flight", "poll", "turn_reply"):
+                          "settle", "pending_approvals", "turn_in_flight", "poll", "turn_reply",
+                          "compact", "compaction_state"):
             raise ValueError("Unsupported owned chat action")
         if not isinstance(record, OwnSession) or record.provider == "claude":
             raise ValueError("Foreign owned chat required")

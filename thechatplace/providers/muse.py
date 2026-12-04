@@ -88,6 +88,11 @@ def _history_items(result):
 
 
 #: How a workflow item's status is said after its description.
+#: Said after the conversation Muse Code kept from before a compaction (#701).
+EARLIER_TOOLS_NOTE = ("Muse Code compacted this chat here. The messages above are what it kept "
+                      "from before; its tool calls from then weren't kept, so their file changes "
+                      "and commands aren't listed.")
+
 WORKFLOW_STATUS = {"inProgress": " (running in the background)", "completed": " (finished)",
                    "failed": " (failed)", "cancelled": " (stopped)"}
 
@@ -198,6 +203,26 @@ def transcript_from_muse(result, native_id):
                 whole=True)
         elif kind == "compaction":
             add(COMPACTION, _text(item.get("fallbackText")) or "Muse Code compacted the conversation.")
+        elif kind == "earlierHistory":
+            # After a compaction, the conversation before it (installed
+            # 1.4.24): its messages only, as role and text. Its tool calls,
+            # and so the file changes and commands they made, aren't kept.
+            earlier = item.get("earlierHistory")
+            messages = earlier.get("messages") if isinstance(earlier, dict) else None
+            if not isinstance(messages, list):
+                transcript.unreadable_lines += 1
+                continue
+            for index, message in enumerate(messages):
+                if not isinstance(message, dict) or not isinstance(message.get("text"), str):
+                    transcript.unreadable_lines += 1
+                    continue
+                role = message.get("role")
+                if role == "user":
+                    transcript.turns += 1
+                elif role != "assistant":
+                    continue
+                add(USER if role == "user" else ASSISTANT, message["text"], f":{index}")
+            add(EVENT, EARLIER_TOOLS_NOTE, ":tools", whole=True)
         elif kind in ("workflow", "subagent") and _text(item.get("fallbackText")).strip():
             # A workflow runs in the background after its turn ends, and its
             # sub-agents are its parts (1.4.24). Their result comes as Muse's
@@ -472,6 +497,13 @@ class MuseProvider:
     def prepare_effort_owned(self, record):
         """This chat's efforts for Change Effort: ((tier, label), ...), now."""
         return self._owned_chats().efforts(record)
+
+    def compact_owned(self, record):
+        """Compact this chat's context (#701): the compactions already there."""
+        return self._owned_chats().compact(record)
+
+    def compaction_state_owned(self, record, before):
+        return self._owned_chats().compaction_state(record, before)
 
     def turn_reply_owned(self, record):
         """The ended turn's reply and changed files, for an agent conversation (#701)."""
@@ -1074,6 +1106,46 @@ class MuseOwnedChats:
             return {"reply": "\n\n".join(m.text.strip() for m in messages[last_user + 1:]
                                          if m.kind == ASSISTANT and m.text.strip()),
                     "files": tuple(files)}
+
+    def _compactions(self, record: OwnSession) -> dict:
+        result = self.execution.request("session/read", {
+            "sessionId": record.cli_session_id, "excludeItems": False})
+        self._session(result, record.cli_session_id)
+        return {item["itemId"]: item.get("status") for item in _history_items(result)
+                if isinstance(item, dict) and item.get("kind") == "compaction"
+                and isinstance(item.get("itemId"), str)}
+
+    def compact(self, record: OwnSession) -> tuple:
+        """Ask Muse Code to compact this chat's context (#701): the ids of
+        the compactions already there, so ``compaction_state`` can tell the
+        new one. Muse Code runs it in the background, and the chat stays idle
+        meanwhile (checked on 1.4.24: done in seconds), so its own history
+        item, not the chat's state, says when it ends."""
+        with self._lock:
+            self._check(record)
+            self._require_available()
+            self.prepare(record)
+            if self._reconcile(record, self._read(record)) != "idle":
+                raise MuseHistoryError("Muse Code is working in this chat. Compact it once "
+                                       "the turn ends.")
+            before = tuple(self._compactions(record))
+            params = {"sessionId": record.cli_session_id, "commandId": _command_id()}
+            result = self.execution.request("session/compact", params)
+            if (not isinstance(result, dict) or result.get("commandId") != params["commandId"]
+                    or result.get("status") != "accepted"):
+                raise MuseHistoryError("Muse Code didn't confirm it would compact this chat.")
+            return before
+
+    def compaction_state(self, record: OwnSession, before) -> str:
+        """The new compaction's status: "" until it appears, then Muse Code's
+        "inProgress", "completed" or "failed" (a compaction its host stopped
+        partway is marked failed when the chat is next loaded)."""
+        with self._lock:
+            self._check(record)
+            self._require_available()
+            new = [status for ident, status in self._compactions(record).items()
+                   if ident not in set(before)]
+            return new[-1] if new and isinstance(new[-1], str) else ""
 
     def usage_events(self, native_id: str) -> tuple:
         """(newest ``session/contextUsage`` params, newest ``session/tokenUsage``

@@ -211,6 +211,30 @@ Checked natively through `send()`: "/plan ..." loaded the plan skill and the
 reply followed it; "/not-a-skill ..." was answered as plain text.
 
 
+### Step 3, compacting done (2026-12-04)
+
+Native check first (installed 1.4.24), on the Changes probe scratch chat:
+
+- `session/compact` takes `{sessionId, commandId}` (no turn id needed) and is
+  accepted at once. The chat stays idle; a `compaction` history item (trigger
+  `manual`, `tokensBefore`) goes `inProgress`, then `completed`, in about
+  4-7 seconds while the host runs. One whose host stopped partway is marked
+  `failed` when the chat is next loaded.
+- Muse Code has no "compact" skill of its own (81 listed).
+- Afterwards `session/read` returns only an `earlierHistory` item and the
+  compaction: `earlierHistory.messages` is the conversation before it as
+  `{role, text}`, with no tool calls. So Changed Files, Commands and
+  sub-agents lose what came before a compaction, and the context figure is
+  gone until the next turn.
+
+The reader now shows `earlierHistory`'s messages, then a line saying their
+tool calls weren't kept (no "couldn't be displayed" warning). `/compact`, a
+chat control listed first in Insert Command or Skill, asks first (No the
+default), then `compact()` and `compaction_state()` follow the new item on the
+pool until it ends, as the chat's state can't tell. Next: rebuild the tool
+calls from before a compaction from Muse Code's event log (`view/page`), if it
+keeps them.
+
 ### Step 3, Subagents done (2026-12-03)
 
 Native check first (installed 1.4.24): a two-agent workflow in a scratch chat,

@@ -174,6 +174,15 @@ class Execution:
             assert uuid.UUID(params["commandId"]).version == 7
             self.session["modelId"] = params["model"]["modelId"]
             return {"commandId": params["commandId"], "status": "accepted"}
+        if method == "session/compact":
+            # Installed 1.4.24: accepted at once; the compaction runs in the
+            # background as a history item, inProgress, then completed.
+            assert set(params) == {"sessionId", "commandId"} and params["sessionId"] == NATIVE_ID
+            assert uuid.UUID(params["commandId"]).version == 7
+            self.items.append({"kind": "compaction", "itemId": f"compaction-{len(self.items)}",
+                               "turnId": None, "revision": 1, "status": "inProgress",
+                               "trigger": "manual", "fallbackText": "Compacted."})
+            return {"commandId": params["commandId"], "status": "accepted"}
         if method == "usage/refresh":
             # Installed 1.4.24: tier and state; usage only once observed.
             assert params == {}
@@ -1033,3 +1042,45 @@ def test_turn_result_has_the_files_only_that_turn_changed(owned):
     import os
     assert result["files"] == (os.path.normpath("synthetic-work/a.txt"),
                                os.path.normpath("synthetic-work/b.txt"))
+
+
+# -- compacting (#701), as installed 1.4.24 does it ----------------------------------------
+
+
+def test_compact_is_asked_and_its_new_compaction_followed(owned):
+    own = record(owned)
+    owned.execution.items = [{"kind": "compaction", "itemId": "old", "turnId": None, "revision": 1,
+                              "status": "completed", "fallbackText": "Earlier."}]
+    before = owned.compact(own)
+    assert before == ("old",)
+    assert [m for m, _ in owned.execution.messages].count("session/compact") == 1
+    assert owned.compaction_state(own, before) == "inProgress"  # not the old one's
+    owned.execution.items[-1]["status"] = "completed"
+    assert owned.compaction_state(own, before) == "completed"
+
+
+def test_compact_waits_for_a_running_turn(owned):
+    own = record(owned)
+    owned.send(own, "Synthetic question")
+    with pytest.raises(MuseHistoryError, match="Compact it once the turn ends"):
+        owned.compact(own)
+    assert not any(m == "session/compact" for m, _ in owned.execution.messages)
+
+
+def test_a_compacted_chat_reads_its_earlier_messages_and_says_what_wasnt_kept():
+    from thechatplace.providers.muse import EARLIER_TOOLS_NOTE, transcript_from_muse
+    from thechatplace.transcript import ASSISTANT, COMPACTION, EVENT, USER
+    items = [{"kind": "earlierHistory", "itemId": "e", "turnId": None, "revision": 1,
+              "status": "completed", "fallbackText": "Earlier history.",
+              "earlierHistory": {"messages": [
+                  {"role": "user", "text": "Make notes."}, {"role": "assistant", "text": "Made them."},
+                  {"role": "user", "text": "Check them."}, {"role": "assistant", "text": "Fine."}]}},
+             {"kind": "compaction", "itemId": "c", "turnId": None, "revision": 1,
+              "status": "completed", "fallbackText": "Compacted."}]
+    result = {"session": {"sessionId": NATIVE_ID}, "viewCursor": "v:1",
+              "history": {"mode": "inline", "snapshot": None, "items": items}}
+    transcript = transcript_from_muse(result, NATIVE_ID)
+    assert [(m.kind, m.text) for m in transcript.messages] == [
+        (USER, "Make notes."), (ASSISTANT, "Made them."), (USER, "Check them."), (ASSISTANT, "Fine."),
+        (EVENT, EARLIER_TOOLS_NOTE), (COMPACTION, "Compacted.")]
+    assert transcript.turns == 2 and transcript.unreadable_lines == 0

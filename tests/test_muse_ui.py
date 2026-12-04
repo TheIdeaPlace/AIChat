@@ -778,3 +778,60 @@ def test_a_muse_code_chats_sub_agents_are_read_with_its_own_tracker(frame, monke
     assert isinstance(frame._subagent_tracker, MuseSubagentTracker)
     assert frame._subagent_tracker.parent_reader is reader and len(queued) == 1
     frame._subagents_busy = False
+
+
+
+def _compact_world(frame, monkeypatch, answer, state="completed"):
+    """A Muse Code chat started here, with /compact's calls recorded (#701)."""
+    from thechatplace.own_store import OwnSession
+    record = OwnSession("synthetic-compact", "Synthetic compact", r"C:\work", provider="muse",
+                        started=True)
+    frame.store.add(record)
+    calls, said, sounds = [], [], []
+    monkeypatch.setattr(wx, "MessageBox", lambda text, *a, **k: (
+        calls.append(("asked", text)), wx.YES if answer else wx.NO)[1])
+    monkeypatch.setattr(frame, "_codex_work", lambda action, done: done(action(), False))
+    monkeypatch.setattr(frame._pool, "submit", lambda fn: fn())
+    monkeypatch.setattr(wx, "CallAfter", lambda fn, *args: fn(*args))
+    monkeypatch.setattr(frame, "_say", lambda text, **k: said.append(text))
+    monkeypatch.setattr(frame, "_sound", lambda event, key=None, **k: sounds.append(event))
+    monkeypatch.setattr(frame, "_refresh_chat", lambda *a, **k: None)
+
+    def owned(action, current, *args):
+        calls.append((action, *args))
+        return ("old",) if action == "compact" else state
+    monkeypatch.setattr(frame.sessions, "owned_action", owned)
+    return record, calls, said, sounds
+
+
+def test_compact_in_a_muse_chat_is_asked_done_and_its_end_said(frame, env, monkeypatch):
+    from thechatplace import sound_events
+    record, calls, said, sounds = _compact_world(frame, monkeypatch, answer=True)
+    frame.reply_text.SetValue("")
+    assert frame._handle_muse_command(record.to_info(), "/compact\nAnd then carry on.")
+    assert frame.reply_text.GetValue() == "And then carry on."  # the rest stays in the box
+    assert calls[0][0] == "asked" and "won't be listed afterwards" in calls[0][1]
+    assert [c[0] for c in calls[1:]] == ["compact", "compaction_state"]
+    assert calls[2][1] == ("old",)  # it follows the new compaction, not an earlier one
+    assert said[-1] == "Synthetic compact: context compacted."
+    assert sound_events.COMPACTED in sounds
+
+
+def test_no_at_the_question_leaves_the_chat_uncompacted(frame, env, monkeypatch):
+    record, calls, said, _sounds = _compact_world(frame, monkeypatch, answer=False)
+    assert frame._handle_muse_command(record.to_info(), "/compact")
+    assert [c[0] for c in calls] == ["asked"]
+    assert env["feedback"][-1] == "Synthetic compact wasn't compacted."
+
+
+def test_a_failed_compaction_is_said(frame, env, monkeypatch):
+    record, _calls, said, _sounds = _compact_world(frame, monkeypatch, answer=True, state="failed")
+    frame._handle_muse_command(record.to_info(), "/compact")
+    assert said[-1] == "Synthetic compact: Muse Code couldn't compact its context."
+
+
+def test_other_messages_go_to_muse_as_they_are(frame, monkeypatch):
+    record, calls, _said, _sounds = _compact_world(frame, monkeypatch, answer=True)
+    assert not frame._handle_muse_command(record.to_info(), "/compactify this")
+    assert not frame._handle_muse_command(record.to_info(), "Please /compact later")
+    assert calls == []

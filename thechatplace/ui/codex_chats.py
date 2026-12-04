@@ -31,6 +31,19 @@ from .codex_extras import CodexExtras
 from .sound_host import SoundHost
 
 
+#: Muse Code's chat controls in Insert Command or Skill (#701), as Codex's are.
+MUSE_CONTROLS = (("compact", "Compact this chat's context now."),)
+MUSE_CONTROL_LINES = tuple("/" + name for name, _words in MUSE_CONTROLS)
+#: Asked before /compact (#701): after compacting, Muse Code's history keeps
+#: the conversation's messages but not its tool calls (checked on 1.4.24).
+MUSE_COMPACT_QUESTION = ("Compacting keeps {title}'s messages, but Muse Code doesn't keep its "
+                         "earlier tool calls, so the file changes and commands before now won't be "
+                         "listed afterwards. Compact this chat?")
+#: How long to wait for a compaction, two seconds at a time: natively it
+#: took seconds, so four minutes is plenty.
+MUSE_COMPACT_POLLS = 120
+
+
 class CodexChats(SoundHost, CodexExtras):
     def _delete_codex(self, info):
         """Let Codex delete its history before forgetting our owned record."""
@@ -848,12 +861,12 @@ class CodexChats(SoundHost, CodexExtras):
                 self._feedback(skills if isinstance(skills, str) and skills
                                else "Muse Code couldn't list its skills. Try again.")
                 return
-            if not skills:
-                self._feedback("Muse Code has no skills for this chat.")
-                return
             if self._open is None or self._open.key != info.key:
                 return  # another chat is loaded now: a picker would fill its reply box
-            rows = [dict(skill, prefix="/", builtin=False) for skill in skills]
+            # Its chat controls first, as Codex's are (#701), then its skills.
+            rows = [dict(name=name, description=words, builtin=True, provider="Muse Code")
+                    for name, words in MUSE_CONTROLS]
+            rows += [dict(skill, prefix="/", builtin=False) for skill in skills or ()]
             dialog = CommandPickerDialog(self, rows)
             try:
                 if dialog.ShowModal() != wx.ID_OK or dialog.chosen is None:
@@ -862,10 +875,86 @@ class CodexChats(SoundHost, CodexExtras):
             finally:
                 dialog.Destroy()
             draft = self.reply_text.GetValue().lstrip()
-            self.reply_text.SetValue("/" + chosen["name"] + " " + draft)
+            # A control on a line of its own, your draft after it, as Codex's.
+            self.reply_text.SetValue("/" + chosen["name"] + ("\n" if chosen.get("builtin") and draft
+                                                             else " ") + draft)
             self.reply_text.SetFocus()
             self.reply_text.SetInsertionPointEnd()
         self._codex_work(lambda: self.sessions.owned_action("skills", record), loaded)
+
+    def _handle_muse_command(self, info, text) -> bool:
+        """A Muse Code chat control on the first line of ``text`` (/compact),
+        done instead of sent, what follows it left in the reply box: True.
+        False when it isn't one, and the message goes to Muse Code as it is
+        (a skill's name goes as that skill, in ``MuseOwnedChats.send``)."""
+        command, separator, draft = (text or "").partition("\n")
+        if command.strip() not in MUSE_CONTROL_LINES:
+            return False
+        self.reply_text.SetValue(draft if separator else "")
+        self._muse_compact(info)
+        return True
+
+    def _muse_compact(self, info):
+        """/compact (#701): asked first, as compacting a Muse Code chat loses
+        its earlier tool calls from what can be read here; then Muse Code
+        compacts it in the background, and its end is said."""
+        record = self.store.get(info.cli_session_id, provider="muse")
+        if record is None:
+            self._feedback(f"Couldn't find {info.title} in The Chat Place's sessions.")
+            return
+        if wx.MessageBox(MUSE_COMPACT_QUESTION.format(title=info.title), "Compact Context",
+                         wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION, self) != wx.YES:
+            self._feedback(f"{info.title} wasn't compacted.")
+            return
+        self._feedback("Asking Muse Code to compact this chat.")
+
+        def asked(before, error):
+            if error:
+                self._feedback(before if isinstance(before, str) and before
+                               else "Muse Code couldn't compact this chat.")
+                return
+            self._status(f"{info.title}: Muse Code is compacting its context.")
+            self._watch_muse_compaction(record, info.title, before)
+        self._codex_work(lambda: self.sessions.owned_action("compact", record), asked)
+
+    def _watch_muse_compaction(self, record, title, before):
+        """Until the new compaction ends (seconds, natively), on the pool: the
+        chat stays idle meanwhile, so the monitor can't tell."""
+        def work():
+            state = ""
+            for _ in range(MUSE_COMPACT_POLLS):
+                if self._closing:
+                    return
+                try:
+                    state = self.sessions.owned_action("compaction_state", record, before)
+                except Exception:  # noqa: BLE001 - said as not confirmed
+                    state = ""
+                    break
+                if state in ("completed", "failed"):
+                    break
+                time.sleep(2)
+            wx.CallAfter(self._muse_compaction_ended, record, title, state)
+        try:
+            self._pool.submit(work)
+        except RuntimeError:
+            pass
+
+    def _muse_compaction_ended(self, record, title, state):
+        if self._gone() or self._closing:
+            return
+        key = record.to_info().key
+        if state == "completed":
+            self._sound(sound_events.COMPACTED, key)
+            self._say(f"{title}: context compacted.", interrupt=False)
+        elif state == "failed":
+            self._sound(sound_events.TROUBLE, key)
+            self._say(f"{title}: Muse Code couldn't compact its context.", interrupt=False)
+        else:
+            self._say(f"{title}: Muse Code hasn't said whether it compacted its context. "
+                      "Check the chat.", interrupt=False)
+        self._status("")
+        if self._open is not None and self._open.key == key:
+            self._refresh_chat()
 
     #: What a Muse profile without your review means, said before it's set.
     MUSE_MODE_WARNINGS = MUSE_MODE_WARNINGS

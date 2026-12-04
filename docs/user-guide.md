@@ -62,6 +62,13 @@ Chat, Insert Command or Skill (Ctrl+/) lists the chat's Muse Code skills, with a
 search box, and puts the one you choose before your message as "/name ". A message
 starting with a skill's name runs that skill, with the rest as what you ask it; a
 name Muse doesn't list goes as ordinary text.
+**/compact**, listed first, compacts the chat's context instead of sending a message: send
+a message whose first line is `/compact`, and anything after it stays in the reply box. It
+asks first, with No as the default, because Muse Code keeps the conversation's messages from
+before a compaction but not its tool calls, so the file changes and commands before it are no
+longer listed. You hear "context compacted" when it's done, usually in seconds. Muse Code also
+compacts a chat by itself when it fills up; either way, the messages from before are shown,
+followed by a line saying their tool calls weren't kept.
 Chat, Ask Aside (Ctrl+Shift+Y) asks Muse Code a quick question about the chat in a
 read-only side chat that never asks you anything; the question and answer don't join
 the chat. Muse Code keeps each side chat in its own list, so The Chat Place hides it

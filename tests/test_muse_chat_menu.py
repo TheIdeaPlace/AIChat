@@ -354,8 +354,21 @@ def test_insert_skill_puts_it_before_your_draft(world, monkeypatch):
         return wx.ID_OK
     monkeypatch.setattr(dialogs.CommandPickerDialog, "ShowModal", pick)
     world.frame._command_handlers()["insert_command"](wx.CommandEvent())
-    assert shown == [["synthetic-plan", "acme:deploy"]]
+    # Its chat control first, as Codex's are (#701), then its skills.
+    assert shown == [["compact", "synthetic-plan", "acme:deploy"]]
     assert world.frame.reply_text.GetValue() == "/acme:deploy Outline it briefly."
+
+
+def test_insert_compact_puts_it_on_a_line_of_its_own(world, monkeypatch):
+    from thechatplace.ui import dialogs
+    put_in_case(world, "idle")
+    world.frame.reply_text.SetValue("Then summarise.")
+    def pick(self):
+        self.chosen = next(row for row in self._all if row["name"] == "compact")
+        return wx.ID_OK
+    monkeypatch.setattr(dialogs.CommandPickerDialog, "ShowModal", pick)
+    world.frame._command_handlers()["insert_command"](wx.CommandEvent())
+    assert world.frame.reply_text.GetValue() == "/compact\nThen summarise."
 
 
 def test_a_side_chat_ask_aside_made_is_hidden_here(world):
