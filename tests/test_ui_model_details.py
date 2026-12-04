@@ -1,0 +1,155 @@
+"""Model browsing, refresh and late callbacks on isolated hidden controls."""
+import pytest
+wx = pytest.importorskip("wx")
+from test_ui_hidden import env, frame  # noqa: F401
+from fake_env import pump
+from thechatplace.providers.codex_models import CodexModel
+from thechatplace.ui.dialogs import NewSessionDialog, ModelDetailsDialog
+
+
+def catalog(*names):
+    return tuple(CodexModel(n, n, ("low", "high"), "low", False, "Synthetic description.", ("text",)) for n in names)
+
+
+def new(frame, **options):
+    return NewSessionDialog(frame, "", providers=("claude", "codex", "copilot"), provider="codex", **options)
+
+
+def test_refresh_preserves_selection_effort_permissions_and_form(frame):
+    dialog = new(frame)
+    try:
+        dialog._set_codex_models(catalog("one", "two"), False)
+        dialog.model.SetSelection(2)
+        dialog._on_codex_model()
+        dialog.effort_choice.SetSelection(2)
+        dialog.mode.SetSelection(2)
+        dialog.message.SetValue("Keep my draft")
+        dialog.title_text.SetValue("Keep title")
+        dialog._set_codex_models(catalog("two", "one", "new"), False)
+        assert dialog._model_id() == "two" and dialog.effort() == "high"
+        assert dialog.mode.GetSelection() == 2
+        assert dialog.message.GetValue() == "Keep my draft"
+        assert dialog.title_text.GetValue() == "Keep title"
+        dialog._set_codex_models(None, True)
+        assert dialog._model_id() == "two" and dialog.effort() == "high"
+        assert "Refresh failed" in dialog._model_info_status()
+    finally:
+        dialog.Destroy()
+
+
+def test_removed_model_requires_explicit_replacement(frame, monkeypatch):
+    dialog = new(frame)
+    try:
+        dialog._set_codex_models(catalog("gone"), False)
+        dialog.model.SetSelection(1)
+        dialog._set_codex_models(catalog("replacement"), False)
+        assert dialog.model.GetSelection() == wx.NOT_FOUND
+        warnings = []
+        monkeypatch.setattr(dialog, "_warn", lambda text, control: warnings.append((text, control)))
+        dialog._on_ok(None)
+        assert warnings and warnings[0][1] is dialog.model
+        assert "Choose a model" in warnings[0][0]
+    finally:
+        dialog.Destroy()
+
+
+def test_wrong_billing_response_cannot_change_active_choices(frame):
+    dialog = new(frame, openai_key=True)
+    try:
+        dialog._set_codex_models(catalog("subscription-only"), False)
+        dialog.model.SetSelection(1)
+        before = dialog.model.GetStrings()
+        dialog._set_api_models(catalog("api-only"), False)
+        assert dialog.model.GetStrings() == before
+        assert dialog._model_id() == "subscription-only"
+        dialog.charge.SetSelection(1)
+        dialog._on_charge()
+        assert "subscription-only" not in [m.model for m in dialog._model_info_choices()]
+        assert "api-only" in [m.model for m in dialog._model_info_choices()]
+    finally:
+        dialog.Destroy()
+
+
+def test_stale_refresh_is_ignored_and_closed_dialog_is_safe(frame):
+    callbacks = []
+    dialog = new(frame, load_models=callbacks.append)
+    assert pump(lambda: len(callbacks) == 1)
+    completed = []
+    dialog._refresh_model_info(lambda *args: completed.append(args))
+    callbacks[1](catalog("fresh"), False)
+    callbacks[0](catalog("stale"), False)
+    assert dialog._codex_models[0].model == "fresh" and len(completed) == 1
+    dialog.Destroy()
+    callbacks[1](catalog("late"), False)
+
+
+def test_browse_and_cancel_do_not_change_model_or_effort(frame, monkeypatch):
+    dialog = new(frame)
+    try:
+        dialog._set_codex_models(catalog("one", "two"), False)
+        dialog.model.SetSelection(1)
+        dialog._on_codex_model()
+        dialog.effort_choice.SetSelection(2)
+        def browse(self):
+            self.models.SetSelection(2)
+            self._show_details()
+            assert "Synthetic description" in self.details.GetValue()
+            return wx.ID_CANCEL
+        monkeypatch.setattr(ModelDetailsDialog, "ShowModal", browse)
+        dialog.on_about_models()
+        assert dialog._model_id() == "one" and dialog.effort() == "high"
+    finally:
+        dialog.Destroy()
+
+
+def test_use_applies_choice_and_keeps_default_as_valid_choice(frame, monkeypatch):
+    dialog = new(frame)
+    try:
+        dialog._set_codex_models(catalog("one"), False)
+        def choose(self):
+            self.chosen = "one"
+            return wx.ID_OK
+        monkeypatch.setattr(ModelDetailsDialog, "ShowModal", choose)
+        dialog.on_about_models()
+        assert dialog._model_id() == "one"
+        monkeypatch.setattr(ModelDetailsDialog, "ShowModal", lambda self: (setattr(self, "chosen", ""), wx.ID_OK)[1])
+        dialog.on_about_models()
+        assert dialog._model_id() == ""
+    finally:
+        dialog.Destroy()
+
+
+def test_browser_busy_error_and_late_completion(frame):
+    parent = new(frame)
+    callbacks = []
+    dialog = ModelDetailsDialog(parent, "Codex", parent._model_info_choices(), "", "Saved list", callbacks.append)
+    try:
+        dialog._reload()
+        dialog._reload()
+        assert len(callbacks) == 1 and not dialog.refresh_btn.IsEnabled()
+        assert not dialog.use_btn.IsEnabled()
+        callbacks[0](parent._model_info_choices(), "Refresh failed; previous list remains.")
+        assert dialog.refresh_btn.IsEnabled() and dialog.use_btn.IsEnabled()
+        assert "Refresh failed" in dialog.status.GetValue()
+        dialog.Destroy()
+        callbacks[0]((), "late")
+    finally:
+        if dialog and not dialog.IsBeingDeleted():
+            dialog.Destroy()
+        parent.Destroy()
+
+
+def test_copilot_refresh_rereads_cache_without_changing_form(frame):
+    callbacks = []
+    dialog = NewSessionDialog(frame, "", providers=("copilot",), provider="copilot",
+        copilot_models=(("old", "Old (1x)"),), load_copilot_models=callbacks.append)
+    try:
+        dialog.model.SetSelection(1)
+        dialog.message.SetValue("Draft")
+        completed = []
+        dialog._refresh_model_info(lambda *args: completed.append(args))
+        callbacks[0]((("new", "New (2x)"), ("old", "Old (1x)")), False)
+        assert dialog._model_id() == "old" and dialog.message.GetValue() == "Draft"
+        assert "original fetch time is unknown" in completed[0][1]
+    finally:
+        dialog.Destroy()

@@ -11,6 +11,8 @@ class CodexModel:
     efforts: tuple[str, ...]
     default_effort: str
     is_default: bool
+    description: str = ""
+    input_modalities: tuple[str, ...] = ()
 
 
 def _text(value, limit=256):
@@ -60,7 +62,9 @@ def read_models(connection):
                 raise CodexRpcError('Codex model input support could not be verified')
             if not row['hidden'] and 'text' in modalities:
                 models.append(CodexModel(row['model'], row['displayName'], tuple(efforts),
-                                         row.get('defaultReasoningEffort') or '', row['isDefault']))
+                                         row.get('defaultReasoningEffort') or '', row['isDefault'],
+                                         row.get('description', '') if _text(row.get('description'), 8000) else '',
+                                         tuple(row.get('inputModalities', ()))))
         cursor = page.get('nextCursor')
         if cursor is None:
             return tuple(models)

@@ -2079,6 +2079,22 @@ Press **Ctrl+N** (File, New Session). It works from anywhere in the window. Then
     - Copilot: agent mode or plan mode. See "Copilot plan mode".
 - **Chat Options** (Alt+H), for Claude and Codex: instructions for this chat and more folders the
   AI may work in, and for Claude an agent to run the chat as (Run as agent) and an output style. See "Chat options" below.
+- **About models:** next to Model, opens an arrowable list and copyable details for the chosen
+  provider and Charge to setting. Read what each model is suited to, its reported effort and
+  input support, and any dated API prices and limits. Default leaves the model to the provider.
+  Use selected model applies a choice; Close or Escape leaves your choice alone.
+  Refresh model list fetches Codex choices without sending a message. Claude rereads TCP's
+  built-in family choices, filtered by billing and the last known plan; new choices arrive with
+  TCP updates. Copilot rereads the models saved by its latest chat here, without starting one.
+  Open a Copilot chat first to obtain new provider choices, then refresh here.
+  List status explains the source, freshness and refresh failures. A failed refresh keeps the
+  previous list. If the selected model disappears, choose a replacement before starting.
+  Missing models may depend on the provider CLI, sign-in, billing, plan, organization policy
+  or rollout. An announcement does not guarantee access through the chosen connection.
+  Details explain effort as a tradeoff in reasoning time and usage: lower effort can suit a
+  simple question or small edit, while harder debugging or planning may benefit from higher
+  effort. More effort does not guarantee a better answer; it is not a measure of care.
+  Unsupported or unknown details are identified rather than guessed.
 - **About permissions:** a note on what the choices mean for the chosen provider.
 - **First message:** what you'd like the AI to do.
 

@@ -354,6 +354,95 @@ COPILOT_CONTINUE_NOTE = (
     "The original chat isn't changed.")
 
 
+class ModelDetailsDialog(wx.Dialog):
+    """Browse without changing the parent choice until Use is pressed."""
+
+    def __init__(self, parent, provider, choices, selected, status, refresh, feedback=None):
+        super().__init__(parent, title=f"About models: {provider}",
+                         size=dialog_size(parent, 740, 620),
+                         style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
+        self._refresh = refresh
+        self._feedback = feedback or (lambda text: None)
+        self._busy = False
+        self.chosen = None
+        self._choices = ()
+        outer = wx.BoxSizer(wx.VERTICAL)
+        outer.Add(wx.StaticText(self, label="&Models:"), 0, wx.LEFT | wx.TOP, 10)
+        self.models = wx.ListBox(self, style=wx.LB_SINGLE)
+        set_accessible_name(self.models, "Models")
+        self.models.SetMinSize(dip(self, -1, 130))
+        outer.Add(self.models, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 10)
+        outer.Add(wx.StaticText(self, label="Model &details:"), 0, wx.LEFT | wx.TOP, 10)
+        self.details = _read_only_text(self, "", "Model details")
+        outer.Add(self.details, 2, wx.EXPAND | wx.LEFT | wx.RIGHT, 10)
+        outer.Add(wx.StaticText(self, label="List &status:"), 0, wx.LEFT | wx.TOP, 10)
+        self.status = _read_only_text(self, status, "List status")
+        self.status.SetMinSize(dip(self, -1, 74))
+        outer.Add(self.status, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 10)
+        row = wx.BoxSizer(wx.HORIZONTAL)
+        self.use_btn = wx.Button(self, wx.ID_OK, "&Use selected model")
+        self.refresh_btn = wx.Button(self, label="&Refresh model list")
+        self.close_btn = wx.Button(self, wx.ID_CANCEL, "&Close")
+        for button in (self.use_btn, self.refresh_btn, self.close_btn):
+            row.Add(button, 0, wx.RIGHT, 8)
+        outer.Add(row, 0, wx.ALIGN_RIGHT | wx.ALL, 10)
+        self.SetSizer(outer)
+        self.SetEscapeId(wx.ID_CANCEL)
+        # Enter while reading must not silently choose a different model.
+        self.close_btn.SetDefault()
+        self.models.Bind(wx.EVT_LISTBOX, lambda e: self._show_details())
+        self.use_btn.Bind(wx.EVT_BUTTON, self._use)
+        self.refresh_btn.Bind(wx.EVT_BUTTON, self._reload)
+        self.update_models(choices, selected, status)
+        wx.CallAfter(lambda: self and not self.IsBeingDeleted() and self.models.SetFocus())
+
+    def update_models(self, choices, selected, status):
+        if not self or self.IsBeingDeleted():
+            return
+        self._choices = tuple(choices)
+        self.models.Set([m.label for m in self._choices])
+        index = next((i for i, m in enumerate(self._choices) if m.model == selected), wx.NOT_FOUND)
+        self.models.SetSelection(index)
+        self.status.ChangeValue(status)
+        self._show_details()
+
+    def _show_details(self):
+        index = self.models.GetSelection()
+        valid = 0 <= index < len(self._choices)
+        self.details.ChangeValue(self._choices[index].text if valid else
+                                 "Choose a model to read its details.")
+        self.use_btn.Enable(valid and not self._busy)
+
+    def _use(self, _event=None):
+        index = self.models.GetSelection()
+        if not self._busy and 0 <= index < len(self._choices):
+            self.chosen = self._choices[index].model
+            _end_modal(self, wx.ID_OK)
+
+    def _reload(self, _event=None):
+        if self._busy:
+            return
+        self._busy = True
+        self.refresh_btn.Disable()
+        self.use_btn.Disable()
+        self.status.ChangeValue("Refreshing model information. The current list remains available.")
+        self._feedback("Refreshing model information.")
+        index = self.models.GetSelection()
+        selected = self._choices[index].model if 0 <= index < len(self._choices) else None
+
+        def done(choices, status):
+            if not self or self.IsBeingDeleted():
+                return
+            self._busy = False
+            self.refresh_btn.Enable()
+            self.update_models(choices, selected, status)
+            self._feedback(status)
+        try:
+            self._refresh(done)
+        except Exception:
+            done(self._choices, "Refresh failed. The previous model information remains available.")
+
+
 class NewSessionDialog(wx.Dialog):
     """Folder, where in it to work, title, model, permission mode, first message.
 
@@ -372,7 +461,7 @@ class NewSessionDialog(wx.Dialog):
                  remove_recent=None, providers=("claude",), provider="claude", source_state="", load_models=None, load_rules=None,
                  title_text: str = "", message: str = "", copilot_models=(),
                  copilot_plan: bool = True, load_chat_choices=None, api_key: bool = False,
-                 openai_key: bool = False, load_api_models=None):
+                 openai_key: bool = False, load_api_models=None, load_copilot_models=None):
         """``api_key``: a Claude API key is kept, so Charge to is offered (#658)."""
         title = f"Continue Here: {continue_from}" if continue_from \
             else "New Chat Place Session"
@@ -387,6 +476,11 @@ class NewSessionDialog(wx.Dialog):
         plan = getattr(parent, "claude_plan", "")
         self._claude_plan = plan if isinstance(plan, str) else ""
         self._load_api_models = load_api_models
+        self._load_models = load_models
+        self._load_copilot_models = load_copilot_models
+        self._model_details_dialog = None
+        self._model_fetch_status = {}
+        self._model_requests = {}
         self._api_models = ()
         self._api_models_requested = False
         # Takes a folder off the recent list for good (#215): True if it did.
@@ -543,6 +637,11 @@ class NewSessionDialog(wx.Dialog):
         self.model.SetSelection(0)  # Claude Code's own default
         self.model.Bind(wx.EVT_CHOICE, self._on_codex_model)
         grid.Add(self.model, 1, wx.EXPAND)
+        # No mnemonic: every letter in this label is already used by the form.
+        self.about_models_btn = wx.Button(self, label="About models...")
+        self.about_models_btn.Bind(wx.EVT_BUTTON, lambda e: self.on_about_models())
+        grid.Add((0, 0))
+        grid.Add(self.about_models_btn, 0)
 
         # Effort (#189). What it does is in the note below, with permissions.
         self.effort_label = wx.StaticText(self, label="&Effort:")
@@ -643,7 +742,7 @@ class NewSessionDialog(wx.Dialog):
         if self._provider in ("codex", "copilot"):
             self._on_provider()
         if load_models is not None and "codex" in self._providers:
-            wx.CallAfter(load_models, self._set_codex_models)
+            wx.CallAfter(self._request_model_catalog, "subscription")
         # Continuing, the folder is fixed: start at the first thing to type.
         wx.CallAfter(self._focus_first)
 
@@ -1052,6 +1151,9 @@ class NewSessionDialog(wx.Dialog):
     def _on_ok(self, _event):
         if self._making:
             return
+        if self.model.GetSelection() == wx.NOT_FOUND:
+            self._warn("Choose a model before starting. The previous model is no longer in the list.", self.model)
+            return
         folder = self.folder.GetValue().strip()
         if not folder or not os.path.isdir(folder):
             self._warn("That folder doesn't exist. Choose an existing folder.", self.folder)
@@ -1217,18 +1319,12 @@ class NewSessionDialog(wx.Dialog):
             from ..openai_prices import model_choices
             if self._load_api_models is not None and not self._api_models_requested:
                 self._api_models_requested = True
-                wx.CallAfter(self._load_api_models, self._set_api_models)
+                wx.CallAfter(self._request_model_catalog, "api")
             return model_choices(self._api_models)
         return self._codex_models
 
     def _set_api_models(self, models, error):
-        if not self or self.IsBeingDeleted():
-            return
-        self._api_models = () if error else tuple(models)
-        if self.billing() == 'api':
-            self._on_charge()
-            self._feedback('OpenAI API model choices are available.' if not error else
-                           'OpenAI API model choices could not be loaded; dated choices remain available.')
+        self._models_received("api", models, error)
 
     def _claude_note(self) -> str:
         note = (CONTINUE_NOTE + "\n\n" + permission_note()) if self.continuing \
@@ -1467,18 +1563,150 @@ class NewSessionDialog(wx.Dialog):
         self._load_rules(folder, done)
 
     def _set_codex_models(self, models, error):
-        # An asynchronous catalog can arrive after Cancel/Destroy. It must not
-        # change focus, resurrect the dialog or touch a dead native window.
+        self._models_received("subscription", models, error)
+
+    def _model_info_choices(self):
+        from ..model_details import describe_models
+        from ..providers.codex_models import CodexModel
+        provider = self.provider()
+        if provider in ("codex", "codex-api"):
+            choices = self._codex_route_models()
+            if self.billing() != "api":
+                choices = (CodexModel("", CODEX_DEFAULT, (), "", False),) + tuple(choices)
+        elif provider == "copilot":
+            choices = (("", "Copilot's configured model"),) + self._copilot_models
+        else:
+            choices = self._claude_models()
+        return describe_models(provider, self.billing(), choices)
+
+    def _model_info_status(self):
+        provider, billing = self.provider(), self.billing()
+        if provider == "claude":
+            return ("Built-in model-family choices, filtered by billing and the last known plan. "
+                    "Refresh rereads these choices; it does not fetch a live Claude catalog. "
+                    "New built-in choices and revised explanations arrive with TCP updates.")
+        if provider == "copilot":
+            return ("Copilot's latest saved chat model list; its original fetch time is unknown. "
+                    "Refresh rereads it without starting a chat. For new provider choices, open a Copilot chat, "
+                    "then refresh here. Effort is Copilot's own setting.")
+        loader = self._load_api_models if billing == "api" else self._load_models
+        return self._model_fetch_status.get(billing,
+            "Model choices are loading. Dated API choices or provider defaults remain available."
+            if loader else "Live model discovery is unavailable here. Provider defaults or dated API choices remain available.")
+
+    def _model_id(self):
+        index = self.model.GetSelection()
+        choices = self._model_info_choices()
+        return choices[index].model if 0 <= index < len(choices) else None
+
+    def _models_received(self, billing, models, error):
+        # Never discard a usable catalog on failure or mutate a different billing route.
         if not self or self.IsBeingDeleted():
             return
-        self._codex_models = () if error else tuple(models)
-        self._codex_model_error = error
-        self._codex_models_loaded = True
-        if self.provider() in ('codex', 'codex-api'):
-            self._on_provider()
-            if self.IsShown():
-                self._feedback("Codex model choices are available." if self._codex_models else
-                               "Codex model choices are unavailable. Codex's defaults remain available.")
+        active = self.provider() in ("codex", "codex-api") and self.billing() == billing
+        selected = self._model_id() if active else None
+        effort = self.effort_choice.GetStringSelection() if active else ""
+        if not error:
+            if billing == "api":
+                self._api_models = tuple(models)
+            else:
+                self._codex_models = tuple(models)
+            self._model_fetch_status[billing] = "Model list fetched successfully at " + time.strftime("%Y-%m-%d %H:%M:%S %Z") + ". Availability is checked again when sending."
+        else:
+            previous = self._model_fetch_status.get(billing, "No successful live fetch in this dialog.")
+            self._model_fetch_status[billing] = "Refresh failed; the previous list, dated choices or provider defaults remain available. " + previous
+        if billing == "subscription":
+            self._codex_models_loaded = True
+            self._codex_model_error = bool(error)
+            if active:
+                note = self.note.GetValue()
+                for suffix in (" Model choices load in the background.",
+                               " Model choices could not be loaded; configured defaults remain available."):
+                    note = note.replace(suffix, "")
+                if error:
+                    note += " Model choices could not be loaded; configured defaults remain available."
+                self.note.ChangeValue(note)
+        if active and not error:
+            choices = self._codex_route_models()
+            paid = billing == "api"
+            self._display_codex_models = (choices, paid)
+            self.model.Set(([] if paid else [CODEX_DEFAULT]) + [m.label for m in choices])
+            ids = ([] if paid else [""]) + [m.model for m in choices]
+            self.model.SetSelection(ids.index(selected) if selected in ids else wx.NOT_FOUND)
+            self.model.Enable(bool(choices) or selected not in ids)
+            self._on_codex_model()
+            efforts = list(self.effort_choice.GetStrings())
+            if effort in efforts:
+                self.effort_choice.SetSelection(efforts.index(effort))
+            if selected is not None and selected not in ids:
+                self._feedback("The selected model is no longer offered. Choose a replacement before starting.")
+            self._sync_access_keys()
+        if active and self._model_details_dialog:
+            dialog = self._model_details_dialog
+            index = dialog.models.GetSelection()
+            browsing = dialog._choices[index].model if 0 <= index < len(dialog._choices) else None
+            dialog.update_models(self._model_info_choices(), browsing, self._model_info_status())
+        if active and self.IsShown() and self._model_details_dialog is None:
+            self._feedback("Codex model choices are available." if not error else "Model refresh failed. Previous choices remain available.")
+
+    def _request_model_catalog(self, billing, done=None):
+        loader = self._load_api_models if billing == "api" else self._load_models
+        if loader is None:
+            if done:
+                done(self._model_info_choices(), "Live refresh is unavailable. " + self._model_info_status())
+            return
+        generation = self._model_requests.get(billing, 0) + 1
+        self._model_requests[billing] = generation
+
+        def received(models, error):
+            if not self or self.IsBeingDeleted() or self._model_requests.get(billing) != generation:
+                return
+            self._models_received(billing, models, error)
+            if done:
+                done(self._model_info_choices(), self._model_info_status())
+        loader(received)
+
+    def _refresh_model_info(self, done):
+        provider, billing = self.provider(), self.billing()
+        if provider in ("codex", "codex-api"):
+            self._request_model_catalog(billing, done)
+        elif provider == "copilot" and self._load_copilot_models is not None:
+            def received(models, error):
+                if not self or self.IsBeingDeleted():
+                    return
+                if not error:
+                    selected = self._model_id()
+                    self._copilot_models = tuple(models)
+                    choices = (("", "Copilot's configured model"),) + self._copilot_models
+                    ids = [m[0] for m in choices]
+                    self.model.Set([m[1] for m in choices])
+                    self.model.SetSelection(ids.index(selected) if selected in ids else wx.NOT_FOUND)
+                    self.model.Enable(bool(models) or selected not in ids)
+                    self._sync_access_keys()
+                done(self._model_info_choices(), ("Could not reread the saved list. " if error else "") + self._model_info_status())
+            self._load_copilot_models(received)
+        else:
+            done(self._model_info_choices(), self._model_info_status())
+
+    def on_about_models(self):
+        dialog = ModelDetailsDialog(self, self.provider().capitalize(), self._model_info_choices(),
+                                    self._model_id(), self._model_info_status(),
+                                    self._refresh_model_info, self._feedback)
+        self._model_details_dialog = dialog
+        try:
+            if dialog.ShowModal() == wx.ID_OK and dialog.chosen is not None:
+                choices = self._model_info_choices()
+                index = next((i for i, m in enumerate(choices) if m.model == dialog.chosen), wx.NOT_FOUND)
+                previous = self._model_id()
+                self.model.SetSelection(index)
+                if index != wx.NOT_FOUND:
+                    if previous != dialog.chosen:
+                        self._on_codex_model()
+                    self._feedback("Model selected: " + choices[index].label + ".")
+        finally:
+            self._model_details_dialog = None
+            dialog.Destroy()
+        self.about_models_btn.SetFocus()
 
 
 class GitHubRepoDialog(wx.Dialog):

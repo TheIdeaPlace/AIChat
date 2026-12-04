@@ -1293,6 +1293,52 @@ def d_new_session(frame, env):
     return frame.on_new_session
 
 
+def d_model_details(frame, env):
+    from thechatplace.model_details import describe_models
+    from thechatplace.claude_cli import models_for
+    from thechatplace.ui.dialogs import ModelDetailsDialog
+    choices = describe_models("claude", "subscription", models_for("subscription"))
+    status = "Built-in choices, filtered by billing and plan. Refresh rereads them without sending a message."
+    return lambda: frame._modal(ModelDetailsDialog(frame, "Claude", choices, "sonnet", status,
+        lambda done: done(choices, status), frame._feedback))
+
+
+def d_model_details_codex(frame, env):
+    from thechatplace.model_details import describe_models
+    from thechatplace.providers.codex_models import CodexModel
+    from thechatplace.ui.dialogs import ModelDetailsDialog
+    choices = describe_models("codex", "subscription", (
+        CodexModel("probe-fast", "Synthetic fast model", ("low", "high"), "low", False,
+                   "For small tasks that need a quick response.", ("text",)),
+        CodexModel("probe-deep", "Synthetic reasoning model", ("medium", "high"), "medium", True,
+                   "For difficult analysis across several files.", ("text", "image"))))
+    status = "Synthetic provider catalog fetched for the visual probe."
+    return lambda: frame._modal(ModelDetailsDialog(frame, "Codex", choices, "probe-fast", status,
+        lambda done: done(choices, status), frame._feedback))
+
+
+def d_model_details_copilot(frame, env):
+    from thechatplace.model_details import describe_models
+    from thechatplace.ui.dialogs import ModelDetailsDialog
+    choices = describe_models("copilot", "subscription", (("", "Copilot's configured model"),
+        ("probe", "Synthetic Copilot model (1x)")))
+    status = "Saved Copilot model choices. Refresh rereads the cache; its original fetch time is unknown."
+    return lambda: frame._modal(ModelDetailsDialog(frame, "Copilot", choices, "probe", status,
+        lambda done: done(choices, status), frame._feedback))
+
+
+def d_model_details_api(frame, env):
+    from thechatplace.model_details import describe_models
+    from thechatplace.providers.codex_models import CodexModel
+    from thechatplace.ui.dialogs import ModelDetailsDialog
+    choices = describe_models("codex", "api", (
+        CodexModel("gpt-5-nano", "GPT-5 nano", ("low", "medium", "high"), "low", True),
+        CodexModel("probe-unpriced", "Synthetic unpriced model", (), "", False)))
+    status = "Dated API choices. Live choices may be unavailable; refresh does not update the dated price table."
+    return lambda: frame._modal(ModelDetailsDialog(frame, "Codex, API credits", choices, "gpt-5-nano", status,
+        lambda done: done(choices, status), frame._feedback))
+
+
 def d_new_session_worktree(frame, env):
     """New Session with A new worktree and a new branch, so Start from is on
     (#561). The repository is described rather than made, as the test VM has
@@ -2663,6 +2709,10 @@ def d_rename(frame, env):
 #: name -> (kind, function, what it shows). Order is the order photographed:
 #: main-window states first, then dialogs.
 SURFACES = {
+    "about-models": ("dialog", d_model_details, "New Session, About models, Claude"),
+    "about-models-codex": ("dialog", d_model_details_codex, "About models, Codex provider descriptions"),
+    "about-models-copilot": ("dialog", d_model_details_copilot, "About models, cached Copilot choices"),
+    "about-models-api": ("dialog", d_model_details_api, "About models, dated API prices"),
     'main-openai-unpriced': ('window', s_main_openai_unpriced, 'Status bar with priced spending, unpriced tokens and an allowance'),
     "main-compacted": ("window", s_main_compacted,
                        "Compaction and command output remain visible with tool activity off."),
@@ -2913,6 +2963,10 @@ NOT_PHOTOGRAPHED = {
 #: Which of our dialog classes each dialog surface shows. "rename" shows
 #: wx's own TextEntryDialog.
 DIALOG_CLASSES = {
+    "about-models": "ModelDetailsDialog",
+    "about-models-codex": "ModelDetailsDialog",
+    "about-models-copilot": "ModelDetailsDialog",
+    "about-models-api": "ModelDetailsDialog",
     "shortcuts-page": "FormattedMessageDialog",
     "shortcuts-plain": "ShortcutsDialog",
     "user-guide": "FormattedMessageDialog",

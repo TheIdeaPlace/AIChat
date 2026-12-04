@@ -1,0 +1,65 @@
+"""Chooser explanations use real catalog data without inventing availability."""
+import pytest
+from thechatplace.model_details import describe_models, comparison, EFFORT_GUIDANCE, MISSING_MODELS
+from thechatplace.providers.codex_models import CodexModel
+
+
+def test_claude_comparisons_have_distinct_uses_and_keep_aliases():
+    models = describe_models("claude", "subscription", (("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")))
+    assert [m.model for m in models] == ["opus", "sonnet", "haiku"]
+    for item, words in zip(models, ("complex reasoning", "everyday coding", "speed matters")):
+        assert words in item.text
+        assert "family alias" in item.text
+        assert EFFORT_GUIDANCE in item.text
+        assert MISSING_MODELS in item.text
+
+
+def test_codex_description_and_modalities_are_preserved():
+    item, = describe_models("codex", "subscription", (
+        CodexModel("future-model", "Future", ("low", "future"), "future", False,
+                   "For detailed code review.", ("text",)),))
+    assert "For detailed code review." in item.text
+    assert "low, future" in item.text
+    assert "Provider-reported inputs: text" in item.text
+    assert "No provider comparison" not in item.text
+    assert "API prices in USD" not in item.text
+
+
+def test_unknown_model_is_not_given_a_familiar_models_claims():
+    assert "no verified comparison" in comparison("gpt-6-sol-unannounced")
+    item, = describe_models("codex", "api", (CodexModel("unknown", "Unknown", (), "", False),))
+    assert "Price unknown" in item.text
+    assert "dollar limits cannot stop" in item.text
+    assert "Not reported" in item.text
+
+
+def test_dated_api_prices_are_exact_and_never_shown_as_subscription_prices():
+    item, = describe_models("codex", "api", (CodexModel("gpt-5-nano", "Nano", (), "", True),))
+    assert "input 0.05" in item.text and "output 0.40" in item.text
+    assert "Price table checked:" in item.text
+    assert "maximum output: 128,000" in item.text
+
+
+def test_expired_price_is_unknown(monkeypatch):
+    from datetime import datetime, timezone
+    from thechatplace import openai_prices
+    monkeypatch.setattr(openai_prices, "pricing_time", lambda: datetime(2027, 1, 1, tzinfo=timezone.utc))
+    item, = describe_models("codex", "api", (CodexModel("gpt-5.6-sol", "Sol", (), "", False),))
+    assert "Price unknown" in item.text
+    assert "Standard API prices" not in item.text
+
+
+@pytest.mark.parametrize("provider", ["claude", "copilot"])
+def test_default_never_pretends_to_be_a_specific_model(provider):
+    item, = describe_models(provider, "subscription", (("", "Default"),))
+    assert item.model == ""
+    assert "Identifier: Provider default" in item.text
+    assert "actual model" in item.text
+
+
+def test_copilot_cost_and_sourced_guidance_remain_distinct():
+    item, = describe_models("copilot", "subscription", (("gpt-6-luna", "GPT-6 Luna (0.5x)"),))
+    assert "(0.5x)" in item.text
+    assert "quick answers" in item.text
+    assert "Comparison checked:" in item.text
+    assert "saved by TCP" in item.text

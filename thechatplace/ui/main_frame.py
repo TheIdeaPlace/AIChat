@@ -5794,7 +5794,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                              "load_models": self._load_codex_models if codex_available else None,
                              "load_api_models": self._load_codex_api_models if codex_available else None,
                              "load_rules": self._load_codex_rules if codex_available else None,
-                             "copilot_models": self._copilot_models() if copilot_available else ()}
+                             "copilot_models": self._copilot_models() if copilot_available else (),
+                             "load_copilot_models": lambda done: self._codex_work(self._copilot_models, done)}
                             if codex_available or copilot_available else {})
         dialog = NewSessionDialog(self, root, recent=recent, projects_root=root,
                                   feedback=self._feedback,
@@ -6169,7 +6170,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             dialog = NewSessionDialog(self, info.cwd, continue_from=info.title,
                                       providers=("copilot",), provider="copilot",
                                       source_state=info.state, feedback=self._feedback,
-                                      copilot_models=self._copilot_models())
+                                      copilot_models=self._copilot_models(),
+                                      load_copilot_models=lambda done: self._codex_work(self._copilot_models, done))
             try:
                 if dialog.ShowModal() != wx.ID_OK:
                     return

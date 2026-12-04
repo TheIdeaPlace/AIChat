@@ -86,3 +86,21 @@ def test_model_without_reasoning_efforts_is_retained():
     row.update(supportedReasoningEfforts=[], defaultReasoningEffort=None)
     choice, = read_models(Catalog([{'data': [row]}]))
     assert choice.efforts == () and choice.default_effort == ''
+
+
+def test_provider_descriptions_and_explicit_inputs_survive_discovery():
+    row = model(description="For careful analysis.", inputModalities=["text"])
+    choice, = read_models(Catalog([{"data": [row]}]))
+    assert choice.description == "For careful analysis."
+    assert choice.input_modalities == ("text",)
+
+
+def test_missing_optional_metadata_stays_unknown():
+    choice, = read_models(Catalog([{"data": [model()]}]))
+    assert choice.description == "" and choice.input_modalities == ()
+
+
+@pytest.mark.parametrize("description", [None, 42, "bad\ncontrol", "x" * 8001])
+def test_invalid_optional_description_does_not_discard_usable_models(description):
+    choice, = read_models(Catalog([{"data": [model(description=description)]}]))
+    assert choice.description == ""
