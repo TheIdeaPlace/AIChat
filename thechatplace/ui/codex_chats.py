@@ -34,11 +34,6 @@ from .sound_host import SoundHost
 #: Muse Code's chat controls in Insert Command or Skill (#701), as Codex's are.
 MUSE_CONTROLS = (("compact", "Compact this chat's context now."),)
 MUSE_CONTROL_LINES = tuple("/" + name for name, _words in MUSE_CONTROLS)
-#: Asked before /compact (#701): after compacting, Muse Code's history keeps
-#: the conversation's messages but not its tool calls (checked on 1.4.24).
-MUSE_COMPACT_QUESTION = ("Compacting keeps {title}'s messages, but Muse Code doesn't keep its "
-                         "earlier tool calls, so the file changes and commands before now won't be "
-                         "listed afterwards. Compact this chat?")
 #: How long to wait for a compaction, two seconds at a time: natively it
 #: took seconds, so four minutes is plenty.
 MUSE_COMPACT_POLLS = 120
@@ -895,16 +890,13 @@ class CodexChats(SoundHost, CodexExtras):
         return True
 
     def _muse_compact(self, info):
-        """/compact (#701): asked first, as compacting a Muse Code chat loses
-        its earlier tool calls from what can be read here; then Muse Code
-        compacts it in the background, and its end is said."""
+        """/compact (#701): Muse Code compacts the chat in the background, and
+        its end is said. Not asked first, as Codex's /compact isn't: its tool
+        calls from before are read from Muse Code's own log afterwards
+        (muse_rawlog), so nothing listed here is lost."""
         record = self.store.get(info.cli_session_id, provider="muse")
         if record is None:
             self._feedback(f"Couldn't find {info.title} in The Chat Place's sessions.")
-            return
-        if wx.MessageBox(MUSE_COMPACT_QUESTION.format(title=info.title), "Compact Context",
-                         wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION, self) != wx.YES:
-            self._feedback(f"{info.title} wasn't compacted.")
             return
         self._feedback("Asking Muse Code to compact this chat.")
 

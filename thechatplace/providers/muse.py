@@ -7,7 +7,7 @@ send. Experimental schema compatibility is enforced by the connection.
 from __future__ import annotations
 
 from collections import OrderedDict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 import re
 import threading
@@ -22,7 +22,7 @@ from ..transcript import (Transcript, ChatMessage, USER, ASSISTANT, TOOL,
                           TOOL_RESULT, THINKING, ERROR, EVENT, COMPACTION)
 from ..ui_text import last_message_line
 from .base import Snapshot, SessionCapabilities
-from . import muse_changes, muse_subagents, muse_usage
+from . import muse_changes, muse_rawlog, muse_subagents, muse_usage
 from .muse_connection import ExecutionConnection, ManagedMuseConnection, MuseHistoryError, MuseRequestError
 
 
@@ -92,6 +92,10 @@ def _history_items(result):
 EARLIER_TOOLS_NOTE = ("Muse Code compacted this chat here. The messages above are what it kept "
                       "from before; its tool calls from then weren't kept, so their file changes "
                       "and commands aren't listed.")
+#: The same once its tool calls were rebuilt from Muse Code's log (#701).
+EARLIER_TOOLS_REBUILT = ("Muse Code compacted this chat here. The messages above are what it kept "
+                         "from before; their file changes and commands are listed from Muse Code's "
+                         "own log.")
 
 WORKFLOW_STATUS = {"inProgress": " (running in the background)", "completed": " (finished)",
                    "failed": " (failed)", "cancelled": " (stopped)"}
@@ -247,6 +251,43 @@ def transcript_from_muse(result, native_id):
     return transcript
 
 
+def compacted(result) -> bool:
+    """Whether session/read's history starts after a compaction."""
+    try:
+        return any(isinstance(item, dict) and item.get("kind") == "earlierHistory"
+                   for item in _history_items(result))
+    except MuseHistoryError:
+        return False
+
+
+def fill_earlier(transcript, result, calls, native_id) -> None:
+    """Add the file changes and commands from before a compaction, rebuilt
+    from the raw log (``calls``, in the history's item shape), to
+    ``transcript``: those the history no longer has, in their own turns. The
+    note after the earlier messages then says where they came from, and the
+    Commands tab's rows go to it, as their tool calls have no message."""
+    have = {item.get("callId") for item in _history_items(result)
+            if isinstance(item, dict) and item.get("kind") == "toolCall"}
+    cwd = _text(result["session"].get("workspaceRoot"))
+    note = next((m for m in transcript.messages if m.text == EARLIER_TOOLS_NOTE), None)
+    key = note.key if note is not None else f"muse:{native_id}:earlier"
+    edits, commands = [], []
+    for call in calls:
+        if call.get("callId") in have:
+            continue
+        edit = muse_changes.file_edit(call, call["turn"], cwd)
+        if edit is not None:
+            edits.append(edit)
+        ran = muse_changes.command(call, call["turn"], "", key)
+        if ran is not None:
+            commands.append(ran)
+    transcript.edits[:0] = edits
+    transcript.commands[:0] = commands
+    if note is not None:
+        index = transcript.messages.index(note)
+        transcript.messages[index] = replace(note, text=EARLIER_TOOLS_REBUILT)
+
+
 class MuseReader:
     def __init__(self, connection, native_id, *, closed=None, on_read=None):
         self.connection, self.native_id = connection, native_id
@@ -254,12 +295,25 @@ class MuseReader:
         self._closed = closed or threading.Event()
         self._on_read = on_read
         self._loaded = False
+        #: The raw log's rebuild, kept so only new records are read (#701);
+        #: refused once, it isn't asked again for this reader.
+        self._raw = None
+        self._raw_refused = False
 
     def refresh(self):
         if self._closed.is_set():
             raise MuseHistoryError("Muse Code history is closed.")
         result = self.connection.request("session/read", {"sessionId": self.native_id, "excludeItems": False})
         candidate = transcript_from_muse(result, self.native_id)
+        if compacted(result) and not self._raw_refused:
+            # Its tool calls from before a compaction, from the raw log (#701).
+            try:
+                if self._raw is None:
+                    self._raw = muse_rawlog.RawLogRebuild()
+                self._raw.read(self.connection, self.native_id)
+                fill_earlier(candidate, result, self._raw.items(), self.native_id)
+            except Exception:  # noqa: BLE001 - not granted, or an older chat's log: what's kept shows
+                self._raw, self._raw_refused = None, True
         if self._closed.is_set():
             raise MuseHistoryError("Muse Code history is closed.")
         changed = not self._loaded or candidate != self.transcript

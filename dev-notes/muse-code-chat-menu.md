@@ -211,6 +211,33 @@ Checked natively through `send()`: "/plan ..." loaded the plan skill and the
 reply followed it; "/not-a-skill ..." was answered as plain text.
 
 
+### Step 3, tool calls from before a compaction rebuilt (2026-12-04)
+
+`view/page` is reset by a compaction (2 events left), so it can't help. The
+raw log keeps every record: `log/page`, read-only, with the experimental
+`rawLog` capability asked for at connect (`requestedCapabilities`; granted).
+Its parameters come from `muse schema generate-json-schema --experimental`:
+`sessionId`, `stream {kind: "session", id}`, `limit` (up to 1000), `from`
+(`nextCursor.after`).
+
+Go or no-go, against the history of every chat never compacted (78 chats,
+102 file changes, 139 commands): 77 matched exactly once turns were counted
+from each run's `started` record (20 chats have turns with no user-intent
+record) and outcomes from `tool_batch.effect.terminal` (failed when it, or its
+task's terminal kind, is failed; a shell or file call with no effect started
+was refused; an unanswered call is left out, as the history leaves it). The
+other chat had a command left running in the background, whose rebuilt
+result is what Muse Code said when it moved it there. 15 older chats (no
+client recorded) refuse `log/page` with -32603: they keep the note that their
+tool calls weren't kept. On a compacted chat, the raw log's turns lined up
+with the history's (a compaction starts no run).
+
+`providers/muse_rawlog.py` rebuilds the calls a page at a time and keeps its
+place; `MuseReader` reads it only for a compacted chat, adds the calls the
+history no longer has (by `callId`), and changes the note to say where they
+came from. `/compact` no longer asks first, as Codex's doesn't. Sub-agents
+from before a compaction (in their own streams) are still to do.
+
 ### Step 3, compacting done (2026-12-04)
 
 Native check first (installed 1.4.24), on the Changes probe scratch chat:

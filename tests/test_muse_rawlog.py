@@ -1,0 +1,185 @@
+"""Tool calls from before a compaction, rebuilt from Muse Code's raw log
+(#701). Records are synthetic, shaped as installed Muse Code 1.4.24 writes
+them (checked natively 2026-12-04); no Muse Code runs."""
+import json
+import os
+
+from thechatplace.providers.muse import (EARLIER_TOOLS_NOTE, EARLIER_TOOLS_REBUILT, MuseReader,
+                                         fill_earlier, transcript_from_muse)
+from thechatplace.providers.muse_connection import MuseRequestError
+from thechatplace.providers.muse_rawlog import RawLogRebuild
+
+NATIVE = "019a84c2-a1f0-7e3b-9c1e-0000000000d0"
+FOLDER = os.path.abspath("synthetic-work")
+_seq = [0]
+
+
+def record(payload_type, payload):
+    _seq[0] += 1
+    return {"schema_version": 1, "id": f"r{_seq[0]}", "stream": {"kind": "session", "id": NATIVE},
+            "sequence": _seq[0], "recorded_at": 0, "record_type": "event", "durability": "durable",
+            "causation_id": None, "payload_type": payload_type, "payload_schema_version": 1,
+            "payload": payload}
+
+
+def run(event):
+    return record("runtime.session", {"kind": "run", "run_id": "run", "event": event})
+
+
+def turn(prompt="Synthetic message."):
+    return run({"kind": "started", "prompt": prompt})
+
+
+def calls(*pairs):
+    return run({"kind": "assistant_tool_calls_committed", "message_id": "m", "response_id": "r",
+                "tool_calls": [{"id": f"fc_{cid}", "call_id": cid, "name": name,
+                                "args": json.dumps(args)} for cid, name, args in pairs]})
+
+
+def results(*pairs):
+    return run({"kind": "tool_result_batch_committed", "batch_id": "b",
+                "results": [{"tool_call_index": i, "tool_call_id": cid, "text": text}
+                            for i, (cid, text) in enumerate(pairs)]})
+
+
+def effect(cid, kind, outcome=None):
+    body = {"kind": kind, "effect_id": "e", "call_id": cid, "task_id": "t"}
+    if outcome is not None:
+        body["outcome"] = outcome
+    return record(f"tool_batch.effect.{kind}", {"kind": "tool_batch_effect", "run_id": "run",
+                                                "record": body})
+
+
+DONE = {"kind": "completed", "task_completion": {"kind": "complete"}, "output_ref_count": 0}
+FAILED_TASK = {"kind": "completed", "task_completion": {"kind": "terminal",
+                                                        "terminal": {"kind": "failed", "reason": "x"}}}
+EDIT_RESULT = "edited\nchanged lines: line 2\n--- original\n+++ updated\n@@\n-beta\n+gamma\n"
+COMMAND_RESULT = json.dumps({"exit_code": 1, "terminal_status": "failed", "output": "Not found."})
+
+
+def log():
+    """Two turns before a compaction: a write and an edit, then a command
+    that failed, a refused one and one never answered."""
+    return [
+        record("runtime.user_intent.accepted", {"surface": "main"}),
+        turn(),
+        calls(("c1", "write_file", {"path": "notes.txt", "content": "alpha\nbeta\n"})),
+        effect("c1", "started"), effect("c1", "terminal", DONE),
+        results(("c1", "wrote 11 bytes to notes.txt")),
+        calls(("c2", "edit_file", {"path": "notes.txt", "find": "beta", "replace": "gamma"})),
+        effect("c2", "started"), effect("c2", "terminal", DONE),
+        results(("c2", EDIT_RESULT)),
+        turn(),  # no user-intent record: some turns have none
+        calls(("c3", "powershell", {"command": "Get-Item x", "description": "Look"}),
+              ("c4", "powershell", {"command": "Remove-Item y"})),
+        effect("c3", "started"), effect("c3", "terminal", FAILED_TASK),
+        results(("c3", COMMAND_RESULT), ("c4", "The user declined.")),  # c4 never started
+        calls(("c5", "read_file", {"path": "a.txt"})),  # never answered
+        {"marker": "retained-gap"},
+    ]
+
+
+def test_tool_calls_their_turns_and_how_each_ended():
+    rebuild = RawLogRebuild()
+    rebuild.feed(log())
+    got = [(c["callId"], c["tool"], c["turn"], c["status"]) for c in rebuild.items()]
+    assert got == [("c1", "write_file", 1, "completed"), ("c2", "edit_file", 1, "completed"),
+                   ("c3", "powershell", 2, "failed"), ("c4", "powershell", 2, "rejected")]
+    assert rebuild.items()[1]["visibleOutput"] == EDIT_RESULT
+
+
+def test_an_internal_tool_without_effects_isnt_counted_refused():
+    rebuild = RawLogRebuild()
+    rebuild.feed([turn(), calls(("t1", "write_todos", {"todos": []})), results(("t1", "ok"))])
+    assert rebuild.items()[0]["status"] == "completed"
+
+
+class Host:
+    """Serves session/read and log/page a page at a time."""
+
+    def __init__(self, items, records, refuse=None):
+        self.items, self.records, self.refuse, self.pages = items, records, refuse, []
+
+    def request(self, method, params):
+        if method == "session/read":
+            return {"session": {"sessionId": NATIVE, "workspaceRoot": FOLDER}, "viewCursor": "v:1",
+                    "history": {"mode": "inline", "snapshot": None, "items": self.items}}
+        assert method == "log/page" and params["stream"] == {"kind": "session", "id": NATIVE}
+        if self.refuse is not None:
+            raise MuseRequestError(self.refuse)
+        self.pages.append(params.get("from"))
+        start = params.get("from") or 0
+        batch = [r for r in self.records if r.get("sequence", start + 1) > start][:params["limit"]]
+        last = max((r["sequence"] for r in batch if "sequence" in r), default=None)
+        return {"records": batch,
+                "nextCursor": {"stream": params["stream"], "after": last} if batch else None}
+
+
+COMPACTED = [
+    {"kind": "earlierHistory", "itemId": "eh", "turnId": None, "revision": 1, "status": "completed",
+     "earlierHistory": {"messages": [{"role": "user", "text": "Write notes."},
+                                     {"role": "assistant", "text": "Written."},
+                                     {"role": "user", "text": "Check them."},
+                                     {"role": "assistant", "text": "One check failed."}]}},
+    {"kind": "compaction", "itemId": "cp", "turnId": None, "revision": 1, "status": "completed",
+     "fallbackText": "Compacted."},
+    {"kind": "userMessage", "itemId": "u3", "turnId": "t3", "revision": 1, "status": "completed",
+     "text": "Carry on."},
+    {"kind": "toolCall", "itemId": "i6", "callId": "c6", "turnId": "t3", "revision": 1,
+     "status": "completed", "tool": "edit_file", "visibleOutput": "edited",
+     "args": json.dumps({"path": "b.txt", "find": "x", "replace": "y"})}]
+
+
+def after_compaction():
+    """The raw log goes on after the compaction, with the history's own call."""
+    return log() + [turn(), calls(("c6", "edit_file", {"path": "b.txt", "find": "x", "replace": "y"})),
+                    effect("c6", "started"), effect("c6", "terminal", DONE), results(("c6", "edited"))]
+
+
+def test_a_compacted_chat_lists_its_earlier_changes_and_commands_in_their_turns():
+    reader = MuseReader(Host(COMPACTED, after_compaction()), NATIVE)
+    reader.refresh()
+    t = reader.transcript
+    assert [(os.path.basename(e.path), e.turn, e.tool) for e in t.edits] == [
+        ("notes.txt", 1, "write_file"), ("notes.txt", 1, "edit_file"), ("b.txt", 3, "edit_file")]
+    assert t.edits[1].hunks[0].old_start == 2  # Muse Code's own diff, line number and all
+    assert [(c.command, c.turn, c.failed) for c in t.commands] == [
+        ("Get-Item x", 2, True), ("Remove-Item y", 2, True)]
+    note = next(m for m in t.messages if m.text == EARLIER_TOOLS_REBUILT)
+    assert all(c.key == note.key for c in t.commands)  # Lists goes to where they were
+
+
+def test_the_raw_log_is_read_once_and_then_only_whats_new():
+    host = Host(COMPACTED, after_compaction())
+    reader = MuseReader(host, NATIVE)
+    reader.refresh()
+    first = list(host.pages)
+    reader.refresh()
+    assert host.pages[len(first)] == reader._raw.position  # from where it got to
+    assert len(reader.transcript.edits) == 3  # nothing counted twice
+
+
+def test_without_the_raw_log_a_compacted_chat_shows_what_muse_kept():
+    host = Host(COMPACTED, after_compaction(), refuse=-32603)  # an older chat's log
+    reader = MuseReader(host, NATIVE)
+    reader.refresh()
+    assert any(m.text == EARLIER_TOOLS_NOTE for m in reader.transcript.messages)
+    assert [os.path.basename(e.path) for e in reader.transcript.edits] == ["b.txt"]
+    reader.refresh()
+    assert reader._raw_refused  # not asked again for this chat
+
+
+def test_a_chat_never_compacted_never_reads_the_raw_log():
+    host = Host(COMPACTED[2:], after_compaction())
+    MuseReader(host, NATIVE).refresh()
+    assert host.pages == []
+
+
+def test_fill_earlier_skips_what_the_history_already_has():
+    result = {"session": {"sessionId": NATIVE, "workspaceRoot": FOLDER}, "viewCursor": "v:1",
+              "history": {"mode": "inline", "snapshot": None, "items": COMPACTED}}
+    transcript = transcript_from_muse(result, NATIVE)
+    rebuild = RawLogRebuild()
+    rebuild.feed(after_compaction())
+    fill_earlier(transcript, result, rebuild.items(), NATIVE)
+    assert [os.path.basename(e.path) for e in transcript.edits].count("b.txt") == 1

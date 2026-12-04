@@ -57,7 +57,9 @@ class _Pending:
 
 
 class HistoryConnection:
-    METHODS = frozenset({"session/list", "session/read"})
+    #: log/page reads a chat's raw log, read-only, for the tool calls from
+    #: before a compaction, which session/read no longer has (#701).
+    METHODS = frozenset({"session/list", "session/read", "log/page"})
     EVENTS = False
 
     def __init__(self, executable, *, start=None, timeout=15.,
@@ -98,7 +100,10 @@ class HistoryConnection:
             return self._closed or bool(self._error)
 
     def initialize(self):
-        capabilities = {"experimentalApi": True, "userInputDialogs": self.EVENTS}
+        capabilities = {"experimentalApi": True, "userInputDialogs": self.EVENTS,
+                        # log/page needs it; experimental. Not granted, a
+                        # compacted chat shows only what session/read keeps.
+                        "requestedCapabilities": ["rawLog"]}
         if self.EVENTS:
             # A running command's output streams as item/delta, chunk by
             # chunk: a test suite can send hundreds a second. The app reads
@@ -308,6 +313,9 @@ class ExecutionConnection(HistoryConnection):
         "usage/refresh",
         # Compacting a chat started here, asked for with /compact (#701).
         "session/compact",
+        # A chat's raw log, read-only (rawLog): its tool calls from before a
+        # compaction (#701).
+        "log/page",
         "permissionProfile/list",
     })
     EVENTS = True

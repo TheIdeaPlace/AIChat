@@ -804,24 +804,19 @@ def _compact_world(frame, monkeypatch, answer, state="completed"):
     return record, calls, said, sounds
 
 
-def test_compact_in_a_muse_chat_is_asked_done_and_its_end_said(frame, env, monkeypatch):
+def test_compact_in_a_muse_chat_is_done_and_its_end_said(frame, env, monkeypatch):
+    """Not asked first, as Codex's /compact isn't: the tool calls from before
+    are read from Muse Code's log afterwards (#701)."""
     from thechatplace import sound_events
     record, calls, said, sounds = _compact_world(frame, monkeypatch, answer=True)
     frame.reply_text.SetValue("")
     assert frame._handle_muse_command(record.to_info(), "/compact\nAnd then carry on.")
     assert frame.reply_text.GetValue() == "And then carry on."  # the rest stays in the box
-    assert calls[0][0] == "asked" and "won't be listed afterwards" in calls[0][1]
-    assert [c[0] for c in calls[1:]] == ["compact", "compaction_state"]
-    assert calls[2][1] == ("old",)  # it follows the new compaction, not an earlier one
+    assert [c[0] for c in calls] == ["compact", "compaction_state"]  # no question
+    assert calls[1][1] == ("old",)  # it follows the new compaction, not an earlier one
+    assert env["feedback"][-1] == "Asking Muse Code to compact this chat."
     assert said[-1] == "Synthetic compact: context compacted."
     assert sound_events.COMPACTED in sounds
-
-
-def test_no_at_the_question_leaves_the_chat_uncompacted(frame, env, monkeypatch):
-    record, calls, said, _sounds = _compact_world(frame, monkeypatch, answer=False)
-    assert frame._handle_muse_command(record.to_info(), "/compact")
-    assert [c[0] for c in calls] == ["asked"]
-    assert env["feedback"][-1] == "Synthetic compact wasn't compacted."
 
 
 def test_a_failed_compaction_is_said(frame, env, monkeypatch):

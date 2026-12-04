@@ -63,12 +63,12 @@ search box, and puts the one you choose before your message as "/name ". A messa
 starting with a skill's name runs that skill, with the rest as what you ask it; a
 name Muse doesn't list goes as ordinary text.
 **/compact**, listed first, compacts the chat's context instead of sending a message: send
-a message whose first line is `/compact`, and anything after it stays in the reply box. It
-asks first, with No as the default, because Muse Code keeps the conversation's messages from
-before a compaction but not its tool calls, so the file changes and commands before it are no
-longer listed. You hear "context compacted" when it's done, usually in seconds. Muse Code also
-compacts a chat by itself when it fills up; either way, the messages from before are shown,
-followed by a line saying their tool calls weren't kept.
+a message whose first line is `/compact`, and anything after it stays in the reply box. You
+hear "context compacted" when it's done, usually in seconds. Muse Code also compacts a chat by
+itself when it fills up. Either way, Muse Code keeps the messages from before, and The Chat Place
+reads their tool calls from Muse Code's own log, so Changed Files and the Commands tab still list
+the earlier file changes and commands; a line after the earlier messages says so. For some older
+chats Muse Code can't give its log, and that line says their tool calls weren't kept.
 Chat, Ask Aside (Ctrl+Shift+Y) asks Muse Code a quick question about the chat in a
 read-only side chat that never asks you anything; the question and answer don't join
 the chat. Muse Code keeps each side chat in its own list, so The Chat Place hides it
