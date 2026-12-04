@@ -587,3 +587,12 @@ def test_alt_puts_the_keyboard_in_the_menu_bar_as_f10_does(app):
         gtk.gtk_menu_shell_deactivate(shell)
     finally:
         frame.Destroy()
+
+
+@atk
+def test_no_event_being_handled_is_no_activation():
+    """The real call (#824): nothing is being pressed here. Real keys are in
+    tools/orca_speech.py's Express steps."""
+    pytest.importorskip("wx")
+    from thechatplace.ui import gtk_a11y
+    assert gtk_a11y.activated_by() is None

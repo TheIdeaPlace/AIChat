@@ -27,6 +27,7 @@ from ..ui_text import (CODEX_DEFAULT, choose_access_key, codex_effort_label, key
                        shortcuts_text)
 from . import gtk_a11y, mac_a11y, paste
 from .sizes import SCREEN_MARGIN, dialog_size, dip, dip_width, screen_area
+from .typing_box import TypingBox
 from .a11y import (refresh_list_item, set_accessible_name, set_list_description,
                    set_list_items_accessible, set_row_text)
 from .notify import SETTING_LABEL as NOTIFY_SETTING_LABEL, SETTING_NAME as NOTIFY_SETTING_NAME
@@ -637,7 +638,7 @@ class NewSessionDialog(wx.Dialog):
 
         outer.Add(wx.StaticText(self, label="First &message:"), 0, wx.LEFT | wx.TOP, 10)
         # A reply sent on to a new chat (#378) starts here, to read first.
-        self.message = wx.TextCtrl(self, value=message, style=wx.TE_MULTILINE | wx.TE_RICH2)
+        self.message = TypingBox(self, value=message)
         set_accessible_name(self.message, "First message")
         # Console output goes in as a code block, as in the reply box (#701).
         self.message.Bind(wx.EVT_TEXT_PASTE, self._on_message_paste)
@@ -4516,8 +4517,7 @@ class BugReportDialog(wx.Dialog):
 
         def field(label, name, multiline=False, height=-1):
             outer.Add(wx.StaticText(self, label=label), 0, wx.LEFT | wx.TOP, 8)
-            style = (wx.TE_MULTILINE | wx.TE_RICH2) if multiline else 0
-            control = wx.TextCtrl(self, style=style)
+            control = TypingBox(self) if multiline else wx.TextCtrl(self)
             set_accessible_name(control, name)
             if multiline:
                 control.SetMinSize(dip(self, -1, height))
@@ -5121,7 +5121,7 @@ class PromptEditDialog(wx.Dialog):
         set_accessible_name(self.name, "Prompt name")
         sizer.Add(self.name, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
         sizer.Add(wx.StaticText(self, label="&Text:"), 0, wx.LEFT | wx.TOP, 8)
-        self.text = wx.TextCtrl(self, value=text, style=wx.TE_MULTILINE | wx.TE_RICH2)
+        self.text = TypingBox(self, value=text)
         set_accessible_name(self.text, "Prompt text")
         self.text.SetMinSize(dip(self, -1, 200))
         sizer.Add(self.text, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
@@ -5176,8 +5176,8 @@ class ExpressReplyDialog(wx.Dialog):
         # for an access key (#539).
         sizer.Add(wx.StaticText(self, label=wx.Control.EscapeMnemonics(title) + ":"), 0,
                   wx.LEFT | wx.TOP | wx.RIGHT, 8)
-        # TE_RICH2, as the reply box: a RichEdit takes its name from the label.
-        self.text = wx.TextCtrl(self, value=text, style=wx.TE_MULTILINE | wx.TE_RICH2)
+        # A TypingBox, as the reply box: a RichEdit takes its name from the label.
+        self.text = TypingBox(self, value=text)
         set_accessible_name(self.text, title)
         self.text.SetMinSize(dip(self, -1, 120))
         sizer.Add(self.text, 1, wx.EXPAND | wx.ALL, 8)
@@ -5213,10 +5213,8 @@ class ExpressReplyDialog(wx.Dialog):
         event.Skip()
 
     def on_send(self):
-        # Shift+Enter in a Windows RichEdit starts a line with a vertical tab
-        # (\v), not a line break, so it would go to the chat as that
-        # character (#834, checked in the VM with real keys).
-        text = self.text.GetValue().replace("\v", "\n").strip()
+        # A TypingBox: Shift+Enter's vertical tab reads as a line break (#834, #841).
+        text = self.text.GetValue().strip()
         if not text:
             if self._say is not None:
                 self._say("Type a message first.")
@@ -5357,7 +5355,7 @@ class RelayDialog(wx.Dialog):
             self.targets.Bind(wx.EVT_LISTBOX, lambda e: self._sync_joint())
             self._sync_joint()
         sizer.Add(wx.StaticText(self, label="&Message:"), 0, wx.LEFT | wx.TOP, 8)
-        self.text = wx.TextCtrl(self, value=text, style=wx.TE_MULTILINE | wx.TE_RICH2)
+        self.text = TypingBox(self, value=text)
         set_accessible_name(self.text, "Message")
         self.text.SetMinSize(dip(self, -1, 200))
         sizer.Add(self.text, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
@@ -5563,7 +5561,7 @@ class AgentConversationDialog(wx.Dialog):
                                             f"line; {key_name('Ctrl+Enter')} starts the "
                                             "conversation):"),
                   0, wx.LEFT | wx.TOP, 8)
-        self.message = wx.TextCtrl(body, style=wx.TE_MULTILINE | wx.TE_RICH2)
+        self.message = TypingBox(body)
         self.message.SetMinSize(dip(self, -1, 120))
         set_accessible_name(self.message, "Opening message")
         outer.Add(self.message, 1, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
@@ -6441,7 +6439,7 @@ class ListsDialog(wx.Dialog):
         if command and event.ShiftDown() and key in (ord("["), ord("{")):
             return ("by", -1)
         # Ctrl+1 to Ctrl+8 jump to a kind on Windows. On a Mac, Cmd+1 to
-        # Cmd+3 are the main window's Go To keys, and the menu bar takes
+        # Cmd+4 are the main window's Go To keys, and the menu bar takes
         # them before the dialog (real keys, #282), so none are used there.
         if ((platform or sys.platform) != "darwin" and command and not event.ShiftDown()
                 and ord("1") <= key < ord("1") + len(lists.CATEGORY_IDS)):
@@ -7792,8 +7790,7 @@ class ChatOptionsDialog(wx.Dialog):
 
         sizer.Add(wx.StaticText(self, label="&Instructions for this chat:"), 0, wx.LEFT, 10)
         # Enter starts a new line, as in the reply box; Ctrl+Enter is OK.
-        self.instructions = wx.TextCtrl(self, value=self._options.instructions,
-                                        style=wx.TE_MULTILINE | wx.TE_RICH2)
+        self.instructions = TypingBox(self, value=self._options.instructions)
         set_accessible_name(self.instructions, "Instructions for this chat")
         # No SetMaxLength: on Windows it silently drops the end of a long
         # paste, and GTK's multi-line box has none. OK says they're too long.
@@ -8068,7 +8065,7 @@ class AskAsideDialog(wx.Dialog):
         sizer = wx.BoxSizer(wx.VERTICAL)
         sizer.Add(wx.StaticText(self, label="Your &question:"), 0, wx.LEFT | wx.TOP, 10)
         # Enter starts a new line, as in the reply box; Ctrl+Enter asks.
-        self.question = wx.TextCtrl(self, style=wx.TE_MULTILINE | wx.TE_RICH2)
+        self.question = TypingBox(self)
         set_accessible_name(self.question, "Your question")
         self.question.SetMinSize(dip(self, -1, 70))
         sizer.Add(self.question, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 10)

@@ -109,6 +109,7 @@ from ..updater import (AVAILABLE, FAILED, CheckResult, UpdateService, installed_
                        release_notes_url)
 from . import gtk_a11y, mac_a11y, paste
 from .sizes import dialog_size, dip
+from .typing_box import TypingBox
 from .a11y import (announce_list_emptied, refresh_list_item, set_accessible_name,
                    set_empty_list_text, set_list_description, set_list_items_accessible,
                    set_row_text, set_voiceover_menu)
@@ -124,7 +125,7 @@ from .agent_chats import AgentChats
 from .express import ExpressView
 from ..express import EXPRESS_KEY, heading as express_heading
 from .subagent_host import SubagentsHost
-from .keys_dialog import KeyboardShortcutsDialog
+from .keys_dialog import KeyboardShortcutsDialog, event_key
 from .live_turns import LiveTurns
 from .claude_extras import ClaudeExtras
 from ..aside import AsideRunner  # noqa: F401 - tests stand in for it here
@@ -551,6 +552,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._find_all_run = 0
         self._find_all_timer = None
         self._select_on_load = None  # a search result, until its session loads
+        #: The message you were on when you left the chat Go to Express has
+        #: just reopened (#824), until it loads: its key, then _message_here.
+        self._land_on_load: Optional[tuple] = None
         # Usage limits and context (#19): the latest limits any turn reported
         # (they're the account's), each own session's context window, and
         # what's been warned about already, so it's said once.
@@ -872,6 +876,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             "go_to_sessions": lambda e: self.focus_sessions(),
             "go_to_messages": lambda e: self.focus_messages(),
             "go_to_reply": lambda e: self.focus_reply(),
+            "go_to_express": lambda e: self.go_to_express(),
             "go_to_status_bar": lambda e: self.focus_status(),
             "session_list_columns": lambda e: self.on_session_columns(),
             "express_toggle": self.on_express_toggle,
@@ -963,7 +968,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         vsizer.Add(self.chat_list, 2, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
         self.chat_list.Bind(wx.EVT_CONTEXT_MENU, self._on_message_menu)
         set_voiceover_menu(self.chat_list, self._on_message_menu)
-        self.chat_list.Bind(wx.EVT_LISTBOX_DCLICK, lambda e: self.on_read_message())
+        self.chat_list.Bind(wx.EVT_LISTBOX_DCLICK, self._express_activated)
         # The list's name says the chat's state; a change waits while you're
         # in the list (_update_messages_label) and is made on leaving it.
         self._pending_messages_label: Optional[str] = None
@@ -986,10 +991,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         osizer = wx.BoxSizer(wx.VERTICAL)
         osizer.Add(wx.StaticText(self.own_reply,
                                  label=key_name("&Your message (Ctrl+Enter sends):")), 0, wx.BOTTOM, 4)
-        # TE_RICH2 on purpose: checked in the vmtest VM (wxPython 4.3.1), a
-        # plain multiline EDIT reports its contents as its accessible name,
-        # while a RichEdit takes its name from the label before it.
-        self.reply_text = wx.TextCtrl(self.own_reply, style=wx.TE_MULTILINE | wx.TE_RICH2)
+        # A rich edit box on purpose (TypingBox says why), whose text reads
+        # with a line break for Shift+Enter (#841).
+        self.reply_text = TypingBox(self.own_reply)
         set_accessible_name(self.reply_text, "Your message")
         self.reply_text.SetMinSize(dip(self, -1, 120))
         osizer.Add(self.reply_text, 1, wx.EXPAND)
@@ -1985,6 +1989,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         """``info`` leaves the list: the neighbour moves into its row, and if
         it was loaded, nothing is. Focus comes to the list only once the row
         is gone, so a screen reader reads the neighbour, not the departed one."""
+        self._express_left(info.key)  # Go to Express won't go back to it (#824)
         if self._open is not None and self._open.key == info.key:
             self.unload_session()
             refocus = True
@@ -2077,8 +2082,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         except ValueError:
             return False
 
-    def open_session(self, info: SessionInfo):
-        self._express_close()  # a chat takes Express's place (#737)
+    def open_session(self, info: SessionInfo, land=None):
+        """Load ``info``'s chat and go to its messages. ``land``: called in
+        place of going there, to put the focus where you were (Go to
+        Express, #824), with what puts the chat in the messages list, which
+        it calls; it hides Express's note once the focus has left it."""
+        self._express_close(hide_note=land is None)  # a chat takes Express's place (#737)
+        self._land_on_load = None  # for the chat it was set for, opened once
         self._forget_no_reply_box_key()  # another chat: a new press either way
         self._save_draft()
         self._drop_waiting_relay(going_to=info)
@@ -2111,9 +2121,16 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 conversation.unread = False
                 self._agent_save(conversation)
             info.unread = False
-        self.chat_list.Set(["Loading messages\u2026"])
-        self.chat_list.SetSelection(0)
-        self._update_messages_label()
+
+        def show_loading():
+            if land is not None:
+                self._update_messages_label()  # before its rows (_express_land)
+            self.chat_list.Set(["Loading messages\u2026"])
+            self.chat_list.SetSelection(0)
+            if land is None:
+                self._update_messages_label()
+        if land is None:
+            show_loading()
         editable = self._can_edit(info)
         if editable and info.provider in RUNTIME_PROVIDERS:
             record = self.store.get(info.cli_session_id, provider=info.provider)
@@ -2133,9 +2150,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self.reply_claude_btn.Show(info.can_open_in_claude)
             self.desktop_reply.Layout()
         self.session_view.Layout()
-        self._update_heading()
+        if land is None:
+            self._update_heading()
+        else:  # it names the messages list, which land does in its turn
+            self._name_reply_box(self._is_api_chat(info))
         self._update_send_state()
-        if info.key in self._list_keys:
+        if land is None and info.key in self._list_keys:  # else land's to choose
             row = self._list_keys.index(info.key)
             if self.session_list.GetSelection() != row:
                 self.session_list.SetSelection(row)
@@ -2144,7 +2164,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._place_suggestion(sound=False)
         if editable and _folder_key(info.cwd) not in self._commands:
             self._fetch_commands(info.cwd)  # ready by the time you want them
-        self.chat_list.SetFocus()
+        if land is not None:
+            land(show_loading)
+            self._update_heading()
+        else:
+            self.chat_list.SetFocus()
         self._refresh_chat()
         self._chat_timer.Start(CHAT_REFRESH_MS)
 
@@ -2163,12 +2187,14 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 _COWORK_NOTE if info.cowork else
                 _TERMINAL_NOTE if info.is_terminal else _DESKTOP_NOTE)
 
-    def unload_session(self):
-        """Nothing loaded (the loaded session was forgotten)."""
+    def unload_session(self, show_nothing: bool = True):
+        """Nothing loaded (the loaded session was forgotten). With
+        ``show_nothing`` False the window is left as it is, for Express to
+        take the chat's place in it at once (``open_express``)."""
         self._chat_timer.Stop()
         self._clear_activity()
         self._message_rows.clear()
-        self._select_on_load = None
+        self._select_on_load = self._land_on_load = None
         self._drop_waiting_relay()
         self._open = None
         self._sync_activity_controls(False)
@@ -2178,8 +2204,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._chat_keys = []
         self._reset_subagents()
         self._history_known = False
-        self.SetTitle(APP_NAME)
-        self._show_no_session()
+        if show_nothing:
+            self.SetTitle(APP_NAME)
+            self._show_no_session()
 
     def _muse_empty_view_message(self) -> str:
         """Explain an empty filter without mistaking failed discovery for no chats."""
@@ -2981,7 +3008,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
     def _show_missing_transcript(self, info: SessionInfo):
         if self._chat_loaded:
             return
-        self._select_on_load = None  # nothing to find a message in
+        self._select_on_load = self._land_on_load = None  # nothing to find a message in
         self._chat_loaded = True
         own = self.store.get(info.cli_session_id, provider=info.provider) if info.is_own else None
         if info.provider == "copilot" and info.is_own:
@@ -3110,7 +3137,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if error is not None:
             if self._open.provider == "muse":
                 self._report_muse_history_error()
-            self._select_on_load = None
+            self._select_on_load = self._land_on_load = None
             if not self._chat_loaded:
                 name = provider_name(self._open.provider)
                 line = ("Couldn't load this Codex API chat. Try again, or check its key in Tools, API Keys."
@@ -3162,7 +3189,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if any(m.key not in before_keys and m.kind in (ASSISTANT, COMPACTION) for m in messages):
             self._compaction_tokens.pop(self._open.cli_session_id, None)
         self._check_context()
-        self._rebuild_chat_list(focus_newest=first_load)
+        self._rebuild_chat_list(focus_newest=first_load,
+                                land_row=self._landing_row() if first_load else None)
         self._chat_loaded = True
         self._history_reads += 1
         if self._drop_steers_in_history():
@@ -3269,13 +3297,63 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             shown = [m for m in self._chat_messages if not m.is_activity]
         return shown + self._queued_rows()
 
+    def _message_here(self) -> Optional[tuple]:
+        """The message you're on in the open chat, to find again if the chat
+        is left and opened again (#824): its place among the chat's messages
+        (-1 for a row after them: queued or steered), its key and its text.
+        While the chat loads, the one it's to land on. None for no message."""
+        if self._land_on_load is not None:
+            return self._land_on_load[1:]
+        if self._select_on_load is not None and self._select_on_load.key == self._open.key:
+            return self._select_on_load.index, self._select_on_load.message_key, ""
+        visible, row = self._visible_messages(), self.chat_list.GetSelection()
+        if not (0 <= row < min(len(visible), len(self._chat_keys))
+                and visible[row].key == self._chat_keys[row]):
+            return None
+        message = visible[row]
+        index = next((i for i, m in enumerate(self._chat_messages) if m is message), -1)
+        return index, message.key, message.text
+
+    def _row_of_message(self, index: int, key: str) -> Optional[int]:
+        """The row of a message found earlier: by its place among the chat's
+        messages, as a key can be shared (text either side of a tool call is
+        one reply's), or by its key if only one row has it."""
+        visible = self._visible_messages()
+        if 0 <= index < len(self._chat_messages) and self._chat_messages[index].key == key:
+            message = self._chat_messages[index]
+            row = next((i for i, m in enumerate(visible) if m is message), None)
+            if row is not None:
+                return row
+        keys = [m.key for m in visible]
+        return keys.index(key) if key and keys.count(key) == 1 else None
+
+    def _landing_row(self) -> Optional[int]:
+        """The row to land on as the chat Go to Express reopened loads (#824);
+        None, its newest message, if the one you were on can't be found."""
+        landing, self._land_on_load = self._land_on_load, None
+        if landing is None or self._open is None or landing[0] != self._open.key:
+            return None
+        _chat, index, key, text = landing
+        row, visible = self._row_of_message(index, key), self._visible_messages()
+        if key.startswith(TAIL_PREFIXES):
+            # Queued messages are numbered: another may have its number now.
+            return row if row is not None and visible[row].text == text else None
+        sharing = [i for i, m in enumerate(visible) if m.key == key]
+        if len(sharing) < 2:
+            return row
+        # Several have its key: its text says which, or the start of it, as a
+        # reply still being written has grown. The one in its place, if it is.
+        same = [i for i in sharing if visible[i].text.startswith(text)]
+        return row if row in same else same[0] if len(same) == 1 else None
+
     def _rebuild_chat_list(self, focus_newest: bool = False,
-                           keep_key: Optional[str] = None):
+                           keep_key: Optional[str] = None, land_row: Optional[int] = None):
         """Bring the list up to date without moving the reader.
 
         Rows are updated in place and new ones appended; the selection stays on
         the same message. ``keep_key`` asks for that message (or the nearest
-        one still visible) to be selected after a full rebuild.
+        one still visible) to be selected after a full rebuild. ``land_row``:
+        the row to select in place of the newest, with ``focus_newest``.
         """
         if self._express_open:
             return  # the list is Express's (#737); no chat is loaded
@@ -3318,7 +3396,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             if focus_newest or not keys:
                 newest = next((i for i in range(len(visible) - 1, -1, -1)
                                if visible[i].kind not in TAIL_KINDS), len(lines) - 1)
-                self.chat_list.SetSelection(newest)
+                self.chat_list.SetSelection(newest if land_row is None else land_row)
             elif keys == old_keys and 0 <= index < len(keys) and keys[index] == selected_key:
                 # The same messages: the same row, as two can share a key
                 # (text either side of a tool call).
@@ -3794,10 +3872,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         """Session, Properties (Alt+Enter, #214): the focused message's
         properties in the messages list; anywhere else, the session's
         (_selected_session: the highlighted one in the session list, else
-        the loaded one). A session's need its whole transcript read, so
+        the loaded one, or in Express the chat you're on). A session's need its whole transcript read, so
         that's done in the background and the dialog opens when it's read."""
         returning_to = wx.Window.FindFocus()
-        if returning_to is self.chat_list:
+        if returning_to is self.chat_list and not self._express_open:
             message = self._selected_message()
             if message is None:
                 self._feedback("No message selected.")
@@ -6958,6 +7036,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 if ("claude", session_id) in self._aside_histories:
                     self._aside_histories[("claude", reported)] = self._aside_histories.pop(
                         ("claude", session_id))
+                self._express_renamed(session_id, reported)  # (#824)
                 if (self._open is not None and self._open.provider == "claude"
                         and self._open.cli_session_id == session_id):
                     self._open.cli_session_id = reported
@@ -8340,18 +8419,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
 
     def _select_match(self, match, loaded: bool) -> bool:
         """Select the message a result found, and say which it is (and, just
-        loaded, which session). Found by its place among the session's
-        messages, as a key can be shared (text either side of a tool call
-        is one reply's)."""
+        loaded, which session)."""
         visible = self._visible_messages()
-        row = None
-        if 0 <= match.index < len(self._chat_messages):
-            message = self._chat_messages[match.index]
-            if message.key == match.message_key:
-                row = next((i for i, m in enumerate(visible) if m is message), None)
-        if row is None and match.message_key and \
-                [m.key for m in visible].count(match.message_key) == 1:
-            row = [m.key for m in visible].index(match.message_key)
+        row = self._row_of_message(match.index, match.message_key)
         where = f"Loaded {match.title}. " if loaded else ""
         if row is None or row >= self.chat_list.GetCount():
             count = sum(1 for m in visible if m.kind not in TAIL_KINDS)
@@ -10221,6 +10291,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         ctrl = event.ControlDown()
         in_session = focus is not None and focus is not self.session_list and \
             self._is_in_session_view(focus)
+        # Go to Express goes one way and then the other, so a key held a
+        # moment too long would flip to and fro (#824). Taken here, before
+        # the menu's accelerator; a Mac's menu bar takes it before this.
+        if (self.keymap.command_for(event_key(event)) == "go_to_express"
+                and self._express_key_held(event)):
+            return
         # Before anything else, and without taking the key: it goes on as usual.
         self._list_end_cue(event, key, focus)
         # From a reply area button or list (a text box passes it on as a
