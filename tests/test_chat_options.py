@@ -94,6 +94,26 @@ def test_a_chat_with_instructions_cut_at_a_space_survives_the_store(tmp_path):
     assert own.chat_options().flags()
 
 
+def test_instructions_kept_with_shift_enters_vertical_tab_read_with_line_breaks(tmp_path):
+    """Instructions typed with Shift+Enter before #841 were kept with a
+    vertical tab. Read from the store, they have the line break typed, go to
+    Claude with it, and OK in Chat Options with nothing changed isn't "new
+    instructions"."""
+    path = tmp_path / "sessions.json"
+    path.write_text(json.dumps({"version": 1, "sessions": [
+        {"cli_session_id": "aaaa-1111", "title": "Old", "cwd": str(tmp_path),
+         "instructions": "Line one\vLine two"}]}), encoding="utf-8")
+    own = OwnSessionStore(path).get("aaaa-1111")
+    assert own.instructions == "Line one\nLine two"
+    assert own.chat_options().flags() == ["--append-system-prompt=Line one\nLine two"]
+    # What the dialog gives back for the same text, typed or shown, unchanged.
+    for typed in ("Line one\nLine two", "Line one\vLine two"):
+        after = ChatOptions(instructions=co.clean_instructions(typed))
+        change = co.OptionsChange(own.chat_options(), after)
+        assert not change.options_changed
+        assert change.said("Old") == "Chat options unchanged."
+
+
 def test_instructions_too_long_are_said_at_ok_not_cut():
     assert co.instructions_problem("x" * co.MAX_INSTRUCTIONS) == ""
     # What's kept is what counts: blank edges don't, and a line break is one.

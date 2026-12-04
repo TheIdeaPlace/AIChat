@@ -31,6 +31,18 @@ def key_name(shortcut: str, platform=None) -> str:
 CODEX_DEFAULT = "Codex's default"
 
 
+def typed_text(text: str) -> str:
+    """Text typed in a box (``ui.typing_box.TypingBox``), as the app reads it:
+    with a line break wherever Shift+Enter started a new line (#841).
+
+    Shift+Enter in a Windows rich edit box starts the line with U+000B, a
+    vertical tab, not a line break (checked with real keys in the test VM: a
+    TE_RICH2 box gave "a\\vb\\nc" where a plain one gave "a\\nb\\nc"), and it
+    went to the AI, a saved prompt or a setting as that hidden character. One
+    character for one, so a position in the box is the same in its text."""
+    return text.replace("\v", "\n") if text else text
+
+
 #: Your keys for the defaults you changed, by the default's normalized name
 #: ("Ctrl+/"): (your key as said, or "" if you took it away; the command's
 #: place, "Chat, Answer"). Set by the window whenever its keys change (#635).

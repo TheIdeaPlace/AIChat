@@ -109,6 +109,7 @@ from ..updater import (AVAILABLE, FAILED, CheckResult, UpdateService, installed_
                        release_notes_url)
 from . import gtk_a11y, mac_a11y
 from .sizes import dialog_size, dip
+from .typing_box import TypingBox
 from .a11y import (announce_list_emptied, refresh_list_item, set_accessible_name,
                    set_empty_list_text, set_list_description, set_list_items_accessible,
                    set_row_text, set_voiceover_menu)
@@ -954,10 +955,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         osizer = wx.BoxSizer(wx.VERTICAL)
         osizer.Add(wx.StaticText(self.own_reply,
                                  label=key_name("&Your message (Ctrl+Enter sends):")), 0, wx.BOTTOM, 4)
-        # TE_RICH2 on purpose: checked in the vmtest VM (wxPython 4.3.1), a
-        # plain multiline EDIT reports its contents as its accessible name,
-        # while a RichEdit takes its name from the label before it.
-        self.reply_text = wx.TextCtrl(self.own_reply, style=wx.TE_MULTILINE | wx.TE_RICH2)
+        # A rich edit box on purpose (TypingBox says why), whose text reads
+        # with a line break for Shift+Enter (#841).
+        self.reply_text = TypingBox(self.own_reply)
         set_accessible_name(self.reply_text, "Your message")
         self.reply_text.SetMinSize(dip(self, -1, 120))
         osizer.Add(self.reply_text, 1, wx.EXPAND)

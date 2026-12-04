@@ -42,6 +42,8 @@ import re
 from dataclasses import dataclass, field
 from typing import List, Optional, Tuple
 
+from .ui_text import typed_text
+
 #: The longest instructions kept: well inside Windows' 32,767-character
 #: command line, with the rest of a turn's flags.
 MAX_INSTRUCTIONS = 8000
@@ -75,6 +77,11 @@ def is_safe_style(name: str) -> bool:
 
 
 def _tidied(text: str) -> str:
+    # typed_text: instructions typed with Shift+Enter before #841 were kept
+    # with its vertical tab, and went to Claude with it; read as they're
+    # kept, they have the line break typed, and OK without a change isn't
+    # "new instructions".
+    text = typed_text(text)
     return text.replace("\r\n", "\n").replace("\r", "\n").replace("\0", "").strip()
 
 
