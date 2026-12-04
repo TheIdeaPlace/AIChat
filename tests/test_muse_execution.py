@@ -469,9 +469,9 @@ def test_history_and_foreign_actions_remain_read_only(owned):
     provider = MuseProvider(connection=Execution(), execution=owned.execution)
     provider.set_owned_persistence(lambda record: None)
     foreign = session_from_muse({"sessionId": NATIVE_ID, "name": "Synthetic foreign chat"})
-    assert provider.capabilities(foreign) == SessionCapabilities(usage=True, fork=True)  # Continue Here only (#701)
+    assert provider.capabilities(foreign) == SessionCapabilities(usage=True, fork=True, changes=True)  # reads, and Continue Here (#701)
     own = provider.create_owned("C:\\synthetic", "Synthetic own chat")
-    assert provider.capabilities(own.to_info()) == SessionCapabilities(send=True, approvals=True, steer=True, aside=True, attachments=True, usage=True)
+    assert provider.capabilities(own.to_info()) == SessionCapabilities(send=True, approvals=True, steer=True, aside=True, attachments=True, usage=True, changes=True)
     assert provider.open_reader(foreign).connection is provider.connection
     assert provider.open_reader(own.to_info()).connection is owned.execution
     provider.close()
@@ -1009,3 +1009,27 @@ def test_turn_reply_is_what_muse_said_after_the_last_message(owned):
     assert owned.turn_reply(own) == "Checked the change.\n\nLooks right.\nDONE"
     owned.execution.items = [said("userMessage", "u1", "Nothing answered yet.")]
     assert owned.turn_reply(own) == ""
+
+
+def test_turn_result_has_the_files_only_that_turn_changed(owned):
+    """A member's reply goes on with the files its turn changed (#701)."""
+    import json
+    own = record(owned)
+    owned.execution.session["workspaceRoot"] = "synthetic-work"
+
+    def edit(ident, path):
+        return {"kind": "toolCall", "itemId": ident, "turnId": "t", "revision": 1,
+                "status": "completed", "tool": "edit_file", "visibleOutput": "edited",
+                "args": json.dumps({"path": path, "find": "a", "replace": "b"})}
+    def said(kind, ident, text):
+        return {"kind": kind, "itemId": ident, "turnId": "t", "revision": 1,
+                "status": "completed", "text": text}
+    owned.execution.items = [
+        said("userMessage", "u1", "First."), edit("e1", "old.txt"),
+        said("userMessage", "u2", "Second."), edit("e2", "a.txt"), edit("e3", "b.txt"),
+        edit("e4", "a.txt"), said("agentMessage", "r2", "Done.")]
+    result = owned.turn_result(own)
+    assert result["reply"] == "Done."
+    import os
+    assert result["files"] == (os.path.normpath("synthetic-work/a.txt"),
+                               os.path.normpath("synthetic-work/b.txt"))

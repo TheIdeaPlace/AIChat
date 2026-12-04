@@ -3684,7 +3684,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if not files_supported:
             unavailable[lists.FILES] = f"Changed files aren't listed for {provider} chats yet."
         if info.provider != "claude":
-            unavailable[lists.COMMANDS] = f"Commands aren't listed for {provider} chats yet."
+            # Muse Code's shell commands are read from its history (#701).
+            if info.provider != "muse":
+                unavailable[lists.COMMANDS] = f"Commands aren't listed for {provider} chats yet."
             unavailable[lists.DECISIONS] = f"Decisions aren't listed for {provider} chats yet."
             if info.provider in ('codex', 'codex-api'):
                 if not info.is_own:

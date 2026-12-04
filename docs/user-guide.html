@@ -1265,14 +1265,16 @@ session list, the messages or the reply box:</p>
 <ul>
 <li><strong>Code Blocks:</strong> each code block, by language and size, with its code to read.</li>
 <li><strong>Links:</strong> each link, its words and where it goes, then who wrote it and roughly when.</li>
-<li><strong>Changed Files</strong> (Claude, Codex and Copilot chats): each file changed, with how many lines were added
+<li><strong>Changed Files</strong> (Claude, Codex, Copilot and Muse Code chats): each file changed, with how many lines were added
   and removed, and its changes to read line by line (see "Reviewing changed files" below). A deleted file says "deleted". A renamed file
   says "renamed", with the old path in its details; Copy copies the new path. This works for
   desktop app chats and chats started in Codex or Copilot CLI too. Codex lists its completed file
   changes: pending, declined and failed edits aren't counted, nor are changes made through shell
-  commands or other tools that don't report file changes.</li>
-<li><strong>Commands</strong> (Claude chats): each command Claude ran: what it said it was doing, then "done",
-  "failed" or "no result yet". Its full text shows the command and its output.</li>
+  commands or other tools that don't report file changes. Muse Code lists its completed edits and
+  whole-file writes, in chats started anywhere. Muse Code doesn't say whether a write created a
+  file or replaced one, so a write counts only the lines it wrote, not those it replaced.</li>
+<li><strong>Commands</strong> (Claude and Muse Code chats): each command the AI ran, or you ran in Muse Code: what
+  it said it was doing, then "done", "failed" or "no result yet". Its full text shows the command and its output.</li>
 <li><strong>Decisions</strong> (Claude chats): each question Claude asked you, with your answer.</li>
 <li><strong>Tasks</strong> (Claude chats, and Codex chats started here): the task list, each step with "to do",
   "in progress" or "done" (see "The task list" above).</li>
@@ -1374,8 +1376,8 @@ press Enter on it again. It's read-only, for desktop app, terminal and Chat Plac
 chat says how many subagents it has.</p>
 <h2 id="reviewing-changed-files">Reviewing changed files</h2>
 <p>Changed Files lists each file the AI changed in a chat and lets you read each change a line at
-a time. It works for Claude, Codex and Copilot chats, including desktop app chats and chats
-started in Codex or Copilot CLI. It's built from the chat's own record, so it needs no git.</p>
+a time. It works for Claude, Codex, Copilot and Muse Code chats, including desktop app chats and
+chats started in Codex or Copilot CLI or in Muse Code. It's built from the chat's own record, so it needs no git.</p>
 <h3>Opening it</h3>
 <p>Press <strong>Ctrl+Shift+D</strong> (on a Mac, Cmd+Shift+D), or choose Tools, Changed Files. It opens Lists on
 Changed Files, for the selected message's turn: everything from your message to the AI's reply.

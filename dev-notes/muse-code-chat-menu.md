@@ -211,6 +211,31 @@ Checked natively through `send()`: "/plan ..." loaded the plan skill and the
 reply followed it; "/not-a-skill ..." was answered as plain text.
 
 
+### Step 3, Changed Files and Commands done (2026-12-03)
+
+Native check first (installed 1.4.24), on a scratch chat on Ask me that
+created, edited and overwrote `notes.txt` and ran a failing command:
+
+- `write_file` `{path, content}`; result `wrote N bytes to \\?\<full path>`,
+  the same for a new file and a replaced one, so a write is listed as its
+  content added, never as created, and an overwrite doesn't count what it
+  replaced.
+- `edit_file` `{path, find, replace}`, the path relative to the chat's
+  folder; result `edited`, `changed lines: line 2`, then its own diff with a
+  bare `@@`. That diff and line number are used; otherwise the diff is worked
+  out from find and replace, as for Claude's Edit without a patch.
+- `powershell` `{command, description}`; result JSON with `output`,
+  `exit_code` and `terminal_status`. Each call says `completed`, `failed`,
+  `rejected` or `inProgress`; only completed edits count.
+- No delete or rename tool was seen, across 97 tool calls in 40 chats either:
+  files a command changes aren't listed, as for Claude.
+
+`providers/muse_changes.py` reads them into the transcript's `edits` and
+`commands`, keyed to the tool call's message, so Changed Files and Lists'
+Files and Commands tabs need nothing else. `changes=True` for every Muse
+Code chat. An agent conversation member's reply goes on with its turn's files
+(`turn_result`). Lists' Subagents tab is still to do.
+
 ### Step 3, Continue Here done (2026-12-03)
 
 Native check first (installed 1.4.24), on a one-turn chat started in Muse

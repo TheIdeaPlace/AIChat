@@ -284,8 +284,8 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   actions. A code block containing just one path also offers Open and folder access, while
   Enter still reads the code and Copy keeps its original text. Other unsupported link types
   are copy-only. Links in tool calls and results are listed only with Show Tool
-  Activity on. Changed files are listed for Claude, Codex and Copilot chats; commands and decisions for
-  Claude chats for now. Codex chats
+  Activity on. Changed files are listed for Claude, Codex, Copilot and Muse Code chats; commands for Claude
+  and Muse Code chats, and decisions for Claude chats, for now. Codex chats
   also list live tasks captured while run here; older chats and chats run elsewhere may have no
   saved list. Question cards read as
   "Claude asked: Which version?" with the options in the full text,

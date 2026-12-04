@@ -380,9 +380,12 @@ class CodexChats(SoundHost, CodexExtras):
                         and conversations is not None
                         and conversations.containing("muse", ident) is not None):
                     try:
-                        update["reply"] = self.sessions.owned_action("turn_reply", record)
+                        turn = self.sessions.owned_action("turn_reply", record)
+                        update["reply"] = turn.get("reply", "") if isinstance(turn, dict) else ""
+                        # The files the turn changed go on with it (#701).
+                        update["files"] = tuple(turn.get("files", ())) if isinstance(turn, dict) else ()
                     except Exception:  # noqa: BLE001 - the conversation says none came
-                        update["reply"] = ""
+                        update["reply"], update["files"] = "", ()
                     replied = bool(update.get("background"))
                 wx.CallAfter(self._apply_muse_owned_update, record, update, cancelled)
                 if update.get("background"):
@@ -495,7 +498,7 @@ class CodexChats(SoundHost, CodexExtras):
         why = {"cancelled": "It was stopped.", "failed": "Its turn failed."}.get(terminal, "")
         try:
             ended("muse", ident, update.get("reply", ""), terminal in ("cancelled", "failed"),
-                  detail=why)
+                  detail=why, files=tuple(update.get("files", ())))
         finally:
             self._agent_pay_reply_sound("muse", ident)
 

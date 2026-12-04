@@ -22,7 +22,7 @@ from ..transcript import (Transcript, ChatMessage, USER, ASSISTANT, TOOL,
                           TOOL_RESULT, THINKING, ERROR, EVENT, COMPACTION)
 from ..ui_text import last_message_line
 from .base import Snapshot, SessionCapabilities
-from . import muse_usage
+from . import muse_changes, muse_usage
 from .muse_connection import ExecutionConnection, ManagedMuseConnection, MuseHistoryError, MuseRequestError
 
 
@@ -118,6 +118,8 @@ def transcript_from_muse(result, native_id):
         raise MuseHistoryError("Muse Code didn't return the requested chat's history. Try refreshing.")
     items = _history_items(result)
     transcript = Transcript(model=_text(result["session"].get("modelId")))
+    # What an edit's relative path is relative to (#701).
+    cwd = _text(result["session"].get("workspaceRoot"))
     folded = OrderedDict()
     for item in items:
         if (not isinstance(item, dict) or not _identity(item.get("itemId"))
@@ -165,6 +167,14 @@ def transcript_from_muse(result, native_id):
             add(TOOL, f"{tool}: {args}" if args else tool, whole=isinstance(item.get("visibleOutput"), str))
             if isinstance(item.get("visibleOutput"), str):
                 add(TOOL_RESULT, item["visibleOutput"], ":output")
+            # Changed Files and Lists' Commands tab (#701), keyed to the
+            # tool call's own message, as Claude's are.
+            edit = muse_changes.file_edit(item, transcript.turns, cwd)
+            if edit is not None:
+                transcript.edits.append(edit)
+            ran = muse_changes.command(item, transcript.turns, stamp, key)
+            if ran is not None:
+                transcript.commands.append(ran)
         elif kind == "reasoning":
             summary = item.get("summary")
             text = _text(item.get("text"))
@@ -303,8 +313,10 @@ class MuseProvider:
         # Continue Here copies a chat started elsewhere into one of this app's
         # own (#701), as Copilot's does; one started here is replied to.
         fork = self._owned is not None and not session.is_own
+        # Changed Files is read from the history, so every Muse Code chat has
+        # it, read-only ones too, as Copilot's do (#701).
         return SessionCapabilities(send=enabled, approvals=enabled, steer=enabled, aside=enabled,
-                                   attachments=enabled, usage=True, fork=fork)
+                                   attachments=enabled, usage=True, fork=fork, changes=True)
 
     def fork_owned(self, source, title, profile=""):
         """Continue Here for a chat started in Muse Code (continue_copy)."""
@@ -462,8 +474,8 @@ class MuseProvider:
         return self._owned_chats().efforts(record)
 
     def turn_reply_owned(self, record):
-        """The ended turn's reply, for an agent conversation (#701)."""
-        return self._owned_chats().turn_reply(record)
+        """The ended turn's reply and changed files, for an agent conversation (#701)."""
+        return self._owned_chats().turn_result(record)
 
     def set_effort_owned(self, record, tier):
         return self._owned_chats().set_effort(record, tier)
@@ -1036,20 +1048,32 @@ class MuseOwnedChats:
         return None
 
     def turn_reply(self, record: OwnSession) -> str:
-        """What Muse Code said after the last message it was sent, its
-        replies joined, for an agent conversation to hand on (#701). Read
-        once a turn has ended, not on each poll: it reads the whole chat."""
+        """What Muse Code said after the last message it was sent (turn_result)."""
+        return self.turn_result(record)["reply"]
+
+    def turn_result(self, record: OwnSession) -> dict:
+        """The ended turn, for an agent conversation to hand on (#701):
+        ``reply``, what Muse Code said after the last message it was sent,
+        its replies joined; and ``files``, the files that turn changed, which
+        go on with the reply as other members' do. Read once a turn has
+        ended, not on each poll: it reads the whole chat."""
         with self._lock:
             self._check(record)
             self._require_available()
             result = self.execution.request("session/read", {
                 "sessionId": record.cli_session_id, "excludeItems": False})
             self._session(result, record.cli_session_id)
-            messages = transcript_from_muse(result, record.cli_session_id).messages
+            transcript = transcript_from_muse(result, record.cli_session_id)
+            messages = transcript.messages
             last_user = max((i for i, m in enumerate(messages) if m.kind == USER), default=-1)
+            files = []
+            for edit in transcript.edits:
+                if edit.turn == transcript.turns and edit.path not in files:
+                    files.append(edit.path)
             # Its own words: the relay labels the reply with who wrote it.
-            return "\n\n".join(m.text.strip() for m in messages[last_user + 1:]
-                               if m.kind == ASSISTANT and m.text.strip())
+            return {"reply": "\n\n".join(m.text.strip() for m in messages[last_user + 1:]
+                                         if m.kind == ASSISTANT and m.text.strip()),
+                    "files": tuple(files)}
 
     def usage_events(self, native_id: str) -> tuple:
         """(newest ``session/contextUsage`` params, newest ``session/tokenUsage``
