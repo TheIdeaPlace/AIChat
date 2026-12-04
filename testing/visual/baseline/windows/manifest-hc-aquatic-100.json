@@ -2204,6 +2204,20 @@
    "capture": "PrintWindow",
    "problems": [],
    "about": "Express's R on a chat that can't be replied to: Continue Here or Cancel"
+  },
+  "message-columns": {
+   "kind": "dialog",
+   "png": "message-columns-hc-aquatic-100.png",
+   "json": "message-columns-hc-aquatic-100.json",
+   "title": "Message List Columns",
+   "class": "SessionColumnsDialog",
+   "size": [
+    640,
+    560
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "View, Message List Columns"
   }
  },
  "seconds": 280.2,
