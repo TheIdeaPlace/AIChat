@@ -337,7 +337,7 @@ def explain(error: BaseException, host: str, stderr: str = "") -> str:
         return (f"{host} answered in a way this copy of The Chat Place doesn't understand. "
                 "Check both computers run the same version.")
     if code == "unknown_session":
-        return f"That chat is no longer listed on {host}. Press F5 to list its chats again."
+        return f"That chat is no longer listed on {host}. List the chats again, then try it."
     if code == "not_supported":
         return error.message
     kind = ssh_failure(stderr or error.message)

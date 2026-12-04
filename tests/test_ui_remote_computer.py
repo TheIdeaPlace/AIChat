@@ -247,7 +247,7 @@ def test_losing_the_host_while_reading_says_so(window):
 @pytest.mark.parametrize("code, words", [
     ("not_supported", "no history"),
     ("internal_error", "Internal error (KeyError)"),
-    ("unknown_session", "Press F5 to list its chats again"),
+    ("unknown_session", "List the chats again"),
 ])
 def test_a_refused_read_keeps_the_connection(window, code, words):
     message = {"not_supported": "This session has no history.",
@@ -386,7 +386,7 @@ def test_file_connect_to_computer_opens_it_and_remembers_the_computer(frame, env
         dialog.computer.SetValue("studio-pc")
         dialog.connect()
         assert pump(lambda: dialog.chats.GetCount() == 2)
-        seen["said"] = list(env["spoken"])
+        seen["said"] = list(env["feedback"])
         return wx.ID_CANCEL
     monkeypatch.setattr(RemoteComputerDialog, "ShowModal", show)
     handlers = frame._command_handlers()

@@ -45,7 +45,7 @@ to Computer), the Settings check box and the smoke test's check, below.
 - **Threads and lifetime.** ssh is started and every request made on a thread; results come back
   only through `wx.CallAfter`, and are dropped when the window has gone or another computer was
   chosen since. The connection lives in a holder apart from the window: `Destroy` and the
-  window's own destroy event (by id) close it, off the UI thread. A connection that finishes
+  window's own destroy event (told apart by class) close it, off the UI thread. A connection that finishes
   starting after the window closed is closed as it's handed back (`_Connection.adopt`). A failure
   that ends the connection closes the client on its thread first, so all of ssh's stderr is there
   to explain it. An error the host gave in answer to the request's own id (`not_supported`,

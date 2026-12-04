@@ -575,7 +575,7 @@ def test_without_stderr_the_clients_message_is_read():
     (RemoteError("not_supported", "Reading this provider's chats isn't supported yet."),
      "isn't supported yet"),
     (RemoteError("unknown_session", "No such session in the latest listing."),
-     "Press F5 to list its chats again"),
+     "List the chats again"),
     (RemoteError("host_exited", "The host ended. Something else."), "The connection to studio-pc ended"),
     (FileNotFoundError(2, "ssh.exe"), "Couldn't start ssh"),
     (ValueError("x"), "Something went wrong"),

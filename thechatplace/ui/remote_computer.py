@@ -235,14 +235,15 @@ class RemoteComputerDialog(wx.Dialog):
         # The connection is the window's: it's closed whichever way the
         # window goes (Destroy, below, or its parent taking it down). Not a
         # method, and not the window's attributes: by this event the window
-        # itself may have gone. Checked by id, not by the event's object,
-        # which never matched under GTK (SubagentChatDialog): a window opened
-        # over this one (a message read in full) mustn't close it.
+        # itself may have gone. A window opened over this one (a message read
+        # in full) sends its own destroy event up here, and a check by id let
+        # it close the connection on Windows (CI), so it's told apart by its
+        # class. Under GTK the event's object may not come back as this
+        # class (SubagentChatDialog); then Destroy, above, is what closes it.
         holder = self._holder
-        own_id = self.GetId()
 
         def on_destroy(event):
-            if event.GetId() == own_id:
+            if isinstance(event.GetEventObject(), RemoteComputerDialog):
                 _drop(holder)
             event.Skip()
         self.Bind(wx.EVT_WINDOW_DESTROY, on_destroy)
