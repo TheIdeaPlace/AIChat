@@ -217,6 +217,14 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   **whole message** as words on one line (headings and list items as sentences, and each code block
   as what it is: "Code block, Python, 14 lines"; marks such as stars,
   underscores, pipes and backticks stay in a tool row's command).
+  **View, Message List Columns** (Alt+V, U) chooses what each row says and in what order, as
+  Session List Columns does for sessions. The columns are **Who** (You, the provider's name, or
+  a tool), **Message**, **Cost** (on a chat on API credits, what each reply cost) and **Time**
+  (when it was sent: "3:42 PM" today, "Dec 2, 3:42 PM" before; in a Codex chat, when the
+  turn started, as that's the time Codex gives). Who, Message and Cost are shown
+  at first; Time isn't until you add it. Take Who away to hear only the messages, or move Cost
+  to the top to hear each reply's cost first. Message can be moved but not removed. The choice
+  is remembered, and it's used in a subagent's conversation and by Find (F3) too.
   On screen it's cut off at the list's edge, and a
   row shows at most 40,000 characters; its accessible name is whole. Settings,
   Reading messages turns that off, for just the first line, without its markdown marks. While a
@@ -709,7 +717,8 @@ question, cost setting and API-credit labels also apply to Codex:
   API credits" for Codex) in its Charged to column, and its Cost column says what it has spent.
   Each reply in it ends with what that reply cost, in the words that were said: "Cost: 19
   cents", "Cost: an estimated 3 cents" for Codex, or "Cost: unknown, 12,400 tokens" for a model
-  with no known price. It's at the end of the reply's line in the messages list and the last line
+  with no known price. It's at the end of the reply's line in the messages list (or the start,
+  with View, Message List Columns) and the last line
   of the full message (Enter) and its formatted page, whether or not Settings has the cost said.
   It's kept with the chat in The Chat Place's own store (the newest 500 replies), never in Claude
   Code's or Codex's files, so it survives a restart (#692). Copy leaves out the cost line;
@@ -2154,6 +2163,7 @@ kept in `keys.json`. The user guide's "Changing keyboard shortcuts" has the deta
 | Anywhere | Ctrl+Shift+U | Usage and context: a list of how full the context is, and each plan limit |
 | Anywhere | Alt+V, H | Show Sessions: choose which sessions are listed |
 | Anywhere | Alt+V, C | Session List Columns: choose what each session's line says, and in what order |
+| Anywhere | Alt+V, U | Message List Columns: choose what each message's line says (who sent it, the message, its cost, its time), and in what order |
 | Anywhere | Alt+V, X | Express on or off: one row at the top of the session list with what every chat is doing |
 | Anywhere | Alt+V, P | Sort Express: needs you first, the same as the session list, or by name |
 | Express | Enter, Shift+Enter, R | Open that chat; read its whole latest reply; reply to it in a box named for it |

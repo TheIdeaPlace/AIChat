@@ -18509,3 +18509,98 @@ def test_the_numpad_arrows_play_the_edge_sound_too(frame, env):
     frame._list_end_held = None
     frame._list_end_cue(_edge_key(wx.WXK_NUMPAD_END), wx.WXK_NUMPAD_END, listing)
     assert env["sounds"] == [se.LIST_END] * 4
+
+
+def _choose_message_columns(frame, monkeypatch, fields, seen=None):
+    """View, Message List Columns with ``fields`` chosen and OK pressed."""
+    from thechatplace.ui import dialogs
+
+    def show(self):
+        if seen is not None:
+            seen["title"] = self.GetTitle()
+            seen["available"] = list(self.available.GetStrings())
+            seen["shown"] = list(self.shown.GetStrings())
+            seen["preview"] = self.preview.GetValue()
+        self._shown = list(fields)
+        return wx.ID_OK
+    monkeypatch.setattr(dialogs.SessionColumnsDialog, "ShowModal", show)
+    frame.on_message_columns()
+
+
+def test_message_list_columns_take_who_off_every_row(frame, env, monkeypatch):
+    """View, Message List Columns: who sent each message can go, and the rows,
+    their names and the row you're on are rewritten at once and saved."""
+    add_transcript(env, "C:\G\Repo", "cli-a", [
+        user_text("How did it go?"),
+        assistant_block(text_block("All **12** passed."), "m1")])
+    select(frame, "Quiet one")
+    frame.on_open_session()
+    assert pump(lambda: frame._chat_loaded and frame.chat_list.GetCount() == 2)
+    frame.chat_list.SetSelection(1)
+    # The row you're on is written at once, not held as a growing reply's is.
+    monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: True)
+    seen = {}
+    _choose_message_columns(frame, monkeypatch, ["message"], seen)
+    assert frame._message_rows.held is None
+    assert seen["title"] == "Message List Columns"
+    assert seen["shown"] == ["Who (you, the AI, a tool)", "Message",
+                             "Cost (what a reply on API credits cost)"]
+    assert seen["available"] == ["Time (when it was sent)"]
+    assert seen["preview"] == "Claude: All 12 passed."  # the selected message, as it reads now
+    assert [frame.chat_list.GetString(i) for i in range(2)] == [
+        "How did it go?", "All 12 passed."]
+    assert frame._message_item_text(1) == "All 12 passed."
+    assert frame.chat_list.GetSelection() == 1
+    assert frame.speech.message_fields == ["message"]
+    saved = json.loads((env["tmp"] / "speech.json").read_text(encoding="utf-8"))
+    assert saved["message_fields"] == ["message"]
+    assert env["feedback"][-1] == "Message list columns saved. Each message reads: Message."
+
+
+def test_message_list_columns_put_cost_first(frame, env, monkeypatch):
+    """A chat on API credits can read a reply's cost before its words; your
+    own messages, with no cost, read as before."""
+    from thechatplace.transcript import ASSISTANT, ChatMessage
+    _load_code(frame, env)
+    priced = ChatMessage(ASSISTANT, "Priced reply", key="priced", cost="Cost: 19 cents")
+    frame._apply_chat(frame._open_generation, True, [*frame._chat_messages, priced], 0, None)
+    assert frame.chat_list.GetString(3) == "Claude: Priced reply. Cost: 19 cents"
+    _choose_message_columns(frame, monkeypatch, ["cost", "speaker", "message"])
+    assert frame.chat_list.GetString(3) == "Cost: 19 cents. Claude: Priced reply."
+    assert frame.chat_list.GetString(0) == "You: Show me."
+    # Find says the message as its row reads, with the chosen columns.
+    assert frame._message_rows.short_line(priced) == "Cost: 19 cents. Claude: Priced reply"
+
+
+def test_message_list_columns_unchanged_says_so(frame, env, monkeypatch):
+    _load_code(frame, env)
+    _choose_message_columns(frame, monkeypatch, list(frame.speech.message_fields))
+    assert env["feedback"][-1] == "Message list columns unchanged."
+
+
+def test_message_list_columns_with_no_chat_preview_a_made_up_reply(frame, env, monkeypatch):
+    seen = {}
+    _choose_message_columns(frame, monkeypatch, ["cost", "message"], seen)
+    assert seen["preview"] == "Claude: Done. The tests pass. Cost: 19 cents"
+    assert frame.speech.message_fields == ["cost", "message"]
+
+
+def test_the_message_column_cant_be_removed(frame, env):
+    from thechatplace.ui.dialogs import SessionColumnsDialog
+    from thechatplace.message_columns import (DEFAULT_MESSAGE_FIELDS, MESSAGE_FIELDS,
+                                              REQUIRED_MESSAGE_FIELDS, clean_message_fields)
+    said = []
+    dialog = SessionColumnsDialog(frame, DEFAULT_MESSAGE_FIELDS, None, said.append,
+                                  columns=MESSAGE_FIELDS, defaults=DEFAULT_MESSAGE_FIELDS,
+                                  clean=clean_message_fields, required=REQUIRED_MESSAGE_FIELDS)
+    try:
+        dialog.shown.SetSelection(1)
+        dialog.remove()
+        assert dialog.fields() == DEFAULT_MESSAGE_FIELDS
+        assert said[-1] == "Message is always shown; move it to change where it's read."
+        dialog.shown.SetSelection(0)
+        dialog.remove()
+        assert dialog.fields() == ["message", "cost"]
+        assert said[-1] == "Who removed. 2 columns shown."
+    finally:
+        dialog.Destroy()

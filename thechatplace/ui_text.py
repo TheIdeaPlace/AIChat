@@ -168,6 +168,8 @@ SHORTCUTS = [
         ("Alt+V, C", "Session List Columns: choose what each session's line says and in "
                      "what order, such as status first; in the dialog, Enter adds, Delete "
                      "removes, and Alt+Up, Alt+Down, Alt+Home and Alt+End move"),
+        ("Alt+V, U", "Message List Columns: choose what each message's line says (who sent "
+                     "it, the message, its cost, its time) and in what order"),
         ("Ctrl+E", "Export the selected (or loaded) session as Markdown, a web page or "
                    "plain text"),
         ("F2", "Rename the selected session (a desktop app or terminal session's new name "

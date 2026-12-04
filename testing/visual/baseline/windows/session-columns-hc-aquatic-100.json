@@ -117,6 +117,8 @@
    "items": [
     "Title",
     "Provider (Claude, Codex or Copilot)",
+    "Charged to (subscription, plan or API credits)",
+    "Cost (what a chat on API credits has spent)",
     "Folder",
     "Status (needs you, working or idle)",
     "New reply",
@@ -124,8 +126,7 @@
     "Kind (desktop app, Cowork, terminal or The Chat Place)",
     "Remote Control",
     "Archived",
-    "Hidden",
-    "Groups"
+    "Hidden"
    ],
    "selection": 0
   },

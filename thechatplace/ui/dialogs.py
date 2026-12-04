@@ -4511,13 +4511,15 @@ class SessionColumnsDialog(wx.Dialog):
 
     def __init__(self, parent, fields, sample, say, columns=None, defaults=None, clean=None,
                  title="Session List Columns", intro=None,
-                 preview_label="&Preview of the selected session's line:", line=None):
+                 preview_label="&Preview of the selected session's line:", line=None,
+                 required=()):
         """``fields``: the shown column ids, in order. ``sample``: the
         session whose row the preview shows. ``say(text)`` speaks.
         Another list's columns (Express's, #737): ``columns`` its (id, name)
         pairs, ``defaults`` and ``clean`` its default and clean-up,
         ``line(sample, fields)`` its row, and its own ``title``, ``intro``
-        and ``preview_label``."""
+        and ``preview_label``. ``required``: columns that can't be removed
+        (the messages list's Message)."""
         super().__init__(parent, title=title, size=dialog_size(parent, 640, 560),
                          style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
         self._columns = list(columns) if columns is not None else list(FIELDS)
@@ -4525,6 +4527,7 @@ class SessionColumnsDialog(wx.Dialog):
         self._ids = [field_id for field_id, _name in self._columns]
         self._defaults = list(defaults) if defaults is not None else list(DEFAULT_FIELDS)
         self._shown = (clean or clean_fields)(list(fields))
+        self._required = tuple(required)
         self._sample = sample
         self._say = say
         self._line = line or (lambda info, shown: info.list_line(fields=shown))
@@ -4667,6 +4670,10 @@ class SessionColumnsDialog(wx.Dialog):
         self.shown.SetFocus()
         if len(self._shown) == 1:
             self._say("At least one column has to be shown.")
+            return
+        if self._shown[index] in self._required:
+            name = field_short_name(self._shown[index], self._columns)
+            self._say(f"{name} is always shown; move it to change where it's read.")
             return
         field = self._shown.pop(index)
         self._fill(shown_index=index)
