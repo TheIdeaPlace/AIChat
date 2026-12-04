@@ -1619,7 +1619,13 @@ class NewSessionDialog(wx.Dialog):
                 fresh = model_choices(models) if paid else tuple(models)
                 ids = ([] if paid else [""]) + [m.model for m in fresh]
                 new_index = ids.index(old_id) if old_id in ids else wx.NOT_FOUND
-                self._codex_choices = (new_index, self._codex_choices[1], self._codex_choices[2])
+                old_efforts = old_models[old_index].efforts if 0 <= old_index < len(old_models) else ()
+                old_effort_index = self._codex_choices[1] - 1
+                old_effort = old_efforts[old_effort_index] if 0 <= old_effort_index < len(old_efforts) else ""
+                new_model_index = new_index - (0 if paid else 1)
+                new_efforts = fresh[new_model_index].efforts if 0 <= new_model_index < len(fresh) else ()
+                effort_index = new_efforts.index(old_effort) + 1 if old_effort in new_efforts else 0
+                self._codex_choices = (new_index, effort_index, self._codex_choices[2])
                 self._display_codex_models = (fresh, paid)
         if not error:
             if billing == "api":

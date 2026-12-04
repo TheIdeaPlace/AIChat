@@ -181,7 +181,9 @@ def test_inactive_codex_selection_follows_id_after_reorder(frame):
         dialog.effort_choice.SetSelection(2)
         dialog.provider_choice.SetSelection(0)
         dialog._on_provider()
-        dialog._set_codex_models(catalog("two", "one"), False)
+        from dataclasses import replace
+        reordered = catalog("two", "one")
+        dialog._set_codex_models((reordered[0], replace(reordered[1], efforts=("high", "low"))), False)
         dialog.provider_choice.SetSelection(1)
         dialog._on_provider()
         assert dialog._model_id() == "one" and dialog.effort() == "high"
