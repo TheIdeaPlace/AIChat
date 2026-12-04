@@ -24,3 +24,7 @@ Final code review: no blocking findings after all fixes. The final non-windowed 
 suite passed, 11 tests. Official OpenAI pages independently confirmed nano deprecation wording:
 https://developers.openai.com/api/docs/models/gpt-5-nano
 https://developers.openai.com/api/docs/models/gpt-5.4-nano
+
+## Copilot empty-cache addition
+
+Both new empty-cache pictures were opened and PASS; zero layout flags. The final image count is now 40 PASS, 0 FAIL, 0 UNSURE. review-final.json includes their source folder, and descriptions-final.md includes the new surface description. Existing representative pixel contrast measurements apply to the unchanged native palette.

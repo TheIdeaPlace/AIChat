@@ -666,9 +666,12 @@ API credits.
   provider and Charge to setting. Read what each model is suited to, its reported effort and
   input support, and any dated API prices and limits. Default leaves the model to the provider.
   Use selected model applies a choice; Close or Escape leaves your choice alone.
-  Refresh model list fetches Codex choices without sending a message. Claude rereads TCP's
+  Refresh model list asks a fresh Codex connection for its catalog without sending a message
+  or restarting active chats. Codex may still return cached or bundled choices; the displayed
+  time says when TCP received the list, not when OpenAI last updated it. Claude rereads TCP's
   built-in family choices, filtered by billing and the last known plan; new choices arrive with
   TCP updates. Copilot rereads the models saved by its latest chat here, without starting one.
+  Before any Copilot list is saved, status explains why only its configured default is offered.
   Open a Copilot chat first to obtain new provider choices, then refresh here.
   List status explains the source, freshness and refresh failures. A failed refresh keeps the
   previous list. If the selected model disappears, choose a replacement before starting.

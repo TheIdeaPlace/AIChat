@@ -89,3 +89,9 @@ def test_common_dated_api_choices_explain_distinct_tasks_and_retirement():
     assert "deprecated when checked" in by_id["gpt-5-nano"]
     assert "Explanation checked: 2026-12-04" in by_id["gpt-5.4-mini"]
     assert "no verified comparison" not in by_id["gpt-5.4-mini"]
+
+
+def test_copilot_default_does_not_claim_saved_model_metadata():
+    item, = describe_models("copilot", "subscription", (("", "Default"),))
+    assert "Source: Copilot's configuration, resolved when the chat starts" in item.text
+    assert "Copilot ACP session configuration saved" not in item.text

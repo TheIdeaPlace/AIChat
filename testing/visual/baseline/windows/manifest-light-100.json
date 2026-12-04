@@ -2288,6 +2288,20 @@
    "capture": "PrintWindow",
    "problems": [],
    "about": "New Session offers a model with price unknown"
+  },
+  "about-models-copilot-empty": {
+   "kind": "dialog",
+   "png": "about-models-copilot-empty-light-100.png",
+   "json": "about-models-copilot-empty-light-100.json",
+   "title": "About models: Copilot",
+   "class": "ModelDetailsDialog",
+   "size": [
+    740,
+    620
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "About models before Copilot has saved choices"
   }
  },
  "seconds": 278.6,

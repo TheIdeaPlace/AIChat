@@ -73,3 +73,16 @@ def read_models(connection):
             raise CodexRpcError('Codex model catalog pagination could not be verified')
         cursors.add(cursor)
     raise CodexRpcError('Codex model catalog pagination exceeds the supported size')
+
+
+def read_picker_models(connection):
+    """Get a new server snapshot without restarting a shared history/chat server.
+
+    Codex may still supply a disk-cached or bundled upstream catalog. A new
+    process avoids retaining the discovery server's older in-memory snapshot.
+    """
+    from .codex_connection import ManagedCodexConnection
+    if isinstance(connection, ManagedCodexConnection):
+        with connection.fresh() as temporary:
+            return read_models(temporary)
+    return read_models(connection)

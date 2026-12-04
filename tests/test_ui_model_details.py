@@ -206,3 +206,16 @@ def test_refresh_preserves_browsing_changed_while_request_was_pending(frame):
     finally:
         dialog.Destroy()
         parent.Destroy()
+
+
+def test_copilot_status_explains_empty_cache_and_changes_when_choices_arrive(frame):
+    dialog = NewSessionDialog(frame, "", providers=("copilot",), provider="copilot")
+    try:
+        assert "No Copilot model list has been saved yet" in dialog._model_info_status()
+        assert "Open a Copilot chat" in dialog._model_info_status()
+        dialog._copilot_models = (("new", "New model"),)
+        dialog._on_provider()
+        assert "latest saved chat model list" in dialog._model_info_status()
+        assert "No Copilot model list" not in dialog._model_info_status()
+    finally:
+        dialog.Destroy()

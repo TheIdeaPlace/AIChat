@@ -1587,6 +1587,10 @@ class NewSessionDialog(wx.Dialog):
                     "Refresh rereads these choices; it does not fetch a live Claude catalog. "
                     "New built-in choices and revised explanations arrive with TCP updates.")
         if provider == "copilot":
+            if not self._copilot_models:
+                return ("No Copilot model list has been saved yet. Only Copilot's configured model is available here. "
+                        "Open a Copilot chat to obtain its model list, then refresh here. "
+                        "Refresh rereads saved choices without starting a chat.")
             return ("Copilot's latest saved chat model list; its original fetch time is unknown. "
                     "Refresh rereads it without starting a chat. For new provider choices, open a Copilot chat, "
                     "then refresh here. Effort is Copilot's own setting.")
@@ -1632,7 +1636,7 @@ class NewSessionDialog(wx.Dialog):
                 self._api_models = tuple(models)
             else:
                 self._codex_models = tuple(models)
-            self._model_fetch_status[billing] = "Model list fetched successfully at " + time.strftime("%Y-%m-%d %H:%M:%S %Z") + ". Availability is checked again when sending."
+            self._model_fetch_status[billing] = "Model list received from a fresh Codex connection at " + time.strftime("%Y-%m-%d %H:%M:%S %Z") + ". Codex may supply a cached or bundled catalog. If a model is missing, check the Codex version, sign-in and provider availability. Access is checked again when sending."
         else:
             previous = self._model_fetch_status.get(billing, "No successful live fetch in this dialog.")
             self._model_fetch_status[billing] = "Refresh failed; the previous list, dated choices or provider defaults remain available. " + previous

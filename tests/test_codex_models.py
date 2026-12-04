@@ -104,3 +104,55 @@ def test_missing_optional_metadata_stays_unknown():
 def test_invalid_optional_description_does_not_discard_usable_models(description):
     choice, = read_models(Catalog([{"data": [model(description=description)]}]))
     assert choice.description == ""
+
+
+def test_picker_gets_new_server_catalog_and_keeps_shared_history_connection():
+    from thechatplace.providers.codex import CodexProvider
+    from thechatplace.providers.codex_connection import ManagedCodexConnection
+    created = []
+    class Connection(Catalog):
+        closed = False
+        def initialize(self):
+            pass
+        def close(self):
+            self.closed = True
+    def factory(executable):
+        assert executable == "same-native-executable"
+        name = "older-model" if not created else "gpt-6.2-sol"
+        connection = Connection([{"data": [model(name)]}])
+        created.append(connection)
+        return connection
+    manager = ManagedCodexConnection("same-native-executable", factory=factory)
+    try:
+        assert manager.request("model/list", {})["data"][0]["model"] == "older-model"
+        provider = CodexProvider(manager)
+        assert provider.model_choices()[0].model == "gpt-6.2-sol"
+        assert not created[0].closed and created[1].closed
+        assert manager._connection is created[0]
+        assert provider.runtime is None and not manager._transient
+        assert all(method == "model/list" for conn in created for method, _ in conn.calls)
+    finally:
+        manager.close()
+
+
+def test_picker_failure_closes_transient_and_keeps_previous_connection_owned():
+    from thechatplace.providers.codex_connection import ManagedCodexConnection
+    from thechatplace.providers.codex_models import read_picker_models
+    closed = []
+    class Broken:
+        closed = False
+        def initialize(self):
+            pass
+        def request(self, method, params):
+            return {"data": None}
+        def close(self):
+            self.closed = True
+            closed.append(True)
+    manager = ManagedCodexConnection(factory=lambda executable: Broken())
+    try:
+        with pytest.raises(CodexRpcError):
+            read_picker_models(manager)
+        assert closed and not manager._transient
+        assert manager._connection is None and not manager._closed
+    finally:
+        manager.close()

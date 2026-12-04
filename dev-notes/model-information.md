@@ -38,3 +38,15 @@ classification), gpt-5.4-nano (classification/extraction/ranking), gpt-5.4-mini 
 and gpt-5.5 (complex professional work), on their official SOURCES pages. The two nano pages
 were marked deprecated, so the explanation notes that dated status instead of recommending
 these older models for general new work. This feature does not change the API default or prices.
+
+
+Catalog discovery now uses a short-lived connection registered with the owning ManagedCodexConnection.
+It preserves the exact executable/factory (including API route home and credential checks), does
+not replace history or turn connections, and is closed on success/failure or provider shutdown.
+This avoids reusing an older in-memory discovery snapshot. Codex may still use its own disk cache
+or bundled catalog; the UI read timestamp does not claim upstream network freshness. User reports
+of missing 6.2 models motivated this distinction; fresh real subscription/API discovery returned
+6.2 Sol and Astra, but the exact cause in a user's earlier running server is not asserted.
+
+Upstream cache policy reference: https://github.com/openai/codex/blob/main/codex-rs/models-manager/src/manager.rs
+and https://github.com/openai/codex/blob/main/codex-rs/app-server/src/models_refresh_worker.rs.

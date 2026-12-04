@@ -159,7 +159,8 @@ def describe_models(provider, billing, choices):
                         "Uses requests from your GitHub Copilot plan; account policies may restrict access.",
                         "Description, context window, output limit and supported inputs: not reported here.",
                         "Effort: Copilot's own setting.",
-                        "Source: Copilot ACP session configuration saved by TCP; it may be out of date."]
+                        "Source: Copilot ACP session configuration saved by TCP; it may be out of date."
+                        if model else "Source: Copilot's configuration, resolved when the chat starts. TCP supplies this default entry."]
         if model and provider != "claude":
             body.insert(0, comparison(model))
         body += [EFFORT_GUIDANCE, MISSING_MODELS]

@@ -1360,3 +1360,85 @@ def test_a_failed_turn_doesnt_lock_the_chat(server, scenario, tmp_path, monkeypa
             assert 'still working on a turn' in codex_diagnostics.last_failure()
     finally:
         service.close()
+
+
+def test_fresh_discovery_preserves_factory_and_cannot_start_after_owner_close():
+    factory = lambda executable: pytest.fail("No process should start")
+    manager = ManagedCodexConnection("native-exe", factory=factory)
+    with manager.fresh() as discovery:
+        assert discovery._factory is factory and discovery._executable == "native-exe"
+        manager.close()
+        with pytest.raises(CodexRpcError, match="backend closed"):
+            discovery.request("model/list", {})
+    with pytest.raises(CodexRpcError, match="backend closed"):
+        with manager.fresh():
+            pass
+
+
+def test_owner_close_cancels_transient_discovery_handshake(server):
+    start, owned = server
+    handshake = threading.Event()
+    def factory(executable):
+        connection = ReadOnlyCodexConnection("hang-init", start=start, initialize=False)
+        encode = connection._encode
+        def encoded(message):
+            result = encode(message)
+            if message.get("method") == "initialize":
+                handshake.set()
+            return result
+        connection._encode = encoded
+        return connection
+    manager = ManagedCodexConnection(factory=factory)
+    def read():
+        with manager.fresh() as discovery:
+            return discovery.request("model/list", {})
+    with ThreadPoolExecutor(1) as pool:
+        pending = pool.submit(read)
+        assert handshake.wait(5)
+        manager.close()
+        with pytest.raises(CodexRpcError, match="closed"):
+            pending.result(timeout=5)
+    assert owned[0].process.poll() is not None and not manager._transient
+
+
+def test_owner_close_waits_for_transient_late_factory_and_disposes_it(server):
+    start, owned = server
+    entered, release = threading.Event(), threading.Event()
+    def factory(executable):
+        entered.set()
+        assert release.wait(5)
+        return ReadOnlyCodexConnection(start=start, initialize=False)
+    manager = ManagedCodexConnection(factory=factory)
+    def read():
+        with manager.fresh() as discovery:
+            return discovery.request("model/list", {})
+    with ThreadPoolExecutor(2) as pool:
+        pending = pool.submit(read)
+        assert entered.wait(5)
+        close = pool.submit(manager.close)
+        try:
+            with manager._condition:
+                assert manager._condition.wait_for(lambda: manager._closed, timeout=5)
+            assert not close.done()
+        finally:
+            release.set()
+        close.result(timeout=5)
+        with pytest.raises(CodexRpcError, match="backend closed"):
+            pending.result(timeout=5)
+    assert owned[0].process.poll() is not None and not manager._transient
+
+
+def test_failed_transient_cleanup_retains_shutdown_ownership():
+    connection = SimpleNamespace(closed=False, initialize=lambda: None,
+        request=lambda method, params: {"ok": True})
+    def failed_close():
+        raise RuntimeError("private cleanup details")
+    connection.close = failed_close
+    manager = ManagedCodexConnection(factory=lambda executable: connection)
+    with pytest.raises(CodexRpcError, match="^Codex backend cleanup failed$"):
+        with manager.fresh() as discovery:
+            discovery.request("model/list", {})
+    assert len(manager._transient) == 1
+    with pytest.raises(CodexRpcError, match="^Codex backend cleanup failed$"):
+        manager.close()
+    assert manager._transient  # cleanup failure must not lose process ownership

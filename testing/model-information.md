@@ -18,7 +18,9 @@ that build's acceptance folder. A pass below needs evidence; unrun steps stay ma
 4. Billing: every choice belongs to the selected route. Subscription usage is not described by API
    prices. API prices/limits retain their dates and expiry checks. Dated fallback choices are not
    called live provider data. Maximum input is not relabeled as a combined context window.
-5. Refresh: no chat or inference is started, and no provider software or price table is silently
+5. Refresh: a fresh, owned Codex discovery connection is used without restarting active chats.
+   Provider cache/bundled data can still be returned; the read timestamp is not an upstream
+   publication timestamp. No chat or inference is started, and no provider software or price table is silently
    updated. Keep draft, folder, title, permissions, model ID and effort value across reorderings.
    A removed selected model requires an explicit replacement. Failures retain the usable list.
 6. Async lifecycle: late responses cannot touch a destroyed window, overwrite another provider's

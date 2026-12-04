@@ -1457,3 +1457,19 @@ Work in shows A new worktree; Branch reads fix/login and Start from reads origin
 
 Current dialog: 680 by 637. About models is 105 by 23 at (241, 227); First message is 644 by 72.
 Previous dialog: 680 by 620; First message was 644 by 86. The added row moves effort and subsequent fields down 31 pixels. Bottom controls remain in the window.
+
+
+## About models before Copilot has saved choices
+
+A 740 by 620 dialog with the same 704 by 130 Models list, 704 by 256 scrollable Model details
+field and 704 by 74 List status field as the other About Models surfaces. The sole row,
+Copilot's configured model, is selected. Details says Identifier: Provider default, explains that
+the actual model is known when the chat starts, and attributes the default to Copilot's
+configuration rather than a cached model response. The start of About effort remains visible
+at the bottom and continues through the scrollbar. List status fits in two lines and explicitly
+says no model list has been saved, only the configured model is available, and opening a
+Copilot chat then refreshing obtains choices. Use selected model, Refresh model list and Close
+remain at the bottom right. Light uses black text on white fields, gray form background and a
+blue selected row; HC uses white text/dark fields with aqua selection and Close fill. Both pass;
+zero JSON flags and no visible clipping, crowding, overlap or theme mismatch. This is a new
+surface, with no prior baseline to compare.

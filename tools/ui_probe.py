@@ -1327,6 +1327,16 @@ def d_model_details_copilot(frame, env):
         lambda done: done(choices, status), frame._feedback))
 
 
+def d_model_details_copilot_empty(frame, env):
+    from thechatplace.ui.dialogs import ModelDetailsDialog, NewSessionDialog
+    owner = NewSessionDialog(frame, str(env["folders"]["Scratch"]),
+                             providers=("copilot",), provider="copilot")
+    choices, status = owner._model_info_choices(), owner._model_info_status()
+    owner.Destroy()
+    return lambda: frame._modal(ModelDetailsDialog(frame, "Copilot", choices, "", status,
+        lambda done: done(choices, status), frame._feedback))
+
+
 def d_model_details_api(frame, env):
     from thechatplace.model_details import describe_models
     from thechatplace.providers.codex_models import CodexModel
@@ -2714,6 +2724,7 @@ def d_rename(frame, env):
 SURFACES = {
     "about-models": ("dialog", d_model_details, "New Session, About models, Claude"),
     "about-models-codex": ("dialog", d_model_details_codex, "About models, Codex provider descriptions"),
+    "about-models-copilot-empty": ("dialog", d_model_details_copilot_empty, "About models before Copilot has saved choices"),
     "about-models-copilot": ("dialog", d_model_details_copilot, "About models, cached Copilot choices"),
     "about-models-api": ("dialog", d_model_details_api, "About models, dated API prices"),
     'main-openai-unpriced': ('window', s_main_openai_unpriced, 'Status bar with priced spending, unpriced tokens and an allowance'),
@@ -2969,6 +2980,7 @@ DIALOG_CLASSES = {
     "about-models": "ModelDetailsDialog",
     "about-models-codex": "ModelDetailsDialog",
     "about-models-copilot": "ModelDetailsDialog",
+    "about-models-copilot-empty": "ModelDetailsDialog",
     "about-models-api": "ModelDetailsDialog",
     "shortcuts-page": "FormattedMessageDialog",
     "shortcuts-plain": "ShortcutsDialog",
