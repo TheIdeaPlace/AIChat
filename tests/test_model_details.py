@@ -63,3 +63,12 @@ def test_copilot_cost_and_sourced_guidance_remain_distinct():
     assert "quick answers" in item.text
     assert "Comparison checked:" in item.text
     assert "saved by TCP" in item.text
+
+
+def test_dated_fallback_is_not_labeled_as_live_provider_information():
+    from thechatplace.openai_prices import model_choices
+    choices = model_choices()
+    item = next(m for m in describe_models("codex", "api", choices) if m.model == "gpt-5-nano")
+    assert "Not returned by live discovery" in item.text
+    assert "fallback choices" in item.text
+    assert "Source: Codex app-server" not in item.text

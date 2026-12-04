@@ -77,13 +77,17 @@ def describe_models(provider, billing, choices):
     result = []
     for choice in choices:
         if provider in ("codex", "codex-api"):
+            from . import openai_prices as prices
             model, label = choice.model, choice.label
             description = choice.description or "No provider comparison is available. TCP cannot recommend this model over the others from its name alone."
             efforts = ", ".join(choice.efforts) or "Not reported by the provider."
             inputs = ", ".join(choice.input_modalities) or "Not reported by the provider."
-            source = "Codex app-server model/list. Listing does not guarantee account access."
-            body = [f"Description: {description}", f"Effort levels: {efforts}",
-                    f"Default effort: {choice.default_effort or 'Provider setting'}",
+            source = ("TCP's built-in API table, checked " + prices.PRICE_DATE +
+                      ". Not returned by live discovery. Effort choices are TCP's fallback choices."
+                      if choice.catalog_source == "dated" else
+                      "Codex app-server model/list. Listing does not guarantee account access.")
+            body = [f"Description: {description}", f"Effort choices offered here: {efforts}",
+                    f"Default effort reported: {choice.default_effort or 'Provider setting'}" if choice.catalog_source != "dated" else "Default effort: not reported; TCP has fallback choices.",
                     "Higher effort can take longer and use more tokens.",
                     f"Provider-reported inputs: {inputs}",
                     "Input support here also depends on TCP and the chat connection.",

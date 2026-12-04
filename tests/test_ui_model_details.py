@@ -153,3 +153,54 @@ def test_copilot_refresh_rereads_cache_without_changing_form(frame):
         assert "original fetch time is unknown" in completed[0][1]
     finally:
         dialog.Destroy()
+
+
+def test_copilot_late_refresh_does_not_replace_another_providers_models(frame):
+    callbacks = []
+    dialog = new(frame, load_copilot_models=callbacks.append)
+    try:
+        dialog.provider_choice.SetSelection(2)
+        dialog._on_provider()
+        dialog._refresh_model_info(lambda *args: None)
+        dialog.provider_choice.SetSelection(0)
+        dialog._on_provider()
+        before = dialog.model.GetStrings()
+        callbacks[0]((("copilot-only", "Copilot only"),), False)
+        assert dialog.model.GetStrings() == before
+        assert dialog._copilot_models == (("copilot-only", "Copilot only"),)
+    finally:
+        dialog.Destroy()
+
+
+def test_inactive_codex_selection_follows_id_after_reorder(frame):
+    dialog = new(frame)
+    try:
+        dialog._set_codex_models(catalog("one", "two"), False)
+        dialog.model.SetSelection(1)
+        dialog._on_codex_model()
+        dialog.effort_choice.SetSelection(2)
+        dialog.provider_choice.SetSelection(0)
+        dialog._on_provider()
+        dialog._set_codex_models(catalog("two", "one"), False)
+        dialog.provider_choice.SetSelection(1)
+        dialog._on_provider()
+        assert dialog._model_id() == "one" and dialog.effort() == "high"
+    finally:
+        dialog.Destroy()
+
+
+def test_refresh_preserves_browsing_changed_while_request_was_pending(frame):
+    parent = new(frame)
+    parent._set_codex_models(catalog("one", "two"), False)
+    callbacks = []
+    choices = parent._model_info_choices()
+    dialog = ModelDetailsDialog(parent, "Codex", choices, "one", "Saved", callbacks.append)
+    try:
+        dialog._reload()
+        dialog.models.SetSelection(2)
+        dialog._show_details()
+        callbacks[0](choices, "Refreshed")
+        assert dialog._choices[dialog.models.GetSelection()].model == "two"
+    finally:
+        dialog.Destroy()
+        parent.Destroy()

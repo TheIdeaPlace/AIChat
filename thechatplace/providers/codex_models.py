@@ -13,6 +13,7 @@ class CodexModel:
     is_default: bool
     description: str = ""
     input_modalities: tuple[str, ...] = ()
+    catalog_source: str = "provider"
 
 
 def _text(value, limit=256):

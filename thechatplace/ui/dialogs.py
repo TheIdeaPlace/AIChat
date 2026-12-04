@@ -428,13 +428,13 @@ class ModelDetailsDialog(wx.Dialog):
         self.status.ChangeValue("Refreshing model information. The current list remains available.")
         self._feedback("Refreshing model information.")
         index = self.models.GetSelection()
-        selected = self._choices[index].model if 0 <= index < len(self._choices) else None
-
         def done(choices, status):
             if not self or self.IsBeingDeleted():
                 return
             self._busy = False
             self.refresh_btn.Enable()
+            index = self.models.GetSelection()
+            selected = self._choices[index].model if 0 <= index < len(self._choices) else None
             self.update_models(choices, selected, status)
             self._feedback(status)
         try:
@@ -481,6 +481,7 @@ class NewSessionDialog(wx.Dialog):
         self._model_details_dialog = None
         self._model_fetch_status = {}
         self._model_requests = {}
+        self._copilot_model_request = 0
         self._api_models = ()
         self._api_models_requested = False
         # Takes a folder off the recent list for good (#215): True if it did.
@@ -1386,7 +1387,7 @@ class NewSessionDialog(wx.Dialog):
             self._codex_choices = (self.model.GetSelection(), self.effort_choice.GetSelection(), self.mode.GetSelection())
         elif self._control_provider == "copilot":
             self._copilot_mode_choice = max(self.mode.GetSelection(), 0)
-            self._copilot_choice = max(self.model.GetSelection(), 0)
+            self._copilot_choice = self.model.GetSelection()
         if provider == "copilot":
             # The models Copilot last offered; effort is Copilot's own. Shown,
             # not hidden, so the dialog keeps its shape and says so.
@@ -1606,6 +1607,20 @@ class NewSessionDialog(wx.Dialog):
         active = self.provider() in ("codex", "codex-api") and self.billing() == billing
         selected = self._model_id() if active else None
         effort = self.effort_choice.GetStringSelection() if active else ""
+        if not active and not error:
+            # Saved UI indices must follow IDs when a catalog completes after
+            # the user has switched to another provider.
+            old_models, paid = getattr(self, "_display_codex_models", ((), False))
+            if paid == (billing == "api"):
+                old_index = self._codex_choices[0] - (0 if paid else 1)
+                old_id = (old_models[old_index].model if 0 <= old_index < len(old_models)
+                          else "" if self._codex_choices[0] == 0 and not paid else None)
+                from ..openai_prices import model_choices
+                fresh = model_choices(models) if paid else tuple(models)
+                ids = ([] if paid else [""]) + [m.model for m in fresh]
+                new_index = ids.index(old_id) if old_id in ids else wx.NOT_FOUND
+                self._codex_choices = (new_index, self._codex_choices[1], self._codex_choices[2])
+                self._display_codex_models = (fresh, paid)
         if not error:
             if billing == "api":
                 self._api_models = tuple(models)
@@ -1671,19 +1686,31 @@ class NewSessionDialog(wx.Dialog):
         if provider in ("codex", "codex-api"):
             self._request_model_catalog(billing, done)
         elif provider == "copilot" and self._load_copilot_models is not None:
+            self._copilot_model_request += 1
+            generation = self._copilot_model_request
             def received(models, error):
-                if not self or self.IsBeingDeleted():
+                if not self or self.IsBeingDeleted() or generation != self._copilot_model_request:
                     return
+                active = self.provider() == "copilot"
                 if not error:
-                    selected = self._model_id()
+                    old = (("", "Copilot's configured model"),) + self._copilot_models
+                    saved_index = self._copilot_choice
+                    selected = (self._model_id() if active else
+                                old[saved_index][0] if 0 <= saved_index < len(old) else None)
                     self._copilot_models = tuple(models)
                     choices = (("", "Copilot's configured model"),) + self._copilot_models
                     ids = [m[0] for m in choices]
-                    self.model.Set([m[1] for m in choices])
-                    self.model.SetSelection(ids.index(selected) if selected in ids else wx.NOT_FOUND)
-                    self.model.Enable(bool(models) or selected not in ids)
-                    self._sync_access_keys()
-                done(self._model_info_choices(), ("Could not reread the saved list. " if error else "") + self._model_info_status())
+                    index = ids.index(selected) if selected in ids else wx.NOT_FOUND
+                    self._copilot_choice = index
+                    if active:
+                        self.model.Set([m[1] for m in choices])
+                        self.model.SetSelection(index)
+                        self.model.Enable(bool(models) or selected not in ids)
+                        self._sync_access_keys()
+                        if selected is not None and selected not in ids:
+                            self._feedback("The selected model is no longer offered. Choose a replacement before starting.")
+                if active:
+                    done(self._model_info_choices(), ("Could not reread the saved list. " if error else "") + self._model_info_status())
             self._load_copilot_models(received)
         else:
             done(self._model_info_choices(), self._model_info_status())
