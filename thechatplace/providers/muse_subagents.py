@@ -59,6 +59,15 @@ def agent_name(item: dict) -> str:
     return parts[-1] if parts else (_text(item.get("role")) or "Muse Code sub-agent")
 
 
+def _earlier_turns(item: dict) -> int:
+    """The turns in an earlierHistory item: its user messages, counted as
+    the chat counts them (``transcript_from_muse``)."""
+    earlier = item.get("earlierHistory")
+    messages = earlier.get("messages") if isinstance(earlier, dict) else None
+    return sum(1 for m in messages if isinstance(m, dict) and m.get("role") == "user"
+               and isinstance(m.get("text"), str)) if isinstance(messages, list) else 0
+
+
 def report_of(items: List[dict]) -> str:
     """Its report: submit_result's text, with its notes after."""
     for item in reversed(items):
@@ -102,19 +111,23 @@ class MuseSubagentTracker:
         items = _latest(_history_items(self._read(parent)))
         listed, turn = [], 0
         for item in items:
-            if item.get("kind") == "userMessage":
+            if item.get("kind") == "userMessage" and isinstance(item.get("text"), str):
                 turn += 1
+            elif item.get("kind") == "earlierHistory":
+                # After a compaction its turns go on from the earlier ones, as
+                # the chat's do, so they don't clash with the rebuilt ones.
+                turn += _earlier_turns(item)
             elif item.get("kind") == "subagent":
-                listed.append((item, turn))
+                listed.append((item, turn, False))
         # After a compaction the history has none from before it: the
         # parent's reader rebuilt those from the raw log (#701), in the same
         # item shape, with their own turns.
-        have = {_text(item.get("childSessionId")) for item, _turn in listed}
-        earlier = [(sub, sub.get("turn") or 0)
+        have = {_text(item.get("childSessionId")) for item, _turn, _before in listed}
+        earlier = [(sub, sub.get("turn") or 0, True)
                    for sub in getattr(self.parent_reader, "earlier_subagents", ())
                    if isinstance(sub, dict) and _text(sub.get("childSessionId")) not in have]
         found = []
-        for item, turn in earlier + listed:
+        for item, turn, before in earlier + listed:
             if len(found) >= MAX_SUBAGENTS:
                 break
             child = _text(item.get("childSessionId"))
@@ -129,6 +142,10 @@ class MuseSubagentTracker:
             messages, tool_calls, report, edits, finished, unreadable = 0, 0, "", [], "", 0
             try:
                 result = self._read(child)
+                if before and status == RUNNING and not _text((result.get("session") or {}).get("activeTurnId")):
+                    # From before the compaction, never said finished, its own
+                    # chat not working: stopped, even while the parent works.
+                    status, note = STOPPED, STOPPED_NOTE
                 child_items = _latest(_history_items(result))
                 transcript = transcript_from_muse(result, child)
                 messages = len(transcript.messages)
@@ -138,7 +155,7 @@ class MuseSubagentTracker:
                 # Sub-agents work in the chat's own folder ("shared"): their
                 # changes are changes to your files, marked with who made them.
                 edits = [replace(e, by=name, turn=turn) for e in transcript.edits]
-                finished = transcript.last_time if status in (DONE, FAILED) else ""
+                finished = transcript.last_time if status in (DONE, FAILED, STOPPED) else ""
                 unreadable = transcript.unreadable_lines
             except Exception:  # noqa: BLE001 - listed from what the parent says
                 note = "Its own conversation couldn't be read just now."
@@ -148,7 +165,10 @@ class MuseSubagentTracker:
                            messages=messages, tool_calls=tool_calls, report=report, edits=edits,
                            turn=turn, background=True, unreadable_lines=unreadable,
                            native_id=child, provider="muse")
-            if status in (DONE, FAILED) and not note.startswith("Its own"):
+            # Settled: not read again. A stopped one only from before the
+            # compaction, as a later one's workflow may yet say how it went.
+            if (status in (DONE, FAILED) or (before and status == STOPPED)) \
+                    and not note.startswith("Its own"):
                 self._done[child] = sub
             found.append(sub)
         self._rows = found

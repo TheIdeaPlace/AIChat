@@ -232,6 +232,20 @@ Expect a new agent to surprise you in the same places.
   background and then cancelled ends with its task's `cancelled` record, not
   a tool effect's terminal record; link calls to tasks through the effect's
   `task_id`.
+- **Not every run is a turn.** A workflow's result starts a run of its own
+  with no prompt and no user message; a steered message's run has no prompt
+  either, but is a turn. The inbox record that starts each says which
+  (`background_task_terminal` or `user_steer`). Check turn counting against
+  the history's user messages in every chat, not only the gate's matches:
+  the gate passed while 4 chats counted turns differently, as no tool call
+  fell in those runs.
+- **Rebuild only what came before the compaction.** Find the compaction's
+  own record in the log (Muse: `context_compaction_installed`) and stop
+  there. The log is read after the history, so it can already have
+  something newer the history hasn't; that's the history's to show.
+- **What's rebuilt has to settle.** Something from before a compaction that
+  never said it finished isn't running unless its own chat says it is.
+  Settle it once (done, failed or stopped) and stop reading it.
 
 ## 7. Consistency across providers
 

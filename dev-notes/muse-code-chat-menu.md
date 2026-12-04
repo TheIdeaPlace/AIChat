@@ -211,6 +211,40 @@ Checked natively through `send()`: "/plan ..." loaded the plan skill and the
 reply followed it; "/not-a-skill ..." was answered as plain text.
 
 
+### Step 3, review fixes to the rebuild (2026-12-05)
+
+A code review of the rebuild found ten problems; checked on installed 1.4.25:
+
+- **Turns.** Counting every run's `started` as a turn matched the history in
+  76 of 80 chats. A workflow's result starts a run with no prompt (its
+  `inbox_item_drained` comes from `background_task_terminal`) and no user
+  message; a steered message's run has no prompt either, but is a turn (its
+  `inbox_item_drained` comes from `user_steer`). Counting a run with a
+  prompt or a steer matched all 80. The Subagents tracker counted turns
+  after a compaction from 1 again; it now counts the earlier messages first,
+  as the chat does.
+- **The compaction's place.** It's the run event
+  `context_compaction_installed` (a cancelled attempt has a candidate but no
+  installed record). Only calls and sub-agents before the last one are
+  rebuilt; the history has the rest, even when the log, read a moment later,
+  has a newer one first.
+- **Sub-agent status.** Across all chats, `status_updated` only ever says
+  running, and the history's failed sub-agents are all `recoveryPending`
+  (status failed, as the rebuild now says too). No record follows a recovery
+  fact, but a later status record now clears it. An earlier sub-agent never
+  said finished counts as stopped when its own chat has no active turn, even
+  while the parent works, and isn't read again; one whose spawn record wasn't
+  read is still listed, in the turn of its first record.
+- Also: a cancel with no task id no longer marks calls failed; the earlier
+  sub-agents go when the log is refused later; one UTC time helper
+  (`providers.base.utc_iso`) for Muse, Codex and agent conversations.
+
+Gates after the fixes: sub-agents 24 of 24 in 8 chats, every field now
+including status and reason; files and commands 77 of 78 (the same known
+command). Natively: the compacted Workflow probe's sub-agents are Done in
+turn 1; the Changes probe's three edits are in turns 1 to 3 and its failed
+command in turn 4.
+
 ### Step 3, sub-agents from before a compaction rebuilt (2026-12-04)
 
 Native check on the Workflow probe scratch chat: compacted, its two sub-agent

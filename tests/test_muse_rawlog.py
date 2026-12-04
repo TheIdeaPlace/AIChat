@@ -272,3 +272,149 @@ def test_a_compacted_chats_tracker_lists_its_earlier_sub_agents():
     assert subs["child-1"].status == DONE and subs["child-1"].name == "workflow-agent 1"
     assert subs["child-1"].turn == 4  # the log's own turns: two runs in log(), then two here
     assert subs["child-1"].report == "No bugs."
+
+
+# -- review fixes: the compaction's place, turns, and settled sub-agents (#701) ---------------
+
+def compaction_installed():
+    return run({"kind": "context_compaction_installed"})
+
+
+def steered_run(run_id):
+    """A steered message's run: its prompt is empty; the inbox says whose it is."""
+    return [record("runtime.session", {"kind": "run", "run_id": run_id, "event": {
+                "kind": "inbox_item_drained", "item_id": "i",
+                "delivery_snapshot": {"source": {"source": "user_steer"}, "disposition": "steer"}}}),
+            record("runtime.session", {"kind": "run", "run_id": run_id,
+                                       "event": {"kind": "started", "prompt": ""}})]
+
+
+def workflow_result_run(run_id):
+    """The run a workflow's result starts: no prompt, no user message."""
+    return [record("runtime.session", {"kind": "run", "run_id": run_id, "event": {
+                "kind": "inbox_item_drained", "item_id": "i",
+                "delivery_snapshot": {"source": {"source": "background_task_terminal"},
+                                      "disposition": "queue"}}}),
+            record("runtime.session", {"kind": "run", "run_id": run_id,
+                                       "event": {"kind": "started", "prompt": ""}})]
+
+
+def test_a_steered_message_is_a_turn_and_a_workflows_result_isnt():
+    rebuild = RawLogRebuild()
+    rebuild.feed([started_run("run-1")] + workflow_result_run("run-2")
+                 + spawned("s1", "child-1", 1, "run-2") + steered_run("run-3"))
+    assert rebuild.turn == 2
+    assert rebuild.subagents()[0]["turn"] == 1  # the workflow's run is still turn 1's
+
+
+def test_only_what_came_before_the_compaction_is_rebuilt():
+    rebuild = RawLogRebuild()
+    rebuild.feed(log() + spawned("s1", "child-1", 1, "run") + [compaction_installed()]
+                 + after_compaction()[len(log()):] + spawned("s2", "child-2", 2, "run"))
+    assert "c6" not in {c["callId"] for c in rebuild.items()}  # the history's to show
+    assert [s["childSessionId"] for s in rebuild.subagents()] == ["child-1"]
+
+
+def test_a_cancel_without_a_task_marks_nothing_failed():
+    rebuild = RawLogRebuild()
+    rebuild.feed([turn(), calls(("c1", "write_todos", {"todos": []})), results(("c1", "Saved.")),
+                  record("runtime.session", {"kind": "task", "event": {"kind": "cancelled"}})])
+    assert rebuild.items()[0]["status"] == "completed"
+
+
+def test_a_recovered_sub_agent_that_ran_on_isnt_stopped_unexpectedly():
+    rebuild = RawLogRebuild()
+    rebuild.feed(subagent_log() + [control("status_updated", "s3", control_status="running")])
+    found = {s["childSessionId"]: s for s in rebuild.subagents()}
+    assert found["child-3"]["controlStatus"] == "running" and "reason" not in found["child-3"]
+
+
+def test_a_recovery_pending_sub_agent_is_failed_as_the_history_says():
+    rebuild = RawLogRebuild()
+    rebuild.feed(subagent_log())
+    child = next(s for s in rebuild.subagents() if s["childSessionId"] == "child-3")
+    assert (child["status"], child["controlStatus"], child["reason"]) == (
+        "failed", "recoveryPending", "crash_inferred")
+
+
+def test_a_sub_agent_whose_spawn_record_wasnt_read_is_still_listed():
+    rebuild = RawLogRebuild()
+    rebuild.feed([turn(), turn(), control("child_session_bound", "s9", child_session_id="child-9"),
+                  control("result_ready", "s9")])
+    (sub,) = rebuild.subagents()
+    assert (sub["childSessionId"], sub["turn"], sub["controlStatus"]) == ("child-9", 2, "resultReady")
+
+
+class Children(Host):
+    """Serves each sub-agent's own chat too; ``active`` ones are working."""
+
+    def __init__(self, items, records, active=()):
+        super().__init__(items, records)
+        self.active, self.child_reads = set(active), []
+
+    def request(self, method, params):
+        if method == "session/read" and params["sessionId"] != NATIVE:
+            self.child_reads.append(params["sessionId"])
+            session = {"sessionId": params["sessionId"]}
+            if params["sessionId"] in self.active:
+                session["activeTurnId"] = "019a84c2-a1f0-7e3b-9c1e-0000000000f1"
+            return {"session": session, "viewCursor": "v:1",
+                    "history": {"mode": "inline", "snapshot": None, "items": [
+                        {"kind": "userMessage", "itemId": "u", "revision": 1,
+                         "status": "completed", "text": "Synthetic task."}]}}
+        return super().request(method, params)
+
+
+def test_after_a_compaction_sub_agent_turns_go_on_from_the_earlier_ones():
+    from thechatplace.providers.muse_subagents import MuseSubagentTracker
+    later = {"kind": "subagent", "itemId": "sa", "turnId": "t3", "revision": 1,
+             "status": "inProgress", "controlStatus": "resultReady", "childSessionId": "child-new",
+             "agentPath": "main/workflow-agent/1", "objective": "Later task."}
+    host = Children(COMPACTED + [later], log() + subagent_log())
+    reader = MuseReader(host, NATIVE)
+    reader.refresh()
+    tracker = MuseSubagentTracker(reader)
+    tracker.refresh()
+    turns = {s.native_id: s.turn for s in tracker.subagents(None, live=False)}
+    assert turns["child-new"] == 3  # two earlier turns, then "Carry on."
+    assert turns["child-new"] == reader.transcript.turns
+
+
+def test_an_earlier_sub_agent_never_said_finished_is_stopped_and_not_read_again():
+    from thechatplace.providers.muse_subagents import MuseSubagentTracker
+    from thechatplace.subagents import RUNNING, STOPPED
+    host = Children(COMPACTED, log() + subagent_log())
+    reader = MuseReader(host, NATIVE)
+    reader.refresh()
+    tracker = MuseSubagentTracker(reader)
+    tracker.refresh()
+    subs = {s.native_id: s for s in tracker.subagents(None, live=True)}  # the chat is working
+    assert subs["child-2"].status == STOPPED
+    host.child_reads.clear()
+    tracker.refresh()
+    assert host.child_reads == []  # each settled: none read again
+    host = Children(COMPACTED, log() + subagent_log(), active={"child-2"})
+    reader = MuseReader(host, NATIVE)
+    reader.refresh()
+    tracker = MuseSubagentTracker(reader)
+    tracker.refresh()
+    subs = {s.native_id: s for s in tracker.subagents(None, live=True)}
+    assert subs["child-2"].status == RUNNING  # its own chat is still working
+
+
+def test_earlier_sub_agents_go_when_the_raw_log_is_refused():
+    host = Children(COMPACTED, log() + subagent_log())
+    reader = MuseReader(host, NATIVE)
+    reader.refresh()
+    assert reader.earlier_subagents
+    host.refuse = -32603
+    reader._raw = None  # as a new read from the start would
+    reader.refresh()
+    assert reader.earlier_subagents == ()
+
+
+def test_utc_iso_is_shared_and_says_nothing_for_a_bad_time():
+    from thechatplace.providers.base import utc_iso
+    assert utc_iso(0) == "1970-01-01T00:00:00+00:00"
+    assert utc_iso(0, zulu=True) == "1970-01-01T00:00:00Z"
+    assert utc_iso(None) == utc_iso(True) == utc_iso(-1) == utc_iso(1e20) == ""

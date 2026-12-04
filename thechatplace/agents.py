@@ -32,11 +32,12 @@ import time
 import uuid
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 from .sessions import IDLE, NEEDS_YOU, STATUS_UNAVAILABLE, WORKING, SessionInfo
+from .providers.base import utc_iso
 from .transcript import ASSISTANT, PLAN, RELAY, USER, ChatMessage
 
 #: The provider id and session source of a conversation row. Its key is
@@ -97,7 +98,7 @@ def now_ms() -> int:
 
 
 def _iso(ms: int) -> str:
-    return datetime.fromtimestamp(ms / 1000, timezone.utc).isoformat()
+    return utc_iso(ms / 1000)
 
 
 @dataclass

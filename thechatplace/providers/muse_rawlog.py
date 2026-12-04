@@ -12,8 +12,15 @@ command Muse Code left running in the background, whose rebuilt result is
 what Muse Code said when it moved it there. 15 older chats refuse log/page
 with an internal error; they show what session/read keeps.
 
-- A turn is a run's ``started`` record; some turns have no user-intent
-  record, and a compaction starts no run.
+- A turn is a run's ``started`` record with a prompt, or one that carries a
+  steered message (its ``inbox_item_drained`` from ``user_steer``). A run a
+  workflow's result starts (from ``background_task_terminal``) has no prompt
+  and is no turn of its own, as the history has no user message for it.
+  Checked on installed 1.4.25 (2026-12-05): equal to the history's user
+  messages in all 80 chats. A compaction starts no run.
+- The compaction is the run event ``context_compaction_installed``: only what
+  came before the last one is rebuilt. What came after is the history's to
+  show, even when the log, read a moment later, has it first.
 - A tool call is in ``assistant_tool_calls_committed`` (call id, name,
   arguments as the history has them); its result in
   ``tool_result_batch_committed``, by call id.
@@ -28,6 +35,8 @@ the same way. No wx.
 from __future__ import annotations
 
 from typing import Dict, List
+
+from .base import utc_iso
 
 #: Records per page (the most log/page serves) and pages per read: a bound
 #: on one read, as a chat's log only grows.
@@ -47,12 +56,7 @@ def _iso(microseconds) -> str:
     """A record's recorded_at (microseconds since 1970) as the history's time."""
     if type(microseconds) is not int or microseconds <= 0:
         return ""
-    from datetime import datetime, timezone
-    try:
-        stamp = datetime.fromtimestamp(microseconds / 1_000_000, timezone.utc)
-    except (OverflowError, OSError, ValueError):
-        return ""
-    return stamp.isoformat().replace("+00:00", "Z")
+    return utc_iso(microseconds / 1_000_000, zulu=True)
 
 
 def _failed(outcome) -> bool:
@@ -81,9 +85,17 @@ class RawLogRebuild:
         #: Sub-agents by id, and which turn each run is.
         self._subagents: Dict[str, dict] = {}
         self._run_turns: Dict[str, int] = {}
+        #: Runs started by a steered message: turns, though their prompt is empty.
+        self._steered_runs = set()
+        #: At the last compaction: how many calls, and which sub-agents, came
+        #: before it (None: no compaction read, so all of them).
+        self._calls_before = None
+        self._subagents_before = None
 
     def _subagent(self, sub_id) -> dict:
-        return self._subagents.setdefault(sub_id, {"kind": "subagent", "subagentId": sub_id})
+        # firstTurn: its turn when its spawn record wasn't read.
+        return self._subagents.setdefault(sub_id, {"kind": "subagent", "subagentId": sub_id,
+                                                   "firstTurn": self.turn})
 
     def _feed_subagent(self, record, payload) -> None:
         """A sub-agent's records (checked on 1.4.24 against 24 sub-agents in
@@ -104,7 +116,9 @@ class RawLogRebuild:
         elif kind == "child_session_bound":
             sub["childSessionId"] = body.get("child_session_id")
         elif kind == "status_updated":
+            # Newer than a recovery fact: how it went once Muse Code recovered it.
             sub["controlStatus"] = body.get("control_status")
+            sub.pop("recovering", None)
         elif kind == "result_ready":
             sub["resultReady"] = True
 
@@ -139,15 +153,25 @@ class RawLogRebuild:
                 continue
             event = _dict(payload.get("event"))
             if payload.get("kind") == "task" and event.get("kind") == "cancelled":
-                self._cancelled.add(event.get("task_id"))
+                if isinstance(event.get("task_id"), str):
+                    self._cancelled.add(event["task_id"])
                 continue
             if payload.get("kind") != "run":
                 continue
-            kind = event.get("kind")
-            if kind == "started":
-                self.turn += 1
-                if isinstance(payload.get("run_id"), str):
-                    self._run_turns[payload["run_id"]] = self.turn
+            kind, run_id = event.get("kind"), payload.get("run_id")
+            if kind == "inbox_item_drained":
+                source = _dict(_dict(event.get("delivery_snapshot")).get("source"))
+                if source.get("source") == "user_steer" and isinstance(run_id, str):
+                    self._steered_runs.add(run_id)
+            elif kind == "started":
+                prompt = event.get("prompt")
+                if (isinstance(prompt, str) and prompt.strip()) or run_id in self._steered_runs:
+                    self.turn += 1
+                if isinstance(run_id, str):
+                    self._run_turns[run_id] = self.turn
+            elif kind == "context_compaction_installed":
+                self._calls_before = len(self._order)
+                self._subagents_before = set(self._subagents)
             elif kind == "assistant_tool_calls_committed":
                 for call in event.get("tool_calls") or ():
                     call = _dict(call)
@@ -166,7 +190,8 @@ class RawLogRebuild:
     def items(self) -> List[dict]:
         """Each answered tool call, in order, with ``status`` and ``turn``."""
         found = []
-        for call_id in self._order:
+        order = self._order if self._calls_before is None else self._order[:self._calls_before]
+        for call_id in order:
             call = dict(self._calls[call_id])
             if call["visibleOutput"] is None:
                 continue  # never answered: the history leaves these out
@@ -180,18 +205,25 @@ class RawLogRebuild:
         return found
 
     def subagents(self) -> List[dict]:
-        """Each sub-agent with a chat of its own, in the history's subagent
-        item shape, ``turn`` the parent's turn that started it."""
+        """Each sub-agent from before the compaction with a chat of its own, in
+        the history's subagent item shape, ``turn`` the parent's turn that
+        started it. One whose spawn record wasn't read is still listed, in the
+        turn of its first record read."""
         found = []
-        for sub in self._subagents.values():
-            if not isinstance(sub.get("childSessionId"), str) or "turn" not in sub:
+        for sub_id, sub in self._subagents.items():
+            if self._subagents_before is not None and sub_id not in self._subagents_before:
+                continue
+            if not isinstance(sub.get("childSessionId"), str):
                 continue
             sub = dict(sub)
+            first = sub.pop("firstTurn", 0)
+            sub.setdefault("turn", first)
+            sub.setdefault("status", "inProgress")
             if sub.pop("resultReady", False):
                 sub["controlStatus"] = "resultReady"
             elif sub.pop("recovering", False):
-                sub["controlStatus"] = "recoveryPending"
-                sub["reason"] = "crash_inferred"
+                # As the history has it: failed, recoveryPending, crash_inferred.
+                sub.update(status="failed", controlStatus="recoveryPending", reason="crash_inferred")
             found.append(sub)
         return found
 
