@@ -159,6 +159,7 @@ GOLDEN = [
     ('View', 'S&ort Sessions'),
     ('View', 'S&how Sessions'),
     ('View', 'Session List &Columns...'),
+    ('View', 'Message List Col&umns...'),
     ('View', 'E&xpress'),
     ('View', 'Sort Ex&press'),
     ('View', 'Show &Tool Activity\tCtrl+T'),
