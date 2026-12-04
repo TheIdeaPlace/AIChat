@@ -42,7 +42,7 @@
     10,
     34,
     528,
-    210
+    186
    ],
    "best": [
     127,
@@ -53,6 +53,25 @@
    "enabled": true,
    "problems": [],
    "value": ""
+  },
+  {
+   "class": "StaticText",
+   "name": "staticText",
+   "label": "Ctrl+Enter sends. Enter starts a new line.",
+   "rect": [
+    8,
+    226,
+    211,
+    16
+   ],
+   "best": [
+    211,
+    16
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
   },
   {
    "class": "Button",

@@ -2757,13 +2757,22 @@ In a chat started here, the AI may need your permission before it acts, ask you 
 **Escape answers later.** Nothing is allowed or refused by waiting: the turn keeps waiting, and
 Ctrl+Shift+A brings the same request back.
 
+**A question in a reply isn't a request.** Claude and Codex decide how to ask you something:
+with their question tool, which Ctrl+Shift+A shows with its choices, or in the text of a reply.
+Copilot's requests here are permissions only, so Copilot asks its questions in its replies. With
+nothing waiting, Ctrl+Shift+A says so and where to type your answer: in the reply box
+(**Ctrl+3**); in Express, press **R** on the chat's row; in a chat that's read-only here, it says
+where that chat is replied to. To be asked with choices more often, ask the AI to use its
+question tool when it needs a decision from you, in a chat or in its instructions file
+(CLAUDE.md for Claude, AGENTS.md for Codex).
+
 Once you've answered and nothing else is waiting in the chat, the messages list says the chat is
 working again as soon as you're back in it.
 
-**Shift+Enter never sends an answer.** In your own answer to a question, a plan's note, or a
-reason for Deny, it starts a new line. In a one-line box, such as a secret answer or
-a connected tool's text field, it does nothing but beep. Enter (or Ctrl+Enter) still presses
-the default button: Send Answers, Keep Planning or Deny.
+**Enter starts a new line and Ctrl+Enter sends, as in the reply box,** in your own answer to a
+question, a plan's note, or a reason for Deny. Ctrl+Enter presses the default button: Send
+Answers, Keep Planning or Deny. A one-line box, such as a secret answer or a connected tool's
+text field, has no new line to start: Enter sends there, and Shift+Enter does nothing but beep.
 
 What each provider offers:
 

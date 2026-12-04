@@ -201,7 +201,9 @@ def owned(outcome, foreign=None):
 #: the behaviour (dev-notes/muse-code-chat-menu.md).
 EXPECTED = {
     "answer": {**every(said("No session is waiting for an answer.")),
-               "waiting": dialog("MuseApprovalDialog")},
+               "waiting": dialog("MuseApprovalDialog"),
+               # A read-only chat says where to reply instead (#814).
+               "foreign": said("No request is waiting here. This is a Muse Code chat")},
     "ask_aside": owned(dialog("AskAsideDialog")),
     "stop_running_turn": {
         "idle": said("Nothing is running in Muse chat here."),

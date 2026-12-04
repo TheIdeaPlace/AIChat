@@ -1957,7 +1957,81 @@ def test_answering_sends_the_response_and_announces_the_next(frame, env, monkeyp
     assert [r[0] for r in runner.responses] == ["r1", "r2"]
     assert frame._pending["own-1"] == []
     frame.on_answer()
-    assert env["feedback"][-1] == "No session is waiting for an answer."
+    assert env["feedback"][-1] == NOTHING_TO_ANSWER
+
+
+#: Answer with nothing waiting, where a reply box is or would be (#814).
+NOTHING_TO_ANSWER = key_name("No session is waiting for an answer. If a chat asked you something "
+                             "in its reply, type your answer in the reply box (Ctrl+3).")
+
+
+def test_nothing_to_answer_with_no_chat_open_says_to_open_it(frame, env):
+    settle(frame)
+    assert frame._open is None
+    frame.on_answer()
+    # No reply box is on screen, so it says to open the chat first.
+    assert env["feedback"][-1] == key_name(
+        "No session is waiting for an answer. If a chat asked you something in its reply, open "
+        "it and type your answer in the reply box (Ctrl+3).")
+
+
+def test_nothing_to_answer_in_a_read_only_chat_says_where_to_reply(frame, env):
+    """A desktop app chat has no reply box here: it says no request is
+    waiting, then where that chat is replied to, the note in its place (#814)."""
+    select(frame, "Quiet one")
+    frame.on_open_session()
+    assert not frame.own_reply.IsShown()
+    frame.on_answer()
+    said = env["feedback"][-1]
+    assert said == "No request is waiting here. " + frame._read_only_note(frame._open)
+    assert "belongs to the Claude desktop app" in said and "reply box" not in said
+
+
+def test_nothing_to_answer_in_a_copilot_cli_chat_says_to_reply_in_copilot_cli(frame, env,
+                                                                              monkeypatch):
+    from thechatplace.sessions import SessionInfo, home_app
+    settle(frame)
+    chat = SessionInfo("external", "copilot:cli-1", "Copilot CLI work", "C:/w", "cli-1",
+                       provider="copilot")
+    monkeypatch.setattr(frame, "_open", chat)
+    frame.on_answer()
+    said = env["feedback"][-1]
+    assert said.startswith("No request is waiting here. ")
+    assert f"Reply in {home_app('copilot')}." in said and "reply box" not in said
+
+
+def test_nothing_to_answer_in_an_owned_codex_chat_points_to_the_reply_box(frame, env, tmp_path,
+                                                                          monkeypatch):
+    from test_codex_runtime import policy_runtime
+    from thechatplace.providers.claude import ClaudeConversations
+    from thechatplace.providers.codex import CodexProvider
+    from thechatplace.session_controller import SessionController
+    settle(frame)
+    service, connection, record = policy_runtime(tmp_path)
+    try:
+        frame.store.add(record)
+        frame.sessions = SessionController([ClaudeConversations(),
+                                            CodexProvider(connection, runtime=service)])
+        info = record.to_info()
+        assert frame._can_edit(info)
+        monkeypatch.setattr(frame, "_open", info)
+        frame.on_answer()
+        assert env["feedback"][-1] == NOTHING_TO_ANSWER
+    finally:
+        service.close()
+
+
+def test_a_request_whose_chat_is_gone_is_not_called_nothing(frame, env):
+    """A runtime chat's request with no chat record to open it by: something
+    is waiting, so Answer doesn't say nothing is (#814)."""
+    from types import SimpleNamespace
+    settle(frame)
+    frame._codex_states["copilot:gone"] = SimpleNamespace(native_id="gone", requests=(object(),))
+    try:
+        frame.on_answer()
+        assert env["feedback"][-1] == "A chat is waiting for you, but it can't be opened here."
+    finally:
+        frame._codex_states.clear()
 
 
 def test_answer_later_leaves_it_waiting(frame, env, monkeypatch):
@@ -5956,10 +6030,9 @@ def _enter_presser(dialog, monkeypatch):
     return press, closed
 
 
-def test_shift_enter_starts_a_new_line_in_an_own_answer_and_enter_sends(frame, monkeypatch):
-    """Shift+Enter in a question's own answer starts a new line, as in the
-    reply box; it used to send the answers, as Windows presses the default
-    button for it in a one-line box. Enter and Ctrl+Enter still send."""
+def test_enter_starts_a_new_line_in_an_own_answer_and_ctrl_enter_sends(frame, monkeypatch):
+    """Enter and Shift+Enter in a question's own answer start a new line, as
+    in the reply box; Enter used to send the answers. Ctrl+Enter sends."""
     from thechatplace.ui.dialogs import QuestionDialog
     dialog = QuestionDialog(frame, "Probe", _Questions())
     try:
@@ -5971,17 +6044,25 @@ def test_shift_enter_starts_a_new_line_in_an_own_answer_and_enter_sends(frame, m
         assert t1.GetName() == "One: your own answer"
         assert dialog._answer_boxes == [t for _k, _c, t in dialog._controls]
         press, closed = _enter_presser(dialog, monkeypatch)
-        # Shift+Enter goes on to the box, which starts the line itself (as
-        # typed, so it's echoed); nothing is sent.
+        # Enter goes on to the box, which starts the line itself (as typed,
+        # so it's echoed); nothing is sent.
         assert not press(t1, shift=True) and not closed
+        assert not press(t1) and not press(t1, key=wx.WXK_NUMPAD_ENTER) and not closed
         t1.SetValue("Green\nwith stripes")
         assert first[-1].GetValue()  # typing chose Other
         multi[0].SetValue(True)
         t3.SetValue("Third")
         fourth[0].SetValue(True)
-        assert press(t1) and closed == [wx.ID_OK]  # Enter sends, through Send Answers
-        assert press(t3, control=True) and len(closed) == 2  # and Ctrl+Enter
-        assert press(t1, key=wx.WXK_NUMPAD_ENTER) and len(closed) == 3
+        # Ctrl+Enter sends, through Send Answers.
+        assert press(t1, control=True) and closed == [wx.ID_OK]
+        assert press(t3, control=True) and len(closed) == 2
+        assert press(t1, key=wx.WXK_NUMPAD_ENTER, control=True) and len(closed) == 3
+        # With Shift or Alt too it's taken and only beeps: left alone, Windows
+        # would press Send Answers for it.
+        beeps = []
+        monkeypatch.setattr(wx, "Bell", lambda: beeps.append(1))
+        assert press(t1, control=True, shift=True) and press(t1, control=True, alt=True)
+        assert len(closed) == 3 and beeps == [1, 1]
         # The lines reach the answer; Claude's is tidied a line at a time.
         t1.SetValue("  Green   and\n\n with   stripes \n")
         assert dialog.answers()["First?"] == "Green and\n\nwith stripes"
@@ -6030,7 +6111,7 @@ def test_a_secret_answer_stays_one_line(frame, monkeypatch):
         dialog.Destroy()
 
 
-def test_shift_enter_starts_a_new_line_in_a_plan_s_note(frame, monkeypatch):
+def test_enter_starts_a_new_line_in_a_plan_s_note(frame, monkeypatch):
     from thechatplace.ui.dialogs import PlanDialog
 
     class Plan:
@@ -6043,18 +6124,19 @@ def test_shift_enter_starts_a_new_line_in_a_plan_s_note(frame, monkeypatch):
         assert note.GetName() == "Note (for Keep Planning or Don't Start)"
         assert dialog.GetDefaultItem() is dialog.keep_button
         press, closed = _enter_presser(dialog, monkeypatch)
-        assert not press(note, shift=True) and not closed  # the box's own new line
+        # The box's own new line.
+        assert not press(note, shift=True) and not press(note) and not closed
         note.SetValue("Fewer steps\nand tests first\n")
         assert dialog.note_text() == "Fewer steps\nand tests first"
-        assert press(note) and closed == [wx.ID_OK] and not dialog.approved  # Keep Planning
-        assert press(note, control=True) and len(closed) == 2 and not dialog.approved
+        assert press(note, control=True) and closed == [wx.ID_OK]
+        assert not dialog.approved  # Keep Planning
         assert not press(dialog.plan_text) and not press(dialog.mode)
-        assert len(closed) == 2
+        assert len(closed) == 1
     finally:
         dialog.Destroy()
 
 
-def test_shift_enter_starts_a_new_line_in_a_reason_for_deny(frame, monkeypatch):
+def test_enter_starts_a_new_line_in_a_reason_for_deny(frame, monkeypatch):
     from thechatplace.ui.dialogs import DENY, PermissionDialog
     dialog = PermissionDialog(frame, "Hub probe", _request(tool="WebFetch",
                                                            tool_input={"url": "https://x"}))
@@ -6063,10 +6145,11 @@ def test_shift_enter_starts_a_new_line_in_a_reason_for_deny(frame, monkeypatch):
         assert reason.IsMultiLine() and not reason.HasFlag(wx.TE_PROCESS_TAB)
         assert reason.GetName() == "Reason to give Claude if you deny (optional)"
         press, closed = _enter_presser(dialog, monkeypatch)
-        assert not press(reason, shift=True) and not closed  # the box's own new line
+        # The box's own new line.
+        assert not press(reason, shift=True) and not press(reason) and not closed
         reason.SetValue("Not that site\nuse the docs")
         assert dialog.reason_text() == "Not that site\nuse the docs"
-        assert press(reason) and closed == [wx.ID_OK] and dialog.choice == DENY
+        assert press(reason, control=True) and closed == [wx.ID_OK] and dialog.choice == DENY
         assert not press(dialog.request_text) and len(closed) == 1
     finally:
         dialog.Destroy()
@@ -13977,6 +14060,32 @@ def test_answering_a_member_says_the_agent_conversation_is_working(frame, env, f
     assert "needs you" not in label and "(working" in label, label
 
 
+def test_nothing_to_answer_in_an_agent_conversation_points_to_the_reply_box(frame, env):
+    _agent_conversation(frame, env)
+    assert frame.own_reply.IsShown()
+    frame.on_answer()
+    assert env["feedback"][-1] == NOTHING_TO_ANSWER
+
+
+def test_a_conversation_members_request_with_no_chat_is_not_called_nothing(frame, env,
+                                                                          monkeypatch):
+    """A Codex member whose chat record wasn't found has a request waiting:
+    Answer can't open it, and says so rather than that nothing waits (#814)."""
+    from types import SimpleNamespace
+    from thechatplace import agents
+    _agent_conversation(frame, env)
+    conversation = frame._agent_conversation()  # the one on_answer reads
+    member = agents.Member("codex", "gone", "Codex", "Check")
+    monkeypatch.setattr(conversation, "members", [*conversation.members, member])
+    assert frame._agent_member_info(member) is None
+    frame._codex_states[member.key] = SimpleNamespace(native_id="gone", requests=(object(),))
+    try:
+        frame.on_answer()
+        assert env["feedback"][-1] == "A chat is waiting for you, but it can't be opened here."
+    finally:
+        frame._codex_states.clear()
+
+
 def test_agent_conversation_relayed_text_never_answers_a_waiting_question(frame, env, fake_runner):
     from thechatplace.claude_cli import PermissionRequest
     _agent_conversation(frame, env, mode="auto")
@@ -14954,6 +15063,23 @@ def test_a_new_copilot_chat_is_started_sent_to_and_kept_in_its_own_file(frame, e
                     and _copilot_state(frame).outcome == "completed", timeout=COPILOT_WAIT)
         # Only the new turn's reply is announced, not the first one again.
         assert said[-1].count("Hello there") == 1, said
+    finally:
+        runtime.close()
+
+
+def test_nothing_to_answer_in_an_owned_copilot_chat_points_to_the_reply_box(frame, env,
+                                                                            monkeypatch):
+    """Copilot's finished turn left no request: Answer says where a reply
+    in words goes, the reply box this chat has (#814)."""
+    runtime, folder = _copilot_window(frame, env, monkeypatch)
+    try:
+        frame._create_codex_owned(folder, "Owned Copilot", "Say hello", provider="copilot")
+        assert pump(lambda: _copilot_state(frame) is not None
+                    and _copilot_state(frame).outcome == "completed", timeout=COPILOT_WAIT)
+        assert frame._open.provider == "copilot" and frame.own_reply.IsShown()
+        assert not _copilot_state(frame).requests
+        frame.on_answer()
+        assert env["feedback"][-1] == NOTHING_TO_ANSWER
     finally:
         runtime.close()
 

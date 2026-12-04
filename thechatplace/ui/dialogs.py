@@ -3458,7 +3458,7 @@ class PermissionDialog(wx.Dialog):
         sizer.Add(self.request_text, 1, wx.EXPAND | wx.ALL, 8)
         sizer.Add(wx.StaticText(self, label="&Reason to give Claude if you deny (optional):"),
                   0, wx.LEFT, 8)
-        # A few lines: Shift+Enter starts a new one, Enter still presses Deny
+        # A few lines: Enter starts a new one, Ctrl+Enter presses Deny
         # (answer_box_key).
         self.reason = wx.TextCtrl(self, style=ANSWER_BOX_STYLE)
         self.reason.SetMinSize(dip(self, -1, ANSWER_BOX_HEIGHT))
@@ -3975,8 +3975,8 @@ class QuestionDialog(wx.Dialog):
                 other.Bind(wx.EVT_SET_FOCUS, self._on_option_focus)
                 controls.append(other)
                 box.Add(other, 0, wx.ALL, 4)
-                # A few lines, so an answer can have more than one: Shift+Enter
-                # starts a new line, Enter still sends (answer_box_key). A
+                # A few lines, so an answer can have more than one: Enter starts
+                # a new line, Ctrl+Enter sends (answer_box_key). A
                 # secret stays one line, as a password box.
                 if question.get("isSecret"):
                     other_text = wx.TextCtrl(parent_window, style=wx.TE_PASSWORD)
@@ -4233,8 +4233,8 @@ class PlanDialog(wx.Dialog):
         # Don't Start ("file it as an issue", #738).
         grid.Add(wx.StaticText(self, label="&Note (for Keep Planning or Don't Start):"), 0,
                  wx.ALIGN_TOP)
-        # A few lines: Shift+Enter starts a new one, Enter still presses
-        # Keep Planning (answer_box_key).
+        # A few lines: Enter starts a new one, Ctrl+Enter presses Keep
+        # Planning (answer_box_key).
         self.note = wx.TextCtrl(self, style=ANSWER_BOX_STYLE)
         self.note.SetMinSize(dip(self, -1, ANSWER_BOX_HEIGHT))
         set_accessible_name(self.note, "Note (for Keep Planning or Don't Start)")
@@ -5157,9 +5157,10 @@ class PromptEditDialog(wx.Dialog):
 class ExpressReplyDialog(wx.Dialog):
     """Express's reply box (#737): R on a chat in Express. Its title and its
     box's label name the chat it goes to ("Reply to Release notes (Claude)"),
-    so you always know where the text is going. Enter sends, as in the
-    Answer dialog's boxes, and Shift+Enter starts a new line; Escape or
-    Cancel leaves it.
+    so you always know where the text is going. It has the reply box's keys:
+    Enter starts a new line and Ctrl+Enter (or Send) sends (answer_box_key).
+    Enter sent here at first, and messages went before they were finished.
+    Escape or Cancel leaves it.
 
     ``send(text)`` sends it and says so; True closes the dialog, False keeps
     the text here (why it didn't go has been said), so it's never lost.
@@ -5180,6 +5181,13 @@ class ExpressReplyDialog(wx.Dialog):
         set_accessible_name(self.text, title)
         self.text.SetMinSize(dip(self, -1, 120))
         sizer.Add(self.text, 1, wx.EXPAND | wx.ALL, 8)
+        # How to send, as the reply box's label says. Text of its own, not more
+        # label: the box's name stays the chat's (is_label_for).
+        self.hint = wx.StaticText(self, label=key_name("Ctrl+Enter sends. Enter starts a new "
+                                                       "line."))
+        sizer.Add(self.hint, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
+        mac_a11y.set_help(self.text, self.hint.GetLabel())
+        gtk_a11y.set_description(self.text, self.hint.GetLabel())
         row = wx.BoxSizer(wx.HORIZONTAL)
         self.send_btn = wx.Button(self, wx.ID_OK, "&Send")
         self.send_btn.SetDefault()
@@ -5205,7 +5213,10 @@ class ExpressReplyDialog(wx.Dialog):
         event.Skip()
 
     def on_send(self):
-        text = self.text.GetValue().strip()
+        # Shift+Enter in a Windows RichEdit starts a line with a vertical tab
+        # (\v), not a line break, so it would go to the chat as that
+        # character (#834, checked in the VM with real keys).
+        text = self.text.GetValue().replace("\v", "\n").strip()
         if not text:
             if self._say is not None:
                 self._say("Type a message first.")
@@ -5224,29 +5235,35 @@ def plain_enter(event) -> bool:
 
 
 def answer_box_key(event, boxes, button) -> bool:
-    """Enter in a multi-line answer box (the Answer dialog's own answers, a
-    plan's note, a reason for Deny): Shift+Enter starts a new line, as in the
-    reply box, while Enter and Ctrl+Enter (Command+Return on a Mac) press
-    ``button``, the dialog's default, as Enter did when the box was one line.
-    Shift+Enter used to send, as Windows presses the default button for it
-    in a one-line box. The click goes through the button's own handler.
-    True if the key was taken.
+    """Enter in a multi-line box a message or answer is typed in (Express's
+    reply, the Answer dialog's own answers, a plan's note, a reason for Deny)
+    is as in the reply box: Enter (and Shift+Enter) starts a new line, and
+    Ctrl+Enter (Command+Return on a Mac) presses ``button``, the dialog's
+    default. Enter pressed it until 0.6.5, as when the box was one line, and
+    answers went before they were finished. The click goes through the
+    button's own handler. True if the key was taken.
 
-    Shift+Enter isn't taken: the box itself starts the new line, as for a
-    typed key, so a screen reader echoes it as it does in the reply box. A
+    Any other Enter with Ctrl (Ctrl+Shift, Ctrl+Alt, and a Mac's own Control
+    where the key gets this far) only beeps. Left alone, Windows presses the default button for it: wx
+    keeps Ctrl+Enter for the dialog even in a box that wants Enter.
+
+    A new line isn't taken: the box itself starts it, as for a typed key, so
+    a screen reader echoes it as it does in the reply box. A
     multi-line box keeps Enter without a Ctrl for itself on Windows, and the
     box has the key before any default button on GTK and on a Mac."""
     focus = wx.Window.FindFocus()
     if (event.GetKeyCode() not in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER)
             or not any(focus is box for box in boxes)):
         return False
-    modifiers = event.GetModifiers()
-    if modifiers in (wx.MOD_NONE, wx.MOD_CONTROL) and button.IsEnabled():
+    if not (event.ControlDown() or event.RawControlDown()):
+        return False
+    if event.GetModifiers() == wx.MOD_CONTROL and button.IsEnabled():
         click = wx.CommandEvent(wx.wxEVT_BUTTON, button.GetId())
         click.SetEventObject(button)
         button.GetEventHandler().ProcessEvent(click)
-        return True
-    return False
+    else:
+        wx.Bell()
+    return True
 
 
 def shift_enter_in_one_line_box(event, boxes) -> bool:
