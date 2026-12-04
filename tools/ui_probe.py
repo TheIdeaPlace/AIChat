@@ -2660,6 +2660,73 @@ def d_rename(frame, env):
     return frame.on_rename
 
 
+class ProbeComputer:
+    """Another computer's host for File, Connect to Computer (#171), made
+    up: no ssh. Two Claude chats that can be read and a Codex one that
+    can't, as the host lists them."""
+
+    SESSIONS = [
+        {"id": "a1" * 8, "title": "Plan the garden beds", "provider": "claude",
+         "kind": "Claude desktop app", "state": "idle", "detail": "", "archived": False,
+         "readable": True},
+        {"id": "b2" * 8, "title": "Fix the flaky upload test", "provider": "claude",
+         "kind": "The Chat Place", "state": "working", "detail": "", "archived": False,
+         "readable": True},
+        {"id": "c3" * 8, "title": "Sort the holiday photos", "provider": "codex",
+         "kind": "The Chat Place", "state": "status unavailable", "detail": "",
+         "archived": False, "readable": False},
+    ]
+    MESSAGES = [
+        {"kind": "user", "text": "How deep should the raised beds be?", "timestamp": "",
+         "assistant": "Claude"},
+        {"kind": "assistant", "text": "About thirty centimeters suits most vegetables.\n\n"
+                                      "Carrots and parsnips like forty.", "timestamp": "",
+         "assistant": "Claude"},
+    ]
+
+    def __init__(self, computer="STUDIO-PC", fail=None):
+        self.computer, self.fail, self.closed = computer, fail, False
+
+    def hello(self):
+        if self.fail is not None:
+            raise self.fail
+        return {"protocol": 1, "app": "The Chat Place", "version": "0.0.0",
+                "computer": self.computer}
+
+    def list_sessions(self):
+        return [dict(s) for s in self.SESSIONS]
+
+    def read_session(self, session_id, limit=None):
+        return {"session": session_id, "title": "Plan the garden beds", "total": 2,
+                "omitted": 0, "messages": [dict(m) for m in self.MESSAGES]}
+
+    def close(self):
+        self.closed = True
+
+
+def d_connect_computer(frame, env):
+    """File, Connect to Computer (#171) as it opens: two recent computers, not connected."""
+    frame.speech.remote_recent_computers = ["studio-pc", "lab-mac.local"]
+    frame._remote_connect = lambda host: ProbeComputer()
+    return frame.on_connect_to_computer
+
+
+def d_connect_computer_chats(frame, env):
+    """Connected to a made-up computer: its chats listed, the first selected."""
+    frame.speech.remote_recent_computers = ["studio-pc"]
+    frame._remote_connect = lambda host: ProbeComputer()
+    return lambda: frame.on_connect_to_computer("studio-pc")
+
+
+def d_connect_computer_failed(frame, env):
+    """A connection ssh refused for an unknown host key: the plain message in Status."""
+    from thechatplace.remote_client import RemoteError
+    frame.speech.remote_recent_computers = ["studio-pc"]
+    frame._remote_connect = lambda host: ProbeComputer(fail=RemoteError(
+        "host_exited", "The host ended. Host key verification failed."))
+    return lambda: frame.on_connect_to_computer("studio-pc")
+
+
 #: name -> (kind, function, what it shows). Order is the order photographed:
 #: main-window states first, then dialogs.
 SURFACES = {
@@ -2897,6 +2964,12 @@ SURFACES = {
     "agent-hand-off": ("dialog", d_agent_hand_off, "An agent conversation's hand-off "
                                                    "(Ctrl+Shift+E): a reply going to the other agent"),
     "rename": ("dialog", d_rename, "Rename Session (wx's own text entry dialog)"),
+    "connect-computer": ("dialog", d_connect_computer,
+                         "File, Connect to Computer as it opens: recent computers, not connected"),
+    "connect-computer-chats": ("dialog", d_connect_computer_chats,
+                               "Connect to Computer, connected: another computer's chats"),
+    "connect-computer-failed": ("dialog", d_connect_computer_failed,
+                                "Connect to Computer when ssh doesn't know the host key"),
     "main-empty": ("window", s_main_start, "Main window with no sessions at all (a first run)"),
 }
 
@@ -3044,6 +3117,9 @@ DIALOG_CLASSES = {
     "agent-new-auto-review": "AgentConversationDialog",
     "agent-hand-off": "RelayDialog",
     "rename": "TextEntryDialog",
+    "connect-computer": "RemoteComputerDialog",
+    "connect-computer-chats": "RemoteComputerDialog",
+    "connect-computer-failed": "RemoteComputerDialog",
 }
 
 #: What a formatted-page surface shows instead where there's no web view

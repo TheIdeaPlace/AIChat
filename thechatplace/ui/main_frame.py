@@ -837,6 +837,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             "backup_schedule": lambda e: self.on_backup_schedule(),
             "restore_from_backup": lambda e: self.on_restore_backup(),
             "export_chats": lambda e: self.on_export_chats(),
+            "connect_to_computer": lambda e: self.on_connect_to_computer(),
             "exit": lambda e: self.Close(),
             "go_to_sessions": lambda e: self.focus_sessions(),
             "go_to_messages": lambda e: self.focus_messages(),
@@ -4948,6 +4949,37 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._refresh_list_in_place()
         self._feedback(f"Remote Control {'on' if on else 'off'} for {info.title}, "
                        "from its next turn.")
+
+    #: How Connect to Computer starts a client: ``remote_client.connect``
+    #: unless a test or the visual probe puts a fake one here.
+    _remote_connect = None
+
+    def on_connect_to_computer(self, host: str = ""):
+        """File, Connect to Computer (#171, prototype): another computer's
+        chats and messages, read-only, over SSH. ssh and the host run on
+        threads; the window closes its connection when it closes."""
+        from .. import remote_client
+        from .remote_computer import RemoteComputerDialog
+
+        def remember(name: str):
+            recent = remote_client.remember(self.speech.remote_recent_computers, name)
+            if recent == self.speech.remote_recent_computers:
+                return
+            self.speech.remote_recent_computers = recent
+            if self.speech.unreadable:
+                return  # never saved over a settings file that couldn't be read (#141)
+            try:
+                self.speech.save()
+            except OSError:
+                pass  # remembered for this run; the next connect tries again
+
+        dialog = RemoteComputerDialog(
+            self, list(self.speech.remote_recent_computers),
+            connect=self._remote_connect or remote_client.connect,
+            say=lambda text, window: self._say(text, window=window),
+            read_message=lambda message, window: self._read_whole_message(message, window, cwd=""),
+            copy=self._copy_text, remember=remember, host=host)
+        self._modal(dialog)
 
     def on_other_machines(self):
         """Chat, Other Machines (Ctrl+Shift+M, #123): your sessions on other

@@ -5,7 +5,9 @@ child process, on this computer or on another one through OpenSSH, and asks
 it things one request at a time, each with a timeout. The command is always
 an argument list, never a string a shell reads.
 
-No wx imports. The window that uses it is milestone 2.
+No wx imports. The window that uses it is ``ui/remote_computer.py`` (File,
+Connect to Computer); what it tells a person when something fails is here
+(``explain``), so it can be tested without one.
 """
 from __future__ import annotations
 
@@ -239,6 +241,117 @@ class HostClient:
         if limit is not None:
             params["limit"] = limit
         return self.request("read_session", params)
+
+
+def connect(host: str) -> HostClient:
+    """The host on ``host``, reached with ssh and started: what File,
+    Connect to Computer uses. Raises RemoteError (a bad name, no ssh) or
+    OSError (ssh couldn't be started). Run it off the UI thread."""
+    return HostClient(ssh_command(host)).start()
+
+
+# -- recent computers -----------------------------------------------------------
+
+#: How many computers Connect to Computer remembers.
+RECENT_COMPUTERS = 10
+
+
+def clean_recent(value) -> List[str]:
+    """The recent computers from the settings file: names ssh would be
+    given, no repeats, newest first, at most ``RECENT_COMPUTERS``. Anything
+    else in the file is dropped."""
+    names = [v.strip() for v in (value if isinstance(value, list) else ())
+             if isinstance(v, str)]
+    return list(dict.fromkeys(n for n in names if valid_host(n)))[:RECENT_COMPUTERS]
+
+
+def remember(recent: Sequence[str], host: str) -> List[str]:
+    """``recent`` with ``host`` first."""
+    return clean_recent([host, *[h for h in recent if h.lower() != host.lower()]])
+
+
+# -- what to tell a person ------------------------------------------------------
+
+#: What ssh writes to stderr, lower case, and what it means: (pattern, kind).
+#: The first that matches wins, so a changed key comes before an unknown one
+#: (ssh says "Host key verification failed." for both).
+_SSH_FAILURES = (
+    ("remote host identification has changed", "key_changed"),
+    ("host key verification failed", "key_unknown"),
+    ("no matching host key", "key_unknown"),
+    ("permission denied", "auth"),
+    ("too many authentication failures", "auth"),
+    ("could not resolve hostname", "unknown_name"),
+    ("name or service not known", "unknown_name"),
+    ("no such host is known", "unknown_name"),
+    ("nodename nor servname", "unknown_name"),
+    ("connection refused", "refused"),
+    ("connection timed out", "unreachable"),
+    ("operation timed out", "unreachable"),
+    ("no route to host", "unreachable"),
+    ("network is unreachable", "unreachable"),
+    ("is not recognized as an internal or external command", "no_app"),
+    ("command not found", "no_app"),
+    ("cannot find the path specified", "no_app"),
+)
+
+
+def ssh_failure(stderr: str) -> str:
+    """Which way ssh failed, from what it wrote, or "" when it doesn't say."""
+    text = (stderr or "").lower()
+    return next((kind for pattern, kind in _SSH_FAILURES if pattern in text), "")
+
+
+def explain(error: BaseException, host: str, stderr: str = "") -> str:
+    """A plain sentence for a failed connection or request: what went wrong
+    and what to do. ``stderr``: everything ssh and the host wrote there."""
+    if isinstance(error, OSError) and not isinstance(error, RemoteError):
+        return f"Couldn't start ssh to reach {host} ({type(error).__name__})."
+    if not isinstance(error, RemoteError):
+        return f"Something went wrong talking to {host} ({type(error).__name__})."
+    code = error.code
+    if code == "hosting_off":
+        from .remote_host import SETTING_LABEL
+        return (f"{host} doesn't let other computers read its chats. On {host}, open The Chat "
+                f"Place's Settings, check \"{SETTING_LABEL}\", then connect again.")
+    if code == "invalid_host":
+        return (f"\"{host}\" isn't a computer name or address ssh can use. Type a name like "
+                "studio-pc, an address, or user@studio-pc.")
+    if code == "ssh_missing":
+        return ("OpenSSH's client (ssh) isn't on this computer. Install OpenSSH Client, "
+                "then try again.")
+    if code == "timeout":
+        return f"{host} stopped answering. Check it's on and awake, then connect again."
+    if code == "bad_response":
+        return (f"{host} answered in a way this copy of The Chat Place doesn't understand. "
+                "Check both computers run the same version.")
+    if code in ("not_supported", "unknown_session"):
+        return error.message
+    kind = ssh_failure(stderr or error.message)
+    if kind == "key_changed":
+        return (f"{host}'s SSH host key has changed since this computer last connected. If "
+                f"you expected that (it was reinstalled), remove the old key with "
+                f"ssh-keygen -R {host} in a terminal, connect once with ssh to accept the "
+                "new one, then try again.")
+    if kind == "key_unknown":
+        return (f"This computer doesn't know {host}'s SSH host key yet: connect once with "
+                f"ssh {host} in a terminal to accept it, then try again.")
+    if kind == "auth":
+        return (f"{host} refused the sign-in. Add this computer's SSH public key to "
+                f"authorized_keys on {host}, then try again.")
+    if kind == "unknown_name":
+        return f"Couldn't find a computer called {host}. Check the name, or use its address."
+    if kind == "refused":
+        return (f"{host} isn't accepting SSH connections. Turn on its OpenSSH server, "
+                "then try again.")
+    if kind == "unreachable":
+        return f"Couldn't reach {host}. Check it's on, awake and on the network."
+    if kind == "no_app":
+        return (f"The Chat Place didn't start on {host}. Install it there, and have its key "
+                "in authorized_keys run The Chat Place with --host-stdio.")
+    if code == "host_exited":
+        return f"The connection to {host} ended. {error.message}".strip()
+    return f"{host} couldn't answer: {error.message}".strip()
 
 
 def _demo(argv: List[str]) -> int:

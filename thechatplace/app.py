@@ -76,6 +76,7 @@ def smoke_test(out_path: str) -> int:
         report["wx"] = wx.version()
         from .ui import main_frame  # noqa: F401 - imported to prove it's bundled
         from .ui import mac_keys  # noqa: F401 - imported only in main(), before the window
+        from .ui import remote_computer  # noqa: F401 - imported by File, Connect to Computer
         from .providers.codex import CodexProvider  # noqa: F401 - no process on import
         report["codex_reader"] = True
         from .providers.codex_runtime import CodexChatRuntime  # noqa: F401
@@ -237,6 +238,14 @@ def smoke_test(out_path: str) -> int:
         report["session_tools"] = session_tools_mcp.self_test()
     except Exception as exc:  # noqa: BLE001
         problems.append(f"session tools server: {exc}")
+    # Reading this computer's chats from another (#171, prototype): the host
+    # answers hello in-process, and as a child on its stdin and stdout, as
+    # another computer starts it; the client File, Connect to Computer uses.
+    try:
+        from . import remote_client, remote_host  # noqa: F401 - imported lazily
+        report["remote_host"] = remote_host.self_test()
+    except Exception as exc:  # noqa: BLE001
+        problems.append(f"remote host: {exc}")
     lookup = platform_paths.find_claude()
     report["claude"] = lookup.path or lookup.problem
     report["data_outside_install"] = updater.data_is_outside_install_dir()

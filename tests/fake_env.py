@@ -104,6 +104,13 @@ def install(root: Path, patch, formatted_view: bool = False) -> dict:
     patch(platform_paths, "live_sessions_dir", lambda: live)
     patch(platform_paths, "projects_dir", lambda: projects)
     patch(speech, "DEFAULT_SETTINGS_PATH", root / "speech.json")
+    # Never real ssh from File, Connect to Computer (#171): a test gives the
+    # window a fake host of its own.
+    from thechatplace import remote_client
+
+    def no_ssh(host):
+        raise remote_client.RemoteError("ssh_missing", "Tests never run ssh.")
+    patch(remote_client, "connect", no_ssh)
     # The Chat Place's own files (groups.json) go here, never in the real %APPDATA%.
     patch(platform_paths, "app_data_dir", lambda: root / "appdata")
     # Nor the real home folder, where New Session's folder picker starts.

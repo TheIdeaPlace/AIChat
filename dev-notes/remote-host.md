@@ -1,8 +1,9 @@
 # Reading another computer's chats: the host and client prototype (#171)
 
-Milestone 1 of the prototype planned on #171 ("Prototype plan (decided 2026-12-03)"), on the
-`experiment/remote-host` branch. Not for merging as is: it proves the shape before the full build
-is planned. No window yet.
+Milestones 1 and 2 of the prototype planned on #171 ("Prototype plan (decided 2026-12-03)"), on
+the `experiment/remote-host` branch. Not for merging as is: it proves the shape before the full
+build is planned. Milestone 1 is the host and client; milestone 2 adds the window (File, Connect
+to Computer), the Settings check box and the smoke test's check, below.
 
 ## Pieces
 
@@ -17,8 +18,52 @@ is planned. No window yet.
 - `platform_paths.computer_name()` and `platform_paths.ssh_program()` (Windows' own
   `System32\OpenSSH\ssh.exe` first, then PATH).
 - The setting `remote_hosting_enabled` in the app's settings file (`speech.json` in the app's data
-  folder, `SpeechSettings`). Off by default; only a JSON `true` turns it on. Nothing in the window
-  sets it yet.
+  folder, `SpeechSettings`). Off by default; only a JSON `true` turns it on. Settings has its check
+  box (below). `remote_recent_computers` keeps Connect to Computer's recent computers, newest
+  first, at most 10, each checked as a name ssh can be given (`remote_client.clean_recent`).
+
+## The window (milestone 2)
+
+- **File, Connect to Computer...** (`commands.py`: `connect_to_computer`, access key M, no
+  shortcut key; `MainFrame.on_connect_to_computer`). One modal dialog,
+  `ui/remote_computer.py`'s `RemoteComputerDialog`, in Tab order: Computer (a combo box of the
+  recent computers, the newest filled in), Connect, Chats, Read, Messages, Show tool activity,
+  Status (a read-only box, so it can be read again) and Close. Escape closes it.
+- Focus starts on Computer. Enter there connects; once connected the title is "Chats on <name>,
+  read-only" (the name the host gave in `hello`) and focus moves to Chats, the first selected.
+  Enter (or Read) on a chat reads its newest 200 messages into Messages, focus there on the newest;
+  Enter on a message opens it in full (the window's own reader, formatted or plain, as Settings
+  says), Ctrl+C copies it. Tool activity is hidden unless Show tool activity is checked.
+- Connecting, connected, failed and lost are put in Status and announced through the window's
+  `_say`. A failure is one plain sentence about what to do (`remote_client.explain`), worked out
+  from the error code and everything ssh wrote to stderr: hosting off ("On <computer>, open The
+  Chat Place's Settings, check ..."), an unknown or changed host key, a refused sign-in, an
+  unknown name, a refused or unreachable connection, The Chat Place not starting there, no ssh.
+- **Threads and lifetime.** ssh is started and every request made on a thread; results come back
+  only through `wx.CallAfter`, and are dropped when the window has gone or another computer was
+  chosen since. The connection lives in a holder apart from the window: `Destroy` and the
+  window's own destroy event (by id) close it, off the UI thread. A connection that finishes
+  starting after the window closed is closed as it's handed back (`_Connection.adopt`). A failure
+  that ends the connection closes the client on its thread first, so all of ssh's stderr is there
+  to explain it. A refused request (`not_supported`, `unknown_session`) keeps the connection.
+- Not noticed until the next request: a host that ends while nothing is being asked. One request
+  at a time; Read while another is out says so and does nothing.
+- **Settings**: a check box, off by default, whose label is its spoken name and says what it
+  allows: "Let other computers read this computer's chats, read-only, over SSH. Anyone who can
+  sign in to this computer with an SSH key you've added can then read all of its chats". No
+  access key (every letter is taken in Settings). The host's `hosting_off` answer names it.
+- **Smoke test**: `--smoke-test` reports `remote_host`: the host answers `hello` in-process, and
+  started as a child (`local_command()`: the built app with `--host-stdio`) answers on its stdin
+  and stdout, `hosting_off` (the usual answer where builds run) or `hello`. `remote_host`,
+  `remote_client` and `ui.remote_computer` are named with `--hidden-import` in the four
+  PyInstaller command lines, though static analysis finds them too.
+- **Probe**: `connect-computer`, `connect-computer-chats` and `connect-computer-failed` in
+  `tools/ui_probe.py`, on a made-up host (`ProbeComputer`), no ssh. `fake_env` replaces
+  `remote_client.connect` with one that refuses, so no test or probe run can start ssh. Orca's
+  steps open it, Tab to Connect and Escape out.
+- Tests: `tests/test_ui_remote_computer.py` (windows; CI only) and the windowless ones in
+  `tests/test_remote_host.py` (recent computers, the settings round trip, every explanation, the
+  smoke test's check against a child host).
 
 ## Protocol (version 1)
 
@@ -77,18 +122,16 @@ A child process can't be monkeypatched, so it's pointed at temporary folders thr
 environment variables the app already reads: `APPDATA`, `LOCALAPPDATA`, `XDG_CONFIG_HOME`, `HOME`,
 `USERPROFILE` and `CLAUDE_CONFIG_DIR`. Nothing test-only was added to the app.
 
-## Milestone 2 needs
+## Still to do for milestone 2
 
-- File, Connect to Computer: a read-only window with the other computer's list and, on Enter, its
-  messages; a visual-probe surface and a keyboard walk per CLAUDE.md. The list and read run on a
-  thread and come back through `wx.CallAfter`.
+- The window's keyboard walk in the test VM (Tab and Shift+Tab all the way round, Enter, Escape)
+  and the visual probe's pictures of its three surfaces, per CLAUDE.md.
 - OpenSSH server in the test VM, and a key in its `authorized_keys` locked to the host:
   `command="<path to TheChatPlace.exe> --host-stdio",restrict ssh-ed25519 ...`. With `command=`
   the remote words the client sends are ignored, so a path with spaces on the other computer is
   no problem (the client refuses spaces in the words it sends).
 - A built app must be able to use stdin and stdout without a console (the Windows build is
-  `--noconsole`); the host opens descriptors 0 and 1 as the session tools server does, but this
-  hasn't been tried in a built app. Add a host check to `--smoke-test`.
+  `--noconsole`); the smoke test's check (above) proves it on the next build of this branch.
 - Host keys: `BatchMode=yes` refuses an unknown host key, so the first connection needs the key
   accepted outside the app (or in-app host-key confirmation, which is later).
 - Codex reading needs the host to start Codex's app-server, or a reader that works without it.

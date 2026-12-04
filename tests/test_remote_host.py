@@ -473,5 +473,109 @@ def test_child_host_refuses_to_start_with_hosting_off(tmp_path):
         with pytest.raises(RemoteError) as caught:
             client.hello()
     assert caught.value.code == remote_host.HOSTING_OFF
-    assert remote_host.SETTING in caught.value.message
+    assert remote_host.SETTING_LABEL in caught.value.message
     assert client.close() == 3
+
+
+# -- the smoke test's check -------------------------------------------------------
+
+@pytest.mark.parametrize("hosting, child", [(False, "hosting_off"), (True, "hello")])
+def test_self_test_answers_in_process_and_as_a_child(tmp_path, hosting, child):
+    # Either answer from the child proves its stdin and stdout work.
+    env = _child_env(_synthetic_computer(tmp_path), hosting=hosting)
+    assert remote_host.self_test(timeout=60, env=env) == {
+        "protocol": remote_host.PROTOCOL_VERSION, "in_process": "hello", "child": child}
+
+
+def test_self_test_fails_when_the_child_cannot_answer(monkeypatch):
+    monkeypatch.setattr(remote_client, "local_command",
+                        lambda: [sys.executable, "-c", "import sys; sys.exit(5)"])
+    with pytest.raises(RuntimeError, match="child process"):
+        remote_host.self_test(timeout=30)
+
+
+# -- recent computers and the settings file ---------------------------------------
+
+def test_recent_computers_keep_only_names_ssh_can_use():
+    assert remote_client.clean_recent(
+        ["studio-pc", " lab-mac.local ", "-oProxyCommand=x", "two words", 7, "studio-pc",
+         "me@studio-pc", ""]) == ["studio-pc", "lab-mac.local", "me@studio-pc"]
+    assert remote_client.clean_recent("studio-pc") == []
+    assert remote_client.clean_recent(None) == []
+    many = [f"pc-{i}" for i in range(15)]
+    assert remote_client.clean_recent(many) == many[:remote_client.RECENT_COMPUTERS]
+
+
+def test_remembering_puts_a_computer_first_once():
+    assert remote_client.remember(["a-pc", "b-pc", "c-pc"], "b-pc") == ["b-pc", "a-pc", "c-pc"]
+    assert remote_client.remember(["A-PC"], "a-pc") == ["a-pc"]
+    full = [f"pc-{i}" for i in range(remote_client.RECENT_COMPUTERS)]
+    assert remote_client.remember(full, "new-pc") == ["new-pc"] + full[:-1]
+
+
+def test_hosting_and_recent_computers_round_trip_through_the_settings_file(tmp_path):
+    path = tmp_path / "speech.json"
+    assert SpeechSettings.load(path).remote_recent_computers == []
+    settings = SpeechSettings(remote_hosting_enabled=True,
+                              remote_recent_computers=["studio-pc", "me@lab-mac.local"])
+    settings.save(path)
+    loaded = SpeechSettings.load(path)
+    assert loaded.remote_hosting_enabled is True
+    assert loaded.remote_recent_computers == ["studio-pc", "me@lab-mac.local"]
+    path.write_text(json.dumps({"remote_recent_computers": ["ok-pc", "-bad", {"x": 1}]}),
+                    encoding="utf-8")
+    assert SpeechSettings.load(path).remote_recent_computers == ["ok-pc"]
+
+
+# -- what a person is told ----------------------------------------------------------
+
+def _explained(code, message="", stderr=""):
+    return remote_client.explain(RemoteError(code, message), "studio-pc", stderr)
+
+
+def test_hosting_off_says_what_to_turn_on_over_there():
+    text = _explained("hosting_off", "Hosting is off on this computer.")
+    assert "On studio-pc" in text and "Settings" in text and remote_host.SETTING_LABEL in text
+
+
+@pytest.mark.parametrize("stderr, words", [
+    ("Host key verification failed.", "connect once with ssh studio-pc in a terminal"),
+    ("No ED25519 host key is known for studio-pc and you have requested strict checking.\r\n"
+     "Host key verification failed.", "doesn't know studio-pc's SSH host key yet"),
+    ("@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@\nHost key verification failed.",
+     "ssh-keygen -R studio-pc"),
+    ("me@studio-pc: Permission denied (publickey,password,keyboard-interactive).",
+     "authorized_keys on studio-pc"),
+    ("ssh: Could not resolve hostname studio-pc: No such host is known.",
+     "Couldn't find a computer called studio-pc"),
+    ("ssh: connect to host studio-pc port 22: Connection refused", "OpenSSH server"),
+    ("ssh: connect to host studio-pc port 22: Connection timed out", "on the network"),
+    ("'thechatplace' is not recognized as an internal or external command,",
+     "The Chat Place didn't start on studio-pc"),
+    ("bash: line 1: thechatplace: command not found", "--host-stdio"),
+])
+def test_ssh_failures_say_what_to_do(stderr, words):
+    assert words in _explained("host_exited", "The host ended.", stderr)
+
+
+def test_without_stderr_the_clients_message_is_read():
+    # The client's host_exited message carries ssh's last line.
+    assert "OpenSSH server" in _explained(
+        "host_exited", "The host ended. ssh: connect to host studio-pc port 22: Connection refused")
+
+
+@pytest.mark.parametrize("error, words", [
+    (RemoteError("timeout", "No answer in 30 seconds."), "stopped answering"),
+    (RemoteError("ssh_missing", ""), "Install OpenSSH Client"),
+    (RemoteError("invalid_host", ""), "isn't a computer name"),
+    (RemoteError("bad_response", ""), "same version"),
+    (RemoteError("not_supported", "Reading this provider's chats isn't supported yet."),
+     "isn't supported yet"),
+    (RemoteError("host_exited", "The host ended. Something else."), "The connection to studio-pc ended"),
+    (FileNotFoundError(2, "ssh.exe"), "Couldn't start ssh"),
+    (ValueError("x"), "Something went wrong"),
+])
+def test_other_failures_are_plain_sentences(error, words):
+    text = remote_client.explain(error, "studio-pc")
+    assert words in text
+    assert "Traceback" not in text and "Errno" not in text

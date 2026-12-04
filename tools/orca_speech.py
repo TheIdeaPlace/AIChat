@@ -470,6 +470,13 @@ STEPS = [
     Step("Space chooses the chat", ["space"], expect=["Export", "1 of"]),
     Step("Export Chats closed, back in the messages", ["Escape"],
          expect=["Messages in Visual probe"]),
+    # File, Connect to Computer (#171, prototype): it opens on the Computer
+    # box, Tab goes to Connect, and Escape comes back. No ssh here.
+    Step("Connect to Computer", ["alt+f", "m"], expect=["Connect to Computer", "Computer"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("Connect to Computer, Connect", ["Tab"], expect=["Connect", "push button"]),
+    Step("Connect to Computer closed, back in the messages", ["Escape"],
+         expect=["Messages in Visual probe"]),
     # Chat, Stop Background Task (#468, #596), opened by the trigger once the
     # open chat's turn has background work, which only the trigger can make.
     Step("Stop Background Task", [], trigger="background",

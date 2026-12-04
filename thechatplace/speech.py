@@ -306,9 +306,10 @@ class SpeechSettings:
     #: unless chosen.
     express_order: str = field(default_factory=_default_express_order)
     #: Let another computer read this one's chats through
-    #: ``--host-stdio`` (#171, prototype). Off unless turned on; nothing in
-    #: the window sets it yet.
+    #: ``--host-stdio`` (#171, prototype). Off unless turned on in Settings.
     remote_hosting_enabled: bool = False
+    #: File, Connect to Computer's recent computers (#171), newest first.
+    remote_recent_computers: List[str] = field(default_factory=list)
 
     def includes_codex(self) -> bool:
         """Only a found native CLI enables discovery, even with an explicit on."""
@@ -455,6 +456,8 @@ class SpeechSettings:
         settings.express_order = clean_order(raw.get("express_order"))
         # Only a real true turns hosting on (#171): anything else is off.
         settings.remote_hosting_enabled = raw.get("remote_hosting_enabled") is True
+        from .remote_client import clean_recent
+        settings.remote_recent_computers = clean_recent(raw.get("remote_recent_computers"))
         return settings
 
     #: True when settings.json was there but couldn't be read, so these are

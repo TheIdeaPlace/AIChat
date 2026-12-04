@@ -69,6 +69,8 @@ MENU_BAR: Tuple[Menu, ...] = (
         # Agent conversations (#248).
         Command("new_agent_conversation", "New &Agent Conversation...", "Ctrl+Shift+G"),
         Command("continue_here", "&Continue Here...", "Ctrl+Shift+N"),
+        # Another computer's chats, read-only over SSH (#171, prototype).
+        Command("connect_to_computer", "Connect to Co&mputer..."),
         SEPARATOR,
         Command("export_session", "&Export Session...", "Ctrl+E"),
         # Many chats as files (#461).

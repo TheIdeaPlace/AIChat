@@ -70,6 +70,9 @@ INTERNAL = "internal_error"
 
 #: The setting, in the app's settings file, that lets this computer host.
 SETTING = "remote_hosting_enabled"
+#: How Settings names it, which the hosting-off answer repeats so the other
+#: computer can say what to turn on.
+SETTING_LABEL = "Let other computers read this computer's chats"
 
 
 class RequestError(Exception):
@@ -323,6 +326,34 @@ def hosting_enabled(settings_path=None) -> bool:
     return SpeechSettings.load(settings_path).remote_hosting_enabled
 
 
+def self_test(timeout: float = 60.0, env: Optional[Dict[str, str]] = None) -> dict:
+    """For the built app's ``--smoke-test``: the host answers ``hello``
+    in-process, and started as another computer starts it (this app with
+    ``--host-stdio``, as a child) it answers on its stdin and stdout, which a
+    Windows app built without a console must open itself. Hosting is
+    normally off where the smoke test runs, so "hosting_off" is a good
+    answer from the child too: it proves the pipes work. Raises
+    RuntimeError with what went wrong."""
+    hello = Host(collect=lambda: [], read=lambda info: None, computer="smoke-test").handle_line(
+        json.dumps({"id": 1, "op": "hello"}).encode("utf-8"))
+    if not hello.get("ok") or hello["result"].get("protocol") != PROTOCOL_VERSION:
+        raise RuntimeError(f"the host didn't answer hello in-process: {hello}")
+    from .remote_client import HostClient, RemoteError, local_command
+    client = HostClient(local_command(), timeout=timeout, env=env)
+    try:
+        try:
+            answer = "hello" if client.hello().get("protocol") == PROTOCOL_VERSION else "other"
+        except RemoteError as exc:
+            if exc.code != HOSTING_OFF:
+                raise RuntimeError(f"the host as a child process: {exc}") from None
+            answer = HOSTING_OFF
+    finally:
+        client.close()
+    if answer == "other":
+        raise RuntimeError("the host as a child process answered hello with another protocol")
+    return {"protocol": PROTOCOL_VERSION, "in_process": "hello", "child": answer}
+
+
 def main(argv: List[str]) -> int:
     # The session tools server's: a built Windows app has no console, so
     # the pipes are opened from file descriptors 0 and 1.
@@ -336,7 +367,8 @@ def main(argv: List[str]) -> int:
     if not hosting_enabled():
         write(writer, error_response(
             None, HOSTING_OFF,
-            f"Hosting is off on this computer. Set {SETTING} to true in The Chat Place's settings to allow it."))
+            f"Hosting is off on this computer. Check \"{SETTING_LABEL}\" in The Chat Place's "
+            "Settings to allow it."))
         return 3
     serve(Host(), reader, writer)
     return 0
