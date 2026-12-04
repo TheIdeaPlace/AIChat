@@ -153,6 +153,7 @@ GOLDEN = [
     ('View', 'Go to &Sessions\tCtrl+1'),
     ('View', 'Go to &Messages\tCtrl+2'),
     ('View', 'Go to &Reply\tCtrl+3'),
+    ('View', '&Go to Express\tCtrl+4'),
     ('View', 'Go to Status &Bar\tCtrl+9'),
     ('View', '---'),
     ('View', 'S&ort Sessions'),

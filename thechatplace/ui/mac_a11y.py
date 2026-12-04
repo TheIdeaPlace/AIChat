@@ -228,6 +228,23 @@ def set_static_text(window, text: str) -> bool:
         return False
 
 
+def key_is_repeating() -> bool:
+    """Whether the key being handled now is one held down, repeating (#824).
+    The menu bar takes a Command key before wx sees it, so only AppKit can
+    say. False off a Mac, or when it isn't a key (a menu item chosen)."""
+    if not IS_MACOS or _runtime() is None:
+        return False
+    try:
+        app = _send(_runtime().objc_getClass(b"NSApplication"), "sharedApplication")
+        event = _send(ctypes.c_void_p(app), "currentEvent") if app else None
+        # isARepeat is only for key events: NSEventTypeKeyDown is 10.
+        return bool(event and _send(ctypes.c_void_p(event), "type",
+                                    restype=ctypes.c_ulong) == 10
+                    and _send(ctypes.c_void_p(event), "isARepeat", restype=ctypes.c_bool))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def activate_app() -> bool:
     """Make The Chat Place the active app. True if it was asked to.
 
