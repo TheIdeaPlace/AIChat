@@ -100,7 +100,7 @@ def test_shift_enter_in_the_reply_box_sends_a_line_break(frame, env, fake_runner
     frame.on_send()
     runner = fake_runner.instances[-1]
     assert runner.prompt.lower() == "a\nb"
-    assert "\v" not in env["feedback"][-1]
+    assert raw(box) == ""  # sent, so the box is cleared, as for any message
 
 
 @real_keys

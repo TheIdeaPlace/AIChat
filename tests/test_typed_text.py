@@ -53,7 +53,12 @@ def _calls(source: str):
 
 def test_every_box_you_type_in_is_a_typing_box():
     """A new editable rich box made as a plain wx.TextCtrl would bring the
-    vertical tab back: rich ones you can type in are TypingBoxes."""
+    vertical tab back: rich ones you can type in are TypingBoxes.
+
+    It reads the source, so it finds only literal ``wx.TextCtrl(...)`` calls
+    and lines setting a style with TE_RICH: not a read-only rich box made
+    editable later with ``SetEditable(True)`` (there's none today), nor a
+    style built some other way."""
     found = []
     for path in sorted(UI.glob("*.py")):
         if path.name == "typing_box.py":
