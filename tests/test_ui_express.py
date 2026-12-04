@@ -12,7 +12,7 @@ from fake_env import add_transcript, pump, status_field  # noqa: E402
 from records import assistant_block, text_block, user_text  # noqa: E402
 from thechatplace import express as express_text  # noqa: E402
 from thechatplace.express import EXPRESS_KEY  # noqa: E402
-from thechatplace.sessions import SORT_VALUES  # noqa: E402
+from thechatplace.sessions import SORT_VALUES, sort_sessions  # noqa: E402
 from thechatplace.ui import express as express_ui  # noqa: E402
 from thechatplace.ui.dialogs import ExpressReplyDialog  # noqa: E402
 
@@ -116,7 +116,8 @@ def test_enter_opens_the_list_on_its_first_chat(frame, env):
     turn_on(frame)
     open_express(frame)
     assert frame.chat_list.GetCount() == 3 and frame.chat_list.GetSelection() == 0
-    # Needs you first, then working, then the rest, unless Sort Express says.
+    # In the session list's order (#848), here by status: needs you first,
+    # then working, then the rest.
     rows = [frame._express_rows[k] for k in frame._express_keys]
     assert [r.key for r in rows] == [r.key for r in sort_sessions(rows, SORT_STATUS)]
     quiet = frame._express_rows[next(k for k in frame._express_keys
@@ -184,6 +185,30 @@ def test_sort_express_reorders_on_the_same_chat_and_is_kept(frame, env):
     frame.on_sort_express(express_text.ORDER_LIST)
     settle(frame)
     assert frame._list_keys == before
+    # Back in the session list's order.
+    rows = [frame._express_rows[k] for k in frame._express_keys]
+    assert [r.key for r in rows] == [r.key for r in sort_sessions(rows, frame.speech.session_order)]
+
+
+def test_sort_sessions_resorts_an_express_that_follows_it(frame, env):
+    """With Sort Express on Same as the Session List (#848), choosing another
+    order in Sort Sessions puts Express in it at once, on the same chat, even
+    with you in Express's list, where a refresh holds the order still. An
+    Express with an order of its own stays as it is."""
+    from thechatplace.sessions import SORT_OLDEST
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    frame.chat_list.SetFocus()
+    row_of(frame, "Quiet one")
+    frame.on_sort(SORT_OLDEST)
+    times = [frame._express_rows[k].last_activity_ms for k in frame._express_keys]
+    assert times == sorted(times)
+    assert frame._express_rows[frame._express_keys[frame.chat_list.GetSelection()]].title == "Quiet one"
+    frame.on_sort_express("title")
+    by_title = list(frame._express_keys)
+    frame.on_sort("newest")
+    assert frame._express_keys == by_title
 
 
 def _set_chat(frame, title, **changes):

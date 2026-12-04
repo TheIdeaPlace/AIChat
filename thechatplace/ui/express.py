@@ -461,8 +461,8 @@ class ExpressView:
     #   isn't read again for a clock tick as you come back from a dialog.
     # - The order: held while you're in the list or a dialog is open over it,
     #   as you come straight back to your place. With another app in front,
-    #   or you elsewhere in the window, it's put in order, so what needs you
-    #   is first when you return; your chat is still the one selected.
+    #   or you elsewhere in the window, it's put in its order (Sort Express)
+    #   for when you return; your chat is still the one selected.
     # - The list's name: the focus, rightly. A screen reader says a focused
     #   control's new name at once, so it waits for you to leave.
 

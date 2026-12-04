@@ -583,7 +583,7 @@ STEPS = [
     Step("New Session closed again", ["Escape"], expect=["Fix the flaky upload test"]),
     # Express (#737), turned on as View, Express does: the session list's
     # first row. Enter opens it on its first chat, Down reads the next, View,
-    # Sort Express sorts it by name (a radio submenu), R opens a reply box
+    # Sort Express sorts it by folder (a radio submenu), R opens a reply box
     # named for that chat, Escape closes it, and Escape again goes back to
     # the Express row. Then it's off again.
     Step("Express on, back to the session list", ["ctrl+1"], trigger="express-on",
@@ -606,7 +606,7 @@ STEPS = [
     Step("Enter in it starts a new line", ["z", "e", "b", "r", "a", "Return", "o", "x", "Up"],
          expect=["zebra"], refuse=["Type a message first", "Messages in Express", "working"]),
     Step("reply box closed, back in Express", ["Escape"], expect=["Express"]),
-    # R on a desktop app chat (first by name): why it can't be replied to,
+    # R on a desktop app chat (first by folder): why it can't be replied to,
     # Cancel focused, and Escape closes it (bld02).
     Step("Home, the desktop app chat", ["Home"], expect=["Fix the flaky upload test"]),
     Step("R, can't be replied to here", ["r"], expect=["Cancel"],
