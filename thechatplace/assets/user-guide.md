@@ -760,9 +760,9 @@ not a bill.
   opinion, Debate, and Plan and do are ready-made.
 - **Seeing what every chat is doing:** turn on **Express** with View, Express (Alt+V, X). A row at the
   top of the session list says how many chats need you and how many are working; Enter on it lists
-  them, chats that need you first, each with what it's doing and its newest line. Enter opens one, R
-  replies to it in a box named for it, and Escape goes back. View, Sort Express (Alt+V, P) sorts it
-  the same as the session list, or by name, instead. Once it's on, **Ctrl+4** (View, Go to Express)
+  them, in the session list's order, each with what it's doing and its newest line. Enter opens one, R
+  replies to it in a box named for it, and Escape goes back. View, Sort Express (Alt+V, P) gives it
+  an order of its own instead, newest first, say. Once it's on, **Ctrl+4** (View, Go to Express)
   goes to Express from anywhere in the window, and pressed again there goes back to where you were:
   the same chat, on the same message or in the reply box. See "Express" in the README for the rest.
 - **Checking in when you're away:** Session, Remote Control lets you follow a chat started here on
