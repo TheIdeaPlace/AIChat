@@ -2105,6 +2105,28 @@ def git_has_submodules(folder: str) -> bool:
     return any(entry.startswith(b"160000 ") for entry in output.split(b"\0"))
 
 
+def computer_name() -> str:
+    """This computer's name, as another computer reading its chats is told
+    it (#171): Windows' COMPUTERNAME, else the host name."""
+    if sys.platform == "win32" and os.environ.get("COMPUTERNAME"):
+        return os.environ["COMPUTERNAME"]
+    import socket
+    return socket.gethostname() or "this computer"
+
+
+def ssh_program() -> Optional[str]:
+    """OpenSSH's client, for reaching another computer's chats (#171), or
+    None when it isn't installed. On Windows, the one Windows ships (an
+    optional feature, on by default since Windows 10 1809) before anything
+    else on PATH."""
+    import shutil
+    if sys.platform == "win32":
+        builtin = _windows_program("System32", "OpenSSH", "ssh.exe")
+        if os.path.isfile(builtin):
+            return builtin
+    return shutil.which("ssh")
+
+
 def hidden_window_flags() -> int:
     """creationflags that keep a console window from flashing up on Windows."""
     if sys.platform == "win32":

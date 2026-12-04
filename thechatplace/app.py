@@ -310,6 +310,15 @@ def main(argv: Optional[list] = None) -> int:
         except Exception:  # noqa: BLE001 - recorded where the app's errors go
             log_exception(*sys.exc_info(), "session tools server")
             return 1
+    if argv[:1] == ["--host-stdio"]:
+        # Another computer reading this one's chats (#171, prototype): no
+        # window, no updater, nothing on stdout but the protocol.
+        from . import remote_host
+        try:
+            return remote_host.main(argv[1:])
+        except Exception:  # noqa: BLE001 - recorded where the app's errors go
+            log_exception(*sys.exc_info(), "remote host")
+            return 1
     # Linux, built app: what it starts gets the system's libraries.
     platform_paths.restore_system_library_path()
     from . import links

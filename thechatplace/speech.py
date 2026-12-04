@@ -305,6 +305,10 @@ class SpeechSettings:
     #: View, Sort Express: one of ``express.ORDER_VALUES``, needs you first
     #: unless chosen.
     express_order: str = field(default_factory=_default_express_order)
+    #: Let another computer read this one's chats through
+    #: ``--host-stdio`` (#171, prototype). Off unless turned on; nothing in
+    #: the window sets it yet.
+    remote_hosting_enabled: bool = False
 
     def includes_codex(self) -> bool:
         """Only a found native CLI enables discovery, even with an explicit on."""
@@ -449,6 +453,8 @@ class SpeechSettings:
             clean_express_fields(raw.get("express_fields")), "express_order" not in raw)
         from .express import clean_order
         settings.express_order = clean_order(raw.get("express_order"))
+        # Only a real true turns hosting on (#171): anything else is off.
+        settings.remote_hosting_enabled = raw.get("remote_hosting_enabled") is True
         return settings
 
     #: True when settings.json was there but couldn't be read, so these are
