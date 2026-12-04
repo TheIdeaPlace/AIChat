@@ -596,10 +596,10 @@ STEPS = [
     Step("Tab, the note on replying", ["Tab"], expect=["About replying", "Press R"],
          refuse=["unlabeled", "unlabelled"]),
     Step("Shift+Tab, back to the chat", ["shift+Tab"], expect=["active"]),
-    Step("View, Sort Express", ["alt+v", "p"], expect=["Needs You First"],
+    Step("View, Sort Express", ["alt+v", "p"], expect=["Same as the Session List"],
          refuse=["unlabeled", "unlabelled"]),
-    Step("By Name, the last order", ["End"], expect=["By Name"]),
-    Step("choosing it sorts Express", ["Return"], expect_dbus=["Express sorted by name"]),
+    Step("By Folder, the last order", ["End"], expect=["By Folder"]),
+    Step("choosing it sorts Express", ["Return"], expect_dbus=["Express sorted by folder"]),
     Step("R, the reply box for that chat", ["r"], expect=["Reply to", "Ctrl+Enter sends"],
          refuse=["unlabeled", "unlabelled"]),
     # Enter starts a new line, as in the reply box: Up is back on the first.

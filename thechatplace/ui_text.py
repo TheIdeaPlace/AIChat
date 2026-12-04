@@ -197,7 +197,8 @@ SHORTCUTS = [
         ("Alt+V, X", "Express on or off: one row at the top of the session list that lists "
                      "what each chat the list is showing is doing, for the chats with the "
                      "newest activity (Settings sets how many)"),
-        ("Alt+V, P", "Sort Express: needs you first, the same as the session list, or by name"),
+        ("Alt+V, P", "Sort Express: the same as the session list, or any order the session "
+                     "list has"),
         ("Ctrl+4", "Go to Express from anywhere in the window; in Express, back to where you were"),
         ("Enter on the Express row", "Open Express in the messages, on its first chat"),
         ("Up, Down, Home and End in Express", "Move between the chats, each read with what "

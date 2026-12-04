@@ -160,19 +160,27 @@ def test_sort_express_reorders_on_the_same_chat_and_is_kept(frame, env):
     frame.chat_list.SetFocus()
     row_of(frame, "Quiet one")
     items = frame.express_sort_items
-    assert items[express_text.ORDER_NEEDS_YOU].IsChecked()
+    # Every order Sort Sessions has, after the session list's own (#848),
+    # which it starts on.
+    assert list(items) == express_text.ORDER_VALUES
+    assert items[express_text.ORDER_LIST].IsChecked()
     env["feedback"].clear()
-    frame.on_sort_express(express_text.ORDER_NAME)
+    frame.on_sort_express("title")
     titles = [frame._express_rows[k].title for k in frame._express_keys]
     assert titles == sorted(titles, key=str.casefold)
     assert frame._express_rows[frame._express_keys[frame.chat_list.GetSelection()]].title == "Quiet one"
-    assert items[express_text.ORDER_NAME].IsChecked()
-    assert env["feedback"][-1] == "Express sorted by name."
-    assert frame.speech.express_order == express_text.ORDER_NAME
-    frame.on_sort_express(express_text.ORDER_NAME)
-    assert env["feedback"][-1] == "Express is already sorted by name."
-    # The session list's own order is untouched by it.
+    assert items["title"].IsChecked()
+    assert env["feedback"][-1] == "Express sorted by title."
+    assert frame.speech.express_order == "title"
+    frame.on_sort_express("title")
+    assert env["feedback"][-1] == "Express is already sorted by title."
+    # Newest first in Express, whatever the session list's order; the
+    # session list's own order is untouched by it.
     before = list(frame._list_keys)
+    frame.on_sort_express("newest")
+    times = [frame._express_rows[k].last_activity_ms for k in frame._express_keys]
+    assert times == sorted(times, reverse=True)
+    assert env["feedback"][-1] == "Express sorted newest first."
     frame.on_sort_express(express_text.ORDER_LIST)
     settle(frame)
     assert frame._list_keys == before
@@ -232,7 +240,7 @@ def test_sorting_keeps_you_on_a_chat_no_longer_one_of_the_newest(frame, env):
     frame.speech.express_count = 1
     frame._express_fill(frozen=True)  # kept, frozen, though not the newest one
     assert on.key in frame._express_keys
-    frame.on_sort_express(express_text.ORDER_NAME)
+    frame.on_sort_express("title")
     assert on.key in frame._express_keys
     assert frame._express_keys[frame.chat_list.GetSelection()] == on.key
 

@@ -15,24 +15,25 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Iterable, List, Optional, Sequence
 
-from .sessions import (FIELD_LAST_MESSAGE, FIELD_LAST_REPLY, FIELD_TITLE, NEEDS_YOU, SORT_STATUS, SORT_TITLE,
-                       WORKING, SessionInfo, sort_sessions)
+from .sessions import (FIELD_LAST_MESSAGE, FIELD_LAST_REPLY, FIELD_TITLE, NEEDS_YOU, SORT_ORDERS,
+                       SORT_SPOKEN, SORT_TITLE, WORKING, SessionInfo, sort_sessions)
 
-#: Express's own orders (View, Sort Express), as (value, menu label). Saved
-#: as ``SpeechSettings.express_order``; never rename a value.
-ORDER_NEEDS_YOU = "needs_you"
+#: Express's own orders (View, Sort Express), as (value, menu label): the
+#: session list's, or any order Sort Sessions has (#848), whose values are
+#: ``sessions.SORT_VALUES``. Saved as ``SpeechSettings.express_order``; never
+#: rename a value.
 ORDER_LIST = "list"
-ORDER_NAME = "name"
-ORDERS = [
-    (ORDER_NEEDS_YOU, "Needs You &First (then working, then the rest)"),
-    (ORDER_LIST, "&Same as the Session List"),
-    (ORDER_NAME, "By &Name (A to Z)"),
-]
+ORDERS = [(ORDER_LIST, "Same as the Session &List")] + list(SORT_ORDERS)
 ORDER_VALUES = [value for value, _label in ORDERS]
-DEFAULT_ORDER = ORDER_NEEDS_YOU
-#: Said after choosing one: "Express sorted by name."
-ORDER_SPOKEN = {ORDER_NEEDS_YOU: "needs you first", ORDER_LIST: "the same as the session list",
-                ORDER_NAME: "by name"}
+#: Express follows the order already chosen for the session list until
+#: another is chosen for it.
+DEFAULT_ORDER = ORDER_LIST
+#: Said after choosing one: "Express sorted newest first."
+ORDER_SPOKEN = {ORDER_LIST: "the same as the session list", **SORT_SPOKEN}
+#: Orders saved by 0.6.5's test builds, before #848: Needs You First was the
+#: default, and settings are saved whole, so it says nothing about a choice;
+#: By Name is By Title now.
+_OLD_ORDERS = {"needs_you": ORDER_LIST, "name": SORT_TITLE}
 
 #: The Express row's key in the session list. Never a chat's: no provider's
 #: keys look like this ("claude:...", "codex:...", a bare UUID), so nothing
@@ -75,16 +76,15 @@ def sort(rows: Sequence[SessionInfo], order: str, list_order: str) -> List[Sessi
     """``rows`` in Express's ``order``; ``list_order`` is the session list's
     (``SpeechSettings.session_order``), for "Same as the Session List". Which
     chats are in Express doesn't depend on the order: they're always the
-    newest (``chats``), so sorting by name never pushes out a busy chat."""
-    if order == ORDER_LIST:
-        return sort_sessions(rows, list_order)
-    if order == ORDER_NAME:
-        return sort_sessions(rows, SORT_TITLE)
-    return sort_sessions(rows, SORT_STATUS)
+    newest (``chats``), so sorting by title never pushes out a busy chat."""
+    return sort_sessions(rows, list_order if order == ORDER_LIST else order)
 
 
 def clean_order(raw) -> str:
-    """A saved Express order made safe: an unknown one is the default."""
+    """A saved Express order made safe: an old one as it is called now, and
+    an unknown one the default."""
+    if isinstance(raw, str):
+        raw = _OLD_ORDERS.get(raw, raw)
     return raw if raw in ORDER_VALUES else DEFAULT_ORDER
 
 
