@@ -22,7 +22,7 @@ from ..transcript import (Transcript, ChatMessage, USER, ASSISTANT, TOOL,
                           TOOL_RESULT, THINKING, ERROR, EVENT, COMPACTION)
 from ..ui_text import last_message_line
 from .base import Snapshot, SessionCapabilities
-from . import muse_changes, muse_usage
+from . import muse_changes, muse_subagents, muse_usage
 from .muse_connection import ExecutionConnection, ManagedMuseConnection, MuseHistoryError, MuseRequestError
 
 

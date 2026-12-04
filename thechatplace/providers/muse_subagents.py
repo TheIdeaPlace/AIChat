@@ -1,0 +1,160 @@
+"""The sub-agents of a Muse Code chat (#701), for Tools, Subagents and the
+Lists dialog's Subagents tab, shaped as Codex's (CodexSubagentTracker).
+
+Read through the same read-only history connection as the chat: a workflow's
+sub-agents each have a chat of their own (kind ``subagent``), not listed with
+the others and never loaded. Checked on installed Muse Code 1.4.24
+(2026-12-03), across 26 sub-agents and a workflow run natively:
+
+- The parent's ``subagent`` item has ``childSessionId``, ``objective`` (its
+  task), ``agentPath`` ("main/workflow-agent/2"), ``role``,
+  ``workflowRunId`` and its ``turnId``.
+- Its ``status`` stays ``inProgress`` after the work is done. Its
+  ``controlStatus`` says how it went: ``running``, then ``resultReady``; or
+  ``recoveryPending`` with ``reason`` ``crash_inferred`` when Muse Code found
+  it had stopped. A ``running`` one whose chat is no longer working was left
+  behind by a workflow that ended without saying so (nine in old chats).
+- Its own chat starts with its task, has its tool calls and replies, and
+  ends with a ``submit_result`` call whose ``text`` (and sometimes
+  ``notes``) is its report.
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import replace
+from typing import Dict, List, Optional
+
+from ..subagents import DONE, FAILED, RUNNING, STOPPED, Subagent
+from ..transcript import ASSISTANT, TOOL
+
+#: More than any workflow seen (five agents); a bound on what's read.
+MAX_SUBAGENTS = 256
+STOPPED_NOTE = ("Muse Code never said this sub-agent finished; its workflow is no longer "
+                "running.")
+FAILED_NOTE = "Muse Code found this sub-agent had stopped unexpectedly."
+
+
+def _text(value) -> str:
+    return value if isinstance(value, str) else ""
+
+
+def _latest(items) -> List[dict]:
+    """Each item at its newest revision, in the order first seen."""
+    folded: Dict[str, dict] = {}
+    for item in items:
+        if not isinstance(item, dict) or not isinstance(item.get("itemId"), str):
+            continue
+        old = folded.get(item["itemId"])
+        if old is None or (type(item.get("revision")) is int
+                           and item["revision"] > (old.get("revision") or 0)):
+            folded[item["itemId"]] = item
+    return list(folded.values())
+
+
+def agent_name(item: dict) -> str:
+    """"workflow-agent 2", from its agentPath, as Muse Code names it."""
+    parts = [p for p in _text(item.get("agentPath")).split("/") if p and p != "main"]
+    if len(parts) >= 2 and parts[-1].isdigit():
+        return f"{parts[-2]} {parts[-1]}"
+    return parts[-1] if parts else (_text(item.get("role")) or "Muse Code sub-agent")
+
+
+def report_of(items: List[dict]) -> str:
+    """Its report: submit_result's text, with its notes after."""
+    for item in reversed(items):
+        if item.get("kind") == "toolCall" and item.get("tool") == "submit_result":
+            try:
+                args = json.loads(item.get("args") or "{}")
+            except (TypeError, ValueError):
+                continue
+            if isinstance(args, dict):
+                text, notes = _text(args.get("text")).strip(), _text(args.get("notes")).strip()
+                return text + (f"\n\nNotes:\n{notes}" if notes else "")
+    return ""
+
+
+def status_of(item: dict) -> str:
+    """Its status by controlStatus; RUNNING may yet be STOPPED (``subagents``)."""
+    control = item.get("controlStatus")
+    if control == "resultReady":
+        return DONE
+    if control == "recoveryPending" or item.get("status") == "failed" or item.get("reason"):
+        return FAILED
+    return RUNNING
+
+
+class MuseSubagentTracker:
+    """Reads a Muse Code chat's sub-agents; discovery grants no ownership."""
+
+    def __init__(self, parent_reader):
+        self.parent_reader = parent_reader
+        self._rows: List[Subagent] = []
+        #: Sub-agents that had finished when last read: not read again.
+        self._done: Dict[str, Subagent] = {}
+
+    def _read(self, native_id: str) -> dict:
+        return self.parent_reader.connection.request(
+            "session/read", {"sessionId": native_id, "excludeItems": False})
+
+    def refresh(self) -> None:
+        from .muse import _history_items, transcript_from_muse
+        parent = self.parent_reader.native_id
+        items = _latest(_history_items(self._read(parent)))
+        found, turn = [], 0
+        for item in items:
+            kind = item.get("kind")
+            if kind == "userMessage":
+                turn += 1
+            if kind != "subagent" or len(found) >= MAX_SUBAGENTS:
+                continue
+            child = _text(item.get("childSessionId"))
+            if not child:
+                continue
+            if child in self._done:
+                found.append(replace(self._done[child], turn=turn))
+                continue
+            name = agent_name(item)
+            status = status_of(item)
+            note = FAILED_NOTE if status == FAILED else ""
+            messages, tool_calls, report, edits, finished, unreadable = 0, 0, "", [], "", 0
+            try:
+                result = self._read(child)
+                child_items = _latest(_history_items(result))
+                transcript = transcript_from_muse(result, child)
+                messages = len(transcript.messages)
+                tool_calls = sum(m.kind == TOOL for m in transcript.messages)
+                report = report_of(child_items) or next(
+                    (m.text for m in reversed(transcript.messages) if m.kind == ASSISTANT), "")
+                # Sub-agents work in the chat's own folder ("shared"): their
+                # changes are changes to your files, marked with who made them.
+                edits = [replace(e, by=name, turn=turn) for e in transcript.edits]
+                finished = transcript.last_time if status in (DONE, FAILED) else ""
+                unreadable = transcript.unreadable_lines
+            except Exception:  # noqa: BLE001 - listed from what the parent says
+                note = "Its own conversation couldn't be read just now."
+            sub = Subagent(child, agent_type=name, description=_text(item.get("objective")).strip(),
+                           prompt=_text(item.get("objective")), status=status, note=note,
+                           started=_text(item.get("recordedAt")), finished=finished,
+                           messages=messages, tool_calls=tool_calls, report=report, edits=edits,
+                           turn=turn, background=True, unreadable_lines=unreadable,
+                           native_id=child, provider="muse")
+            if status in (DONE, FAILED) and not note.startswith("Its own"):
+                self._done[child] = sub
+            found.append(sub)
+        self._rows = found
+
+    def subagents(self, parent, live: bool) -> List[Subagent]:
+        """The sub-agents read; one still marked running counts as stopped
+        once the chat isn't working, as its workflow has ended (#701)."""
+        if live:
+            return list(self._rows)
+        return [replace(s, status=STOPPED, note=s.note or STOPPED_NOTE) if s.status == RUNNING else s
+                for s in self._rows]
+
+    def open_conversation(self, sub: Subagent):
+        """A separate read-only reader of its chat, as Codex's: the dialog and
+        the list's refresh run on different workers."""
+        from .muse import MuseReader
+        if sub.provider != "muse" or not sub.native_id:
+            raise ValueError("Not a Muse Code sub-agent")
+        return MuseReader(self.parent_reader.connection, sub.native_id)

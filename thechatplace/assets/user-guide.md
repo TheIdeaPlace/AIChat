@@ -97,6 +97,10 @@ Model and Effort start the same as the original chat's, and Permission mode on A
 asks first before Auto-review or Unrestricted. The original is never sent anything and its
 conversation isn't changed, though Muse Code notes in its record that it was copied. A chat
 with a turn still running in Muse Code can be continued once that turn ends.
+A Muse Code chat's sub-agents are those of its workflows, named as Muse Code names them
+("workflow-agent 2"), with the task each was given and its report. One Muse Code found had stopped
+unexpectedly says "Failed"; one Muse Code never said had finished, in a chat that's no longer
+working, says "Stopped". Their file changes are in Changed Files, marked with the sub-agent's name.
 For bigger jobs, such as reviewing a whole code base, Muse Code can start a workflow:
 several sub-agents that work in the background after its reply. You hear that Muse Code
 is working in the background; each sub-agent's permission request is announced like any
@@ -1341,7 +1345,7 @@ session list, the messages or the reply box:
 - **Decisions** (Claude chats): each question Claude asked you, with your answer.
 - **Tasks** (Claude chats, and Codex chats started here): the task list, each step with "to do",
   "in progress" or "done" (see "The task list" above).
-- **Subagents** (Claude and Codex chats): the work the AI handed to a subagent (for Claude,
+- **Subagents** (Claude, Codex and Muse Code chats): the work the AI handed to a subagent (for Claude,
   code-reviewer, Explore or one of your own), newest first: "code-reviewer: Review the branch. Done, 34 messages, 12 tool calls,
   4 minutes". One still working says "Running" and how long so far; one that ended early says
   "Failed" or "Stopped". Its details are the prompt Claude gave it and its final report. **Enter**
@@ -1426,8 +1430,8 @@ with Show Tool Activity on.
 
 ### Subagent conversations
 
-Claude and Codex can hand part of their work to a subagent, which works in a conversation of its
-own. The examples here are Claude's; a Codex chat's subagents are listed and read the same way. Enter on
+Claude, Codex and Muse Code can hand part of their work to a subagent, which works in a conversation of its
+own. The examples here are Claude's; a Codex or Muse Code chat's subagents are listed and read the same way. Enter on
 a subagent in Lists opens that conversation, titled "Subagent code-reviewer, in" and the chat's
 name. It reads like the messages list: each row is who spoke and the whole message (or its first
 line, if Settings says so for the messages list), where Claude is the one who asked and the

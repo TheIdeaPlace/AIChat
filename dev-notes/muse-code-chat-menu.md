@@ -211,6 +211,31 @@ Checked natively through `send()`: "/plan ..." loaded the plan skill and the
 reply followed it; "/not-a-skill ..." was answered as plain text.
 
 
+### Step 3, Subagents done (2026-12-03)
+
+Native check first (installed 1.4.24): a two-agent workflow in a scratch chat,
+watched every few seconds, and the 26 sub-agents in older chats.
+
+- Each `subagent` item's `controlStatus` went `running`, then `resultReady`;
+  its `status` stayed `inProgress` throughout and after. The `workflow` item
+  went `inProgress`, then `completed`; Muse Code then replied in a new turn.
+- Every sub-agent matches a `workflow` item by `workflowRunId`. In older chats
+  the nine still `running` belong to workflows still marked `inProgress` in
+  chats that aren't working: Muse Code never closed them.
+- Five were `recoveryPending` with reason `crash_inferred`.
+- A sub-agent's chat (kind `subagent`) isn't in `session/list` and is read
+  with `session/read` on the history connection, never loaded. It starts with
+  its task, and its report is `submit_result`'s `text` (and `notes`).
+
+`providers/muse_subagents.py` (`MuseSubagentTracker`, shaped as Codex's)
+fills the shared `Subagent` record: `resultReady` is done, `recoveryPending`
+or failed is failed, and `running` is running only while the chat is working
+(the window's `live`), otherwise stopped with a note. A finished one is read
+once. Its edits are marked with its name, so they're in Changed Files. Not
+added: an Orca step for it, as the Lists dialog's keyboard path is unchanged
+and its Claude steps already walk the tab; and stopping one sub-agent, which
+`task/list` doesn't offer for workflow agents.
+
 ### Step 3, Changed Files and Commands done (2026-12-03)
 
 Native check first (installed 1.4.24), on a scratch chat on Ask me that

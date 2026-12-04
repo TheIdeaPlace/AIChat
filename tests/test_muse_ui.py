@@ -756,3 +756,25 @@ def test_continue_here_dialog_for_muse_code_keeps_the_originals_model_and_effort
         assert "tool calls included" in MUSE_CONTINUE_NOTE
     finally:
         dialog.Destroy()
+
+
+
+def test_a_muse_code_chats_sub_agents_are_read_with_its_own_tracker(frame, monkeypatch):
+    """Tools, Subagents and Lists' Subagents tab (#701): a Muse Code chat's
+    sub-agents are read on the pool, through the chat's own connection."""
+    from types import SimpleNamespace
+    from thechatplace.providers.muse import session_from_muse
+    from thechatplace.providers.muse_subagents import MuseSubagentTracker
+    from thechatplace.transcript import Transcript
+    info = session_from_muse({"sessionId": "019a84c2-a1f0-7e3b-9c1e-0000000000b0",
+                              "name": "Synthetic workflow chat"})
+    frame._open = info
+    frame._subagent_tracker = None
+    reader = SimpleNamespace(connection=object(), native_id=info.cli_session_id,
+                             transcript=Transcript())
+    queued = []
+    monkeypatch.setattr(frame._pool, "submit", queued.append)
+    frame._refresh_subagents(frame._open_generation, reader)
+    assert isinstance(frame._subagent_tracker, MuseSubagentTracker)
+    assert frame._subagent_tracker.parent_reader is reader and len(queued) == 1
+    frame._subagents_busy = False

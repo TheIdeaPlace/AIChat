@@ -3669,7 +3669,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         edits = list(self._chat_edits) if files_supported else []
         # Codex's child conversations are read into the same list (#558);
         # leaving them out had Lists say "none" in a chat that has some.
-        subagent_list = list(self._chat_subagents) if info.provider in ("claude", "codex") else []
+        subagent_list = list(self._chat_subagents) if info.provider in ("claude", "codex", "muse") else []
         # Edits a subagent made count too, marked with who made them (#468).
         # Sorted by turn (stably), so files read in the order first changed.
         if files_supported and subagent_list:
@@ -3694,7 +3694,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                                                 "run in The Chat Place.")
             else:
                 unavailable[lists.TASKS] = f"Tasks aren't listed for {provider} chats yet."
-            if info.provider not in ('codex', 'codex-api'):
+            if info.provider not in ('codex', 'codex-api', 'muse'):
                 unavailable[lists.SUBAGENTS] = f"Subagents aren't listed for {provider} chats yet."
         approvals, approvals_problem = self._approvals_for(info)
         if approvals_problem:

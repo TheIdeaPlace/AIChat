@@ -59,7 +59,7 @@ class SubagentsHost:
         transcripts too, in the background. Only a Claude transcript has
         them; another backend's reader is never given a Claude path."""
         info = self._open
-        if (info is None or info.provider not in ("claude", "codex") or generation != self._open_generation
+        if (info is None or info.provider not in ("claude", "codex", "muse") or generation != self._open_generation
                 or not isinstance(getattr(reader, "transcript", None), Transcript)
                 or info.provider == "claude" and getattr(reader, "path", None) is None):
             return
@@ -71,6 +71,11 @@ class SubagentsHost:
             if info.provider == 'codex':
                 from ..providers.codex import CodexSubagentTracker
                 tracker = CodexSubagentTracker(reader)
+            elif info.provider == 'muse':
+                # Its workflow's sub-agents, read through the chat's own
+                # read-only connection (#701).
+                from ..providers.muse_subagents import MuseSubagentTracker
+                tracker = MuseSubagentTracker(reader)
             else:
                 tracker = subagents.SubagentTracker(reader.path, subagents.source_transcripts(self.store, info))
             self._subagent_tracker = tracker
@@ -157,7 +162,7 @@ class SubagentsHost:
         def work():
             reader, problem = None, None
             try:
-                if sub.provider == 'codex':
+                if sub.provider in ('codex', 'muse'):
                     reader = tracker.open_conversation(sub)
                 else:
                     if os.path.getsize(sub.path) > LARGE_CONVERSATION:

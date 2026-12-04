@@ -237,7 +237,7 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   Files**, **Commands** (each command Claude ran: what it was for, "done", "failed" or "no result
   yet", and its output), **Decisions** (each question Claude asked, with your answer) and
   **Tasks** (the task list: each step, "to do", "in progress" or "done", in the provider's
-  order) and **Subagents** (Claude and Codex chats: work handed to a subagent, "code-reviewer:
+  order) and **Subagents** (Claude, Codex and Muse Code chats: work handed to a subagent, "code-reviewer:
   Review the branch. Done, 34 messages, 12 tool calls, 4 minutes", or "Running" with how long so
   far; its details are the prompt it was given and its final report, and Enter or Read
   Conversation, Alt+R, opens its conversation, below) and **Auto Approvals** (Codex chats started here:
@@ -1982,6 +1982,10 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   asks first before Auto-review or Unrestricted. The original is never sent anything and its
   conversation isn't changed, though Muse Code notes in its record that it was copied. A chat
   with a turn still running in Muse Code can be continued once that turn ends.
+  A Muse Code chat's sub-agents are those of its workflows, named as Muse Code names them
+  ("workflow-agent 2"), with the task each was given and its report. One Muse Code found had stopped
+  unexpectedly says "Failed"; one Muse Code never said had finished, in a chat that's no longer
+  working, says "Stopped". Their file changes are in Changed Files, marked with the sub-agent's name.
   For bigger jobs, such as reviewing a whole code base, Muse Code can start a workflow:
   several sub-agents that work in the background after its reply. You hear that Muse Code
   is working in the background; each sub-agent's permission request is announced like any
