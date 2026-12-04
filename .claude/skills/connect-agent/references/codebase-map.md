@@ -30,7 +30,7 @@ Where each phase's work goes, with the Muse Code version to read first.
 
 | What | Where | Muse example |
 |---|---|---|
-| Execution connection, allowlist, events | `providers/<agent>_connection.py` | `ExecutionConnection`, `ManagedMuseExecution` |
+| Execution connection, allowlist, events | `providers/<agent>_connection.py` | `ExecutionConnection`, `ManagedMuseExecution`; capabilities asked for at `initialize` (`requestedCapabilities: ["rawLog"]`) |
 | Owned lifecycle: create, prepare, send, poll, stop, answer | `providers/<agent>.py` | `MuseOwnedChats` (`create`, `prepare`, `_policy`, `_reconcile`, `send`, `poll`, `stop`, `answer`) |
 | Saved recovery state, validated | `thechatplace/own_store.py` | `_valid_muse_options` |
 | Companion store | `thechatplace/provider_storage.py` | provider-sessions-muse.json |
@@ -60,6 +60,14 @@ Where each phase's work goes, with the Muse Code version to read first.
 | Stop Background Task | `tasks`, `stop_task` | `_stop_muse_task`, `_can_stop_background` |
 | Chat Options (refused) |: | `on_chat_options` Muse branch |
 | Read-only refusal |: | `_require_capability` |
+| New Session: Model, Effort, Permission mode | `new_chat_choices` (`model/list` and `permissionProfile/list` with no session), `create(cwd, title, profile)`, `model_choices` | `NewSessionDialog` (`_show_muse_choices`, `_muse_selected`, `_muse_profile_confirmed`), `_load_muse_choices`, `_create_muse_owned` (sets model and effort after start) |
+| Usage and Context | `usage_events` (view's context and token events), `plan_usage` (`usage/refresh`, `usage/read` fallback), `usage_lines`, `providers/muse_usage.py` | the shared runtime path in `on_usage` |
+| Agent conversations | `turn_result` (reply and the turn's files) | `agents._PROVIDER_NAMES`, `SEPARATE_PROVIDERS` (newest first), `relay.NEW_KINDS`, `_agent_muse_state`, `_muse_agent_turn` (relay hooks from the monitor), `AgentConversationDialog.MUSE_MODES` |
+| Continue Here | `continue_copy`, `fork_owned`, `fork=True` for chats started elsewhere | `on_continue_here` Muse branch, `_create_muse_owned(source=...)`, `MUSE_SAME_AS_ORIGINAL`, `MUSE_CONTINUE_NOTE` |
+| Changed Files, Commands tab | `providers/muse_changes.py` (`file_edit`, `command`), `changes=True` | Lists' `unavailable` rules in `on_lists` |
+| Subagents | `providers/muse_subagents.py` (`MuseSubagentTracker`: `refresh`, `subagents(parent, live)`, `open_conversation`) | `subagent_host._refresh_subagents`, `_open_subagent` |
+| /compact | `compact`, `compaction_state` | `MUSE_CONTROLS`, `_handle_muse_command`, `_muse_compact`, `_watch_muse_compaction` |
+| History after compaction | `earlierHistory` in `transcript_from_muse`; `providers/muse_rawlog.py` (`RawLogRebuild`); `compacted`, `fill_earlier`, `MuseReader` | : |
 
 Provider methods reach the window as `owned_action("<name>", record, ...)`,
 which calls `<name>_owned` on the provider; add each name to the
@@ -71,7 +79,8 @@ which calls `<name>_owned` on the provider; add each name to the
 |---|---|
 | Menu commands | `thechatplace/commands.py` (never straight into `_build_menu`) |
 | Spoken key names | `ui_text.key_name(your_key(...))` |
-| Probe surfaces for new dialogs | `tools/ui_probe.py` (`tests/test_ui_probe.py` enforces) |
+| Probe surfaces for new dialogs, and dialog states a provider adds | `tools/ui_probe.py` (`tests/test_ui_probe.py` enforces); Muse: `d_muse_new`, `d_muse_continue`, `d_agent_new_muse` |
+| Every hard-coded provider list | grep for tuples of provider ids: `RUNTIME_PROVIDERS`, `agents._PROVIDER_NAMES`, `relay.NEW_KINDS`, the New Session `provider_options` condition, Lists' `unavailable` rules, `subagent_host` |
 | Orca speech steps | `tools/orca_speech.py` `STEPS` + `TRIGGERS` |
 | Packaging (lazy imports) | `build_windows.cmd`, `build_macos.sh`, `build_linux.sh`, `release-thechatplace.yml`, plus `app.py` smoke test |
 | Docs | `README.md`, `thechatplace/assets/user-guide.md` -> `tools/make_docs.py`, open `release-notes/`, `testing/<agent>-*.md`, `dev-notes/<agent>-*.md`, `DEVELOPING.md` file table |

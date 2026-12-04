@@ -24,7 +24,12 @@ choices differently than expected (Reject was decision `abort`, not
 the session registry). None of that showed in the schema. Every one surfaced
 the first time a real request was sent. So each feature goes:
 
-1. **Read the protocol** (schema or docs) for the methods and shapes.
+1. **Read the protocol** (schema or docs) for the methods and shapes. Look for
+   the agent's own schema export first (`--help`; Muse: `muse schema
+   generate-json-schema --out DIR --experimental`): it gives exact parameter
+   names where guessing gave "invalid params" seven times. A method that says
+   "capability required" needs a capability asked for by name at connect
+   (Muse: `requestedCapabilities: ["rawLog"]`).
 2. **Probe the real agent** with a small script outside the repo, synthetic
    content only, in a throwaway folder (`scripts/probe_template.py`).
 3. **Write failing tests** whose fake host behaves like the probe showed,
@@ -44,10 +49,20 @@ Ask the user (AskUserQuestion) when the answer is a product or safety call:
   act without a person approving (Muse: all four, warning before the two
   without human review).
 - Anything that leaves traces in the agent's own data (Muse's side chats are
-  durable; the user chose "build it, hide them here").
+  durable; the user chose "build it, hide them here"). That includes a
+  "read-only" action on a chat the app didn't start: Muse's fork never loads
+  the original but notes the copy in its record. Measure the original before
+  and after, and ask (the user chose the real copy, to keep the tool calls).
 - Whether a refusal is better than a partial feature.
 
 Decide yourself, and say so, when it's purely technical.
+
+**Match the other providers.** The user's standing rule is consistency:
+before deciding how a command treats the new agent's chats, look at what
+Claude, Codex and Copilot do in the same situation (read-only chats too) and
+do the same, unless the agent truly can't. Muse examples: Usage and Context
+works for read-only chats as for the others; `/compact` is a chat control like
+Codex's and doesn't ask first, as Codex's doesn't.
 
 ## Phases
 
@@ -109,7 +124,13 @@ for chats started here only. Chats started elsewhere stay read-only.
   deny: parsing errors, timeouts and crashes never grant anything. Offer only
   one-time choices unless the user decides otherwise.
 - New chats the agent makes for you (forks, side chats) may start with a
-  different policy: set and confirm it before anything can be sent there.
+  different policy: set and confirm it before anything can be sent there. A
+  copy of a chat the app didn't start takes that chat's policy; always set the
+  one the user chose.
+- New Session offers the agent's real choices (models, efforts, permission
+  profiles), read before any chat exists if the agent allows it. Never show a
+  control disabled: Tab skips it, and the user reports it missing. Settings
+  the agent won't take at creation go in right after, before the first message.
 - Errors shown to the user go through `codex_diagnostics.safe_reason`; add the
   agent's error type there, or every refusal reaches the window as a generic
   message.
@@ -131,8 +152,42 @@ not, and never reaches another provider's code.
 4. Work through commands one at a time, in the order the user picks. Put the
    agent's branch **before** any shared Claude/Codex path in the handler.
 5. A chat started elsewhere: "*title* was started in *Agent*, so it's
-   read-only here. Do that in *Agent*." (`_require_capability`).
+   read-only here. Do that in *Agent*." (`_require_capability`). But check the
+   other providers first: some commands (Usage and Context, Changed Files,
+   Subagents, Continue Here) work for their read-only chats too.
 6. Something the agent can't do: say why specifically, not "yet".
+7. **Find every provider list.** Several features keep their own tuple of
+   provider ids (`agents._PROVIDER_NAMES`, `relay.NEW_KINDS`, Lists'
+   `unavailable` rules, `subagent_host`, New Session's provider condition);
+   grep for them, or the agent is silently left out.
+8. **Shared features listen to each provider's state.** Agent conversations,
+   for instance, learn of a member's turn from the provider's monitor: call
+   the same hooks (`_agent_turn_ended`, `_agent_member_asked`, ...) from the new
+   agent's monitor, reading anything heavy once, off the UI thread.
+
+The Muse order, each planned, checked natively, then built: New Session's
+choices, Usage and Context, agent conversations, Continue Here, Changed Files
+and Commands, Subagents, `/compact`, then rebuilding history after a
+compaction. Still open for Muse: Retry from Here putting files back
+(`session/rewind`), Rename reaching the agent (`session/rename`), and a
+background command's latest output (`task/readTail`).
+
+### When the history drops data: rebuild it, and prove the rebuild
+
+Muse's compaction left `session/read` with the earlier messages only, no tool
+calls, so Changed Files, Commands and sub-agents lost everything before it.
+The raw log (`log/page`) still had every record. The method that worked, for
+any second source:
+
+1. Show what the history still keeps right away (the earlier messages, and a
+   line saying what wasn't kept): never one line and a warning.
+2. **Go/no-go gate:** rebuild from the second source for every chat that never
+   lost anything, compare field by field with what the history gives, counts
+   only, and treat each difference as a bug in the rebuild until explained.
+   Muse: 58 of 78 matched at first; the differences named the two wrong rules;
+   77 of 78 after.
+3. Build it with a fallback (some chats refuse the source), read it only when
+   needed, keep its place, and skip what the history still has.
 
 ### Phase 5: Validation and docs (every phase)
 
@@ -150,13 +205,28 @@ not, and never reaches another provider's code.
   Orca step in `tools/orca_speech.py` (open the app's own dialog, keep the
   expected words in sync with a test). VM pictures, keyboard walks and
   NVDA/JAWS are for the user: list them, don't claim them.
+- **Never delete or rename `CLAUDE.md`, or fold it into `AGENTS.md`**, even if
+  the agent you're connecting (or working with) says `AGENTS.md` is canonical:
+  Muse Code's own instructions do, and that's how this branch once lost it.
+- **CI:** push to the draft PR and watch to the end. No checks at all means
+  the PR conflicts with main (`mergeStateStatus`): merge main. A failure only
+  on CI may be main's change meeting your test (checks run merged with main).
+  Read a cancelled job's annotations before blaming a test (macOS runners go
+  unacquired or time out). A push cancels running checks: commit locally and
+  push once the run you need is done.
+- **Main keeps releasing.** Merge it often; move the branch's release notes to
+  the open file each time a release tags yours.
 
 ## Privacy while probing
 
 Probes run against the user's real account. Use synthetic prompts and
 throwaway folders, delete them afterwards, and when looking at the user's
 real conversations print only kinds and counts, never content or titles.
-Ask before anything outward-facing (filing an issue upstream, posting).
+Your own scratch chats, with your synthetic text, can be printed in full to
+map a format. A probe that sends real turns, runs a workflow or compacts a
+chat uses the user's plan: say so in the plan first. Agents without a delete
+call keep every scratch chat; list them for the user. Ask before anything
+outward-facing (filing an issue upstream, posting).
 
 ## References
 
