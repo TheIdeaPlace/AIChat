@@ -65,6 +65,8 @@ def spoken_time(stamp: str, now: Optional[datetime] = None) -> str:
         moment = datetime.fromisoformat(stamp.strip().replace("Z", "+00:00"))
         if moment.tzinfo is None:
             moment = moment.replace(tzinfo=timezone.utc)
+        if not 1970 <= moment.year < 9999:
+            return ""  # a zero or junk stamp, on every platform alike
         # Windows can't convert times before 1970 or far ahead (OSError).
         moment = moment.astimezone()
         today = (now or datetime.now()).astimezone().date()
