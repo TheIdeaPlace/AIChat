@@ -13,7 +13,7 @@ from typing import Optional
 import wx
 from theideaplace_appkit import difftext
 
-from .. import chat_permissions, claude_settings, lists, workplaces, platform_paths
+from .. import chat_permissions, claude_settings, lists, workplaces, platform_paths, remote_host
 from ..claude_cli import (DEFAULT_PERMISSION_MODE, EFFORT_NOTE, EFFORTS, MODELS,
                           PERMISSION_MODES, fable_in_plan, models_for)
 from ..sessions import (DEFAULT_FIELDS, FIELDS, clean_fields, field_short_name,
@@ -46,6 +46,12 @@ SUGGESTIONS_SETTING_LABEL = ("Suggest what to send next after each reply in Clau
 #: this account (platform_paths.claude_offers_prompt_suggestions, #709).
 SUGGESTIONS_NOT_OFFERED = (". Claude Code isn't offering suggestions to your account yet, so "
                            "none will appear until Anthropic turns them on for it")
+#: Settings' hosting check box (#171, prototype): what it allows, said as
+#: its name. It starts with the words the host's "hosting is off" answer
+#: tells the other computer to look for (remote_host.SETTING_LABEL).
+HOSTING_SETTING_TEXT = (remote_host.SETTING_LABEL + ", read-only, over SSH. Anyone who can "
+                        "sign in to this computer with an SSH key you've added can then read "
+                        "all of its chats")
 
 
 class UnpricedApiDialog(wx.Dialog):
@@ -1913,6 +1919,15 @@ class SettingsDialog(wx.Dialog):
             self.copilot_enabled.SetValue(speech.copilot_enabled)
             outer.Add(self.copilot_enabled, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
 
+        # Reading this computer's chats from another (#171, prototype): off
+        # until turned on. What it allows is in the label, which is its
+        # spoken name, so it's heard as it's checked. No access key: every
+        # letter in it is taken.
+        self.remote_hosting = wx.CheckBox(body, label=_wrapped(
+            self, HOSTING_SETTING_TEXT, self.GetClientSize().width - 20 - _check_box_glyph(self)))
+        self.remote_hosting.SetValue(speech.remote_hosting_enabled)
+        outer.Add(self.remote_hosting, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+
         # Agent conversations (#248): automatic hand-offs are off until
         # turned on here; each conversation then chooses it, and its limit.
         self.agent_auto = wx.CheckBox(body, label=_wrapped(
@@ -2041,7 +2056,7 @@ class SettingsDialog(wx.Dialog):
                         - wx.SystemSettings.GetMetric(wx.SYS_VSCROLL_X, self))
             for box in (self.remote_control, self.task_list, self.chrome, self.suggestions,
                         self.codex_enabled,
-                        self.copilot_enabled, self.agent_auto):
+                        self.copilot_enabled, self.remote_hosting, self.agent_auto):
                 if box is None:
                     continue
                 box.SetLabel(_wrapped(self, box.GetLabel().replace("\n", " "), narrower))
@@ -2087,6 +2102,7 @@ class SettingsDialog(wx.Dialog):
                                    update_installed_notice=self.update_notice.GetValue(),
                                    check_updates_at_start=self.check_updates.GetValue(),
                                    agent_auto_mode=self.agent_auto.GetValue(),
+                                   remote_hosting_enabled=self.remote_hosting.GetValue(),
                                    change_marks=self._marks_style(),
                                    recent_folder_limit=self.recent_limit.GetValue(),
                                    express_enabled=self.express.GetValue(),

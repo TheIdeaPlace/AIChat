@@ -358,8 +358,11 @@ def _session_from_dict(item: dict) -> Optional[OwnSession]:
 
 
 class OwnSessionStore:
-    def __init__(self, path: Optional[Path] = None) -> None:
+    def __init__(self, path: Optional[Path] = None, *, read_only: bool = False) -> None:
         self.path = Path(path) if path else platform_paths.app_data_dir() / "sessions.json"
+        #: Only reads (#171's host, which another computer asks): an old or
+        #: damaged store is neither migrated nor moved aside, and save refuses.
+        self._read_only = read_only
         self._files = PartitionedFile(self.path)
         #: provider -> its own companion file (SEPARATE_PROVIDERS).
         self._separate = {name: self.path.with_name(f"provider-{self.path.stem}-{name}{self.path.suffix}")
@@ -469,7 +472,7 @@ class OwnSessionStore:
         self._files.baseline(self._legacy_payload())
         # Evacuate the experimental mixed format before an older app can read
         # it again. Write the provider file first; a retry can merge duplicates.
-        if (version == 2 or mixed) and not self._save_blocked:
+        if (version == 2 or mixed) and not self._save_blocked and not self._read_only:
             self._needs_backup = True
             try:
                 self.save(force_legacy=True)
@@ -545,6 +548,10 @@ class OwnSessionStore:
     def _set_aside(self, why: str) -> None:
         """Move an unreadable store out of the way, so the next save can't
         overwrite whatever is in it, and say where it went."""
+        if self._read_only:
+            self.load_error = f"The Chat Place's session list ({self.path}) {why}."
+            self._save_blocked = True
+            return
         stamp = time.strftime("%Y%m%d-%H%M%S")
         backup = self.path.with_name(f"{self.path.name}.bad-{stamp}")
         try:
@@ -570,6 +577,8 @@ class OwnSessionStore:
         return {"version": 1, "sessions": records}
 
     def save(self, *, force_legacy: bool = False) -> None:
+        if self._read_only:
+            raise OSError("This session list was opened read-only.")
         if self._save_blocked:
             raise OSError(f"Changes cannot be saved: {self.load_error}")
         if self._needs_backup and self.path.exists():

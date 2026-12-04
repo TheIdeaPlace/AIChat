@@ -837,6 +837,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             "backup_schedule": lambda e: self.on_backup_schedule(),
             "restore_from_backup": lambda e: self.on_restore_backup(),
             "export_chats": lambda e: self.on_export_chats(),
+            "connect_to_computer": lambda e: self.on_connect_to_computer(),
             "exit": lambda e: self.Close(),
             "go_to_sessions": lambda e: self.focus_sessions(),
             "go_to_messages": lambda e: self.focus_messages(),
@@ -3371,12 +3372,15 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._read_whole_message(message)
         self.chat_list.SetFocus()
 
-    def _read_whole_message(self, message: ChatMessage, parent=None, cwd: Optional[str] = None):
+    def _read_whole_message(self, message: ChatMessage, parent=None, cwd: Optional[str] = None,
+                            file_links: bool = True):
         """One message in full, formatted or as text, over ``parent`` (a
         subagent's conversation, #468) or the window. ``cwd``: the chat's
         folder, for its file links, when it isn't the open chat's (Express,
-        #737)."""
-        if self.speech.formatted_messages and self._show_formatted(message, parent, cwd):
+        #737). ``file_links=False``: a message from another computer (#171),
+        whose paths aren't this computer's files."""
+        if self.speech.formatted_messages and self._show_formatted(message, parent, cwd,
+                                                                   file_links):
             return
         dialog = MessageDialog(parent or self, message.label, message.whole)
         try:
@@ -3385,7 +3389,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             dialog.Destroy()
 
     def _show_formatted(self, message: ChatMessage, parent=None,
-                        cwd: Optional[str] = None) -> bool:
+                        cwd: Optional[str] = None, file_links: bool = True) -> bool:
         """The message as a formatted page (#190). False when that can't be
         shown, or Kelly chose Read as Plain Text: the caller opens the text
         box instead."""
@@ -3398,7 +3402,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                                for line in text.split("\n"))
         if cwd is None:
             cwd = self._open.cwd if self._open is not None else ''
-        return self._show_page(title, message_page(title, text, heading=message.label, cwd=cwd), parent)
+        return self._show_page(title, message_page(title, text, heading=message.label, cwd=cwd,
+                                                   file_links=file_links), parent)
 
     def on_user_guide(self, _event=None):
         """Help, User Guide (#104): the guide as a page, read by heading like
@@ -4948,6 +4953,39 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._refresh_list_in_place()
         self._feedback(f"Remote Control {'on' if on else 'off'} for {info.title}, "
                        "from its next turn.")
+
+    #: How Connect to Computer starts a client: ``remote_client.connect``
+    #: unless a test or the visual probe puts a fake one here.
+    _remote_connect = None
+
+    def on_connect_to_computer(self, host: str = ""):
+        """File, Connect to Computer (#171, prototype): another computer's
+        chats and messages, read-only, over SSH. ssh and the host run on
+        threads; the window closes its connection when it closes."""
+        from .. import remote_client
+        from .remote_computer import RemoteComputerDialog
+
+        def remember(name: str):
+            recent = remote_client.remember(self.speech.remote_recent_computers, name)
+            if recent == self.speech.remote_recent_computers:
+                return
+            self.speech.remote_recent_computers = recent
+            if self.speech.unreadable:
+                return  # never saved over a settings file that couldn't be read (#141)
+            try:
+                self.speech.save()
+            except OSError:
+                pass  # remembered for this run; the next connect tries again
+
+        dialog = RemoteComputerDialog(
+            self, list(self.speech.remote_recent_computers),
+            connect=self._remote_connect or remote_client.connect,
+            say=lambda text, window: self._say(text, window=window),
+            feedback=lambda text, window: self._feedback(text, window=window),
+            read_message=lambda message, window: self._read_whole_message(
+                message, window, cwd="", file_links=False),
+            copy=self._copy_text, remember=remember, host=host)
+        self._modal(dialog)
 
     def on_other_machines(self):
         """Chat, Other Machines (Ctrl+Shift+M, #123): your sessions on other

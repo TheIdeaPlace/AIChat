@@ -99,6 +99,7 @@ GOLDEN = [
     ('File', '&New Session...\tCtrl+N'),
     ('File', 'New &Agent Conversation...\tCtrl+Shift+G'),
     ('File', '&Continue Here...\tCtrl+Shift+N'),
+    ('File', 'Connect to Co&mputer...'),
     ('File', '---'),
     ('File', '&Export Session...\tCtrl+E'),
     ('File', 'Export C&hats...'),

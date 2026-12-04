@@ -232,12 +232,15 @@ def go_to_script(anchor: str) -> str:
             "if(e){e.setAttribute('tabindex','-1');e.focus();e.scrollIntoView();}")
 
 
-def message_page(title: str, text: str, heading: str = "", cwd: str = "") -> str:
+def message_page(title: str, text: str, heading: str = "", cwd: str = "",
+                 file_links: bool = True) -> str:
     """A message's markdown as a whole page. With ``heading`` (who wrote it,
     "Claude"), the page starts with it as heading 1 and the message's own
     headings move down a level under it (#341), so H finds the top of the
-    message and the outline reads speaker, then the message's sections."""
-    body = markdown_to_html(text, cwd, file_links=True)
+    message and the outline reads speaker, then the message's sections.
+    ``file_links=False``: paths stay text, for a message from another
+    computer (#171), whose paths mean nothing here."""
+    body = markdown_to_html(text, cwd, file_links=file_links)
     if heading:
         body = f"<h1>{html.escape(heading)}</h1>\n{shift_html_headings(body)}"
     return html_page(title, body)
