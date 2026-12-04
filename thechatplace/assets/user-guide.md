@@ -3601,14 +3601,16 @@ Copilot chats don't have Remote Control.
 
 Claude can send a message to another Claude Code chat, on this computer or another one, when you
 ask in your own words: "send the chat called Mac Hub a message asking what it's working on", for
-example. The other chat needs Remote Control on, and its computer has to be awake.
+example. To reach a chat on another computer, both chats need Remote Control on (Session,
+Remote Control), and the other computer has to be awake.
 
 - **A message from another chat shows as "From"** and that chat's name, not as something you
   typed, and it's announced. One that arrives while Claude is working shows up when it does.
 - **A chat started here only takes messages while Claude is working in it.** Between turns it
-  shows as offline, and a message sent to it then may not reach it. So the answer to a
-  message your chat sends may come back only if it arrives while Claude is still working in
-  your chat. A chat in the Claude desktop app or a terminal keeps running between turns instead.
+  shows as offline, and a message sent to it then may not reach it. An answer to a message
+  your chat sent reaches your chat only if it arrives while Claude is still working there;
+  once that turn has ended, the other chat's answer is turned away. A chat in the Claude
+  desktop app or a terminal keeps running between turns instead.
 - **Other chats find yours by its name.** A chat started here keeps the same name every turn,
   so rename it (F2) to something easy to ask for.
 - **A message from another chat isn't you.** Claude treats it as information, not as your

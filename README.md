@@ -1864,13 +1864,15 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   first turn; The Chat Place never changes the desktop app's session itself.
 - **Messages from other sessions.** Claude can send a message to another Claude Code
   session when you ask in your own words, for example "send the session called Mac Hub a
-  message asking for its hostname". A message that comes back shows in the messages list as **From** and the
+  message saying the build is ready". To reach one on another computer, both sessions need
+  Remote Control on. A message from another session shows in the messages list as **From** and the
   session's name ("From Mac Hub: ..."), not as something you typed, and it's announced in
   any open session. Other sessions reach a Chat Place session by its title, which stays the
   same every turn, so rename it to something they can find. A Chat Place session only takes
-  messages during one of its turns: between turns it's offline, and a message sent to it then,
-  a reply included, may not reach it. The other computer's own conversation can't be read from here; only what its
-  Claude sends back.
+  messages during one of its turns: between turns it's offline, and a message sent to it then
+  may not reach it. An answer to a message it sent arrives only while that turn is still
+  running; after it ends, the answer is turned away. A chat on another computer can't be read
+  from here; only what its Claude sends back.
 
 ### What AI knows about you
 
