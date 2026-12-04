@@ -6278,6 +6278,30 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._create_codex_owned(info.cwd, title, message, source=info, provider="copilot",
                                      model=model, copilot_mode=copilot_mode)
             return
+        if info.provider == "muse":
+            # A copy of the whole chat, Muse Code's tool calls included, made
+            # with Muse Code's own fork; the original is never resumed or sent
+            # to (#701). Its folder must still be there for the copy to work in.
+            if not info.cwd or not os.path.isdir(info.cwd):
+                wx.MessageBox(f"This chat's folder ({info.cwd or 'unknown'}) doesn't exist any "
+                              "more, so it can't be continued here.", APP_NAME,
+                              wx.OK | wx.ICON_WARNING, self)
+                return
+            dialog = NewSessionDialog(self, info.cwd, continue_from=info.title,
+                                      providers=("muse",), provider="muse",
+                                      source_state=info.state, feedback=self._feedback,
+                                      load_muse_choices=self._load_muse_choices)
+            try:
+                if dialog.ShowModal() != wx.ID_OK:
+                    return
+                _folder, title, _mode, message, model = dialog.values()
+                effort = dialog.effort()
+                profile = dialog.muse_profile()
+            finally:
+                dialog.Destroy()
+            self._create_muse_owned(info.cwd, title, message, model=model, effort=effort,
+                                    profile=profile, source=info)
+            return
         if info.cowork:
             # Its transcript is in the session's own Claude Code home, where
             # claude -p on this PC can't resume it (#91).

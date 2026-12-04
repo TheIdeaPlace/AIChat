@@ -300,8 +300,18 @@ class MuseProvider:
         # Usage and Context is for every chat, read-only ones too, as for the
         # other providers: a chat started elsewhere gets the plan's lines and
         # says its context is known only for chats started here (#701).
+        # Continue Here copies a chat started elsewhere into one of this app's
+        # own (#701), as Copilot's does; one started here is replied to.
+        fork = self._owned is not None and not session.is_own
         return SessionCapabilities(send=enabled, approvals=enabled, steer=enabled, aside=enabled,
-                                   attachments=enabled, usage=True)
+                                   attachments=enabled, usage=True, fork=fork)
+
+    def fork_owned(self, source, title, profile=""):
+        """Continue Here for a chat started in Muse Code (continue_copy)."""
+        self._check(source)
+        if source.is_own:
+            raise MuseHistoryError(f"{source.title} was started here; reply to it instead.")
+        return self._owned_chats().continue_copy(source.cli_session_id, source.cwd, title, profile)
 
     def usage_lines(self, session):
         """Usage and Context (Ctrl+Shift+U, #701): the chat's context and last
@@ -1314,6 +1324,59 @@ class MuseOwnedChats:
                           created_ms=now_ms, last_activity_ms=now_ms, started=True)
         self._records[fid] = copy
         return self._keep_profile(record, copy)
+
+    def continue_copy(self, native_id: str, cwd: str, title: str, profile: str = "") -> OwnSession:
+        """Continue Here (#701): a new chat of the app's own, of the whole
+        history of a chat started in Muse Code, on ``profile`` (Ask me if
+        none). The original is never resumed or sent to. Muse Code does note
+        the copy in the original's record (checked on 1.4.24: its updatedAt
+        and log grow; its items, turns and status don't), which is the only
+        way to keep Muse Code's own tool calls in the copy.
+
+        Its copy starts on whatever profile the original ran on (Auto-review,
+        for a terminal chat checked), so the profile chosen is always set,
+        then checked like any chat's before anything can be sent."""
+        with self._lock:
+            self._require_available()
+            if not _identity(native_id):
+                raise MuseHistoryError("Not a Muse Code chat.")
+            if not isinstance(cwd, str) or not cwd.strip():
+                raise MuseHistoryError("A Muse Code chat needs a working folder.")
+            wanted = profile or self.PROFILE
+            if wanted not in PROFILES:
+                raise MuseHistoryError("Muse Code doesn't have that permission profile.")
+            self._profile(wanted)  # offered now, before anything is made
+            try:
+                forked = self.execution.request("session/fork", {
+                    "sessionId": native_id, "commandId": _command_id(), "excludeItems": True})
+            except MuseRequestError as error:
+                if error.code == -32023:
+                    raise MuseHistoryError("This chat's turn hasn't finished in Muse Code, so it "
+                                           "can't be continued yet. Try again once it ends.") from None
+                raise
+            session = forked.get("session") if isinstance(forked, dict) else None
+            fid = session.get("sessionId") if isinstance(session, dict) else None
+            source = session.get("forkedFrom") if isinstance(session, dict) else None
+            if (not _identity(fid) or fid == native_id or not isinstance(source, dict)
+                    or source.get("sessionId") != native_id):
+                raise MuseHistoryError("Muse Code didn't make a copy of this chat.")
+            mode = self.execution.request("session/setApprovalMode", {
+                "sessionId": fid, "commandId": _command_id(), "mode": "promptUnmatched"})
+            effective = mode.get("effectiveMode") if isinstance(mode, dict) else None
+            if (not isinstance(mode, dict) or mode.get("status") != "accepted"
+                    or not isinstance(effective, dict) or effective.get("mode") != "promptUnmatched"):
+                raise MuseHistoryError("Muse Code couldn't set the copy to ask about unmatched "
+                                       "requests, so nothing can be sent in it.")
+            self.execution.request("session/setPermissionProfile", {
+                "sessionId": fid, "commandId": _command_id(), "profileId": wanted})
+            now_ms = int(time.time() * 1000)
+            copy = OwnSession(fid, title, cwd, provider="muse",
+                              created_ms=now_ms, last_activity_ms=now_ms, started=True)
+            if wanted != self.PROFILE:
+                copy.provider_options["muse_profile"] = wanted
+            self._policy(self._read(copy)["session"], wanted)
+            self._records[fid] = copy
+            return copy
 
     def _keep_profile(self, record: OwnSession, copy: OwnSession) -> OwnSession:
         """``copy`` on ``record``'s permission profile, checked before it's used."""

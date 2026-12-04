@@ -374,6 +374,15 @@ def muse_note() -> str:
 #: chat starts on the one Muse Code would choose itself (its own settings,
 #: not the catalog's isDefault: checked on installed 1.4.24).
 MUSE_DEFAULT_MODEL = "Muse Code's default"
+#: Continue Here's first Model and Effort choice for Muse Code (#701): a copy
+#: starts on the original chat's own.
+MUSE_SAME_AS_ORIGINAL = "Same as the original chat"
+#: What Continue Here says about a Muse Code chat (#701).
+MUSE_CONTINUE_NOTE = (
+    "The copy is a new Muse Code chat of The Chat Place's own, in the same folder, with the "
+    "whole conversation so far, Muse Code's tool calls included. Model and Effort start the same "
+    "as the original's. Muse Code notes in the original chat's record that it was copied; its "
+    "conversation isn't changed, and it's never sent anything.")
 
 
 class NewSessionDialog(wx.Dialog):
@@ -1268,6 +1277,10 @@ class NewSessionDialog(wx.Dialog):
         tiers, default = self._muse_tiers()
         self._muse_tier_values = ("",) + tuple(tiers)
         first = f"The model's default ({EFFORT_LABELS[default]})" if default else "The model's default"
+        if self.continuing:
+            # A copy keeps the original's effort; with another model that
+            # doesn't offer it, that model's default, and you hear so (#701).
+            first = MUSE_SAME_AS_ORIGINAL
         self.effort_choice.Set([first] + [EFFORT_LABELS[t] for t in tiers])
         self.effort_choice.SetSelection(self._muse_tier_values.index(tier)
                                         if tier in self._muse_tier_values else 0)
@@ -1279,7 +1292,8 @@ class NewSessionDialog(wx.Dialog):
         kept by value."""
         model, tier, profile = self._muse_choice
         ids = [""] + [m[0] for m in self._muse_models]
-        self.model.Set([MUSE_DEFAULT_MODEL] + [m[1] for m in self._muse_models])
+        self.model.Set([MUSE_SAME_AS_ORIGINAL if self.continuing else MUSE_DEFAULT_MODEL]
+                       + [m[1] for m in self._muse_models])
         self.model.SetSelection(ids.index(model) if model in ids else 0)
         self.model.Enable()
         self._show_muse_efforts(tier)
@@ -1455,7 +1469,7 @@ class NewSessionDialog(wx.Dialog):
                 wx.CallAfter(self._load_muse_choices, self._set_muse_choices)
             self.note.SetValue(muse_note())
             if self.continuing:
-                note = "Continuing a Muse Code chat starts a new Chat Place copy of it."
+                note = MUSE_CONTINUE_NOTE
                 if self._source_state in (WORKING, NEEDS_YOU, STATUS_UNAVAILABLE):
                     note = "This chat may still be working in Muse Code. " + note
                 self.note.SetValue(note + "\n\n" + muse_note())

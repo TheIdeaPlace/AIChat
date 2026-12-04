@@ -1597,6 +1597,21 @@ def d_copilot_continue(frame, env):
         source_state=WORKING, copilot_models=models))
 
 
+def d_muse_continue(frame, env):
+    """Continue Here from a chat started in Muse Code that may still be
+    working (#701): the longest note, and Model and Effort starting on the
+    original chat's own."""
+    from thechatplace.ui.dialogs import NewSessionDialog
+    from thechatplace.sessions import WORKING
+    choices = {"models": (("muse-probe-a", "muse-probe-a", ("low", "medium", "high"), "high"),
+                          ("muse-probe-b", "muse-probe-b", ("minimal", "low", "high", "max"), "max")),
+               "profiles": ((":read-only", "Read only"), (":ask-me", "Ask me"),
+                            (":auto-review", "Auto-review"), (":unrestricted", "Unrestricted"))}
+    return lambda: frame._modal(NewSessionDialog(frame, env["folders"]["Scratch"],
+        continue_from="Muse Code still working", providers=("muse",), provider="muse",
+        source_state=WORKING, load_muse_choices=lambda done: done(choices, False)))
+
+
 def d_copilot_new(frame, env):
     from thechatplace.ui.dialogs import NewSessionDialog
     return lambda: frame._modal(NewSessionDialog(frame, env["folders"]["Scratch"],
@@ -2943,6 +2958,8 @@ SURFACES = {
                               "Chat Permissions: an owned Muse Code chat keeps no rules"),
     "copilot-continue": ("dialog", d_copilot_continue,
                          "Continue Here from a Copilot CLI chat that may still be working"),
+    "muse-continue": ("dialog", d_muse_continue,
+                      "Continue Here from a Muse Code chat that may still be working"),
     "new-session-copilot": ("dialog", d_new_session_copilot,
                             "New Session for Copilot, choosing from the models it offered"),
     "copilot-permission": ("dialog", d_copilot_permission, "Copilot asks to run a command, once"),
@@ -3130,6 +3147,7 @@ DIALOG_CLASSES = {
     "muse-question": "MuseApprovalDialog",
     "chat-permissions-muse": "ChatPermissionsDialog",
     "copilot-continue": "NewSessionDialog",
+    "muse-continue": "NewSessionDialog",
     "new-session-copilot": "NewSessionDialog",
     "copilot-permission": "CodexPermissionDialog",
     "copilot-permission-keep": "CodexPermissionDialog",

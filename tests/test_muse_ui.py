@@ -646,3 +646,113 @@ def test_a_muse_members_request_and_answer_reach_the_conversation(frame, env, mo
     monkeypatch.setattr(frame, "_poll_muse_owned", lambda record: None)
     frame._answer_muse_owned(record.to_info(), approval)
     assert answered == [("muse", False)]  # a refusal pauses the relay
+
+
+
+def _terminal_muse(tmp_path):
+    """A chat started in Muse Code's terminal, in a folder that's there."""
+    from thechatplace.providers.muse import session_from_muse
+    return session_from_muse({"sessionId": "019a84c2-a1f0-7e3b-9c1e-0000000000cc",
+                              "name": "Synthetic terminal chat", "workspaceRoot": str(tmp_path)})
+
+
+def test_continue_here_copies_a_muse_code_chat_with_the_choices_made(frame, monkeypatch, tmp_path):
+    """#701: the dialog is Muse Code's, and the copy is made from the original
+    with its model, effort and profile, as a new chat would be."""
+    from thechatplace.ui import main_frame
+    info = _terminal_muse(tmp_path)
+    monkeypatch.setattr(frame, "_require_capability", lambda *a: True)
+    opened, made = [], []
+
+    class Dialog:
+        def __init__(self, parent, folder, **kwargs):
+            opened.append((folder, kwargs))
+
+        def ShowModal(self):
+            return wx.ID_OK
+
+        def values(self):
+            return folder, "Synthetic chat (continued)", "default", "Carry on.", "synthetic-b"
+
+        def effort(self):
+            return "high"
+
+        def muse_profile(self):
+            return ":read-only"
+
+        def Destroy(self):
+            pass
+    folder = str(tmp_path)
+    monkeypatch.setattr(main_frame, "NewSessionDialog", Dialog)
+    monkeypatch.setattr(frame, "_create_muse_owned",
+                        lambda *a, **k: made.append((a, k)))
+    frame.on_continue_here(source=info)
+    assert opened[0][0] == folder
+    assert opened[0][1]["continue_from"] == "Synthetic terminal chat"
+    assert opened[0][1]["providers"] == ("muse",) and opened[0][1]["provider"] == "muse"
+    assert made == [((folder, "Synthetic chat (continued)", "Carry on."),
+                     {"model": "synthetic-b", "effort": "high", "profile": ":read-only",
+                      "source": info})]
+
+
+def test_continue_here_refuses_a_muse_code_chat_whose_folder_is_gone(frame, monkeypatch, tmp_path):
+    from thechatplace.providers.muse import session_from_muse
+    info = session_from_muse({"sessionId": "019a84c2-a1f0-7e3b-9c1e-0000000000cd",
+                              "name": "Gone", "workspaceRoot": str(tmp_path / "gone")})
+    monkeypatch.setattr(frame, "_require_capability", lambda *a: True)
+    shown = []
+    monkeypatch.setattr(wx, "MessageBox", lambda text, *a, **k: shown.append(text) or wx.OK)
+    monkeypatch.setattr(frame, "_create_muse_owned", lambda *a, **k: pytest.fail("nothing made"))
+    frame.on_continue_here(source=info)
+    assert shown and "doesn't exist any more" in shown[0]
+
+
+def test_a_continued_muse_code_chat_is_forked_then_set_and_sent(frame, monkeypatch, tmp_path):
+    from thechatplace.own_store import OwnSession
+    from thechatplace.providers.muse_connection import MuseHistoryError
+    info = _terminal_muse(tmp_path)
+    copy = OwnSession("019a84c2-a1f0-7e3b-9c1e-0000000000ce", "Copy", str(tmp_path),
+                      provider="muse", started=True)
+    calls, said = [], []
+    monkeypatch.setattr(frame, "_codex_work", lambda action, done: done(action(), False))
+    monkeypatch.setattr(frame.sessions, "fork_owned",
+                        lambda source, title, **options: calls.append(("fork", source, options)) or copy)
+    monkeypatch.setattr(frame.sessions, "create_owned",
+                        lambda *a, **k: pytest.fail("a copy, not a new chat"))
+
+    def owned(action, record, *args):
+        calls.append((action, *args))
+        if action == "set_model":
+            raise MuseHistoryError("Muse Code doesn't offer that model for this chat now. "
+                                   "Choose Change Model again.")
+        return "high"
+    monkeypatch.setattr(frame.sessions, "owned_action", owned)
+    monkeypatch.setattr(frame, "open_session", lambda info: None)
+    monkeypatch.setattr(frame, "_send_codex_owned", lambda record, text: calls.append(("send", text)))
+    monkeypatch.setattr(frame, "_feedback", said.append)
+    frame._create_muse_owned(str(tmp_path), "Copy", "Carry on.", model="synthetic-b",
+                             effort="high", profile=":read-only", source=info)
+    assert calls == [("fork", info, {"profile": ":read-only"}), ("set_model", "synthetic-b"),
+                     ("set_effort", "high"), ("send", "Carry on.")]
+    assert said[0].startswith("Copy started on the original chat's model, not the one you chose.")
+
+
+def test_continue_here_dialog_for_muse_code_keeps_the_originals_model_and_effort(frame, tmp_path):
+    from thechatplace.ui.dialogs import MUSE_CONTINUE_NOTE, NewSessionDialog
+    choices = {"models": (("synthetic-a", "Synthetic A", ("low", "high"), "high"),),
+               "profiles": ((":read-only", "Read only"), (":ask-me", "Ask me"),
+                            (":auto-review", "Auto-review"), (":unrestricted", "Unrestricted"))}
+    dialog = NewSessionDialog(frame, str(tmp_path), continue_from="Synthetic terminal chat",
+                              providers=("muse",), provider="muse",
+                              load_muse_choices=lambda done: done(choices, False))
+    try:
+        wx.GetApp().ProcessPendingEvents()
+        assert [dialog.model.GetString(i) for i in range(dialog.model.GetCount())] == [
+            "Same as the original chat", "Synthetic A"]
+        assert dialog.effort_choice.GetString(0) == "Same as the original chat"
+        assert dialog.mode.GetStringSelection() == "Ask me"
+        assert dialog.values()[4] == "" and dialog.effort() == ""  # nothing to change
+        assert MUSE_CONTINUE_NOTE in dialog.note.GetValue()
+        assert "tool calls included" in MUSE_CONTINUE_NOTE
+    finally:
+        dialog.Destroy()

@@ -211,6 +211,31 @@ Checked natively through `send()`: "/plan ..." loaded the plan skill and the
 reply followed it; "/not-a-skill ..." was answered as plain text.
 
 
+### Step 3, Continue Here done (2026-12-03)
+
+Native check first (installed 1.4.24), on a one-turn chat started in Muse
+Code's terminal (`01a1da72-...`), forked with no cut point and never resumed:
+
+- The original stayed `notLoaded`, with the same items (12), turns and
+  `lastActivityAt`. But its `updatedAt` moved to the fork's time and its
+  `logBytes` grew by about 2.6 KB: Muse Code records the fork in the
+  original's log. Kelly chose this over a text copy (2026-12-03), as it's
+  the only way to keep Muse Code's own tool calls in the copy.
+- The copy has `forkedFrom` the original, the user message, the three tool
+  calls and the final reply; not the original's five `reminderChild` items
+  or its two intermediate replies.
+- The copy started on the original's profile, Auto-review (the terminal
+  chat's), in approval mode `onRequest`. So `continue_copy` always sets the
+  profile chosen, unlike Retry's `_keep_profile`, which can rely on a copy of
+  a chat started here keeping its Ask me (checked: it does).
+- Not checked: a fork while the original has a turn running in Muse Code.
+  -32023 is taken to mean that, as it does for Retry's cut points.
+
+The original is reached only through `session/fork`; the read-only note for
+chats started elsewhere is unchanged, as Codex's and Copilot's are. The
+Continue Here dialog offers "Same as the original chat" first for Model and
+Effort, and New Session's four profiles on Ask me.
+
 ### Step 3, agent conversations done (2026-12-03)
 
 Native check first (installed 1.4.24), on a scratch chat started on Ask me:

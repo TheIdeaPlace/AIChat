@@ -286,7 +286,7 @@ class CodexChats(SoundHost, CodexExtras):
         self._codex_work(create, done)
 
     def _create_muse_owned(self, folder, title, message, made=None, joint=False,
-                           model="", effort="", profile=""):
+                           model="", effort="", profile="", source=None):
         """A new Muse Code chat: created natively on ``profile``, stored here,
         then sent to like any owned runtime chat. ``model`` and ``effort``
         ("" for Muse Code's own) are set once it exists, before its first
@@ -297,28 +297,34 @@ class CodexChats(SoundHost, CodexExtras):
         notes = []
         def create():
             options = {"profile": profile} if profile else {}
-            record = self.sessions.create_owned("muse", folder, title, **options)
+            # ``source``: Continue Here's copy of a chat started in Muse Code (#701).
+            record = (self.sessions.fork_owned(source, title, **options) if source is not None
+                      else self.sessions.create_owned("muse", folder, title, **options))
             if model:
                 try:
                     _label, note = self.sessions.owned_action("set_model", record, model)
                     if note:
                         notes.append(note)
                 except Exception as exc:  # noqa: BLE001 - the chat exists; say what didn't take
-                    notes.append(f"{title} started on Muse Code's default model, not the one you "
+                    kept = "the original chat's model" if source is not None else "Muse Code's default model"
+                    notes.append(f"{title} started on {kept}, not the one you "
                                  f"chose. {safe_reason(exc)}".rstrip())
             if effort:
                 try:
                     self.sessions.owned_action("set_effort", record, effort)
                 except Exception as exc:  # noqa: BLE001
-                    notes.append(f"{title} started on its model's default effort, not the one you "
+                    kept = "the original chat's effort" if source is not None else "its model's default effort"
+                    notes.append(f"{title} started on {kept}, not the one you "
                                  f"chose. {safe_reason(exc)}".rstrip())
             return record
         def done(record, error):
             for note in ([] if error else notes):
                 self._feedback(note)
             if error:
-                text = record or (f'Could not create this {name} chat. Check that '
-                                  f'{name} is installed and signed in.')
+                text = record or ((f'Could not copy this chat into a new {name} chat. Check that '
+                                   if source is not None else
+                                   f'Could not create this {name} chat. Check that ')
+                                  + f'{name} is installed and signed in.')
                 if message:
                     text = self._keep_first_message(message, "muse") + ' ' + text
                 self._feedback(text)
