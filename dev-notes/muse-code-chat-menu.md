@@ -211,6 +211,31 @@ Checked natively through `send()`: "/plan ..." loaded the plan skill and the
 reply followed it; "/not-a-skill ..." was answered as plain text.
 
 
+### Step 3, sub-agents from before a compaction rebuilt (2026-12-04)
+
+Native check on the Workflow probe scratch chat: compacted, its two sub-agent
+items left the history; both sub-agents' own chats stayed readable.
+
+The parent's raw log has each sub-agent's life as `subagent.control.*`
+records: `spawn_accepted` (`agent_path`, `objective`, `role`, `depth`,
+`workflow_run_id`, `parent_run_id`, which gives the turn),
+`child_session_bound` (`child_session_id`), `status_updated`
+(`control_status`) and `result_ready`. Two rules made the rebuild match:
+`result_ready` finishes a sub-agent (its last `status_updated` still says
+running); and `recoveryPending` (reason `crash_inferred`) isn't recorded but
+inferred by `session/read` from a `runtime.retained_fact` wrapping a
+`workflow.execution.recovery_outcome`, whose `in_flight_children` are those
+sub-agents. Go/no-go: 24 sub-agents in 8 chats never compacted, every field
+(chat, name, task, role, depth, workflow, status, turn) equal.
+
+Also: the background command that differed was cancelled while it ran; its
+task's `cancelled` record (the call's task from `tool_batch.effect.started`)
+now makes it failed, as the history says. Files and commands: 76 of 77
+chats exact; the last differs only in that command's wording.
+
+`RawLogRebuild.subagents()` gives them in the history's item shape;
+`MuseReader.earlier_subagents` is the snapshot `MuseSubagentTracker` reads.
+
 ### Step 3, tool calls from before a compaction rebuilt (2026-12-04)
 
 `view/page` is reset by a compaction (2 events left), so it can't help. The

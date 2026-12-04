@@ -221,6 +221,17 @@ Expect a new agent to surprise you in the same places.
 - **Don't add what the history still has.** Skip rebuilt calls whose call id
   the history already lists, and keep the reader's place in the log so a long
   chat is read once.
+- **Some states are inferred, not recorded.** A sub-agent's `recoveryPending`
+  appears in the history but in no `status_updated` record: `session/read`
+  works it out from a workflow's recovery outcome (`in_flight_children`). And a
+  finished sub-agent's last status record still says running; `result_ready`
+  is what finishes it. The gate found both in one pass. Rule: when a field
+  won't match, search the raw records for the item's id near words like
+  "recover" or "cancel" before inventing a rule.
+- **A stopped command has no terminal outcome.** A command sent to the
+  background and then cancelled ends with its task's `cancelled` record, not
+  a tool effect's terminal record; link calls to tasks through the effect's
+  `task_id`.
 
 ## 7. Consistency across providers
 

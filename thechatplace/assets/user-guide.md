@@ -67,7 +67,8 @@ a message whose first line is `/compact`, and anything after it stays in the rep
 hear "context compacted" when it's done, usually in seconds. Muse Code also compacts a chat by
 itself when it fills up. Either way, Muse Code keeps the messages from before, and The Chat Place
 reads their tool calls from Muse Code's own log, so Changed Files and the Commands tab still list
-the earlier file changes and commands; a line after the earlier messages says so. For some older
+the earlier file changes and commands, and Tools, Subagents its earlier sub-agents; a line after
+the earlier messages says so. For some older
 chats Muse Code can't give its log, and that line says their tool calls weren't kept.
 Chat, Ask Aside (Ctrl+Shift+Y) asks Muse Code a quick question about the chat in a
 read-only side chat that never asks you anything; the question and answer don't join

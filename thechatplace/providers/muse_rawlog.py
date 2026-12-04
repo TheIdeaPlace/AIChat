@@ -43,6 +43,18 @@ def _dict(value) -> dict:
     return value if isinstance(value, dict) else {}
 
 
+def _iso(microseconds) -> str:
+    """A record's recorded_at (microseconds since 1970) as the history's time."""
+    if type(microseconds) is not int or microseconds <= 0:
+        return ""
+    from datetime import datetime, timezone
+    try:
+        stamp = datetime.fromtimestamp(microseconds / 1_000_000, timezone.utc)
+    except (OverflowError, OSError, ValueError):
+        return ""
+    return stamp.isoformat().replace("+00:00", "Z")
+
+
 def _failed(outcome) -> bool:
     outcome = _dict(outcome)
     if outcome.get("kind") == "failed":
@@ -61,25 +73,81 @@ class RawLogRebuild:
         self._order: List[str] = []
         self._started = set()
         self._outcomes: Dict[str, object] = {}
+        #: Each call's task, and the tasks that were cancelled: a command sent
+        #: to the background and then stopped has no terminal outcome, but its
+        #: task's cancellation (checked on 1.4.24; the history says failed).
+        self._call_tasks: Dict[str, str] = {}
+        self._cancelled = set()
+        #: Sub-agents by id, and which turn each run is.
+        self._subagents: Dict[str, dict] = {}
+        self._run_turns: Dict[str, int] = {}
+
+    def _subagent(self, sub_id) -> dict:
+        return self._subagents.setdefault(sub_id, {"kind": "subagent", "subagentId": sub_id})
+
+    def _feed_subagent(self, record, payload) -> None:
+        """A sub-agent's records (checked on 1.4.24 against 24 sub-agents in
+        8 chats): spawn_accepted has its name (agent_path), task (objective),
+        role, depth, workflow and parent run; child_session_bound its chat;
+        status_updated its control status, which result_ready finishes."""
+        body = _dict(payload.get("record"))
+        sub_id = body.get("subagent_id")
+        if not isinstance(sub_id, str) or not sub_id:
+            return
+        sub, kind = self._subagent(sub_id), body.get("kind")
+        if kind == "spawn_accepted":
+            sub.update(agentPath=body.get("agent_path"), objective=body.get("objective"),
+                       role=body.get("role"), depth=body.get("depth"),
+                       workflowRunId=body.get("workflow_run_id"),
+                       turn=self._run_turns.get(body.get("parent_run_id"), self.turn),
+                       recordedAt=_iso(record.get("recorded_at")), status="inProgress")
+        elif kind == "child_session_bound":
+            sub["childSessionId"] = body.get("child_session_id")
+        elif kind == "status_updated":
+            sub["controlStatus"] = body.get("control_status")
+        elif kind == "result_ready":
+            sub["resultReady"] = True
 
     def feed(self, records) -> None:
         for record in records:
             if not isinstance(record, dict) or "sequence" not in record:
                 continue  # a retained-gap marker
             payload = _dict(record.get("payload"))
-            if str(record.get("payload_type") or "").startswith("tool_batch.effect"):
+            ptype = str(record.get("payload_type") or "")
+            if ptype.startswith("subagent.control."):
+                self._feed_subagent(record, payload)
+                continue
+            if ptype == "runtime.retained_fact":
+                # A workflow Muse Code recovered after it was cut off: its
+                # sub-agents still in flight are recoveryPending, as
+                # session/read infers them ("crash_inferred").
+                fact = _dict(payload.get("record"))
+                if fact.get("payload_type") == "workflow.execution.recovery_outcome":
+                    for child in _dict(fact.get("payload")).get("in_flight_children") or ():
+                        child_id = _dict(child).get("child_id")
+                        if isinstance(child_id, str) and child_id:
+                            self._subagent(child_id)["recovering"] = True
+                continue
+            if ptype.startswith("tool_batch.effect"):
                 effect = _dict(payload.get("record"))
                 if effect.get("kind") == "started":
                     self._started.add(effect.get("call_id"))
+                    if isinstance(effect.get("task_id"), str):
+                        self._call_tasks[effect.get("call_id")] = effect["task_id"]
                 elif effect.get("kind") == "terminal":
                     self._outcomes[effect.get("call_id")] = effect.get("outcome")
                 continue
+            event = _dict(payload.get("event"))
+            if payload.get("kind") == "task" and event.get("kind") == "cancelled":
+                self._cancelled.add(event.get("task_id"))
+                continue
             if payload.get("kind") != "run":
                 continue
-            event = _dict(payload.get("event"))
             kind = event.get("kind")
             if kind == "started":
                 self.turn += 1
+                if isinstance(payload.get("run_id"), str):
+                    self._run_turns[payload["run_id"]] = self.turn
             elif kind == "assistant_tool_calls_committed":
                 for call in event.get("tool_calls") or ():
                     call = _dict(call)
@@ -104,9 +172,27 @@ class RawLogRebuild:
                 continue  # never answered: the history leaves these out
             if call_id not in self._started and call["tool"] in RUN_AS_EFFECTS:
                 call["status"] = "rejected"  # refused before it ran
+            elif call_id not in self._outcomes and self._call_tasks.get(call_id) in self._cancelled:
+                call["status"] = "failed"  # stopped while it ran
             else:
                 call["status"] = "failed" if _failed(self._outcomes.get(call_id)) else "completed"
             found.append(call)
+        return found
+
+    def subagents(self) -> List[dict]:
+        """Each sub-agent with a chat of its own, in the history's subagent
+        item shape, ``turn`` the parent's turn that started it."""
+        found = []
+        for sub in self._subagents.values():
+            if not isinstance(sub.get("childSessionId"), str) or "turn" not in sub:
+                continue
+            sub = dict(sub)
+            if sub.pop("resultReady", False):
+                sub["controlStatus"] = "resultReady"
+            elif sub.pop("recovering", False):
+                sub["controlStatus"] = "recoveryPending"
+                sub["reason"] = "crash_inferred"
+            found.append(sub)
         return found
 
     def read(self, connection, native_id: str) -> None:

@@ -100,13 +100,23 @@ class MuseSubagentTracker:
         from .muse import _history_items, transcript_from_muse
         parent = self.parent_reader.native_id
         items = _latest(_history_items(self._read(parent)))
-        found, turn = [], 0
+        listed, turn = [], 0
         for item in items:
-            kind = item.get("kind")
-            if kind == "userMessage":
+            if item.get("kind") == "userMessage":
                 turn += 1
-            if kind != "subagent" or len(found) >= MAX_SUBAGENTS:
-                continue
+            elif item.get("kind") == "subagent":
+                listed.append((item, turn))
+        # After a compaction the history has none from before it: the
+        # parent's reader rebuilt those from the raw log (#701), in the same
+        # item shape, with their own turns.
+        have = {_text(item.get("childSessionId")) for item, _turn in listed}
+        earlier = [(sub, sub.get("turn") or 0)
+                   for sub in getattr(self.parent_reader, "earlier_subagents", ())
+                   if isinstance(sub, dict) and _text(sub.get("childSessionId")) not in have]
+        found = []
+        for item, turn in earlier + listed:
+            if len(found) >= MAX_SUBAGENTS:
+                break
             child = _text(item.get("childSessionId"))
             if not child:
                 continue

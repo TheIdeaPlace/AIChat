@@ -183,3 +183,92 @@ def test_fill_earlier_skips_what_the_history_already_has():
     rebuild.feed(after_compaction())
     fill_earlier(transcript, result, rebuild.items(), NATIVE)
     assert [os.path.basename(e.path) for e in transcript.edits].count("b.txt") == 1
+
+
+
+# -- sub-agents, and a command stopped in the background (#701) -------------------------------
+
+def control(kind, sub_id, **fields):
+    return record(f"subagent.control.{kind}", {"kind": "subagent_control",
+                                               "record": dict(kind=kind, subagent_id=sub_id, **fields)})
+
+
+def started_run(run_id):
+    return record("runtime.session", {"kind": "run", "run_id": run_id,
+                                      "event": {"kind": "started", "prompt": "Go."}})
+
+
+def spawned(sub_id, child, n, run_id):
+    return [control("spawn_accepted", sub_id, agent_path=f"main/workflow-agent/{n}",
+                    objective=f"Synthetic task {n}.", role="workflow-agent", depth=1,
+                    workflow_run_id="wf", parent_run_id=run_id),
+            control("child_session_bound", sub_id, child_session_id=child),
+            control("status_updated", sub_id, control_status="running")]
+
+
+def subagent_log():
+    return ([started_run("run-1"), started_run("run-2")]
+            + spawned("s1", "child-1", 1, "run-2") + [control("result_ready", "s1", text="No bugs.")]
+            + spawned("s2", "child-2", 2, "run-2")
+            + spawned("s3", "child-3", 3, "run-2")
+            + [record("runtime.retained_fact", {"kind": "retained_runtime_fact", "record": {
+                "payload_type": "workflow.execution.recovery_outcome",
+                "payload": {"status": "manual_recovery",
+                            "in_flight_children": [{"child_id": "s3"}]}}})])
+
+
+def test_sub_agents_are_rebuilt_in_the_historys_shape_and_turns():
+    rebuild = RawLogRebuild()
+    rebuild.feed(subagent_log())
+    found = {s["childSessionId"]: s for s in rebuild.subagents()}
+    assert found["child-1"]["controlStatus"] == "resultReady"  # its result finishes it
+    assert found["child-2"]["controlStatus"] == "running"
+    assert found["child-3"]["controlStatus"] == "recoveryPending"  # a recovered workflow's
+    assert found["child-3"]["reason"] == "crash_inferred"
+    first = found["child-1"]
+    assert (first["agentPath"], first["objective"], first["role"], first["turn"]) == (
+        "main/workflow-agent/1", "Synthetic task 1.", "workflow-agent", 2)
+    assert first["kind"] == "subagent"
+    # recorded_at is microseconds since 1970, as on installed 1.4.24.
+    from thechatplace.providers.muse_rawlog import _iso
+    assert _iso(1796343148002080).startswith("2026-") and _iso(1796343148002080).endswith("Z")
+    assert _iso(0) == "" and _iso(None) == ""
+
+
+def test_a_command_stopped_in_the_background_failed():
+    rebuild = RawLogRebuild()
+    rebuild.feed([turn(),
+                  calls(("c9", "powershell", {"command": "pytest -q"})),
+                  record("tool_batch.effect.started", {"kind": "tool_batch_effect", "record": {
+                      "kind": "started", "call_id": "c9", "task_id": "task-9"}}),
+                  results(("c9", "Moved to the background.")),
+                  record("runtime.session", {"kind": "task", "task_id": "task-9",
+                                             "event": {"kind": "cancelled", "task_id": "task-9"}})])
+    assert rebuild.items()[0]["status"] == "failed"
+
+
+def test_a_compacted_chats_tracker_lists_its_earlier_sub_agents():
+    from thechatplace.providers.muse_subagents import MuseSubagentTracker
+    from thechatplace.subagents import DONE
+
+    class Children(Host):
+        def request(self, method, params):
+            if method == "session/read" and params["sessionId"] != NATIVE:
+                return {"session": {"sessionId": params["sessionId"]}, "viewCursor": "v:1",
+                        "history": {"mode": "inline", "snapshot": None, "items": [
+                            {"kind": "userMessage", "itemId": "u", "revision": 1,
+                             "status": "completed", "text": "Synthetic task."},
+                            {"kind": "agentMessage", "itemId": "a", "revision": 1,
+                             "status": "completed", "text": "No bugs."}]}}
+            return super().request(method, params)
+
+    host = Children(COMPACTED, log() + subagent_log())
+    reader = MuseReader(host, NATIVE)
+    reader.refresh()
+    assert {s["childSessionId"] for s in reader.earlier_subagents} == {"child-1", "child-2", "child-3"}
+    tracker = MuseSubagentTracker(reader)
+    tracker.refresh()
+    subs = {s.native_id: s for s in tracker.subagents(None, live=False)}
+    assert subs["child-1"].status == DONE and subs["child-1"].name == "workflow-agent 1"
+    assert subs["child-1"].turn == 4  # the log's own turns: two runs in log(), then two here
+    assert subs["child-1"].report == "No bugs."
