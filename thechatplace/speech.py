@@ -176,6 +176,11 @@ def _default_fields() -> List[str]:
     return list(DEFAULT_FIELDS)
 
 
+def _default_message_fields() -> List[str]:
+    from .message_columns import DEFAULT_MESSAGE_FIELDS
+    return list(DEFAULT_MESSAGE_FIELDS)
+
+
 def _default_express_fields() -> List[str]:
     from .sessions import DEFAULT_EXPRESS_FIELDS
     return list(DEFAULT_EXPRESS_FIELDS)
@@ -235,6 +240,9 @@ class SpeechSettings:
     #: The session list's columns, in the order each row reads them (View,
     #: Session List Columns, #134): ids from ``sessions.FIELD_IDS``.
     session_fields: List[str] = field(default_factory=_default_fields)
+    #: The messages list's columns, in the order each row reads them (View,
+    #: Message List Columns): ids from ``message_columns.MESSAGE_FIELD_IDS``.
+    message_fields: List[str] = field(default_factory=_default_message_fields)
     #: One-time Provider-column upgrade (#184). Save this even if the user
     #: removes Provider, so later starts respect that choice.
     provider_column_added: bool = True
@@ -447,6 +455,8 @@ class SpeechSettings:
         from .sessions import clean_express_fields, upgrade_express_fields
         settings.express_fields = upgrade_express_fields(
             clean_express_fields(raw.get("express_fields")), "express_order" not in raw)
+        from .message_columns import clean_message_fields
+        settings.message_fields = clean_message_fields(raw.get("message_fields"))
         from .express import clean_order
         settings.express_order = clean_order(raw.get("express_order"))
         return settings

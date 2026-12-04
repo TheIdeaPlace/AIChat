@@ -18,6 +18,8 @@ from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 import wx
 
 from .. import announce
+from ..message_columns import (DEFAULT_MESSAGE_FIELDS, MESSAGE_FIELD_COST, MESSAGE_FIELD_SPEAKER,
+                               MESSAGE_FIELD_TEXT, MESSAGE_FIELD_TIME, join_row, spoken_time)
 from ..transcript import TOOL, ChatMessage
 from .a11y import set_row_text
 
@@ -30,9 +32,21 @@ ROW_LIMIT = 40_000
 
 
 def _key(message: ChatMessage) -> tuple:
-    """What a message's words are made from. The label too: a steering row's
-    says where it is, and changes while its text doesn't (#238)."""
-    return message.label, message.text, message.cost, message.kind == TOOL
+    """What a message's words are made from. Only its text: who said it, its
+    cost and its time are put around the words as the row is made, in the
+    order View, Message List Columns chose, so a change of columns (or a
+    steering row's label, #238) has nothing to work out again."""
+    return message.text, message.kind == TOOL
+
+
+def row_text(message: ChatMessage, text: str, fields: Sequence[str]) -> str:
+    """A row with ``text`` as its message and the other ``fields`` around it.
+    The time is worked out only when it's shown."""
+    parts = {MESSAGE_FIELD_SPEAKER: message.label, MESSAGE_FIELD_TEXT: text,
+             MESSAGE_FIELD_COST: message.cost}
+    if MESSAGE_FIELD_TIME in fields:
+        parts[MESSAGE_FIELD_TIME] = spoken_time(message.timestamp)
+    return join_row(parts, fields)
 
 
 def prepare_words(messages: Iterable[ChatMessage], known: Dict[tuple, Tuple[str, str]]) -> None:
@@ -54,9 +68,7 @@ def prepare_words(messages: Iterable[ChatMessage], known: Dict[tuple, Tuple[str,
         else:
             whole = announce.spoken_markdown(message.text, describe_code=True)
             first = announce.first_spoken_line(message.text)
-        whole, first = whole or message.first_line(), first or message.first_line()
-        known[key] = (_with_cost(f"{message.label}: {whole}", message),
-                      _with_cost(f"{message.label}: {first}", message))
+        known[key] = (whole or message.first_line(), first or message.first_line())
 
 
 def shown_text(text: str) -> str:
@@ -78,10 +90,13 @@ class MessageRows:
     be written, and never once the list has gone."""
 
     def __init__(self, listbox: wx.ListBox, whole: Callable[[], bool],
-                 write: Callable[[], None]):
+                 write: Callable[[], None],
+                 fields: Callable[[], Sequence[str]] = lambda: DEFAULT_MESSAGE_FIELDS):
         self._list = listbox
         self._whole = whole
         self._write = write
+        #: View, Message List Columns as it is now: which parts a row reads.
+        self._fields = fields
         #: Each row's raw first line when the list was last filled. By row,
         #: as two messages can share a key (text either side of a tool call).
         self._basis: List[str] = []
@@ -97,9 +112,16 @@ class MessageRows:
     # -- what a row says -----------------------------------------------------
 
     def words(self, message: ChatMessage) -> str:
-        """The whole message as one line of words, with who said it."""
+        """The whole message as one line of words, with the columns chosen
+        around it (who said it, its cost, its time)."""
         prepare_words([message], self.known)
-        return self.known[_key(message)][0]
+        return row_text(message, self.known[_key(message)][0], self._fields())
+
+    def words_with(self, message: ChatMessage, fields: Sequence[str]) -> str:
+        """``words`` as the columns ``fields`` would make it: View, Message
+        List Columns' preview."""
+        prepare_words([message], self.known)
+        return row_text(message, self.known[_key(message)][0], fields)
 
     def row(self, message: ChatMessage) -> str:
         """A message's row: the same words as its name, or, with Settings
@@ -107,7 +129,7 @@ class MessageRows:
         if self._whole():
             return shown_text(self.words(message))
         prepare_words([message], self.known)
-        return self.known[_key(message)][1]
+        return row_text(message, self.known[_key(message)][1], self._fields())
 
     def lines(self, shown: Sequence[ChatMessage], every: Sequence[ChatMessage]) -> List[str]:
         """The row of each message in ``shown``. Words of messages that are in
@@ -145,6 +167,12 @@ class MessageRows:
         self.held = held
         self._basis = [message.list_line() for message in messages]
 
+    def rewrite_all(self) -> None:
+        """The columns changed: the next update writes every row that reads
+        differently, the one you're on too, rather than holding it as one
+        that's only growing."""
+        self._basis, self.held = [], None
+
     def clear(self) -> None:
         """The list shows no messages now: another chat is loading, say."""
         self._basis, self.held, self.known = [], None, {}
@@ -163,11 +191,3 @@ class MessageRows:
         event.Skip()
         if self.held is not None:
             wx.CallAfter(self.settle)  # once the list has finished moving
-
-
-def _with_cost(said: str, message: ChatMessage) -> str:
-    """``said`` with a reply's cost as its last words (#692)."""
-    if not message.cost:
-        return said
-    said = said.rstrip()
-    return f"{said}{'' if said.endswith(('.', '!', '?', '…', ':')) else '.'} {message.cost}"

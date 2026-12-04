@@ -2489,6 +2489,12 @@ def d_session_columns(frame, env):
     return frame.on_session_columns
 
 
+def d_message_columns(frame, env):
+    """View, Message List Columns, with no chat open: its preview is a
+    made-up reply with a cost."""
+    return frame.on_message_columns
+
+
 def d_prompts(frame, env):
     frame.prompts.add("Review", "Review this change for bugs, then for accessibility.")
     frame.prompts.add("Release notes", "Draft release notes for what changed since the last tag.")
@@ -2957,6 +2963,7 @@ SURFACES = {
     "about-you": ("dialog", d_about_you, "Tools, What AI Knows About You: Claude"),
     "about-you-codex": ("dialog", d_about_you_codex, "What AI Knows About You: Codex"),
     "session-columns": ("dialog", d_session_columns, "View, Session List Columns"),
+    "message-columns": ("dialog", d_message_columns, "View, Message List Columns"),
     "prompts": ("dialog", d_prompts, "Chat, Prompts"),
     "keyboard-shortcuts": ("dialog", d_keyboard_shortcuts,
                            "Tools, Customize Keyboard Shortcuts: one key changed, one removed"),
@@ -3120,6 +3127,7 @@ DIALOG_CLASSES = {
     "about-you": "AboutYouDialog",
     "about-you-codex": "AboutYouDialog",
     "session-columns": "SessionColumnsDialog",
+    "message-columns": "SessionColumnsDialog",
     "prompts": "PromptsDialog",
     "keyboard-shortcuts": "KeyboardShortcutsDialog",
     "key-capture": "KeyCaptureDialog",
