@@ -423,7 +423,8 @@ class ModelDetailsDialog(wx.Dialog):
         if self._busy:
             return
         self._busy = True
-        self.refresh_btn.Disable()
+        # Disabling the focused button leaves GTK with no focused child,
+        # so Escape stops reaching the dialog. _busy rejects repeat presses.
         self.use_btn.Disable()
         self.status.ChangeValue("Refreshing model information. The current list remains available.")
         self._feedback("Refreshing model information.")

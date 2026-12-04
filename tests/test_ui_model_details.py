@@ -126,7 +126,7 @@ def test_browser_busy_error_and_late_completion(frame):
     try:
         dialog._reload()
         dialog._reload()
-        assert len(callbacks) == 1 and not dialog.refresh_btn.IsEnabled()
+        assert len(callbacks) == 1 and dialog.refresh_btn.IsEnabled()
         assert not dialog.use_btn.IsEnabled()
         callbacks[0](parent._model_info_choices(), "Refresh failed; previous list remains.")
         assert dialog.refresh_btn.IsEnabled() and dialog.use_btn.IsEnabled()

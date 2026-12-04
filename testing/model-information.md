@@ -25,7 +25,8 @@ that build's acceptance folder. A pass below needs evidence; unrun steps stay ma
    choices, reverse the user's latest browsing selection, or win over a newer request.
 7. Accessibility: every control has a name and role; Tab and Shift+Tab reach the list, details,
    status and buttons. Arrows select and update details. Escape returns focus to About models.
-   Enter while reading closes without choosing a model. Refresh has an announcement and status.
+   Enter while reading closes without choosing a model. Refresh has an announcement and status; its button keeps focus and repeated presses are ignored
+   while a request is in progress. In Orca, read down from the model name to hear the description.
 8. Packaging: all four platform builds contain the explanation module; built-app smoke tests
    import it. Visual layouts fit in light and High Contrast; CI covers native platform APIs.
 
