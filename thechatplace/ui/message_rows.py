@@ -118,10 +118,16 @@ class MessageRows:
         return row_text(message, self.known[_key(message)][0], self._fields())
 
     def words_with(self, message: ChatMessage, fields: Sequence[str]) -> str:
-        """``words`` as the columns ``fields`` would make it: View, Message
-        List Columns' preview."""
+        """The row as the columns ``fields`` would make it, whole or first
+        line as Settings reads it: View, Message List Columns' preview."""
         prepare_words([message], self.known)
-        return row_text(message, self.known[_key(message)][0], fields)
+        return row_text(message, self.known[_key(message)][0 if self._whole() else 1], fields)
+
+    def short_line(self, message: ChatMessage) -> str:
+        """The message's raw first line with the chosen columns around it:
+        what Find says on landing on a message. With the default columns it's
+        ``ChatMessage.list_line``."""
+        return row_text(message, message.first_line(), self._fields())
 
     def row(self, message: ChatMessage) -> str:
         """A message's row: the same words as its name, or, with Settings

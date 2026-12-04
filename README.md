@@ -220,10 +220,11 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   **View, Message List Columns** (Alt+V, U) chooses what each row says and in what order, as
   Session List Columns does for sessions. The columns are **Who** (You, the provider's name, or
   a tool), **Message**, **Cost** (on a chat on API credits, what each reply cost) and **Time**
-  (when it was sent: "3:42 PM" today, "Dec 2, 3:42 PM" before). Who, Message and Cost are shown
+  (when it was sent: "3:42 PM" today, "Dec 2, 3:42 PM" before; in a Codex chat, when the
+  turn started, as that's the time Codex gives). Who, Message and Cost are shown
   at first; Time isn't until you add it. Take Who away to hear only the messages, or move Cost
   to the top to hear each reply's cost first. Message can be moved but not removed. The choice
-  is remembered, and it's used in a subagent's conversation too.
+  is remembered, and it's used in a subagent's conversation and by Find (F3) too.
   On screen it's cut off at the list's edge, and a
   row shows at most 40,000 characters; its accessible name is whole. Settings,
   Reading messages turns that off, for just the first line, without its markdown marks. While a
