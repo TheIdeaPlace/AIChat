@@ -18537,8 +18537,11 @@ def test_message_list_columns_take_who_off_every_row(frame, env, monkeypatch):
     frame.on_open_session()
     assert pump(lambda: frame._chat_loaded and frame.chat_list.GetCount() == 2)
     frame.chat_list.SetSelection(1)
+    # The row you're on is written at once, not held as a growing reply's is.
+    monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: True)
     seen = {}
     _choose_message_columns(frame, monkeypatch, ["message"], seen)
+    assert frame._message_rows.held is None
     assert seen["title"] == "Message List Columns"
     assert seen["shown"] == ["Who (you, the AI, a tool)", "Message",
                              "Cost (what a reply on API credits cost)"]
@@ -18565,6 +18568,8 @@ def test_message_list_columns_put_cost_first(frame, env, monkeypatch):
     _choose_message_columns(frame, monkeypatch, ["cost", "speaker", "message"])
     assert frame.chat_list.GetString(3) == "Cost: 19 cents. Claude: Priced reply."
     assert frame.chat_list.GetString(0) == "You: Show me"
+    # Find says the message as its row reads, with the chosen columns.
+    assert frame._message_rows.short_line(priced) == "Cost: 19 cents. Claude: Priced reply"
 
 
 def test_message_list_columns_unchanged_says_so(frame, env, monkeypatch):

@@ -67,7 +67,7 @@ def test_spoken_time_is_a_clock_time_with_the_day_when_not_today():
     assert spoken_time(at(today, 0).isoformat(), now=today) == "12:04 AM"
     assert spoken_time(at(today, 12).isoformat(), now=today) == "12:04 PM"
     earlier = at(today - timedelta(days=40))
-    expected_day = f"{earlier.strftime('%b')} {earlier.day}"
+    expected_day = f"{'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split()[earlier.month - 1]} {earlier.day}"
     said = spoken_time(earlier.isoformat(), now=today)
     if earlier.year == today.year:
         assert said == f"{expected_day}, 3:04 PM"
@@ -87,7 +87,8 @@ def test_spoken_time_reads_utc_stamps_as_transcripts_write_them():
 
 
 def test_spoken_time_says_nothing_for_no_time():
-    for bad in ("", "not a time", None, 12):
+    for bad in ("", "not a time", None, 12, "0001-01-01T00:00:00Z", "1969-12-31T23:00:00Z",
+                "9999-12-31T23:59:59Z"):
         assert spoken_time(bad) == ""
 
 

@@ -8150,7 +8150,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._message_rows.settle()
         self.chat_list.SetFocus()
         self._feedback(f"{where}Message {row + 1} of {self.chat_list.GetCount()}: "
-                       f"{visible[row].list_line()}")
+                       f"{self._message_rows.short_line(visible[row])}")
         return True
 
     def find_again(self, forward: bool = True, starting: bool = False):
@@ -8191,7 +8191,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._message_rows.settle()
             self.chat_list.SetFocus()
             self._feedback(f"Found in message {index + 1} of {count}: "
-                           f"{visible[index].list_line()}.{note}")
+                           f"{self._message_rows.short_line(visible[index])}.{note}")
             return
         self._feedback(f'No message contains "{self._find_text}".')
 

@@ -50,27 +50,33 @@ def clean_message_fields(raw) -> List[str]:
     return fields
 
 
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
 def spoken_time(stamp: str, now: Optional[datetime] = None) -> str:
     """When a message was sent, in local time: "3:42 PM" today, "Dec 2, 3:42
     PM" earlier this year, "Dec 2, 2025, 3:42 PM" before that. A clock time,
-    not "5 minutes ago", so a row never changes as time passes and is never
-    read again for it. "" when the transcript has no usable time."""
+    not "5 minutes ago", so a row changes only once, at midnight, when today's
+    time gains its day. "" when the transcript has no usable time: a bad
+    stamp must never stop the list being written."""
     if not isinstance(stamp, str) or not stamp:
         return ""
     try:
         moment = datetime.fromisoformat(stamp.strip().replace("Z", "+00:00"))
-    except ValueError:
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=timezone.utc)
+        # Windows can't convert times before 1970 or far ahead (OSError).
+        moment = moment.astimezone()
+        today = (now or datetime.now()).astimezone().date()
+    except (ValueError, OverflowError, OSError):
         return ""
-    if moment.tzinfo is None:
-        moment = moment.replace(tzinfo=timezone.utc)
-    moment = moment.astimezone()
-    now = (now or datetime.now().astimezone()).astimezone(moment.tzinfo)
     hour = moment.hour % 12 or 12
     clock = f"{hour}:{moment.minute:02d} {'AM' if moment.hour < 12 else 'PM'}"
-    if moment.date() == now.date():
+    if moment.date() == today:
         return clock
-    day = f"{moment.strftime('%b')} {moment.day}"
-    if moment.year == now.year:
+    # English month names, as the rest is: strftime's follow the locale.
+    day = f"{_MONTHS[moment.month - 1]} {moment.day}"
+    if moment.year == today.year:
         return f"{day}, {clock}"
     return f"{day}, {moment.year}, {clock}"
 
