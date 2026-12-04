@@ -72,6 +72,8 @@ def _load():
             gtk.gtk_container_get_children.restype = vp
             gtk.gtk_container_get_children.argtypes = [vp]
             gtk.gtk_widget_grab_focus.argtypes = [vp]
+            gtk.gtk_get_current_event.restype = vp
+            gtk.gtk_get_current_event.argtypes = []
             gtk.gtk_menu_bar_get_type.restype = ctypes.c_size_t
             gobject.g_signal_connect_data.restype = ctypes.c_ulong
             gobject.g_signal_connect_data.argtypes = [vp, cp, vp, vp, vp, i]
@@ -558,6 +560,35 @@ class _GdkEventKey(ctypes.Structure):
 _KEY_HANDLER = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)
 _GDK_KEY_PRESS, _GDK_KEY_RELEASE = 8, 9
 _KEPT: list = []
+
+
+#: What GTK's list activates a row with: Return, the keypad's and ISO Enter.
+_ENTER_KEYVALS = (0xFF0D, 0xFF8D, 0xFE34)
+
+
+def activated_by() -> tuple | None:
+    """What the list event being handled came from (#824): ("enter", mods),
+    ("key", mods) for any other key (GTK's lists activate a row on Space too)
+    or ("mouse", ()), where mods are those of "Ctrl", "Alt" and "Shift" held
+    when it was pressed, in that order. None when GTK can't say. Asked of the
+    event itself, as by now the keys may have been let go."""
+    libs = _load()
+    if libs is None:
+        return None
+    event = libs[0].gtk_get_current_event()
+    if not event:
+        return None
+    try:
+        key = ctypes.cast(event, ctypes.POINTER(_GdkEventKey)).contents
+        if key.type != 8:  # GDK_KEY_PRESS
+            return "mouse", ()
+        held = tuple(name for name, bit in (("Ctrl", 4), ("Alt", 8), ("Shift", 1))
+                     if key.state & bit)
+        return ("enter" if key.keyval in _ENTER_KEYVALS else "key"), held
+    finally:
+        gdk = _load_gdk()
+        if gdk is not None:
+            gdk.gdk_event_free(event)  # GTK hands over a copy
 
 
 def watch_alt_tap(window, on_tap) -> bool:
