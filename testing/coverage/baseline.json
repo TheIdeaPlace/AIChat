@@ -381,11 +381,6 @@
    "missing": 0,
    "percent": 100.0
   },
-  "thechatplace/remote.py": {
-   "statements": 56,
-   "missing": 0,
-   "percent": 98.61
-  },
   "thechatplace/rendering.py": {
    "statements": 63,
    "missing": 0,

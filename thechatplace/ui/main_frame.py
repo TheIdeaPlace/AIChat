@@ -57,7 +57,7 @@ from ..changes import summary_text
 from ..codeblocks import find_code_blocks
 from .. import (__version__, about_you, announce, attachments, backup, build_info, bugreport,
                codex_signin, copilot_signin, signin, export, hub, links,
-               platform_paths, properties, relay, remote, usage, workplaces)
+               platform_paths, properties, relay, usage, workplaces)
 from ..commands import (MENU_BAR, Menu, command as find_command, menu_label,
                         menu_path as find_command_path, with_key)
 from ..keymap import KeyMap, customizable, spoken as spoken_key
@@ -102,7 +102,7 @@ from ..speech import API_NOTICE_SOUND, ANNOUNCE_FULL, NOTIFY_ALL, NOTIFY_OFF, Sp
 from .. import workplaces
 from ..transcript import latest_relocation
 from ..transcript import (ASSISTANT, COMPACTION, COMMAND_ERROR, COMMAND_OUTPUT, ERROR,
-                          PEER, PERMISSION_NOTICE, PLAN, QUESTION, QUEUED, STEERING, TAIL_KINDS, TOOL, TOOL_RESULT, USER,
+                          PEER, PERMISSION_NOTICE, PLAN, QUESTION, QUEUED, STEERING, TAIL_KINDS, TOOL, USER,
                           ChatMessage,
                           clean_command_output)
 from ..updater import (AVAILABLE, FAILED, CheckResult, UpdateService, installed_notice,
@@ -160,7 +160,7 @@ PLAN_HELD_SAID = "Plan approved. Claude won't start on it."
 #: An API chat with no key kept (#658): the message stays in the reply box.
 NO_API_KEY = ("This chat is charged to API credits, but there's no Claude API key. Add one "
               "with Tools, API Keys.")
-#: Remote Control (and Other Machines, which uses it) in a chat on API
+#: Remote Control in a chat on API
 #: credits (#658): it's a claude.ai feature, so it's never turned on there.
 REMOTE_NOT_ON_API = ("Remote Control isn't available in chats on API credits, so {title} "
                      "can't be reached from claude.ai or your other devices. It works in chats "
@@ -811,7 +811,6 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             "chat_permissions": lambda e: self.on_chat_permissions(),
             "chat_options": lambda e: self.on_chat_options(),
             "remote_control": lambda e: self.on_remote_control(),
-            "other_machines": lambda e: self.on_other_machines(),
             "send_reply_to_another_chat": lambda e: self.on_send_reply_to(),
             "new_agent_conversation": lambda e: self.on_new_agent_conversation(),
             "agent_conversation_members": lambda e: self.on_agent_members(),
@@ -4949,119 +4948,6 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._feedback(f"Remote Control {'on' if on else 'off'} for {info.title}, "
                        "from its next turn.")
 
-    def on_other_machines(self):
-        """Chat, Other Machines (Ctrl+Shift+M, #123): your sessions on other
-        computers, listed and messaged through Claude in the loaded session.
-        Only Claude can reach them (ListAgents, SendMessage), and only with
-        Remote Control on; see remote.py for why it's done this way."""
-        info = self._open
-        if not self._require_capability("remote_control", info):
-            return
-        if info is None or not info.is_own:
-            wx.MessageBox("Other machines are reached through one of The Chat Place's own "
-                          "sessions with Remote Control on. Load one first, or start one "
-                          "with File, New Session.", APP_NAME,
-                          wx.OK | wx.ICON_INFORMATION, self)
-            return
-        own = self.store.get(info.cli_session_id, provider=info.provider)
-        if own is None:
-            self._feedback(f"Couldn't find {info.title} in The Chat Place's sessions.")
-            return
-        if self._api_own(info.cli_session_id) is not None:
-            # Other Machines works through Remote Control (#658).
-            wx.MessageBox(REMOTE_NOT_ON_API.format(title=info.title), "Other Machines",
-                          wx.OK | wx.ICON_INFORMATION, self)
-            return
-        if not self._remote_control_on(own):
-            wx.MessageBox(f"Remote Control is off for {info.title}, and Claude can only "
-                          "reach your other computers with it on. Turn it on with Session, "
-                          "Remote Control, then try again.", APP_NAME,
-                          wx.OK | wx.ICON_INFORMATION, self)
-            return
-        found = remote.latest_list(m.text for m in self._chat_messages
-                                   if m.kind == TOOL_RESULT)
-        sessions = found or []
-        refresh = "Refresh the list (asks Claude)"
-        if found is None:
-            prompt = (f"{info.title} hasn't listed your other computers' sessions yet. "
-                      "Refresh asks Claude for them; the list is here next time:")
-        elif not sessions:
-            prompt = ("Claude's latest list had no sessions on other computers. Each needs "
-                      "Remote Control on, and its computer awake:")
-        else:
-            prompt = ("Send a message to which session? From Claude's latest list. "
-                      "Offline often only means between turns; a message waits for it:")
-        index = self._choose("Other Machines", prompt,
-                             [s.describe() for s in sessions] + [refresh])
-        if index is None:
-            return
-        if index == len(sessions):
-            self._send_generated(info, remote.LIST_PROMPT,
-                                 f"Asking Claude in {info.title} for your other computers' sessions. {key_name(your_key('Ctrl+Shift+M'))} again once it has answered.")
-            return
-        target = sessions[index]
-        address = remote.addresses(sessions)[index]
-        # One line, so Enter sends.
-        dialog = wx.TextEntryDialog(self, f"Message to {target.name} ({key_name('Enter')} sends):",
-                                    "Other Machines", "")
-        try:
-            if dialog.ShowModal() != wx.ID_OK:
-                return
-            text = dialog.GetValue().strip()
-        finally:
-            dialog.Destroy()
-        if not text:
-            self._feedback("Nothing sent: the message was empty.")
-            return
-        self._send_generated(info, remote.send_prompt(address, text),
-                             f"Claude in {info.title} is sending your message to "
-                             f"{target.name}. A reply shows here as from {target.name}.")
-
-    def _send_generated(self, info: SessionInfo, message: str, said: str):
-        """Send a message The Chat Place wrote for you (Other Machines) into
-        an own session. It isn't read back, or given back to the reply box if
-        the turn fails (``spoken=""``): it's instructions to Claude, not your
-        words, and ``said`` tells you what happened instead. It isn't queued
-        either, where it would show and be editable as if you'd typed it."""
-        session_id = info.cli_session_id
-        problem = self._api_send_problem(session_id)  # #658, as Send does
-        if problem is not None:
-            if problem:
-                wx.MessageBox(problem, APP_NAME, wx.OK | wx.ICON_WARNING, self)
-            else:
-                self._feedback("Not sent.")
-            return
-        runner = self._runners.get(session_id)
-        allow_overage = False
-        if runner is None or runner.waiting_on_background:
-            # Fable's plan, and usage credits asked about, as Send does (#722).
-            problem, allow_overage = self._fable_send_problem(self.store.get(session_id))
-            if problem is not None:
-                if problem:
-                    wx.MessageBox(problem, APP_NAME, wx.OK | wx.ICON_WARNING, self)
-                else:
-                    self._feedback("Not sent.")
-                return
-        if runner is not None and runner.waiting_on_background:
-            # Answered and only waiting on background work (#161): it goes in.
-            if allow_overage:
-                runner.allow_overage = True  # you said yes for this one (#722)
-            if runner.send_follow_up(message):
-                # On API credits the runner's "api_sent" says so (#663).
-                self._update_send_state()
-                self._sound(sound_events.SENT, self._own_key(session_id))
-                self._feedback(said)
-                return
-        if session_id in self._runners:
-            self._feedback(f"{info.title} is working. Use Other Machines again when "
-                           "the turn ends.")
-            return
-        problem = self._send_now(session_id, message, spoken="", allow_overage=allow_overage)
-        if problem:
-            wx.MessageBox(problem, APP_NAME, wx.OK | wx.ICON_WARNING, self)
-            return
-        self._feedback(said)
-
     def _desktop_remote_control(self, info: SessionInfo):
         """Remote Control for a desktop app session (#96). The Chat Place
         never changes a desktop session, so it offers the two ways there
@@ -6562,7 +6448,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         own = self.store.get(session_id)
         if session_id in self._rewinding_files or (own is not None
                                                    and self._files_going_back_in(own.cwd)):
-            # Every way a turn starts into an existing chat (Other Machines, a
+            # Every way a turn starts into an existing chat (such as a
             # queued message) waits for Rewind to Here's files (#468). New
             # Session and Continue Here check before making their chat.
             return ("Retry from Here is still putting files back in this chat's folder. Send "
@@ -6847,7 +6733,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if event.kind == "api_sent":
             # The runner wrote a message on API credits, after its account
             # check (#663): every way one goes in (Send, a queued message,
-            # Steer, Send Now, a follow-up, Other Machines) is said here.
+            # Steer, Send Now, a follow-up) is said here.
             self._api_message_sent(session_id, kind=(event.data or {}).get("kind", ""))
             return
         if self._live_turn_event(session_id, title, event, is_open_now):

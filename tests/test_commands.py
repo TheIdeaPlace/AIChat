@@ -149,7 +149,6 @@ GOLDEN = [
     ('Chat > Chat Settings', 'Change &Permission Mode...\tCtrl+Shift+O'),
     ('Chat > Chat Settings', '&Chat Permissions...\tCtrl+Shift+H'),
     ('Chat > Chat Settings', 'Chat &Options...'),
-    ('Chat', 'Other &Machines...\tCtrl+Shift+M'),
     ('View', 'Go to &Sessions\tCtrl+1'),
     ('View', 'Go to &Messages\tCtrl+2'),
     ('View', 'Go to &Reply\tCtrl+3'),

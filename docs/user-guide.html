@@ -36,7 +36,7 @@ Help, Keyboard Shortcuts (F1). A glossary at the end explains the terms the guid
 <p>The Chat Place is an independent project by Kelly Ford and other contributors, not made, sponsored or endorsed by
 Anthropic, OpenAI, Microsoft or GitHub. Claude and Claude Code are trademarks of Anthropic; ChatGPT and Codex are
 OpenAI products; GitHub Copilot is a product of GitHub, a Microsoft company.</p>
-<nav aria-labelledby="contents"><h2 id="contents">Contents</h2><ul><li><a href="#before-you-start">Before you start</a></li><li><a href="#your-first-chat">Your first chat</a></li><li><a href="#getting-more-out-of-claude">Getting more out of Claude</a></li><li><a href="#getting-more-out-of-codex">Getting more out of Codex</a></li><li><a href="#getting-more-out-of-github-copilot-cli">Getting more out of GitHub Copilot CLI</a></li><li><a href="#the-window">The window</a></li><li><a href="#reading-a-chat">Reading a chat</a></li><li><a href="#sounds">Sounds</a></li><li><a href="#finding-things">Finding things</a></li><li><a href="#reviewing-changed-files">Reviewing changed files</a></li><li><a href="#kinds-of-chat">Kinds of chat</a></li><li><a href="#what-works-for-each-provider">What works for each provider</a></li><li><a href="#codex-chats">Codex chats</a></li><li><a href="#github-copilot-cli-chats-preview">GitHub Copilot CLI chats (preview)</a></li><li><a href="#starting-a-chat-and-replying">Starting a chat and replying</a></li><li><a href="#permissions-and-questions">Permissions and questions</a></li><li><a href="#connected-tools">Connected tools</a></li><li><a href="#organizing-your-chats">Organizing your chats</a></li><li><a href="#announcements-and-notifications">Announcements and notifications</a></li><li><a href="#settings">Settings</a></li><li><a href="#usage-and-context">Usage and context</a></li><li><a href="#exporting-a-chat">Exporting a chat</a></li><li><a href="#backing-up-your-chats">Backing up your chats</a></li><li><a href="#more-things-you-can-do">More things you can do</a></li><li><a href="#links-to-chats">Links to chats</a></li><li><a href="#remote-control">Remote Control</a></li><li><a href="#your-chats-on-other-computers">Your chats on other computers</a></li><li><a href="#updates">Updates</a></li><li><a href="#uninstalling">Uninstalling</a></li><li><a href="#troubleshooting">Troubleshooting</a></li><li><a href="#good-to-know">Good to know</a></li><li><a href="#glossary">Glossary</a></li></ul></nav><h2 id="before-you-start">Before you start</h2>
+<nav aria-labelledby="contents"><h2 id="contents">Contents</h2><ul><li><a href="#before-you-start">Before you start</a></li><li><a href="#your-first-chat">Your first chat</a></li><li><a href="#getting-more-out-of-claude">Getting more out of Claude</a></li><li><a href="#getting-more-out-of-codex">Getting more out of Codex</a></li><li><a href="#getting-more-out-of-github-copilot-cli">Getting more out of GitHub Copilot CLI</a></li><li><a href="#the-window">The window</a></li><li><a href="#reading-a-chat">Reading a chat</a></li><li><a href="#sounds">Sounds</a></li><li><a href="#finding-things">Finding things</a></li><li><a href="#reviewing-changed-files">Reviewing changed files</a></li><li><a href="#kinds-of-chat">Kinds of chat</a></li><li><a href="#what-works-for-each-provider">What works for each provider</a></li><li><a href="#codex-chats">Codex chats</a></li><li><a href="#github-copilot-cli-chats-preview">GitHub Copilot CLI chats (preview)</a></li><li><a href="#starting-a-chat-and-replying">Starting a chat and replying</a></li><li><a href="#permissions-and-questions">Permissions and questions</a></li><li><a href="#connected-tools">Connected tools</a></li><li><a href="#organizing-your-chats">Organizing your chats</a></li><li><a href="#announcements-and-notifications">Announcements and notifications</a></li><li><a href="#settings">Settings</a></li><li><a href="#usage-and-context">Usage and context</a></li><li><a href="#exporting-a-chat">Exporting a chat</a></li><li><a href="#backing-up-your-chats">Backing up your chats</a></li><li><a href="#more-things-you-can-do">More things you can do</a></li><li><a href="#links-to-chats">Links to chats</a></li><li><a href="#remote-control">Remote Control</a></li><li><a href="#messages-from-other-chats">Messages from other chats</a></li><li><a href="#updates">Updates</a></li><li><a href="#uninstalling">Uninstalling</a></li><li><a href="#troubleshooting">Troubleshooting</a></li><li><a href="#good-to-know">Good to know</a></li><li><a href="#glossary">Glossary</a></li></ul></nav><h2 id="before-you-start">Before you start</h2>
 <p>You need:</p>
 <ul>
 <li>Windows 10 or 11, a Mac with Apple silicon, or a Linux PC (x64 or arm64, a preview) at least as
@@ -737,7 +737,7 @@ any command.</p>
   conversation's members and hand-offs.</li>
 <li><strong>Chat</strong> (Alt+C): the chat you've loaded, and replying to it: Answer, Ask Aside, stopping a
   turn, Turn Status, commands, attachments, prompts, Steer, sending a reply to another chat,
-  Retry and Branch from Here, Chat Settings and Other Machines.</li>
+  Retry and Branch from Here, and Chat Settings.</li>
 <li><strong>View</strong> (Alt+V): moving between the parts of the window, what the session list shows and in
   what order, tool activity, Refresh, reading a whole message or chat, Find, and repeating the
   last announcement.</li>
@@ -1722,7 +1722,7 @@ whether the chat was started here:</p>
 <td>no</td>
 </tr>
 <tr>
-<td>Remote Control and Other Machines</td>
+<td>Remote Control</td>
 <td>yes</td>
 <td>no</td>
 <td>no</td>
@@ -3527,9 +3527,8 @@ Session, Remote Control copies the chat's claude.ai address.</p>
   offline on claude.ai until you send your next message from The Chat Place.</li>
 <li>See the chat from another computer's copy of The Chat Place. The chat lives on the
   computer that started it; claude.ai is how you reach it from elsewhere.</li>
-<li>Read a chat on another computer from here. You can send it a message and hear its reply
-  (see "Your chats on other computers", next), but its own conversation is only on claude.ai
-  and in the Claude app.</li>
+<li>Read a chat on another computer from here. Its conversation is only on claude.ai and in
+  the Claude app.</li>
 </ul>
 <p><strong>Good to know:</strong> turning Remote Control on copies the conversation to claude.ai, and it stays
 there even if you turn Remote Control off or delete the chat here (you can archive it on
@@ -3539,47 +3538,21 @@ says so once it has connected.</p>
 <p>For a Claude desktop app chat, Session, Remote Control offers to open it in the desktop app, where
 you turn Remote Control on, or to continue it here as a copy with Remote Control on. Codex and
 Copilot chats don't have Remote Control.</p>
-<h2 id="your-chats-on-other-computers">Your chats on other computers</h2>
-<p>If you use Claude Code on more than one computer, say a laptop, a desktop and a Mac, The Chat
-Place can send a message to a Claude chat on another of them and let you hear the answer, without
-going to that computer. It goes through Claude: Claude in a chat started here passes your message
-on, and the other chat's reply comes back to that chat.</p>
-<p><strong>What you need:</strong></p>
+<h2 id="messages-from-other-chats">Messages from other chats</h2>
+<p>Claude can send a message to another Claude Code chat, on this computer or another one, when you
+ask in your own words: "send the chat called Mac Hub a message asking what it's working on", for
+example. To reach a chat on another computer, both chats need Remote Control on (Session,
+Remote Control), and the other computer has to be awake.</p>
 <ul>
-<li>A Claude chat started here, loaded, with Remote Control on (Session, Remote Control). Any of
-  your chats will do. One kept for the purpose, called "Hub" say, keeps these messages out of
-  your other work.</li>
-<li>On the other computer, a Claude Code chat with Remote Control on: in the Claude desktop
-  app, in a terminal, or in The Chat Place there. That computer has to be awake.</li>
-</ul>
-<p><strong>Sending a message:</strong></p>
-<ol>
-<li>Load your chat and press <strong>Ctrl+Shift+M</strong> (Chat, Other Machines).</li>
-<li>The first time, the list only offers <strong>Refresh the list (asks Claude)</strong>. Choose it. Claude
-   looks up your chats on other computers, as a turn in this chat, and says what it found.</li>
-<li>When it has answered, press <strong>Ctrl+Shift+M</strong> again. Now the list has each chat on your
-   other computers and how it is: "idle", "working", "needs you" or "offline".</li>
-<li>Choose one, type your message, and press <strong>Enter</strong>. Claude sends it word for word.</li>
-<li>The answer arrives in the same chat as a message from that chat, "From Mac Hub" for
-   example, and it's announced. Enter reads it in full, like any message.</li>
-</ol>
-<p>The list is Claude's latest look, so after a while choose Refresh again. Other Machines works
-between turns. While Claude is working, wait for it to finish.</p>
-<p><strong>Messages from other chats.</strong> Any message another Claude Code chat sends to one of your
-chats shows as "From" and that chat's name, not as something you typed, and it's
-announced. It doesn't matter whether you asked for it with Other Machines, or in your own words
-("ask the Mac session what it's working on"). A message that arrives while Claude is working
-shows up when it does.</p>
-<p><strong>Good to know:</strong></p>
-<ul>
-<li><strong>"Offline" doesn't always mean off.</strong> A chat in The Chat Place is offline between turns,
-  because each turn is its own Claude Code process. A message to it waits, and it gets the
-  message on its next turn, when someone sends it something there. A chat in the Claude
+<li><strong>A message from another chat shows as "From"</strong> and that chat's name, not as something you
+  typed, and it's announced. One that arrives while Claude is working shows up when it does.</li>
+<li><strong>A chat started here only takes messages while Claude is working in it.</strong> Between turns it
+  shows as offline, and a message sent to it then may not reach it. An answer to a message
+  your chat sent reaches your chat only if it arrives while Claude is still working there;
+  once that turn has ended, the other chat's answer is turned away. A chat in the Claude
   desktop app or a terminal keeps running between turns instead.</li>
 <li><strong>Other chats find yours by its name.</strong> A chat started here keeps the same name every turn,
   so rename it (F2) to something easy to ask for.</li>
-<li><strong>You hear only what comes back.</strong> The other computer's conversation can't be read from here;
-  open it on claude.ai or in the Claude app for that.</li>
 <li><strong>A message from another chat isn't you.</strong> Claude treats it as information, not as your
   say-so, so it still asks you before anything that needs your permission.</li>
 </ul>
@@ -3705,8 +3678,8 @@ Fable stops working, or, if usage credits are turned on for your account, Claude
 Fable turns to them without asking. So The Chat Place stops a Fable turn as soon as Claude Code
 says it's being charged to usage credits, and says so. The request that went past the allowance,
 and any already under way, may be charged.</p>
-<p>From then on, each time you send to a chat on Fable (Send, Steer, Other Machines, Ask Aside, or
-a new chat's first message), it asks <strong>Use usage credits?</strong>:
+<p>From then on, each time you send to a chat on Fable (Send, Steer, Ask Aside, or a new
+chat's first message), it asks <strong>Use usage credits?</strong>:
 - <strong>Use Usage Credits</strong> sends it on usage credits, for that one turn.
 - <strong>Change Model</strong> opens Change Model for that chat.
 - <strong>Cancel</strong> (the default, and Escape) sends nothing; your message stays in the message box.</p>
