@@ -463,6 +463,7 @@ def test_round_trip_lists_and_reads_through_a_child_host(tmp_path):
     assert garden["total"] == 4 and garden["omitted"] == 2
     assert codex.value.code == remote_host.NOT_SUPPORTED
     assert unknown.value.code == remote_host.UNKNOWN_SESSION
+    assert unknown.value.answered and codex.value.answered  # the connection is fine
     assert op.value.code == remote_host.UNKNOWN_OPERATION
 
 
@@ -473,6 +474,7 @@ def test_child_host_refuses_to_start_with_hosting_off(tmp_path):
         with pytest.raises(RemoteError) as caught:
             client.hello()
     assert caught.value.code == remote_host.HOSTING_OFF
+    assert not caught.value.answered  # it answered nothing in particular
     assert remote_host.SETTING_LABEL in caught.value.message
     assert client.close() == 3
 
@@ -500,6 +502,7 @@ def test_recent_computers_keep_only_names_ssh_can_use():
     assert remote_client.clean_recent(
         ["studio-pc", " lab-mac.local ", "-oProxyCommand=x", "two words", 7, "studio-pc",
          "me@studio-pc", ""]) == ["studio-pc", "lab-mac.local", "me@studio-pc"]
+    assert remote_client.clean_recent(["Studio-PC", "studio-pc"]) == ["Studio-PC"]
     assert remote_client.clean_recent("studio-pc") == []
     assert remote_client.clean_recent(None) == []
     many = [f"pc-{i}" for i in range(15)]
@@ -571,6 +574,8 @@ def test_without_stderr_the_clients_message_is_read():
     (RemoteError("bad_response", ""), "same version"),
     (RemoteError("not_supported", "Reading this provider's chats isn't supported yet."),
      "isn't supported yet"),
+    (RemoteError("unknown_session", "No such session in the latest listing."),
+     "Press F5 to list its chats again"),
     (RemoteError("host_exited", "The host ended. Something else."), "The connection to studio-pc ended"),
     (FileNotFoundError(2, "ssh.exe"), "Couldn't start ssh"),
     (ValueError("x"), "Something went wrong"),

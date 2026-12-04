@@ -49,10 +49,15 @@ class RemoteError(Exception):
     the host's error code, or one of the client's own: ``timeout``,
     ``host_exited``, ``bad_response``, ``ssh_missing``, ``invalid_host``."""
 
-    def __init__(self, code: str, message: str):
+    def __init__(self, code: str, message: str, answered: bool = False):
         super().__init__(f"{code}: {message}")
         self.code = code
         self.message = message
+        #: The host refused this one request, by its id, and is still
+        #: answering: the connection is fine (an internal error reading one
+        #: chat, say). False for the host ending, a timeout, a bad answer,
+        #: or a refusal that answered nothing in particular (hosting off).
+        self.answered = answered
 
 
 def local_command() -> List[str]:
@@ -224,7 +229,8 @@ class HostClient:
                 self._process.kill()
                 raise RemoteError("bad_response", "The host answered a different request.")
             error = response.get("error") if isinstance(response.get("error"), dict) else {}
-            raise RemoteError(str(error.get("code", "error")), str(error.get("message", "")))
+            raise RemoteError(str(error.get("code", "error")), str(error.get("message", "")),
+                              answered=response.get("id") == request_id)
         if response.get("id") != request_id or not isinstance(response.get("result"), dict):
             self._process.kill()
             raise RemoteError("bad_response", "The host answered a different request.")
@@ -262,7 +268,12 @@ def clean_recent(value) -> List[str]:
     else in the file is dropped."""
     names = [v.strip() for v in (value if isinstance(value, list) else ())
              if isinstance(v, str)]
-    return list(dict.fromkeys(n for n in names if valid_host(n)))[:RECENT_COMPUTERS]
+    # Computer names aren't case-sensitive: "Studio" and "studio" are one.
+    unique = {}
+    for name in names:
+        if valid_host(name):
+            unique.setdefault(name.lower(), name)
+    return list(unique.values())[:RECENT_COMPUTERS]
 
 
 def remember(recent: Sequence[str], host: str) -> List[str]:
@@ -325,7 +336,9 @@ def explain(error: BaseException, host: str, stderr: str = "") -> str:
     if code == "bad_response":
         return (f"{host} answered in a way this copy of The Chat Place doesn't understand. "
                 "Check both computers run the same version.")
-    if code in ("not_supported", "unknown_session"):
+    if code == "unknown_session":
+        return f"That chat is no longer listed on {host}. Press F5 to list its chats again."
+    if code == "not_supported":
         return error.message
     kind = ssh_failure(stderr or error.message)
     if kind == "key_changed":

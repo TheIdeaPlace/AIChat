@@ -67,7 +67,8 @@ class FakeHost:
 @pytest.fixture
 def window(app):
     """A dialog on its own, with a fake host and recorders."""
-    made = {"hosts": [], "said": [], "read": [], "remembered": [], "copied": []}
+    made = {"hosts": [], "said": [], "interrupting": [], "read": [], "remembered": [],
+            "copied": []}
 
     def build(host=None, **kwargs):
         def connect(name):
@@ -75,7 +76,8 @@ def window(app):
             return host
         dialog = RemoteComputerDialog(
             None, kwargs.pop("recent", ["studio-pc", "lab-mac.local"]), connect=connect,
-            say=lambda text, window: made["said"].append(text),
+            say=lambda text, window: made["said"].append(text) or made["interrupting"].append(text),
+            feedback=lambda text, window: made["said"].append(text),
             read_message=lambda message, window: made["read"].append(message),
             copy=lambda text: made["copied"].append(text) or True,
             remember=made["remembered"].append, **kwargs)
@@ -242,12 +244,74 @@ def test_losing_the_host_while_reading_says_so(window):
     assert not dialog.read_btn.IsEnabled()
 
 
-def test_a_refused_read_keeps_the_connection(window):
-    host = FakeHost(fail_read=RemoteError("not_supported", "This session has no history."))
+@pytest.mark.parametrize("code, words", [
+    ("not_supported", "no history"),
+    ("internal_error", "Internal error (KeyError)"),
+    ("unknown_session", "Press F5 to list its chats again"),
+])
+def test_a_refused_read_keeps_the_connection(window, code, words):
+    message = {"not_supported": "This session has no history.",
+               "internal_error": "Internal error (KeyError)."}.get(code, "No such session.")
+    host = FakeHost(fail_read=RemoteError(code, message, answered=True))
     dialog, _ = _connect(window, host)
     assert pump(lambda: dialog.connected and dialog.chats.GetCount() == 2)
     dialog.read_selected_chat()
-    assert pump(lambda: "no history" in dialog.status.GetValue())
+    assert pump(lambda: words in dialog.status.GetValue())
+    assert dialog.connected and not host.closed.is_set()
+    assert window["interrupting"] == []
+
+
+def test_f5_lists_the_chats_again_on_the_same_one(window):
+    host = FakeHost()
+    dialog, _ = _connect(window, host)
+    assert pump(lambda: dialog.connected and dialog.chats.GetCount() == 2)
+    dialog.chats.SetSelection(1)
+    host.list_sessions = lambda: [dict(SESSIONS[1]), dict(SESSIONS[0], id="d4" * 8),
+                                  dict(SESSIONS[0], id="e5" * 8, title="A new chat")]
+    event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+    event.SetKeyCode(wx.WXK_F5)
+    dialog._on_char_hook(event)
+    assert pump(lambda: dialog.chats.GetCount() == 3)
+    assert dialog.chats.GetSelection() == 0  # still on Sort the holiday photos
+    assert window["said"][-1] == "Listed again: 3 chats."
+    assert dialog.connected
+
+
+def test_a_lost_connection_leaves_no_chats_to_arrow_through(window):
+    host = FakeHost(fail_read=RemoteError("timeout", "No answer in 30 seconds."))
+    dialog, _ = _connect(window, host)
+    assert pump(lambda: dialog.connected and dialog.chats.GetCount() == 2)
+    dialog.read_selected_chat()
+    assert pump(lambda: dialog.status.GetValue().startswith("Lost the connection"))
+    assert dialog.chats.GetCount() == 0
+    assert dialog.GetTitle() == "Connect to Computer: studio-pc, not connected"
+    assert window["interrupting"][-1] == dialog.status.GetValue()
+
+
+def test_a_computer_connected_to_joins_the_box_at_once(window):
+    dialog = window["build"](FakeHost(), recent=["lab-mac.local"])
+    dialog.computer.SetValue("studio-pc")
+    dialog.connect()
+    assert pump(lambda: dialog.connected and dialog.chats.GetCount() == 2)
+    assert list(dialog.computer.GetStrings()) == ["studio-pc", "lab-mac.local"]
+    assert dialog.computer.GetValue() == "studio-pc"
+
+
+def test_its_parent_going_closes_the_host_but_a_window_over_it_does_not(window):
+    host = FakeHost()
+    parent = wx.Frame(None)
+    try:
+        dialog = RemoteComputerDialog(parent, ["studio-pc"], connect=lambda name: host)
+        dialog.connect()
+        assert pump(lambda: dialog.connected)
+        over = wx.Dialog(dialog, title="Message")
+        over.Destroy()
+        fake_env.delete_destroyed()
+        assert dialog.connected and not host.closed.is_set()
+    finally:
+        parent.Destroy()  # takes the dialog down without its Destroy
+        fake_env.delete_destroyed()
+    assert host.closed.wait(5)
     assert dialog.connected and not host.closed.is_set()
 
 
@@ -377,8 +441,14 @@ def test_settings_hosting_check_box_is_off_until_checked(frame, monkeypatch):
 
 # -- the smoke test ---------------------------------------------------------------
 
-def test_smoke_test_reports_the_host(tmp_path):
+def test_smoke_test_reports_the_host(tmp_path, monkeypatch):
+    from test_remote_host import REPO, _synthetic_computer
     from thechatplace import app as app_module
+    # The host the smoke test starts reads made-up folders, never this
+    # computer's own settings, and finds the source from any folder.
+    for name, value in _synthetic_computer(tmp_path / "computer")["env"].items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("PYTHONPATH", str(REPO))
     out = tmp_path / "smoke.json"
     app_module.smoke_test(str(out))
     report = json.loads(out.read_text(encoding="utf-8"))

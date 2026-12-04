@@ -3,7 +3,8 @@ read-only, over SSH.
 
 One window: the computer to reach (a box remembering recent ones) and
 Connect; that computer's chats; and the chosen chat's messages. Enter on a
-chat reads it, Enter on a message reads it in full, Ctrl+C copies one.
+chat reads it, Enter on a message reads it in full, Ctrl+C copies one, F5
+lists the chats again.
 Nothing here can change or send anything: the host on the other computer
 answers only ``hello``, ``list_sessions`` and ``read_session``
 (``remote_host.py``).
@@ -116,11 +117,11 @@ class _Connection:
 
 
 #: Errors that leave the connection working: the host refused one request.
-_REQUEST_REFUSED = ("not_supported", "unknown_session", "invalid_params")
-
-
 def _ends_connection(error: BaseException) -> bool:
-    return not (isinstance(error, RemoteError) and error.code in _REQUEST_REFUSED)
+    """Anything but the host refusing one request by its id (not
+    supported, an unknown chat, an internal error reading it) ends the
+    connection: a timeout, the host ending, an answer out of step."""
+    return not (isinstance(error, RemoteError) and error.answered)
 
 
 class _Holder:
@@ -145,7 +146,8 @@ def _close_quietly(client) -> None:
 class RemoteComputerDialog(wx.Dialog):
     """``connect(host)`` starts a client (``remote_client.connect``; a fake
     in tests and the probe). ``say(text, window)`` announces;
-    ``read_message(message, window)`` shows one in full; ``copy(text)``
+    ``feedback(text, window)`` answers what you just did, without
+    interrupting; ``read_message(message, window)`` shows one in full; ``copy(text)``
     copies; ``remember(host)`` keeps a computer that answered among the
     recent ones. ``host``: connect to it at once."""
 
@@ -154,12 +156,14 @@ class RemoteComputerDialog(wx.Dialog):
                  say: Optional[Callable[[str, wx.Window], None]] = None,
                  read_message: Optional[Callable[[ChatMessage, wx.Window], None]] = None,
                  copy: Optional[Callable[[str], bool]] = None,
+                 feedback: Optional[Callable[[str, wx.Window], None]] = None,
                  remember: Optional[Callable[[str], None]] = None,
                  host: str = ""):
         super().__init__(parent, title=TITLE, size=dialog_size(parent, 760, 600),
                          style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
         self._connect = connect
         self._say = say
+        self._feedback = feedback or say
         self._read_message = read_message
         self._copy = copy
         self._remember = remember
@@ -175,6 +179,8 @@ class RemoteComputerDialog(wx.Dialog):
         #: A request is out: another waits for it.
         self._busy = False
         self.show_activity = False
+        #: The Computer box's list of recent computers is open.
+        self._dropped_down = False
 
         sizer = wx.BoxSizer(wx.VERTICAL)
         row = wx.BoxSizer(wx.HORIZONTAL)
@@ -224,6 +230,8 @@ class RemoteComputerDialog(wx.Dialog):
         self.messages.Bind(wx.EVT_LISTBOX_DCLICK, lambda e: self.read_selected_message())
         self.activity.Bind(wx.EVT_CHECKBOX, lambda e: self.set_activity(self.activity.GetValue()))
         self.Bind(wx.EVT_CHAR_HOOK, self._on_char_hook)
+        self.computer.Bind(wx.EVT_COMBOBOX_DROPDOWN, lambda e: self._drop_down(e, True))
+        self.computer.Bind(wx.EVT_COMBOBOX_CLOSEUP, lambda e: self._drop_down(e, False))
         # The connection is the window's: it's closed whichever way the
         # window goes (Destroy, below, or its parent taking it down). Not a
         # method, and not the window's attributes: by this event the window
@@ -242,6 +250,10 @@ class RemoteComputerDialog(wx.Dialog):
         wx.CallAfter(lambda: self and self.computer.SetFocus())
         if host:
             wx.CallAfter(lambda: self and self.connect())
+
+    def _drop_down(self, event, shown: bool) -> None:
+        self._dropped_down = shown
+        event.Skip()
 
     def Destroy(self):  # noqa: N802 - wx's name
         _drop(self._holder)
@@ -269,10 +281,15 @@ class RemoteComputerDialog(wx.Dialog):
         """The window is still here, and ``conn`` is still its connection."""
         return bool(self) and not self.IsBeingDeleted() and conn is not None and conn is self._conn
 
-    def _set_status(self, text: str, announce: bool = True) -> None:
+    def _set_status(self, text: str, how: Optional[str] = "feedback") -> None:
+        """Status shows ``text``, which is spoken: "feedback", the answer to
+        what you just did, without cutting the screen reader off (said after
+        focus has moved, so it follows what focus says); "say", news that
+        interrupts (a failed or lost connection); None, not spoken."""
         self.status.SetValue(text)
-        if announce and self._say is not None:
-            self._say(text, self)
+        speak = self._say if how == "say" else self._feedback if how == "feedback" else None
+        if speak is not None:
+            speak(text, self)
 
     def _update_buttons(self) -> None:
         session = self._selected_session()
@@ -329,9 +346,10 @@ class RemoteComputerDialog(wx.Dialog):
         set_empty_list_text(self.chats, "Connecting")
         self._update_buttons()
         self._set_status(f"Connecting to {host}...")
+        start = self._connect  # read here, not on the thread
 
         def work():
-            client = self._connect(host)
+            client = start(host)
             if not conn.adopt(client):
                 return None
             return client.hello(), client.list_sessions()
@@ -346,36 +364,80 @@ class RemoteComputerDialog(wx.Dialog):
             self._drop_connection()
             set_empty_list_text(self.chats, "Not connected")
             self._update_buttons()
-            self._set_status(f"Couldn't connect to {host}. "
-                             + remote_client.explain(error, host, stderr))
             self.computer.SetFocus()
+            self._set_status(f"Couldn't connect to {host}. "
+                             + remote_client.explain(error, host, stderr), how="say")
         self._run(conn, work, done, failed, "remote-connect")
 
     def _connected(self, conn: _Connection, hello: dict, sessions: List[dict]) -> None:
         name = str(hello.get("computer") or "") if isinstance(hello, dict) else ""
         self._computer = name or conn.host
         self.SetTitle(f"Chats on {self._computer}, read-only")
+        self._show_sessions(sessions)
+        if self._remember is not None:
+            self._remember(conn.host)
+            self._remember_in_box(conn.host)
+        self.chats.SetFocus()
+        self._set_status(f"Connected to {self._computer}: {self._count_chats()}")
+
+    def _count_chats(self) -> str:
+        count = len(self._sessions)
+        return "no chats." if not count else "1 chat." if count == 1 else f"{count} chats."
+
+    def _show_sessions(self, sessions: List[dict], keep_title: str = "") -> None:
+        """The chats as listed now; ``keep_title``: the one to stay on."""
         self._sessions = [s for s in sessions if isinstance(s, dict)]
         set_empty_list_text(self.chats, "No chats")
         self.chats.Set([chat_row(s) for s in self._sessions])
         if self._sessions:
-            self.chats.SetSelection(0)
+            titles = [s.get("title") for s in self._sessions]
+            self.chats.SetSelection(titles.index(keep_title) if keep_title in titles else 0)
         self._update_buttons()
-        if self._remember is not None:
-            self._remember(conn.host)
-        count = len(self._sessions)
-        self._set_status(f"Connected to {self._computer}: "
-                         + ("no chats." if not count else
-                            "1 chat." if count == 1 else f"{count} chats."))
-        self.chats.SetFocus()
+
+    def _remember_in_box(self, host: str) -> None:
+        """The box's recent computers as they're now saved."""
+        value = self.computer.GetValue()
+        self.computer.Set(remote_client.remember(list(self.computer.GetStrings()), host))
+        self.computer.SetValue(value)
 
     def _lost(self, error: BaseException, stderr: str) -> None:
         host = self.host
         self._drop_connection()
+        # Its chats can't be read now: not left to arrow through.
+        self.SetTitle(f"{TITLE}: {host}, not connected")
+        self._sessions = []
+        self.chats.Set([])
+        set_empty_list_text(self.chats, "Not connected")
         self._update_buttons()
         self._set_status(f"Lost the connection to {host}. "
                          + remote_client.explain(error, host, stderr)
-                         + " Connect again to carry on.")
+                         + " Connect again to carry on.", how="say")
+
+    def refresh(self) -> None:
+        """F5: list the chats again over the same connection, staying on the
+        one you were on (by title: each listing gives new ids)."""
+        conn = self._conn
+        client = conn.current() if conn is not None else None
+        if client is None:
+            self._set_status("Not connected. Connect first.")
+            return
+        if self._busy:
+            self._set_status(f"Still waiting for {conn.host}.")
+            return
+        session = self._selected_session()
+        keep = str(session.get("title") or "") if session else ""
+
+        def done(sessions):
+            self._show_sessions(sessions, keep)
+            self._set_status(f"Listed again: {self._count_chats()}")
+
+        def failed(error, stderr):
+            if _ends_connection(error):
+                self._lost(error, stderr)
+            else:
+                self._set_status("Couldn't list the chats again. "
+                                 + remote_client.explain(error, conn.host))
+        self._run(conn, client.list_sessions, done, failed, "remote-list")
 
     # -- reading -------------------------------------------------------------
 
@@ -401,7 +463,7 @@ class RemoteComputerDialog(wx.Dialog):
             self._set_status(f"Still waiting for {conn.host}.")
             return
         title = str(session.get("title") or "Untitled")
-        self._set_status(f"Reading {title}...", announce=False)
+        self._set_status(f"Reading {title}...", how=None)
 
         def done(result):
             self._chat_read(title, result)
@@ -426,8 +488,8 @@ class RemoteComputerDialog(wx.Dialog):
                                "1 message." if shown == 1 else f"{shown} messages.")
         if isinstance(omitted, int) and omitted > 0:
             text += f" Only the newest {len(self._messages)} of its {total} were sent."
-        self._set_status(text)
         self.messages.SetFocus()
+        self._set_status(text)
 
     def _visible(self) -> List[ChatMessage]:
         if self.show_activity:
@@ -491,7 +553,13 @@ class RemoteComputerDialog(wx.Dialog):
             return
         if enter and focus is not None and (focus is self.computer
                                             or focus.GetParent() is self.computer):
+            if self._dropped_down:
+                event.Skip()  # Enter picks from the open list, as usual
+                return
             self.connect()
+            return
+        if key == wx.WXK_F5 and not event.HasAnyModifiers():
+            self.refresh()
             return
         if (focus is self.messages and key == ord("C") and event.ControlDown()
                 and not event.AltDown() and not event.ShiftDown()):

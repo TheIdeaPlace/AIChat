@@ -33,9 +33,12 @@ to Computer), the Settings check box and the smoke test's check, below.
   read-only" (the name the host gave in `hello`) and focus moves to Chats, the first selected.
   Enter (or Read) on a chat reads its newest 200 messages into Messages, focus there on the newest;
   Enter on a message opens it in full (the window's own reader, formatted or plain, as Settings
-  says), Ctrl+C copies it. Tool activity is hidden unless Show tool activity is checked.
-- Connecting, connected, failed and lost are put in Status and announced through the window's
-  `_say`. A failure is one plain sentence about what to do (`remote_client.explain`), worked out
+  says, with paths left as text: they're the other computer's), Ctrl+C copies it. F5 lists the
+  chats again on the same connection, staying on the chat you were on. Tool activity is hidden
+  unless Show tool activity is checked.
+- Connecting, connected, failed and lost are put in Status and spoken: answers to what you did
+  through the window's `_feedback` (not interrupting, after focus has moved), a failed or lost
+  connection through `_say`. A lost connection empties Chats and says so in the title. A failure is one plain sentence about what to do (`remote_client.explain`), worked out
   from the error code and everything ssh wrote to stderr: hosting off ("On <computer>, open The
   Chat Place's Settings, check ..."), an unknown or changed host key, a refused sign-in, an
   unknown name, a refused or unreachable connection, The Chat Place not starting there, no ssh.
@@ -45,7 +48,9 @@ to Computer), the Settings check box and the smoke test's check, below.
   window's own destroy event (by id) close it, off the UI thread. A connection that finishes
   starting after the window closed is closed as it's handed back (`_Connection.adopt`). A failure
   that ends the connection closes the client on its thread first, so all of ssh's stderr is there
-  to explain it. A refused request (`not_supported`, `unknown_session`) keeps the connection.
+  to explain it. An error the host gave in answer to the request's own id (`not_supported`,
+  `unknown_session`, `internal_error` reading one chat; `RemoteError.answered`) keeps the
+  connection.
 - Not noticed until the next request: a host that ends while nothing is being asked. One request
   at a time; Read while another is out says so and does nothing.
 - **Settings**: a check box, off by default, whose label is its spoken name and says what it
