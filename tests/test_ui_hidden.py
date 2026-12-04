@@ -18567,7 +18567,7 @@ def test_message_list_columns_put_cost_first(frame, env, monkeypatch):
     assert frame.chat_list.GetString(3) == "Claude: Priced reply. Cost: 19 cents"
     _choose_message_columns(frame, monkeypatch, ["cost", "speaker", "message"])
     assert frame.chat_list.GetString(3) == "Cost: 19 cents. Claude: Priced reply."
-    assert frame.chat_list.GetString(0) == "You: Show me"
+    assert frame.chat_list.GetString(0) == "You: Show me."
     # Find says the message as its row reads, with the chosen columns.
     assert frame._message_rows.short_line(priced) == "Cost: 19 cents. Claude: Priced reply"
 
