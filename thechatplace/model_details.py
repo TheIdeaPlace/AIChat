@@ -51,7 +51,25 @@ MODEL_GUIDANCE = {
 }
 
 
+OPENAI_GUIDANCE = {
+    "gpt-5-nano": ("For short summarization and classification tasks.", True),
+    "gpt-5.4-nano": ("For classification, extraction and ranking tasks.", True),
+    "gpt-5.4-mini": ("For efficient, high-volume coding tasks.", False),
+    "gpt-5.5": ("For complicated coding and professional work.", False),
+}
+
+
 def comparison(model):
+    from .openai_prices import SOURCES
+    source = SOURCES.get(model, "")
+    # SOURCES explicitly maps known dated snapshots to their model page.
+    base = source.rsplit("/", 1)[-1]
+    if base in OPENAI_GUIDANCE:
+        task, retired = OPENAI_GUIDANCE[base]
+        warning = (" The provider marked this model deprecated when checked; review its current "
+                   "availability before starting new work." if retired else "")
+        return (f"When to choose it: {task}{warning} Explanation checked: 2026-12-04. "
+                f"Reference: {source}")
     guidance = MODEL_GUIDANCE.get(model)
     if guidance:
         return f"When to choose it: {guidance} Comparison checked: 2026-12-03. Reference: {COMPARISON_SOURCE}"
@@ -79,13 +97,15 @@ def describe_models(provider, billing, choices):
         if provider in ("codex", "codex-api"):
             from . import openai_prices as prices
             model, label = choice.model, choice.label
-            description = choice.description or "No provider comparison is available. TCP cannot recommend this model over the others from its name alone."
+            description = choice.description or "Not reported by the provider. Any dated task guidance above is separate from the live catalog."
             efforts = ", ".join(choice.efforts) or "Not reported by the provider."
             inputs = ", ".join(choice.input_modalities) or "Not reported by the provider."
             source = ("TCP's built-in API table, checked " + prices.PRICE_DATE +
                       ". Not returned by live discovery. Effort choices are TCP's fallback choices."
                       if choice.catalog_source == "dated" else
                       "Codex app-server model/list. Listing does not guarantee account access.")
+            if not model:
+                source = "Provider configuration, resolved when the chat starts. TCP supplies this default entry."
             body = [f"Description: {description}", f"Effort choices offered here: {efforts}",
                     f"Default effort reported: {choice.default_effort or 'Provider setting'}" if choice.catalog_source != "dated" else "Default effort: not reported; TCP has fallback choices.",
                     "Higher effort can take longer and use more tokens.",

@@ -1332,7 +1332,7 @@ def d_model_details_api(frame, env):
     from thechatplace.providers.codex_models import CodexModel
     from thechatplace.ui.dialogs import ModelDetailsDialog
     choices = describe_models("codex", "api", (
-        CodexModel("gpt-5-nano", "GPT-5 nano", ("low", "medium", "high"), "low", True),
+        CodexModel("gpt-5-nano", "GPT-5 nano", ("low", "medium", "high"), "low", True, catalog_source="dated"),
         CodexModel("probe-unpriced", "Synthetic unpriced model", (), "", False)))
     status = "Dated API choices. Live choices may be unavailable; refresh does not update the dated price table."
     return lambda: frame._modal(ModelDetailsDialog(frame, "Codex, API credits", choices, "gpt-5-nano", status,
@@ -1449,6 +1449,9 @@ def d_new_session_unpriced(frame, env):
     dialog._api_models = (CodexModel('future-model', 'Future model', ('low',), 'low', False),)
     dialog.charge.SetSelection(1)
     dialog._on_charge()
+    dialog.model.SetSelection(next(i for i, choice in enumerate(dialog._model_info_choices())
+                                   if choice.model == 'future-model'))
+    dialog._on_codex_model()
     return lambda: frame._modal(dialog)
 
 

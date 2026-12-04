@@ -31,3 +31,10 @@ about a concrete model until execution resolves them. Unknown limits remain unkn
 Tests: tests/test_model_details.py, test_codex_models.py, test_ui_model_details.py;
 visual surfaces about-models, about-models-codex, about-models-copilot, about-models-api;
 Orca keyboard steps in tools/orca_speech.py. Existing New Session surfaces cover the new button.
+
+
+Additional exact-model API guidance checked 2026-12-04 UTC: gpt-5-nano (summarization/
+classification), gpt-5.4-nano (classification/extraction/ranking), gpt-5.4-mini (efficient coding),
+and gpt-5.5 (complex professional work), on their official SOURCES pages. The two nano pages
+were marked deprecated, so the explanation notes that dated status instead of recommending
+these older models for general new work. This feature does not change the API default or prices.

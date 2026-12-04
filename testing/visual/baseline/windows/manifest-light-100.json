@@ -239,7 +239,7 @@
    "class": "NewSessionDialog",
    "size": [
     680,
-    620
+    637
    ],
    "capture": "PrintWindow",
    "problems": [],
@@ -575,7 +575,7 @@
    "class": "NewSessionDialog",
    "size": [
     680,
-    697
+    728
    ],
    "capture": "PrintWindow",
    "problems": [],
@@ -589,7 +589,7 @@
    "class": "NewSessionDialog",
    "size": [
     680,
-    697
+    728
    ],
    "capture": "PrintWindow",
    "problems": [],
@@ -1135,7 +1135,7 @@
    "class": "NewSessionDialog",
    "size": [
     680,
-    666
+    697
    ],
    "capture": "PrintWindow",
    "problems": [],
@@ -1149,7 +1149,7 @@
    "class": "NewSessionDialog",
    "size": [
     680,
-    651
+    682
    ],
    "capture": "PrintWindow",
    "problems": [],
@@ -1303,7 +1303,7 @@
    "class": "NewSessionDialog",
    "size": [
     680,
-    651
+    682
    ],
    "capture": "PrintWindow",
    "problems": [],
@@ -1765,7 +1765,7 @@
    "class": "NewSessionDialog",
    "size": [
     680,
-    620
+    637
    ],
    "capture": "PrintWindow",
    "problems": [],
@@ -1849,7 +1849,7 @@
    "class": "NewSessionDialog",
    "size": [
     680,
-    620
+    637
    ],
    "capture": "PrintWindow",
    "problems": [],
@@ -1961,7 +1961,7 @@
    "class": "NewSessionDialog",
    "size": [
     680,
-    637
+    668
    ],
    "capture": "PrintWindow",
    "problems": [],
@@ -2115,7 +2115,7 @@
    "class": "NewSessionDialog",
    "size": [
     680,
-    651
+    682
    ],
    "capture": "PrintWindow",
    "problems": [],
@@ -2204,6 +2204,90 @@
    "capture": "PrintWindow",
    "problems": [],
    "about": "Express's R on a chat that can't be replied to: Continue Here or Cancel"
+  },
+  "about-models-api": {
+   "kind": "dialog",
+   "png": "about-models-api-light-100.png",
+   "json": "about-models-api-light-100.json",
+   "title": "About models: Codex, API credits",
+   "class": "ModelDetailsDialog",
+   "size": [
+    740,
+    620
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "About models, dated API prices"
+  },
+  "new-session-openai": {
+   "kind": "dialog",
+   "png": "new-session-openai-light-100.png",
+   "json": "new-session-openai-light-100.json",
+   "title": "New Chat Place Session",
+   "class": "NewSessionDialog",
+   "size": [
+    680,
+    728
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Codex New Session charged to OpenAI API credits"
+  },
+  "about-models": {
+   "kind": "dialog",
+   "png": "about-models-light-100.png",
+   "json": "about-models-light-100.json",
+   "title": "About models: Claude",
+   "class": "ModelDetailsDialog",
+   "size": [
+    740,
+    620
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "New Session, About models, Claude"
+  },
+  "about-models-codex": {
+   "kind": "dialog",
+   "png": "about-models-codex-light-100.png",
+   "json": "about-models-codex-light-100.json",
+   "title": "About models: Codex",
+   "class": "ModelDetailsDialog",
+   "size": [
+    740,
+    620
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "About models, Codex provider descriptions"
+  },
+  "about-models-copilot": {
+   "kind": "dialog",
+   "png": "about-models-copilot-light-100.png",
+   "json": "about-models-copilot-light-100.json",
+   "title": "About models: Copilot",
+   "class": "ModelDetailsDialog",
+   "size": [
+    740,
+    620
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "About models, cached Copilot choices"
+  },
+  "new-session-unpriced": {
+   "kind": "dialog",
+   "png": "new-session-unpriced-light-100.png",
+   "json": "new-session-unpriced-light-100.json",
+   "title": "New Chat Place Session",
+   "class": "NewSessionDialog",
+   "size": [
+    680,
+    728
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "New Session offers a model with price unknown"
   }
  },
  "seconds": 278.6,

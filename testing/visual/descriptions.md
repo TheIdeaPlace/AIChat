@@ -1302,3 +1302,158 @@ The Lists dialog for "Codex history preview", on "Auto Approvals (5)", the eight
 
 **What looks off:** Nothing. The denied row is told apart by its first word only, as the list has no colours of its own.
 
+
+
+## About models and New Session (#843, 2026-12-03)
+
+## New surfaces
+
+### About models: Claude
+
+A 740 by 620 dialog. Models is a full-width list near the top, 704 by 130, with Default,
+Opus, Sonnet and Haiku. Sonnet is selected with a dotted focus rectangle. Model details below
+is 704 by 256 with a vertical scrollbar. Its opening text names Sonnet, the sonnet identifier,
+everyday coding, the family alias, effort levels and unknown limits. List status beneath is
+704 by 74, showing the built-in source explanation. Use selected model, Refresh model list and
+Close sit in a right-aligned bottom row, 123, 115 and 75 wide. White boxes and black text sit on
+a light gray background. HC uses dark fields, white text and aqua selection/Close fill. Nothing
+looks cramped; the list has room for more rows and details take the largest portion.
+
+### About models: Codex
+
+The same 740 by 620 arrangement and field sizes. Two synthetic models occupy the list's first
+two rows; Synthetic fast model is selected. Details shows probe-fast, an explicit unknown
+comparison, the provider description for small quick tasks, low/high effort, default low and
+text input. The bottom field says this is a synthetic provider catalog for the probe. Colors,
+scrollbars and button row match the Claude surface in both themes.
+
+### About models: Copilot
+
+The same arrangement and dimensions. The list contains Copilot's configured model and Synthetic
+Copilot model (1x), with the second selected. Details names probe, preserves the multiplier,
+explains saved chat choices and plan requests, and identifies unreported limits and Copilot's
+own effort setting. List status says refresh rereads a cache whose original fetch time is unknown.
+The light and HC palettes match the other About Models surfaces. No clipping or crowding.
+
+### About models: Codex, API credits
+
+The same 740 by 620 arrangement: list 704 by 130, details 704 by 256, status 704 by 74,
+with Use selected model, Refresh model list and Close along the bottom right. GPT-5 nano
+is selected above a synthetic unpriced model. The final picture shows gpt-5-nano, task guidance
+for short summarization/classification, a dated deprecation warning and its official reference
+link, all wrapping cleanly. It explicitly distinguishes dated task guidance from the live catalog
+and says the default effort is not reported because TCP has fallback choices. The lower part of
+the explanation continues through a visible scrollbar. Status says these are dated API choices
+and refresh does not update the price table. White/light-gray with blue selection in light;
+dark with white text and aqua selection/default Close in HC. Both final recaptures PASS.
+
+## Changed and newly captured New Session forms
+
+### Claude New Session
+
+The form is 680 by 637, 17 taller than its baseline. About models is a 105 by 23 button under
+Model, aligned with the input fields. Effort and subsequent fields move down 31 pixels. The
+First message field is 644 by 72, 14 shorter than before; Start/Cancel move down 17 pixels.
+The existing two-column alignment and full-width permission note remain. Light uses black text
+on white/light gray; HC uses white on dark and aqua for the selected folder and Start. No overlap.
+
+### Codex New Session with models
+
+The form grows from 680 by 697 to 680 by 728. About models appears under the selected Synthetic
+Codex model. Effort, permissions, note, First message and bottom buttons all move down 31 pixels.
+Effort shows Extra high. The permission note is fully readable in its allotted field, and First
+message remains 644 by 72. Both themes follow their native colors with visible selected Provider
+focus and Start outline/fill. No clipping or unusual spacing.
+
+### Copilot New Session
+
+The form grows from 680 by 651 to 680 by 682. About models sits under the long preview model
+name, which still fits. Effort, permissions and everything beneath move down 31 pixels; the
+First message field stays 644 by 72. Copilot's effort field is gray/disabled. Its permission note
+fits in both themes. The previous alignment and button sizes remain.
+
+### Codex New Session on API credits
+
+This run supplies its first baseline: 680 by 728. Charge to sits above Model and reads API
+credits; Model shows gpt-5-nano. About models is directly below it. Effort reads Codex's default;
+Permission mode allows edits in this folder. The API-credit permission note spans the form under
+Chat Options. First message is 644 by 117, above Start and Cancel. All labels and buttons fit.
+The light form uses white fields on gray; HC is dark with white text and aqua selected folder
+and Start button. There is no prior baseline for comparison in this run.
+
+## codex-auto-review
+
+The provider is fixed to Codex, with folder, work-in, disabled branch/start-from, title and disabled default model/effort fields. About models remains enabled beneath Model. Permission mode shows automatic approval review. The permission note and empty first message follow, with Start and Cancel at bottom right.
+
+Current dialog: 680 by 697. About models is 105 by 23 at (241, 227); First message is 644 by 87.
+Previous dialog: 680 by 666; First message was 644 by 87. The added row moves effort and subsequent fields down 31 pixels. Bottom controls remain in the window.
+
+## codex-continue
+
+Continue Here fixes the folder and fills the title with Codex still working (continued). The form starts at x=114 rather than the wider branch-column alignment. About models sits below the disabled default model, above effort and read-only permission mode. About continuing includes the still-working warning and saved-rule explanation; first message and bottom buttons remain visible.
+
+Current dialog: 680 by 620. About models is 105 by 23 at (114, 103); First message is 644 by 74.
+Previous dialog: 680 by 620; First message was 644 by 105. The added row moves effort and subsequent fields down 31 pixels. Bottom controls remain in the window.
+
+## codex-new
+
+Provider has Codex selected. The default Model and Effort are disabled while choices load, but About models is enabled. Permission mode allows edits, followed by Chat Options, the saved-rule note and an empty message field.
+
+Current dialog: 680 by 728. About models is 105 by 23 at (241, 258); First message is 644 by 72.
+Previous dialog: 680 by 697; First message was 644 by 72. The added row moves effort and subsequent fields down 31 pixels. Bottom controls remain in the window.
+
+## continue-here
+
+Continue Here fixes the folder and fills the upload-test title. Model and Effort show Claude Code defaults. About models is the new button under Model; auto permission mode and Chat Options remain. The continuing note and message field sit below, with no controls pushed off the form.
+
+Current dialog: 680 by 620. About models is 105 by 23 at (114, 103); First message is 644 by 119.
+Previous dialog: 680 by 620; First message was 644 by 150. The added row moves effort and subsequent fields down 31 pixels. Bottom controls remain in the window.
+
+## copilot-continue
+
+Continue Here fixes the folder and fills Copilot still working (continued). Copilot's configured model and disabled own-effort field are separated by About models. Agent permission mode precedes the large continuing note. The first message field and Start/Cancel remain visible below.
+
+Current dialog: 680 by 620. About models is 105 by 23 at (114, 103); First message is 644 by 90.
+Previous dialog: 680 by 620; First message was 644 by 121. The added row moves effort and subsequent fields down 31 pixels. Bottom controls remain in the window.
+
+## copilot-new
+
+Provider shows Copilot; default Model and own-effort fields are disabled. About models is enabled between them. Agent permission mode, the multi-line Copilot explanation and empty message field follow. No Chat Options row appears.
+
+Current dialog: 680 by 682. About models is 105 by 23 at (241, 258); First message is 644 by 72.
+Previous dialog: 680 by 651; First message was 644 by 72. The added row moves effort and subsequent fields down 31 pixels. Bottom controls remain in the window.
+
+## new-session-api-credits
+
+Charge to shows API credits above the selected Fable model. About models is below it. The API-key explanation appears in the scrollable permission note, with more text below the initially visible portion. First message and the bottom buttons fit. This scrolling also occurred in the previous baseline.
+
+Current dialog: 680 by 668. About models is 105 by 23 at (241, 258); First message is 644 by 72.
+Previous dialog: 680 by 637; First message was 644 by 72. The added row moves effort and subsequent fields down 31 pixels. Bottom controls remain in the window.
+
+## new-session-branch-in-use
+
+Work in shows A new worktree, Branch shows main (in use in another worktree), and Start from is disabled. About models sits under the default Claude model. Effort and auto permission mode are followed by the permission note and empty message field.
+
+Current dialog: 680 by 637. About models is 105 by 23 at (241, 227); First message is 644 by 72.
+Previous dialog: 680 by 620; First message was 644 by 86. The added row moves effort and subsequent fields down 31 pixels. Bottom controls remain in the window.
+
+## new-session-fable-plan
+
+The subscription form selects Fable, with About models beneath. Its permission note starts with the plan allowance and usage-credit explanation, then ordinary permissions. The note fits, and the message field remains fully inside the dialog.
+
+Current dialog: 680 by 682. About models is 105 by 23 at (241, 227); First message is 644 by 72.
+Previous dialog: 680 by 651; First message was 644 by 72. The added row moves effort and subsequent fields down 31 pixels. Bottom controls remain in the window.
+
+## new-session-unpriced
+
+The final picture displays API credits and selects Future model (price unknown), fully visible in the Model field. About models is directly below it. Permission and billing explanations sit above the large empty First message field; Start/Cancel remain at bottom right. Both themes fit and follow their native colors.
+
+Current dialog: 680 by 728. About models is 105 by 23 at (241, 258); First message is 644 by 117.
+No prior baseline exists for this surface in this checkout.
+
+## new-session-worktree
+
+Work in shows A new worktree; Branch reads fix/login and Start from reads origin/main, fetched first, both enabled. About models appears below the default Claude model. Effort, permission mode, note, message and Start/Cancel retain the two-column/full-width alignment.
+
+Current dialog: 680 by 637. About models is 105 by 23 at (241, 227); First message is 644 by 72.
+Previous dialog: 680 by 620; First message was 644 by 86. The added row moves effort and subsequent fields down 31 pixels. Bottom controls remain in the window.

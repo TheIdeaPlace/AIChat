@@ -72,3 +72,20 @@ def test_dated_fallback_is_not_labeled_as_live_provider_information():
     assert "Not returned by live discovery" in item.text
     assert "fallback choices" in item.text
     assert "Source: Codex app-server" not in item.text
+
+
+def test_codex_default_source_does_not_claim_a_live_catalog_response():
+    item, = describe_models("codex", "subscription", (CodexModel("", "Default", (), "", False),))
+    assert "Provider configuration, resolved when the chat starts" in item.text
+    assert "Source: Codex app-server" not in item.text
+
+
+def test_common_dated_api_choices_explain_distinct_tasks_and_retirement():
+    from thechatplace.openai_prices import model_choices
+    by_id = {m.model: m.text for m in describe_models("codex", "api", model_choices())}
+    assert "summarization and classification" in by_id["gpt-5-nano"]
+    assert "extraction and ranking" in by_id["gpt-5.4-nano"]
+    assert "high-volume coding" in by_id["gpt-5.4-mini"]
+    assert "deprecated when checked" in by_id["gpt-5-nano"]
+    assert "Explanation checked: 2026-12-04" in by_id["gpt-5.4-mini"]
+    assert "no verified comparison" not in by_id["gpt-5.4-mini"]
