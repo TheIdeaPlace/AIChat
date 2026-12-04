@@ -427,7 +427,6 @@ class ModelDetailsDialog(wx.Dialog):
         self.use_btn.Disable()
         self.status.ChangeValue("Refreshing model information. The current list remains available.")
         self._feedback("Refreshing model information.")
-        index = self.models.GetSelection()
         def done(choices, status):
             if not self or self.IsBeingDeleted():
                 return
@@ -1415,7 +1414,7 @@ class NewSessionDialog(wx.Dialog):
             self._display_codex_models = (models, paid)
             self.model.Set(([] if paid else [CODEX_DEFAULT]) + [choice.label for choice in models])
             self.model.SetSelection(min(self._codex_choices[0], max(0, self.model.GetCount()-1)))
-            self.model.Enable(bool(models))
+            self.model.Enable(bool(models) or self.model.GetSelection() == wx.NOT_FOUND)
             self._on_codex_model()
             self.effort_choice.SetSelection(min(self._codex_choices[1], self.effort_choice.GetCount() - 1))
             from .permission_hosts import CODEX_REVIEW_MODES, CODEX_REVIEW_NOTE

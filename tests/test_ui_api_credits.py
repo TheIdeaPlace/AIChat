@@ -1091,7 +1091,8 @@ def test_codex_charge_preserves_model_identity_and_effort(frame, folder):
         dialog._set_codex_models((), True)
         dialog.charge.SetSelection(0)
         dialog._on_charge()
-        assert dialog.model.GetSelection() == 0 and dialog.values()[-1] == ''
+        # Refresh failures retain the last usable subscription catalog (#843).
+        assert dialog.values()[-1] == 'gpt-5-nano' and dialog.effort() == 'high'
     finally:
         dialog.Destroy()
 
