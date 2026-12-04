@@ -22,7 +22,8 @@ is planned. No window yet.
 
 ## Protocol (version 1)
 
-JSON lines, UTF-8. One request, one response, in order. The host ends when stdin closes.
+JSON lines, UTF-8 in; responses are ASCII with `\u` escapes, so a lone surrogate in a transcript
+(half an emoji) can still be sent. One request, one response, in order. The host ends when stdin closes.
 
 Request: `{"id": <id>, "op": "<operation>", "params": {...}}`. `id` is a whole number from 0 to
 2^53-1 or a string of 1 to 64 characters; `params` is optional; no other fields.
@@ -62,8 +63,8 @@ any argument after `--host-stdio` gets `invalid_request` and exit 2.
   what it left out in `omitted`.
 - **Ids**: each listing makes new random ids (16 hex characters) and forgets the last listing's.
   The client never sends a path, a provider's id or a folder, so it can't name a file.
-- **Writes**: none to anything a provider owns. Loading the app's own store can, as in the app,
-  migrate an old mixed-format store once.
+- **Writes**: none. The app's own store is opened read-only (`OwnSessionStore(read_only=True)`):
+  an old-format store isn't migrated and a damaged one isn't moved aside, as the window would.
 
 ## Tests
 

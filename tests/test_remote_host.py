@@ -153,6 +153,7 @@ def test_a_session_with_no_history_says_so():
 @pytest.mark.parametrize("line, code", [
     (b"not json", remote_host.PARSE_ERROR),
     (b"\xff\xfe", remote_host.PARSE_ERROR),
+    (b"[" * 4000, remote_host.PARSE_ERROR),
     (b"[1, 2]", remote_host.INVALID_REQUEST),
     (b'"hello"', remote_host.INVALID_REQUEST),
     (b'{"op": "hello"}', remote_host.INVALID_REQUEST),
@@ -208,6 +209,53 @@ def test_serve_answers_each_line_and_refuses_an_overlong_one():
     replies = [json.loads(line) for line in out.getvalue().splitlines()]
     assert [(r["id"], r["ok"]) for r in replies] == [(1, True), (None, False), (2, True), (3, True)]
     assert replies[1]["error"]["code"] == remote_host.TOO_LONG
+
+
+def test_half_an_emoji_in_a_title_or_message_is_sent_not_a_crash():
+    """A transcript can hold a lone surrogate (an emoji cut in half); strict
+    UTF-8 can't encode it, so answers go out as ASCII with escapes."""
+    host = Host(collect=lambda: [_info(CLAUDE_ID, "Plants \ud83d")],
+                read=lambda info: [ChatMessage("assistant", "Done \ud83d!")], computer="X")
+    out = io.BytesIO()
+    remote_host.serve(host, io.BytesIO(b'{"id": 1, "op": "list_sessions"}\n'), out)
+    listed = json.loads(out.getvalue())
+    assert listed["ok"] and listed["result"]["sessions"][0]["title"] == "Plants \ud83d"
+    out = io.BytesIO()
+    request = {"id": 2, "op": "read_session", "params": {"session": listed["result"]["sessions"][0]["id"]}}
+    remote_host.serve(host, io.BytesIO(json.dumps(request).encode() + b"\n"), out)
+    assert json.loads(out.getvalue())["result"]["messages"][0]["text"] == "Done \ud83d!"
+
+
+def test_an_answer_that_cannot_be_encoded_becomes_an_error():
+    line = remote_host.encode({"id": 4, "ok": True, "result": {"bad": object()}})
+    assert json.loads(line) == remote_host.error_response(
+        4, remote_host.INTERNAL, "Internal error (the answer couldn't be encoded).")
+
+
+def test_listing_leaves_an_old_format_store_untouched(tmp_path, monkeypatch):
+    """Loading the store as the window does would migrate a mixed one; the
+    host opens it read-only, so a remote listing writes nothing."""
+    data = tmp_path / "data"
+    data.mkdir()
+    store_file = data / "sessions.json"
+    store_file.write_text(json.dumps({"version": 1, "sessions": [
+        {"cli_session_id": CODEX_ID, "title": "Photo sorting", "cwd": "C:\\work", "provider": "codex"}]}),
+        encoding="utf-8")
+    before = {p.name: p.read_bytes() for p in data.iterdir() if p.is_file()}
+    monkeypatch.setattr(platform_paths, "app_data_dir", lambda: data)
+    sessions = remote_host.collect_sessions()
+    assert [s.title for s in sessions if s.provider == "codex"] == ["Photo sorting"]
+    assert {p.name: p.read_bytes() for p in data.iterdir() if p.is_file()} == before
+    with pytest.raises(OSError):
+        OwnSessionStore(store_file, read_only=True).save()
+
+
+def test_a_damaged_store_is_not_moved_aside_by_the_host(tmp_path):
+    store_file = tmp_path / "sessions.json"
+    store_file.write_text("{not json", encoding="utf-8")
+    store = OwnSessionStore(store_file, read_only=True)
+    assert store.all(provider=None) == [] and store.load_error
+    assert [p.name for p in tmp_path.iterdir()] == ["sessions.json"]
 
 
 def test_a_request_exactly_at_the_limit_is_read():
@@ -325,7 +373,8 @@ def test_ssh_command_refuses_bad_host_names(host):
     assert caught.value.code == "invalid_host"
 
 
-@pytest.mark.parametrize("words", [[], ["the chat place"], ["tcp;rm"], ["tcp", "&&", "x"], ["$HOME/tcp"]])
+@pytest.mark.parametrize("words", [[], ["the chat place"], ["tcp;rm"], ["tcp", "&&", "x"], ["$HOME/tcp"],
+                                   ["the\\ chat"]])
 def test_ssh_command_refuses_bad_remote_words(words):
     with pytest.raises(RemoteError):
         remote_client.ssh_command("devbox", words, ssh="ssh")
@@ -368,7 +417,8 @@ def test_client_reports_a_host_that_ends(tmp_path):
 
 
 @pytest.mark.parametrize("answer", ['not json', '[1]', '{"id": 99, "ok": true, "result": {}}',
-                                    '{"id": 1, "ok": "yes"}'])
+                                    '{"id": 1, "ok": "yes"}',
+                                    '{"id": 99, "ok": false, "error": {"code": "x", "message": "y"}}'])
 def test_client_refuses_a_bad_answer(tmp_path, answer):
     command = _fake_host(tmp_path, f"import sys\nsys.stdin.readline()\nprint({answer!r}, flush=True)\n"
                                    "sys.stdin.readline()\n")

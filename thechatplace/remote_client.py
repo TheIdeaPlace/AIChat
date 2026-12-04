@@ -23,8 +23,9 @@ from . import platform_paths
 #: How long one request may take before the host is given up on.
 DEFAULT_TIMEOUT = 30.0
 #: The longest response line read, in bytes. The host keeps a read under
-#: about a million characters; this leaves room for UTF-8 and JSON escapes.
-MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+#: about a million characters, sent as ASCII with escapes: up to 12 bytes a
+#: character for one outside the Basic Multilingual Plane.
+MAX_RESPONSE_BYTES = 16 * 1024 * 1024
 #: What's kept of the host's stderr, for saying why it failed.
 STDERR_KEEP = 4096
 
@@ -34,7 +35,8 @@ _HOST = re.compile(r"^(?:[A-Za-z0-9._-]{1,64}@)?(?:[A-Za-z0-9](?:[A-Za-z0-9.-]{0
 #: Each word of the command run on the other computer. OpenSSH joins them
 #: with spaces for the remote shell, so none may contain one or anything
 #: else a shell reads.
-_REMOTE_WORD = re.compile(r"^[A-Za-z0-9_./:\\=+-]{1,260}$")
+#: No backslash either: a POSIX shell would read it as an escape.
+_REMOTE_WORD = re.compile(r"^[A-Za-z0-9_./:=+-]{1,260}$")
 
 #: What runs on the other computer when its key doesn't fix the command.
 DEFAULT_REMOTE_COMMAND = ("thechatplace",)
@@ -97,6 +99,7 @@ class HostClient:
         self._stderr: deque = deque(maxlen=STDERR_KEEP)
         self._next_id = 1
         self._lock = threading.Lock()
+        self._threads: List[threading.Thread] = []
 
     # -- lifetime --------------------------------------------------------------
 
@@ -104,8 +107,10 @@ class HostClient:
         self._process = subprocess.Popen(
             self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             env=self._env, creationflags=platform_paths.hidden_window_flags())
-        threading.Thread(target=self._read_stdout, name="remote-host-out", daemon=True).start()
-        threading.Thread(target=self._read_stderr, name="remote-host-err", daemon=True).start()
+        self._threads = [threading.Thread(target=self._read_stdout, name="remote-host-out", daemon=True),
+                         threading.Thread(target=self._read_stderr, name="remote-host-err", daemon=True)]
+        for thread in self._threads:
+            thread.start()
         return self
 
     def __enter__(self) -> "HostClient":
@@ -126,10 +131,21 @@ class HostClient:
         except OSError:
             pass
         try:
-            return process.wait(timeout=wait)
+            code = process.wait(timeout=wait)
         except subprocess.TimeoutExpired:
             process.kill()
-            return process.wait()
+            code = process.wait()
+        # The readers reach the end of the pipes once the host has ended
+        # (unless something it started still holds them); then they're closed.
+        for thread in self._threads:
+            thread.join(timeout=2.0)
+        for stream in (process.stdout, process.stderr):
+            if stream is not None and not any(t.is_alive() for t in self._threads):
+                try:
+                    stream.close()
+                except OSError:
+                    pass
+        return code
 
     @property
     def stderr_text(self) -> str:
@@ -201,6 +217,10 @@ class HostClient:
         if not response["ok"]:
             # An error with no id answers nothing in particular: the host
             # refusing to start (hosting off), or a line it couldn't read.
+            # One with another request's id is out of step.
+            if response.get("id") not in (None, request_id):
+                self._process.kill()
+                raise RemoteError("bad_response", "The host answered a different request.")
             error = response.get("error") if isinstance(response.get("error"), dict) else {}
             raise RemoteError(str(error.get("code", "error")), str(error.get("message", "")))
         if response.get("id") != request_id or not isinstance(response.get("result"), dict):

@@ -145,7 +145,7 @@ def collect_sessions() -> list:
     from .own_store import OwnSessionStore
     from .sessions import STATUS_UNAVAILABLE
 
-    own = OwnSessionStore().all(provider=None)
+    own = OwnSessionStore(read_only=True).all(provider=None)
     snapshot = hub.collect([o for o in own if o.provider == "claude"], set())
     sessions = list(snapshot.sessions)
     for record in own:
@@ -193,7 +193,8 @@ class Host:
             return error_response(None, TOO_LONG, f"Requests are limited to {MAX_REQUEST_BYTES} bytes.")
         try:
             message = json.loads(line.decode("utf-8"))
-        except (UnicodeDecodeError, ValueError):
+        except (UnicodeDecodeError, ValueError, RecursionError):
+            # RecursionError: "[[[[..." nested deeper than Python parses.
             return error_response(None, PARSE_ERROR, "Not valid JSON.")
         request_id = message.get("id") if isinstance(message, dict) else None
         if not _valid_id(request_id):
@@ -301,8 +302,19 @@ def serve(host: Host, reader: BinaryIO, writer: BinaryIO) -> None:
         write(writer, host.handle_line(line))
 
 
+def encode(response: dict) -> bytes:
+    """One response line. ASCII with escapes: a transcript can hold a lone
+    surrogate (half an emoji, cut by a JavaScript slice), which strict UTF-8
+    can't encode, but a ``\\ud83d`` escape is still JSON."""
+    try:
+        return json.dumps(response, ensure_ascii=True).encode("ascii") + b"\n"
+    except (TypeError, ValueError, RecursionError):
+        failed = error_response(response.get("id"), INTERNAL, "Internal error (the answer couldn't be encoded).")
+        return json.dumps(failed).encode("ascii") + b"\n"
+
+
 def write(writer: BinaryIO, response: dict) -> None:
-    writer.write(json.dumps(response, ensure_ascii=False).encode("utf-8") + b"\n")
+    writer.write(encode(response))
     writer.flush()
 
 
@@ -311,20 +323,10 @@ def hosting_enabled(settings_path=None) -> bool:
     return SpeechSettings.load(settings_path).remote_hosting_enabled
 
 
-def _std_streams():
-    """stdin and stdout as bytes. A built Windows app has no console, so
-    Python may not have made ``sys.stdin``; the pipes are still there as
-    file descriptors 0 and 1."""
-    reader = getattr(sys.stdin, "buffer", None)
-    writer = getattr(sys.stdout, "buffer", None)
-    if reader is None:
-        reader = open(0, "rb", buffering=0, closefd=False)
-    if writer is None:
-        writer = open(1, "wb", buffering=0, closefd=False)
-    return reader, writer
-
-
 def main(argv: List[str]) -> int:
+    # The session tools server's: a built Windows app has no console, so
+    # the pipes are opened from file descriptors 0 and 1.
+    from .session_tools_mcp import _std_streams
     reader, writer = _std_streams()
     # Anything printed by mistake would break the protocol on stdout.
     sys.stdout = sys.stderr
