@@ -460,3 +460,16 @@ def test_a_list_read_while_about_models_is_open_keeps_the_access_keys(frame):
         assert dialog.effort_label.GetLabel() == "Effort:"
     finally:
         dialog.Destroy()
+
+
+def test_a_used_pinned_version_keeps_its_place_in_about_models(frame):
+    calls = []
+    dialog = claude_dialog(frame, calls)
+    try:
+        assert pump(lambda: calls)
+        answer(calls)
+        before = [m.model for m in dialog._model_info_choices()]
+        dialog._choose_model("claude-haiku-4-5-20251001")
+        assert [m.model for m in dialog._model_info_choices()] == before
+    finally:
+        dialog.Destroy()

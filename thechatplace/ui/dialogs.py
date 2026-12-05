@@ -15,7 +15,7 @@ from theideaplace_appkit import difftext
 
 from .. import chat_permissions, claude_settings, lists, workplaces, platform_paths
 from ..claude_cli import (DEFAULT_PERMISSION_MODE, EFFORT_LABELS, EFFORT_NOTE, EFFORTS, MODELS,
-                          PERMISSION_MODES, fable_in_plan, model_offered,
+                          PERMISSION_MODES, fable_in_plan, is_pinned_model, model_offered,
                           model_spoken, models_for)
 from ..sessions import (DEFAULT_FIELDS, FIELDS, clean_fields, field_short_name,
                         WORKING, NEEDS_YOU, STATUS_UNAVAILABLE)
@@ -1716,11 +1716,17 @@ class NewSessionDialog(wx.Dialog):
             return describe_models(provider, billing,
                                    (("", "Copilot's configured model"),) + self._copilot_models)
         catalog = self._claude_catalog()
-        entries = list(self._claude_entries())
+        # The family names, then the pinned versions in Claude Code's order:
+        # one chosen with Use selected model keeps its place, so the list
+        # reads the same each time it opens (bld01's acceptance test).
+        model_entries = self._claude_entries()
+        entries = [(value, label) for value, label in model_entries if not is_pinned_model(value)]
         offered = dict(entries)
-        entries += [(m.value, model_spoken(m.value)) for m in catalog
-                    if m.value and m.value not in offered
-                    and model_offered(m.value, billing, self._claude_plan)]
+        pinned = [m.value for m in catalog if m.value and m.value not in offered
+                  and model_offered(m.value, billing, self._claude_plan)]
+        if self._claude_pinned in dict(model_entries) and self._claude_pinned not in pinned:
+            pinned.append(self._claude_pinned)
+        entries += [(value, model_spoken(value)) for value in pinned]
         return describe_models("claude", billing, entries, catalog=catalog)
 
     def _model_info_status(self):
