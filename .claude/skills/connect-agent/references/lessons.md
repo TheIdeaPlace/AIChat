@@ -243,6 +243,12 @@ Expect a new agent to surprise you in the same places.
   own record in the log (Muse: `context_compaction_installed`) and stop
   there. The log is read after the history, so it can already have
   something newer the history hasn't; that's the history's to show.
+- **Look for the agent's own answer before inferring one.** Muse's
+  `session/read` already listed the sub-agents a compaction pruned, with
+  their status (`prunedSubagents`); it was found only when a new version's
+  schema was compared field by field. Before rebuilding anything, search
+  the schema's results for the thing's name ("pruned", "earlier",
+  "compact"). Use its word for status, and the rebuild for what it lacks.
 - **What's rebuilt has to settle.** Something from before a compaction that
   never said it finished isn't running unless its own chat says it is.
   Settle it once (done, failed or stopped) and stop reading it.

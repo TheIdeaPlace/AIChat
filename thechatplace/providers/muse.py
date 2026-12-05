@@ -308,8 +308,11 @@ class MuseReader:
             raise MuseHistoryError("Muse Code history is closed.")
         result = self.connection.request("session/read", {"sessionId": self.native_id, "excludeItems": False})
         candidate = transcript_from_muse(result, self.native_id)
-        if not compacted(result) or self._raw_refused:
-            self.earlier_subagents = ()  # none to add, or none known now
+        # Sub-agents from before a compaction: Muse Code lists them, with how
+        # each went (prunedSubagents); the raw log adds their names, tasks
+        # and turns, when it can be read.
+        pruned = muse_subagents.pruned_of(result) if compacted(result) else []
+        rebuilt = ()
         if compacted(result) and not self._raw_refused:
             # Its tool calls from before a compaction, from the raw log (#701).
             try:
@@ -317,10 +320,10 @@ class MuseReader:
                     self._raw = muse_rawlog.RawLogRebuild()
                 self._raw.read(self.connection, self.native_id)
                 fill_earlier(candidate, result, self._raw.items(), self.native_id)
-                self.earlier_subagents = tuple(self._raw.subagents())
+                rebuilt = tuple(self._raw.subagents())
             except Exception:  # noqa: BLE001 - not granted, or an older chat's log: what's kept shows
                 self._raw, self._raw_refused = None, True
-                self.earlier_subagents = ()
+        self.earlier_subagents = muse_subagents.with_pruned(rebuilt, pruned)
         if self._closed.is_set():
             raise MuseHistoryError("Muse Code history is closed.")
         changed = not self._loaded or candidate != self.transcript

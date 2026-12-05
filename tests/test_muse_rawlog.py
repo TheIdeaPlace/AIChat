@@ -418,3 +418,69 @@ def test_utc_iso_is_shared_and_says_nothing_for_a_bad_time():
     assert utc_iso(0) == "1970-01-01T00:00:00+00:00"
     assert utc_iso(0, zulu=True) == "1970-01-01T00:00:00Z"
     assert utc_iso(None) == utc_iso(True) == utc_iso(-1) == utc_iso(1e20) == ""
+
+
+# -- prunedSubagents: Muse Code's own status for sub-agents a compaction pruned (#701) ------
+
+class Pruned(Children):
+    """session/read's prunedSubagents, as installed 1.4.25 serves them."""
+
+    def __init__(self, items, records, pruned, **kw):
+        super().__init__(items, records, **kw)
+        self.pruned = pruned
+
+    def request(self, method, params):
+        result = super().request(method, params)
+        if method == "session/read" and params["sessionId"] == NATIVE and self.pruned is not None:
+            result = dict(result, prunedSubagents=self.pruned)
+        return result
+
+
+def tracked(host):
+    from thechatplace.providers.muse_subagents import MuseSubagentTracker
+    reader = MuseReader(host, NATIVE)
+    reader.refresh()
+    tracker = MuseSubagentTracker(reader)
+    tracker.refresh()
+    return reader, {s.native_id: s for s in tracker.subagents(None, live=True)}
+
+
+def test_muse_codes_own_status_is_used_for_a_pruned_sub_agent():
+    from thechatplace.subagents import DONE, FAILED
+    pruned = [{"sessionId": "child-1", "status": "failed"},
+              {"sessionId": "child-2", "status": "completed", "label": "workflow-agent"},
+              {"sessionId": "child-3", "status": "completed"}]
+    reader, subs = tracked(Pruned(COMPACTED, log() + subagent_log(), pruned))
+    # The log said finished, never said, and recovered; Muse Code's word wins.
+    assert [subs[c].status for c in ("child-1", "child-2", "child-3")] == [FAILED, DONE, DONE]
+    # The log still gives the name, task and turn.
+    assert (subs["child-2"].name, subs["child-2"].description, subs["child-2"].turn) == (
+        "workflow-agent 2", "Synthetic task 2.", 4)
+
+
+def test_a_pruned_sub_agent_with_no_status_is_running_while_its_chat_works():
+    from thechatplace.subagents import RUNNING, STOPPED
+    pruned = [{"sessionId": "child-1"}, {"sessionId": "child-2"}]
+    _reader, subs = tracked(Pruned(COMPACTED, log() + subagent_log(), pruned, active={"child-1"}))
+    assert (subs["child-1"].status, subs["child-2"].status) == (RUNNING, STOPPED)
+
+
+def test_pruned_sub_agents_are_listed_even_when_the_raw_log_is_refused():
+    from thechatplace.subagents import DONE
+    pruned = [{"sessionId": "child-7", "status": "completed", "label": "reviewer"},
+              {"sessionId": "child-8", "status": "completed", "label": "main/workflow-agent/2"},
+              {"sessionId": ""}, "not a sub-agent"]
+    host = Pruned(COMPACTED, log() + subagent_log(), pruned)
+    host.refuse = -32603  # an older chat's log
+    reader, subs = tracked(host)
+    assert reader._raw_refused
+    assert sorted(subs) == ["child-7", "child-8"]
+    assert (subs["child-7"].name, subs["child-7"].status, subs["child-7"].turn) == ("reviewer", DONE, 0)
+    assert subs["child-8"].name == "workflow-agent 2"
+
+
+def test_an_unknown_pruned_status_leaves_the_logs():
+    from thechatplace.subagents import DONE
+    pruned = [{"sessionId": "child-1", "status": "somethingNew"}]
+    _reader, subs = tracked(Pruned(COMPACTED, log() + subagent_log(), pruned))
+    assert subs["child-1"].status == DONE  # its result_ready

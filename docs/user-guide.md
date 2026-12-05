@@ -69,7 +69,8 @@ itself when it fills up. Either way, Muse Code keeps the messages from before, a
 reads their tool calls from Muse Code's own log, so Changed Files and the Commands tab still list
 the earlier file changes and commands, and Tools, Subagents its earlier sub-agents; a line after
 the earlier messages says so. For some older
-chats Muse Code can't give its log, and that line says their tool calls weren't kept.
+chats Muse Code can't give its log, and that line says their tool calls weren't kept;
+their earlier sub-agents are still listed, with how each went, as Muse Code says.
 Chat, Ask Aside (Ctrl+Shift+Y) asks Muse Code a quick question about the chat in a
 read-only side chat that never asks you anything; the question and answer don't join
 the chat. Muse Code keeps each side chat in its own list, so The Chat Place hides it

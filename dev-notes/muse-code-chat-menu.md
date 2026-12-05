@@ -211,6 +211,19 @@ Checked natively through `send()`: "/plan ..." loaded the plan skill and the
 reply followed it; "/not-a-skill ..." was answered as plain text.
 
 
+### Step 3, sub-agents' status from prunedSubagents (2026-12-05)
+
+Found comparing 1.4.25's schema with 1.4.24's: after a compaction,
+`session/read` lists the sub-agents it pruned in `prunedSubagents` (in
+1.4.24 too): each one's chat (`sessionId`), `label` (its role, or agent path)
+and `status` (`running`, `completed` or `failed`; absent is running; 1.4.25
+adds `subagentId` and `parentSubagentId`). On the Workflow probe both read
+completed, as the rebuild said. That status is Muse Code's own, so it's used
+(`muse_subagents.with_pruned`); the raw log still gives the name, task and
+turn. One it lists that the log didn't give (a refused log) is listed by its
+label, in no known turn. A running one whose own chat isn't working is still
+stopped, as for the history's own items.
+
 ### Step 3, review fixes to the rebuild (2026-12-05)
 
 A code review of the rebuild found ten problems; checked on installed 1.4.25:

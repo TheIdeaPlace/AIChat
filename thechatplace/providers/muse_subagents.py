@@ -17,6 +17,11 @@ the others and never loaded. Checked on installed Muse Code 1.4.24
 - Its own chat starts with its task, has its tool calls and replies, and
   ends with a ``submit_result`` call whose ``text`` (and sometimes
   ``notes``) is its report.
+- After a compaction, the history has no item for those from before it, but
+  ``session/read`` lists them in ``prunedSubagents``: each one's chat
+  (``sessionId``), ``label`` and ``status`` (``running``, ``completed`` or
+  ``failed``; absent is running). That status is Muse Code's own, so it's the
+  one used; the raw log adds the name, task and turn (``earlier_subagents``).
 """
 from __future__ import annotations
 
@@ -82,8 +87,53 @@ def report_of(items: List[dict]) -> str:
     return ""
 
 
+#: prunedSubagents' statuses (absent reads as running), as the app's.
+PRUNED_STATUS = {"running": RUNNING, "completed": DONE, "failed": FAILED}
+
+
+def pruned_of(result) -> List[dict]:
+    """session/read's ``prunedSubagents``: those with a chat, at most
+    MAX_SUBAGENTS; [] for none or a shape this app doesn't know."""
+    pruned = result.get("prunedSubagents") if isinstance(result, dict) else None
+    if not isinstance(pruned, list):
+        return []
+    return [p for p in pruned if isinstance(p, dict) and _text(p.get("sessionId"))
+            and (p.get("status") is None or isinstance(p.get("status"), str))][:MAX_SUBAGENTS]
+
+
+def with_pruned(rebuilt, pruned) -> tuple:
+    """The sub-agents from before a compaction: the raw log's (``rebuilt``,
+    with their names, tasks and turns), each with Muse Code's own status from
+    ``prunedSubagents``; then any it lists that the log didn't give (refused,
+    or a log that doesn't have it), named by its label, in no known turn."""
+    by_child = {_text(p.get("sessionId")): p for p in pruned}
+    found, seen = [], set()
+    for sub in rebuilt:
+        child = _text(sub.get("childSessionId"))
+        status = (by_child[child].get("status") or "running") if child in by_child else None
+        found.append(dict(sub, prunedStatus=status) if status in PRUNED_STATUS else sub)
+        seen.add(child)
+    for p in pruned:
+        child = _text(p.get("sessionId"))
+        if child in seen:
+            continue
+        seen.add(child)
+        label = _text(p.get("label"))
+        item = {"kind": "subagent", "childSessionId": child, "turn": 0, "status": "inProgress",
+                "subagentId": _text(p.get("subagentId"))}
+        item["agentPath" if "/" in label else "role"] = label
+        status = p.get("status") or "running"
+        if status in PRUNED_STATUS:
+            item["prunedStatus"] = status
+        found.append(item)
+    return tuple(found)
+
+
 def status_of(item: dict) -> str:
-    """Its status by controlStatus; RUNNING may yet be STOPPED (``subagents``)."""
+    """Its status: Muse Code's own for one a compaction pruned, else by
+    controlStatus; RUNNING may yet be STOPPED (``subagents``)."""
+    if item.get("prunedStatus") in PRUNED_STATUS:
+        return PRUNED_STATUS[item["prunedStatus"]]
     control = item.get("controlStatus")
     if control == "resultReady":
         return DONE
