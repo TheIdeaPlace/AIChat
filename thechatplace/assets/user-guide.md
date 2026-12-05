@@ -129,7 +129,8 @@ says "Access is denied", or Git says a folder has "dubious ownership", see Troub
 Muse Code. Deleting Muse chats here is not available yet.
 Reading does not resume a session or start a turn.
 
-History supports Muse Code 1.4.18, 1.4.20 and 1.4.24; execution targets 1.4.24.
+History supports Muse Code 1.4.18, 1.4.20, 1.4.24 and 1.4.25; execution targets 1.4.24 and
+1.4.25.
 Sending is unavailable if Muse Code can't confirm the chat's permission profile. Other
 interfaces may be reported as unavailable. In the Status column, a Muse Code chat started
 here says Working, Needs you or Idle. One started in Muse Code says status unavailable:

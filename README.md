@@ -2037,7 +2037,8 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   or unavailable discovery is reported separately.
   Reading history does not resume a session or start a model
   turn, and background discovery never starts sign-in.
-  History supports Muse Code 1.4.18, 1.4.20 and 1.4.24; execution targets 1.4.24.
+  History supports Muse Code 1.4.18, 1.4.20, 1.4.24 and 1.4.25; execution targets 1.4.24
+  and 1.4.25.
   Sending is unavailable if the human permission policy cannot be established.
   If a build's
   interface differs, the app reports that Muse Code is unavailable. Session status is shown as

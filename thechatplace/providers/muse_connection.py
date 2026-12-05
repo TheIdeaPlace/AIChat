@@ -30,6 +30,9 @@ VERIFIED_SCHEMAS = frozenset({
     # Windows (meta-models/muse-code-sdk#149).
     ("sha256:b7fb9137267aa35c92424df37a5ac56287006a0e546b197bf0930d593fecbdb1",
      "sha256:a9f08f8960b531bf661b54c4a48f8fc3968f7af508a70e16c821ee553e06a8ed"),  # 1.4.24
+    # 1.4.25 only adds to what the app uses too (dev-notes/muse-code-history.md).
+    ("sha256:6bf518067b065a503ea7d4f081a44fc056b532cf4b362a1894024863b25fb2aa",
+     "sha256:47a1c9ffd261dc7b0ca216aff5864e1b5bd33a52a7d9c4bc1897e4e3f3d98753"),  # 1.4.25
 })
 
 

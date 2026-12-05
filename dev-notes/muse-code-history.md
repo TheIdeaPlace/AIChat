@@ -119,6 +119,8 @@ one of the installed, verified Muse builds (`VERIFIED_SCHEMAS` in
 - 1.4.20 experimental: `sha256:c2f9255c3e027d8c167a64f638429655f2121d5b28d7b5f6b5da437a99dbe57a`.
 - 1.4.24 stable: `sha256:b7fb9137267aa35c92424df37a5ac56287006a0e546b197bf0930d593fecbdb1`.
 - 1.4.24 experimental: `sha256:a9f08f8960b531bf661b54c4a48f8fc3968f7af508a70e16c821ee553e06a8ed`.
+- 1.4.25 stable: `sha256:6bf518067b065a503ea7d4f081a44fc056b532cf4b362a1894024863b25fb2aa`.
+- 1.4.25 experimental: `sha256:47a1c9ffd261dc7b0ca216aff5864e1b5bd33a52a7d9c4bc1897e4e3f3d98753`.
 
 1.4.24 (2026-11-20) was checked by exporting both builds' schemas
 (`muse schema generate-json-schema`, stable and `--experimental`) and
@@ -131,6 +133,20 @@ browser on Computer Use approval facts. `initialize` now reports
 `sandboxAvailability`. Natively, the app's own code listed and read history,
 and ran an owned Ask me chat through create, send, a shell approval allowed
 once, and completion.
+
+1.4.25 (2026-12-05) was checked the same way, both builds' schemas exported
+from the installed binaries side by side, every method, notification and
+server request the app uses compared with every definition they reach.
+Every change is an addition and nothing became required: stable adds
+`subagentId` and `parentSubagentId` to `PrunedSubagent` (session/read's
+`prunedSubagents`, the sub-agents a compaction pruned); experimental adds
+the unused `session/reportClientRecords`, an optional `modelId` and
+`config` on `session/fork` (not sent) with `modelIdRefusal` and
+`warnings` on its result, and a workflow item's `phasePlan` or
+`phasePlanUnreadable`. `rawLog` is still grantable. Natively, with the
+app's own unpatched code: history listed (95 chats) and read, an owned Ask
+me chat ran through create, send, a shell approval allowed once and
+completion, its command listed, and log/page was granted.
 
 A connected host keeps its first catalog, so `MuseProvider.collect()` rotates
 the host (`refresh_catalog()`) before each `session/list`: a conversation saved
