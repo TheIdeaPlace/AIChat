@@ -1,38 +1,31 @@
-"""Model information for the chooser, without importing a window toolkit.
+"""What About models says about each model (#843), without a window toolkit.
 
-Availability comes from the execution adapter; explanatory data never adds
-choices or changes billing policy. Unknown provider fields stay unknown.
+Which models are offered comes from the provider (Claude Code's
+``initialize``, Codex's model/list, Copilot's saved list); this module only
+describes them. It never adds a choice, and what a provider didn't report is
+left out rather than guessed.
 """
 from dataclasses import dataclass
 import re
 
-CLAUDE_SOURCE = "https://code.claude.com/docs/en/model-config"
-CLAUDE_CHECKED = "2026-12-03"
+#: Said once, at the end of every model's details.
 EFFORT_GUIDANCE = (
-    "About effort: Effort controls how much reasoning the model spends before answering; "
-    "it is not a request to care less or ignore instructions. More reasoning can mean a slower "
-    "response and more token or allowance usage, and does not guarantee a better answer. "
-    "Try lower effort for a straightforward question, a small edit or a quick draft. "
-    "Try higher effort for a difficult bug, a multi-step plan or comparing complicated tradeoffs. "
-    "Default leaves the choice to the provider's configuration. Levels are model-specific: "
-    "high on one model is not a measured equivalent of high on another."
-)
-MISSING_MODELS = (
-    "Missing a model you heard about? A public announcement does not mean the model is offered "
-    "through this provider's CLI or your account. Check the selected provider, Charge to, sign-in, "
-    "plan and organization policy, and whether your provider CLI and TCP are current. "
-    "A model available directly from its maker may not yet be available through Codex or Copilot."
-)
+    "About effort: more effort means more thinking before the answer, so it's slower and uses "
+    "more of your plan or credits. It doesn't guarantee a better answer. Low suits a quick "
+    "question or small edit; high suits a hard bug or a plan with many steps. Levels are each "
+    "model's own: high on one model isn't the same as high on another.")
+
 CLAUDE_DESCRIPTIONS = {
     "opus": "For complex reasoning tasks.",
     "sonnet": "For everyday coding tasks.",
     "haiku": "For simpler tasks where speed matters.",
-    "fable": "For difficult, long-running tasks. Subscription availability depends on the plan.",
+    "fable": "For difficult, long-running tasks.",
 }
+_EFFORT_WORDS = {"xhigh": "extra high"}
 
-
-COMPARISON_SOURCE = "https://docs.github.com/en/copilot/reference/ai-models/model-comparison"
-# Exact IDs only: a new model does not inherit an older model's claims.
+COMPARISON_CHECKED = "2026-12-03"
+#: Exact identifiers only: a new model doesn't inherit an older one's line.
+#: From GitHub's model comparison (docs.github.com, Copilot, AI models).
 MODEL_GUIDANCE = {
     "gpt-5.3-codex": "For coding work involving several steps and tools.",
     "gpt-5.6-luna": "For quick answers and smaller coding tasks.",
@@ -50,7 +43,8 @@ MODEL_GUIDANCE = {
     "gemini-4-hydrogen": "For fast coding workflows using tools.",
 }
 
-
+OPENAI_CHECKED = "2026-12-04"
+#: OpenAI's own model pages: (what it's for, marked deprecated when checked).
 OPENAI_GUIDANCE = {
     "gpt-5-nano": ("For short summarization and classification tasks.", True),
     "gpt-5.4-nano": ("For classification, extraction and ranking tasks.", True),
@@ -60,27 +54,20 @@ OPENAI_GUIDANCE = {
 
 
 def comparison(model):
+    """A dated line on what ``model`` suits, or "" when none is known."""
     from .openai_prices import SOURCES
-    source = SOURCES.get(model, "")
-    # SOURCES explicitly maps known dated snapshots to their model page.
-    base = source.rsplit("/", 1)[-1]
+    base = SOURCES.get(model, "").rsplit("/", 1)[-1]  # dated snapshots: their model's page
     if base in OPENAI_GUIDANCE:
-        task, retired = OPENAI_GUIDANCE[base]
-        warning = (" The provider marked this model deprecated when checked; review its current "
-                   "availability before starting new work." if retired else "")
-        return (f"When to choose it: {task}{warning} Explanation checked: 2026-12-04. "
-                f"Reference: {source}")
-    guidance = MODEL_GUIDANCE.get(model)
-    if guidance:
-        return f"When to choose it: {guidance} Comparison checked: 2026-12-03. Reference: {COMPARISON_SOURCE}"
-    # These are family descriptions, never version-specific performance claims.
-    family = re.fullmatch(r"claude-(opus|sonnet|haiku|fable)(?:-[0-9]+(?:[.-][0-9]+)*)?", model)
-    if family:
-        return ("Family guidance: " + CLAUDE_DESCRIPTIONS[family[1]] +
-                f" Explanation checked: {CLAUDE_CHECKED}. Reference: {CLAUDE_SOURCE}")
-    return ("Choosing this model: no verified comparison is available in TCP for this identifier. "
-            "Compare the provider's description, effort choices and any known price; "
-            "start with the provider default if you have no specific requirement.")
+        task, deprecated = OPENAI_GUIDANCE[base]
+        return (f"Suited to: {task}" + (" OpenAI marked it deprecated." if deprecated else "")
+                + f" (OpenAI, checked {OPENAI_CHECKED}.)")
+    if model in MODEL_GUIDANCE:
+        return f"Suited to: {MODEL_GUIDANCE[model]} (GitHub's comparison, checked {COMPARISON_CHECKED}.)"
+    return ""
+
+
+def _efforts(levels):
+    return ", ".join(_EFFORT_WORDS.get(level, level) for level in levels)
 
 
 @dataclass(frozen=True)
@@ -90,79 +77,100 @@ class ModelDetails:
     text: str
 
 
-def describe_models(provider, billing, choices):
-    """Describe exactly the caller's choices, including its default entry."""
+def _claude(model, billing, catalog):
+    found = next((m for m in catalog if m.value == model), None)
+    family = re.sub(r"^claude-|-.*$", "", model) if model else ""
+    lines = []
+    if found is not None:
+        if found.resolved and found.resolved != model:
+            from .claude_cli import model_spoken
+            lines.append(f"Version now: {model_spoken(found.resolved)} ({found.resolved}).")
+        if found.description:
+            lines.append(f"Claude Code says: {found.description}")
+        lines.append(f"Effort: {_efforts(found.efforts)}." if found.efforts
+                     else "Effort: not offered for this model.")
+        lines.append("Fast mode: " + ("yes." if found.fast_mode else "no.")
+                     + " Thinking can be turned off: " + ("yes." if found.thinking_off else "no."))
+    else:
+        if family in CLAUDE_DESCRIPTIONS:
+            lines.append(CLAUDE_DESCRIPTIONS[family])
+        lines.append("Claude Code's own list hasn't been read, so its version and effort "
+                     "levels aren't known here.")
+    if not model:
+        lines.append("Claude Code's default: whichever model your Claude Code setting chooses.")
+    elif model in CLAUDE_DESCRIPTIONS:
+        lines.append(f"Always the newest {model.capitalize()}: the version can change "
+                     "when Claude Code updates.")
+    else:
+        lines.append("A pinned version: it stays the same when newer ones come out.")
+    lines.append("Charged to your API credits, at that model's price." if billing == "api"
+                 else "Uses your Claude subscription's allowance.")
+    return lines
+
+
+def _codex(choice, billing):
+    from . import openai_prices as prices
+    model = choice.model
+    lines = []
+    if not model:
+        lines.append("Codex's default: whichever model Codex is set to use. "
+                     "Which one is known when the chat starts.")
+    else:
+        if choice.description:
+            lines.append(f"Codex says: {choice.description}")
+        if choice.efforts:
+            default = (f" (default {_efforts((choice.default_effort,))})"
+                       if choice.default_effort and choice.catalog_source != "dated" else "")
+            lines.append(f"Effort: {_efforts(choice.efforts)}{default}.")
+        if choice.input_modalities:
+            lines.append(f"Takes: {', '.join(choice.input_modalities)}.")
+        if choice.catalog_source == "dated":
+            lines.append(f"From TCP's own API price table (checked {prices.PRICE_DATE}), "
+                         "not Codex's list.")
+    if billing == "api":
+        if prices.is_priced(model):
+            rates = prices.require_price(model)
+            lines.append(f"API price per million tokens: input ${rates[0]}, cached input "
+                         f"${rates[1]}, output ${rates[2]} (checked {prices.PRICE_DATE}).")
+        elif model:
+            lines.append("Price not known: each message asks first, and dollar limits "
+                         "can't stop it.")
+        if model in prices.TOKEN_LIMITS:
+            most_in, most_out = prices.TOKEN_LIMITS[model]
+            lines.append(f"Largest input {most_in:,} tokens; largest output {most_out:,} "
+                         f"(checked {prices.LIMITS_CHECKED}).")
+        lines.append("Charged to your OpenAI API key, not your ChatGPT subscription.")
+    else:
+        lines.append("Uses your ChatGPT subscription.")
+    return lines
+
+
+def _copilot(model):
+    if not model:
+        return ["Copilot's default: whichever model Copilot is set to use. "
+                "Which one is known when the chat starts."]
+    return ["Offered by Copilot to the latest Copilot chat here.",
+            "Uses requests from your GitHub Copilot plan; a multiplier in the name, "
+            "such as 0.5x, is what each request counts as.",
+            "Effort is Copilot's own setting."]
+
+
+def describe_models(provider, billing, choices, catalog=()):
+    """Details for exactly the caller's choices, default entry included.
+    ``choices``: CodexModel for Codex, (value, label) for Claude and
+    Copilot. ``catalog``: the ClaudeModel tuple Claude Code listed."""
     result = []
     for choice in choices:
         if provider in ("codex", "codex-api"):
-            from . import openai_prices as prices
             model, label = choice.model, choice.label
-            description = choice.description or "Not reported by the provider. Any dated task guidance above is separate from the live catalog."
-            efforts = ", ".join(choice.efforts) or "Not reported by the provider."
-            inputs = ", ".join(choice.input_modalities) or "Not reported by the provider."
-            source = ("TCP's built-in API table, checked " + prices.PRICE_DATE +
-                      ". Not returned by live discovery. Effort choices are TCP's fallback choices."
-                      if choice.catalog_source == "dated" else
-                      "Codex app-server model/list. Listing does not guarantee account access.")
-            if not model:
-                source = "Provider configuration, resolved when the chat starts. TCP supplies this default entry."
-            body = [f"Description: {description}", f"Effort choices offered here: {efforts}",
-                    f"Default effort reported: {choice.default_effort or 'Provider setting'}" if choice.catalog_source != "dated" else "Default effort: not reported; TCP has fallback choices.",
-                    "Higher effort can take longer and use more tokens.",
-                    f"Provider-reported inputs: {inputs}",
-                    "Input support here also depends on TCP and the chat connection.",
-                    "Context window: Not reported by the provider.",
-                    "Maximum output: Not reported by the provider.", f"Source: {source}"]
-            if billing == "api":
-                from . import openai_prices as prices
-                if prices.is_priced(model):
-                    rates = prices.require_price(model)
-                    body += [f"Standard API prices in USD per million tokens: input {rates[0]}, "
-                             f"cached input {rates[1]}, output {rates[2]}.",
-                             f"Price table checked: {prices.PRICE_DATE}.",
-                             "TCP estimates may use conservative long-context surcharges."]
-                else:
-                    body += ["Price unknown. Confirmation is required before sending; "
-                             "dollar limits cannot stop an unpriced message."]
-                if model in prices.TOKEN_LIMITS:
-                    inp, out = prices.TOKEN_LIMITS[model]
-                    body += [f"Dated API maximum input: {inp:,} tokens; maximum output: {out:,} tokens.",
-                             f"Limits checked: {prices.LIMITS_CHECKED}."]
-                if model in prices.SOURCES:
-                    body += [f"API reference: {prices.SOURCES[model]}"]
-                body += ["Charged to your OpenAI API key, separately from a ChatGPT subscription.",
-                         "TCP API restrictions still apply, including no subagents or ultra effort."]
-            else:
-                body += ["Uses your ChatGPT subscription. API token prices do not describe subscription usage."]
-            if not model:
-                body = ["Uses Codex's configured default. The actual model may only be known when the chat starts.",
-                        "Effort and limits follow that model. No specific model identifier is selected."] + body
+            lines = _codex(choice, billing)
         else:
             model, label = choice
-            if provider == "claude":
-                body = ["Uses Claude Code's configured default; the actual model is known when the chat starts."
-                        if not model else CLAUDE_DESCRIPTIONS.get(model, "No description available."),
-                        "Identifier is a family alias, not a pinned model version." if model else
-                        "No specific model identifier is selected.",
-                        "Effort choices: low, medium, high, extra high, max. Models that do not support them ignore them.",
-                        "Higher effort can take longer and use more tokens.",
-                        "Context window and maximum output: depend on the resolved model; not reported here.",
-                        "Inputs: depend on the resolved model and TCP's attachment support.",
-                        "API prices: depend on the resolved model; consult TCP's API estimate before sending."
-                        if billing == "api" else "Uses your Claude subscription and its model allowances.",
-                        "These built-in choices are filtered by billing and the last known subscription plan.",
-                        f"Reference: {CLAUDE_SOURCE}", f"Explanation checked: {CLAUDE_CHECKED}."]
-            else:
-                body = ["Model offered by the latest Copilot chat saved here." if model else
-                        "Uses Copilot's configured model. The actual model is known when the chat starts.",
-                        "Request multiplier: shown in the model's name when Copilot supplies it.",
-                        "Uses requests from your GitHub Copilot plan; account policies may restrict access.",
-                        "Description, context window, output limit and supported inputs: not reported here.",
-                        "Effort: Copilot's own setting.",
-                        "Source: Copilot ACP session configuration saved by TCP; it may be out of date."
-                        if model else "Source: Copilot's configuration, resolved when the chat starts. TCP supplies this default entry."]
-        if model and provider != "claude":
-            body.insert(0, comparison(model))
-        body += [EFFORT_GUIDANCE, MISSING_MODELS]
-        result.append(ModelDetails(model, label, f"{label}\nIdentifier: {model or 'Provider default'}\n\n" + "\n\n".join(body)))
+            lines = _claude(model, billing, catalog) if provider == "claude" else _copilot(model)
+        line = comparison(model) if model and provider != "claude" else ""
+        if line:
+            lines.insert(0, line)
+        heading = f"{label}\nIdentifier: {model or 'none (the default)'}"
+        result.append(ModelDetails(model, label, heading + "\n\n" + "\n".join(lines)
+                                   + "\n\n" + EFFORT_GUIDANCE))
     return tuple(result)

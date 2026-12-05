@@ -468,6 +468,22 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   effort and mode when they aren't the defaults ("on Opus at high effort, plan mode"). For desktop app and terminal sessions these are set
   in Claude or the terminal, and the items say so. If that first message never reaches Claude (Claude Code not signed in, say), it goes
   back into the reply box and Send starts the session again.
+- **Which version each model is.** New Session asks Claude Code for its model list in the
+  background, which sends nothing and costs nothing. Once it has it, each model says which
+  version it is now ("Opus (now Opus 5.5)"), and Effort offers only the levels the chosen model
+  takes; a model with no effort setting says "Not offered for this model". If Claude Code can't
+  be asked, the choices are as above. An API-credits chat's list is asked for with its API key.
+- **About models** (Alt+L, after Model in New Session, Continue Here and Codex's and Copilot's
+  versions of them) lists the chosen provider's models, with what each is for, its version, the
+  effort levels it takes and, on API credits, its price. Arrow through the list; the details
+  are in a read-only box below it. **Use selected model** chooses the model you're on;
+  **Close** or Escape leaves Model as it was. For Claude the list also has Claude Code's older,
+  pinned versions (Opus 4.8, say), which stay the same when newer ones come out; choosing one adds
+  it to Model. Fable's pinned versions follow the same plan rule as Fable. **Refresh model list**
+  asks again without sending anything: Claude Code, a fresh Codex connection, or the models
+  Copilot offered your latest Copilot chat (Copilot lists its models only when a chat starts).
+  List status says where the list came from and when. A failed refresh keeps the list there
+  was; if the model you chose is no longer offered, Start asks you to choose another.
 - **Where a new session works.** The Folder box starts at the folder used most recently,
   and its list (Up and Down Arrow on Windows, or open it with Alt+Down Arrow) is every folder
   your sessions have used, The Chat Place's and the desktop app's, newest first: a worktree
@@ -661,26 +677,6 @@ API credits.
   that waits for your first Send. The text copy is a hidden prefix to your message; cancelling
   Send keeps only your message in the reply box. Billing never changes on the
   original chat. Agent conversations remain on subscriptions.
-
-- **About models:** next to Model, opens an arrowable list and copyable details for the chosen
-  provider and Charge to setting. Read what each model is suited to, its reported effort and
-  input support, and any dated API prices and limits. Default leaves the model to the provider.
-  Use selected model applies a choice; Close or Escape leaves your choice alone.
-  Refresh model list asks a fresh Codex connection for its catalog without sending a message
-  or restarting active chats. Codex may still return cached or bundled choices; the displayed
-  time says when TCP received the list, not when OpenAI last updated it. Claude rereads TCP's
-  built-in family choices, filtered by billing and the last known plan; new choices arrive with
-  TCP updates. Copilot rereads the models saved by its latest chat here, without starting one.
-  Before any Copilot list is saved, status explains why only its configured default is offered.
-  Open a Copilot chat first to obtain new provider choices, then refresh here.
-  List status explains the source, freshness and refresh failures. A failed refresh keeps the
-  previous list. If the selected model disappears, choose a replacement before starting.
-  Missing models may depend on the provider CLI, sign-in, billing, plan, organization policy
-  or rollout. An announcement does not guarantee access through the chosen connection.
-  Details explain effort as a tradeoff in reasoning time and usage: lower effort can suit a
-  simple question or small edit, while harder debugging or planning may benefit from higher
-  effort. More effort does not guarantee a better answer; it is not a measure of care.
-  Unsupported or unknown details are identified rather than guessed.
 
 The following details describe Claude API chats; the shared send notice, first-message
 question, cost setting and API-credit labels also apply to Codex:

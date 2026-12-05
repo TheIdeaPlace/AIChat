@@ -71,7 +71,8 @@ from ..claude_cli import (DEFAULT_PERMISSION_MODE, EFFORT_NOTE, EFFORTS, FILE_ED
                           describe_elapsed, effort_label, mode_label, model_label,
                           model_matches, model_spoken, models_for, new_session_id,
                           normalize_permission_mode, CHROME_API, CHROME_OFF, CHROME_ON,
-                          fable_in_plan, model_allowed, overage_paused, paused_family,
+                          fable_in_plan, is_pinned_model, model_allowed, overage_paused,
+                          paused_family,
                           using_overage)
 from .. import codex_long_messages, reply_costs, sound_events
 from ..billing import COST_NOT_KNOWN, cost_more, cost_sentence
@@ -2361,6 +2362,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if own is not None and own.model and own.model not in dict(models) \
                 and model_allowed(own.model, billing):
             models = models_for("api")
+        if own is not None and is_pinned_model(own.model) and own.model not in dict(models):
+            # A pinned version chosen in About models (#843) stays on the list.
+            models = list(models) + [(own.model, model_spoken(own.model))]
         return models
 
     def _note_limits(self, session_id: str, info: dict, model: Optional[str] = None):
@@ -5802,6 +5806,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                                   clone_root=str(platform_paths.clone_root()),
                                   remove_recent=self._remove_recent_folder,
                                   load_chat_choices=self._load_chat_choices,
+                                  load_claude_models=self._load_claude_models,
                                   # Charge to, once a key exists (#658); never
                                   # for an agent conversation's chat, which is
                                   # always on the subscription for now.
@@ -6207,6 +6212,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return
         dialog = NewSessionDialog(self, info.cwd, continue_from=info.title,
                                   load_chat_choices=self._load_chat_choices,
+                                  load_claude_models=self._load_claude_models,
                                   feedback=self._feedback,
                                   api_key=self._has_api_key())  # Charge to (#658)
         try:
@@ -6988,6 +6994,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             if parser is not None and getattr(parser, "init_body", None):
                 # Its agents and output styles too, for Chat Options (#468).
                 self._remember_chat_choices(self._runners[session_id].cwd, parser.init_body)
+                # And its models, for New Session (#843), by how it's charged.
+                self._remember_claude_models(
+                    getattr(self._runners[session_id], "billing", "subscription"),
+                    parser.init_body)
             if is_open_now:
                 # The reply is announced next; activity not yet spoken is
                 # older news, and its last text is that same reply.

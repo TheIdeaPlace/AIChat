@@ -20,7 +20,7 @@ def test_refresh_preserves_selection_effort_permissions_and_form(frame):
     try:
         dialog._set_codex_models(catalog("one", "two"), False)
         dialog.model.SetSelection(2)
-        dialog._on_codex_model()
+        dialog._on_model()
         dialog.effort_choice.SetSelection(2)
         dialog.mode.SetSelection(2)
         dialog.message.SetValue("Keep my draft")
@@ -32,7 +32,7 @@ def test_refresh_preserves_selection_effort_permissions_and_form(frame):
         assert dialog.title_text.GetValue() == "Keep title"
         dialog._set_codex_models(None, True)
         assert dialog._model_id() == "two" and dialog.effort() == "high"
-        assert "Refresh failed" in dialog._model_info_status()
+        assert "couldn't be read" in dialog._model_info_status()
     finally:
         dialog.Destroy()
 
@@ -88,7 +88,7 @@ def test_browse_and_cancel_do_not_change_model_or_effort(frame, monkeypatch):
     try:
         dialog._set_codex_models(catalog("one", "two"), False)
         dialog.model.SetSelection(1)
-        dialog._on_codex_model()
+        dialog._on_model()
         dialog.effort_choice.SetSelection(2)
         def browse(self):
             self.models.SetSelection(2)
@@ -150,7 +150,7 @@ def test_copilot_refresh_rereads_cache_without_changing_form(frame):
         dialog._refresh_model_info(lambda *args: completed.append(args))
         callbacks[0]((("new", "New (2x)"), ("old", "Old (1x)")), False)
         assert dialog._model_id() == "old" and dialog.message.GetValue() == "Draft"
-        assert "original fetch time is unknown" in completed[0][1]
+        assert "offered its latest chat" in completed[0][1]
     finally:
         dialog.Destroy()
 
@@ -177,7 +177,7 @@ def test_inactive_codex_selection_follows_id_after_reorder(frame):
     try:
         dialog._set_codex_models(catalog("one", "two"), False)
         dialog.model.SetSelection(1)
-        dialog._on_codex_model()
+        dialog._on_model()
         dialog.effort_choice.SetSelection(2)
         dialog.provider_choice.SetSelection(0)
         dialog._on_provider()
@@ -211,11 +211,170 @@ def test_refresh_preserves_browsing_changed_while_request_was_pending(frame):
 def test_copilot_status_explains_empty_cache_and_changes_when_choices_arrive(frame):
     dialog = NewSessionDialog(frame, "", providers=("copilot",), provider="copilot")
     try:
-        assert "No Copilot model list has been saved yet" in dialog._model_info_status()
-        assert "Open a Copilot chat" in dialog._model_info_status()
+        assert "No Copilot model list is saved yet" in dialog._model_info_status()
+        assert "start a Copilot chat" in dialog._model_info_status()
         dialog._copilot_models = (("new", "New model"),)
         dialog._on_provider()
-        assert "latest saved chat model list" in dialog._model_info_status()
+        assert "offered its latest chat" in dialog._model_info_status()
         assert "No Copilot model list" not in dialog._model_info_status()
+    finally:
+        dialog.Destroy()
+
+
+# -- Claude (#843): Claude Code's own list, read through initialize
+
+from thechatplace.claude_cli import ClaudeModel  # noqa: E402
+
+ALL = ("low", "medium", "high", "xhigh", "max")
+
+
+def claude_catalog():
+    return (ClaudeModel("", "Default (recommended)", "Opus 5.5 · Best for everyday tasks",
+                        "claude-opus-5-5", ALL, True),
+            ClaudeModel("opus", "Opus 5.5", "For complex work", "claude-opus-5-5", ALL, True),
+            ClaudeModel("sonnet", "Sonnet 5.5", "Efficient", "claude-sonnet-5-5", ("low", "high")),
+            ClaudeModel("haiku", "Haiku 5.5", "Fastest", "claude-haiku-5-5", ALL),
+            ClaudeModel("fable", "Fable 5.2", "Toughest", "claude-fable-5-2", ALL, True),
+            ClaudeModel("claude-opus-4-8", "Opus 4.8", "Older Opus", "claude-opus-4-8", ALL),
+            ClaudeModel("claude-fable-5-1", "Fable 5.1", "Older Fable", "claude-fable-5-1", ALL),
+            ClaudeModel("claude-haiku-4-5-20251001", "Haiku 4.5", "Fastest",
+                        "claude-haiku-4-5-20251001", ()))
+
+
+def claude_dialog(frame, calls, **options):
+    def load(billing, folder, done, use_kept=True):
+        calls.append((billing, done, use_kept))
+    return NewSessionDialog(frame, "", providers=("claude", "codex"), provider="claude",
+                            load_claude_models=load, **options)
+
+
+def answer(calls, index=-1, models=None, error=False):
+    calls[index][1](claude_catalog() if models is None else models, 1_700_000_000, error)
+
+
+def test_claude_list_shows_versions_and_keeps_choices_by_value(frame):
+    calls = []
+    dialog = claude_dialog(frame, calls)
+    try:
+        assert pump(lambda: calls)
+        assert calls[0][0] == "subscription"
+        dialog.model.SetSelection(2)  # Sonnet
+        dialog._on_model()
+        dialog.effort_choice.SetSelection(3)  # High
+        dialog.message.SetValue("Draft")
+        answer(calls)
+        assert dialog.model.GetStrings()[:3] == [
+            "Default (your Claude Code setting, now Opus 5.5)", "Opus (now Opus 5.5)",
+            "Sonnet (now Sonnet 5.5)"]
+        assert dialog._model_id() == "sonnet" and dialog.effort() == "high"
+        # Sonnet takes only low and high here.
+        assert dialog.effort_choice.GetStrings() == ["Default (your Claude Code setting)",
+                                                     "Low", "High"]
+        assert dialog.message.GetValue() == "Draft"
+        assert "read at" in dialog._model_info_status()
+    finally:
+        dialog.Destroy()
+
+
+def test_claude_effort_follows_the_model_and_a_model_without_effort(frame):
+    calls = []
+    dialog = claude_dialog(frame, calls)
+    try:
+        assert pump(lambda: calls)
+        answer(calls)
+        dialog.effort_choice.SetSelection(5)  # Max, on the default
+        assert dialog.effort() == "max"
+        dialog._choose_model("claude-haiku-4-5-20251001")
+        assert dialog._model_id() == "claude-haiku-4-5-20251001"
+        assert dialog.effort() == "" and not dialog.effort_choice.IsEnabled()
+        assert dialog.effort_choice.GetStrings() == ["Not offered for this model"]
+        assert dialog.values()[4] == "claude-haiku-4-5-20251001"
+    finally:
+        dialog.Destroy()
+
+
+def test_failed_claude_read_keeps_the_built_in_choices(frame):
+    calls = []
+    dialog = claude_dialog(frame, calls)
+    try:
+        assert pump(lambda: calls)
+        calls[-1][1](None, 0, True)
+        assert "couldn't be read" in dialog._model_info_status()
+        assert "built-in choices" in dialog._model_info_status()
+        assert dialog.model.GetStrings() == ["Default (your Claude Code setting)", "Opus",
+                                             "Sonnet", "Haiku"]
+        assert dialog._model_id() == "" and dialog.effort_choice.GetCount() == 6
+    finally:
+        dialog.Destroy()
+
+
+def test_about_models_offers_pinned_versions_and_use_adds_one_to_model(frame, monkeypatch):
+    calls = []
+    dialog = claude_dialog(frame, calls)
+    try:
+        assert pump(lambda: calls)
+        answer(calls)
+        listed = [m.model for m in dialog._model_info_choices()]
+        assert "claude-opus-4-8" in listed and "claude-haiku-4-5-20251001" in listed
+        # No Fable on a plan without it (#722), pinned or not.
+        assert "fable" not in listed and "claude-fable-5-1" not in listed
+        monkeypatch.setattr(ModelDetailsDialog, "ShowModal",
+                            lambda self: (setattr(self, "chosen", "claude-opus-4-8"), wx.ID_OK)[1])
+        dialog.on_about_models()
+        assert dialog._model_id() == "claude-opus-4-8"
+        assert dialog.model.GetStringSelection() == "Opus 4.8"
+        assert dialog.values()[4] == "claude-opus-4-8"
+        details = {m.model: m.text for m in dialog._model_info_choices()}
+        assert "A pinned version" in details["claude-opus-4-8"]
+        assert "Version now: Opus 5.5 (claude-opus-5-5)" in details["opus"]
+    finally:
+        dialog.Destroy()
+
+
+def test_pinned_fable_follows_the_plan_and_api_credits(frame, monkeypatch):
+    monkeypatch.setattr(frame, "claude_plan", "max", raising=False)
+    calls = []
+    dialog = claude_dialog(frame, calls)
+    try:
+        assert pump(lambda: calls)
+        answer(calls)
+        assert "claude-fable-5-1" in [m.model for m in dialog._model_info_choices()]
+    finally:
+        dialog.Destroy()
+    monkeypatch.setattr(frame, "claude_plan", "pro", raising=False)
+    calls = []
+    dialog = claude_dialog(frame, calls, api_key=True)
+    try:
+        assert pump(lambda: calls)
+        dialog.charge.SetSelection(1)
+        dialog._on_charge()
+        assert [c[0] for c in calls] == ["subscription", "api"]
+        answer(calls)
+        assert "claude-fable-5-1" in [m.model for m in dialog._model_info_choices()]
+        dialog._choose_model("claude-fable-5-1")
+        said = []
+        dialog._feedback = said.append
+        dialog.charge.SetSelection(0)  # back to the subscription, on Pro
+        dialog._on_charge()
+        assert dialog._model_id() == ""
+        assert said and said[-1].startswith("Model changed to Default")
+    finally:
+        dialog.Destroy()
+
+
+def test_claude_refresh_asks_claude_code_again_and_reports_it(frame):
+    calls = []
+    dialog = claude_dialog(frame, calls)
+    try:
+        assert pump(lambda: calls)
+        answer(calls)
+        done = []
+        dialog._refresh_model_info(lambda *args: done.append(args))
+        assert calls[-1][2] is False  # not the kept list
+        answer(calls)
+        assert len(done) == 1 and "Claude Code's own list" in done[0][1]
+        stale = calls[0][1]
+        stale((), 0, True)  # an earlier request's answer, after the refresh's
+        assert len(done) == 1 and "read at" in dialog._model_info_status()
     finally:
         dialog.Destroy()

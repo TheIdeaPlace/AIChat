@@ -12391,7 +12391,7 @@ def test_codex_model_picker_keeps_defaults_and_restores_provider_choices(frame):
         assert dialog.values()[-1] == '' and dialog.effort() == ''
         assert not dialog.effort_choice.IsEnabled()  # no effort detached from a model
         dialog.model.SetSelection(1)
-        dialog._on_codex_model()
+        dialog._on_model()
         dialog.effort_choice.SetSelection(2)
         assert dialog.values()[-1] == 'synthetic-one' and dialog.effort() == 'future-effort'
         dialog.provider_choice.SetSelection(0)
@@ -12401,7 +12401,7 @@ def test_codex_model_picker_keeps_defaults_and_restores_provider_choices(frame):
         dialog._on_provider()
         assert dialog.values()[-1] == 'synthetic-one' and dialog.effort() == 'future-effort'
         dialog.model.SetSelection(2)
-        dialog._on_codex_model()
+        dialog._on_model()
         assert dialog.effort() == '' and list(dialog.effort_choice.GetStrings()) == ["Codex's default", 'High']
         dialog.provider_choice.SetSelection(0)
         dialog._on_provider()

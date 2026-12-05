@@ -1293,14 +1293,46 @@ def d_new_session(frame, env):
     return frame.on_new_session
 
 
+def _claude_probe_catalog():
+    """A synthetic Claude Code model list, shaped like initialize's (#843)."""
+    from thechatplace.claude_cli import ClaudeModel
+    every = ("low", "medium", "high", "xhigh", "max")
+    return (ClaudeModel("", "Default (recommended)", "Opus 5.5 · Best for everyday, complex tasks",
+                        "claude-opus-5-5", every, True),
+            ClaudeModel("opus", "Opus 5.5", "For complex work and everyday tasks",
+                        "claude-opus-5-5", every, True),
+            ClaudeModel("sonnet", "Sonnet 5.5", "Most efficient for simpler tasks",
+                        "claude-sonnet-5-5", every),
+            ClaudeModel("haiku", "Haiku 5.5", "Fastest for quick answers", "claude-haiku-5-5", every),
+            ClaudeModel("claude-opus-4-8", "Opus 4.8", "Best for everyday, complex tasks",
+                        "claude-opus-4-8", every, True, True),
+            ClaudeModel("claude-haiku-4-5-20251001", "Haiku 4.5", "Fastest for quick answers",
+                        "claude-haiku-4-5-20251001", (), False, True))
+
+
 def d_model_details(frame, env):
-    from thechatplace.model_details import describe_models
-    from thechatplace.claude_cli import models_for
-    from thechatplace.ui.dialogs import ModelDetailsDialog
-    choices = describe_models("claude", "subscription", models_for("subscription"))
-    status = "Built-in choices, filtered by billing and plan. Refresh rereads them without sending a message."
+    """About models for Claude, from New Session with Claude Code's list read."""
+    from thechatplace.ui.dialogs import ModelDetailsDialog, NewSessionDialog
+    owner = NewSessionDialog(frame, str(env["folders"]["Scratch"]))
+    owner._claude_catalogs["subscription"] = _claude_probe_catalog()
+    owner._claude_status["subscription"] = ("Claude Code's own list, read at 2:41 PM. The "
+                                            "versions and effort levels are what Claude Code reported.")
+    owner._on_provider()
+    choices, status = owner._model_info_choices(), owner._model_info_status()
+    owner.Destroy()
     return lambda: frame._modal(ModelDetailsDialog(frame, "Claude", choices, "sonnet", status,
         lambda done: done(choices, status), frame._feedback))
+
+
+def d_new_session_claude_versions(frame, env):
+    """New Session once Claude Code's list is read: each model with its
+    version, and Effort as the chosen model takes it (#843)."""
+    from thechatplace.ui.dialogs import NewSessionDialog
+    dialog = NewSessionDialog(frame, str(env["folders"]["Scratch"]))
+    dialog._claude_catalogs["subscription"] = _claude_probe_catalog()
+    dialog._on_provider()
+    dialog._choose_model("claude-haiku-4-5-20251001")
+    return lambda: frame._modal(dialog)
 
 
 def d_model_details_codex(frame, env):
@@ -1322,7 +1354,8 @@ def d_model_details_copilot(frame, env):
     from thechatplace.ui.dialogs import ModelDetailsDialog
     choices = describe_models("copilot", "subscription", (("", "Copilot's configured model"),
         ("probe", "Synthetic Copilot model (1x)")))
-    status = "Saved Copilot model choices. Refresh rereads the cache; its original fetch time is unknown."
+    status = ("The models Copilot offered its latest chat here. Refresh reads that list "
+              "again; it doesn't start a chat.")
     return lambda: frame._modal(ModelDetailsDialog(frame, "Copilot", choices, "probe", status,
         lambda done: done(choices, status), frame._feedback))
 
@@ -1459,9 +1492,7 @@ def d_new_session_unpriced(frame, env):
     dialog._api_models = (CodexModel('future-model', 'Future model', ('low',), 'low', False),)
     dialog.charge.SetSelection(1)
     dialog._on_charge()
-    dialog.model.SetSelection(next(i for i, choice in enumerate(dialog._model_info_choices())
-                                   if choice.model == 'future-model'))
-    dialog._on_codex_model()
+    dialog._choose_model("future-model")
     return lambda: frame._modal(dialog)
 
 
@@ -1706,7 +1737,7 @@ def d_codex_models(frame, env):
         dialog._set_codex_models((CodexModel('synthetic', 'Synthetic Codex model',
             ('low', 'medium', 'high', 'xhigh'), 'medium', True),), False)
         dialog.model.SetSelection(1)
-        dialog._on_codex_model()
+        dialog._on_model()
         dialog.effort_choice.SetSelection(4)
         frame._modal(dialog)
     return show
@@ -2809,6 +2840,9 @@ SURFACES = {
     "new-session-fable-plan": ("dialog", d_new_session_fable_plan,
                                "New Session on a Max plan, with Fable chosen and its note "
                                "(#722)"),
+    "new-session-claude-versions": ("dialog", d_new_session_claude_versions,
+                                    "New Session with Claude Code's model list read: versions, "
+                                    "a pinned Haiku 4.5 and its Effort (#843)"),
     'new-session-openai': ('dialog', d_new_session_openai, 'Codex New Session charged to OpenAI API credits'),
     'new-session-unpriced': ('dialog', d_new_session_unpriced, 'New Session offers a model with price unknown'),
     'openai-unpriced-confirm': ('dialog', d_openai_unpriced, 'Mandatory price-unknown warning, Cancel default'),
@@ -3000,6 +3034,7 @@ DIALOG_CLASSES = {
     "new-session": "NewSessionDialog",
     "new-session-api-credits": "NewSessionDialog",
     "new-session-fable-plan": "NewSessionDialog",
+    "new-session-claude-versions": "NewSessionDialog",
     'new-session-openai': 'NewSessionDialog',
     'new-session-unpriced': 'NewSessionDialog',
     'openai-unpriced-confirm': 'UnpricedApiDialog',
