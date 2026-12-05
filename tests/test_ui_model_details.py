@@ -439,3 +439,24 @@ def test_the_same_list_again_leaves_the_controls_alone(frame, monkeypatch):
         assert refills == []
     finally:
         dialog.Destroy()
+
+
+def test_a_list_read_while_about_models_is_open_keeps_the_access_keys(frame):
+    # bld01's acceptance test: About models disables New Session while it's
+    # open; a Refresh then took Alt+D and Alt+E away for good.
+    calls = []
+    dialog = claude_dialog(frame, calls)
+    try:
+        assert pump(lambda: calls)
+        dialog.Disable()  # as Windows does to the owner of a modal dialog
+        answer(calls)
+        dialog._sync_access_keys()
+        dialog.Enable()
+        assert dialog.model_label.GetLabel() == "Mo&del:"
+        assert dialog.effort_label.GetLabel() == "&Effort:"
+        assert dialog.effort_choice.IsThisEnabled()
+        # A control that really is off still gives its key up (#515).
+        dialog._choose_model("claude-haiku-4-5-20251001")
+        assert dialog.effort_label.GetLabel() == "Effort:"
+    finally:
+        dialog.Destroy()

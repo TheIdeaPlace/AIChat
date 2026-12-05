@@ -951,9 +951,14 @@ class NewSessionDialog(wx.Dialog):
         """A label's Alt key only while its control is on (#515). A turned-off
         control can't take focus, so Windows gave its key to the next one that
         could: under Copilot, Alt+E and Alt+D went to Permission mode. A screen
-        reader also reported the key, from the label before the control."""
+        reader also reported the key, from the label before the control.
+
+        IsThisEnabled, not IsEnabled: while About models is open, Windows
+        disables this whole dialog, and IsEnabled then says every control is
+        off, so a list read meanwhile took Model's and Effort's keys away for
+        good (#843, found in acceptance testing of 0.6.6 bld01)."""
         for label, control, text in self._keyed_labels:
-            wanted = text if control.IsEnabled() else text.replace("&", "")
+            wanted = text if control.IsThisEnabled() else text.replace("&", "")
             if label.GetLabel() != wanted:
                 label.SetLabel(wanted)
 
@@ -1568,7 +1573,7 @@ class NewSessionDialog(wx.Dialog):
         index = values.index(selected) if selected in values else 0
         if self.effort_choice.GetSelection() != index:
             self.effort_choice.SetSelection(index)
-        if self.effort_choice.IsEnabled() != enabled:
+        if self.effort_choice.IsThisEnabled() != enabled:
             self.effort_choice.Enable(enabled)
 
     def _refresh_model_controls(self):
