@@ -21,6 +21,13 @@ from ..speech import speaker
 from .dialogs import AskAsideDialog, ChatOptionsDialog
 
 
+#: Seconds a kept Claude model list counts as just read (#843): New Session
+#: opened again within it doesn't start another ``claude -p`` to ask. The
+#: list is kept per billing route, not per folder: Claude Code's models
+#: depend on the sign-in, and a folder's own settings rarely limit them.
+KEPT_MODELS_FRESH = 60
+
+
 def _folder_key(folder: str) -> str:
     from .. import workplaces
     return workplaces.folder_key(folder or "")
@@ -99,6 +106,8 @@ class ClaudeExtras:
         known = cache.get(billing)
         if known is not None and use_kept:
             wx.CallAfter(done, known[0], known[1], False)
+            if time.time() - known[1] < KEPT_MODELS_FRESH:
+                return  # read moments ago: no other claude -p on the pool for it
         lookup = platform_paths.find_claude()
         folder = folder if folder and os.path.isdir(folder) else os.path.expanduser("~")
         if not lookup.path:
@@ -106,7 +115,10 @@ class ClaudeExtras:
             return
 
         def work():
-            models = fetch_claude_models(lookup.path, folder, billing)
+            try:
+                models = fetch_claude_models(lookup.path, folder, billing)
+            except Exception:  # noqa: BLE001 - an answer it can't read is no answer
+                models = None
             wx.CallAfter(finished, models, time.time())
 
         def finished(models, read_at):

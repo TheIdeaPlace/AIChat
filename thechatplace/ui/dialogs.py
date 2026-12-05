@@ -355,6 +355,13 @@ COPILOT_CONTINUE_NOTE = (
     "The original chat isn't changed.")
 
 
+def _refill(choice, labels) -> None:
+    """Give a wx.Choice ``labels`` only if they changed: refilling one you're
+    on re-announces it, and resets it while its list is open (#843)."""
+    if list(choice.GetStrings()) != list(labels):
+        choice.Set(labels)
+
+
 def _clock(when=None) -> str:
     """A time of day as it's said in the US: "2:41 PM"."""
     moment = time.localtime(when)
@@ -1362,10 +1369,12 @@ class NewSessionDialog(wx.Dialog):
     def _on_charge(self):
         """API credits offer Fable; the subscription does on a plan with it
         (#658, #722). The model chosen stays chosen if it's on both lists."""
-        old = self._model_id()
+        old, effort = self._model_id(), self._effort_value()
         # Rebuilt from the same choices, kept by value: a model on both
         # routes' lists stays chosen.
         self._on_provider()
+        if old == self._model_id():
+            self._say_effort_change(effort)
         if self._model_id() is None and self._model_entries:
             # Not on this route's list (Fable leaving with API credits, a
             # subscription-only Codex model): the first choice instead.
@@ -1539,7 +1548,7 @@ class NewSessionDialog(wx.Dialog):
         so Start asks for a replacement rather than starting on another
         model; "" (the provider's default) falls back to the first entry."""
         self._model_entries = list(entries)
-        self.model.Set([label for _value, label in self._model_entries])
+        _refill(self.model, [label for _value, label in self._model_entries])
         values = [value for value, _label in self._model_entries]
         if selected in values:
             index = values.index(selected)
@@ -1547,16 +1556,49 @@ class NewSessionDialog(wx.Dialog):
             index = 0
         else:
             index = wx.NOT_FOUND
-        self.model.SetSelection(index)
+        if self.model.GetSelection() != index:
+            self.model.SetSelection(index)
         return index != wx.NOT_FOUND
 
     def _set_effort_entries(self, entries, selected, enabled=True):
         """Fill Effort, keeping ``selected`` if it's still offered."""
         self._effort_entries = list(entries)
-        self.effort_choice.Set([label for _value, label in self._effort_entries])
+        _refill(self.effort_choice, [label for _value, label in self._effort_entries])
         values = [value for value, _label in self._effort_entries]
-        self.effort_choice.SetSelection(values.index(selected) if selected in values else 0)
-        self.effort_choice.Enable(enabled)
+        index = values.index(selected) if selected in values else 0
+        if self.effort_choice.GetSelection() != index:
+            self.effort_choice.SetSelection(index)
+        if self.effort_choice.IsEnabled() != enabled:
+            self.effort_choice.Enable(enabled)
+
+    def _refresh_model_controls(self):
+        """Model and Effort again from the lists as they are now, keeping the
+        choices by value, and nothing else: a list that arrives while you're
+        in the form leaves its other fields, and the note, as they are."""
+        provider, model, effort = self.provider(), self._model_id(), self._effort_value()
+        if model is None:
+            model = (self._saved_choices.get(provider) or (None,))[0]
+        if provider == "claude":
+            self._set_model_entries(self._claude_entries(), model)
+            if self._model_id() is None:
+                self.model.SetSelection(0)
+            entries = self._claude_effort_entries(self._model_id())
+            self._set_effort_entries(entries, effort, enabled=len(entries) > 1)
+        elif provider == "copilot":
+            found = self._set_model_entries(
+                [("", "Copilot's configured model")] + list(self._copilot_models), model)
+            self.model.Enable(bool(self._copilot_models) or not found)
+        self._sync_access_keys()
+
+    def _say_effort_change(self, before):
+        """Said when Effort had to leave the level chosen (#843): the model
+        chosen doesn't take it, or another route's list arrived."""
+        after = self._effort_value()
+        if before and after != before:
+            old = (codex_effort_label(before) if self.provider() in ('codex', 'codex-api')
+                   else EFFORT_LABELS.get(before, before))
+            self._feedback(f"Effort changed to {self.effort_choice.GetStringSelection()}: "
+                           f"{self.model.GetStringSelection()} doesn't offer {old}.")
 
     def _model_id(self):
         """The chosen model's value ("" for the provider's default), or None
@@ -1621,6 +1663,7 @@ class NewSessionDialog(wx.Dialog):
         elif provider == "claude":
             entries = self._claude_effort_entries(model or "")
             self._set_effort_entries(entries, effort, enabled=len(entries) > 1)
+        self._say_effort_change(effort)
         self._sync_access_keys()
 
     def _saved_rules_note(self):
@@ -1726,12 +1769,17 @@ class NewSessionDialog(wx.Dialog):
         keep About models in step with it."""
         if not active:
             return
-        before = self._model_id()
+        before, effort = self._model_id(), self._effort_value()
         if changed:
-            self._on_provider()  # rebuilt from the same choices, by value
+            if self.provider() in ("codex", "codex-api"):
+                self._on_provider()  # its note says whether the list loaded
+            else:
+                self._refresh_model_controls()
             if before and self._model_id() is None:
                 self._feedback("The chosen model is no longer offered. "
                                "Choose another before starting.")
+            else:
+                self._say_effort_change(effort)
         dialog = self._model_details_dialog
         if dialog:
             dialog.update_models(self._model_info_choices(), dialog.browsing(),

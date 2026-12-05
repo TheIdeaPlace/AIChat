@@ -303,7 +303,8 @@ def claude_models_from_init(body) -> Tuple[ClaudeModel, ...]:
             continue
         seen.add(value)
         levels = entry.get("supportedEffortLevels")
-        efforts = tuple(level for level in levels if level in EFFORT_LABELS and level) \
+        efforts = tuple(level for level in levels
+                        if isinstance(level, str) and level and level in EFFORT_LABELS) \
             if entry.get("supportsEffort") is True and isinstance(levels, list) else ()
         resolved = _short_text(entry.get("resolvedModel"), 100)
         resolved = resolved if resolved and is_safe_model(resolved) else ""

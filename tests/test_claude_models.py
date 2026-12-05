@@ -113,3 +113,10 @@ def test_api_list_is_asked_for_as_an_api_chat_would(tmp_path, monkeypatch):
 
 def test_no_folder_or_no_answer_is_none(tmp_path):
     assert fetch_claude_models("claude", str(tmp_path / "missing")) is None
+
+
+def test_malformed_effort_levels_are_skipped_not_raised():
+    model, = claude_models_from_init({"models": [
+        {"value": "opus", "supportsEffort": True,
+         "supportedEffortLevels": [{"a": 1}, ["low"], 3, None, "high"]}]})
+    assert model.efforts == ("high",)

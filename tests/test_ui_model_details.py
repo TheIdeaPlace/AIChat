@@ -378,3 +378,64 @@ def test_claude_refresh_asks_claude_code_again_and_reports_it(frame):
         assert len(done) == 1 and "read at" in dialog._model_info_status()
     finally:
         dialog.Destroy()
+
+
+def test_change_model_keeps_a_pinned_version_without_offering_fable_on_pro(frame, monkeypatch):
+    # The review of #843: a pinned Opus must not bring Fable onto a Pro list (#722).
+    from thechatplace.own_store import OwnSession
+    monkeypatch.setattr(frame, "claude_plan", "pro", raising=False)
+    own = OwnSession("pin-1", "Pinned", "C:\G\Scratch", model="claude-opus-4-8")
+    values = [value for value, _label in frame._claude_models(own)]
+    assert "claude-opus-4-8" in values and "fable" not in values
+    assert dict(frame._claude_models(own))["claude-opus-4-8"] == "Opus 4.8"
+    assert frame._model_said("claude-opus-4-8") == "Opus 4.8"
+    assert frame._model_said("opus") == "Opus"
+    # A chat already on Fable keeps it on the list while the plan isn't known.
+    fable = OwnSession("pin-2", "Fable", "C:\G\Scratch", model="claude-fable-5-1")
+    assert "fable" in dict(frame._claude_models(fable))
+
+
+def test_a_turns_initialize_answer_is_kept_for_new_session(frame):
+    frame._remember_claude_models("subscription", {"models": [
+        {"value": "opus", "resolvedModel": "claude-opus-5-5", "displayName": "Opus 5.5"}]})
+    frame._remember_claude_models("api", {"models": [{"value": "opus", "supportsEffort": True,
+                                                       "supportedEffortLevels": [{"bad": 1}]}]})
+    kept = frame._claude_models_cache()
+    assert kept["subscription"][0][0].resolved == "claude-opus-5-5"
+    assert kept["api"][0][0].efforts == ()
+
+
+def test_a_late_list_that_drops_the_chosen_effort_says_so(frame):
+    calls = []
+    dialog = claude_dialog(frame, calls)
+    try:
+        assert pump(lambda: calls)
+        said = []
+        dialog._feedback = said.append
+        dialog.model.SetSelection(2)  # Sonnet, before Claude Code's list
+        dialog._on_model()
+        dialog.effort_choice.SetSelection(5)  # Max
+        assert dialog.effort() == "max"
+        mode_before, note_before = dialog.mode.GetSelection(), dialog.note.GetValue()
+        answer(calls)  # Sonnet takes only low and high
+        assert dialog._model_id() == "sonnet" and dialog.effort() == ""
+        assert said[-1] == ("Effort changed to Default (your Claude Code setting): "
+                            "Sonnet (now Sonnet 5.5) doesn't offer Max.")
+        assert dialog.mode.GetSelection() == mode_before and dialog.note.GetValue() == note_before
+    finally:
+        dialog.Destroy()
+
+
+def test_the_same_list_again_leaves_the_controls_alone(frame, monkeypatch):
+    calls = []
+    dialog = claude_dialog(frame, calls)
+    try:
+        assert pump(lambda: calls)
+        answer(calls)
+        refills = []
+        monkeypatch.setattr(dialog.model, "Set", lambda labels: refills.append(labels))
+        monkeypatch.setattr(dialog.effort_choice, "Set", lambda labels: refills.append(labels))
+        answer(calls)
+        assert refills == []
+    finally:
+        dialog.Destroy()
