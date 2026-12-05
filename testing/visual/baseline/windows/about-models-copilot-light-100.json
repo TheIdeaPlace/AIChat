@@ -95,7 +95,7 @@
    "parent": -1,
    "enabled": true,
    "problems": [],
-   "value": "Synthetic Copilot model (1x)\nIdentifier: probe\n\nChoosing this model: no verified comparison is available in TCP for this identifier. Compare the provider's description, effort choices and any known price; start with the provider default if you have no specific requirement.\n\nModel offered by the latest Copilot chat saved here.\n\nRequest multiplier: shown in the model's name when Copilot supplies it."
+   "value": "Synthetic Copilot model (1x)\nIdentifier: probe\n\nOffered by Copilot to the latest Copilot chat here.\nUses requests from your GitHub Copilot plan; a multiplier in the name, such as 0.5x, is what each request counts as.\nEffort is Copilot's own setting.\n\nAbout effort: more effort means more thinking before the answer, so it's slower and uses more of your plan or credits. It doesn't guarantee a better "
   },
   {
    "class": "StaticText",
@@ -119,7 +119,7 @@
   {
    "class": "TextCtrl",
    "name": "List status",
-   "label": "Saved Copilot model choices. Refresh rereads the cache; its original fetch time is unknown.",
+   "label": "The models Copilot offered its latest chat here. Refresh reads that list again; it doesn't start a chat.",
    "rect": [
     12,
     466,
@@ -134,7 +134,7 @@
    "parent": -1,
    "enabled": true,
    "problems": [],
-   "value": "Saved Copilot model choices. Refresh rereads the cache; its original fetch time is unknown."
+   "value": "The models Copilot offered its latest chat here. Refresh reads that list again; it doesn't start a chat."
   },
   {
    "class": "Button",

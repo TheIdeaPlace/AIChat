@@ -94,7 +94,7 @@
    "parent": -1,
    "enabled": true,
    "problems": [],
-   "value": "Copilot's configured model\nIdentifier: Provider default\n\nUses Copilot's configured model. The actual model is known when the chat starts.\n\nRequest multiplier: shown in the model's name when Copilot supplies it.\n\nUses requests from your GitHub Copilot plan; account policies may restrict access.\n\nDescription, context window, output limit and supported inputs: not reported here.\n\nEffort: Copilot's ow"
+   "value": "Copilot's configured model\nIdentifier: none (the default)\n\nCopilot's default: whichever model Copilot is set to use. Which one is known when the chat starts.\n\nAbout effort: more effort means more thinking before the answer, so it's slower and uses more of your plan or credits. It doesn't guarantee a better answer. Low suits a quick question or small edit; high suits a hard bug or a plan with many "
   },
   {
    "class": "StaticText",
@@ -118,7 +118,7 @@
   {
    "class": "TextCtrl",
    "name": "List status",
-   "label": "No Copilot model list has been saved yet. Only Copilot's configured model is available here. Open a Copilot chat to obtain its model list, then refresh here. Refresh rereads saved choices without starting a chat.",
+   "label": "No Copilot model list is saved yet, so only Copilot's configured model is offered. Copilot lists its models when a chat starts: start a Copilot chat, then Refresh here.",
    "rect": [
     12,
     466,
@@ -127,13 +127,13 @@
    ],
    "best": [
     127,
-    158
+    143
    ],
    "depth": 0,
    "parent": -1,
    "enabled": true,
    "problems": [],
-   "value": "No Copilot model list has been saved yet. Only Copilot's configured model is available here. Open a Copilot chat to obtain its model list, then refresh here. Refresh rereads saved choices without starting a chat."
+   "value": "No Copilot model list is saved yet, so only Copilot's configured model is offered. Copilot lists its models when a chat starts: start a Copilot chat, then Refresh here."
   },
   {
    "class": "Button",

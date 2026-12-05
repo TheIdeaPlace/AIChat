@@ -1961,7 +1961,7 @@
    "class": "NewSessionDialog",
    "size": [
     680,
-    668
+    713
    ],
    "capture": "PrintWindow",
    "problems": [],
@@ -2302,6 +2302,20 @@
    "capture": "PrintWindow",
    "problems": [],
    "about": "About models before Copilot has saved choices"
+  },
+  "new-session-claude-versions": {
+   "kind": "dialog",
+   "png": "new-session-claude-versions-light-100.png",
+   "json": "new-session-claude-versions-light-100.json",
+   "title": "New Chat Place Session",
+   "class": "NewSessionDialog",
+   "size": [
+    680,
+    637
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "New Session with Claude Code's model list read: versions, a pinned Haiku 4.5 and its Effort (#843)"
   }
  },
  "seconds": 278.6,

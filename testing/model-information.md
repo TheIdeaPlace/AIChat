@@ -7,7 +7,8 @@ that build's acceptance folder. A pass below needs evidence; unrun steps stay ma
 
 1. Missing announced model: About models explains provider/CLI availability, billing, plan,
    sign-in, policy, rollout and cache limitations. It distinguishes a public catalog from the
-   choices TCP can execute. Claude explains built-in aliases and TCP updates; Copilot explains
+   choices TCP can execute. Claude shows Claude Code's own list: each alias's version, its effort
+   levels and pinned older versions; Copilot explains
    its saved list and how opening a chat obtains new choices; Codex can fetch without a prompt.
 2. Model choice: Claude families have distinct task examples; Codex retains provider descriptions;
    known exact models have sourced, dated task guidance. Unknown models explicitly lack a verified
@@ -37,21 +38,25 @@ that build's acceptance folder. A pass below needs evidence; unrun steps stay ma
 Setup: run the build's Windows portable executable in the test VM. For personal listening checks,
 run the same build with JAWS or NVDA; for VoiceOver use its Mac build. A signed-in provider is
 needed only for real live discovery. New Session requires an installed provider CLI; reading
-Claude's built-in choices does not require making a signed-in request.
+Claude's list comes from Claude Code's initialize answer, which sends no message; without Claude
+   Code the built-in choices are shown.
 
-1. Open File, New Session (Ctrl+N). Choose a provider. Focus Model, then Tab to About models and
-   press Space. Expected: About models dialog; Models list is focused, with the current choice.
+1. Open File, New Session (Ctrl+N). Choose a provider. Check that Model says which version each
+   Claude model is ("Opus (now Opus 5.5)") once the list arrives. Press Alt+L (or Tab from Model
+   to About models and press Space). Expected: About models dialog; Models list is focused, with the current choice.
 2. Arrow through at least three choices. Tab to Model details. Expected: the selected name and
    identifier, task guidance or an explicit unknown, effort explanation, limits and billing facts.
    Use normal reading keys and select/copy text. Listen for the named read-only field.
 3. Tab to List status, Use selected model, Refresh model list, Close, then round to Models.
    Shift+Tab back through every stop. Expected: every control is reachable and clearly named.
 4. Refresh. Expected: progress is announced, the UI responds, then source/freshness or a clear
-   failure is announced. Claude explicitly rereads built-ins; Copilot rereads its saved cache;
+   failure is announced. Claude asks Claude Code again; Copilot rereads its saved list;
    Codex fetches its selected billing route. Refresh does not send a first message.
 5. Press Escape. Expected: New Session remains open, focus is on About models, and the draft
    and model are unchanged. Reopen, choose another model and press Use selected model.
    Expected: New Session's Model changes, with supported effort choices; no chat starts.
+   For Claude, choose Haiku 4.5 (a pinned version): Model shows Haiku 4.5 and Effort reads Not
+   offered for this model. On a plan without Fable, no Fable version is listed.
 6. Reopen and press Enter while reading details. Expected: dialog closes without applying a
    different model. New Session stays open. Escape cancels New Session.
 7. With a configured API key, repeat for API credits. Expected: dated prices or price unknown,

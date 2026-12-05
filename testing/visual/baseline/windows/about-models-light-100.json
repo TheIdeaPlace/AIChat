@@ -45,7 +45,7 @@
     130
    ],
    "best": [
-    225,
+    303,
     130
    ],
    "depth": 0,
@@ -53,10 +53,12 @@
    "enabled": true,
    "problems": [],
    "items": [
-    "Default (your Claude Code setting)",
-    "Opus",
-    "Sonnet",
-    "Haiku"
+    "Default (your Claude Code setting, now Opus 5.5)",
+    "Opus (now Opus 5.5)",
+    "Sonnet (now Sonnet 5.5)",
+    "Haiku (now Haiku 5.5)",
+    "Opus 4.8",
+    "Haiku 4.5"
    ],
    "selection": 2
   },
@@ -97,7 +99,7 @@
    "parent": -1,
    "enabled": true,
    "problems": [],
-   "value": "Sonnet\nIdentifier: sonnet\n\nFor everyday coding tasks.\n\nIdentifier is a family alias, not a pinned model version.\n\nEffort choices: low, medium, high, extra high, max. Models that do not support them ignore them.\n\nHigher effort can take longer and use more tokens.\n\nContext window and maximum output: depend on the resolved model; not reported here.\n\nInputs: depend on the resolved model and TCP's atta"
+   "value": "Sonnet (now Sonnet 5.5)\nIdentifier: sonnet\n\nVersion now: Sonnet 5.5 (claude-sonnet-5-5).\nClaude Code says: Most efficient for simpler tasks\nEffort: low, medium, high, extra high, max.\nFast mode: no. Thinking can be turned off: no.\nAlways the newest Sonnet: the version can change when Claude Code updates.\nUses your Claude subscription's allowance.\n\nAbout effort: more effort means more thinking befo"
   },
   {
    "class": "StaticText",
@@ -121,7 +123,7 @@
   {
    "class": "TextCtrl",
    "name": "List status",
-   "label": "Built-in choices, filtered by billing and plan. Refresh rereads them without sending a message.",
+   "label": "Claude Code's own list, read at 2:41 PM. The versions and effort levels are what Claude Code reported.",
    "rect": [
     12,
     466,
@@ -136,7 +138,7 @@
    "parent": -1,
    "enabled": true,
    "problems": [],
-   "value": "Built-in choices, filtered by billing and plan. Refresh rereads them without sending a message."
+   "value": "Claude Code's own list, read at 2:41 PM. The versions and effort levels are what Claude Code reported."
   },
   {
    "class": "Button",

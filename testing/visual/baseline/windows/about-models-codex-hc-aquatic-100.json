@@ -95,7 +95,7 @@
    "parent": -1,
    "enabled": true,
    "problems": [],
-   "value": "Synthetic fast model\nIdentifier: probe-fast\n\nChoosing this model: no verified comparison is available in TCP for this identifier. Compare the provider's description, effort choices and any known price; start with the provider default if you have no specific requirement.\n\nDescription: For small tasks that need a quick response.\n\nEffort choices offered here: low, high\n\nDefault effort reported: low\n\n"
+   "value": "Synthetic fast model\nIdentifier: probe-fast\n\nCodex says: For small tasks that need a quick response.\nEffort: low, high (default low).\nTakes: text.\nUses your ChatGPT subscription.\n\nAbout effort: more effort means more thinking before the answer, so it's slower and uses more of your plan or credits. It doesn't guarantee a better answer. Low suits a quick question or small edit; high suits a hard bug"
   },
   {
    "class": "StaticText",

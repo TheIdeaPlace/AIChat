@@ -3,11 +3,11 @@
  "class": "NewSessionDialog",
  "size": [
   680,
-  668
+  713
  ],
  "client": [
   664,
-  629
+  674
  ],
  "dpi": [
   96,
@@ -327,7 +327,7 @@
   {
    "class": "Button",
    "name": "button",
-   "label": "About models...",
+   "label": "About mode&ls...",
    "rect": [
     241,
     258,
@@ -486,11 +486,11 @@
     12,
     402,
     644,
-    72
+    117
    ],
    "best": [
     127,
-    72
+    117
    ],
    "depth": 0,
    "parent": -1,
@@ -504,7 +504,7 @@
    "label": "First &message:",
    "rect": [
     10,
-    482,
+    527,
     75,
     16
    ],
@@ -523,7 +523,7 @@
    "label": "",
    "rect": [
     12,
-    510,
+    555,
     644,
     72
    ],
@@ -543,7 +543,7 @@
    "label": "&Start",
    "rect": [
     494,
-    598,
+    643,
     75,
     23
    ],
@@ -562,7 +562,7 @@
    "label": "Cancel",
    "rect": [
     577,
-    598,
+    643,
     75,
     23
    ],

@@ -95,7 +95,7 @@
    "parent": -1,
    "enabled": true,
    "problems": [],
-   "value": "GPT-5 nano\nIdentifier: gpt-5-nano\n\nWhen to choose it: For short summarization and classification tasks. The provider marked this model deprecated when checked; review its current availability before starting new work. Explanation checked: 2026-12-04. Reference: https://developers.openai.com/api/docs/models/gpt-5-nano\n\nDescription: Not reported by the provider. Any dated task guidance above is sepa"
+   "value": "GPT-5 nano\nIdentifier: gpt-5-nano\n\nSuited to: For short summarization and classification tasks. OpenAI marked it deprecated. (OpenAI, checked 2026-12-04.)\nEffort: low, medium, high.\nFrom TCP's own API price table (checked 2026-11-19), not Codex's list.\nAPI price per million tokens: input $0.05, cached input $0.005, output $0.40 (checked 2026-11-19).\nLargest input 272,000 tokens; largest output 128"
   },
   {
    "class": "StaticText",

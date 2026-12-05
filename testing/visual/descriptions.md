@@ -1304,48 +1304,54 @@ The Lists dialog for "Codex history preview", on "Auto Approvals (5)", the eight
 
 
 
-## About models and New Session (#843, 2026-12-03)
+## About models and New Session (#843, 2026-12-03; Claude re-captured 2026-12-05)
 
 ## New surfaces
 
 ### About models: Claude
 
-A 740 by 620 dialog. Models is a full-width list near the top, 704 by 130, with Default,
-Opus, Sonnet and Haiku. Sonnet is selected with a dotted focus rectangle. Model details below
-is 704 by 256 with a vertical scrollbar. Its opening text names Sonnet, the sonnet identifier,
-everyday coding, the family alias, effort levels and unknown limits. List status beneath is
-704 by 74, showing the built-in source explanation. Use selected model, Refresh model list and
-Close sit in a right-aligned bottom row, 123, 115 and 75 wide. White boxes and black text sit on
-a light gray background. HC uses dark fields, white text and aqua selection/Close fill. Nothing
-looks cramped; the list has room for more rows and details take the largest portion.
+A 740 by 620 dialog. Models is a full-width list near the top, 704 by 130, with six rows:
+Default (your Claude Code setting, now Opus 5.5), Opus (now Opus 5.5), Sonnet (now Sonnet 5.5),
+Haiku (now Haiku 5.5), Opus 4.8 and Haiku 4.5. Sonnet is selected. Model details below is 704 by
+256 with a vertical scrollbar; its text names Sonnet, its identifier, the version now, Claude
+Code's own line, the effort levels, fast mode and thinking, that it is always the newest Sonnet,
+the subscription, then one paragraph about effort, with room to spare. List status beneath is
+704 by 74 and says Claude Code's own list was read at 2:41 PM. Use selected model, Refresh model
+list and Close sit in a right-aligned bottom row, each with its access key
+underlined. White boxes and black text on light gray; HC uses dark fields, white text and aqua
+selection and Close fill. Nothing is clipped (#843, re-captured 2026-12-05).
 
 ### About models: Codex
 
 The same 740 by 620 arrangement and field sizes. Two synthetic models occupy the list's first
-two rows; Synthetic fast model is selected. Details shows probe-fast, an explicit unknown
-comparison, the provider description for small quick tasks, low/high effort, default low and
-text input. The bottom field says this is a synthetic provider catalog for the probe. Colors,
-scrollbars and button row match the Claude surface in both themes.
+two rows; Synthetic fast model is selected. Details shows probe-fast, Codex's description for
+small quick tasks, low and high effort with default low, text input and the ChatGPT
+subscription, then the effort paragraph. The bottom field says this is a synthetic provider
+catalog for the probe. Colors, scrollbars and button row match the Claude surface in both themes.
 
 ### About models: Copilot
 
 The same arrangement and dimensions. The list contains Copilot's configured model and Synthetic
-Copilot model (1x), with the second selected. Details names probe, preserves the multiplier,
-explains saved chat choices and plan requests, and identifies unreported limits and Copilot's
-own effort setting. List status says refresh rereads a cache whose original fetch time is unknown.
-The light and HC palettes match the other About Models surfaces. No clipping or crowding.
+Copilot model (1x), with the second selected. Details names probe, says Copilot offered it to the
+latest chat, explains the request multiplier and Copilot's own effort. List status says these are
+the models Copilot offered its latest chat, and that Refresh doesn't start a chat. The light and
+HC palettes match the other About models surfaces. No clipping or crowding.
 
 ### About models: Codex, API credits
 
-The same 740 by 620 arrangement: list 704 by 130, details 704 by 256, status 704 by 74,
-with Use selected model, Refresh model list and Close along the bottom right. GPT-5 nano
-is selected above a synthetic unpriced model. The final picture shows gpt-5-nano, task guidance
-for short summarization/classification, a dated deprecation warning and its official reference
-link, all wrapping cleanly. It explicitly distinguishes dated task guidance from the live catalog
-and says the default effort is not reported because TCP has fallback choices. The lower part of
-the explanation continues through a visible scrollbar. Status says these are dated API choices
-and refresh does not update the price table. White/light-gray with blue selection in light;
-dark with white text and aqua selection/default Close in HC. Both final recaptures PASS.
+The same 740 by 620 arrangement. GPT-5 nano is selected above a synthetic unpriced model.
+Details shows gpt-5-nano, what it suits with OpenAI's deprecation and check date, low to high
+effort, that it comes from TCP's own price table, the price per million tokens, the largest input
+and output, and the API-key billing line, then the effort paragraph, all wrapping cleanly with
+room below. Status says these are dated API choices. Light: white and light gray with blue
+selection; HC: dark with white text and aqua selection and Close.
+
+### New Session with Claude Code's list read
+
+New Session. Model shows Haiku 4.5, a pinned version chosen in About models; the
+About models... button (L underlined) is under it. Effort is disabled and reads Not offered for
+this model in gray text. Permission mode, Chat Options and the permission note follow, then the
+empty First message and Start and Cancel. No clipping in either theme (#843, 2026-12-05).
 
 ## Changed and newly captured New Session forms
 
