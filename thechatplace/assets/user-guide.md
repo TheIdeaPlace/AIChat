@@ -2054,7 +2054,9 @@ Press **Ctrl+N** (File, New Session). It works from anywhere in the window. Then
       from the next turn. On Pro, or a plan The Chat Place doesn't recognize, Fable isn't offered,
       because every Fable message would be charged to usage credits. See "Fable and usage
       credits". If a turn would run on a Fable you didn't choose, The Chat Place stops it before
-      anything is sent, and says why.
+      anything is sent, and says why. Once The Chat Place has asked Claude Code for its list
+      (in the background, sending nothing), each says which version it is now, such as
+      "Opus (now Opus 5.5)".
     - Codex: **Codex's default** (your Codex settings), or one of the models Codex offers. A chat
       on Codex's default uses whatever that is at each turn, so it moves with it if it changes. The
       list loads in the background; if it can't be loaded, Codex's default is still there.
@@ -2063,8 +2065,9 @@ Press **Ctrl+N** (File, New Session). It works from anywhere in the window. Then
       requests; before your first, only its configured model. Change Model (Chat, Chat Settings)
       changes it later.
 - **Effort:** how hard the AI thinks.
-    - Claude: Default (your Claude Code setting), Low, Medium, High, Extra high or Max. Models that
-      don't support effort levels ignore it. Change Effort (Chat, Chat Settings) changes it later,
+    - Claude: Default (your Claude Code setting), Low, Medium, High, Extra high or Max; once
+      Claude Code's list is read, only the levels the chosen model takes, or "Not offered for
+      this model". Change Effort (Chat, Chat Settings) changes it later,
       from the next turn.
     - Codex: **Codex's default**, or one of the efforts the chosen model supports. Change Effort
       (Chat, Chat Settings) changes it later, from the next turn.
@@ -2079,6 +2082,14 @@ Press **Ctrl+N** (File, New Session). It works from anywhere in the window. Then
     - Copilot: agent mode or plan mode. See "Copilot plan mode".
 - **Chat Options** (Alt+H), for Claude and Codex: instructions for this chat and more folders the
   AI may work in, and for Claude an agent to run the chat as (Run as agent) and an output style. See "Chat options" below.
+- **About models** (Alt+L), after Model: the chosen provider's models, with what each is for,
+  its version, the effort levels it takes and, on API credits, its price. Arrow through the
+  list; the details are in a read-only box below it. **Use selected model** chooses the model
+  you're on; **Close** or Escape leaves Model as it was. For Claude it also lists Claude Code's
+  older, pinned versions, such as Opus 4.8, which stay the same when newer ones come out;
+  choosing one adds it to Model. **Refresh model list** asks again without sending anything.
+  Copilot lists its models only when a chat starts, so before your first Copilot chat only its
+  configured model is there.
 - **About permissions:** a note on what the choices mean for the chosen provider.
 - **First message:** what you'd like the AI to do.
 

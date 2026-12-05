@@ -11,6 +11,9 @@ class CodexModel:
     efforts: tuple[str, ...]
     default_effort: str
     is_default: bool
+    description: str = ""
+    input_modalities: tuple[str, ...] = ()
+    catalog_source: str = "provider"
 
 
 def _text(value, limit=256):
@@ -60,7 +63,9 @@ def read_models(connection):
                 raise CodexRpcError('Codex model input support could not be verified')
             if not row['hidden'] and 'text' in modalities:
                 models.append(CodexModel(row['model'], row['displayName'], tuple(efforts),
-                                         row.get('defaultReasoningEffort') or '', row['isDefault']))
+                                         row.get('defaultReasoningEffort') or '', row['isDefault'],
+                                         row.get('description', '') if _text(row.get('description'), 8000) else '',
+                                         tuple(row.get('inputModalities', ()))))
         cursor = page.get('nextCursor')
         if cursor is None:
             return tuple(models)
@@ -68,3 +73,16 @@ def read_models(connection):
             raise CodexRpcError('Codex model catalog pagination could not be verified')
         cursors.add(cursor)
     raise CodexRpcError('Codex model catalog pagination exceeds the supported size')
+
+
+def read_picker_models(connection):
+    """Get a new server snapshot without restarting a shared history/chat server.
+
+    Codex may still supply a disk-cached or bundled upstream catalog. A new
+    process avoids retaining the discovery server's older in-memory snapshot.
+    """
+    from .codex_connection import ManagedCodexConnection
+    if isinstance(connection, ManagedCodexConnection):
+        with connection.fresh() as temporary:
+            return read_models(temporary)
+    return read_models(connection)

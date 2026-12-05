@@ -21,7 +21,7 @@ from ..changes import FileEdit, Hunk, parse_unified_diff
 from .base import Snapshot
 from .codex_connection import ManagedCodexConnection
 from .codex_rpc import thread_list_pages
-from .codex_models import read_models
+from .codex_models import read_picker_models
 from .codex_usage import read_usage, read_warnings
 from .codex_tokens import context_lines
 
@@ -541,7 +541,7 @@ class CodexProvider:
 
     def model_choices(self):
         """Worker-only discovery; never creates or resumes an owned chat."""
-        return read_models(self.connection)
+        return read_picker_models(self.connection)
 
     def close(self):
         with self._last_lock:

@@ -237,7 +237,95 @@ def model_allowed(model: str, billing: str) -> bool:
     chat may keep Fable (#722): the plan decides whether it's offered, and a
     turn is stopped once it would be charged to usage credits, whatever the
     plan is by then (``overage_problem``)."""
-    return model in dict(API_MODELS)
+    return model in dict(API_MODELS) or is_pinned_model(model)
+
+
+#: A pinned Claude version (#843), as Claude Code's ``initialize`` lists them:
+#: "claude-opus-4-8", "claude-haiku-4-5-20251001". Only the four families
+#: offered as aliases, and never a bracketed variant: "claude-sonnet-4-6[1m]"
+#: (1M context) bills usage credits on every subscription plan.
+PINNED_MODEL = re.compile(r"claude-(opus|sonnet|haiku|fable)-\d{1,2}(?:-\d{1,2})*(?:-\d{8})?")
+
+
+def is_pinned_model(model: str) -> bool:
+    """Whether ``model`` is a pinned version of an offered family."""
+    return bool(PINNED_MODEL.fullmatch(model or ""))
+
+
+def model_family(model: str) -> str:
+    """The alias ``model`` belongs to ("fable" for "claude-fable-5-1"), or ""."""
+    if model in API_MODEL_LABELS:
+        return model
+    match = PINNED_MODEL.fullmatch(model or "")
+    return match[1] if match else ""
+
+
+def model_offered(model: str, billing: str, plan: str = "") -> bool:
+    """Whether a new chat charged ``billing`` may be given ``model``: Fable,
+    pinned or not, only on API credits or a plan that has it (#722)."""
+    if model in dict(models_for(billing, plan)):
+        return True
+    return is_pinned_model(model) and (model_family(model) != "fable" or billing == "api"
+                                       or fable_in_plan(plan))
+
+
+@dataclass(frozen=True)
+class ClaudeModel:
+    """One model Claude Code's ``initialize`` answer lists (#843). ``value``
+    is what ``--model`` takes ("" for Claude Code's own default)."""
+    value: str
+    name: str                 # "Opus 5.5"
+    description: str          # Claude Code's own line
+    resolved: str             # "claude-opus-5-5"
+    efforts: Tuple[str, ...]  # () when the model has no effort setting
+    fast_mode: bool = False
+    thinking_off: bool = False
+
+
+def _short_text(value, limit: int = 200) -> str:
+    return " ".join(value.split())[:limit] if isinstance(value, str) else ""
+
+
+def claude_models_from_init(body) -> Tuple[ClaudeModel, ...]:
+    """The models in an ``initialize`` answer, each checked: an entry whose
+    value couldn't be passed safely as ``--model`` is left out, and effort
+    levels are only the ones ``--effort`` takes. () if there are none."""
+    raw = body.get("models") if isinstance(body, dict) else None
+    if not isinstance(raw, list):
+        return ()
+    found, seen = [], set()
+    for entry in raw[:100]:
+        if not isinstance(entry, dict) or not isinstance(entry.get("value"), str):
+            continue
+        value = "" if entry["value"] == "default" else entry["value"]
+        if value in seen or not (value == "" or value in API_MODEL_LABELS
+                                 or is_pinned_model(value)):
+            continue
+        seen.add(value)
+        levels = entry.get("supportedEffortLevels")
+        efforts = tuple(level for level in levels
+                        if isinstance(level, str) and level and level in EFFORT_LABELS) \
+            if entry.get("supportsEffort") is True and isinstance(levels, list) else ()
+        resolved = _short_text(entry.get("resolvedModel"), 100)
+        resolved = resolved if resolved and is_safe_model(resolved) else ""
+        found.append(ClaudeModel(
+            value=value, name=_short_text(entry.get("displayName"), 60) or model_spoken(resolved),
+            description=_short_text(entry.get("description")), resolved=resolved,
+            efforts=efforts, fast_mode=entry.get("supportsFastMode") is True,
+            thinking_off=entry.get("supportsThinkingOff") is True))
+    return tuple(found)
+
+
+def fetch_claude_models(executable: str, cwd: str, billing: str = "subscription",
+                        timeout: float = 20.0,
+                        popen: Callable[..., subprocess.Popen] = subprocess.Popen
+                        ) -> Optional[Tuple[ClaudeModel, ...]]:
+    """The models Claude Code offers a chat charged ``billing`` (#843), from
+    ``initialize`` as fetch_initialize asks for it: no turn, nothing billed.
+    An API-credits chat's list is asked for with that chat's own key setup.
+    None if Claude Code couldn't say."""
+    return claude_models_from_init(
+        fetch_initialize(executable, cwd, timeout, popen, billing=billing)) or None
 
 #: The effort choices for a session (#189): ``--effort`` value and what the
 #: picker says. Checked with Claude Code 2.1.296: ``-p`` takes ``--effort``
@@ -3142,20 +3230,29 @@ def fetch_chat_choices(executable: str, cwd: str, timeout: float = 20.0,
 
 
 def fetch_initialize(executable: str, cwd: str, timeout: float = 20.0,
-                     popen: Callable[..., subprocess.Popen] = subprocess.Popen
-                     ) -> Optional[dict]:
+                     popen: Callable[..., subprocess.Popen] = subprocess.Popen,
+                     billing: str = "subscription") -> Optional[dict]:
     """Claude Code's answer to ``initialize`` in ``cwd``: its slash commands
-    and skills (#23), and its agents and output styles (#468). Without
-    running a turn: ``claude -p`` is sent only the ``initialize`` request,
-    and stdin is closed once it answers, so no session is made and nothing
-    is billed (checked with Claude Code 2.1.286: 1.4 seconds, no transcript).
+    and skills (#23), its agents and output styles (#468), and its models
+    (#843). Without running a turn: ``claude -p`` is sent only the
+    ``initialize`` request, and stdin is closed once it answers, so no session
+    is made and nothing is billed (checked with Claude Code 2.1.286: 1.4
+    seconds, no transcript). ``billing`` "api" asks as an API-credits chat's
+    turn would, with its key helper, pinned address and certificate rules
+    (#658, #663), since the models offered depend on the sign-in.
     None if it can't be had."""
     if not os.path.isdir(cwd):
         return None
     command = [executable, "-p", "--input-format", "stream-json", "--output-format",
                "stream-json", "--verbose", "--permission-prompts", "none"]
+    env = child_environment()
+    if normalize_route(billing) == ROUTE_API:
+        from .billing import api_environment, api_settings
+        from .claude_mcp import merge_settings
+        command = merge_settings(command, api_settings())
+        env = api_environment(env)
     try:
-        process = popen(command, cwd=cwd, env=child_environment(), stdin=subprocess.PIPE,
+        process = popen(command, cwd=cwd, env=env, stdin=subprocess.PIPE,
                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                         creationflags=platform_paths.hidden_window_flags())
     except OSError:
