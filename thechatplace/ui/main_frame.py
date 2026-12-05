@@ -123,7 +123,7 @@ from .. import rewind
 from .session_tools_host import SessionToolsHost
 from .agent_chats import AgentChats
 from .express import ExpressView
-from ..express import EXPRESS_KEY, heading as express_heading
+from ..express import EXPRESS_KEY, ORDER_LIST as EXPRESS_ORDER_LIST, heading as express_heading
 from .subagent_host import SubagentsHost
 from .keys_dialog import KeyboardShortcutsDialog, event_key
 from .live_turns import LiveTurns
@@ -8336,6 +8336,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         except OSError as exc:
             self._status(f"Couldn't save the sort order: {exc}")
         self.refresh_sessions(resort=True)
+        if self._express_open and self.speech.express_order == EXPRESS_ORDER_LIST:
+            # Express follows this order (#848): put it in order now, on the
+            # same chat, as Sort Express does, even while you're in its list,
+            # where a refresh holds the order still.
+            self._express_fill(frozen=False)
         self._feedback(f"Sessions sorted {SORT_SPOKEN[order]}.")
 
     def on_session_columns(self):

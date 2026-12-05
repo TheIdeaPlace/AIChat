@@ -302,8 +302,8 @@ class SpeechSettings:
     express_count: int = EXPRESS_COUNT_DEFAULT
     #: Express's own columns, ids from ``sessions.EXPRESS_FIELD_IDS``.
     express_fields: List[str] = field(default_factory=_default_express_fields)
-    #: View, Sort Express: one of ``express.ORDER_VALUES``, needs you first
-    #: unless chosen.
+    #: View, Sort Express: one of ``express.ORDER_VALUES``, the same as the
+    #: session list unless chosen (#848).
     express_order: str = field(default_factory=_default_express_order)
 
     def includes_codex(self) -> bool:

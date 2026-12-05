@@ -153,11 +153,11 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   the end of the chat and the session list's Last message column: yours or the AI's, whichever
   came last. The status bar says "Express, 7 chats". The reply box's place says "Press R to
   reply to the chat you're on."
-- **Sort Express.** **View, Sort Express** (Alt+V, P) puts Express's rows in its own order, apart
-  from the session list's: **Needs You First** (then working, then the rest, newest first in
-  each; the order at first), **Same as the Session List**, or **By Name**. The order doesn't
-  change which chats are in Express: they're the ones with the newest activity, and the one
-  you're on.
+- **Sort Express.** **View, Sort Express** (Alt+V, P) sorts Express **Same as the Session List**
+  at first, so it follows the order chosen in View, Sort Sessions. It can have its own order
+  instead, any of the session list's: **By Status** (needs you, then working, then the rest),
+  **Newest First**, **Oldest First**, **By Title** or **By Folder**. The order doesn't change
+  which chats are in Express: they're the ones with the newest activity, and the one you're on.
 - **In Express**, Up, Down, Home and End move between the chats. **Enter** opens that chat, as
   Enter on it in the session list does. **Shift+Enter** reads its whole latest reply (the row
   shows only the start of it; with Settings reading whole messages in the list, a screen reader
@@ -2175,7 +2175,7 @@ kept in `keys.json`. The user guide's "Changing keyboard shortcuts" has the deta
 | Anywhere | Alt+V, H | Show Sessions: choose which sessions are listed |
 | Anywhere | Alt+V, C | Session List Columns: choose what each session's line says, and in what order |
 | Anywhere | Alt+V, X | Express on or off: one row at the top of the session list with what every chat is doing |
-| Anywhere | Alt+V, P | Sort Express: needs you first, the same as the session list, or by name |
+| Anywhere | Alt+V, P | Sort Express: the same as the session list, or any order the session list has |
 | Express | Enter, Shift+Enter, R | Open that chat; read its whole latest reply; reply to it in a box named for it |
 | Express | Ctrl+C, Escape | Copy the chat's latest reply; back to the session list, on the Express row |
 | Anywhere | Ctrl+Shift+N | Continue the selected (or loaded) chat from the desktop app, a terminal or another app here, as a copy |
