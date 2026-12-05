@@ -358,6 +358,29 @@ def test_a_conversation_with_copilot_is_kept_where_older_releases_never_look(tmp
     assert path.read_bytes() == written
 
 
+@pytest.mark.parametrize("providers", [("claude", "muse"), ("muse", "copilot"),
+                                       ("copilot", "muse")])
+def test_a_conversation_with_muse_code_is_kept_in_its_own_file(tmp_path, providers):
+    """With Muse Code (#701), the conversation goes in Muse Code's file, even
+    with a Copilot member, in either order: in Copilot's, a release that knows
+    Copilot but not Muse Code would drop it, then save without it."""
+    path = tmp_path / "agent-conversations.json"
+    muse_file = tmp_path / "provider-agent-conversations-muse.json"
+    copilot_file = tmp_path / "provider-agent-conversations-copilot.json"
+    store = AgentConversationStore(path)
+    conversation = _conversation(*providers)
+    store.add(conversation)
+    assert not path.exists() and not copilot_file.exists()
+    kept = json.loads(muse_file.read_text(encoding="utf-8"))
+    assert [c["conversation_id"] for c in kept["conversations"]] == [conversation.conversation_id]
+    again = AgentConversationStore(path)
+    assert again.load_error == ""
+    native = next(m.native_id for m in conversation.members if m.provider == "muse")
+    assert again.containing("muse", native).conversation_id == conversation.conversation_id
+    assert again.get(conversation.conversation_id).members[
+        [m.provider for m in conversation.members].index("muse")].name == "Muse Code"
+
+
 def test_a_copilot_edit_leaves_a_main_file_it_would_tidy_alone(tmp_path):
     """A record this release leaves out, or tidies on loading, mustn't make a
     change to a Copilot conversation rewrite the file older releases read."""

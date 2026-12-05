@@ -2,11 +2,24 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Dict, List, Protocol, Set
 
 from ..desktop_groups import DesktopGroups
 from ..sessions import IDLE, LISTED_PROVIDERS, NEEDS_YOU, WORKING, LiveStatus, SessionInfo
 from ..transcript import Transcript
+
+
+def utc_iso(seconds, *, zulu: bool = False) -> str:
+    """Seconds since 1970 as an ISO time in UTC; "" for one that can't be.
+    ``zulu`` ends it in "Z", as Muse Code's history does, not "+00:00"."""
+    if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or seconds < 0:
+        return ""
+    try:
+        text = datetime.fromtimestamp(seconds, timezone.utc).isoformat()
+    except (OverflowError, OSError, ValueError):
+        return ""
+    return text.replace("+00:00", "Z") if zulu else text
 
 
 @dataclass

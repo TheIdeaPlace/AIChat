@@ -453,6 +453,7 @@ the combined figure, because each skips the others' tests.
 | `thechatplace/subagents.py`, `thechatplace/ui/subagent_host.py`, `thechatplace/ui/subagent_chat.py` | Subagents (#468): finding and reading them, keeping the loaded chat's up to date and saying when one ends, and the window that shows one's conversation |
 | `thechatplace/hub.py` | Gathering the list, noticing finished turns |
 | `thechatplace/announce.py` | What gets announced |
+| `thechatplace/console_paste.py`, `thechatplace/ui/paste.py` | Console output pasted into the reply box or New Session's First message goes in as a trimmed `console` code block (#701) |
 | `thechatplace/commands.py` | Every menu command once (#575): its id, label, access key, key, and which menu it's in. `MainFrame._build_menu` builds the menu bar from it, and `_command_handlers` says what each id does. Ids are kept once released: customizable keys (#635) store them |
 | `thechatplace/keymap.py` | Your keyboard shortcuts (#635): `keys.json` (only the keys you changed, by command id, in Windows names; ids it doesn't know are kept), the one name for a key, which keys can't be given and why (`FIXED`, `refusal`), and which command a key runs. `MainFrame.apply_keys` shows a change at once, and feeds `ui_text.your_key`, through which everything the app says names a changeable key (`test_key_names` fails on a default key said any other way) |
 | `thechatplace/ui/keys_dialog.py` | Tools, Customize Keyboard Shortcuts and Change Key (#635), and `event_key`, a key press in keymap's names |
@@ -465,6 +466,8 @@ the combined figure, because each skips the others' tests.
 | `thechatplace/orca.py` | Speaking through Orca on Linux |
 | `thechatplace/nvda/` | NV Access's NVDA Controller Client (LGPL 2.1, unmodified; see its README and `license.txt`) |
 | `thechatplace/platform_paths.py` | Every path and OS call |
+| `thechatplace/muse_signin.py`, `thechatplace/muse_account.py` | Muse Code setup: native identity/version checks, account-only MSP connection and browser device-code sign-in; no session execution |
+| `thechatplace/providers/muse.py`, `thechatplace/providers/muse_connection.py`, `thechatplace/providers/muse_input.py`, `thechatplace/providers/muse_usage.py`, `thechatplace/providers/muse_changes.py`, `thechatplace/providers/muse_subagents.py`, `thechatplace/providers/muse_rawlog.py` | Muse Code: read-only discovery and history for chats started in Muse Code; for chats started here, create, send, stop, steer, approvals and questions, model and effort, skills, Ask Aside and attachments; Usage and Context, Changed Files, commands and subagents for every chat; bounded native MSP transport with verified schema fingerprints and separate history and execution allowlists |
 | `thechatplace/links.py` | `thechatplace://` links to sessions: making, reading and registering them |
 | `thechatplace/session_tools.py`, `thechatplace/session_tools_mcp.py` | The session tools Claude turns get (`/wrap` and the like, #165): the tools' answers, the connection to the window, and the MCP server (`--session-tools-mcp`), whose stdio the built app's smoke test checks |
 | `thechatplace/ui/` | The wxPython window and dialogs |

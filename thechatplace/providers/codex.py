@@ -6,7 +6,6 @@ Externally discovered chats remain read-only; raw rollout files are never read.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from collections import OrderedDict
 import threading
 import time
@@ -18,7 +17,7 @@ from ..transcript import (ASSISTANT, ERROR, PLAN, REPLY_KINDS, TOOL, TOOL_RESULT
                           AgentCall, ChatMessage, Transcript)
 from ..ui_text import last_message_line, reply_line
 from ..changes import FileEdit, Hunk, parse_unified_diff
-from .base import Snapshot
+from .base import Snapshot, utc_iso
 from .codex_connection import ManagedCodexConnection
 from .codex_rpc import thread_list_pages
 from .codex_models import read_models
@@ -40,12 +39,7 @@ def _time(value) -> int:
 
 
 def _timestamp(value) -> str:
-    if not _time(value):
-        return ""
-    try:
-        return datetime.fromtimestamp(value, timezone.utc).isoformat()
-    except (ValueError, OverflowError, OSError):
-        return ""
+    return utc_iso(value) if _time(value) else ""
 
 
 def _file_edits(item: dict, turn: int):
