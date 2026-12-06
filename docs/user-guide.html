@@ -2118,8 +2118,17 @@ Chat can send a reply into it.</p>
   from the next turn. On Pro, or a plan The Chat Place doesn't recognize, Fable isn't offered,
   because every Fable message would be charged to usage credits. See "Fable and usage
   credits". If a turn would run on a Fable you didn't choose, The Chat Place stops it before
-  anything is sent, and says why.</li>
-<li>Codex: <strong>Codex's default</strong> (your Codex settings), or one of the models Codex offers. A chat
+  anything is sent, and says why.
+  Opus, Sonnet, Haiku and Fable are family names, not fixed models: each always means the
+  newest model of its family, so the model behind it changes when a new one comes out. Once
+  The Chat Place has asked Claude Code for its list (in the background, sending nothing),
+  each name says which model it is currently, such as "Opus (currently Opus 5.5)"; Default
+  says which model your Claude Code setting currently gives. A chat on Opus moves to the next
+  Opus when Claude Code does. To stay on one model, choose a pinned version, such as Opus
+  4.8, in About models (below): it stays the same when newer ones come out.</li>
+<li>Codex: <strong>Codex's default</strong> (your Codex settings), or one of the models Codex offers. Unlike
+  Claude's family names, each Codex model in the list is one exact model, such as GPT-6.2 Sol,
+  so it has no "currently": a newer model appears as an entry of its own. A chat
   on Codex's default uses whatever that is at each turn, so it moves with it if it changes. The
   list loads in the background; if it can't be loaded, Codex's default is still there.
   For which model suits which task, see <a href="https://github.com/TheIdeaPlace/AIChat/blob/main/docs/codex-model-guide.md">Choosing a model in Codex</a>.</li>
@@ -2129,8 +2138,9 @@ Chat can send a reply into it.</p>
 </ul>
 </li>
 <li><strong>Effort:</strong> how hard the AI thinks.<ul>
-<li>Claude: Default (your Claude Code setting), Low, Medium, High, Extra high or Max. Models that
-  don't support effort levels ignore it. Change Effort (Chat, Chat Settings) changes it later,
+<li>Claude: Default (your Claude Code setting), Low, Medium, High, Extra high or Max; once
+  Claude Code's list is read, only the levels the chosen model takes, or "Not offered for
+  this model". Change Effort (Chat, Chat Settings) changes it later,
   from the next turn.</li>
 <li>Codex: <strong>Codex's default</strong>, or one of the efforts the chosen model supports. Change Effort
   (Chat, Chat Settings) changes it later, from the next turn.</li>
@@ -2149,6 +2159,14 @@ Chat can send a reply into it.</p>
 </li>
 <li><strong>Chat Options</strong> (Alt+H), for Claude and Codex: instructions for this chat and more folders the
   AI may work in, and for Claude an agent to run the chat as (Run as agent) and an output style. See "Chat options" below.</li>
+<li><strong>About models</strong> (Alt+L), after Model: the chosen provider's models, with what each is for,
+  its version, the effort levels it takes and, on API credits, its price. Arrow through the
+  list; the details are in a read-only box below it. <strong>Use selected model</strong> chooses the model
+  you're on; <strong>Close</strong> or Escape leaves Model as it was. For Claude it also lists Claude Code's
+  older, pinned versions, such as Opus 4.8, which stay the same when newer ones come out;
+  choosing one adds it to Model. <strong>Refresh model list</strong> asks again without sending anything.
+  Copilot lists its models only when a chat starts, so before your first Copilot chat only its
+  configured model is there.</li>
 <li><strong>About permissions:</strong> a note on what the choices mean for the chosen provider.</li>
 <li><strong>First message:</strong> what you'd like the AI to do.</li>
 </ul>

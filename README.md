@@ -468,6 +468,25 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   effort and mode when they aren't the defaults ("on Opus at high effort, plan mode"). For desktop app and terminal sessions these are set
   in Claude or the terminal, and the items say so. If that first message never reaches Claude (Claude Code not signed in, say), it goes
   back into the reply box and Send starts the session again.
+- **Which version each model is.** New Session asks Claude Code for its model list in the
+  background, which sends nothing and costs nothing. Opus, Sonnet, Haiku and Fable are family
+  names, each always the newest model of its family, so once it has the list each says which model
+  it is currently ("Opus (currently Opus 5.5)"); a chat on Opus moves to the next Opus when Claude
+  Code does. Codex's and Copilot's lists are exact models, so theirs have no "currently". Effort
+  offers only the levels the chosen model
+  takes; a model with no effort setting says "Not offered for this model". If Claude Code can't
+  be asked, the choices are as above. An API-credits chat's list is asked for with its API key.
+- **About models** (Alt+L, after Model in New Session, Continue Here and Codex's and Copilot's
+  versions of them) lists the chosen provider's models, with what each is for, its version, the
+  effort levels it takes and, on API credits, its price. Arrow through the list; the details
+  are in a read-only box below it. **Use selected model** chooses the model you're on;
+  **Close** or Escape leaves Model as it was. For Claude the list also has Claude Code's older,
+  pinned versions (Opus 4.8, say), which stay the same when newer ones come out; choosing one adds
+  it to Model. Fable's pinned versions follow the same plan rule as Fable. **Refresh model list**
+  asks again without sending anything: Claude Code, a fresh Codex connection, or the models
+  Copilot offered your latest Copilot chat (Copilot lists its models only when a chat starts).
+  List status says where the list came from and when. A failed refresh keeps the list there
+  was; if the model you chose is no longer offered, Start asks you to choose another.
 - **Where a new session works.** The Folder box starts at the folder used most recently,
   and its list (Up and Down Arrow on Windows, or open it with Alt+Down Arrow) is every folder
   your sessions have used, The Chat Place's and the desktop app's, newest first: a worktree

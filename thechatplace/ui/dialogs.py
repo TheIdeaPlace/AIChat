@@ -14,8 +14,9 @@ import wx
 from theideaplace_appkit import difftext
 
 from .. import chat_permissions, claude_settings, lists, workplaces, platform_paths
-from ..claude_cli import (DEFAULT_PERMISSION_MODE, EFFORT_NOTE, EFFORTS, MODELS,
-                          PERMISSION_MODES, fable_in_plan, models_for)
+from ..claude_cli import (DEFAULT_PERMISSION_MODE, EFFORT_LABELS, EFFORT_NOTE, EFFORTS, MODELS,
+                          PERMISSION_MODES, fable_in_plan, is_pinned_model, model_offered,
+                          model_spoken, models_for)
 from ..sessions import (DEFAULT_FIELDS, FIELDS, clean_fields, field_short_name,
                         WORKING, NEEDS_YOU, STATUS_UNAVAILABLE)
 from ..speech import (ANNOUNCE_LABELS, ANNOUNCE_LEVELS, API_NOTICE_LABELS, API_NOTICES,
@@ -354,6 +355,114 @@ COPILOT_CONTINUE_NOTE = (
     "The original chat isn't changed.")
 
 
+def _refill(choice, labels) -> None:
+    """Give a wx.Choice ``labels`` only if they changed: refilling one you're
+    on re-announces it, and resets it while its list is open (#843)."""
+    if list(choice.GetStrings()) != list(labels):
+        choice.Set(labels)
+
+
+def _clock(when=None) -> str:
+    """A time of day as it's said in the US: "2:41 PM"."""
+    moment = time.localtime(when)
+    return f"{moment.tm_hour % 12 or 12}:{moment.tm_min:02d} {'AM' if moment.tm_hour < 12 else 'PM'}"
+
+
+class ModelDetailsDialog(wx.Dialog):
+    """Browse without changing the parent choice until Use is pressed."""
+
+    def __init__(self, parent, provider, choices, selected, status, refresh, feedback=None):
+        super().__init__(parent, title=f"About models: {provider}",
+                         size=dialog_size(parent, 740, 620),
+                         style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
+        self._refresh = refresh
+        self._feedback = feedback or (lambda text: None)
+        self._busy = False
+        self.chosen = None
+        self._choices = ()
+        outer = wx.BoxSizer(wx.VERTICAL)
+        outer.Add(wx.StaticText(self, label="&Models:"), 0, wx.LEFT | wx.TOP, 10)
+        self.models = wx.ListBox(self, style=wx.LB_SINGLE)
+        set_accessible_name(self.models, "Models")
+        self.models.SetMinSize(dip(self, -1, 130))
+        outer.Add(self.models, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 10)
+        outer.Add(wx.StaticText(self, label="Model &details:"), 0, wx.LEFT | wx.TOP, 10)
+        self.details = _read_only_text(self, "", "Model details")
+        outer.Add(self.details, 2, wx.EXPAND | wx.LEFT | wx.RIGHT, 10)
+        outer.Add(wx.StaticText(self, label="List &status:"), 0, wx.LEFT | wx.TOP, 10)
+        self.status = _read_only_text(self, status, "List status")
+        self.status.SetMinSize(dip(self, -1, 74))
+        outer.Add(self.status, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 10)
+        row = wx.BoxSizer(wx.HORIZONTAL)
+        self.use_btn = wx.Button(self, wx.ID_OK, "&Use selected model")
+        self.refresh_btn = wx.Button(self, label="&Refresh model list")
+        self.close_btn = wx.Button(self, wx.ID_CANCEL, "&Close")
+        for button in (self.use_btn, self.refresh_btn, self.close_btn):
+            row.Add(button, 0, wx.RIGHT, 8)
+        outer.Add(row, 0, wx.ALIGN_RIGHT | wx.ALL, 10)
+        self.SetSizer(outer)
+        self.SetEscapeId(wx.ID_CANCEL)
+        # Enter while reading must not silently choose a different model.
+        self.close_btn.SetDefault()
+        self.models.Bind(wx.EVT_LISTBOX, lambda e: self._show_details())
+        self.use_btn.Bind(wx.EVT_BUTTON, self._use)
+        self.refresh_btn.Bind(wx.EVT_BUTTON, self._reload)
+        self.update_models(choices, selected, status)
+        wx.CallAfter(lambda: self and not self.IsBeingDeleted() and self.models.SetFocus())
+
+    def update_models(self, choices, selected, status):
+        if not self or self.IsBeingDeleted():
+            return
+        self._choices = tuple(choices)
+        labels = [m.label for m in self._choices]
+        if list(self.models.GetStrings()) != labels:
+            # Only when it changed: refilling the list re-announces it.
+            self.models.Set(labels)
+        index = next((i for i, m in enumerate(self._choices) if m.model == selected), wx.NOT_FOUND)
+        if self.models.GetSelection() != index:
+            self.models.SetSelection(index)
+        self.status.ChangeValue(status)
+        self._show_details()
+
+    def browsing(self):
+        """The model being read about, or None."""
+        index = self.models.GetSelection()
+        return self._choices[index].model if 0 <= index < len(self._choices) else None
+
+    def _show_details(self):
+        index = self.models.GetSelection()
+        valid = 0 <= index < len(self._choices)
+        self.details.ChangeValue(self._choices[index].text if valid else
+                                 "Choose a model to read its details.")
+        self.use_btn.Enable(valid and not self._busy)
+
+    def _use(self, _event=None):
+        index = self.models.GetSelection()
+        if not self._busy and 0 <= index < len(self._choices):
+            self.chosen = self._choices[index].model
+            _end_modal(self, wx.ID_OK)
+
+    def _reload(self, _event=None):
+        if self._busy:
+            return
+        self._busy = True
+        # Disabling the focused button leaves GTK with no focused child,
+        # so Escape stops reaching the dialog. _busy rejects repeat presses.
+        self.use_btn.Disable()
+        self.status.ChangeValue("Reading the list again. The list below stays until then.")
+        self._feedback("Reading the model list again.")
+        def done(choices, status):
+            if not self or self.IsBeingDeleted():
+                return
+            self._busy = False
+            self.update_models(choices, self.browsing(), status)
+            self._feedback(status)
+        try:
+            self._refresh(done)
+        except Exception:  # noqa: BLE001 - the list there was stays
+            done(self._choices, "The list couldn't be read, so the list from before is still here.")
+
+
 class NewSessionDialog(wx.Dialog):
     """Folder, where in it to work, title, model, permission mode, first message.
 
@@ -372,7 +481,8 @@ class NewSessionDialog(wx.Dialog):
                  remove_recent=None, providers=("claude",), provider="claude", source_state="", load_models=None, load_rules=None,
                  title_text: str = "", message: str = "", copilot_models=(),
                  copilot_plan: bool = True, load_chat_choices=None, api_key: bool = False,
-                 openai_key: bool = False, load_api_models=None):
+                 openai_key: bool = False, load_api_models=None, load_copilot_models=None,
+                 load_claude_models=None):
         """``api_key``: a Claude API key is kept, so Charge to is offered (#658)."""
         title = f"Continue Here: {continue_from}" if continue_from \
             else "New Chat Place Session"
@@ -387,6 +497,24 @@ class NewSessionDialog(wx.Dialog):
         plan = getattr(parent, "claude_plan", "")
         self._claude_plan = plan if isinstance(plan, str) else ""
         self._load_api_models = load_api_models
+        self._load_models = load_models
+        self._load_copilot_models = load_copilot_models
+        #: ``load_claude_models(billing, folder, done, use_kept)`` (#843).
+        self._load_claude_models = load_claude_models
+        #: billing route: the ClaudeModel tuple Claude Code last listed.
+        self._claude_catalogs = {}
+        self._claude_status = {}
+        self._claude_requests = {}
+        #: A pinned Claude version chosen in About models, offered in Model.
+        self._claude_pinned = ""
+        self._model_details_dialog = None
+        self._model_fetch_status = {}
+        self._model_requests = {}
+        self._copilot_model_request = 0
+        #: (value, label) of each item in Model and in Effort, so a choice is
+        #: read and kept by its value, never by where it is in the list.
+        self._model_entries = []
+        self._effort_entries = []
         self._api_models = ()
         self._api_models_requested = False
         # Takes a folder off the recent list for good (#215): True if it did.
@@ -412,20 +540,20 @@ class NewSessionDialog(wx.Dialog):
         self._provider = provider if provider in self._providers else self._providers[0]
         self.provider_choice = None
         self._control_provider = "claude"
-        self._claude_choices = None
         self._load_rules = load_rules
         self._rules_for = None
         self._rule_count = None
         self._rules_error = ""
         self._codex_models = ()
-        self._copilot_mode_choice = 0
         #: The Copilot modes offered: agent only for a chat made to join an
         #: agent conversation (#424).
         self._copilot_modes = COPILOT_SESSION_MODES if copilot_plan else COPILOT_SESSION_MODES[:1]
         #: (value, label) of each model Copilot last offered (#352).
         self._copilot_models = tuple(copilot_models)
-        self._copilot_choice = 0
-        self._codex_choices = (0, 0, 0 if continue_from else 1)
+        #: provider: (model value, effort value, permission mode's index) to
+        #: put back on switching back to it. None: Claude's, from the form.
+        self._saved_choices = {"claude": None, "codex": ("", "", 0 if continue_from else 1),
+                               "copilot": ("", "", 0)}
         self._codex_model_error = False
         self._codex_models_loaded = False
         if len(self._providers) > 1:
@@ -537,20 +665,25 @@ class NewSessionDialog(wx.Dialog):
 
         self.model_label = wx.StaticText(self, label="Mo&del:")
         grid.Add(self.model_label, 0, wx.ALIGN_CENTER_VERTICAL)
-        self.model = wx.Choice(self, choices=[
-            label for _v, label in models_for("subscription", self._claude_plan)])
+        self.model = wx.Choice(self)
         set_accessible_name(self.model, "Model")
-        self.model.SetSelection(0)  # Claude Code's own default
-        self.model.Bind(wx.EVT_CHOICE, self._on_codex_model)
+        self.model.Bind(wx.EVT_CHOICE, self._on_model)
         grid.Add(self.model, 1, wx.EXPAND)
+        # L: the form's other fields have every earlier letter of the label.
+        self.about_models_btn = wx.Button(self, label="About mode&ls...")
+        self.about_models_btn.Bind(wx.EVT_BUTTON, lambda e: self.on_about_models())
+        grid.Add((0, 0))
+        grid.Add(self.about_models_btn, 0)
 
         # Effort (#189). What it does is in the note below, with permissions.
         self.effort_label = wx.StaticText(self, label="&Effort:")
         grid.Add(self.effort_label, 0, wx.ALIGN_CENTER_VERTICAL)
-        self.effort_choice = wx.Choice(self, choices=[label for _v, label in EFFORTS])
+        self.effort_choice = wx.Choice(self)
         set_accessible_name(self.effort_choice, "Effort")
-        self.effort_choice.SetSelection(0)  # Claude Code's own setting
         grid.Add(self.effort_choice, 1, wx.EXPAND)
+        # Claude Code's own default model and effort to start with.
+        self._set_model_entries(self._claude_entries(), "")
+        self._set_effort_entries(self._claude_effort_entries(""), "")
 
         self.mode_label = wx.StaticText(self, label="Permission m&ode:")
         grid.Add(self.mode_label, 0, wx.ALIGN_CENTER_VERTICAL)
@@ -643,7 +776,9 @@ class NewSessionDialog(wx.Dialog):
         if self._provider in ("codex", "copilot"):
             self._on_provider()
         if load_models is not None and "codex" in self._providers:
-            wx.CallAfter(load_models, self._set_codex_models)
+            wx.CallAfter(self._request_model_catalog, "subscription")
+        if load_claude_models is not None and "claude" in self._providers:
+            wx.CallAfter(self._request_claude_models, "subscription")
         # Continuing, the folder is fixed: start at the first thing to type.
         wx.CallAfter(self._focus_first)
 
@@ -816,9 +951,14 @@ class NewSessionDialog(wx.Dialog):
         """A label's Alt key only while its control is on (#515). A turned-off
         control can't take focus, so Windows gave its key to the next one that
         could: under Copilot, Alt+E and Alt+D went to Permission mode. A screen
-        reader also reported the key, from the label before the control."""
+        reader also reported the key, from the label before the control.
+
+        IsThisEnabled, not IsEnabled: while About models is open, Windows
+        disables this whole dialog, and IsEnabled then says every control is
+        off, so a list read meanwhile took Model's and Effort's keys away for
+        good (#843, found in acceptance testing of 0.6.6 bld01)."""
         for label, control, text in self._keyed_labels:
-            wanted = text if control.IsEnabled() else text.replace("&", "")
+            wanted = text if control.IsThisEnabled() else text.replace("&", "")
             if label.GetLabel() != wanted:
                 label.SetLabel(wanted)
 
@@ -1052,6 +1192,9 @@ class NewSessionDialog(wx.Dialog):
     def _on_ok(self, _event):
         if self._making:
             return
+        if self.model.GetSelection() == wx.NOT_FOUND:
+            self._warn("Choose a model before starting. The previous model is no longer in the list.", self.model)
+            return
         folder = self.folder.GetValue().strip()
         if not folder or not os.path.isdir(folder):
             self._warn("That folder doesn't exist. Choose an existing folder.", self.folder)
@@ -1150,19 +1293,9 @@ class NewSessionDialog(wx.Dialog):
         index = self.mode.GetSelection()
         mode = PERMISSION_MODES[index][0] if 0 <= index < len(PERMISSION_MODES) \
             else DEFAULT_PERMISSION_MODE
-        index = self.model.GetSelection()
-        models = self._claude_models()  # Fable on API credits (#658) or the plan (#722)
-        model = models[index][0] if 0 <= index < len(models) else ""
-        if self.provider() in ('codex', 'codex-api'):
-            mode = DEFAULT_PERMISSION_MODE
-            index = self.model.GetSelection() - (0 if self.billing() == 'api' else 1)
-            choices = self._codex_route_models()
-            model = choices[index].model if 0 <= index < len(choices) else ""
-        elif self.provider() == "copilot":
-            mode = DEFAULT_PERMISSION_MODE  # it always asks
-            index = self.model.GetSelection() - 1
-            model = (self._copilot_models[index][0]
-                     if 0 <= index < len(self._copilot_models) else "")
+        model = self._model_id() or ""
+        if self.provider() != "claude":
+            mode = DEFAULT_PERMISSION_MODE  # Codex's are codex_policy; Copilot always asks
         return folder, title, mode, message, model
 
     def copilot_mode(self) -> str:
@@ -1217,18 +1350,12 @@ class NewSessionDialog(wx.Dialog):
             from ..openai_prices import model_choices
             if self._load_api_models is not None and not self._api_models_requested:
                 self._api_models_requested = True
-                wx.CallAfter(self._load_api_models, self._set_api_models)
+                wx.CallAfter(self._request_model_catalog, "api")
             return model_choices(self._api_models)
         return self._codex_models
 
     def _set_api_models(self, models, error):
-        if not self or self.IsBeingDeleted():
-            return
-        self._api_models = () if error else tuple(models)
-        if self.billing() == 'api':
-            self._on_charge()
-            self._feedback('OpenAI API model choices are available.' if not error else
-                           'OpenAI API model choices could not be loaded; dated choices remain available.')
+        self._models_received("api", models, error)
 
     def _claude_note(self) -> str:
         note = (CONTINUE_NOTE + "\n\n" + permission_note()) if self.continuing \
@@ -1247,29 +1374,22 @@ class NewSessionDialog(wx.Dialog):
     def _on_charge(self):
         """API credits offer Fable; the subscription does on a plan with it
         (#658, #722). The model chosen stays chosen if it's on both lists."""
-        if self.provider() in ('codex', 'codex-api'):
-            old_models, old_paid = getattr(self, '_display_codex_models', ((), False))
-            old_index = self.model.GetSelection() - (0 if old_paid else 1)
-            old = old_models[old_index].model if 0 <= old_index < len(old_models) else ''
-            old_effort = self.effort_choice.GetStringSelection()
-            self._on_provider()
-            models = self._codex_route_models()
-            selected = next((i for i, choice in enumerate(models) if choice.model == old), 0)
-            self.model.SetSelection(selected if self.billing() == 'api' else
-                                    selected + 1 if models and old else 0)
-            self._on_codex_model()
-            efforts = list(self.effort_choice.GetStrings())
-            self.effort_choice.SetSelection(efforts.index(old_effort) if old_effort in efforts else 0)
-            if models and models[selected].model != old:
-                self._feedback('Model changed to ' + models[selected].label + '.')
-            return
-        models = self._claude_models()
-        index = self.model.GetSelection()
-        before = self.model.GetString(index) if 0 <= index < self.model.GetCount() else ""
-        labels = [label for _v, label in models]
-        self.model.Set(labels)
-        self.model.SetSelection(labels.index(before) if before in labels else 0)
-        self.note.SetValue(self._claude_note())
+        old, effort = self._model_id(), self._effort_value()
+        # Rebuilt from the same choices, kept by value: a model on both
+        # routes' lists stays chosen.
+        self._on_provider()
+        if old == self._model_id():
+            self._say_effort_change(effort)
+        if self._model_id() is None and self._model_entries:
+            # Not on this route's list (Fable leaving with API credits, a
+            # subscription-only Codex model): the first choice instead.
+            self.model.SetSelection(0)
+            self._on_model()
+        if old is not None and self._model_id() not in (None, old):
+            # Codex's default isn't on the API list either: said, as any change.
+            self._feedback('Model changed to ' + self.model.GetStringSelection() + '.')
+        if self.provider() == "claude" and self.billing() not in self._claude_requests:
+            self._request_claude_models(self.billing())
 
     def _on_provider(self, _event=None):
         wx.CallAfter(self._refresh_rules)
@@ -1284,26 +1404,26 @@ class NewSessionDialog(wx.Dialog):
         if previous != provider:
             self._chat_options, self._chat_folders = saved.get(provider, (ChatOptions(), []))
             self._update_chat_options_summary()
-        if self._control_provider == "claude":
-            self._claude_choices = (self.model.GetSelection(), self.effort_choice.GetSelection(), self.mode.GetSelection())
-        elif self._control_provider in ('codex', 'codex-api'):
-            self._codex_choices = (self.model.GetSelection(), self.effort_choice.GetSelection(), self.mode.GetSelection())
-        elif self._control_provider == "copilot":
-            self._copilot_mode_choice = max(self.mode.GetSelection(), 0)
-            self._copilot_choice = max(self.model.GetSelection(), 0)
+        # Kept by value: a list read again meanwhile may have moved them.
+        kept = "codex" if self._control_provider in ('codex', 'codex-api') else self._control_provider
+        model = self._model_id()
+        if model is None:
+            # A model that's gone stays the one asked for, so coming back
+            # still asks for a replacement rather than quietly taking another.
+            model = (self._saved_choices.get(kept) or (None,))[0]
+        self._saved_choices[kept] = (model, self._effort_value(), max(self.mode.GetSelection(), 0))
+        model, effort, mode_index = self._saved_choices[
+            "codex" if provider in ('codex', 'codex-api') else provider] or ("", "", None)
         if provider == "copilot":
             # The models Copilot last offered; effort is Copilot's own. Shown,
             # not hidden, so the dialog keeps its shape and says so.
-            self.effort_choice.Set(["Copilot's own setting"])
-            self.effort_choice.SetSelection(0)
-            self.effort_choice.Disable()
-            self.model.Set(["Copilot's configured model"]
-                           + [label for _value, label in self._copilot_models])
-            self.model.SetSelection(min(self._copilot_choice, len(self._copilot_models)))
-            self.model.Enable(bool(self._copilot_models))
+            self._set_effort_entries([("", "Copilot's own setting")], "", enabled=False)
+            found = self._set_model_entries(
+                [("", "Copilot's configured model")] + list(self._copilot_models), model)
+            self.model.Enable(bool(self._copilot_models) or not found)
             # Agent or plan mode; both ask before acting (copilot_runtime).
             self.mode.Set([label for _value, label in self._copilot_modes])
-            self.mode.SetSelection(min(self._copilot_mode_choice, len(self._copilot_modes) - 1))
+            self.mode.SetSelection(min(mode_index, len(self._copilot_modes) - 1))
             self.mode.Enable(len(self._copilot_modes) > 1)
             self.note.SetValue(COPILOT_NOTE)
             if self.continuing:
@@ -1313,22 +1433,19 @@ class NewSessionDialog(wx.Dialog):
                 self.note.SetValue(note + "\n\n" + COPILOT_NOTE)
         elif provider in ('codex', 'codex-api'):
             # "Codex's default", as Change Effort and Properties say it (#596).
-            models = self._codex_route_models()
             paid = self.billing() == 'api'
-            self._display_codex_models = (models, paid)
-            self.model.Set(([] if paid else [CODEX_DEFAULT]) + [choice.label for choice in models])
-            self.model.SetSelection(min(self._codex_choices[0], max(0, self.model.GetCount()-1)))
-            self.model.Enable(bool(models))
-            self._on_codex_model()
-            self.effort_choice.SetSelection(min(self._codex_choices[1], self.effort_choice.GetCount() - 1))
+            found = self._set_model_entries(self._codex_entries(), model)
+            self.model.Enable(bool(self._codex_route_models()) or not found)
+            entries = self._codex_effort_entries(self._model_id())
+            self._set_effort_entries(entries, effort, enabled=len(entries) > 1)
             from .permission_hosts import CODEX_REVIEW_MODES, CODEX_REVIEW_NOTE
             modes = CODEX_REVIEW_MODES[:2] if paid else CODEX_REVIEW_MODES
             self.mode.Set([label for value, label in modes])
             if paid:
-                previous = CODEX_REVIEW_MODES[min(self._codex_choices[2], len(CODEX_REVIEW_MODES)-1)][0]
+                previous = CODEX_REVIEW_MODES[min(mode_index, len(CODEX_REVIEW_MODES)-1)][0]
                 selected = next((i for i, (value, label) in enumerate(modes) if value[:2] == previous[:2]), 0)
             else:
-                selected = min(self._codex_choices[2], len(modes)-1)
+                selected = min(mode_index, len(modes)-1)
             self.mode.SetSelection(selected)
             self.mode.Enable()
             self.note.SetValue("Codex uses your ChatGPT sign-in. Choose a model and effort level, "
@@ -1352,13 +1469,17 @@ class NewSessionDialog(wx.Dialog):
                 if self.continuing:
                     self.note.SetValue('The first message sends a text copy of the earlier conversation.\n\n' + self.note.GetValue())
         else:
-            for control, choices, selected in zip((self.model, self.effort_choice, self.mode),
-                    ([label for value, label in self._claude_models()],
-                     [label for value, label in EFFORTS],
-                     [label for value, label in PERMISSION_MODES]), self._claude_choices or (0, 0, 0)):
-                control.Set(choices)
-                control.SetSelection(min(selected, len(choices) - 1))
-                control.Enable()
+            self._set_model_entries(self._claude_entries(), model)
+            if self._model_id() is None:
+                self.model.SetSelection(0)  # never nothing: the default is always there
+            self.model.Enable()
+            entries = self._claude_effort_entries(self._model_id())
+            self._set_effort_entries(entries, effort, enabled=len(entries) > 1)
+            self.mode.Set([label for value, label in PERMISSION_MODES])
+            self.mode.SetSelection(
+                [v for v, _l in PERMISSION_MODES].index(DEFAULT_PERMISSION_MODE)
+                if mode_index is None else min(mode_index, len(PERMISSION_MODES) - 1))
+            self.mode.Enable()
             self.note.SetValue(self._claude_note())
         self._control_provider = provider
         self._sync_charge()
@@ -1422,24 +1543,132 @@ class NewSessionDialog(wx.Dialog):
         """The ``--effort`` chosen, "" for Claude Code's own setting (#189)."""
         if self.provider() == "copilot":
             return ""
-        if self.provider() in ('codex', 'codex-api'):
-            model = self.model.GetSelection() - (0 if self.billing() == 'api' else 1)
-            effort = self.effort_choice.GetSelection() - 1
-            models = self._codex_route_models()
-            choices = models[model].efforts if 0 <= model < len(models) else ()
-            return choices[effort] if 0 <= effort < len(choices) else ""
-        index = self.effort_choice.GetSelection()
-        return EFFORTS[index][0] if 0 <= index < len(EFFORTS) else ""
+        return self._effort_value()
 
-    def _on_codex_model(self, _event=None):
-        if self.provider() not in ('codex', 'codex-api'):
-            return
-        index = self.model.GetSelection() - (0 if self.billing() == 'api' else 1)
-        models = self._codex_route_models()
-        efforts = models[index].efforts if 0 <= index < len(models) else ()
-        self.effort_choice.Set([CODEX_DEFAULT] + [codex_effort_label(value) for value in efforts])
-        self.effort_choice.SetSelection(0)
-        self.effort_choice.Enable(bool(efforts))
+    # -- Model and Effort, by value (#843)
+
+    def _set_model_entries(self, entries, selected):
+        """Fill Model with ``entries`` ((value, label), …) and choose
+        ``selected`` in it. A value no longer offered leaves nothing chosen,
+        so Start asks for a replacement rather than starting on another
+        model; "" (the provider's default) falls back to the first entry."""
+        self._model_entries = list(entries)
+        _refill(self.model, [label for _value, label in self._model_entries])
+        values = [value for value, _label in self._model_entries]
+        if selected in values:
+            index = values.index(selected)
+        elif not selected and values:
+            index = 0
+        else:
+            index = wx.NOT_FOUND
+        if self.model.GetSelection() != index:
+            self.model.SetSelection(index)
+        return index != wx.NOT_FOUND
+
+    def _set_effort_entries(self, entries, selected, enabled=True):
+        """Fill Effort, keeping ``selected`` if it's still offered."""
+        self._effort_entries = list(entries)
+        _refill(self.effort_choice, [label for _value, label in self._effort_entries])
+        values = [value for value, _label in self._effort_entries]
+        index = values.index(selected) if selected in values else 0
+        if self.effort_choice.GetSelection() != index:
+            self.effort_choice.SetSelection(index)
+        if self.effort_choice.IsThisEnabled() != enabled:
+            self.effort_choice.Enable(enabled)
+
+    def _refresh_model_controls(self):
+        """Model and Effort again from the lists as they are now, keeping the
+        choices by value, and nothing else: a list that arrives while you're
+        in the form leaves its other fields, and the note, as they are."""
+        provider, model, effort = self.provider(), self._model_id(), self._effort_value()
+        if model is None:
+            model = (self._saved_choices.get(provider) or (None,))[0]
+        if provider == "claude":
+            self._set_model_entries(self._claude_entries(), model)
+            if self._model_id() is None:
+                self.model.SetSelection(0)
+            entries = self._claude_effort_entries(self._model_id())
+            self._set_effort_entries(entries, effort, enabled=len(entries) > 1)
+        elif provider == "copilot":
+            found = self._set_model_entries(
+                [("", "Copilot's configured model")] + list(self._copilot_models), model)
+            self.model.Enable(bool(self._copilot_models) or not found)
+        self._sync_access_keys()
+
+    def _say_effort_change(self, before):
+        """Said when Effort had to leave the level chosen (#843): the model
+        chosen doesn't take it, or another route's list arrived."""
+        after = self._effort_value()
+        if before and after != before:
+            old = (codex_effort_label(before) if self.provider() in ('codex', 'codex-api')
+                   else EFFORT_LABELS.get(before, before))
+            self._feedback(f"Effort changed to {self.effort_choice.GetStringSelection()}: "
+                           f"{self.model.GetStringSelection()} doesn't offer {old}.")
+
+    def _model_id(self):
+        """The chosen model's value ("" for the provider's default), or None
+        when nothing is chosen."""
+        index = self.model.GetSelection()
+        return self._model_entries[index][0] if 0 <= index < len(self._model_entries) else None
+
+    def _effort_value(self) -> str:
+        index = self.effort_choice.GetSelection()
+        return self._effort_entries[index][0] if 0 <= index < len(self._effort_entries) else ""
+
+    def _claude_catalog(self, billing=None):
+        return self._claude_catalogs.get(billing or self.billing(), ())
+
+    def _claude_entries(self):
+        """Claude's Model items: the family aliases this billing and plan
+        offer (#658, #722), each with the version Claude Code says it is
+        now, and a pinned version chosen in About models (#843)."""
+        by_value = {m.value: m for m in self._claude_catalog()}
+        entries = []
+        for value, label in self._claude_models():
+            found = by_value.get(value)
+            version = model_spoken(found.resolved) if found is not None and found.resolved else ""
+            if version and value:
+                label = f"{label} (currently {version})"
+            elif version:
+                label = f"Default (your Claude Code setting, currently {version})"
+            entries.append((value, label))
+        pinned = self._claude_pinned
+        if pinned and pinned not in dict(entries) and \
+                model_offered(pinned, self.billing(), self._claude_plan):
+            entries.append((pinned, model_spoken(pinned)))
+        return entries
+
+    def _claude_effort_entries(self, model):
+        """Effort's items for Claude ``model``: the levels Claude Code says it
+        takes, or every level when it hasn't said (#843)."""
+        found = next((m for m in self._claude_catalog() if m.value == model), None)
+        if found is None:
+            return list(EFFORTS)
+        if not found.efforts:
+            return [("", "Not offered for this model")]
+        return [EFFORTS[0]] + [(value, EFFORT_LABELS[value]) for value in found.efforts]
+
+    def _codex_entries(self):
+        paid = self.billing() == 'api'
+        return ([] if paid else [("", CODEX_DEFAULT)]) + \
+            [(choice.model, choice.label) for choice in self._codex_route_models()]
+
+    def _codex_effort_entries(self, model):
+        found = next((m for m in self._codex_route_models() if m.model == model), None)
+        efforts = found.efforts if found is not None else ()
+        return [("", CODEX_DEFAULT)] + [(value, codex_effort_label(value)) for value in efforts]
+
+    def _on_model(self, _event=None):
+        """A model chosen: Effort offers what that model takes, keeping the
+        level chosen if it's still there."""
+        provider, model, effort = self.provider(), self._model_id(), self._effort_value()
+        if provider in ('codex', 'codex-api'):
+            entries = self._codex_effort_entries(model)
+            self._set_effort_entries(entries, effort, enabled=len(entries) > 1)
+        elif provider == "claude":
+            entries = self._claude_effort_entries(model or "")
+            self._set_effort_entries(entries, effort, enabled=len(entries) > 1)
+        self._say_effort_change(effort)
         self._sync_access_keys()
 
     def _saved_rules_note(self):
@@ -1467,18 +1696,209 @@ class NewSessionDialog(wx.Dialog):
         self._load_rules(folder, done)
 
     def _set_codex_models(self, models, error):
-        # An asynchronous catalog can arrive after Cancel/Destroy. It must not
-        # change focus, resurrect the dialog or touch a dead native window.
+        self._models_received("subscription", models, error)
+
+    # -- About models (#843)
+
+    def _model_info_choices(self):
+        """What About models lists for the chosen provider and billing: the
+        Model items, and for Claude the pinned versions Claude Code lists
+        that this billing and plan may use (#722)."""
+        from ..model_details import describe_models
+        from ..providers.codex_models import CodexModel
+        provider, billing = self.provider(), self.billing()
+        if provider in ("codex", "codex-api"):
+            choices = tuple(self._codex_route_models())
+            if billing != "api":
+                choices = (CodexModel("", CODEX_DEFAULT, (), "", False),) + choices
+            return describe_models(provider, billing, choices)
+        if provider == "copilot":
+            return describe_models(provider, billing,
+                                   (("", "Copilot's configured model"),) + self._copilot_models)
+        catalog = self._claude_catalog()
+        # The family names, then the pinned versions in Claude Code's order:
+        # one chosen with Use selected model keeps its place, so the list
+        # reads the same each time it opens (bld01's acceptance test).
+        model_entries = self._claude_entries()
+        entries = [(value, label) for value, label in model_entries if not is_pinned_model(value)]
+        offered = dict(entries)
+        pinned = [m.value for m in catalog if m.value and m.value not in offered
+                  and model_offered(m.value, billing, self._claude_plan)]
+        if self._claude_pinned and self._claude_pinned in dict(model_entries) \
+                and self._claude_pinned not in pinned:
+            pinned.append(self._claude_pinned)
+        entries += [(value, model_spoken(value)) for value in pinned]
+        return describe_models("claude", billing, entries, catalog=catalog)
+
+    def _model_info_status(self):
+        provider, billing = self.provider(), self.billing()
+        if provider == "claude":
+            return self._claude_status.get(billing) or (
+                "Asking Claude Code for its models. The built-in choices are here meanwhile."
+                if self._load_claude_models is not None and billing in self._claude_requests
+                else "The built-in choices. Claude Code's own list isn't available here.")
+        if provider == "copilot":
+            if not self._copilot_models:
+                return ("No Copilot model list is saved yet, so only Copilot's configured model "
+                        "is offered. Copilot lists its models when a chat starts: start a "
+                        "Copilot chat, then Refresh here.")
+            return ("The models Copilot offered its latest chat here. Refresh reads that list "
+                    "again; it doesn't start a chat.")
+        loader = self._load_api_models if billing == "api" else self._load_models
+        return self._model_fetch_status.get(billing,
+            "Asking Codex for its models. Codex's default is here meanwhile." if loader
+            else "Codex's own list isn't available here.")
+
+    def _models_received(self, billing, models, error):
+        """A Codex list arrived. A failed read keeps the list there was; the
+        choices are kept by value, so a reordered list keeps them."""
         if not self or self.IsBeingDeleted():
             return
-        self._codex_models = () if error else tuple(models)
-        self._codex_model_error = error
-        self._codex_models_loaded = True
-        if self.provider() in ('codex', 'codex-api'):
+        if not error:
+            if billing == "api":
+                self._api_models = tuple(models)
+            else:
+                self._codex_models = tuple(models)
+            self._model_fetch_status[billing] = (
+                f"Codex's list, read at {_clock()}. Codex may send a list it saved earlier. "
+                "A model missing here may need a newer Codex, or isn't offered to this account.")
+        else:
+            self._model_fetch_status[billing] = (
+                "Codex's list couldn't be read, so the list from before is still here.")
+        if billing == "subscription":
+            self._codex_models_loaded = True
+            self._codex_model_error = bool(error)
+        # Rebuilt after a failure too, for the note's word on it.
+        self._after_list_read(self.provider() in ("codex", "codex-api")
+                              and self.billing() == billing, True)
+        if (self.provider() in ("codex", "codex-api") and self.billing() == billing
+                and self.IsShown() and self._model_details_dialog is None):
+            self._feedback("Codex model choices are available." if not error
+                           else "Codex's model list couldn't be read. Previous choices remain available.")
+
+    def _after_list_read(self, active, changed):
+        """Show a list just read, if it's for what the form shows now, and
+        keep About models in step with it."""
+        if not active:
+            return
+        before, effort = self._model_id(), self._effort_value()
+        if changed:
+            if self.provider() in ("codex", "codex-api"):
+                self._on_provider()  # its note says whether the list loaded
+            else:
+                self._refresh_model_controls()
+            if before and self._model_id() is None:
+                self._feedback("The chosen model is no longer offered. "
+                               "Choose another before starting.")
+            else:
+                self._say_effort_change(effort)
+        dialog = self._model_details_dialog
+        if dialog:
+            dialog.update_models(self._model_info_choices(), dialog.browsing(),
+                                 self._model_info_status())
+
+    def _request_model_catalog(self, billing, done=None):
+        loader = self._load_api_models if billing == "api" else self._load_models
+        if loader is None:
+            if done:
+                done(self._model_info_choices(), self._model_info_status())
+            return
+        generation = self._model_requests.get(billing, 0) + 1
+        self._model_requests[billing] = generation
+
+        def received(models, error):
+            if not self or self.IsBeingDeleted() or self._model_requests.get(billing) != generation:
+                return
+            self._models_received(billing, models, error)
+            if done:
+                done(self._model_info_choices(), self._model_info_status())
+        loader(received)
+
+    def _request_claude_models(self, billing, done=None, use_kept=True):
+        """Ask Claude Code which models a chat charged ``billing`` has (#843):
+        no turn, nothing sent. ``done`` (About models' Refresh) hears only
+        the fresh answer, not a kept one."""
+        generation = self._claude_requests.get(billing, 0) + 1
+        self._claude_requests[billing] = generation
+        if self._load_claude_models is None:
+            if done:
+                done(self._model_info_choices(), self._model_info_status())
+            return
+
+        def received(models, read_at, error):
+            if not self or self.IsBeingDeleted() or self._claude_requests.get(billing) != generation:
+                return
+            if models:
+                self._claude_catalogs[billing] = tuple(models)
+                stamp = _clock(read_at) if read_at else _clock()
+                self._claude_status[billing] = (
+                    f"Claude Code's own list, read at {stamp}. The versions and effort levels "
+                    "are what Claude Code reported.")
+            if error:
+                self._claude_status[billing] = (
+                    "Claude Code's list couldn't be read just now. " +
+                    ("The list from before is still here." if models else
+                     "The built-in choices are here instead."))
+            self._after_list_read(self.provider() == "claude" and self.billing() == billing,
+                                  bool(models))
+            if done and (error or not use_kept):
+                done(self._model_info_choices(), self._model_info_status())
+        folder = self.folder.GetValue().strip()
+        self._load_claude_models(billing, folder, received, use_kept)
+
+    def _refresh_model_info(self, done):
+        provider, billing = self.provider(), self.billing()
+        if provider in ("codex", "codex-api"):
+            self._request_model_catalog(billing, done)
+        elif provider == "claude":
+            self._request_claude_models(billing, done, use_kept=False)
+        elif provider == "copilot" and self._load_copilot_models is not None:
+            self._copilot_model_request += 1
+            generation = self._copilot_model_request
+
+            def received(models, error):
+                if not self or self.IsBeingDeleted() or generation != self._copilot_model_request:
+                    return
+                if not error:
+                    self._copilot_models = tuple(models)
+                self._after_list_read(self.provider() == "copilot", not error)
+                if self.provider() == "copilot":
+                    done(self._model_info_choices(),
+                         ("Copilot's saved list couldn't be read. " if error else "")
+                         + self._model_info_status())
+            self._load_copilot_models(received)
+        else:
+            done(self._model_info_choices(), self._model_info_status())
+
+    def on_about_models(self):
+        """About models (#843): every model the chosen provider offers, with
+        what it's for and what it takes; Use selected model chooses it."""
+        dialog = ModelDetailsDialog(self, self.provider().capitalize(), self._model_info_choices(),
+                                    self._model_id(), self._model_info_status(),
+                                    self._refresh_model_info, self._feedback)
+        self._model_details_dialog = dialog
+        try:
+            if dialog.ShowModal() == wx.ID_OK and dialog.chosen is not None:
+                self._choose_model(dialog.chosen)
+        finally:
+            self._model_details_dialog = None
+            dialog.Destroy()
+        self.about_models_btn.SetFocus()
+
+    def _choose_model(self, model):
+        """Put ``model``, chosen in About models, in Model: a pinned Claude
+        version is added to Model's list for it."""
+        if self.provider() == "claude" and model not in dict(self._model_entries):
+            self._claude_pinned = model
             self._on_provider()
-            if self.IsShown():
-                self._feedback("Codex model choices are available." if self._codex_models else
-                               "Codex model choices are unavailable. Codex's defaults remain available.")
+        values = [value for value, _label in self._model_entries]
+        if model not in values:
+            return
+        changed = model != self._model_id()
+        self.model.SetSelection(values.index(model))
+        if changed:
+            self._on_model()
+        self._feedback("Model selected: " + self._model_entries[values.index(model)][1] + ".")
 
 
 class GitHubRepoDialog(wx.Dialog):

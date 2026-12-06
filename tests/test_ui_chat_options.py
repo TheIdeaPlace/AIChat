@@ -225,10 +225,10 @@ def test_alt_keys_come_back_once_codexs_models_load(frame, folder):
         assert _keys(dialog)["model"] == "Mo&del:"
         assert _keys(dialog)["effort"] == "Effort:"  # the configured model has no list of its own
         dialog.model.SetSelection(1)
-        dialog._on_codex_model()
+        dialog._on_model()
         assert _keys(dialog)["effort"] == "&Effort:"
         dialog.model.SetSelection(0)
-        dialog._on_codex_model()
+        dialog._on_model()
         assert _keys(dialog)["effort"] == "Effort:"
     finally:
         dialog.Destroy()

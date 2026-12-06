@@ -734,8 +734,8 @@ class CodexApiProvider(CodexProvider):
 
     def model_choices(self):
         from ..openai_prices import model_choices
-        from .codex_models import read_models
-        return model_choices(read_models(self.connection))
+        from .codex_models import read_picker_models
+        return model_choices(read_picker_models(self.connection))
 
     def usage_lines(self, session):
         self._check(session)

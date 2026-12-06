@@ -71,7 +71,9 @@ from ..claude_cli import (DEFAULT_PERMISSION_MODE, EFFORT_NOTE, EFFORTS, FILE_ED
                           describe_elapsed, effort_label, mode_label, model_label,
                           model_matches, model_spoken, models_for, new_session_id,
                           normalize_permission_mode, CHROME_API, CHROME_OFF, CHROME_ON,
-                          fable_in_plan, model_allowed, overage_paused, paused_family,
+                          fable_in_plan, is_pinned_model, model_allowed, model_family,
+                          overage_paused,
+                          paused_family,
                           using_overage)
 from .. import codex_long_messages, reply_costs, sound_events
 from ..billing import COST_NOT_KNOWN, cost_more, cost_sentence
@@ -2359,8 +2361,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         billing = own.billing if own is not None else (billing or "subscription")
         models = models_for(billing, self.claude_plan)
         if own is not None and own.model and own.model not in dict(models) \
-                and model_allowed(own.model, billing):
+                and model_family(own.model) == "fable":
+            # Only for Fable (#722): a pinned version of another family is
+            # added below, without bringing Fable with it (#843).
             models = models_for("api")
+        if own is not None and is_pinned_model(own.model) and own.model not in dict(models):
+            # A pinned version chosen in About models (#843) stays on the list.
+            models = list(models) + [(own.model, model_spoken(own.model))]
         return models
 
     def _note_limits(self, session_id: str, info: dict, model: Optional[str] = None):
@@ -5203,7 +5210,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                                      # Fable too for a chat on API credits
                                      # (#658), and on a plan with Fable (#722).
                                      self._claude_models(own), own.model,
-                                     now_label=model_label(own.model))
+                                     now_label=self._model_said(own.model))
         if model is None:
             return
         # own's id, not info's: Claude may have given the session another id
@@ -5220,16 +5227,22 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             if problem is not None:
                 if problem:
                     wx.MessageBox(problem, APP_NAME, wx.OK | wx.ICON_WARNING, self)
-                self._feedback(f"{info.title} now uses {model_label(model)}, from its next turn.")
+                self._feedback(f"{info.title} now uses {self._model_said(model)}, from its next turn.")
                 return
             if allow:
                 runner.allow_overage = True
         # A running turn changes model too, if Claude Code takes it (#468).
         self._live_change(info, own, lambda runner, done: runner.set_model(model, done),
-                          f"{info.title} now uses {model_label(model)}, now and for later turns.",
-                          f"{info.title} now uses {model_label(model)}, "
+                          f"{info.title} now uses {self._model_said(model)}, now and for later turns.",
+                          f"{info.title} now uses {self._model_said(model)}, "
                           f"{self._from_next_turn(own)}.",
-                          f"{info.title} now uses {model_label(model)}, from its next turn.")
+                          f"{info.title} now uses {self._model_said(model)}, from its next turn.")
+
+    @staticmethod
+    def _model_said(model: str) -> str:
+        """A chat's model as Change Model says it: a pinned version by its
+        name ("Opus 4.8", #843), as New Session lists it."""
+        return model_spoken(model) if is_pinned_model(model) else model_label(model)
 
     def on_change_permission_mode(self, info: Optional[SessionInfo] = None):
         """Chat, Chat Settings, Change Permission Mode (Ctrl+Shift+O, #189): the mode this
@@ -5794,13 +5807,15 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                              "load_models": self._load_codex_models if codex_available else None,
                              "load_api_models": self._load_codex_api_models if codex_available else None,
                              "load_rules": self._load_codex_rules if codex_available else None,
-                             "copilot_models": self._copilot_models() if copilot_available else ()}
+                             "copilot_models": self._copilot_models() if copilot_available else (),
+                             "load_copilot_models": lambda done: self._codex_work(self._copilot_models, done)}
                             if codex_available or copilot_available else {})
         dialog = NewSessionDialog(self, root, recent=recent, projects_root=root,
                                   feedback=self._feedback,
                                   clone_root=str(platform_paths.clone_root()),
                                   remove_recent=self._remove_recent_folder,
                                   load_chat_choices=self._load_chat_choices,
+                                  load_claude_models=self._load_claude_models,
                                   # Charge to, once a key exists (#658); never
                                   # for an agent conversation's chat, which is
                                   # always on the subscription for now.
@@ -6169,7 +6184,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             dialog = NewSessionDialog(self, info.cwd, continue_from=info.title,
                                       providers=("copilot",), provider="copilot",
                                       source_state=info.state, feedback=self._feedback,
-                                      copilot_models=self._copilot_models())
+                                      copilot_models=self._copilot_models(),
+                                      load_copilot_models=lambda done: self._codex_work(self._copilot_models, done))
             try:
                 if dialog.ShowModal() != wx.ID_OK:
                     return
@@ -6205,6 +6221,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return
         dialog = NewSessionDialog(self, info.cwd, continue_from=info.title,
                                   load_chat_choices=self._load_chat_choices,
+                                  load_claude_models=self._load_claude_models,
                                   feedback=self._feedback,
                                   api_key=self._has_api_key())  # Charge to (#658)
         try:
@@ -6986,6 +7003,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             if parser is not None and getattr(parser, "init_body", None):
                 # Its agents and output styles too, for Chat Options (#468).
                 self._remember_chat_choices(self._runners[session_id].cwd, parser.init_body)
+                # And its models, for New Session (#843), by how it's charged.
+                try:
+                    self._remember_claude_models(
+                        getattr(self._runners[session_id], "billing", "subscription"),
+                        parser.init_body)
+                except Exception:  # noqa: BLE001 - never at the cost of the reply
+                    pass
             if is_open_now:
                 # The reply is announced next; activity not yet spoken is
                 # older news, and its last text is that same reply.
