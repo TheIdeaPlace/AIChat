@@ -13,6 +13,7 @@ written once you leave it.
 """
 from __future__ import annotations
 
+from datetime import date
 from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 import wx
@@ -39,13 +40,14 @@ def _key(message: ChatMessage) -> tuple:
     return message.text, message.kind == TOOL
 
 
-def row_text(message: ChatMessage, text: str, fields: Sequence[str]) -> str:
+def row_text(message: ChatMessage, text: str, fields: Sequence[str],
+             said_time: Callable[[str], str] = spoken_time) -> str:
     """A row with ``text`` as its message and the other ``fields`` around it.
-    The time is worked out only when it's shown."""
+    The time is worked out only when it's shown, by ``said_time``."""
     parts = {MESSAGE_FIELD_SPEAKER: message.label, MESSAGE_FIELD_TEXT: text,
              MESSAGE_FIELD_COST: message.cost}
     if MESSAGE_FIELD_TIME in fields:
-        parts[MESSAGE_FIELD_TIME] = spoken_time(message.timestamp)
+        parts[MESSAGE_FIELD_TIME] = said_time(message.timestamp)
     return join_row(parts, fields)
 
 
@@ -106,28 +108,43 @@ class MessageRows:
         #: every piece of a reply. Only the window's thread touches it: a
         #: read fills a dict of its own (``prepare_words``), then added here.
         self.known: Dict[tuple, Tuple[str, str]] = {}
+        #: Each time stamp as the Time column says it, for the day it was
+        #: worked out on (#845): every refresh rewrites every row, and today's
+        #: "3:42 PM" gains its day at midnight.
+        self._times: Dict[str, str] = {}
+        self._times_day = None
         listbox.Bind(wx.EVT_LISTBOX, self._moved)
         listbox.Bind(wx.EVT_KILL_FOCUS, self._moved)
 
     # -- what a row says -----------------------------------------------------
 
+    def _said_time(self, stamp: str) -> str:
+        today = date.today()
+        if today != self._times_day or len(self._times) > 100_000:
+            self._times, self._times_day = {}, today
+        said = self._times.get(stamp)
+        if said is None:
+            said = self._times[stamp] = spoken_time(stamp)
+        return said
+
     def words(self, message: ChatMessage) -> str:
         """The whole message as one line of words, with the columns chosen
         around it (who said it, its cost, its time)."""
         prepare_words([message], self.known)
-        return row_text(message, self.known[_key(message)][0], self._fields())
+        return row_text(message, self.known[_key(message)][0], self._fields(), self._said_time)
 
     def words_with(self, message: ChatMessage, fields: Sequence[str]) -> str:
         """The row as the columns ``fields`` would make it, whole or first
         line as Settings reads it: View, Message List Columns' preview."""
         prepare_words([message], self.known)
-        return row_text(message, self.known[_key(message)][0 if self._whole() else 1], fields)
+        return row_text(message, self.known[_key(message)][0 if self._whole() else 1], fields,
+                        self._said_time)
 
     def short_line(self, message: ChatMessage) -> str:
         """The message's raw first line with the chosen columns around it:
         what Find says on landing on a message. With the default columns it's
         ``ChatMessage.list_line``."""
-        return row_text(message, message.first_line(), self._fields())
+        return row_text(message, message.first_line(), self._fields(), self._said_time)
 
     def row(self, message: ChatMessage) -> str:
         """A message's row: the same words as its name, or, with Settings
@@ -135,7 +152,7 @@ class MessageRows:
         if self._whole():
             return shown_text(self.words(message))
         prepare_words([message], self.known)
-        return row_text(message, self.known[_key(message)][1], self._fields())
+        return row_text(message, self.known[_key(message)][1], self._fields(), self._said_time)
 
     def lines(self, shown: Sequence[ChatMessage], every: Sequence[ChatMessage]) -> List[str]:
         """The row of each message in ``shown``. Words of messages that are in
@@ -172,12 +189,6 @@ class MessageRows:
         """The list shows ``messages`` now, but for the row ``held``."""
         self.held = held
         self._basis = [message.list_line() for message in messages]
-
-    def rewrite_all(self) -> None:
-        """The columns changed: the next update writes every row that reads
-        differently, the one you're on too, rather than holding it as one
-        that's only growing."""
-        self._basis, self.held = [], None
 
     def clear(self) -> None:
         """The list shows no messages now: another chat is loading, say."""

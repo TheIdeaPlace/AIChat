@@ -57,15 +57,20 @@ def spoken_time(stamp: str, now: Optional[datetime] = None) -> str:
     """When a message was sent, in local time: "3:42 PM" today, "Dec 2, 3:42
     PM" earlier this year, "Dec 2, 2025, 3:42 PM" before that. A clock time,
     not "5 minutes ago", so a row changes only once, at midnight, when today's
-    time gains its day. "" when the transcript has no usable time: a bad
-    stamp must never stop the list being written."""
+    time gains its day. A stamp without a time zone is read as UTC, as the
+    transcripts write theirs. "" when there's no usable time (none, a date
+    with no time of day, or the zero time, 1970-01-01T00:00:00Z): a bad stamp
+    must never stop the list being written."""
     if not isinstance(stamp, str) or not stamp:
         return ""
+    stamp = stamp.strip()
+    if len(stamp) < 11 or stamp[10] not in "T ":
+        return ""  # a date alone would read as midnight UTC, a time nobody gave
     try:
-        moment = datetime.fromisoformat(stamp.strip().replace("Z", "+00:00"))
+        moment = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
         if moment.tzinfo is None:
             moment = moment.replace(tzinfo=timezone.utc)
-        if not 1970 <= moment.year < 9999:
+        if not 1970 <= moment.year < 9999 or moment.timestamp() <= 0:
             return ""  # a zero or junk stamp, on every platform alike
         # Windows can't convert times before 1970 or far ahead (OSError).
         moment = moment.astimezone()

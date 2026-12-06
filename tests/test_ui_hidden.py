@@ -18604,3 +18604,60 @@ def test_the_message_column_cant_be_removed(frame, env):
         assert said[-1] == "Who removed. 2 columns shown."
     finally:
         dialog.Destroy()
+
+
+def test_message_list_columns_in_first_line_mode(frame, env, monkeypatch):
+    # Settings' "whole message in the list" off: rows are first lines, and the
+    # chosen columns go around them too (#845).
+    frame.speech.full_messages_in_list = False
+    _load_code(frame, env)
+    assert frame.chat_list.GetString(1) == "Claude: Two ways:"
+    _choose_message_columns(frame, monkeypatch, ["message", "speaker"])
+    assert frame.chat_list.GetString(1) == "Two ways: Claude"
+    assert frame.chat_list.GetString(0) == "Show me. You"
+
+
+def test_message_list_columns_time_in_a_real_row(frame, env, monkeypatch):
+    from thechatplace.message_columns import spoken_time
+    from thechatplace.transcript import ASSISTANT, ChatMessage
+    _load_code(frame, env)
+    stamp = "2026-12-03T20:15:00Z"
+    timed = ChatMessage(ASSISTANT, "Timed reply", stamp, key="timed")
+    frame._apply_chat(frame._open_generation, True, [*frame._chat_messages, timed], 0, None)
+    _choose_message_columns(frame, monkeypatch, ["speaker", "message", "time"])
+    assert frame.chat_list.GetString(3) == f"Claude: Timed reply. {spoken_time(stamp)}"
+
+
+def test_message_list_columns_rebuild_the_list_at_once_and_keep_your_place(
+        frame, env, monkeypatch):
+    # Every row changes, so the list is set at once (as Settings does), not
+    # rewritten row by row: each rewrite is a delete and insert a screen
+    # reader hears (#845 review).
+    _load_code(frame, env)
+    frame.chat_list.SetSelection(1)
+    rewritten = []
+    from thechatplace.ui import message_rows
+    monkeypatch.setattr(message_rows, "set_row_text",
+                        lambda *args: rewritten.append(args))
+    _choose_message_columns(frame, monkeypatch, ["message"])
+    assert rewritten == []
+    assert frame.chat_list.GetSelection() == 1
+    assert frame.chat_list.GetString(1).startswith("Two ways:")
+
+
+def test_message_list_columns_that_cant_be_saved_say_so(frame, env, monkeypatch):
+    _load_code(frame, env)
+
+    def fail():
+        raise OSError("disk full")
+    monkeypatch.setattr(frame.speech, "save", fail)
+    _choose_message_columns(frame, monkeypatch, ["message"])
+    assert frame.speech.message_fields == ["message"]
+    assert env["feedback"][-1] == ("Message list columns changed to Message, but couldn't be "
+                                   "saved, so they last until you close The Chat Place: disk full")
+
+
+def test_message_list_columns_preview_names_the_selected_chats_provider(frame, env, monkeypatch):
+    from thechatplace.ui import main_frame as mf
+    assert mf._sample_message("codex").label == "Codex"
+    assert mf._sample_message("").label == "Claude"

@@ -141,14 +141,15 @@ STEPS = [
     Step("Shift+Tab round to OK, columns", ["shift+Tab", "shift+Tab"],
          expect=["OK push button"], refuse=["Cancel push button"]),
     Step("OK, the message without who", ["Return"],
-         expect=["What changed", "Message list columns saved"]),
+         expect=["What changed", "Message list columns saved"],
+         refuse=["Claude: What changed", "Claude What changed"]),
     Step("Message List Columns, to put it back", ["alt+v", "u"],
          expect=["Message List Columns"]),
     Step("Alt+E, Reset to Default, columns", ["alt+e"], expect=["Columns reset to the default"]),
     Step("Shift+Tab round to OK, columns again", ["shift+Tab", "shift+Tab"],
          expect=["OK push button"], refuse=["Cancel push button"]),
     Step("OK, the message with who again", ["Return"],
-         expect=["What changed", "Message list columns saved"]),
+         expect=["Claude", "What changed", "Message list columns saved"]),
     Step("previous message", ["Up"], expect=["Make the uploader flush before it signals"]),
     # Prompt suggestions (#474): the reply came with one, put in the empty
     # message box and selected. Tab there reads it. Then the box is emptied

@@ -8425,7 +8425,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         what order, with the session list's dialog. OK saves the choice and
         rewrites the rows at once; the selection stays on the same message."""
         selected = None if self._express_open else self._selected_message()
-        sample = selected or _sample_message()
+        # With no message to show, a made-up reply from the selected chat's
+        # provider: shared text names the provider, not always Claude.
+        session = self._selected_session()
+        sample = selected or _sample_message(session.provider if session is not None else "")
         dialog = SessionColumnsDialog(
             self, self.speech.message_fields, sample, self._feedback,
             columns=MESSAGE_FIELDS, defaults=DEFAULT_MESSAGE_FIELDS,
@@ -8448,10 +8451,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return
         self.speech.message_fields = fields
         if not self._express_open and self._open is not None and self._chat_keys:
-            # Every row reads differently, the one you're on too: it isn't
-            # held as a reply that's only growing would be.
-            self._message_rows.rewrite_all()
-            self._rebuild_chat_list()
+            # Every row reads differently: set at once and your place found,
+            # as Settings does for whole messages, not rewritten one by one
+            # (each a delete and insert a screen reader hears).
+            index = self.chat_list.GetSelection()
+            keep = self._chat_keys[index] if 0 <= index < len(self._chat_keys) else None
+            self._rebuild_chat_list(keep_key=keep or "")
         names = ", ".join(field_short_name(f, MESSAGE_FIELDS) for f in fields)
         try:
             self.speech.save()
@@ -10421,12 +10426,15 @@ def _delete_transcript(path, tries: int = 5) -> None:
             time.sleep(0.1)
 
 
-def _sample_message() -> ChatMessage:
+def _sample_message(provider: str = "") -> ChatMessage:
     """A made-up reply for the Message List Columns preview when no message
-    is selected, with something to say in every column."""
+    is selected, with something to say in every column, from ``provider``'s
+    AI ("Codex: Done…"), or Claude when no chat is selected."""
+    from ..agents import provider_name
     stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     return ChatMessage(ASSISTANT, "Done. The tests pass.", stamp, key="sample",
-                       cost="Cost: 19 cents")
+                       cost="Cost: 19 cents",
+                       assistant_name=provider_name(provider) if provider else "Claude")
 
 
 def _sample_session() -> SessionInfo:

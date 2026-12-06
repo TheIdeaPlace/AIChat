@@ -1,6 +1,8 @@
 """View, Message List Columns: what each message's row reads, and in what order.
 Windowless."""
 import json
+
+import pytest
 from datetime import datetime, timedelta, timezone
 
 from thechatplace.message_columns import (DEFAULT_MESSAGE_FIELDS, MESSAGE_FIELD_COST,
@@ -118,3 +120,41 @@ def test_older_settings_read_the_default(tmp_path):
     path = tmp_path / "settings.json"
     path.write_text(json.dumps({"session_fields": ["title"]}), encoding="utf-8")
     assert SpeechSettings.load(path).message_fields == DEFAULT_MESSAGE_FIELDS
+
+
+@pytest.mark.parametrize("stamp", ["1970-01-01T00:00:00Z", "2026-12-03", "2026-12-03T",
+                                   "1969-12-31T23:59:59Z"])
+def test_zero_and_date_only_stamps_say_no_time(stamp):
+    assert spoken_time(stamp) == ""
+
+
+def test_a_stamp_without_a_zone_is_utc():
+    with_zone = spoken_time("2026-12-03T20:15:00Z")
+    assert spoken_time("2026-12-03T20:15:00") == with_zone
+    assert spoken_time("2026-12-03 20:15:00") == with_zone
+
+
+def _old_row(message, text):
+    """The row as it was built before #845: the label, a colon, the text, and
+    a reply's cost last."""
+    said = f"{message.label}: {text}"
+    if not message.cost:
+        return said
+    said = said.rstrip()
+    return f"{said}{'' if said.endswith(('.', '!', '?', '…', ':')) else '.'} {message.cost}"
+
+
+@pytest.mark.parametrize("kind", ["user", "assistant", "tool", "tool_result", "error",
+                                  "queued", "steering", "peer", "plan", "question",
+                                  "compaction", "command_output", "command_error",
+                                  "permission_notice"])
+@pytest.mark.parametrize("text", ["Done.", "Done", "Wait:", "Why?", "More…", "## Heading",
+                                  "a" * 300, "  spaced  "])
+@pytest.mark.parametrize("cost", ["", "Cost: 19 cents"])
+def test_the_default_columns_read_every_row_as_before(kind, text, cost):
+    from thechatplace import transcript
+    from thechatplace.ui.message_rows import row_text
+    message = transcript.ChatMessage(getattr(transcript, kind.upper(), kind), text, key="k",
+                                     cost=cost)
+    first = text.strip()
+    assert row_text(message, first, DEFAULT_MESSAGE_FIELDS) == _old_row(message, first)
