@@ -3144,6 +3144,18 @@ first, it starts with the provider's name or "You". Either way, typing a letter 
 longer jumps to a title starting with it. **Ctrl+F** still finds a chat by its title or folder,
 whichever columns you show.
 
+### Choosing what each message says
+
+**View, Message List Columns** (Alt+V, U) does the same for the messages list, with the same
+dialog and keys. Its columns are **Who** (You, the provider's name, or a tool), **Message**,
+**Cost** (what a reply on API credits cost) and **Time** (when it was sent: "3:42 PM" today,
+"Dec 2, 3:42 PM" before). Who, Message and Cost are read at first, which is how each message has
+always read; Time is read once you add it. Remove Who to hear only the messages, or move Cost to
+the top to hear each reply's cost first. Message can be moved but not removed. In a Codex chat a
+message's time is when its turn started, the only time Codex gives, so a prompt and its reply
+show the same time. Your choice is remembered, and a subagent's conversation and Find (F3) read
+messages the same way.
+
 ### Groups
 
 A group collects related chats, such as everything for one project or everything you're
