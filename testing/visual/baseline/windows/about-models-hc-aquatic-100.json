@@ -45,7 +45,7 @@
     130
    ],
    "best": [
-    303,
+    327,
     130
    ],
    "depth": 0,
@@ -53,10 +53,10 @@
    "enabled": true,
    "problems": [],
    "items": [
-    "Default (your Claude Code setting, now Opus 5.5)",
-    "Opus (now Opus 5.5)",
-    "Sonnet (now Sonnet 5.5)",
-    "Haiku (now Haiku 5.5)",
+    "Default (your Claude Code setting, currently Opus 5.5)",
+    "Opus (currently Opus 5.5)",
+    "Sonnet (currently Sonnet 5.5)",
+    "Haiku (currently Haiku 5.5)",
     "Opus 4.8",
     "Haiku 4.5"
    ],
@@ -99,7 +99,7 @@
    "parent": -1,
    "enabled": true,
    "problems": [],
-   "value": "Sonnet (now Sonnet 5.5)\nIdentifier: sonnet\n\nVersion now: Sonnet 5.5 (claude-sonnet-5-5).\nClaude Code says: Most efficient for simpler tasks\nEffort: low, medium, high, extra high, max.\nFast mode: no. Thinking can be turned off: no.\nAlways the newest Sonnet: the version can change when Claude Code updates.\nUses your Claude subscription's allowance.\n\nAbout effort: more effort means more thinking befo"
+   "value": "Sonnet (currently Sonnet 5.5)\nIdentifier: sonnet\n\nCurrently: Sonnet 5.5 (claude-sonnet-5-5).\nClaude Code says: Most efficient for simpler tasks\nEffort: low, medium, high, extra high, max.\nFast mode: no. Thinking can be turned off: no.\nAlways the newest Sonnet: the version can change when Claude Code updates.\nUses your Claude subscription's allowance.\n\nAbout effort: more effort means more thinking "
   },
   {
    "class": "StaticText",

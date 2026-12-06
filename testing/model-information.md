@@ -42,7 +42,7 @@ Claude's list comes from Claude Code's initialize answer, which sends no message
    Code the built-in choices are shown.
 
 1. Open File, New Session (Ctrl+N). Choose a provider. Check that Model says which version each
-   Claude model is ("Opus (now Opus 5.5)") once the list arrives. Press Alt+L (or Tab from Model
+   Claude model is ("Opus (currently Opus 5.5)") once the list arrives. Press Alt+L (or Tab from Model
    to About models and press Space). Expected: About models dialog; Models list is focused, with the current choice.
 2. Arrow through at least three choices. Tab to Model details. Expected: the selected name and
    identifier, task guidance or an explicit unknown, effort explanation, limits and billing facts.

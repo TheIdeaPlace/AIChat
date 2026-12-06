@@ -469,8 +469,11 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   in Claude or the terminal, and the items say so. If that first message never reaches Claude (Claude Code not signed in, say), it goes
   back into the reply box and Send starts the session again.
 - **Which version each model is.** New Session asks Claude Code for its model list in the
-  background, which sends nothing and costs nothing. Once it has it, each model says which
-  version it is now ("Opus (now Opus 5.5)"), and Effort offers only the levels the chosen model
+  background, which sends nothing and costs nothing. Opus, Sonnet, Haiku and Fable are family
+  names, each always the newest model of its family, so once it has the list each says which model
+  it is currently ("Opus (currently Opus 5.5)"); a chat on Opus moves to the next Opus when Claude
+  Code does. Codex's and Copilot's lists are exact models, so theirs have no "currently". Effort
+  offers only the levels the chosen model
   takes; a model with no effort setting says "Not offered for this model". If Claude Code can't
   be asked, the choices are as above. An API-credits chat's list is asked for with its API key.
 - **About models** (Alt+L, after Model in New Session, Continue Here and Codex's and Copilot's

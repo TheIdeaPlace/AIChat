@@ -84,7 +84,7 @@ def _claude(model, billing, catalog):
     if found is not None:
         if found.resolved and found.resolved != model:
             from .claude_cli import model_spoken
-            lines.append(f"Version now: {model_spoken(found.resolved)} ({found.resolved}).")
+            lines.append(f"Currently: {model_spoken(found.resolved)} ({found.resolved}).")
         if found.description:
             lines.append(f"Claude Code says: {found.description}")
         lines.append(f"Effort: {_efforts(found.efforts)}." if found.efforts

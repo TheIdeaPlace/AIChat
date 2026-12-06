@@ -20,8 +20,8 @@ def text(provider, billing, choice, catalog=()):
 
 
 def test_claude_details_are_claude_codes_own():
-    said = text("claude", "subscription", ("opus", "Opus (now Opus 5.5)"), CATALOG)
-    assert "Version now: Opus 5.5 (claude-opus-5-5)." in said
+    said = text("claude", "subscription", ("opus", "Opus (currently Opus 5.5)"), CATALOG)
+    assert "Currently: Opus 5.5 (claude-opus-5-5)." in said
     assert "Claude Code says: For complex work" in said
     assert "Effort: low, medium, high, extra high, max." in said
     assert "Fast mode: yes." in said
@@ -34,7 +34,7 @@ def test_a_claude_model_without_effort_says_so_and_a_pinned_one_is_pinned():
     assert "Effort: not offered for this model." in said
     assert "Thinking can be turned off: yes." in said
     assert "A pinned version" in said
-    assert "Version now" not in said  # it is its own version
+    assert "Currently:" not in said  # it is its own version
 
 
 def test_claude_without_its_list_says_what_isnt_known():

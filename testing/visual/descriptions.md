@@ -1311,8 +1311,8 @@ The Lists dialog for "Codex history preview", on "Auto Approvals (5)", the eight
 ### About models: Claude
 
 A 740 by 620 dialog. Models is a full-width list near the top, 704 by 130, with six rows:
-Default (your Claude Code setting, now Opus 5.5), Opus (now Opus 5.5), Sonnet (now Sonnet 5.5),
-Haiku (now Haiku 5.5), Opus 4.8 and Haiku 4.5. Sonnet is selected. Model details below is 704 by
+Default (your Claude Code setting, currently Opus 5.5), Opus (currently Opus 5.5), Sonnet (currently Sonnet 5.5),
+Haiku (currently Haiku 5.5), Opus 4.8 and Haiku 4.5. Sonnet is selected. Model details below is 704 by
 256 with a vertical scrollbar; its text names Sonnet, its identifier, the version now, Claude
 Code's own line, the effort levels, fast mode and thinking, that it is always the newest Sonnet,
 the subscription, then one paragraph about effort, with room to spare. List status beneath is

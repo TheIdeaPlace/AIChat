@@ -264,8 +264,8 @@ def test_claude_list_shows_versions_and_keeps_choices_by_value(frame):
         dialog.message.SetValue("Draft")
         answer(calls)
         assert dialog.model.GetStrings()[:3] == [
-            "Default (your Claude Code setting, now Opus 5.5)", "Opus (now Opus 5.5)",
-            "Sonnet (now Sonnet 5.5)"]
+            "Default (your Claude Code setting, currently Opus 5.5)", "Opus (currently Opus 5.5)",
+            "Sonnet (currently Sonnet 5.5)"]
         assert dialog._model_id() == "sonnet" and dialog.effort() == "high"
         # Sonnet takes only low and high here.
         assert dialog.effort_choice.GetStrings() == ["Default (your Claude Code setting)",
@@ -326,7 +326,7 @@ def test_about_models_offers_pinned_versions_and_use_adds_one_to_model(frame, mo
         assert dialog.values()[4] == "claude-opus-4-8"
         details = {m.model: m.text for m in dialog._model_info_choices()}
         assert "A pinned version" in details["claude-opus-4-8"]
-        assert "Version now: Opus 5.5 (claude-opus-5-5)" in details["opus"]
+        assert "Currently: Opus 5.5 (claude-opus-5-5)" in details["opus"]
     finally:
         dialog.Destroy()
 
@@ -420,7 +420,7 @@ def test_a_late_list_that_drops_the_chosen_effort_says_so(frame):
         answer(calls)  # Sonnet takes only low and high
         assert dialog._model_id() == "sonnet" and dialog.effort() == ""
         assert said[-1] == ("Effort changed to Default (your Claude Code setting): "
-                            "Sonnet (now Sonnet 5.5) doesn't offer Max.")
+                            "Sonnet (currently Sonnet 5.5) doesn't offer Max.")
         assert dialog.mode.GetSelection() == mode_before and dialog.note.GetValue() == note_before
     finally:
         dialog.Destroy()

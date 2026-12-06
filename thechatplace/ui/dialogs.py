@@ -1628,9 +1628,9 @@ class NewSessionDialog(wx.Dialog):
             found = by_value.get(value)
             version = model_spoken(found.resolved) if found is not None and found.resolved else ""
             if version and value:
-                label = f"{label} (now {version})"
+                label = f"{label} (currently {version})"
             elif version:
-                label = f"Default (your Claude Code setting, now {version})"
+                label = f"Default (your Claude Code setting, currently {version})"
             entries.append((value, label))
         pinned = self._claude_pinned
         if pinned and pinned not in dict(entries) and \

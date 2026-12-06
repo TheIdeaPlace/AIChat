@@ -2054,10 +2054,17 @@ Press **Ctrl+N** (File, New Session). It works from anywhere in the window. Then
       from the next turn. On Pro, or a plan The Chat Place doesn't recognize, Fable isn't offered,
       because every Fable message would be charged to usage credits. See "Fable and usage
       credits". If a turn would run on a Fable you didn't choose, The Chat Place stops it before
-      anything is sent, and says why. Once The Chat Place has asked Claude Code for its list
-      (in the background, sending nothing), each says which version it is now, such as
-      "Opus (now Opus 5.5)".
-    - Codex: **Codex's default** (your Codex settings), or one of the models Codex offers. A chat
+      anything is sent, and says why.
+      Opus, Sonnet, Haiku and Fable are family names, not fixed models: each always means the
+      newest model of its family, so the model behind it changes when a new one comes out. Once
+      The Chat Place has asked Claude Code for its list (in the background, sending nothing),
+      each name says which model it is currently, such as "Opus (currently Opus 5.5)"; Default
+      says which model your Claude Code setting currently gives. A chat on Opus moves to the next
+      Opus when Claude Code does. To stay on one model, choose a pinned version, such as Opus
+      4.8, in About models (below): it stays the same when newer ones come out.
+    - Codex: **Codex's default** (your Codex settings), or one of the models Codex offers. Unlike
+      Claude's family names, each Codex model in the list is one exact model, such as GPT-6.2 Sol,
+      so it has no "currently": a newer model appears as an entry of its own. A chat
       on Codex's default uses whatever that is at each turn, so it moves with it if it changes. The
       list loads in the background; if it can't be loaded, Codex's default is still there.
       For which model suits which task, see [Choosing a model in Codex](https://github.com/TheIdeaPlace/AIChat/blob/main/docs/codex-model-guide.md).
