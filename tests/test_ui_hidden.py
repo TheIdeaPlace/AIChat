@@ -18642,7 +18642,7 @@ def test_message_list_columns_rebuild_the_list_at_once_and_keep_your_place(
     _choose_message_columns(frame, monkeypatch, ["message"])
     assert rewritten == []
     assert frame.chat_list.GetSelection() == 1
-    assert frame.chat_list.GetString(1).startswith("Two ways:")
+    assert frame.chat_list.GetString(1).startswith("Two ways. Code block")
 
 
 def test_message_list_columns_that_cant_be_saved_say_so(frame, env, monkeypatch):
