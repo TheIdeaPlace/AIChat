@@ -1724,7 +1724,8 @@ class NewSessionDialog(wx.Dialog):
         offered = dict(entries)
         pinned = [m.value for m in catalog if m.value and m.value not in offered
                   and model_offered(m.value, billing, self._claude_plan)]
-        if self._claude_pinned in dict(model_entries) and self._claude_pinned not in pinned:
+        if self._claude_pinned and self._claude_pinned in dict(model_entries) \
+                and self._claude_pinned not in pinned:
             pinned.append(self._claude_pinned)
         entries += [(value, model_spoken(value)) for value in pinned]
         return describe_models("claude", billing, entries, catalog=catalog)
