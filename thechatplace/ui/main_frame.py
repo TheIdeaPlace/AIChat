@@ -102,6 +102,8 @@ from ..sessions import (FIELD_ACTIVITY, FIELD_LAST_MESSAGE, FIELD_STARTED, GROUP
                         state_with_detail, view_spoken)
 from ..speech import API_NOTICE_SOUND, ANNOUNCE_FULL, NOTIFY_ALL, NOTIFY_OFF, SpeechSettings, default_options, list_speech_options, speaker, strip_for_speech
 from .. import workplaces
+from ..message_columns import (DEFAULT_MESSAGE_FIELDS, MESSAGE_FIELDS, REQUIRED_MESSAGE_FIELDS,
+                               clean_message_fields)
 from ..transcript import latest_relocation
 from ..transcript import (ASSISTANT, COMPACTION, COMMAND_ERROR, COMMAND_OUTPUT, ERROR,
                           PEER, PERMISSION_NOTICE, PLAN, QUESTION, QUEUED, STEERING, TAIL_KINDS, TOOL, TOOL_RESULT, USER,
@@ -846,6 +848,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             "go_to_express": lambda e: self.go_to_express(),
             "go_to_status_bar": lambda e: self.focus_status(),
             "session_list_columns": lambda e: self.on_session_columns(),
+            "message_list_columns": lambda e: self.on_message_columns(),
             "express_toggle": self.on_express_toggle,
             "read_full_message": lambda e: self.on_read_message(),
             "read_whole_chat": lambda e: self.on_read_whole_chat(),
@@ -930,7 +933,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         set_list_items_accessible(self.chat_list, self.chat_list.GetName,
                                   self._message_item_text, empty_text="No messages")
         self._message_rows = MessageRows(
-            self.chat_list, lambda: self.speech.full_messages_in_list, self._write_held_row)
+            self.chat_list, lambda: self.speech.full_messages_in_list, self._write_held_row,
+            lambda: self.speech.message_fields)
         vsizer.Add(self.chat_list, 2, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
         self.chat_list.Bind(wx.EVT_CONTEXT_MENU, self._on_message_menu)
         set_voiceover_menu(self.chat_list, self._on_message_menu)
@@ -8170,7 +8174,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._message_rows.settle()
         self.chat_list.SetFocus()
         self._feedback(f"{where}Message {row + 1} of {self.chat_list.GetCount()}: "
-                       f"{visible[row].list_line()}")
+                       f"{self._message_rows.short_line(visible[row])}")
         return True
 
     def find_again(self, forward: bool = True, starting: bool = False):
@@ -8211,7 +8215,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._message_rows.settle()
             self.chat_list.SetFocus()
             self._feedback(f"Found in message {index + 1} of {count}: "
-                           f"{visible[index].list_line()}.{note}")
+                           f"{self._message_rows.short_line(visible[index])}.{note}")
             return
         self._feedback(f'No message contains "{self._find_text}".')
 
@@ -8414,6 +8418,53 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                            f"saved, so they last until you close The Chat Place: {exc}")
             return
         self._feedback(f"Session list columns saved. Each session reads: {names}.")
+
+    def on_message_columns(self):
+        """View, Message List Columns: which parts each message's row reads
+        (who said it, the message, a reply's cost, when it was sent) and in
+        what order, with the session list's dialog. OK saves the choice and
+        rewrites the rows at once; the selection stays on the same message."""
+        selected = None if self._express_open else self._selected_message()
+        # With no message to show, a made-up reply from the selected chat's
+        # provider: shared text names the provider, not always Claude.
+        session = self._selected_session()
+        sample = selected or _sample_message(session.provider if session is not None else "")
+        dialog = SessionColumnsDialog(
+            self, self.speech.message_fields, sample, self._feedback,
+            columns=MESSAGE_FIELDS, defaults=DEFAULT_MESSAGE_FIELDS,
+            clean=clean_message_fields, title="Message List Columns",
+            intro=("Each message in the messages list is read as one line. Choose what it "
+                   "says, and in what order: remove Who if you don't need to hear who sent "
+                   "each one, or put Cost first."),
+            preview_label=("&Preview of the selected message's line:" if selected is not None
+                           else "&Preview of a message's line:"),
+            line=lambda message, fields: self._message_rows.words_with(message, fields),
+            required=REQUIRED_MESSAGE_FIELDS)
+        try:
+            fields = dialog.fields() if dialog.ShowModal() == wx.ID_OK else None
+        finally:
+            dialog.Destroy()
+        if fields is None or self._gone():
+            return
+        if fields == self.speech.message_fields:
+            self._feedback("Message list columns unchanged.")
+            return
+        self.speech.message_fields = fields
+        if not self._express_open and self._open is not None and self._chat_keys:
+            # Every row reads differently: set at once and your place found,
+            # as Settings does for whole messages, not rewritten one by one
+            # (each a delete and insert a screen reader hears).
+            index = self.chat_list.GetSelection()
+            keep = self._chat_keys[index] if 0 <= index < len(self._chat_keys) else None
+            self._rebuild_chat_list(keep_key=keep or "")
+        names = ", ".join(field_short_name(f, MESSAGE_FIELDS) for f in fields)
+        try:
+            self.speech.save()
+        except OSError as exc:
+            self._feedback(f"Message list columns changed to {names}, but couldn't be "
+                           f"saved, so they last until you close The Chat Place: {exc}")
+            return
+        self._feedback(f"Message list columns saved. Each message reads: {names}.")
 
     def _remove_recent_folder(self, folder: str) -> bool:
         """Delete on a recent folder in New Session (#215)."""
@@ -10373,6 +10424,17 @@ def _delete_transcript(path, tries: int = 5) -> None:
             if attempt == tries - 1:
                 raise
             time.sleep(0.1)
+
+
+def _sample_message(provider: str = "") -> ChatMessage:
+    """A made-up reply for the Message List Columns preview when no message
+    is selected, with something to say in every column, from ``provider``'s
+    AI ("Codex: Done…"), or Claude when no chat is selected."""
+    from ..agents import provider_name
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    return ChatMessage(ASSISTANT, "Done. The tests pass.", stamp, key="sample",
+                       cost="Cost: 19 cents",
+                       assistant_name=provider_name(provider) if provider else "Claude")
 
 
 def _sample_session() -> SessionInfo:

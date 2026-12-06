@@ -133,6 +133,23 @@ STEPS = [
     Step("open it", ["Return"], expect=["Messages in Visual probe", "What changed."],
          refuse=["# What changed"],
          expect_dbus=["Loaded Visual probe"]),
+    # Message List Columns (#845): Who taken off, the row you're on read again
+    # without it, then the default put back. Back on the same message after each.
+    Step("Message List Columns", ["alt+v", "u"], expect=["Message List Columns", "Who"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("Delete, Who off", ["Delete"], expect=["Who removed"]),
+    Step("Shift+Tab round to OK, columns", ["shift+Tab", "shift+Tab"],
+         expect=["OK push button"], refuse=["Cancel push button"]),
+    Step("OK, the message without who", ["Return"],
+         expect=["What changed", "Message list columns saved"],
+         refuse=["Claude: What changed", "Claude What changed"]),
+    Step("Message List Columns, to put it back", ["alt+v", "u"],
+         expect=["Message List Columns"]),
+    Step("Alt+E, Reset to Default, columns", ["alt+e"], expect=["Columns reset to the default"]),
+    Step("Shift+Tab round to OK, columns again", ["shift+Tab", "shift+Tab"],
+         expect=["OK push button"], refuse=["Cancel push button"]),
+    Step("OK, the message with who again", ["Return"],
+         expect=["Claude", "What changed", "Message list columns saved"]),
     Step("previous message", ["Up"], expect=["Make the uploader flush before it signals"]),
     # Prompt suggestions (#474): the reply came with one, put in the empty
     # message box and selected. Tab there reads it. Then the box is emptied
