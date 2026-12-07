@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import inspect
 from collections import OrderedDict
 from dataclasses import dataclass, field, replace
 from datetime import datetime
@@ -785,6 +786,9 @@ def _tiers(entry) -> tuple:
 #: The most a message's parts may hold, base64 images included: under the
 #: connection's 10 MB frame, with room for the request around them.
 MAX_INPUT_BYTES = 8 * 1024 * 1024
+#: How long a status read made outside the shared lock may take: as long as
+#: a full read, for a long chat that isn't open (#701).
+STATUS_OUTSIDE_SECONDS = 60.
 
 
 class MuseSaveError(MuseHistoryError):
@@ -793,16 +797,27 @@ class MuseSaveError(MuseHistoryError):
 
 
 def _opens_chat(method):
-    """An action on a chat that needs it open: it holds that chat's own lock
-    throughout and opens the chat first, outside the lock every chat shares.
-    Muse Code took 18 to 30 seconds to open a 17-turn chat (installed
-    1.4.25): another chat's Stop, poll or answer goes on meanwhile, and a
-    Stop on this chat waits for this action, then stops what it started
-    (#701)."""
+    """An action on a chat that needs it open: it opens the chat first,
+    outside the lock every chat shares, under that chat's own lock. Muse
+    Code took 18 to 30 seconds to open a 17-turn chat (installed 1.4.25):
+    another chat's Stop, poll or answer goes on meanwhile (#701)."""
     @functools.wraps(method)
     def run(self, record, *args, **kwargs):
+        self.prepare(record)
+        return method(self, record, *args, **kwargs)
+    return run
+
+
+def _starts_turn(method):
+    """An action that starts a turn (send, steer, /compact): it holds the
+    chat's own lock throughout, so a Stop on the chat waits for it and stops
+    the turn it started. Actions that copy the chat or list things don't, so
+    Stop never waits on them (#701)."""
+    @functools.wraps(method)
+    def run(self, record, *args, **kwargs):
+        self._check(record)
         with self._chat(record.cli_session_id):
-            self.prepare(record)
+            self.prepare(record, sending=True)
             return method(self, record, *args, **kwargs)
     return run
 
@@ -819,6 +834,12 @@ class MuseOwnedChats:
     def __init__(self, execution):
         self.execution = execution
         self._lock = threading.RLock()
+        #: Whether the connection takes a request's own limit: status reads
+        #: made outside the shared lock may wait as long as a full read.
+        try:
+            self._limits = "limit" in inspect.signature(execution.request).parameters
+        except (TypeError, ValueError, AttributeError):
+            self._limits = False
         #: Each chat's own lock, while anything holds it (_chat): one action
         #: at a time on a chat, outside the lock every chat shares.
         self._chat_locks = {}
@@ -943,9 +964,15 @@ class MuseOwnedChats:
         # policy: prepare/send will explain the refusal without losing it.
         return record
 
-    def _read(self, record: OwnSession) -> dict:
-        result = self.execution.request("session/read", {
-            "sessionId": record.cli_session_id, "excludeItems": True})
+    def _read(self, record: OwnSession, *, outside: bool = False) -> dict:
+        """The chat's state. ``outside`` the shared lock it may take as long
+        as a full read (a long chat that isn't open); under it, the usual
+        limit, as other chats wait meanwhile (#701)."""
+        params = {"sessionId": record.cli_session_id, "excludeItems": True}
+        if outside and self._limits:
+            result = self.execution.request("session/read", params, limit=STATUS_OUTSIDE_SECONDS)
+        else:
+            result = self.execution.request("session/read", params)
         self._session(result, record.cli_session_id)
         return result
 
@@ -965,26 +992,35 @@ class MuseOwnedChats:
                 if not entry[1] and self._chat_locks.get(native_id) is entry:
                     del self._chat_locks[native_id]
 
-    def prepare(self, record: OwnSession) -> bool:
+    def prepare(self, record: OwnSession, *, sending: bool = False) -> bool:
         """Open the chat if no host has it open, then check its policy and
         state. Never called with the shared lock held: opening a long chat
         takes a while, and the other chats go on meanwhile (#701)."""
+        self._open(record, sending=sending)
+        return True
+
+    def _open(self, record: OwnSession, *, sending: bool = False, read=None) -> dict:
+        """prepare's work, handing back the chat's state (``read``: one just
+        made, so it isn't read twice). The profile is looked up to open the
+        chat, and before a turn starts on it; listing tasks or skills on an
+        open chat doesn't depend on the profile list (#701)."""
+        self._check(record)
         with self._chat(record.cli_session_id):
             with self._lock:
-                self._check(record)
                 self._require_available()
                 self._records[record.cli_session_id] = record
-            result = self._read(record)
+            result = read if read is not None else self._read(record, outside=True)
             if result["session"].get("status") == "notLoaded":
-                # The profile is looked up only when it's needed, to open.
                 result = self.execution.request("session/resume", {
                     "commandId": _command_id(), "sessionId": record.cli_session_id,
                     "permissionProfile": self._profile(self._wanted(record)),
                     "excludeItems": True, "autoRecover": False})
+            elif sending:
+                self._profile(self._wanted(record))  # still offered, as it runs on it
             with self._lock:
                 self._policy(self._session(result, record.cli_session_id), self._wanted(record))
                 self._reconcile(record, result)
-            return True
+            return result
 
     def _remember(self, record: OwnSession, command: dict, *, required: bool = False) -> None:
         previous = record.provider_options.get("muse_command")
@@ -1046,7 +1082,7 @@ class MuseOwnedChats:
         self._in_flight.pop(native_id, None)
         return "idle"
 
-    @_opens_chat
+    @_starts_turn
     def send(self, record: OwnSession, text: str, *, idempotency_key=None) -> str:
         with self._lock:
             self._check(record)
@@ -1098,7 +1134,7 @@ class MuseOwnedChats:
             self._remember(record, command)
             return key
 
-    @_opens_chat
+    @_starts_turn
     def steer(self, record: OwnSession, text: str) -> str:
         """Send ``text`` into the running turn. Muse refuses it if that turn
         has ended (expectedTurnId), so it can never land in the next one. The
@@ -1226,7 +1262,7 @@ class MuseOwnedChats:
                 if isinstance(item, dict) and item.get("kind") == "compaction"
                 and isinstance(item.get("itemId"), str)}
 
-    @_opens_chat
+    @_starts_turn
     def compact(self, record: OwnSession) -> tuple:
         """Ask Muse Code to compact this chat's context (#701): the ids of
         the compactions already there, so ``compaction_state`` can tell the
@@ -1529,9 +1565,10 @@ class MuseOwnedChats:
         now_ms = int(time.time() * 1000)
         copy = OwnSession(fid, title, record.cwd, provider="muse",
                           created_ms=now_ms, last_activity_ms=now_ms, started=True)
+        self._keep_profile(record, copy)
         with self._lock:
-            self._records[fid] = copy
-        return self._keep_profile(record, copy)
+            self._records[fid] = copy  # listed once its profile is set
+        return copy
 
     def continue_copy(self, native_id: str, cwd: str, title: str, profile: str = "") -> OwnSession:
         """Continue Here (#701): a new chat of the app's own, of the whole
@@ -1707,23 +1744,22 @@ class MuseOwnedChats:
         "cancelling" once Muse accepts the cancel. It waits for anything
         under way on this chat, such as a send opening it, so the turn that
         starts is the one stopped (#701)."""
+        self._check(record)
         with self._chat(record.cli_session_id):
             with self._lock:
-                self._check(record)
                 self._require_available()
                 command = self._in_flight.get(record.cli_session_id) or self._saved(record)
             unsettled = command and command.get("state") not in ("completed", "rejected")
-            if (self._read(record)["session"].get("status") == "notLoaded" and not unsettled):
+            first = self._read(record, outside=True)
+            if first["session"].get("status") == "notLoaded" and not unsettled:
                 # No host has it open and nothing of ours is unsettled, so it
                 # runs nothing: opening a long chat to find that took 20
                 # seconds (#701).
                 return "idle"
-            self.prepare(record)
-            return self._stop_open(record)
+            return self._stop_open(record, self._open(record, read=first))
 
-    def _stop_open(self, record: OwnSession) -> str:
+    def _stop_open(self, record: OwnSession, result: dict) -> str:
         with self._lock:
-            result = self._read(record)
             if self._reconcile(record, result) == "idle":
                 return "idle"
             command = self._in_flight.get(record.cli_session_id) or self._saved(record)
@@ -1786,23 +1822,25 @@ class MuseOwnedChats:
         self._pending_events = kept
 
     def poll(self, record: OwnSession) -> dict:
-        with self._lock:
-            self._check(record)
-            self._records[record.cli_session_id] = record
-            try:
+        self._check(record)
+        try:
+            with self._lock:
+                self._records[record.cli_session_id] = record
                 self._require_available()
                 result = self._read(record)
                 state = self._reconcile(record, result)
                 pending = self.pending_approvals(record)
                 self._receipts(record, pending)
-                # An idle chat can still be working: a command it left
-                # running in the background (a test suite, say), which
-                # task/list shows, or a workflow, whose sub-agents ask
-                # permission here after the turn has ended and which
-                # task/list doesn't show. Only an idle chat is asked.
-                background = state == "idle" and (self._has_tasks(record) or background_work(
-                    self.execution.request("session/read", {"sessionId": record.cli_session_id,
-                                                            "excludeItems": False})))
+            # An idle chat can still be working: a command it left running
+            # in the background (a test suite, say), which task/list shows,
+            # or a workflow, whose sub-agents ask permission here after the
+            # turn has ended and which task/list doesn't show. Only an idle
+            # chat is asked, and outside the shared lock: the whole history
+            # of a long chat takes a while to read (#701).
+            background = state == "idle" and (self._has_tasks(record) or background_work(
+                self.execution.request("session/read", {"sessionId": record.cli_session_id,
+                                                        "excludeItems": False})))
+            with self._lock:
                 if background:
                     self._background.add(record.cli_session_id)
                 else:
@@ -1814,13 +1852,14 @@ class MuseOwnedChats:
                         "terminal": self._saved(record).get("terminal", "") if state == "idle" else "",
                         "failure": _failure_kind(result) if state == "idle" else "",
                         "notice": "" if state != "unknown" else "Muse Code's turn outcome is unknown. Refresh before sending again."}
-            except Exception as error:
+        except Exception as error:
+            with self._lock:
                 command = self._in_flight.get(record.cli_session_id) or self._saved(record)
                 if command and command.get("state") not in ("completed", "rejected"):
                     self._in_flight[record.cli_session_id] = {**command, "state": "unknown"}
-                notice = (str(error) if isinstance(error, MuseSaveError) else
-                          "Muse Code execution is unavailable. Existing messages remain readable; try refreshing.")
-                return {"state": "unknown", "pending": (), "turn_id": "", "notice": notice}
+            notice = (str(error) if isinstance(error, MuseSaveError) else
+                      "Muse Code execution is unavailable. Existing messages remain readable; try refreshing.")
+            return {"state": "unknown", "pending": (), "turn_id": "", "notice": notice}
 
     def _answers(self, approval: MuseApproval, answers: list) -> list:
         if not isinstance(answers, list) or len(answers) != len(approval.questions):

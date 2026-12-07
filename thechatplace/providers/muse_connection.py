@@ -6,7 +6,7 @@ must be verified before accepting a different fingerprint.
 """
 from __future__ import annotations
 
-from collections import deque
+from collections import OrderedDict, deque
 from dataclasses import dataclass, field
 import json
 import queue
@@ -66,6 +66,12 @@ class MuseRequestTimeout(MuseHistoryError):
 #: and how long one is owed: a late answer that never comes is forgotten.
 MAX_ABANDONED = 64
 ABANDONED_SECONDS = 600.
+#: How many requests given up on are remembered, so a late answer to one is
+#: ignored while any other unexpected answer still means a broken host.
+MAX_GIVEN_UP = 1024
+#: The longest a request that makes something is waited for, however busy
+#: the host is with others' answers.
+PATIENT_SECONDS = 600.
 
 
 @dataclass
@@ -105,7 +111,9 @@ class HistoryConnection:
         self._lock = threading.Lock()
         #: Requests that timed out while the host went on answering others:
         #: their late answers are ignored, not taken for a broken host.
-        self._abandoned = {}  # id: when it was given up on
+        self._abandoned = {}  # id: when it was given up on, while it's owed
+        #: Every request given up on, oldest first, up to MAX_GIVEN_UP.
+        self._given_up = OrderedDict()
         #: How many answers the host has sent, to any request: one that times
         #: out with none since it was written means the host has stopped
         #: answering. Only answers count, not notifications or blank lines,
@@ -178,19 +186,20 @@ class HistoryConnection:
     def __exit__(self, *args):
         self.close()
 
-    def request(self, method, params):
+    def request(self, method, params, *, limit=None):
+        """``limit``: how long this request may take, instead of its usual."""
         if method not in self.METHODS or not isinstance(params, dict):
             raise MuseHistoryError("This is a read-only Muse Code history connection.")
         if not self._initialized:
             raise MuseHistoryError("Muse Code history isn't initialized.")
-        return self._request(method, params)
+        return self._request(method, params, limit)
 
     def _limit(self, method, params) -> float:
         if method == "session/read" and params.get("excludeItems") is True:
             return self._timeout  # a status read, often under the shared lock
         return max(self._timeout, self._slow.get(method, 0))
 
-    def _request(self, method, params):
+    def _request(self, method, params, limit=None):
         # Requests go side by side, each matched to its answer by id: Muse
         # Code answers others while it opens a long chat (installed 1.4.25:
         # a read in 0.2 seconds during a 21-second resume), so one chat
@@ -209,7 +218,8 @@ class HistoryConnection:
             if len(data) > self._frame_limit:
                 raise MuseHistoryError("Muse Code's history request is too large.")
             self._outgoing.put((ident, data), timeout=self._timeout)
-            limit = self._limit(method, params)
+            limit = limit or self._limit(method, params)
+            patient_until = time.monotonic() + PATIENT_SECONDS
             while not pending.ready.wait(limit):
                 with self._lock:
                     # Answered just as the wait ran out: it's here, so use it.
@@ -222,13 +232,17 @@ class HistoryConnection:
                     alive = (pending.answers_at_send is not None
                              and self._answers != pending.answers_at_send
                              and not self._closed and not self._error)
-                    if alive and method in self.PATIENT_REQUESTS:
+                    if (alive and method in self.PATIENT_REQUESTS
+                            and time.monotonic() < patient_until):
                         # Still answering: wait another round, judged afresh.
                         pending.answers_at_send = self._answers
                         continue
                     stuck = not alive or len(self._abandoned) >= MAX_ABANDONED
                     if not stuck:
                         self._abandoned[ident] = now
+                        self._given_up[ident] = None
+                        while len(self._given_up) > MAX_GIVEN_UP:
+                            self._given_up.popitem(last=False)
                 if not stuck:
                     raise MuseRequestTimeout()
                 raise MuseHistoryError("Muse Code history timed out. Try refreshing.")
@@ -301,10 +315,13 @@ class HistoryConnection:
                 with self._lock:
                     self._answers += 1
                     pending = self._pending.get(ident)
-                    if pending is None and 0 < ident <= self._next_id:
+                    if pending is None and ident in self._given_up:
                         # A late answer to a request given up on, even one
-                        # forgotten since: ignored, never taken for a broken
-                        # host that would end every chat's turn.
+                        # no longer owed: ignored, never taken for a broken
+                        # host that would end every chat's turn. Any other
+                        # unexpected answer (a second answer to one already
+                        # answered) still means a broken host.
+                        del self._given_up[ident]
                         self._abandoned.pop(ident, None)
                         continue
                     if pending is None or pending.ready.is_set():
@@ -476,10 +493,10 @@ class ExecutionConnection(HistoryConnection):
                 raise MuseHistoryError("Muse Code's presentation receipt couldn't be sent.") from None
             self._server_requests.remove(request_id)
 
-    def request(self, method, params):
+    def request(self, method, params, *, limit=None):
         if method not in self.METHODS or not isinstance(params, dict):
             raise MuseHistoryError("This Muse Code execution connection cannot perform that action.")
-        return super().request(method, params)
+        return super().request(method, params, limit=limit)
 
 
 class ManagedMuseConnection:
@@ -498,7 +515,7 @@ class ManagedMuseConnection:
         self._connecting = False
         self._closed = False
 
-    def request(self, method, params):
+    def request(self, method, params, *, limit=None):
         if method not in self.METHODS or not isinstance(params, dict):
             raise MuseHistoryError("This is a read-only Muse Code history connection.")
         with self._condition:
@@ -506,7 +523,7 @@ class ManagedMuseConnection:
                 self._condition.wait()
             self._active += 1
         try:
-            return self._get().request(method, params)
+            return self._get().request(method, params, limit=limit)
         finally:
             with self._condition:
                 self._active -= 1

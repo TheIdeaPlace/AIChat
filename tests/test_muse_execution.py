@@ -1192,3 +1192,82 @@ def test_an_open_chat_is_used_without_looking_up_its_profile(owned):
     owned.tasks(own)
     methods = [m for m, _ in owned.execution.messages]
     assert "permissionProfile/list" not in methods and methods.count("session/read") == 1
+
+
+def test_a_bad_record_gets_the_apps_own_message(owned):
+    for action in (lambda: owned.send(None, "Synthetic"), lambda: owned.stop(None),
+                   lambda: owned.tasks(None), lambda: owned.prepare(None), lambda: owned.poll(None)):
+        with pytest.raises(MuseHistoryError, match="Not a Muse Code chat started here"):
+            action()
+
+
+def test_sending_checks_the_profile_is_still_offered_even_on_an_open_chat(owned):
+    own = record(owned)
+    owned.execution.profile_available = False  # Ask me not offered just now
+    with pytest.raises(MuseHistoryError, match="unavailable"):
+        owned.send(own, "Synthetic question")
+    assert not any(m == "turn/start" for m, _ in owned.execution.messages)
+
+
+def test_stop_reads_an_open_chat_once(owned):
+    own = record(owned)
+    owned.execution.messages.clear()
+    assert owned.stop(own) == "idle"
+    assert [m for m, _ in owned.execution.messages].count("session/read") == 1
+
+
+class FullReadSlow(Execution):
+    """A full read (the whole history) takes a while."""
+
+    def __init__(self):
+        super().__init__()
+        self.reading, self.release = threading.Event(), threading.Event()
+
+    def request(self, method, params):
+        if method == "session/read" and params.get("excludeItems") is False:
+            self.reading.set()
+            assert self.release.wait(5)
+        return super().request(method, params)
+
+
+def test_polling_reads_the_whole_history_outside_the_shared_lock():
+    execution = FullReadSlow()
+    chats = MuseOwnedChats(execution)
+    chats.set_persistence(lambda record: None)
+    own = record(chats)
+    poller = threading.Thread(target=lambda: chats.poll(own))
+    poller.start()
+    try:
+        assert execution.reading.wait(5)
+        took = threading.Event()
+        threading.Thread(target=lambda: (chats._lock.acquire(), took.set(), chats._lock.release())).start()
+        assert took.wait(1)  # another chat's Stop or answer goes on
+    finally:
+        execution.release.set()
+        poller.join(5)
+
+
+class Limits(Execution):
+    """A connection that takes a request's own limit, and notes it."""
+
+    def __init__(self):
+        super().__init__()
+        self.limits = []
+
+    def request(self, method, params, *, limit=None):
+        if method == "session/read":
+            self.limits.append((params.get("excludeItems"), limit))
+        return super().request(method, params)
+
+
+def test_status_reads_outside_the_shared_lock_may_take_longer():
+    from thechatplace.providers.muse import STATUS_OUTSIDE_SECONDS
+    execution = Limits()
+    chats = MuseOwnedChats(execution)
+    chats.set_persistence(lambda record: None)
+    own = record(chats)
+    execution.limits.clear()
+    chats.stop(own)  # its first read is outside the shared lock
+    chats.poll(own)  # its status read is under it
+    assert execution.limits[0] == (True, STATUS_OUTSIDE_SECONDS)
+    assert (True, None) in execution.limits[1:]

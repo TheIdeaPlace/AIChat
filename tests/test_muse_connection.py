@@ -746,3 +746,51 @@ def test_a_status_read_keeps_the_usual_limit(host):
         assert connection._limit("session/read", {"excludeItems": True}) == 15.
         assert connection._limit("session/read", {"excludeItems": False}) == 60.
         assert connection._limit("session/resume", {}) == 120.
+
+
+def test_a_new_chat_isnt_waited_for_forever(host, monkeypatch):
+    """However busy the host is answering others, a request that makes
+    something is given up on after PATIENT_SECONDS (#701)."""
+    from thechatplace.providers import muse_connection
+    monkeypatch.setattr(muse_connection, "PATIENT_SECONDS", .3)
+    later = _Later(host, {"session/start": 30})
+    try:
+        with ExecutionConnection("fake", start=lambda exe: host, timeout=.1,
+                                 slow_requests={}) as connection:
+            errors = []
+            maker = threading.Thread(target=lambda: errors.append(pytest.raises(
+                MuseRequestTimeout, connection.request, "session/start", {})))
+            maker.start()
+            started = time.monotonic()
+            while maker.is_alive() and time.monotonic() - started < 3:
+                connection.request("session/read", {})  # answered meanwhile
+                time.sleep(.03)
+            assert errors and not connection.closed
+    finally:
+        later.stop()
+
+
+def test_a_second_answer_to_one_already_answered_still_means_a_broken_host(host):
+    def answer(message):
+        line = json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": {}}).encode() + b"\n"
+        # The same answer again, once the request is done with.
+        timer = threading.Timer(.05, host.stdout.lines.put, (line,))
+        timer.daemon = True
+        timer.start()
+        return line
+    host.answer = answer
+    with pytest.raises(MuseHistoryError):
+        with ExecutionConnection("fake", start=lambda exe: host, timeout=.5) as connection:
+            connection.request("session/read", {})
+            time.sleep(.1)
+            connection.request("session/read", {})
+
+
+def test_a_request_may_have_its_own_limit(host):
+    later = _Later(host, {"session/read": .3})
+    try:
+        with ExecutionConnection("fake", start=lambda exe: host, timeout=.1,
+                                 slow_requests={}) as connection:
+            assert connection.request("session/read", {"excludeItems": True}, limit=2.) == {}
+    finally:
+        later.stop()

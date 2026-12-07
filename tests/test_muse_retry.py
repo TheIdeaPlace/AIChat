@@ -171,3 +171,48 @@ def test_branching_from_an_unfinished_turn_is_refused_with_why(host):
     host.execution.refuse_cut = True
     with pytest.raises(MuseHistoryError, match="hasn't finished"):
         host.branch(own, key("r-b"), "Synthetic chat (branch)")
+
+
+def test_a_copy_is_listed_once_its_profile_is_set(host):
+    """Checks made while the copy is set up see it on its own profile, never
+    on the default Ask me (#701)."""
+    own = record(host)
+    host.set_mode(own, ":read-only")
+    seen = []
+    forward = host.execution.request
+
+    def watch(method, params):
+        if params.get("sessionId") == FORK_ID and method == "session/setPermissionProfile":
+            seen.append(FORK_ID in host._records)
+        return forward(method, params)
+    host.execution.request = watch
+    copy_ = host.branch(own, key("r-a"), "Synthetic chat (branch)")
+    assert seen == [False] and host._records[FORK_ID] is copy_
+
+
+def test_stop_doesnt_wait_for_a_copy_of_the_same_chat(host):
+    """Branch from an earlier turn while a later one runs, then Stop: Stop
+    doesn't wait for the copy to be made (#701)."""
+    import threading
+    own = record(host)
+    making, release = threading.Event(), threading.Event()
+    forward = host.execution.request
+
+    def slow_fork(method, params):
+        if method == "session/fork":
+            making.set()
+            assert release.wait(5)
+        return forward(method, params)
+    host.execution.request = slow_fork
+    brancher = threading.Thread(target=lambda: host.branch(own, key("r-a"), "Synthetic chat (branch)"))
+    brancher.start()
+    try:
+        assert making.wait(5)
+        stopped = []
+        stopper = threading.Thread(target=lambda: stopped.append(host.stop(own)))
+        stopper.start()
+        stopper.join(1)
+        assert stopped == ["idle"]  # answered while the copy is still being made
+    finally:
+        release.set()
+        brancher.join(5)
