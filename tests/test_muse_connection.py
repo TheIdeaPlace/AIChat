@@ -521,3 +521,31 @@ def test_history_provider_through_real_synthetic_subprocess_pipes(host, tmp_path
         if process.poll() is None:
             process.kill()
             process.wait(timeout=3)
+
+
+def _answer_later(host, seconds, result):
+    """Answer each request after ``seconds``, as a slow Muse Code would."""
+    def answer(message):
+        line = json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result}).encode() + b"\n"
+        threading.Timer(seconds, host.stdout.lines.put, (line,)).start()
+    host.answer = answer
+
+
+def test_opening_a_chat_may_take_longer_than_other_requests(host, monkeypatch):
+    # Installed 1.4.25 took 18 to 19 seconds to resume a 17-turn chat, over
+    # the 15-second limit; the timeout closed the host and every send then
+    # timed out the same way (#701).
+    monkeypatch.setattr(ExecutionConnection, "SLOW_REQUESTS", {"session/resume": 2.})
+    _answer_later(host, .3, {"session": {}})
+    with ExecutionConnection("fake", start=lambda exe: host, timeout=.1) as connection:
+        assert connection.request("session/resume", {}) == {"session": {}}
+        with pytest.raises(MuseHistoryError, match="timed out"):
+            connection.request("session/read", {})  # the others keep their limit
+    assert host.closed
+
+
+def test_the_slow_requests_are_the_ones_that_load_a_chat():
+    assert set(ExecutionConnection.SLOW_REQUESTS) == {
+        "session/resume", "session/fork", "session/sideChat", "session/start"}
+    assert all(seconds > 15 for seconds in ExecutionConnection.SLOW_REQUESTS.values())
+    assert HistoryConnection.SLOW_REQUESTS == {}

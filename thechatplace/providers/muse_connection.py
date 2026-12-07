@@ -64,6 +64,9 @@ class HistoryConnection:
     #: before a compaction, which session/read no longer has (#701).
     METHODS = frozenset({"session/list", "session/read", "log/page"})
     EVENTS = False
+    #: Requests that may take longer than the connection's timeout, and how
+    #: long each may take (seconds).
+    SLOW_REQUESTS: dict = {}
 
     def __init__(self, executable, *, start=None, timeout=15.,
                  frame_limit=10 * 1024 * 1024, initialize=True,
@@ -161,7 +164,7 @@ class HistoryConnection:
                 if len(data) > self._frame_limit:
                     raise MuseHistoryError("Muse Code's history request is too large.")
                 self._outgoing.put_nowait(data)
-                if not pending.ready.wait(self._timeout):
+                if not pending.ready.wait(max(self._timeout, self.SLOW_REQUESTS.get(method, 0))):
                     raise MuseHistoryError("Muse Code history timed out. Try refreshing.")
                 with self._lock:
                     error = self._error
@@ -322,6 +325,13 @@ class ExecutionConnection(HistoryConnection):
         "permissionProfile/list",
     })
     EVENTS = True
+    #: Opening a chat loads its whole log: a 17-turn Auto-review chat took 18
+    #: to 19 seconds to resume on installed 1.4.25 (2026-12-07), over the
+    #: 15-second limit. A timeout closes the host, and the chat with it, so
+    #: every send then timed out the same way. Forking and side chats load
+    #: the source chat too; starting one sets up its profile.
+    SLOW_REQUESTS = {"session/resume": 120., "session/fork": 120., "session/sideChat": 120.,
+                     "session/start": 60.}
 
     def _receive_event(self, message: dict, size: int) -> None:
         if (not isinstance(message.get("method"), str) or not message["method"]
