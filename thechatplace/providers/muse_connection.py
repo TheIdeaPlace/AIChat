@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 import json
 import queue
 import threading
+import time
 
 from .. import __version__, platform_paths
 
@@ -61,8 +62,10 @@ class MuseRequestTimeout(MuseHistoryError):
         super().__init__("Muse Code is taking longer than usual. Try again in a moment.")
 
 
-#: How many unanswered requests a host may owe before it counts as stuck.
+#: How many unanswered requests a host may owe before it counts as stuck,
+#: and how long one is owed: a late answer that never comes is forgotten.
 MAX_ABANDONED = 64
+ABANDONED_SECONDS = 600.
 
 
 @dataclass
@@ -70,6 +73,9 @@ class _Pending:
     ready: threading.Event = field(default_factory=threading.Event)
     result: dict | None = None
     error_code: int | None = None
+    #: The host's answer count when this request was written to it (None
+    #: until then): no answer since means the host has stopped answering.
+    answers_at_send: int | None = None
 
 
 class HistoryConnection:
@@ -93,11 +99,15 @@ class HistoryConnection:
         self._lock = threading.Lock()
         #: Requests that timed out while the host went on answering others:
         #: their late answers are ignored, not taken for a broken host.
-        self._abandoned = set()
-        #: How many frames the host has sent: a request that times out with
-        #: none heard since it was sent means the host is stuck. A count, not
-        #: a time: Windows' clock moves in 15-millisecond steps.
-        self._heard = 0
+        self._abandoned = {}  # id: when it was given up on
+        #: How many answers the host has sent, to any request: one that times
+        #: out with none since it was written means the host has stopped
+        #: answering. Only answers count, not notifications or blank lines,
+        #: which a host can go on sending with its requests stuck. A count of
+        #: answers after the write, not times: comparing when the host last
+        #: spoke with when a request was queued took equal times, and frames
+        #: sent before the request, for signs of life.
+        self._answers = 0
         self._close_lock = threading.Lock()
         self._cleanup_complete = False
         self._pending = {}
@@ -181,23 +191,32 @@ class HistoryConnection:
             ident = self._next_id
             pending = _Pending()
             self._pending[ident] = pending
-            heard = self._heard
         try:
             data = json.dumps({"jsonrpc": "2.0", "id": ident,
                                "method": method, "params": params},
                               separators=(",", ":")).encode("utf-8") + b"\n"
             if len(data) > self._frame_limit:
                 raise MuseHistoryError("Muse Code's history request is too large.")
-            self._outgoing.put(data, timeout=self._timeout)
+            self._outgoing.put((ident, data), timeout=self._timeout)
             if not pending.ready.wait(max(self._timeout, self._slow.get(method, 0))):
                 with self._lock:
-                    stuck = (self._heard == heard or len(self._abandoned) >= MAX_ABANDONED
-                             or self._closed or bool(self._error))
+                    # Answered just as the wait ran out: it's here, so use it.
+                    answered = pending.ready.is_set()
+                    if not answered:
+                        now = time.monotonic()
+                        for old in [i for i, at in self._abandoned.items()
+                                    if now - at > ABANDONED_SECONDS]:
+                            del self._abandoned[old]
+                        stuck = (pending.answers_at_send is None
+                                 or self._answers == pending.answers_at_send
+                                 or len(self._abandoned) >= MAX_ABANDONED
+                                 or self._closed or bool(self._error))
+                        if not stuck:
+                            self._abandoned[ident] = now
+                if not answered:
                     if not stuck:
-                        self._abandoned.add(ident)
-                if not stuck:
-                    raise MuseRequestTimeout()
-                raise MuseHistoryError("Muse Code history timed out. Try refreshing.")
+                        raise MuseRequestTimeout()
+                    raise MuseHistoryError("Muse Code history timed out. Try refreshing.")
             with self._lock:
                 error = self._error
             if pending.error_code is not None and not error:
@@ -229,8 +248,16 @@ class HistoryConnection:
                 data = self._outgoing.get()
                 if data is None:
                     return
+                ident = None
+                if isinstance(data, tuple):
+                    ident, data = data
                 self._host.stdin.write(data)
                 self._host.stdin.flush()
+                if ident is not None:
+                    with self._lock:
+                        pending = self._pending.get(ident)
+                        if pending is not None:
+                            pending.answers_at_send = self._answers
         except Exception:
             self._fail()
 
@@ -240,8 +267,6 @@ class HistoryConnection:
                 raw = self._host.stdout.readline(self._frame_limit + 1)
                 if not raw or len(raw) > self._frame_limit or not raw.endswith(b"\n"):
                     raise ValueError("frame")
-                with self._lock:
-                    self._heard += 1
                 if not raw.strip():
                     continue
                 message = json.loads(raw.decode("utf-8"))
@@ -259,8 +284,9 @@ class HistoryConnection:
                 if type(ident) is not int:
                     raise ValueError("id")
                 with self._lock:
+                    self._answers += 1
                     if ident in self._abandoned:
-                        self._abandoned.discard(ident)  # a late answer: ignored
+                        del self._abandoned[ident]  # a late answer: ignored
                         continue
                     pending = self._pending.get(ident)
                     if pending is None or pending.ready.is_set():

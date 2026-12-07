@@ -635,3 +635,60 @@ def test_reading_and_opening_have_their_own_limits():
     for method in ("session/resume", "session/fork", "session/sideChat", "session/start",
                    "session/read", "log/page"):
         assert ExecutionConnection.SLOW_REQUESTS[method] > 15
+
+
+def test_an_answer_that_comes_as_the_wait_runs_out_is_used(host, monkeypatch):
+    """Answered in the instant the wait ended: the answer is there, so it's
+    the result, and nothing is left owed (#701)."""
+    from types import SimpleNamespace
+    from thechatplace.providers import muse_connection
+
+    class JustLate(threading.Event):
+        def wait(self, timeout=None):
+            super().wait(2)
+            return False  # as if the deadline passed a moment before
+
+    monkeypatch.setattr(muse_connection, "_Pending", lambda: SimpleNamespace(
+        ready=JustLate(), result=None, error_code=None, answers_at_send=None))
+    host.answer = lambda message: {"done": True}
+    with ExecutionConnection("fake", start=lambda exe: host, timeout=.05) as connection:
+        assert connection.request("session/read", {}) == {"done": True}
+        assert connection._abandoned == {} and not connection.closed
+
+
+def test_notifications_alone_dont_keep_a_stuck_host_open(host):
+    """A host whose requests are stuck but which still sends notifications
+    is closed: only answers show it's answering (#701)."""
+    def answer(message):
+        return json.dumps({"jsonrpc": "2.0", "method": "item/started",
+                           "params": {"sessionId": "synthetic"}}).encode() + b"\n"
+    host.answer = answer
+    with pytest.raises(MuseHistoryError, match="timed out") as error:
+        with ExecutionConnection("fake", start=lambda exe: host, timeout=.1,
+                                 slow_requests={}) as connection:
+            connection.request("session/read", {})
+    assert not isinstance(error.value, MuseRequestTimeout) and host.closed
+
+
+def test_requests_given_up_on_are_forgotten_after_a_while(host, monkeypatch):
+    """A late answer that never comes doesn't count against the host for
+    good: without this, the 64th slow request would close it (#701)."""
+    from thechatplace.providers import muse_connection
+    monkeypatch.setattr(muse_connection, "MAX_ABANDONED", 1)
+    monkeypatch.setattr(muse_connection, "ABANDONED_SECONDS", 0.)
+    later = _Later(host, {"session/resume": 30})  # never answered in time
+    try:
+        with ExecutionConnection("fake", start=lambda exe: host, timeout=.1,
+                                 slow_requests={}) as connection:
+            for _ in range(2):
+                errors = []
+                slow = threading.Thread(target=lambda: errors.append(
+                    pytest.raises(MuseRequestTimeout, connection.request, "session/resume", {})))
+                slow.start()
+                for _ in range(3):  # answered meanwhile: the host is alive
+                    connection.request("session/read", {})
+                    time.sleep(.03)
+                slow.join(2)
+                assert errors and not connection.closed
+    finally:
+        later.stop()
