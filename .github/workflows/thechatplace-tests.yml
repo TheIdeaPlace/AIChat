@@ -106,9 +106,11 @@ jobs:
       - name: ATK names, with an accessibility bus
         run: tools/linux_a11y_session.sh .venv/bin/python -m pytest -v tests/test_linux.py
       - name: What Orca says
-        # About 4 minutes. Inside the job's 30, so a run that sticks still
-        # shows its log. Orca's debug log and the app's output are kept.
-        run: timeout 10m tools/orca_speech.sh --json orca-speech.json --keep orca-logs
+        # About 10 minutes for 355 steps (main's took 9 of the 10 allowed,
+        # and Muse Code added its own). Inside the job's 30 with the next
+        # step's 7, so a run that sticks still shows its log. Orca's debug
+        # log and the app's output are kept.
+        run: timeout 14m tools/orca_speech.sh --json orca-speech.json --keep orca-logs
       - name: Every control Orca reaches has a name
         if: always()
         # About 5 minutes for 131 surfaces (it was 10 before #579 sped up
