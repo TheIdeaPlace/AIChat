@@ -11,7 +11,6 @@ from dataclasses import dataclass, field
 import json
 import queue
 import threading
-import time
 
 from .. import __version__, platform_paths
 
@@ -95,9 +94,10 @@ class HistoryConnection:
         #: Requests that timed out while the host went on answering others:
         #: their late answers are ignored, not taken for a broken host.
         self._abandoned = set()
-        #: When the host last sent anything: a request that times out with
-        #: nothing heard since it was sent means the host is stuck.
-        self._last_heard = time.monotonic()
+        #: How many frames the host has sent: a request that times out with
+        #: none heard since it was sent means the host is stuck. A count, not
+        #: a time: Windows' clock moves in 15-millisecond steps.
+        self._heard = 0
         self._close_lock = threading.Lock()
         self._cleanup_complete = False
         self._pending = {}
@@ -181,7 +181,7 @@ class HistoryConnection:
             ident = self._next_id
             pending = _Pending()
             self._pending[ident] = pending
-        sent = time.monotonic()
+            heard = self._heard
         try:
             data = json.dumps({"jsonrpc": "2.0", "id": ident,
                                "method": method, "params": params},
@@ -191,7 +191,7 @@ class HistoryConnection:
             self._outgoing.put(data, timeout=self._timeout)
             if not pending.ready.wait(max(self._timeout, self._slow.get(method, 0))):
                 with self._lock:
-                    stuck = (self._last_heard < sent or len(self._abandoned) >= MAX_ABANDONED
+                    stuck = (self._heard == heard or len(self._abandoned) >= MAX_ABANDONED
                              or self._closed or bool(self._error))
                     if not stuck:
                         self._abandoned.add(ident)
@@ -241,7 +241,7 @@ class HistoryConnection:
                 if not raw or len(raw) > self._frame_limit or not raw.endswith(b"\n"):
                     raise ValueError("frame")
                 with self._lock:
-                    self._last_heard = time.monotonic()
+                    self._heard += 1
                 if not raw.strip():
                     continue
                 message = json.loads(raw.decode("utf-8"))
