@@ -1078,7 +1078,7 @@ def test_codex_charge_preserves_model_identity_and_effort(frame, folder):
                                  CodexModel('gpt-5.4-mini', 'Mini', ('low', 'high'), 'low', False),
                                  CodexModel('gpt-5-nano', 'Nano', ('low', 'high'), 'low', False)), False)
         dialog.model.SetSelection(3)  # nano, not API-list position 3
-        dialog._on_codex_model()
+        dialog._on_model()
         dialog.effort_choice.SetSelection(2)  # high
         dialog.charge.SetSelection(1)
         dialog._on_charge()
@@ -1091,7 +1091,8 @@ def test_codex_charge_preserves_model_identity_and_effort(frame, folder):
         dialog._set_codex_models((), True)
         dialog.charge.SetSelection(0)
         dialog._on_charge()
-        assert dialog.model.GetSelection() == 0 and dialog.values()[-1] == ''
+        # Refresh failures retain the last usable subscription catalog (#843).
+        assert dialog.values()[-1] == 'gpt-5-nano' and dialog.effort() == 'high'
     finally:
         dialog.Destroy()
 
@@ -1189,7 +1190,7 @@ def test_api_picker_uses_separate_catalog_and_preserves_unknown_id(frame, folder
         dialog._on_charge()
         assert 'Subscription' not in dialog.model.GetStrings()
         dialog.model.SetSelection(dialog.model.GetStrings().index('Future (price unknown)'))
-        dialog._on_codex_model()
+        dialog._on_model()
         assert dialog.values()[-1] == 'future-model'
         assert 'ultra' not in dialog.effort_choice.GetStrings()
     finally:

@@ -21,6 +21,13 @@ from ..speech import speaker
 from .dialogs import AskAsideDialog, ChatOptionsDialog
 
 
+#: Seconds a kept Claude model list counts as just read (#843): New Session
+#: opened again within it doesn't start another ``claude -p`` to ask. The
+#: list is kept per billing route, not per folder: Claude Code's models
+#: depend on the sign-in, and a folder's own settings rarely limit them.
+KEPT_MODELS_FRESH = 60
+
+
 def _folder_key(folder: str) -> str:
     from .. import workplaces
     return workplaces.folder_key(folder or "")
@@ -68,6 +75,65 @@ class ClaudeExtras:
         choices = choices_from_init(init_body)
         if choices is not None and cwd:
             self._chat_choices_cache()[_folder_key(cwd)] = choices
+
+    # -- the models Claude Code offers (#843)
+
+    def _claude_models_cache(self) -> dict:
+        """billing route: (ClaudeModel tuple, time.time() it was read)."""
+        cache = getattr(self, "_claude_model_lists", None)
+        if cache is None:
+            cache = self._claude_model_lists = {}
+        return cache
+
+    def _remember_claude_models(self, billing: str, init_body) -> None:
+        """Keep the models a turn's ``initialize`` answer lists, for New
+        Session's Model and About models, without asking Claude Code again."""
+        from ..billing import normalize_route
+        from ..claude_cli import claude_models_from_init
+        models = claude_models_from_init(init_body)
+        if models:
+            self._claude_models_cache()[normalize_route(billing)] = (models, time.time())
+
+    def _load_claude_models(self, billing: str, folder: str, done, use_kept: bool = True) -> None:
+        """``done(models, read_at, error)`` on the UI thread: the kept list
+        at once if there is one (and ``use_kept``), then always the list
+        asked for in the background (no turn, no cost). A failed read leaves
+        the kept list standing and says so with ``error`` True."""
+        from ..billing import normalize_route
+        from ..claude_cli import fetch_claude_models
+        billing = normalize_route(billing)
+        cache = self._claude_models_cache()
+        known = cache.get(billing)
+        if known is not None and use_kept:
+            wx.CallAfter(done, known[0], known[1], False)
+            if time.time() - known[1] < KEPT_MODELS_FRESH:
+                return  # read moments ago: no other claude -p on the pool for it
+        lookup = platform_paths.find_claude()
+        folder = folder if folder and os.path.isdir(folder) else os.path.expanduser("~")
+        if not lookup.path:
+            wx.CallAfter(done, known[0] if known else None, known[1] if known else 0, True)
+            return
+
+        def work():
+            try:
+                models = fetch_claude_models(lookup.path, folder, billing)
+            except Exception:  # noqa: BLE001 - an answer it can't read is no answer
+                models = None
+            wx.CallAfter(finished, models, time.time())
+
+        def finished(models, read_at):
+            if self._gone():
+                return
+            if models:
+                cache[billing] = (models, read_at)
+                done(models, read_at, False)
+            else:
+                kept = cache.get(billing)
+                done(kept[0] if kept else None, kept[1] if kept else 0, True)
+        try:
+            self._pool.submit(work)
+        except RuntimeError:  # the pool is shut down: the window is closing
+            pass
 
     def _load_chat_choices(self, folder: str, done) -> None:
         """``done(choices)`` on the UI thread with the folder's agents and

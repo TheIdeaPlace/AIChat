@@ -169,6 +169,8 @@ MENU_BAR: Tuple[Menu, ...] = (
         Menu("S&how Sessions", id="show_sessions"),
         # What each row says, and in what order (#134).
         Command("session_list_columns", "Session List &Columns..."),
+        # The same for the messages list (#845): who, the message, cost and time.
+        Command("message_list_columns", "Message List Col&umns..."),
         # A row at the top of the list with what every chat is doing (#737).
         Command("express_toggle", "E&xpress", check=True),
         # Express's own order, apart from the session list's: radio items.

@@ -2182,7 +2182,16 @@ Press **Ctrl+N** (File, New Session). It works from anywhere in the window. Then
       because every Fable message would be charged to usage credits. See "Fable and usage
       credits". If a turn would run on a Fable you didn't choose, The Chat Place stops it before
       anything is sent, and says why.
-    - Codex: **Codex's default** (your Codex settings), or one of the models Codex offers. A chat
+      Opus, Sonnet, Haiku and Fable are family names, not fixed models: each always means the
+      newest model of its family, so the model behind it changes when a new one comes out. Once
+      The Chat Place has asked Claude Code for its list (in the background, sending nothing),
+      each name says which model it is currently, such as "Opus (currently Opus 5.5)"; Default
+      says which model your Claude Code setting currently gives. A chat on Opus moves to the next
+      Opus when Claude Code does. To stay on one model, choose a pinned version, such as Opus
+      4.8, in About models (below): it stays the same when newer ones come out.
+    - Codex: **Codex's default** (your Codex settings), or one of the models Codex offers. Unlike
+      Claude's family names, each Codex model in the list is one exact model, such as GPT-6.2 Sol,
+      so it has no "currently": a newer model appears as an entry of its own. A chat
       on Codex's default uses whatever that is at each turn, so it moves with it if it changes. The
       list loads in the background; if it can't be loaded, Codex's default is still there.
       For which model suits which task, see [Choosing a model in Codex](https://github.com/TheIdeaPlace/AIChat/blob/main/docs/codex-model-guide.md).
@@ -2190,8 +2199,9 @@ Press **Ctrl+N** (File, New Session). It works from anywhere in the window. Then
       requests; before your first, only its configured model. Change Model (Chat, Chat Settings)
       changes it later.
 - **Effort:** how hard the AI thinks.
-    - Claude: Default (your Claude Code setting), Low, Medium, High, Extra high or Max. Models that
-      don't support effort levels ignore it. Change Effort (Chat, Chat Settings) changes it later,
+    - Claude: Default (your Claude Code setting), Low, Medium, High, Extra high or Max; once
+      Claude Code's list is read, only the levels the chosen model takes, or "Not offered for
+      this model". Change Effort (Chat, Chat Settings) changes it later,
       from the next turn.
     - Codex: **Codex's default**, or one of the efforts the chosen model supports. Change Effort
       (Chat, Chat Settings) changes it later, from the next turn.
@@ -2206,6 +2216,14 @@ Press **Ctrl+N** (File, New Session). It works from anywhere in the window. Then
     - Copilot: agent mode or plan mode. See "Copilot plan mode".
 - **Chat Options** (Alt+H), for Claude and Codex: instructions for this chat and more folders the
   AI may work in, and for Claude an agent to run the chat as (Run as agent) and an output style. See "Chat options" below.
+- **About models** (Alt+L), after Model: the chosen provider's models, with what each is for,
+  its version, the effort levels it takes and, on API credits, its price. Arrow through the
+  list; the details are in a read-only box below it. **Use selected model** chooses the model
+  you're on; **Close** or Escape leaves Model as it was. For Claude it also lists Claude Code's
+  older, pinned versions, such as Opus 4.8, which stay the same when newer ones come out;
+  choosing one adds it to Model. **Refresh model list** asks again without sending anything.
+  Copilot lists its models only when a chat starts, so before your first Copilot chat only its
+  configured model is there.
 - **About permissions:** a note on what the choices mean for the chosen provider.
 - **First message:** what you'd like the AI to do.
 
@@ -3264,6 +3282,18 @@ With Status first, every line starts with "needs you", "working" or "idle"; with
 first, it starts with the provider's name or "You". Either way, typing a letter in the list no
 longer jumps to a title starting with it. **Ctrl+F** still finds a chat by its title or folder,
 whichever columns you show.
+
+### Choosing what each message says
+
+**View, Message List Columns** (Alt+V, U) does the same for the messages list, with the same
+dialog and keys. Its columns are **Who** (You, the provider's name, or a tool), **Message**,
+**Cost** (what a reply on API credits cost) and **Time** (when it was sent: "3:42 PM" today,
+"Dec 2, 3:42 PM" before). Who, Message and Cost are read at first, which is how each message has
+always read; Time is read once you add it. Remove Who to hear only the messages, or move Cost to
+the top to hear each reply's cost first. Message can be moved but not removed. In a Codex chat a
+message's time is when its turn started, the only time Codex gives, so a prompt and its reply
+show the same time. Your choice is remembered, and a subagent's conversation and Find (F3) read
+messages the same way.
 
 ### Groups
 

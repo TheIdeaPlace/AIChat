@@ -126,7 +126,7 @@ def test_new_session_muse_effort_follows_the_model_and_keeps_your_choice(frame, 
     try:
         dialog.effort_choice.SetStringSelection("high")
         dialog.model.SetSelection(2)  # Synthetic B
-        dialog._on_codex_model()
+        dialog._on_model()
         assert _strings(dialog.effort_choice) == [
             "The model's default (maximum)", "minimal", "low", "high", "maximum"]
         assert dialog.effort_choice.GetStringSelection() == "high"
@@ -358,10 +358,10 @@ def test_alt_keys_come_back_once_codexs_models_load(frame, folder):
         assert _keys(dialog)["model"] == "Mo&del:"
         assert _keys(dialog)["effort"] == "Effort:"  # the configured model has no list of its own
         dialog.model.SetSelection(1)
-        dialog._on_codex_model()
+        dialog._on_model()
         assert _keys(dialog)["effort"] == "&Effort:"
         dialog.model.SetSelection(0)
-        dialog._on_codex_model()
+        dialog._on_model()
         assert _keys(dialog)["effort"] == "Effort:"
     finally:
         dialog.Destroy()
@@ -1565,5 +1565,36 @@ def test_codex_chat_options_hide_claude_choices_and_keep_instructions_and_folder
         # No made-up "Folder edits mode" (#596); a new chat has no "next turn" to drop a folder from.
         assert dialog.note.GetValue() == ('Instructions are sent with each Codex turn. Codex can change '
                                           'files in these folders only when its permission mode lets it edit files.')
+    finally:
+        dialog.Destroy()
+
+
+def test_about_models_lists_muse_codes_own_models(frame, folder):
+    """About models (#843) for Muse Code: its default and the models it
+    listed, never Claude's (#701)."""
+    dialog, asked = _muse_dialog(frame, folder)
+    try:
+        details = dialog._model_info_choices()
+        assert [d.model for d in details] == ["", "synthetic-a", "synthetic-b"]
+        assert "Muse Code's default" in details[0].text
+        assert "Offered by Muse Code" in details[2].text and "maximum" in details[2].text
+        assert dialog._model_info_status().startswith("Muse Code's list, read at")
+        # Refresh asks Muse Code again and hands the list back.
+        got = []
+        dialog._refresh_model_info(lambda choices, status: got.append((choices, status)))
+        assert len(asked) == 2 and [d.model for d in got[0][0]] == ["", "synthetic-a", "synthetic-b"]
+        # Use selected model chooses it in Model, with its efforts.
+        dialog._choose_model("synthetic-b")
+        assert dialog.values()[4] == "synthetic-b"
+        assert _strings(dialog.effort_choice)[0] == "The model's default (maximum)"
+    finally:
+        dialog.Destroy()
+
+
+def test_about_models_says_when_muse_codes_list_couldnt_be_read(frame, folder):
+    dialog, _asked = _muse_dialog(frame, folder, loaded=None)
+    try:
+        assert [d.model for d in dialog._model_info_choices()] == [""]
+        assert "couldn't be read" in dialog._model_info_status()
     finally:
         dialog.Destroy()

@@ -3,11 +3,11 @@
  "class": "NewSessionDialog",
  "size": [
   680,
-  620
+  637
  ],
  "client": [
   664,
-  581
+  598
  ],
  "dpi": [
   96,
@@ -286,12 +286,31 @@
    "value": "Default (your Claude Code setting)"
   },
   {
+   "class": "Button",
+   "name": "button",
+   "label": "About mode&ls...",
+   "rect": [
+    241,
+    227,
+    105,
+    23
+   ],
+   "best": [
+    105,
+    23
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
    "class": "StaticText",
    "name": "staticText",
    "label": "&Effort:",
    "rect": [
     10,
-    230,
+    261,
     33,
     16
    ],
@@ -310,7 +329,7 @@
    "label": "",
    "rect": [
     241,
-    227,
+    258,
     413,
     23
    ],
@@ -330,7 +349,7 @@
    "label": "Permission m&ode:",
    "rect": [
     10,
-    261,
+    292,
     96,
     16
    ],
@@ -349,7 +368,7 @@
    "label": "",
    "rect": [
     241,
-    258,
+    289,
     413,
     23
    ],
@@ -369,7 +388,7 @@
    "label": "C&hat Options...",
    "rect": [
     241,
-    289,
+    320,
     100,
     23
    ],
@@ -388,7 +407,7 @@
    "label": "None chosen",
    "rect": [
     349,
-    292,
+    323,
     305,
     16
    ],
@@ -407,7 +426,7 @@
    "label": "About &permissions:",
    "rect": [
     10,
-    322,
+    353,
     103,
     16
    ],
@@ -426,7 +445,7 @@
    "label": "The permission mode decides what Claude may do without asking. When Claude asks for permission, asks you a question or has a plan for you to approve, the turn waits: The Chat Place announces it, the session shows as needing you, and Ctrl+Shift+A answers. Effort is how hard Claude thinks; models that don't support effort levels ignore it. Change Permission Mode and Change Effort, in Chat, Chat Settings, change them later.",
    "rect": [
     12,
-    340,
+    371,
     644,
     72
    ],
@@ -446,7 +465,7 @@
    "label": "First &message:",
    "rect": [
     10,
-    420,
+    451,
     75,
     16
    ],
@@ -465,9 +484,9 @@
    "label": "",
    "rect": [
     12,
-    448,
+    479,
     644,
-    86
+    72
    ],
    "best": [
     127,
@@ -485,7 +504,7 @@
    "label": "&Start",
    "rect": [
     494,
-    550,
+    567,
     75,
     23
    ],
@@ -504,7 +523,7 @@
    "label": "Cancel",
    "rect": [
     577,
-    550,
+    567,
     75,
     23
    ],
