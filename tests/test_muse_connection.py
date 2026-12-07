@@ -8,7 +8,7 @@ import pytest
 from test_muse_account import Host, HANDSHAKE
 from thechatplace.providers.muse_connection import (
     ExecutionConnection, HistoryConnection, ManagedMuseConnection,
-    ManagedMuseExecution, MuseHistoryError,
+    ManagedMuseExecution, MuseHistoryError, MuseRequestTimeout,
     SCHEMA_FINGERPRINT, EXPERIMENTAL_FINGERPRINT,
 )
 
@@ -523,29 +523,115 @@ def test_history_provider_through_real_synthetic_subprocess_pipes(host, tmp_path
             process.wait(timeout=3)
 
 
-def _answer_later(host, seconds, result):
-    """Answer each request after ``seconds``, as a slow Muse Code would."""
-    def answer(message):
-        line = json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result}).encode() + b"\n"
-        threading.Timer(seconds, host.stdout.lines.put, (line,)).start()
-    host.answer = answer
+class _Later:
+    """Answers chosen requests after a delay, as a slow Muse Code would, on
+    timers a test cancels when it ends (#701)."""
+
+    def __init__(self, host, delays, result=None):
+        self.host, self.delays, self.result, self.timers = host, delays, result or {}, []
+        host.answer = self.answer
+
+    def answer(self, message):
+        line = json.dumps({"jsonrpc": "2.0", "id": message["id"],
+                           "result": self.result}).encode() + b"\n"
+        delay = self.delays.get(message["method"], 0)
+        if not delay:
+            return line
+        timer = threading.Timer(delay, self.host.stdout.lines.put, (line,))
+        timer.daemon = True
+        self.timers.append(timer)
+        timer.start()
+
+    def stop(self):
+        for timer in self.timers:
+            timer.cancel()
+            timer.join(1)
 
 
-def test_opening_a_chat_may_take_longer_than_other_requests(host, monkeypatch):
+def test_opening_a_chat_may_take_longer_than_other_requests(host):
     # Installed 1.4.25 took 18 to 19 seconds to resume a 17-turn chat, over
-    # the 15-second limit; the timeout closed the host and every send then
-    # timed out the same way (#701).
-    monkeypatch.setattr(ExecutionConnection, "SLOW_REQUESTS", {"session/resume": 2.})
-    _answer_later(host, .3, {"session": {}})
-    with ExecutionConnection("fake", start=lambda exe: host, timeout=.1) as connection:
-        assert connection.request("session/resume", {}) == {"session": {}}
-        with pytest.raises(MuseHistoryError, match="timed out"):
-            connection.request("session/read", {})  # the others keep their limit
-    assert host.closed
+    # the 15-second limit (#701).
+    later = _Later(host, {"session/resume": .3}, {"session": {}})
+    try:
+        with ExecutionConnection("fake", start=lambda exe: host, timeout=.1,
+                                 slow_requests={"session/resume": 2.}) as connection:
+            assert connection.request("session/resume", {}) == {"session": {}}
+    finally:
+        later.stop()
 
 
-def test_the_slow_requests_are_the_ones_that_load_a_chat():
-    assert set(ExecutionConnection.SLOW_REQUESTS) == {
-        "session/resume", "session/fork", "session/sideChat", "session/start"}
-    assert all(seconds > 15 for seconds in ExecutionConnection.SLOW_REQUESTS.values())
-    assert HistoryConnection.SLOW_REQUESTS == {}
+def test_a_request_answered_late_is_given_up_on_not_the_host(host):
+    """The host went on answering others, so only the slow request fails;
+    its late answer is ignored and every chat's turn carries on (#701)."""
+    later = _Later(host, {"session/resume": .4})
+    try:
+        with ExecutionConnection("fake", start=lambda exe: host, timeout=.1,
+                                 slow_requests={}) as connection:
+            errors = []
+            slow = threading.Thread(target=lambda: errors.append(
+                pytest.raises(MuseRequestTimeout, connection.request, "session/resume", {})))
+            slow.start()
+            for _ in range(3):  # answered meanwhile: the host is alive
+                connection.request("session/read", {})
+                time.sleep(.03)
+            slow.join(2)
+            assert errors and not connection.closed
+            time.sleep(.5)  # the late answer arrives, and is ignored
+            assert connection.request("session/read", {}) == {} and not connection.closed
+    finally:
+        later.stop()
+
+
+def test_a_host_that_says_nothing_is_closed_as_before(host):
+    host.answer = lambda message: None
+    with pytest.raises(MuseHistoryError, match="timed out") as error:
+        with ExecutionConnection("fake", start=lambda exe: host, timeout=.05,
+                                 slow_requests={}) as connection:
+            connection.request("session/resume", {})
+    assert not isinstance(error.value, MuseRequestTimeout) and host.closed
+
+
+def test_requests_go_side_by_side_on_one_host(host):
+    """One chat opening doesn't hold up another's poll: Muse Code answers
+    both at once (installed 1.4.25, #701)."""
+    later = _Later(host, {"session/resume": .5}, {"session": {}})
+    try:
+        with ExecutionConnection("fake", start=lambda exe: host, timeout=2.) as connection:
+            slow = threading.Thread(target=lambda: connection.request("session/resume", {}))
+            slow.start()
+            time.sleep(.05)
+            start = time.monotonic()
+            connection.request("session/read", {})
+            assert time.monotonic() - start < .3 and slow.is_alive()
+            slow.join(2)
+    finally:
+        later.stop()
+
+
+def test_managed_requests_go_side_by_side_and_a_catalog_refresh_waits_for_them(host):
+    later = _Later(host, {"session/resume": .5}, {"session": {}})
+    managed = ManagedMuseExecution("fake", factory=lambda exe: ExecutionConnection(
+        exe, start=lambda ignored: host, initialize=False))
+    try:
+        managed.request("session/read", {})  # starts the host
+        slow = threading.Thread(target=lambda: managed.request("session/resume", {}))
+        slow.start()
+        time.sleep(.05)
+        start = time.monotonic()
+        managed.request("session/read", {})
+        assert time.monotonic() - start < .3
+        refreshed = threading.Event()
+        threading.Thread(target=lambda: (managed.refresh_catalog(), refreshed.set())).start()
+        assert not refreshed.wait(.1)  # the resume is still going
+        slow.join(2)
+        assert refreshed.wait(2)
+    finally:
+        later.stop()
+        managed.close()
+
+
+def test_reading_and_opening_have_their_own_limits():
+    assert HistoryConnection.SLOW_REQUESTS == {"session/read": 60., "log/page": 60.}
+    for method in ("session/resume", "session/fork", "session/sideChat", "session/start",
+                   "session/read", "log/page"):
+        assert ExecutionConnection.SLOW_REQUESTS[method] > 15

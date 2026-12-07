@@ -800,6 +800,10 @@ class MuseOwnedChats:
     def __init__(self, execution):
         self.execution = execution
         self._lock = threading.RLock()
+        #: One opening at a time per chat, outside the lock every chat shares
+        #: (_ensure_open).
+        self._opening_locks = {}
+        self._opening_guard = threading.Lock()
         self._in_flight = {}
         self._records = {}
         self._persistence = None
@@ -924,17 +928,39 @@ class MuseOwnedChats:
         self._session(result, record.cli_session_id)
         return result
 
+    def _opening(self, native_id):
+        with self._opening_guard:
+            return self._opening_locks.setdefault(native_id, threading.Lock())
+
+    def _open(self, record: OwnSession, profile: str) -> dict:
+        """The chat's state, opening it first if no host has it open (under
+        its own opening lock, so it's opened once)."""
+        with self._opening(record.cli_session_id):
+            result = self._read(record)
+            if result["session"].get("status") != "notLoaded":
+                return result
+            return self.execution.request("session/resume", {
+                "commandId": _command_id(), "sessionId": record.cli_session_id,
+                "permissionProfile": profile, "excludeItems": True, "autoRecover": False})
+
+    def _ensure_open(self, record: OwnSession) -> None:
+        """Open a chat before taking the lock every chat shares. Muse Code
+        took 18 to 21 seconds to open a 17-turn chat (installed 1.4.25),
+        and other chats' Stop, polls and answers go on meanwhile (#701)."""
+        with self._lock:
+            self._check(record)
+            self._require_available()
+            profile = self._profile(self._wanted(record))
+        self._open(record, profile)
+
     def prepare(self, record: OwnSession) -> bool:
+        self._ensure_open(record)
         with self._lock:
             self._check(record)
             self._require_available()
             self._records[record.cli_session_id] = record
-            result = self._read(record)
-            if result["session"].get("status") == "notLoaded":
-                result = self.execution.request("session/resume", {
-                    "commandId": _command_id(), "sessionId": record.cli_session_id,
-                    "permissionProfile": self._profile(self._wanted(record)), "excludeItems": True,
-                    "autoRecover": False})
+            # Open already, unless a host lost it meanwhile.
+            result = self._open(record, self._profile(self._wanted(record)))
             self._policy(self._session(result, record.cli_session_id), self._wanted(record))
             self._reconcile(record, result)
             return True
@@ -1000,6 +1026,7 @@ class MuseOwnedChats:
         return "idle"
 
     def send(self, record: OwnSession, text: str, *, idempotency_key=None) -> str:
+        self._ensure_open(record)
         with self._lock:
             self._check(record)
             self._require_available()
@@ -1055,6 +1082,7 @@ class MuseOwnedChats:
         """Send ``text`` into the running turn. Muse refuses it if that turn
         has ended (expectedTurnId), so it can never land in the next one. The
         steer's id is saved first: its turn may be where the chat's turn ends."""
+        self._ensure_open(record)
         with self._lock:
             self._check(record)
             self._require_available()
@@ -1185,6 +1213,7 @@ class MuseOwnedChats:
         new one. Muse Code runs it in the background, and the chat stays idle
         meanwhile (checked on 1.4.24: done in seconds), so its own history
         item, not the chat's state, says when it ends."""
+        self._ensure_open(record)
         with self._lock:
             self._check(record)
             self._require_available()
@@ -1293,6 +1322,7 @@ class MuseOwnedChats:
         """Set ``tier``, from Muse's next model call. Installed 1.4.20 accepts
         a tier the model doesn't offer, then fails the turn, so only one of
         the model's own is sent, and the view is read back to confirm it."""
+        self._ensure_open(record)
         with self._lock:
             self._check(record)
             self._require_available()
@@ -1311,6 +1341,7 @@ class MuseOwnedChats:
         catalog read just now is sent, and the session is read back to confirm
         it took. An effort the new model doesn't offer would fail every turn,
         so it becomes the new model's default."""
+        self._ensure_open(record)
         with self._lock:
             self._check(record)
             self._require_available()
@@ -1356,6 +1387,7 @@ class MuseOwnedChats:
     def skills(self, record: OwnSession) -> tuple:
         """This chat's user-invocable skills: name (the selector you type
         after "/"), description, argument hint and source."""
+        self._ensure_open(record)
         with self._lock:
             self._check(record)
             self._require_available()
@@ -1396,6 +1428,7 @@ class MuseOwnedChats:
         """Switch the chat to ``profile``, confirmed by Muse's reply and the
         session read back, then saved, so a reopened chat asks for it and
         each send checks it. Not saved unless Muse made it."""
+        self._ensure_open(record)
         with self._lock:
             self._check(record)
             self._require_available()
@@ -1552,6 +1585,7 @@ class MuseOwnedChats:
         """Retry from Here: a new chat of this one's history up to just before
         your message, titled ``title``, unstarted. Your first message has no
         turn before it: that's a new chat in the same folder."""
+        self._ensure_open(record)
         with self._lock:
             self._check(record)
             self._require_available()
@@ -1568,6 +1602,7 @@ class MuseOwnedChats:
         """Branch from Here: a new chat of this one's history through the
         whole turn of your message or Muse Code's reply, titled ``title``,
         unstarted, ready for your next message."""
+        self._ensure_open(record)
         with self._lock:
             self._check(record)
             self._require_available()
@@ -1591,6 +1626,7 @@ class MuseOwnedChats:
     def tasks(self, record: OwnSession) -> tuple:
         """This chat's running background work: id and a one-line label, the
         tool (or the task's kind) and its command, shortened."""
+        self._ensure_open(record)
         with self._lock:
             self._check(record)
             self._require_available()
@@ -1609,6 +1645,7 @@ class MuseOwnedChats:
         """Stop one background task: "stopping" once Muse accepts it, or
         "finished" if it had already ended (no longer listed, or -32030,
         natively what task/stop answers for a task it doesn't have)."""
+        self._ensure_open(record)
         with self._lock:
             self._check(record)
             self._require_available()
@@ -1656,6 +1693,10 @@ class MuseOwnedChats:
         with self._lock:
             self._check(record)
             self._require_available()
+            if self._read(record)["session"].get("status") == "notLoaded":
+                # No host has it open, so it runs nothing: opening a long chat
+                # only to find that took 20 seconds (#701).
+                return "idle"
             self.prepare(record)
             result = self._read(record)
             if self._reconcile(record, result) == "idle":
@@ -1906,7 +1947,9 @@ class MuseAsideRunner:
                 side = None if side == main else side
                 self._emit(AsideEvent("failed", "Muse Code didn't open a side chat for this chat."))
                 return
-            self.on_side(side)
+            self.on_side(side)  # hidden even when stopped: it exists now
+            if self._cancel.is_set():
+                return
             changed = execution.request("session/setPermissionProfile", {
                 "sessionId": side, "commandId": _command_id(), "profileId": ":read-only"})
             state = changed.get("permissionState") if isinstance(changed, dict) else None

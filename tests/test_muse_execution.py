@@ -4,6 +4,7 @@ No native process or real conversation is used. The fake validates the wire
 contract, while these tests exercise ownership, state and durable ordering.
 """
 import copy
+import threading
 import uuid
 
 import pytest
@@ -1084,3 +1085,51 @@ def test_a_compacted_chat_reads_its_earlier_messages_and_says_what_wasnt_kept():
         (USER, "Make notes."), (ASSISTANT, "Made them."), (USER, "Check them."), (ASSISTANT, "Fine."),
         (EVENT, EARLIER_TOOLS_NOTE), (COMPACTION, "Compacted.")]
     assert transcript.turns == 2 and transcript.unreadable_lines == 0
+
+
+# -- opening a long chat doesn't hold up the others (#701) -----------------------------------
+
+class SlowOpen(Execution):
+    """session/resume takes a while, as installed 1.4.25's did for a 17-turn
+    chat (18 to 21 seconds); ``opening`` is set while it's under way."""
+
+    def __init__(self):
+        super().__init__()
+        self.opening, self.release = threading.Event(), threading.Event()
+
+    def request(self, method, params):
+        if method == "session/resume":
+            self.opening.set()
+            assert self.release.wait(5)
+        return super().request(method, params)
+
+
+def test_a_chat_opening_doesnt_hold_the_lock_every_chat_shares():
+    execution = SlowOpen()
+    chats = MuseOwnedChats(execution)
+    chats.set_persistence(lambda record: None)
+    own = record(chats)
+    execution.session["status"] = "notLoaded"
+    opener = threading.Thread(target=lambda: chats.prepare(own))
+    opener.start()
+    try:
+        assert execution.opening.wait(5)
+        # Another chat's Stop, poll or answer takes the shared lock meanwhile.
+        took = threading.Event()
+        def other():
+            with chats._lock:
+                took.set()
+        threading.Thread(target=other).start()
+        assert took.wait(1)
+    finally:
+        execution.release.set()
+        opener.join(5)
+    assert [m for m, _ in execution.messages].count("session/resume") == 1  # opened once
+
+
+def test_stop_never_opens_a_chat_no_host_has_open(owned):
+    own = record(owned)
+    owned.execution.session["status"] = "notLoaded"
+    owned.execution.messages.clear()
+    assert owned.stop(own) == "idle"
+    assert not any(m in ("session/resume", "turn/cancel") for m, _ in owned.execution.messages)

@@ -160,3 +160,34 @@ def test_aside_is_a_capability_of_chats_started_here_only(owned):
     provider = MuseProvider(connection=object(), execution=owned.execution)
     assert provider.capabilities(record(owned).to_info()).aside is True
     assert provider.capabilities(session_from_muse({"sessionId": "external-1", "name": "x"})).aside is False
+
+
+def test_a_stop_while_the_side_chat_opens_asks_nothing(host):
+    """Opening a side chat can take as long as opening the chat (#701): a
+    Stop meanwhile ends it there, the side chat hidden and left."""
+    opened = host.execution.request
+
+    def slow_side_chat(method, params):
+        result = opened(method, params)
+        if method == "session/sideChat":
+            runner_ref[0].cancel()  # Stop, while Muse Code opened it
+        return result
+    runner_ref = [None]
+    events, sides, finished = [], [], threading.Event()
+    own = record(host)
+    host.execution.request = slow_side_chat
+    host.execution.messages.clear()
+
+    def on_event(event):
+        events.append((event.kind, event.text))
+        finished.set()
+    runner_ref[0] = MuseAsideRunner(host, own, "Synthetic?", on_event, on_side=sides.append, poll=0)
+    runner_ref[0].start()
+    assert finished.wait(5)
+    for thread in threading.enumerate():
+        if thread.name == "muse-aside":
+            thread.join(5)
+    methods = [m for m, p in host.execution.messages]
+    assert events == [("failed", "Stopped.")] and sides == [SIDE_ID]
+    assert "session/setPermissionProfile" not in methods and "turn/start" not in methods
+    assert methods[-1] == "session/leave"

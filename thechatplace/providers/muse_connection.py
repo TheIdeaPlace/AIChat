@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 import json
 import queue
 import threading
+import time
 
 from .. import __version__, platform_paths
 
@@ -52,6 +53,19 @@ class MuseRequestError(MuseHistoryError):
         self.code = code
 
 
+class MuseRequestTimeout(MuseHistoryError):
+    """A request Muse Code didn't answer in time while it went on answering
+    others: the host is kept, with every chat's running turn, and the late
+    answer is ignored (#701)."""
+
+    def __init__(self):
+        super().__init__("Muse Code is taking longer than usual. Try again in a moment.")
+
+
+#: How many unanswered requests a host may owe before it counts as stuck.
+MAX_ABANDONED = 64
+
+
 @dataclass
 class _Pending:
     ready: threading.Event = field(default_factory=threading.Event)
@@ -65,18 +79,25 @@ class HistoryConnection:
     METHODS = frozenset({"session/list", "session/read", "log/page"})
     EVENTS = False
     #: Requests that may take longer than the connection's timeout, and how
-    #: long each may take (seconds).
-    SLOW_REQUESTS: dict = {}
+    #: long each may take (seconds). Reading a long chat that isn't loaded,
+    #: or a page of its raw log, can take as long as opening it (#701).
+    SLOW_REQUESTS = {"session/read": 60., "log/page": 60.}
 
     def __init__(self, executable, *, start=None, timeout=15.,
                  frame_limit=10 * 1024 * 1024, initialize=True,
-                 event_limit=256, event_bytes_limit=10 * 1024 * 1024):
+                 event_limit=256, event_bytes_limit=10 * 1024 * 1024, slow_requests=None):
         if (type(event_limit) is not int or event_limit < 1
                 or type(event_bytes_limit) is not int or event_bytes_limit < 1):
             raise ValueError("Muse event bounds must be positive integers.")
         self._timeout, self._frame_limit = timeout, frame_limit
+        self._slow = dict(self.SLOW_REQUESTS if slow_requests is None else slow_requests)
         self._lock = threading.Lock()
-        self._request_lock = threading.Lock()
+        #: Requests that timed out while the host went on answering others:
+        #: their late answers are ignored, not taken for a broken host.
+        self._abandoned = set()
+        #: When the host last sent anything: a request that times out with
+        #: nothing heard since it was sent means the host is stuck.
+        self._last_heard = time.monotonic()
         self._close_lock = threading.Lock()
         self._cleanup_complete = False
         self._pending = {}
@@ -149,41 +170,52 @@ class HistoryConnection:
         return self._request(method, params)
 
     def _request(self, method, params):
-        with self._request_lock:
+        # Requests go side by side, each matched to its answer by id: Muse
+        # Code answers others while it opens a long chat (installed 1.4.25:
+        # a read in 0.2 seconds during a 21-second resume), so one chat
+        # opening doesn't hold up another's Stop, poll or answer (#701).
+        with self._lock:
+            if self._closed or self._error:
+                raise MuseHistoryError(self._error or "Muse Code history is closed.")
+            self._next_id += 1
+            ident = self._next_id
+            pending = _Pending()
+            self._pending[ident] = pending
+        sent = time.monotonic()
+        try:
+            data = json.dumps({"jsonrpc": "2.0", "id": ident,
+                               "method": method, "params": params},
+                              separators=(",", ":")).encode("utf-8") + b"\n"
+            if len(data) > self._frame_limit:
+                raise MuseHistoryError("Muse Code's history request is too large.")
+            self._outgoing.put(data, timeout=self._timeout)
+            if not pending.ready.wait(max(self._timeout, self._slow.get(method, 0))):
+                with self._lock:
+                    stuck = (self._last_heard < sent or len(self._abandoned) >= MAX_ABANDONED
+                             or self._closed or bool(self._error))
+                    if not stuck:
+                        self._abandoned.add(ident)
+                if not stuck:
+                    raise MuseRequestTimeout()
+                raise MuseHistoryError("Muse Code history timed out. Try refreshing.")
             with self._lock:
-                if self._closed or self._error:
-                    raise MuseHistoryError(self._error or "Muse Code history is closed.")
-                self._next_id += 1
-                ident = self._next_id
-                pending = _Pending()
-                self._pending[ident] = pending
-            try:
-                data = json.dumps({"jsonrpc": "2.0", "id": ident,
-                                   "method": method, "params": params},
-                                  separators=(",", ":")).encode("utf-8") + b"\n"
-                if len(data) > self._frame_limit:
-                    raise MuseHistoryError("Muse Code's history request is too large.")
-                self._outgoing.put_nowait(data)
-                if not pending.ready.wait(max(self._timeout, self.SLOW_REQUESTS.get(method, 0))):
-                    raise MuseHistoryError("Muse Code history timed out. Try refreshing.")
-                with self._lock:
-                    error = self._error
-                if pending.error_code is not None and not error:
-                    raise MuseRequestError(pending.error_code)
-                if error or pending.result is None:
-                    raise MuseHistoryError(error or "Muse Code history is unavailable. Try refreshing.")
-                return pending.result
-            except (queue.Full, ValueError, TypeError):
-                self.close()
-                raise MuseHistoryError("Muse Code's history request couldn't be sent.") from None
-            except MuseRequestError:
-                raise
-            except MuseHistoryError:
-                self.close()
-                raise
-            finally:
-                with self._lock:
-                    self._pending.pop(ident, None)
+                error = self._error
+            if pending.error_code is not None and not error:
+                raise MuseRequestError(pending.error_code)
+            if error or pending.result is None:
+                raise MuseHistoryError(error or "Muse Code history is unavailable. Try refreshing.")
+            return pending.result
+        except (queue.Full, ValueError, TypeError):
+            self.close()
+            raise MuseHistoryError("Muse Code's history request couldn't be sent.") from None
+        except (MuseRequestError, MuseRequestTimeout):
+            raise
+        except MuseHistoryError:
+            self.close()
+            raise
+        finally:
+            with self._lock:
+                self._pending.pop(ident, None)
 
     def _fail(self):
         with self._lock:
@@ -208,6 +240,8 @@ class HistoryConnection:
                 raw = self._host.stdout.readline(self._frame_limit + 1)
                 if not raw or len(raw) > self._frame_limit or not raw.endswith(b"\n"):
                     raise ValueError("frame")
+                with self._lock:
+                    self._last_heard = time.monotonic()
                 if not raw.strip():
                     continue
                 message = json.loads(raw.decode("utf-8"))
@@ -225,6 +259,9 @@ class HistoryConnection:
                 if type(ident) is not int:
                     raise ValueError("id")
                 with self._lock:
+                    if ident in self._abandoned:
+                        self._abandoned.discard(ident)  # a late answer: ignored
+                        continue
                     pending = self._pending.get(ident)
                     if pending is None or pending.ready.is_set():
                         raise ValueError("response")
@@ -327,11 +364,12 @@ class ExecutionConnection(HistoryConnection):
     EVENTS = True
     #: Opening a chat loads its whole log: a 17-turn Auto-review chat took 18
     #: to 19 seconds to resume on installed 1.4.25 (2026-12-07), over the
-    #: 15-second limit. A timeout closes the host, and the chat with it, so
-    #: every send then timed out the same way. Forking and side chats load
-    #: the source chat too; starting one sets up its profile.
-    SLOW_REQUESTS = {"session/resume": 120., "session/fork": 120., "session/sideChat": 120.,
-                     "session/start": 60.}
+    #: 15-second limit, and closing the host then lost the chat, so every
+    #: send timed out the same way. Forking and side chats load the source
+    #: chat too; starting one sets up its profile. Past these, the request
+    #: is given up on, not the host (MuseRequestTimeout).
+    SLOW_REQUESTS = {**HistoryConnection.SLOW_REQUESTS, "session/resume": 120.,
+                     "session/fork": 120., "session/sideChat": 120., "session/start": 60.}
 
     def _receive_event(self, message: dict, size: int) -> None:
         if (not isinstance(message.get("method"), str) or not message["method"]
@@ -407,7 +445,10 @@ class ManagedMuseConnection:
         self._executable = executable
         self._factory = factory or (lambda exe: HistoryConnection(exe, initialize=False))
         self._condition = threading.Condition()
-        self._operation_lock = threading.Lock()
+        #: Requests in flight, side by side; a catalog refresh waits for them
+        #: and holds new ones until the host is rotated.
+        self._active = 0
+        self._rotating = False
         self._connection = None
         self._connecting = False
         self._closed = False
@@ -415,8 +456,16 @@ class ManagedMuseConnection:
     def request(self, method, params):
         if method not in self.METHODS or not isinstance(params, dict):
             raise MuseHistoryError("This is a read-only Muse Code history connection.")
-        with self._operation_lock:
+        with self._condition:
+            while self._rotating and not self._closed:
+                self._condition.wait()
+            self._active += 1
+        try:
             return self._get().request(method, params)
+        finally:
+            with self._condition:
+                self._active -= 1
+                self._condition.notify_all()
 
     @property
     def closed(self):
@@ -434,7 +483,18 @@ class ManagedMuseConnection:
         until a fresh host initialized the index. Wait for any current history
         request before rotating; closing the app can still interrupt requests.
         """
-        with self._operation_lock:
+        with self._condition:
+            while self._rotating and not self._closed:
+                self._condition.wait()
+            self._rotating = True
+            try:
+                while self._active and not self._closed:
+                    self._condition.wait()
+            except BaseException:
+                self._rotating = False
+                self._condition.notify_all()
+                raise
+        try:
             with self._condition:
                 if self._closed:
                     raise MuseHistoryError("Muse Code history is closed.")
@@ -448,6 +508,10 @@ class ManagedMuseConnection:
                     self._connection = None
                 if self._closed:
                     raise MuseHistoryError("Muse Code history is closed.")
+        finally:
+            with self._condition:
+                self._rotating = False
+                self._condition.notify_all()
 
     def _get(self):
         with self._condition:

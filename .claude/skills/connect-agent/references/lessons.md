@@ -253,6 +253,16 @@ Expect a new agent to surprise you in the same places.
   never said it finished isn't running unless its own chat says it is.
   Settle it once (done, failed or stopped) and stop reading it.
 
+- **Time a long chat's slowest call before choosing limits.** Opening a
+  17-turn Muse chat took 18 to 21 seconds against a 15-second limit, and
+  closing the host on a timeout lost the chat being opened, so every retry
+  timed out the same way. What fixed it, beyond a longer limit for calls that
+  load a chat: requests go side by side, matched by id (the agent answered a
+  read in 0.2 seconds during a 21-second open, so check that it does); a
+  timed-out request is given up on, its late answer ignored, and the host is
+  closed only if it said nothing at all meanwhile; and the slow call runs
+  outside the lock every chat shares, so another chat's Stop isn't held up.
+
 ## 7. Consistency across providers
 
 The user's rule: features behave the same across providers unless the agent
