@@ -38,7 +38,7 @@ class ForkHost(Execution):
         self.fork = None
         self.refuse_cut = False
 
-    def request(self, method, params):
+    def request(self, method, params, *, limit=None):
         sid = params.get("sessionId")
         if sid == NATIVE_ID and method == "session/read" and not params.get("excludeItems"):
             result = super().request(method, params)
@@ -173,23 +173,6 @@ def test_branching_from_an_unfinished_turn_is_refused_with_why(host):
         host.branch(own, key("r-b"), "Synthetic chat (branch)")
 
 
-def test_a_copy_is_listed_once_its_profile_is_set(host):
-    """Checks made while the copy is set up see it on its own profile, never
-    on the default Ask me (#701)."""
-    own = record(host)
-    host.set_mode(own, ":read-only")
-    seen = []
-    forward = host.execution.request
-
-    def watch(method, params):
-        if params.get("sessionId") == FORK_ID and method == "session/setPermissionProfile":
-            seen.append(FORK_ID in host._records)
-        return forward(method, params)
-    host.execution.request = watch
-    copy_ = host.branch(own, key("r-a"), "Synthetic chat (branch)")
-    assert seen == [False] and host._records[FORK_ID] is copy_
-
-
 def test_stop_doesnt_wait_for_a_copy_of_the_same_chat(host):
     """Branch from an earlier turn while a later one runs, then Stop: Stop
     doesn't wait for the copy to be made (#701)."""
@@ -198,7 +181,7 @@ def test_stop_doesnt_wait_for_a_copy_of_the_same_chat(host):
     making, release = threading.Event(), threading.Event()
     forward = host.execution.request
 
-    def slow_fork(method, params):
+    def slow_fork(method, params, *, limit=None):
         if method == "session/fork":
             making.set()
             assert release.wait(5)

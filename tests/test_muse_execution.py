@@ -81,7 +81,7 @@ class Execution:
             {"selector": "acme:deploy", "displayName": "deploy", "source": "plugin", "pluginId": "acme",
              "description": "Deploy synthetically.", "argumentHint": "[target]"}]
 
-    def request(self, method, params):
+    def request(self, method, params, *, limit=None):
         self.messages.append((method, copy.deepcopy(params)))
         if self.error and method == self.error[0]:
             raise self.error[1]
@@ -117,10 +117,14 @@ class Execution:
             return result
         if method == "session/resume":
             assert params["sessionId"] == NATIVE_ID and params["autoRecover"] is False
-            assert params["permissionProfile"] in REVIEWERS and uuid.UUID(params["commandId"]).version == 7
-            self.resumed_with = params["permissionProfile"]
+            # permissionProfile is optional (the schema's): without it, the
+            # chat opens on its own.
+            assert params.get("permissionProfile", ":ask-me") in REVIEWERS
+            assert uuid.UUID(params["commandId"]).version == 7
+            self.resumed_with = params.get("permissionProfile")
             self.session.update(status="idle", activeTurnId=None)
-            self.session.update(policy(params["permissionProfile"]))
+            if "permissionProfile" in params:
+                self.session.update(policy(params["permissionProfile"]))
             return {"session": copy.deepcopy(self.session), "viewCursor": "v:1", "pendingRequests": [],
                     "history": {"mode": "inline", "items": []}}
         if method == "skill/list":
@@ -696,7 +700,7 @@ def test_set_model_refuses_a_model_muse_does_not_list(owned):
 def test_set_model_reports_a_change_muse_did_not_make(owned, monkeypatch):
     own = record(owned)
     answer = owned.execution.request
-    def ignore_set(method, params):
+    def ignore_set(method, params, *, limit=None):
         if method == "session/setModel":
             owned.execution.messages.append((method, params))
             return {"commandId": params["commandId"], "status": "accepted"}
@@ -820,7 +824,7 @@ def test_a_skill_gone_since_listing_says_so(owned, monkeypatch):
     own = record(owned)
     listed = copy.deepcopy(owned.execution.skills)
     answer = owned.execution.request
-    def stale_list(method, params):
+    def stale_list(method, params, *, limit=None):
         if method == "skill/list":
             owned.execution.messages.append((method, params))
             return {"skills": listed}
@@ -1097,7 +1101,7 @@ class SlowOpen(Execution):
         super().__init__()
         self.opening, self.release = threading.Event(), threading.Event()
 
-    def request(self, method, params):
+    def request(self, method, params, *, limit=None):
         if method == "session/resume":
             self.opening.set()
             assert self.release.wait(5)
@@ -1223,7 +1227,7 @@ class FullReadSlow(Execution):
         super().__init__()
         self.reading, self.release = threading.Event(), threading.Event()
 
-    def request(self, method, params):
+    def request(self, method, params, *, limit=None):
         if method == "session/read" and params.get("excludeItems") is False:
             self.reading.set()
             assert self.release.wait(5)
@@ -1268,6 +1272,158 @@ def test_status_reads_outside_the_shared_lock_may_take_longer():
     own = record(chats)
     execution.limits.clear()
     chats.stop(own)  # its first read is outside the shared lock
-    chats.poll(own)  # its status read is under it
     assert execution.limits[0] == (True, STATUS_OUTSIDE_SECONDS)
-    assert (True, None) in execution.limits[1:]
+
+
+# -- the fifth review (#701): tests written before the fixes ---------------------------------
+
+def test_a_poll_doesnt_say_idle_for_a_turn_started_while_it_read_the_history():
+    """Polling reads an idle chat's whole history outside the shared lock; a
+    send that starts a turn meanwhile is what the poll reports (#701)."""
+    execution = FullReadSlow()
+    chats = MuseOwnedChats(execution)
+    chats.set_persistence(lambda record: None)
+    own = record(chats)
+    got = []
+    poller = threading.Thread(target=lambda: got.append(chats.poll(own)))
+    poller.start()
+    try:
+        assert execution.reading.wait(5)
+        chats.send(own, "Synthetic question")  # a turn starts meanwhile
+    finally:
+        execution.release.set()
+        poller.join(5)
+    assert got[0]["state"] == "running"
+
+
+def test_a_failed_history_read_in_a_poll_doesnt_make_a_turn_unknown(owned):
+    """The background check failing says nothing about the chat's turn: it
+    isn't marked unknown, which would block sending (#701)."""
+    own = record(owned)
+    forward = owned.execution.request
+
+    def failing_full_read(method, params, *, limit=None):
+        if method == "session/read" and params.get("excludeItems") is False:
+            raise MuseHistoryError("Muse Code is taking longer than usual.")
+        return forward(method, params)
+    owned.execution.request = failing_full_read
+    result = owned.poll(own)
+    assert result["state"] == "idle" and not owned.in_flight(NATIVE_ID)
+
+
+def test_sending_checks_the_permissions_on_the_state_it_starts_the_turn_from(owned):
+    """The policy is checked on the read made just before turn/start, under
+    the shared lock: one that changed after the chat was opened stops the
+    send (#701)."""
+    own = record(owned)
+    forward = owned.execution.request
+
+    def changes_after_opening(method, params, *, limit=None):
+        result = forward(method, params)
+        if method == "permissionProfile/list":
+            # Opening is done; the chat's permissions change before the turn.
+            owned.execution.session["permissionState"]["reviewerAuthority"] = "autoReview"
+        return result
+    owned.execution.request = changes_after_opening
+    with pytest.raises(MuseHistoryError, match="couldn't confirm"):
+        owned.send(own, "Synthetic question")
+    assert not any(m == "turn/start" for m, _ in owned.execution.messages)
+
+
+def test_stop_cancels_a_turn_whose_permissions_no_longer_match(owned):
+    """Stop doesn't check the chat's permissions: it only cancels (#701)."""
+    own = record(owned)
+    owned.send(own, "Synthetic question")
+    owned.execution.session["permissionState"]["reviewerAuthority"] = "autoReview"
+    assert owned.stop(own) == "cancelling"
+    assert any(m == "turn/cancel" for m, _ in owned.execution.messages)
+
+
+def test_stop_reopens_a_chat_without_asking_for_a_profile(owned):
+    """A chat left with a turn to settle, no longer open, whose profile Muse
+    Code doesn't offer just now: Stop reopens it on its own profile and
+    settles it, rather than failing (#701)."""
+    own = record(owned)
+    owned.send(own, "Synthetic question")
+    owned.execution.complete("completed")
+    owned.execution.session["status"] = "notLoaded"
+    owned.execution.profile_available = False
+    owned.execution.messages.clear()
+    assert owned.stop(own) == "idle"
+    resumed = [p for m, p in owned.execution.messages if m == "session/resume"]
+    assert resumed and "permissionProfile" not in resumed[0]
+
+
+def test_stop_doesnt_wait_while_another_action_opens_the_chat():
+    """Opening a long chat for Tasks or Retry can take two minutes; Stop on
+    that chat answers meanwhile (#701)."""
+    execution = SlowOpen()
+    chats = MuseOwnedChats(execution)
+    chats.set_persistence(lambda record: None)
+    own = record(chats)
+    execution.session["status"] = "notLoaded"
+    lister = threading.Thread(target=lambda: chats.tasks(own))
+    lister.start()
+    try:
+        assert execution.opening.wait(5)
+        stopped = []
+        stopper = threading.Thread(target=lambda: stopped.append(chats.stop(own)))
+        stopper.start()
+        stopper.join(1)
+        assert stopped == ["idle"]
+    finally:
+        execution.release.set()
+        lister.join(5)
+
+
+class Wrapped:
+    """A connection wrapped by another layer that passes everything on."""
+
+    def __init__(self, inner):
+        self.inner, self.closed, self.limits = inner, False, []
+
+    def request(self, *args, **kwargs):
+        if args[0] == "session/read":
+            self.limits.append(kwargs.get("limit"))
+        return self.inner.request(*args, **kwargs)
+
+    def __getattr__(self, name):
+        return getattr(self.inner, name)
+
+
+def test_status_reads_outside_the_lock_ask_for_the_longer_limit_through_any_wrapper():
+    from thechatplace.providers.muse import STATUS_OUTSIDE_SECONDS
+    execution = Wrapped(Execution())
+    chats = MuseOwnedChats(execution)
+    chats.set_persistence(lambda record: None)
+    own = record(chats)
+    execution.limits.clear()
+    chats.stop(own)
+    assert execution.limits[0] == STATUS_OUTSIDE_SECONDS
+
+
+def test_polling_and_the_status_column_read_a_chats_status_with_the_longer_limit():
+    """Reading the status of a long chat that isn't open may take a while;
+    neither read is under the shared lock (#701)."""
+    from thechatplace.providers.muse import MuseProvider, STATUS_OUTSIDE_SECONDS
+    execution = Limits()
+    chats = MuseOwnedChats(execution)
+    chats.set_persistence(lambda record: None)
+    own = record(chats)
+    execution.limits.clear()
+    chats.poll(own)
+    assert execution.limits[0] == (True, STATUS_OUTSIDE_SECONDS)
+    provider = MuseProvider(connection=None)
+    provider._owned = chats
+    execution.limits.clear()
+    provider.owned_state(own)
+    assert execution.limits[0] == (True, STATUS_OUTSIDE_SECONDS)
+
+
+def test_prepare_hands_back_what_it_read_and_keeps_no_record_list(owned):
+    """One function opens a chat and gives back its state; nothing keeps a
+    list of chats no one reads (#701)."""
+    own = record(owned)
+    result = owned.prepare(own)
+    assert isinstance(result, dict) and result["session"]["sessionId"] == NATIVE_ID
+    assert not hasattr(MuseOwnedChats, "_open") and not hasattr(owned, "_records")

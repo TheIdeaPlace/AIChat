@@ -100,7 +100,7 @@ class Host:
     def __init__(self, items, records, refuse=None):
         self.items, self.records, self.refuse, self.pages = items, records, refuse, []
 
-    def request(self, method, params):
+    def request(self, method, params, *, limit=None):
         if method == "session/read":
             return {"session": {"sessionId": NATIVE, "workspaceRoot": FOLDER}, "viewCursor": "v:1",
                     "history": {"mode": "inline", "snapshot": None, "items": self.items}}
@@ -252,7 +252,7 @@ def test_a_compacted_chats_tracker_lists_its_earlier_sub_agents():
     from thechatplace.subagents import DONE
 
     class Children(Host):
-        def request(self, method, params):
+        def request(self, method, params, *, limit=None):
             if method == "session/read" and params["sessionId"] != NATIVE:
                 return {"session": {"sessionId": params["sessionId"]}, "viewCursor": "v:1",
                         "history": {"mode": "inline", "snapshot": None, "items": [
@@ -352,7 +352,7 @@ class Children(Host):
         super().__init__(items, records)
         self.active, self.child_reads = set(active), []
 
-    def request(self, method, params):
+    def request(self, method, params, *, limit=None):
         if method == "session/read" and params["sessionId"] != NATIVE:
             self.child_reads.append(params["sessionId"])
             session = {"sessionId": params["sessionId"]}
@@ -429,7 +429,7 @@ class Pruned(Children):
         super().__init__(items, records, **kw)
         self.pruned = pruned
 
-    def request(self, method, params):
+    def request(self, method, params, *, limit=None):
         result = super().request(method, params)
         if method == "session/read" and params["sessionId"] == NATIVE and self.pruned is not None:
             result = dict(result, prunedSubagents=self.pruned)

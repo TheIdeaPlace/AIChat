@@ -29,7 +29,7 @@ class TaskHost(Execution):
         ]
         self.refuse_stop = False
 
-    def request(self, method, params):
+    def request(self, method, params, *, limit=None):
         if method == "task/list":
             self.messages.append((method, copy.deepcopy(params)))
             assert params == {"sessionId": NATIVE_ID}

@@ -794,3 +794,25 @@ def test_a_request_may_have_its_own_limit(host):
             assert connection.request("session/read", {"excludeItems": True}, limit=2.) == {}
     finally:
         later.stop()
+
+
+def test_a_new_chat_is_given_up_on_at_the_deadline_not_a_round_later(host, monkeypatch):
+    """The last wait is cut to the time left: a 10-minute deadline doesn't
+    become 12 (#701)."""
+    from thechatplace.providers import muse_connection
+    monkeypatch.setattr(muse_connection, "PATIENT_SECONDS", .3)
+    later = _Later(host, {"session/start": 30})
+    try:
+        with ExecutionConnection("fake", start=lambda exe: host, timeout=.1,
+                                 slow_requests={"session/start": 1.}) as connection:
+            errors = []
+            started = time.monotonic()
+            maker = threading.Thread(target=lambda: errors.append(pytest.raises(
+                MuseRequestTimeout, connection.request, "session/start", {})))
+            maker.start()
+            while maker.is_alive() and time.monotonic() - started < 3:
+                connection.request("session/read", {})  # answered meanwhile
+                time.sleep(.03)
+            assert errors and time.monotonic() - started < .8
+    finally:
+        later.stop()

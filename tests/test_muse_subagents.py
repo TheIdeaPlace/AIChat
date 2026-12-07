@@ -46,7 +46,7 @@ class Host:
     def __init__(self, chats):
         self.chats, self.reads = chats, []
 
-    def request(self, method, params):
+    def request(self, method, params, *, limit=None):
         assert method == "session/read" and params["excludeItems"] is False
         sid = params["sessionId"]
         self.reads.append(sid)

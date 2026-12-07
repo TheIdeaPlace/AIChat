@@ -31,7 +31,7 @@ class SideHost(Execution):
         self.read_only = True  # whether setPermissionProfile takes
         self.side_reply = "Synthetic side answer."
 
-    def request(self, method, params):
+    def request(self, method, params, *, limit=None):
         if params.get("sessionId") != SIDE_ID:
             if method == "session/sideChat":
                 self.messages.append((method, copy.deepcopy(params)))
@@ -144,7 +144,7 @@ def test_a_chat_with_nothing_finished_has_nothing_to_ask_about(host):
 
 def test_an_unreadable_side_chat_is_refused(host, monkeypatch):
     answer = host.execution.request
-    def other_side(method, params):
+    def other_side(method, params, *, limit=None):
         result = answer(method, params)
         if method == "session/sideChat":
             result["session"]["sideFrom"] = {"sessionId": "another-chat"}
@@ -167,7 +167,7 @@ def test_a_stop_while_the_side_chat_opens_asks_nothing(host):
     Stop meanwhile ends it there, the side chat hidden and left."""
     opened = host.execution.request
 
-    def slow_side_chat(method, params):
+    def slow_side_chat(method, params, *, limit=None):
         result = opened(method, params)
         if method == "session/sideChat":
             runner_ref[0].cancel()  # Stop, while Muse Code opened it

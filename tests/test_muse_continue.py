@@ -65,7 +65,7 @@ def test_a_turn_still_running_in_muse_code_is_said_and_nothing_made(host):
 def test_something_that_isnt_a_copy_of_the_chat_is_refused(host, monkeypatch):
     real = host.execution.request
 
-    def request(method, params):
+    def request(method, params, *, limit=None):
         result = real(method, params)
         if method == "session/fork":
             result["session"]["forkedFrom"] = {"sessionId": "another-chat"}

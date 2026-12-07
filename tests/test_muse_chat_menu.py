@@ -64,7 +64,7 @@ def world(tmp_path, monkeypatch, app):
     execution = Execution()
     # A chat started here reads its history through the execution host.
     answer_read = execution.request
-    def request(method, params):
+    def request(method, params, *, limit=None):
         result = answer_read(method, params)
         if method == "session/read" and not params.get("excludeItems"):
             result["history"] = {"mode": "inline", "snapshot": None, "items": [

@@ -38,7 +38,7 @@ class Connection:
         self.requests = []
         self.closed = False
 
-    def request(self, method, params):
+    def request(self, method, params, *, limit=None):
         assert method in {"session/list", "session/read"}
         self.requests.append((method, deepcopy(params)))
         if method == "session/list":
@@ -245,7 +245,7 @@ def test_closing_during_read_keeps_prior_transcript_and_discards_late_result():
     started, finish = threading.Event(), threading.Event()
     class SlowConnection(Connection):
         slow = False
-        def request(self, method, params):
+        def request(self, method, params, *, limit=None):
             if self.slow:
                 started.set()
                 assert finish.wait(2)

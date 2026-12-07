@@ -85,7 +85,7 @@ class _MuseHistoryConnection:
         self.failed = False
         self.closed = False
 
-    def request(self, method, params):
+    def request(self, method, params, *, limit=None):
         if self.failed:
             from thechatplace.providers.muse_connection import MuseHistoryError
             raise MuseHistoryError("synthetic connection outage")
@@ -245,7 +245,7 @@ def test_discovered_muse_row_opens_with_enter_from_provider_filter(frame, monkey
     from thechatplace.sessions import SORT_STATUS
 
     class CatalogConnection(_MuseHistoryConnection):
-        def request(self, method, params):
+        def request(self, method, params, *, limit=None):
             if method == "session/list":
                 return {"sessions": [_muse_wire_session()], "nextCursor": None}
             return super().request(method, params)

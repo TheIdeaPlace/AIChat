@@ -220,7 +220,9 @@ class HistoryConnection:
             self._outgoing.put((ident, data), timeout=self._timeout)
             limit = limit or self._limit(method, params)
             patient_until = time.monotonic() + PATIENT_SECONDS
-            while not pending.ready.wait(limit):
+            while not pending.ready.wait(
+                    min(limit, max(patient_until - time.monotonic(), .001))
+                    if method in self.PATIENT_REQUESTS else limit):
                 with self._lock:
                     # Answered just as the wait ran out: it's here, so use it.
                     if pending.ready.is_set():
