@@ -1133,3 +1133,62 @@ def test_stop_never_opens_a_chat_no_host_has_open(owned):
     owned.execution.messages.clear()
     assert owned.stop(own) == "idle"
     assert not any(m in ("session/resume", "turn/cancel") for m, _ in owned.execution.messages)
+
+
+def test_a_stop_while_a_send_opens_the_chat_stops_the_turn_it_starts():
+    """Stop waits for a send still opening its chat, then cancels the turn
+    that send started: answering "nothing running" lost the Stop (#701)."""
+    execution = SlowOpen()
+    chats = MuseOwnedChats(execution)
+    chats.set_persistence(lambda record: None)
+    own = record(chats)
+    execution.session["status"] = "notLoaded"
+    sender = threading.Thread(target=lambda: chats.send(own, "Synthetic question"))
+    sender.start()
+    assert execution.opening.wait(5)
+    stopped = []
+    stopper = threading.Thread(target=lambda: stopped.append(chats.stop(own)))
+    stopper.start()
+    stopper.join(.2)
+    assert stopper.is_alive()  # waiting for the send, not answering "idle"
+    execution.release.set()
+    sender.join(5)
+    stopper.join(5)
+    assert stopped == ["cancelling"]
+    assert [m for m, _ in execution.messages].index("turn/start") < \
+        [m for m, _ in execution.messages].index("turn/cancel")
+
+
+def test_a_second_action_on_an_opening_chat_doesnt_hold_the_shared_lock():
+    execution = SlowOpen()
+    chats = MuseOwnedChats(execution)
+    chats.set_persistence(lambda record: None)
+    own = record(chats)
+    execution.session["status"] = "notLoaded"
+    first = threading.Thread(target=lambda: chats.prepare(own))
+    first.start()
+    try:
+        assert execution.opening.wait(5)
+        second = threading.Thread(target=lambda: chats.tasks(own))  # same chat
+        second.start()
+        second.join(.2)
+        assert second.is_alive()
+        took = threading.Event()
+        threading.Thread(target=lambda: (chats._lock.acquire(), took.set(), chats._lock.release())).start()
+        assert took.wait(1)  # another chat's poll or Stop goes on
+    finally:
+        execution.release.set()
+        first.join(5)
+        second.join(5)
+    assert chats._chat_locks == {}  # forgotten once nothing holds them
+
+
+def test_an_open_chat_is_used_without_looking_up_its_profile(owned):
+    """The profile is looked up only to open a chat: an open one's actions
+    make one status read, and go on if the profile list says otherwise (#701)."""
+    own = record(owned)
+    owned.execution.messages.clear()
+    owned.execution.profile_available = False  # Ask me not offered just now
+    owned.tasks(own)
+    methods = [m for m, _ in owned.execution.messages]
+    assert "permissionProfile/list" not in methods and methods.count("session/read") == 1

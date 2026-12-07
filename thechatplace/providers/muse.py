@@ -6,6 +6,8 @@ send. Experimental schema compatibility is enforced by the connection.
 """
 from __future__ import annotations
 
+import contextlib
+import functools
 from collections import OrderedDict
 from dataclasses import dataclass, field, replace
 from datetime import datetime
@@ -377,6 +379,8 @@ class MuseProvider:
                     or "nextCursor" not in result or len(result["sessions"]) > 200):
                 raise MuseHistoryError("Muse Code returned an incomplete session list. Try refreshing.")
             for raw in result["sessions"]:
+                if isinstance(raw, dict) and isinstance(raw.get("sideFrom"), dict):
+                    continue  # a side chat (Ask Aside's): Muse Code marks them
                 info = session_from_muse(raw)
                 if info.identity not in identities:
                     identities.add(info.identity)
@@ -788,6 +792,21 @@ class MuseSaveError(MuseHistoryError):
     being unavailable: Muse may be fine (a refused save once hid that)."""
 
 
+def _opens_chat(method):
+    """An action on a chat that needs it open: it holds that chat's own lock
+    throughout and opens the chat first, outside the lock every chat shares.
+    Muse Code took 18 to 30 seconds to open a 17-turn chat (installed
+    1.4.25): another chat's Stop, poll or answer goes on meanwhile, and a
+    Stop on this chat waits for this action, then stops what it started
+    (#701)."""
+    @functools.wraps(method)
+    def run(self, record, *args, **kwargs):
+        with self._chat(record.cli_session_id):
+            self.prepare(record)
+            return method(self, record, *args, **kwargs)
+    return run
+
+
 class MuseOwnedChats:
     """Owned lifecycle using verified wire shapes and confirmed native state.
 
@@ -800,10 +819,10 @@ class MuseOwnedChats:
     def __init__(self, execution):
         self.execution = execution
         self._lock = threading.RLock()
-        #: One opening at a time per chat, outside the lock every chat shares
-        #: (_ensure_open).
-        self._opening_locks = {}
-        self._opening_guard = threading.Lock()
+        #: Each chat's own lock, while anything holds it (_chat): one action
+        #: at a time on a chat, outside the lock every chat shares.
+        self._chat_locks = {}
+        self._chat_guard = threading.Lock()
         self._in_flight = {}
         self._records = {}
         self._persistence = None
@@ -896,31 +915,33 @@ class MuseOwnedChats:
         than changed after, so it never runs a moment on another."""
         with self._lock:
             self._require_available()
-            if not isinstance(cwd, str) or not cwd.strip():
-                raise MuseHistoryError("A Muse Code chat needs a working folder.")
-            if not isinstance(title, str) or not title.strip():
-                raise MuseHistoryError("A Muse Code chat needs a title.")
-            if profile and profile not in PROFILES:
-                raise MuseHistoryError("Muse Code doesn't have that permission profile.")
-            profile = self._profile(profile or None)
-            result = self.execution.request("session/start", {
-                "commandId": _command_id(), "workspaceRoot": cwd,
-                "approvalMode": "promptUnmatched", "permissionProfile": profile})
-            session = result.get("session") if isinstance(result, dict) else None
-            native_id = session.get("sessionId") if isinstance(session, dict) else None
-            if not _identity(native_id) or not _identity(result.get("viewCursor")):
-                raise MuseHistoryError("Muse Code didn't start a readable chat. Try again.")
-            now_ms = int(time.time() * 1000)
-            record = OwnSession(native_id, title, cwd, provider="muse",
-                created_ms=now_ms, last_activity_ms=now_ms, started=True)
-            if profile != self.PROFILE:
-                # Kept with the chat, as Change Permission Mode keeps it, so
-                # every send and reopen checks and asks for this profile.
-                record.provider_options["muse_profile"] = profile
+        # Muse Code's requests go outside the shared lock (#701).
+        if not isinstance(cwd, str) or not cwd.strip():
+            raise MuseHistoryError("A Muse Code chat needs a working folder.")
+        if not isinstance(title, str) or not title.strip():
+            raise MuseHistoryError("A Muse Code chat needs a title.")
+        if profile and profile not in PROFILES:
+            raise MuseHistoryError("Muse Code doesn't have that permission profile.")
+        profile = self._profile(profile or None)
+        result = self.execution.request("session/start", {
+            "commandId": _command_id(), "workspaceRoot": cwd,
+            "approvalMode": "promptUnmatched", "permissionProfile": profile})
+        session = result.get("session") if isinstance(result, dict) else None
+        native_id = session.get("sessionId") if isinstance(session, dict) else None
+        if not _identity(native_id) or not _identity(result.get("viewCursor")):
+            raise MuseHistoryError("Muse Code didn't start a readable chat. Try again.")
+        now_ms = int(time.time() * 1000)
+        record = OwnSession(native_id, title, cwd, provider="muse",
+            created_ms=now_ms, last_activity_ms=now_ms, started=True)
+        if profile != self.PROFILE:
+            # Kept with the chat, as Change Permission Mode keeps it, so
+            # every send and reopen checks and asks for this profile.
+            record.provider_options["muse_profile"] = profile
+        with self._lock:
             self._records[native_id] = record
-            # Preserve the created identity even if the host cannot establish
-            # policy: prepare/send will explain the refusal without losing it.
-            return record
+        # Preserve the created identity even if the host cannot establish
+        # policy: prepare/send will explain the refusal without losing it.
+        return record
 
     def _read(self, record: OwnSession) -> dict:
         result = self.execution.request("session/read", {
@@ -928,41 +949,41 @@ class MuseOwnedChats:
         self._session(result, record.cli_session_id)
         return result
 
-    def _opening(self, native_id):
-        with self._opening_guard:
-            return self._opening_locks.setdefault(native_id, threading.Lock())
-
-    def _open(self, record: OwnSession, profile: str) -> dict:
-        """The chat's state, opening it first if no host has it open (under
-        its own opening lock, so it's opened once)."""
-        with self._opening(record.cli_session_id):
-            result = self._read(record)
-            if result["session"].get("status") != "notLoaded":
-                return result
-            return self.execution.request("session/resume", {
-                "commandId": _command_id(), "sessionId": record.cli_session_id,
-                "permissionProfile": profile, "excludeItems": True, "autoRecover": False})
-
-    def _ensure_open(self, record: OwnSession) -> None:
-        """Open a chat before taking the lock every chat shares. Muse Code
-        took 18 to 21 seconds to open a 17-turn chat (installed 1.4.25),
-        and other chats' Stop, polls and answers go on meanwhile (#701)."""
-        with self._lock:
-            self._check(record)
-            self._require_available()
-            profile = self._profile(self._wanted(record))
-        self._open(record, profile)
+    @contextlib.contextmanager
+    def _chat(self, native_id):
+        """This chat's own lock (re-entrant), forgotten once nothing holds or
+        waits for it."""
+        with self._chat_guard:
+            entry = self._chat_locks.setdefault(native_id, [threading.RLock(), 0])
+            entry[1] += 1
+        try:
+            with entry[0]:
+                yield
+        finally:
+            with self._chat_guard:
+                entry[1] -= 1
+                if not entry[1] and self._chat_locks.get(native_id) is entry:
+                    del self._chat_locks[native_id]
 
     def prepare(self, record: OwnSession) -> bool:
-        self._ensure_open(record)
-        with self._lock:
-            self._check(record)
-            self._require_available()
-            self._records[record.cli_session_id] = record
-            # Open already, unless a host lost it meanwhile.
-            result = self._open(record, self._profile(self._wanted(record)))
-            self._policy(self._session(result, record.cli_session_id), self._wanted(record))
-            self._reconcile(record, result)
+        """Open the chat if no host has it open, then check its policy and
+        state. Never called with the shared lock held: opening a long chat
+        takes a while, and the other chats go on meanwhile (#701)."""
+        with self._chat(record.cli_session_id):
+            with self._lock:
+                self._check(record)
+                self._require_available()
+                self._records[record.cli_session_id] = record
+            result = self._read(record)
+            if result["session"].get("status") == "notLoaded":
+                # The profile is looked up only when it's needed, to open.
+                result = self.execution.request("session/resume", {
+                    "commandId": _command_id(), "sessionId": record.cli_session_id,
+                    "permissionProfile": self._profile(self._wanted(record)),
+                    "excludeItems": True, "autoRecover": False})
+            with self._lock:
+                self._policy(self._session(result, record.cli_session_id), self._wanted(record))
+                self._reconcile(record, result)
             return True
 
     def _remember(self, record: OwnSession, command: dict, *, required: bool = False) -> None:
@@ -1025,8 +1046,8 @@ class MuseOwnedChats:
         self._in_flight.pop(native_id, None)
         return "idle"
 
+    @_opens_chat
     def send(self, record: OwnSession, text: str, *, idempotency_key=None) -> str:
-        self._ensure_open(record)
         with self._lock:
             self._check(record)
             self._require_available()
@@ -1035,7 +1056,6 @@ class MuseOwnedChats:
             key = idempotency_key or _command_id()
             if not _valid_command(key):
                 raise MuseHistoryError("The turn's idempotency key must be a UUIDv7 command identity.")
-            self.prepare(record)
             result = self._read(record)
             if self._reconcile(record, result) != "idle":
                 raise MuseHistoryError("This chat already has a turn running or its outcome is unknown. Check it before sending again.")
@@ -1078,17 +1098,16 @@ class MuseOwnedChats:
             self._remember(record, command)
             return key
 
+    @_opens_chat
     def steer(self, record: OwnSession, text: str) -> str:
         """Send ``text`` into the running turn. Muse refuses it if that turn
         has ended (expectedTurnId), so it can never land in the next one. The
         steer's id is saved first: its turn may be where the chat's turn ends."""
-        self._ensure_open(record)
         with self._lock:
             self._check(record)
             self._require_available()
             if not isinstance(text, str) or not text.strip():
                 raise MuseHistoryError("There is no message to send.")
-            self.prepare(record)
             result = self._read(record)
             state = self._reconcile(record, result)
             turn = result["session"].get("activeTurnId")
@@ -1207,17 +1226,16 @@ class MuseOwnedChats:
                 if isinstance(item, dict) and item.get("kind") == "compaction"
                 and isinstance(item.get("itemId"), str)}
 
+    @_opens_chat
     def compact(self, record: OwnSession) -> tuple:
         """Ask Muse Code to compact this chat's context (#701): the ids of
         the compactions already there, so ``compaction_state`` can tell the
         new one. Muse Code runs it in the background, and the chat stays idle
         meanwhile (checked on 1.4.24: done in seconds), so its own history
         item, not the chat's state, says when it ends."""
-        self._ensure_open(record)
         with self._lock:
             self._check(record)
             self._require_available()
-            self.prepare(record)
             if self._reconcile(record, self._read(record)) != "idle":
                 raise MuseHistoryError("Muse Code is working in this chat. Compact it once "
                                        "the turn ends.")
@@ -1318,15 +1336,14 @@ class MuseOwnedChats:
             raise MuseHistoryError("Muse Code didn't confirm the effort change. Check the chat's "
                                    "effort before trying again.")
 
+    @_opens_chat
     def set_effort(self, record: OwnSession, tier: str) -> str:
         """Set ``tier``, from Muse's next model call. Installed 1.4.20 accepts
         a tier the model doesn't offer, then fails the turn, so only one of
         the model's own is sent, and the view is read back to confirm it."""
-        self._ensure_open(record)
         with self._lock:
             self._check(record)
             self._require_available()
-            self.prepare(record)
             entry = self._active_model(record)
             if entry is None or tier not in _tiers(entry):
                 raise MuseHistoryError("This chat's model doesn't offer that effort. "
@@ -1334,6 +1351,7 @@ class MuseOwnedChats:
             self._send_effort(record, tier)
             return EFFORT_LABELS[tier]
 
+    @_opens_chat
     def set_model(self, record: OwnSession, model_id: str) -> tuple:
         """Switch to ``model_id``, from Muse's next model call: (its label, a
         note: "" or what happened to the effort). Installed 1.4.20 accepts any
@@ -1341,11 +1359,9 @@ class MuseOwnedChats:
         catalog read just now is sent, and the session is read back to confirm
         it took. An effort the new model doesn't offer would fail every turn,
         so it becomes the new model's default."""
-        self._ensure_open(record)
         with self._lock:
             self._check(record)
             self._require_available()
-            self.prepare(record)
             entry = next((m for m in self._catalog(record) if m["modelId"] == model_id), None)
             if entry is None:
                 raise MuseHistoryError("Muse Code doesn't offer that model for this chat now. "
@@ -1384,14 +1400,13 @@ class MuseOwnedChats:
                 raise MuseHistoryError("Muse Code listed a skill this app can't read.")
         return rows
 
+    @_opens_chat
     def skills(self, record: OwnSession) -> tuple:
         """This chat's user-invocable skills: name (the selector you type
         after "/"), description, argument hint and source."""
-        self._ensure_open(record)
         with self._lock:
             self._check(record)
             self._require_available()
-            self.prepare(record)
             return tuple({"name": row["selector"], "description": row["description"],
                           "argumentHint": row.get("argumentHint") or "", "source": row["source"]}
                          for row in self._skill_rows(record))
@@ -1424,15 +1439,14 @@ class MuseOwnedChats:
                 raise MuseHistoryError("Muse Code didn't list its permission profiles.")
             return choices, self._wanted(record)
 
+    @_opens_chat
     def set_mode(self, record: OwnSession, profile: str) -> str:
         """Switch the chat to ``profile``, confirmed by Muse's reply and the
         session read back, then saved, so a reopened chat asks for it and
         each send checks it. Not saved unless Muse made it."""
-        self._ensure_open(record)
         with self._lock:
             self._check(record)
             self._require_available()
-            self.prepare(record)
             if profile not in PROFILES or not any(p["profileId"] == profile for p in self._listed_profiles()):
                 raise MuseHistoryError("Muse Code doesn't offer that permission profile now. "
                                        "Choose Change Permission Mode again.")
@@ -1515,7 +1529,8 @@ class MuseOwnedChats:
         now_ms = int(time.time() * 1000)
         copy = OwnSession(fid, title, record.cwd, provider="muse",
                           created_ms=now_ms, last_activity_ms=now_ms, started=True)
-        self._records[fid] = copy
+        with self._lock:
+            self._records[fid] = copy
         return self._keep_profile(record, copy)
 
     def continue_copy(self, native_id: str, cwd: str, title: str, profile: str = "") -> OwnSession:
@@ -1531,45 +1546,47 @@ class MuseOwnedChats:
         then checked like any chat's before anything can be sent."""
         with self._lock:
             self._require_available()
-            if not _identity(native_id):
-                raise MuseHistoryError("Not a Muse Code chat.")
-            if not isinstance(cwd, str) or not cwd.strip():
-                raise MuseHistoryError("A Muse Code chat needs a working folder.")
-            wanted = profile or self.PROFILE
-            if wanted not in PROFILES:
-                raise MuseHistoryError("Muse Code doesn't have that permission profile.")
-            self._profile(wanted)  # offered now, before anything is made
-            try:
-                forked = self.execution.request("session/fork", {
-                    "sessionId": native_id, "commandId": _command_id(), "excludeItems": True})
-            except MuseRequestError as error:
-                if error.code == -32023:
-                    raise MuseHistoryError("This chat's turn hasn't finished in Muse Code, so it "
-                                           "can't be continued yet. Try again once it ends.") from None
-                raise
-            session = forked.get("session") if isinstance(forked, dict) else None
-            fid = session.get("sessionId") if isinstance(session, dict) else None
-            source = session.get("forkedFrom") if isinstance(session, dict) else None
-            if (not _identity(fid) or fid == native_id or not isinstance(source, dict)
-                    or source.get("sessionId") != native_id):
-                raise MuseHistoryError("Muse Code didn't make a copy of this chat.")
-            mode = self.execution.request("session/setApprovalMode", {
-                "sessionId": fid, "commandId": _command_id(), "mode": "promptUnmatched"})
-            effective = mode.get("effectiveMode") if isinstance(mode, dict) else None
-            if (not isinstance(mode, dict) or mode.get("status") != "accepted"
-                    or not isinstance(effective, dict) or effective.get("mode") != "promptUnmatched"):
-                raise MuseHistoryError("Muse Code couldn't set the copy to ask about unmatched "
-                                       "requests, so nothing can be sent in it.")
-            self.execution.request("session/setPermissionProfile", {
-                "sessionId": fid, "commandId": _command_id(), "profileId": wanted})
-            now_ms = int(time.time() * 1000)
-            copy = OwnSession(fid, title, cwd, provider="muse",
-                              created_ms=now_ms, last_activity_ms=now_ms, started=True)
-            if wanted != self.PROFILE:
-                copy.provider_options["muse_profile"] = wanted
-            self._policy(self._read(copy)["session"], wanted)
+        # Muse Code's requests go outside the shared lock (#701).
+        if not _identity(native_id):
+            raise MuseHistoryError("Not a Muse Code chat.")
+        if not isinstance(cwd, str) or not cwd.strip():
+            raise MuseHistoryError("A Muse Code chat needs a working folder.")
+        wanted = profile or self.PROFILE
+        if wanted not in PROFILES:
+            raise MuseHistoryError("Muse Code doesn't have that permission profile.")
+        self._profile(wanted)  # offered now, before anything is made
+        try:
+            forked = self.execution.request("session/fork", {
+                "sessionId": native_id, "commandId": _command_id(), "excludeItems": True})
+        except MuseRequestError as error:
+            if error.code == -32023:
+                raise MuseHistoryError("This chat's turn hasn't finished in Muse Code, so it "
+                                       "can't be continued yet. Try again once it ends.") from None
+            raise
+        session = forked.get("session") if isinstance(forked, dict) else None
+        fid = session.get("sessionId") if isinstance(session, dict) else None
+        source = session.get("forkedFrom") if isinstance(session, dict) else None
+        if (not _identity(fid) or fid == native_id or not isinstance(source, dict)
+                or source.get("sessionId") != native_id):
+            raise MuseHistoryError("Muse Code didn't make a copy of this chat.")
+        mode = self.execution.request("session/setApprovalMode", {
+            "sessionId": fid, "commandId": _command_id(), "mode": "promptUnmatched"})
+        effective = mode.get("effectiveMode") if isinstance(mode, dict) else None
+        if (not isinstance(mode, dict) or mode.get("status") != "accepted"
+                or not isinstance(effective, dict) or effective.get("mode") != "promptUnmatched"):
+            raise MuseHistoryError("Muse Code couldn't set the copy to ask about unmatched "
+                                   "requests, so nothing can be sent in it.")
+        self.execution.request("session/setPermissionProfile", {
+            "sessionId": fid, "commandId": _command_id(), "profileId": wanted})
+        now_ms = int(time.time() * 1000)
+        copy = OwnSession(fid, title, cwd, provider="muse",
+                          created_ms=now_ms, last_activity_ms=now_ms, started=True)
+        if wanted != self.PROFILE:
+            copy.provider_options["muse_profile"] = wanted
+        self._policy(self._read(copy)["session"], wanted)
+        with self._lock:
             self._records[fid] = copy
-            return copy
+        return copy
 
     def _keep_profile(self, record: OwnSession, copy: OwnSession) -> OwnSession:
         """``copy`` on ``record``'s permission profile, checked before it's used."""
@@ -1581,37 +1598,37 @@ class MuseOwnedChats:
         self._policy(self._read(copy)["session"], wanted)
         return copy
 
+    @_opens_chat
     def retry(self, record: OwnSession, message_key: str, title: str) -> OwnSession:
         """Retry from Here: a new chat of this one's history up to just before
         your message, titled ``title``, unstarted. Your first message has no
         turn before it: that's a new chat in the same folder."""
-        self._ensure_open(record)
         with self._lock:
             self._check(record)
             self._require_available()
-            self.prepare(record)
-            target, turns = self._history_turns(
-                record, message_key, ("userMessage",),
-                "Choose one of your own messages in this chat to retry from.")
-            index = turns.index(target["turnId"])
-            if index == 0:
-                return self._keep_profile(record, self.create(record.cwd, title))
-            return self._fork_copy(record, turns[index - 1], title)
+        # Muse Code's requests go outside the shared lock (#701).
+        target, turns = self._history_turns(
+            record, message_key, ("userMessage",),
+            "Choose one of your own messages in this chat to retry from.")
+        index = turns.index(target["turnId"])
+        if index == 0:
+            return self._keep_profile(record, self.create(record.cwd, title))
+        return self._fork_copy(record, turns[index - 1], title)
 
+    @_opens_chat
     def branch(self, record: OwnSession, message_key: str, title: str) -> OwnSession:
         """Branch from Here: a new chat of this one's history through the
         whole turn of your message or Muse Code's reply, titled ``title``,
         unstarted, ready for your next message."""
-        self._ensure_open(record)
         with self._lock:
             self._check(record)
             self._require_available()
-            self.prepare(record)
-            target, _turns = self._history_turns(
-                record, message_key, ("userMessage", "agentMessage"),
-                "Choose one of your messages or one of Muse Code's replies in this chat to "
-                "branch from.")
-            return self._fork_copy(record, target["turnId"], title)
+        # Muse Code's requests go outside the shared lock (#701).
+        target, _turns = self._history_turns(
+            record, message_key, ("userMessage", "agentMessage"),
+            "Choose one of your messages or one of Muse Code's replies in this chat to "
+            "branch from.")
+        return self._fork_copy(record, target["turnId"], title)
 
     def _task_rows(self, record: OwnSession) -> list:
         result = self.execution.request("task/list", {"sessionId": record.cli_session_id})
@@ -1623,14 +1640,13 @@ class MuseOwnedChats:
         return [row for row in rows if isinstance(row, dict) and _identity(row.get("taskId"))
                 and row.get("status") == "inProgress"]
 
+    @_opens_chat
     def tasks(self, record: OwnSession) -> tuple:
         """This chat's running background work: id and a one-line label, the
         tool (or the task's kind) and its command, shortened."""
-        self._ensure_open(record)
         with self._lock:
             self._check(record)
             self._require_available()
-            self.prepare(record)
             result = []
             for row in self._task_rows(record):
                 name = _text(row.get("tool")) or _text(row.get("kind")) or "Background task"
@@ -1641,15 +1657,14 @@ class MuseOwnedChats:
                 result.append({"id": row["taskId"], "label": label})
             return tuple(result)
 
+    @_opens_chat
     def stop_task(self, record: OwnSession, task_id: str) -> str:
         """Stop one background task: "stopping" once Muse accepts it, or
         "finished" if it had already ended (no longer listed, or -32030,
         natively what task/stop answers for a task it doesn't have)."""
-        self._ensure_open(record)
         with self._lock:
             self._check(record)
             self._require_available()
-            self.prepare(record)
             if not any(row["taskId"] == task_id for row in self._task_rows(record)):
                 return "finished"
             params = {"sessionId": record.cli_session_id, "commandId": _command_id(), "taskId": task_id}
@@ -1689,15 +1704,25 @@ class MuseOwnedChats:
 
     def stop(self, record: OwnSession) -> str:
         """"idle" when Muse says nothing is running (nothing is sent), else
-        "cancelling" once Muse accepts the cancel."""
-        with self._lock:
-            self._check(record)
-            self._require_available()
-            if self._read(record)["session"].get("status") == "notLoaded":
-                # No host has it open, so it runs nothing: opening a long chat
-                # only to find that took 20 seconds (#701).
+        "cancelling" once Muse accepts the cancel. It waits for anything
+        under way on this chat, such as a send opening it, so the turn that
+        starts is the one stopped (#701)."""
+        with self._chat(record.cli_session_id):
+            with self._lock:
+                self._check(record)
+                self._require_available()
+                command = self._in_flight.get(record.cli_session_id) or self._saved(record)
+            unsettled = command and command.get("state") not in ("completed", "rejected")
+            if (self._read(record)["session"].get("status") == "notLoaded" and not unsettled):
+                # No host has it open and nothing of ours is unsettled, so it
+                # runs nothing: opening a long chat to find that took 20
+                # seconds (#701).
                 return "idle"
             self.prepare(record)
+            return self._stop_open(record)
+
+    def _stop_open(self, record: OwnSession) -> str:
+        with self._lock:
             result = self._read(record)
             if self._reconcile(record, result) == "idle":
                 return "idle"

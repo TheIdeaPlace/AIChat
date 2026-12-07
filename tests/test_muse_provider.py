@@ -339,3 +339,14 @@ def test_a_workflow_and_its_sub_agents_are_activity_not_unreadable_history(statu
 def test_a_workflow_without_a_description_is_still_unreadable():
     transcript = transcript_from_muse(history([item("workflow", "w", status="inProgress")]), NATIVE_ID)
     assert transcript.unreadable_lines == 1
+
+
+def test_side_chats_are_left_out_of_the_list_by_muse_codes_own_mark():
+    """Ask Aside hides the side chats it makes; one it never heard of (made
+    after the app stopped waiting) is left out by Muse Code's mark (#701)."""
+    side = session(sessionId="019a84c2-a1f0-7e3b-9c1e-0000000000e9",
+                   sideFrom={"sessionId": NATIVE_ID})
+    conn = Connection(pages=[{"sessions": [session(sideFrom=None), side], "nextCursor": None}])
+    provider = MuseProvider(connection=conn)
+    assert [s.cli_session_id for s in provider.collect().sessions] == [NATIVE_ID]
+    provider.close()

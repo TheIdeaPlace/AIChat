@@ -84,9 +84,15 @@ class HistoryConnection:
     METHODS = frozenset({"session/list", "session/read", "log/page"})
     EVENTS = False
     #: Requests that may take longer than the connection's timeout, and how
-    #: long each may take (seconds). Reading a long chat that isn't loaded,
-    #: or a page of its raw log, can take as long as opening it (#701).
+    #: long each may take (seconds). Reading a long chat's items, or a page
+    #: of its raw log, can take as long as opening it (#701); a quick status
+    #: read (excludeItems) keeps the usual limit (_limit).
     SLOW_REQUESTS = {"session/read": 60., "log/page": 60.}
+    #: Requests that make something, waited for while the host goes on
+    #: answering others: given up on, Muse Code would still make it, and the
+    #: app would never know of it (a chat never recorded as its own, or a
+    #: side chat never hidden), so a retry would make another.
+    PATIENT_REQUESTS = frozenset()
 
     def __init__(self, executable, *, start=None, timeout=15.,
                  frame_limit=10 * 1024 * 1024, initialize=True,
@@ -179,6 +185,11 @@ class HistoryConnection:
             raise MuseHistoryError("Muse Code history isn't initialized.")
         return self._request(method, params)
 
+    def _limit(self, method, params) -> float:
+        if method == "session/read" and params.get("excludeItems") is True:
+            return self._timeout  # a status read, often under the shared lock
+        return max(self._timeout, self._slow.get(method, 0))
+
     def _request(self, method, params):
         # Requests go side by side, each matched to its answer by id: Muse
         # Code answers others while it opens a long chat (installed 1.4.25:
@@ -198,25 +209,29 @@ class HistoryConnection:
             if len(data) > self._frame_limit:
                 raise MuseHistoryError("Muse Code's history request is too large.")
             self._outgoing.put((ident, data), timeout=self._timeout)
-            if not pending.ready.wait(max(self._timeout, self._slow.get(method, 0))):
+            limit = self._limit(method, params)
+            while not pending.ready.wait(limit):
                 with self._lock:
                     # Answered just as the wait ran out: it's here, so use it.
-                    answered = pending.ready.is_set()
-                    if not answered:
-                        now = time.monotonic()
-                        for old in [i for i, at in self._abandoned.items()
-                                    if now - at > ABANDONED_SECONDS]:
-                            del self._abandoned[old]
-                        stuck = (pending.answers_at_send is None
-                                 or self._answers == pending.answers_at_send
-                                 or len(self._abandoned) >= MAX_ABANDONED
-                                 or self._closed or bool(self._error))
-                        if not stuck:
-                            self._abandoned[ident] = now
-                if not answered:
+                    if pending.ready.is_set():
+                        break
+                    now = time.monotonic()
+                    for old in [i for i, at in self._abandoned.items()
+                                if now - at > ABANDONED_SECONDS]:
+                        del self._abandoned[old]
+                    alive = (pending.answers_at_send is not None
+                             and self._answers != pending.answers_at_send
+                             and not self._closed and not self._error)
+                    if alive and method in self.PATIENT_REQUESTS:
+                        # Still answering: wait another round, judged afresh.
+                        pending.answers_at_send = self._answers
+                        continue
+                    stuck = not alive or len(self._abandoned) >= MAX_ABANDONED
                     if not stuck:
-                        raise MuseRequestTimeout()
-                    raise MuseHistoryError("Muse Code history timed out. Try refreshing.")
+                        self._abandoned[ident] = now
+                if not stuck:
+                    raise MuseRequestTimeout()
+                raise MuseHistoryError("Muse Code history timed out. Try refreshing.")
             with self._lock:
                 error = self._error
             if pending.error_code is not None and not error:
@@ -285,10 +300,13 @@ class HistoryConnection:
                     raise ValueError("id")
                 with self._lock:
                     self._answers += 1
-                    if ident in self._abandoned:
-                        del self._abandoned[ident]  # a late answer: ignored
-                        continue
                     pending = self._pending.get(ident)
+                    if pending is None and 0 < ident <= self._next_id:
+                        # A late answer to a request given up on, even one
+                        # forgotten since: ignored, never taken for a broken
+                        # host that would end every chat's turn.
+                        self._abandoned.pop(ident, None)
+                        continue
                     if pending is None or pending.ready.is_set():
                         raise ValueError("response")
                     if "error" in message:
@@ -396,6 +414,7 @@ class ExecutionConnection(HistoryConnection):
     #: is given up on, not the host (MuseRequestTimeout).
     SLOW_REQUESTS = {**HistoryConnection.SLOW_REQUESTS, "session/resume": 120.,
                      "session/fork": 120., "session/sideChat": 120., "session/start": 60.}
+    PATIENT_REQUESTS = frozenset({"session/start", "session/fork", "session/sideChat"})
 
     def _receive_event(self, message: dict, size: int) -> None:
         if (not isinstance(message.get("method"), str) or not message["method"]

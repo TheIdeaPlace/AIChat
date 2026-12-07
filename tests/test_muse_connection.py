@@ -692,3 +692,57 @@ def test_requests_given_up_on_are_forgotten_after_a_while(host, monkeypatch):
                 assert errors and not connection.closed
     finally:
         later.stop()
+
+
+def test_a_new_chat_is_waited_for_while_muse_code_answers_others(host):
+    """Given up on, Muse Code would still make the chat, never recorded as
+    the app's own: so it's waited for while the host answers others (#701)."""
+    later = _Later(host, {"session/start": .5}, {"session": {}})
+    try:
+        with ExecutionConnection("fake", start=lambda exe: host, timeout=.1,
+                                 slow_requests={}) as connection:
+            got = []
+            maker = threading.Thread(target=lambda: got.append(connection.request("session/start", {})))
+            maker.start()
+            while maker.is_alive():
+                connection.request("session/read", {})  # answered meanwhile
+                time.sleep(.03)
+            assert got == [{"session": {}}] and not connection.closed
+    finally:
+        later.stop()
+
+
+def test_a_late_answer_after_its_request_is_forgotten_is_still_ignored(host, monkeypatch):
+    """A request given up on is forgotten after a while (when another runs
+    out of time); its answer coming even later is still ignored, not taken
+    for a broken host that ends every chat's turn (#701)."""
+    from thechatplace.providers import muse_connection
+    monkeypatch.setattr(muse_connection, "ABANDONED_SECONDS", 0.)
+    later = _Later(host, {"session/resume": .6, "session/fork": 30})
+    try:
+        with ExecutionConnection("fake", start=lambda exe: host, timeout=.1,
+                                 slow_requests={}) as connection:
+            def give_up_on(method):
+                errors = []
+                slow = threading.Thread(target=lambda: errors.append(pytest.raises(
+                    MuseRequestTimeout, connection.request, method, {})))
+                slow.start()
+                while slow.is_alive():
+                    connection.request("session/read", {})  # answered meanwhile
+                    time.sleep(.03)
+                assert errors
+            give_up_on("session/resume")
+            # Another one runs out of time: the first is forgotten then.
+            connection.PATIENT_REQUESTS = frozenset()
+            give_up_on("session/fork")
+            time.sleep(.6)  # the forgotten resume's answer comes
+            assert connection.request("session/read", {}) == {} and not connection.closed
+    finally:
+        later.stop()
+
+
+def test_a_status_read_keeps_the_usual_limit(host):
+    with ExecutionConnection("fake", start=lambda exe: host, timeout=15.) as connection:
+        assert connection._limit("session/read", {"excludeItems": True}) == 15.
+        assert connection._limit("session/read", {"excludeItems": False}) == 60.
+        assert connection._limit("session/resume", {}) == 120.
