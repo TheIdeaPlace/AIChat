@@ -160,8 +160,8 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   which chats are in Express: they're the ones with the newest activity, and the one you're on.
 - **In Express**, Up, Down, Home and End move between the chats. **Enter** opens that chat, as
   Enter on it in the session list does. **Shift+Enter** reads its whole latest reply (the row
-  shows only the start of it; with Settings reading whole messages in the list, a screen reader
-  hears more). **Ctrl+C** copies that reply. **Alt+Enter** shows the chat's Properties. **Escape**
+  has only the start of it; with Settings reading whole messages in the list, the row has more
+  of it, about the first 1,000 characters). **Ctrl+C** copies that reply. **Alt+Enter** shows the chat's Properties. **Escape**
   goes back to the session list, on the Express row; Express stays in the messages until you open
   a chat, and Enter on its row comes back to it, in order again.
 - **Go to Express.** **View, Go to Express** (Ctrl+4, Cmd+4 on a Mac) opens Express from anywhere
