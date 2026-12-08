@@ -537,7 +537,11 @@ class ExpressView:
         fields = self.speech.express_fields
         now = int(time.time() * 1000)
         keys = [r.key for r in rows]
-        lines = [express.row_text(r, fields, now) for r in rows]
+        # Each row's text is what a screen reader reads for it (#816, as the
+        # messages list's is, #799): with Settings reading messages whole, as
+        # much of the latest reply as Express keeps, not the line cut short.
+        whole = self.speech.full_messages_in_list
+        lines = [express.row_text(r, fields, now, whole=whole) for r in rows]
         # The row you're on isn't rewritten for its age, nor, while its chat
         # works, for each new line on the way (a screen reader would read it
         # again at every step); it is when its status changes, as the
@@ -628,19 +632,16 @@ class ExpressView:
                        else min(max(index, 0), len(keys) - 1))
         elif (keys and not select_first and set(keys) == set(self._express_keys)
                 and len(keys) == len(self._express_keys) and selected in keys):
-            # The same chats in another order (Sort Express): rewritten where
-            # they are, not reset, which would make the list read again. Your
-            # chat's new row first, then the selection moves to it, and only
-            # then the others: rewriting a selected row selects it again (wx
-            # on Windows), which would read another chat on your old row.
-            mine = keys.index(selected)
-            if self.chat_list.GetString(mine) != lines[mine]:
-                self._express_set_row(mine, lines[mine])
-            if self.chat_list.GetSelection() != mine:
-                self.chat_list.SetSelection(mine)
-            for i, line in enumerate(lines):
-                if i != mine and self.chat_list.GetString(i) != line:
-                    self._express_set_row(i, line)
+            # The same chats in another order (Sort Express, or the session
+            # list's sort it follows): every row set at once, then your chat
+            # selected on its new row, once, as a native list re-sorted in
+            # place does and as the messages list does for its columns
+            # (#846). Rewriting the rows one at a time with yours selected
+            # left JAWS reading the chat that used to be on your new row
+            # (#853); rewriting your old row while it was still selected
+            # would select it again (wx on Windows) and read another chat.
+            self.chat_list.Set(lines)
+            self.chat_list.SetSelection(keys.index(selected))
         else:
             self.chat_list.Set(lines or [express.EMPTY_LINE])
             if select_first or selected not in keys:
@@ -676,16 +677,12 @@ class ExpressView:
         set_row_text(self.chat_list, row, line)
 
     def _express_item_text(self, index: int) -> Optional[str]:
-        """What a screen reader reads for an Express row: the row with as
-        much of the AI's latest reply as Express keeps, when Settings reads
-        messages whole (in Last reply, and in Newest line when that's the
-        reply, ``express.whole_newest_line``); otherwise the row as shown."""
-        if not self.speech.full_messages_in_list or not 0 <= index < len(self._express_keys):
-            return None
-        info = self._express_rows.get(self._express_keys[index])
-        if info is None:
-            return None
-        return express.row_text(info, self.speech.express_fields, whole=True)
+        """What a screen reader reads for an Express row: None, the row's own
+        text. The row already says as much of the AI's latest reply as
+        Express keeps when Settings reads messages whole (``_express_fill``),
+        so its text and its name are the same words (#816), as a message's
+        row's are (#799)."""
+        return None
 
     def _express_selected(self) -> Optional[SessionInfo]:
         """The chat on the selected row, as the snapshot has it now. None when

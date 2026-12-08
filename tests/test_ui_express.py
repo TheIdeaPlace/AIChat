@@ -190,6 +190,34 @@ def test_sort_express_reorders_on_the_same_chat_and_is_kept(frame, env):
     assert [r.key for r in rows] == [r.key for r in sort_sessions(rows, frame.speech.session_order)]
 
 
+def test_a_resort_sets_every_row_then_selects_yours_once(frame, env, monkeypatch):
+    """#853: rewriting the rows one at a time with yours selected left JAWS
+    reading the chat that used to be on your new row. As a native list
+    re-sorted in place, and the messages list for its columns (#846): every
+    row set at once, then yours selected on its new row, once."""
+    from thechatplace.platform_paths import list_box_caret
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    frame.chat_list.SetFocus()
+    frame.on_sort_express("newest")
+    row_of(frame, "Quiet one")
+    quiet = frame._express_keys[frame.chat_list.GetSelection()]
+    before = list(frame._express_keys)
+    calls = []
+    listbox = frame.chat_list
+    for name in ("Set", "SetString", "SetSelection"):
+        real = getattr(listbox, name)
+        monkeypatch.setattr(listbox, name,
+                            lambda *a, _n=name, _r=real: (calls.append(_n), _r(*a))[1])
+    frame.on_sort_express("oldest")
+    assert frame._express_keys != before and set(frame._express_keys) == set(before)
+    mine = frame._express_keys.index(quiet)
+    assert calls == ["Set", "SetSelection"]
+    assert listbox.GetSelection() == mine
+    assert list_box_caret(listbox.GetHandle()) in (None, mine)
+
+
 def test_sort_sessions_resorts_an_express_that_follows_it(frame, env):
     """With Sort Express on Same as the Session List (#848), choosing another
     order in Sort Sessions puts Express in it at once, on the same chat, even
@@ -536,15 +564,16 @@ def test_turning_it_off_while_open_empties_the_messages(frame, env):
     assert EXPRESS_KEY not in frame._list_keys
 
 
-def test_screen_readers_read_more_of_the_reply_than_the_row_shows(frame, env):
+def test_a_rows_text_is_as_much_of_the_reply_as_a_screen_reader_reads(frame, env):
+    """#816: the row says what its name does, as a message's row does (#799),
+    not a line cut short with more of the reply in its name."""
     long = " ".join(["word"] * 300)
     add_transcript(env, "C:\\G\\Scratch", "own-1", [assistant_block(text_block(long), "o1")])
     turn_on(frame)
     open_express(frame)
     index = row_of(frame, "Hub probe")
-    shown = frame.chat_list.GetString(index)
-    read = frame._message_item_text(index)
-    assert len(read) > len(shown) and long[:900] in read
+    assert long[:900] in frame.chat_list.GetString(index)
+    assert frame._message_item_text(index) is None  # the row's own text
 
 
 def test_shift_enter_reads_the_whole_reply(frame, env, monkeypatch):
