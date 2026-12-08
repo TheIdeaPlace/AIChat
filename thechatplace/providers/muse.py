@@ -1824,10 +1824,14 @@ class MuseOwnedChats:
     def poll(self, record: OwnSession) -> dict:
         self._check(record)
         native_id = record.cli_session_id
+        with self._lock:
+            # What a failure below is about: a send or Stop that starts (or
+            # ends) a turn while a read is in flight leaves this behind, and
+            # what failed says nothing of it (#701).
+            before = self._in_flight.get(native_id)
         try:
             with self._lock:
                 self._require_available()
-                before = self._in_flight.get(native_id)
             # Outside the shared lock: a long chat that isn't open takes a
             # while to read (#701).
             result = self._read(record, outside=True)
@@ -1874,9 +1878,12 @@ class MuseOwnedChats:
                         "notice": "" if state != "unknown" else "Muse Code's turn outcome is unknown. Refresh before sending again."}
         except Exception as error:
             with self._lock:
-                command = self._in_flight.get(record.cli_session_id) or self._saved(record)
-                if command and command.get("state") not in ("completed", "rejected"):
-                    self._in_flight[record.cli_session_id] = {**command, "state": "unknown"}
+                if self._in_flight.get(native_id) is before:
+                    # Nothing started (or ended) meanwhile, so the failure is
+                    # about this turn: its outcome is unknown (#701).
+                    command = self._in_flight.get(native_id) or self._saved(record)
+                    if command and command.get("state") not in ("completed", "rejected"):
+                        self._in_flight[native_id] = {**command, "state": "unknown"}
             notice = (str(error) if isinstance(error, MuseSaveError) else
                       "Muse Code execution is unavailable. Existing messages remain readable; try refreshing.")
             return {"state": "unknown", "pending": (), "turn_id": "", "notice": notice}

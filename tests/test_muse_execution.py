@@ -1311,6 +1311,44 @@ def test_a_failed_history_read_in_a_poll_doesnt_make_a_turn_unknown(owned):
     assert result["state"] == "idle" and not owned.in_flight(NATIVE_ID)
 
 
+class StatusReadOnce(Execution):
+    """The first status read takes a while, then fails; later ones pass."""
+
+    def __init__(self):
+        super().__init__()
+        self.reading, self.release = threading.Event(), threading.Event()
+        self.first = True
+
+    def request(self, method, params, *, limit=None):
+        if method == "session/read" and params.get("excludeItems") is True and self.first:
+            self.first = False
+            self.reading.set()
+            assert self.release.wait(5)
+            raise MuseHistoryError("Muse Code execution is unavailable.")
+        return super().request(method, params)
+
+
+def test_a_failed_status_read_doesnt_mark_a_turn_started_meanwhile_unknown():
+    """Poll's status read fails while a send starts a turn meanwhile: the
+    failure says nothing of the new turn, so it isn't marked unknown, which
+    would block sending (#701)."""
+    execution = StatusReadOnce()
+    chats = MuseOwnedChats(execution)
+    chats.set_persistence(lambda record: None)
+    own = record(chats)
+    got = []
+    poller = threading.Thread(target=lambda: got.append(chats.poll(own)))
+    poller.start()
+    try:
+        assert execution.reading.wait(5)
+        chats.send(own, "Synthetic question")  # a turn starts meanwhile
+    finally:
+        execution.release.set()
+        poller.join(5)
+    assert got[0]["state"] == "unknown"
+    assert chats._in_flight[NATIVE_ID]["state"] == "running"
+
+
 def test_sending_checks_the_permissions_on_the_state_it_starts_the_turn_from(owned):
     """The policy is checked on the read made just before turn/start, under
     the shared lock: one that changed after the chat was opened stops the
