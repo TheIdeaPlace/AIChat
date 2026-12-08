@@ -93,7 +93,7 @@
    "problems": [],
    "items": [
     "Code Blocks (1)",
-    "Links (1)",
+    "Links (3)",
     "Changed Files (1)",
     "Commands (1)",
     "Decisions (2)",
@@ -114,7 +114,7 @@
     401
    ],
    "best": [
-    557,
+    787,
     466
    ],
    "depth": 0,
@@ -125,7 +125,7 @@
   {
    "class": "Panel",
    "name": "panel",
-   "label": "panel",
+   "label": "",
    "rect": [
     0,
     181,

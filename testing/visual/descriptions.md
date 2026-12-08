@@ -1485,3 +1485,9 @@ remain at the bottom right. Light uses black text on white fields, gray form bac
 blue selected row; HC uses white text/dark fields with aqua selection and Close fill. Both pass;
 zero JSON flags and no visible clipping, crowding, overlap or theme mismatch. This is a new
 surface, with no prior baseline to compare.
+
+## 0.6.7 batch fixes (#816, #828; probe run 2026-12-08, light-100 and hc-aquatic-100)
+
+- **main-express:** the pixels are unchanged: each row is still one line, cut off at the list's right edge. What changed is the row's text, which now holds as much of the reply as a screen reader reads (#816), so the row's text and its accessible name match.
+- **lists-decisions, lists-subagents:** only the Kinds list's "Links" count changed, from 1 to 3. That comes from the probe's sample reply gaining local file links in #687 (2026-11-20); these two pictures hadn't been re-taken since. No layout change.
+- The other 12 pictures matched the baseline. No layout problems were flagged in any of the 18.

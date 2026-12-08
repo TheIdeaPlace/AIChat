@@ -78,6 +78,25 @@
    "selection": 0
   },
   {
+   "class": "Button",
+   "name": "button",
+   "label": "&Add",
+   "rect": [
+    8,
+    369,
+    75,
+    23
+   ],
+   "best": [
+    75,
+    23
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
    "class": "StaticText",
    "name": "staticText",
    "label": "&Shown columns, in the order they're read:",
@@ -129,25 +148,6 @@
     "Hidden"
    ],
    "selection": 0
-  },
-  {
-   "class": "Button",
-   "name": "button",
-   "label": "&Add",
-   "rect": [
-    8,
-    369,
-    75,
-    23
-   ],
-   "best": [
-    75,
-    23
-   ],
-   "depth": 0,
-   "parent": -1,
-   "enabled": true,
-   "problems": []
   },
   {
    "class": "Button",
