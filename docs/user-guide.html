@@ -2140,8 +2140,11 @@ Chat can send a reply into it.</p>
 <li><strong>Effort:</strong> how hard the AI thinks.<ul>
 <li>Claude: Default (your Claude Code setting), Low, Medium, High, Extra high or Max; once
   Claude Code's list is read, only the levels the chosen model takes, or "Not offered for
-  this model". Change Effort (Chat, Chat Settings) changes it later,
-  from the next turn.</li>
+  this model". When you choose another model, Effort keeps its level if the new model takes
+  it; if not, Effort goes back to Default and you hear why ("Effort changed to Not offered
+  for this model: Haiku 4.5 doesn't offer Max."). It doesn't go back to your earlier level
+  when you return to a model that takes it: choose it again. Change Effort (Chat, Chat
+  Settings) changes it later, from the next turn.</li>
 <li>Codex: <strong>Codex's default</strong>, or one of the efforts the chosen model supports. Change Effort
   (Chat, Chat Settings) changes it later, from the next turn.</li>
 <li>Copilot: Copilot's own setting.</li>
