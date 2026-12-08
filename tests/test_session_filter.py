@@ -111,7 +111,7 @@ def test_show_choices():
     assert shown(only_archived) == ["archived"]  # archived and hidden counts as hidden
     only_hidden = sf.DEFAULT.with_cleared(sf.SHOW, {sf.CURRENT, sf.ARCHIVED})
     assert shown(only_hidden) == ["hidden", "both"]
-    assert sf.describe(only_archived, CONTEXT) == "archived only"
+    assert sf.describe(only_archived, CONTEXT) == "only archived chats"
     assert sf.describe(sf.EVERYTHING, CONTEXT) == "including archived and hidden"
     assert sf.describe(sf.DEFAULT.with_cleared(sf.SHOW, {sf.HIDDEN}), CONTEXT) == \
         "including archived"
@@ -153,8 +153,14 @@ def test_summary_said_and_what_was_left_out():
     assert sf.said(sf.DEFAULT, CONTEXT, 6) == (
         f"Showing all chats except archived and hidden: 6 of {total} chats, "
         "3 archived or hidden not shown.")
-    assert sf.said(sf.EVERYTHING, CONTEXT, total) == f"Showing including archived and " \
-        f"hidden: {total} of {total} chats."
+    assert sf.said(sf.EVERYTHING, CONTEXT, total) == (
+        f"Showing all chats, including archived and hidden: {total} of {total} chats.")
+    only_archived = sf.DEFAULT.with_cleared(sf.SHOW, {sf.CURRENT, sf.HIDDEN})
+    assert sf.said(only_archived, CONTEXT, 1) == (
+        f"Showing only archived chats: 1 of {total} chats, 2 hidden not shown.")
+    codex = sf.DEFAULT.with_cleared(sf.AI, {"claude", "copilot"}).with_cleared(sf.SHOW, ())
+    assert sf.said(codex, CONTEXT, 2) == (
+        f"Showing Codex, including archived and hidden: 2 of {total} chats.")
     # Nothing left out and everything shown: the list's name adds nothing.
     plain = sf.Context([_info("a")], [])
     assert sf.summary(sf.DEFAULT, plain, 1) == ""

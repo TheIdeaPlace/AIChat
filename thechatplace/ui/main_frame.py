@@ -94,12 +94,14 @@ from ..prompts import (MAX_NAME as PROMPT_NAME_MAX, PromptStore, clean_text as c
 from ..hidden import HiddenStore, ToolActivityStore
 from ..links import claude_link
 from ..titles import MAX_TITLE, TitleStore, clean_title
-from ..sessions import (FIELD_ACTIVITY, FIELD_LAST_MESSAGE, FIELD_STARTED, GROUP_VIEW_PREFIX, IDLE,
+from ..sessions import (FIELD_ACTIVITY, FIELD_LAST_MESSAGE, FIELD_STARTED, IDLE,
                         NEEDS_YOU, OWN, SORT_ORDERS,
-                        SORT_SPOKEN, VIEW_ALL, VIEW_ARCHIVED, VIEW_HIDDEN, VIEW_NEEDS_YOU, VIEWS,
+                        SORT_SPOKEN,
                         WORKING, STATUS_UNAVAILABLE,
-                        SessionInfo, field_short_name, group_view, in_view, end_sentence, LISTED_PROVIDERS, RUNTIME_PROVIDERS, home_app,
-                        state_with_detail, view_spoken)
+                        SessionInfo, field_short_name, end_sentence, LISTED_PROVIDERS, RUNTIME_PROVIDERS, home_app,
+                        sort_sessions, state_with_detail)
+from .. import session_filter as sf
+from .filter_dialog import SessionFilterDialog
 from ..speech import API_NOTICE_SOUND, ANNOUNCE_FULL, NOTIFY_ALL, NOTIFY_OFF, SpeechSettings, default_options, list_speech_options, speaker, strip_for_speech
 from .. import workplaces
 from ..message_columns import (DEFAULT_MESSAGE_FIELDS, MESSAGE_FIELDS, REQUIRED_MESSAGE_FIELDS,
@@ -323,6 +325,15 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._menu_open = False  # a menu is open: no dialog over it (#141)
         self._menus_open = 0  # Linux: how many, submenus included (#230)
         self.speech = SpeechSettings.load()
+        # Which chats the session list shows (View, Show Sessions, Filter
+        # Sessions, #548). None while it's still to be made from the view an
+        # older release saved (#32), which waits for the first snapshot: an
+        # old group view needs every group's name, the desktop app's too.
+        self._filter: Optional[sf.SessionFilter] = sf.SessionFilter.from_json(
+            self.speech.session_filter)
+        #: The groups there were at the last snapshot, so a group deleted in
+        #: the desktop app that was the filter's only one is noticed (#548).
+        self._known_group_names: Optional[List[str]] = None
         self._codex_states = {}
         self._codex_drafts = {}
         self._long_message_files = {}  # key -> {temp path: entry} (#625)
@@ -691,17 +702,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                     menu.AppendSeparator()
                 elif isinstance(entry, Menu):
                     submenu = wx.Menu()
-                    if entry.id == "show_sessions":
-                        self.show_menu = submenu
-                        self.view_items = {}
-                    elif entry.id == "sort_sessions":
+                    if entry.id == "sort_sessions":
                         self._fill_sort_menu(submenu)
                     elif entry.id == "sort_express":
                         self._fill_express_sort_menu(submenu)  # #737
                     fill(submenu, entry.items)
                     menu.AppendSubMenu(submenu, entry.label)
-                    if entry.id == "show_sessions":
-                        self._build_show_menu()
                 else:
                     label = menu_label(entry, key=self._key_of(entry))
                     self._menu_labels[entry.id] = label
@@ -847,6 +853,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             "go_to_reply": lambda e: self.focus_reply(),
             "go_to_express": lambda e: self.go_to_express(),
             "go_to_status_bar": lambda e: self.focus_status(),
+            "filter_sessions": lambda e: self.on_filter_sessions(),
+            "clear_filter": lambda e: self.on_clear_filter(),
             "session_list_columns": lambda e: self.on_session_columns(),
             "message_list_columns": lambda e: self.on_message_columns(),
             "express_toggle": self.on_express_toggle,
@@ -1169,9 +1177,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return
         key = next((k for k in self._list_keys if k in {s.key for s in waiting}), None)
         if key is None:
-            if self._session_filter:
-                self._set_session_filter("")
-            self.on_view(VIEW_NEEDS_YOU)
+            # The filter leaves them all out: widened just enough for the
+            # first in the list's order, and said (#548).
+            self._show_in_list(sort_sessions(waiting, self.speech.session_order)[0])
             key = next((k for k in self._list_keys if k in {s.key for s in waiting}), None)
         if key is not None:
             self.session_list.SetSelection(self._list_keys.index(key))
@@ -1406,19 +1414,14 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         ended = [info for info in ended if info.key not in self.hidden]
         if not snap.desktop_groups.read_ok:
             snap.desktop_groups = previous_desktop_groups  # keep the last good read
-        if self._group_names() != getattr(self, "_menu_group_names", None):
-            self._build_show_menu()  # the desktop app's groups changed
-        if self._first_snapshot and snap.desktop_groups.read_ok:
-            gone = self._view_group_missing()
-            if gone is not None:
-                # Deleted while The Chat Place was closed: say so, show all.
-                self.speech.session_view = VIEW_ALL
-                try:
-                    self.speech.save()
-                except OSError:
-                    pass
-                self._build_show_menu()
-                self._status(f"Group {gone} is gone; showing all sessions.")
+        if self._filter is None:
+            # The view an older release saved (#32), as a filter, once the
+            # groups it may name are known; saved now, so it's done once.
+            self._mark_rows(snap.sessions)
+            self._set_filter(sf.from_old_view(
+                self.speech.session_view, sf.Context(snap.sessions, self._group_names())))
+        if snap.desktop_groups.read_ok:
+            self._check_filter_groups()
         self._update_status_needs_you()
         first = self._first_snapshot
         if not first:
@@ -1489,9 +1492,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             working = sum(1 for s in current if s.state == WORKING)
             text = (f"{len(current)} sessions: {waiting} need you, "
                     f"{working} working.")
-            if self.speech.session_view != VIEW_ALL or self._session_filter:
-                what = view_spoken(self.speech.session_view) \
-                    if self.speech.session_view != VIEW_ALL else "sessions"
+            flt = self._current_filter()
+            if not flt.is_default or self._session_filter:
+                what = sf.describe(flt, sf.Context(snap.sessions, self._group_names())) \
+                    or "sessions"
                 if self._session_filter:
                     what += f' matching "{self._session_filter}"'
                 text += f" Showing {what}: {len(shown)}."
@@ -1671,8 +1675,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                           wx.OK | wx.ICON_WARNING, self)
             return
         self._leave_list(info)
-        self._feedback(f"Hid {info.title}. View, Show Sessions, Hidden lists it; Session, "
-                       "Bring Back Session shows it again.")
+        self._feedback(f"Hid {info.title}. To bring it back, tick Hidden under Show in Filter "
+                       f"Sessions ({key_name(your_key('Ctrl+Shift+V'))}), then choose Session, "
+                       "Bring Back Session.")
 
     def on_unhide(self):
         """Session, Bring Back Session: a hidden session back in the list."""
@@ -4829,18 +4834,22 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self.open_session(info)
 
     def _show_in_list(self, info: SessionInfo):
-        """Make sure ``info`` is in the session list and selected: if the
-        filter or the view leaves it out, show all sessions (or Archived, or
-        Hidden, if that's where it is) and say so."""
+        """Make sure ``info`` is in the session list and selected: if Ctrl+F's
+        text leaves it out, that's cleared; if the filter does, it's widened
+        only as much as showing it needs (#548); and either is said."""
         if info.key not in self._list_keys:
-            info.hidden = info.key in self.hidden
+            searching = bool(self._session_filter)
             self._session_filter = ""
-            view = self.speech.session_view
-            if not self._in_current_view([info]):
-                view = (VIEW_HIDDEN if info.hidden else VIEW_ARCHIVED if info.archived
-                        else VIEW_ALL)
-            self._apply_view(view)
-            self._feedback(f"Showing {view_spoken(view)}, to show {info.title}.")
+            self._mark_rows([info])
+            flt = self._current_filter()
+            added = []
+            if not sf.matches(info, flt):
+                flt, added = sf.widen_to_show(flt, info, self._filter_context())
+            self._apply_filter(flt)
+            if added:
+                self._feedback(f"Including {sf.and_list(added, 'and')}, to show {info.title}.")
+            elif searching:
+                self._feedback(f"Showing every session the filter shows, to show {info.title}.")
         if info.key in self._list_keys:
             row = self._list_keys.index(info.key)
             if self.session_list.GetSelection() != row:
@@ -7864,43 +7873,44 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         names += [n for n in self._snapshot.desktop_groups.names if n.casefold() not in known]
         return names
 
-    def _view_group_missing(self) -> Optional[str]:
-        """The shown group's name, when no such group exists any more."""
-        view = self.speech.session_view
-        if not view.startswith(GROUP_VIEW_PREFIX):
-            return None
-        name = view[len(GROUP_VIEW_PREFIX):]
-        return None if name.casefold() in {n.casefold() for n in self._group_names()} \
-            else name
+    def _current_filter(self) -> sf.SessionFilter:
+        """The filter in effect (#548): the default until a view an older
+        release saved has been made into one (see ``_filter`` in __init__)."""
+        return self._filter if self._filter is not None else sf.DEFAULT
 
-    def _build_show_menu(self):
-        """View, Show Sessions: the fixed views, then one item per group."""
-        self._menu_group_names = self._group_names()
-        for item in list(self.show_menu.GetMenuItems()):
-            self.Unbind(wx.EVT_MENU, id=item.GetId())
-            self.show_menu.Delete(item)
-        self.view_items = {}
-        choices = list(VIEWS)
-        names = self._menu_group_names
-        for name in names:
-            choices.append((group_view(name), "Group: " + name.replace("&", "&&")))
-        missing = self._view_group_missing()
-        if missing is not None:
-            # Kept, not reset: the desktop app's settings can be caught
-            # mid-rewrite. Its own item keeps the radio items honest.
-            choices.append((self.speech.session_view,
-                            f"Group: {missing.replace('&', '&&')} (not found)"))
-        # One run of radio items, no separator: a separator starts a second
-        # radio group, and then two items would read as checked.
-        for view, label in choices:
-            item = self.show_menu.AppendRadioItem(wx.ID_ANY, label)
-            self.Bind(wx.EVT_MENU, lambda e, v=view: self.on_view(v), item)
-            self.view_items[view] = item
-        for view, item in self.view_items.items():
-            item.Check(view == self.speech.session_view)
+    def _set_filter(self, flt: sf.SessionFilter) -> None:
+        """Use ``flt`` from now on and remember it, without saying anything."""
+        self._filter = flt
+        self.speech.session_filter = flt.to_json()
+        try:
+            self.speech.save()
+        except OSError as exc:
+            self._status(f"Couldn't save which sessions to show: {exc}")
 
-    def _in_current_view(self, sessions: List[SessionInfo]) -> List[SessionInfo]:
-        """The sessions the list shows now, each told its groups for its row."""
+    def _check_filter_groups(self, before: Optional[List[str]] = None,
+                             renamed: Optional[dict] = None) -> None:
+        """Keep the filter's groups in step with the groups there are (#548):
+        a renamed group stays ticked or cleared as it was, and a deleted one
+        comes out of it. If that leaves no group ticked, the filter goes back
+        to every group and the status bar says so once, rather than the list
+        quietly showing nothing. ``before``: the groups there were, when
+        known better than at the last snapshot (Manage Groups)."""
+        names = self._group_names()
+        if before is None:
+            before = self._known_group_names
+        self._known_group_names = list(names)
+        flt = self._current_filter()
+        if renamed:
+            flt = sf.rename_groups(flt, renamed)
+        flt, reset = sf.drop_missing_groups(flt, names, before)
+        if flt != self._current_filter():
+            self._set_filter(flt)
+        if reset:
+            self._status("The groups the filter showed are gone, so it shows every group again.")
+
+    def _mark_rows(self, sessions: List[SessionInfo]) -> None:
+        """Tell each session whether it's hidden and which groups it's in,
+        for its row and for the filter."""
         desktop = self._snapshot.desktop_groups.by_session
         for info in sessions:
             info.hidden = info.key in self.hidden
@@ -7911,7 +7921,19 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 if (ours or theirs) not in groups:
                     groups.append(ours or theirs)
             info.groups = tuple(groups)
-        shown = [s for s in sessions if in_view(s, self.speech.session_view)]
+
+    def _filter_context(self) -> sf.Context:
+        """Every chat, marked, and every group: what the filter's lists, its
+        counts and what it says are made from."""
+        sessions = list(self._snapshot.sessions)
+        self._mark_rows(sessions)
+        return sf.Context(sessions, self._group_names())
+
+    def _in_current_view(self, sessions: List[SessionInfo]) -> List[SessionInfo]:
+        """The sessions the list shows now, each told its groups for its row."""
+        self._mark_rows(sessions)
+        flt = self._current_filter()
+        shown = [s for s in sessions if sf.matches(s, flt)]
         words = self._session_filter.casefold().split()
         if words:
             shown = [s for s in shown
@@ -7927,42 +7949,64 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         return f"{info.title} {info.repo} {info.detail}{kind}".casefold()
 
     def _update_list_label(self, shown: int):
-        """The list's label, and so its name, says what it's showing."""
-        view = self.speech.session_view
-        rest = ""
-        if view != VIEW_ALL or self._session_filter:
-            total = sum(1 for s in self._snapshot.sessions
-                        if not s.archived and not s.hidden)
-            what = view_spoken(view) if view != VIEW_ALL else ""
-            if self._session_filter:
-                matching = f'matching "{self._session_filter}"'
-                what = f"{what}, {matching}" if what else matching
-            rest = f", {what}, {shown} of {total}"
+        """The list's label, and so its name, says what the filter shows and
+        what it leaves out (#548): "Session list, Codex, needs you, 3 of 369,
+        357 archived or hidden not shown". Just "Session list" when it shows
+        every chat there is."""
+        context = self._filter_context()
+        rest = sf.summary(self._current_filter(), context, shown, matching=self._session_filter)
+        rest = f", {rest}" if rest else ""
         label = "Session list" + rest
         # Alt+L stays on "list" whatever follows it.
         shown_label = "Session &list" + rest.replace("&", "&&") + ":"
         if self.sessions_label.GetLabel() != shown_label:
             self.sessions_label.SetLabel(shown_label)
             set_accessible_name(self.session_list, label)
+        set_empty_list_text(self.session_list, self._empty_list_text(context))
 
-    def on_view(self, view: str):
-        """View, Show Sessions: list only these, and remember it."""
-        shown = self._apply_view(view)
-        self._find_all_waiting = None  # they were for the sessions listed before
-        count = "no sessions" if not shown else (
-            "1 session" if len(shown) == 1 else f"{len(shown)} sessions")
-        self._feedback(f"Showing {view_spoken(view)}: {count}.")
+    def _empty_list_text(self, context: sf.Context) -> str:
+        """What the list reads while it shows no chat (#204): when the filter
+        is why, what it's showing and how to widen it."""
+        flt = self._current_filter()
+        if self._session_filter:
+            return f'No sessions matching "{self._session_filter}"'
+        what = sf.describe(flt, context)
+        if not context.sessions or not what and not sf.left_out(context.sessions, flt):
+            return "No sessions"
+        what = what or "the filter"
+        return (f"No chats match {what}. Filter Sessions "
+                f"({key_name(your_key('Ctrl+Shift+V'))}) changes this; Clear Filter shows "
+                "all but archived and hidden.")
 
-    def _apply_view(self, view: str) -> List[SessionInfo]:
-        """Show ``view``'s sessions, tick it on the menu and remember it,
-        without saying anything; the sessions now shown."""
-        self.speech.session_view = view
-        if view in self.view_items:
-            self.view_items[view].Check(True)
+    def on_filter_sessions(self):
+        """View, Show Sessions, Filter Sessions (#548): choose what the list
+        shows, then land on its first chat, told what it shows."""
+        context = self._filter_context()
+        dialog = SessionFilterDialog(self, self._current_filter(), context, say=self._feedback)
         try:
-            self.speech.save()
-        except OSError as exc:
-            self._status(f"Couldn't save which sessions to show: {exc}")
+            chosen = dialog.result if dialog.ShowModal() == wx.ID_OK else None
+        finally:
+            dialog.Destroy()
+        if chosen is None:
+            return  # Cancel: the filter, and where you were, as they were
+        shown = self._apply_filter(chosen)
+        self._find_all_waiting = None  # they were for the sessions listed before
+        self.session_list.SetFocus()
+        if self.session_list.GetCount() and self.session_list.GetSelection() != 0:
+            self.session_list.SetSelection(0)
+        self._feedback(sf.said(chosen, context, len(shown)))
+
+    def on_clear_filter(self):
+        """View, Show Sessions, Clear Filter (#548): back to every chat that
+        isn't archived or hidden, from wherever you are."""
+        shown = self._apply_filter(sf.DEFAULT)
+        self._find_all_waiting = None
+        self._feedback(sf.said(sf.DEFAULT, self._filter_context(), len(shown)))
+
+    def _apply_filter(self, flt: sf.SessionFilter) -> List[SessionInfo]:
+        """Show what ``flt`` lets through and remember it, without saying
+        anything; the sessions now shown."""
+        self._set_filter(flt)
         shown = self._in_current_view(list(self._snapshot.sessions))
         self._update_session_list(shown)
         self._update_list_label(len(shown))
@@ -8267,7 +8311,6 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 if name is None:
                     return
                 name = self.groups.create(name)
-                self._build_show_menu()
             else:
                 name = names[index]
                 if name in current:
@@ -8277,7 +8320,6 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                     # A desktop app group: The Chat Place keeps its own of the
                     # same name, so the two show as one.
                     name = self.groups.create(name)
-                    self._build_show_menu()
                 else:
                     name = self.groups.find(name)
             added = self.groups.add(name, info.key)
@@ -8318,26 +8360,16 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         present = {s.key for s in self._snapshot.sessions}
         counts = {name: sum(1 for k in self.groups.members(name) if k in present)
                   for name in self.groups.names()}
+        before = self._group_names()
         dialog = ManageGroupsDialog(self, self.groups, counts)
         try:
             dialog.ShowModal()
             renamed = dict(dialog.renamed)
         finally:
             dialog.Destroy()
-        view = self.speech.session_view
-        if view.startswith(GROUP_VIEW_PREFIX) and view[len(GROUP_VIEW_PREFIX):] in renamed:
-            self.speech.session_view = group_view(renamed[view[len(GROUP_VIEW_PREFIX):]])
-            try:
-                self.speech.save()
-            except OSError:
-                pass
-        if self._view_group_missing() is not None:
-            self.speech.session_view = VIEW_ALL  # you deleted the group it showed
-            try:
-                self.speech.save()
-            except OSError:
-                pass
-        self._build_show_menu()
+        # A renamed group keeps its place in the filter; a deleted one leaves
+        # it, and if it was the only one ticked, the filter shows every group.
+        self._check_filter_groups(before=before, renamed=renamed)
         self._refresh_list_in_place()
 
     def _refresh_list_in_place(self, rewrite: bool = False):

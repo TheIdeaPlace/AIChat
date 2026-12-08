@@ -177,7 +177,7 @@ def test_a_conversation_row_takes_its_state_from_its_members_and_hand_offs():
 
 
 def test_claude_and_codex_views_list_a_conversation_with_such_a_member():
-    from thechatplace.sessions import VIEW_CLAUDE, VIEW_CODEX, in_view
+    from old_views import VIEW_CLAUDE, VIEW_CODEX, in_view
     row = agents.rows([], [_conversation("claude", "codex")])[-1]
     assert in_view(row, VIEW_CLAUDE) and in_view(row, VIEW_CODEX)
     claude_only = agents.rows([], [_conversation("claude", "claude")])[-1]

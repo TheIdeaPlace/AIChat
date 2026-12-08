@@ -218,9 +218,16 @@ class SpeechSettings:
     #: Each message's row in the messages list is the whole message in words,
     #: not just its first line (#11, #799).
     full_messages_in_list: bool = True
-    #: Which sessions the list shows (View, Show Sessions, #32): a value from
-    #: ``sessions.VIEWS`` or "group:<name>".
+    #: Which sessions the list showed in releases before the filter (View,
+    #: Show Sessions, #32): "all", "needs", "provider:codex", "group:<name>"
+    #: and so on. Read once, to make the first filter
+    #: (``session_filter.from_old_view``), and kept as it was, so an older
+    #: release still finds the view it saved.
     session_view: str = "all"
+    #: Which sessions the list shows (View, Show Sessions, Filter Sessions,
+    #: #548): ``SessionFilter.to_json``, what's cleared in each category.
+    #: None until the first filter is made.
+    session_filter: Optional[dict] = None
     #: Windows notifications when The Chat Place isn't the active window: a
     #: value from ``NOTIFY_LEVELS``.
     notifications: str = NOTIFY_ALL
@@ -364,11 +371,10 @@ class SpeechSettings:
         order = str(raw.get("session_order", SORT_STATUS))
         settings.session_order = order if order in SORT_VALUES else SORT_STATUS
         settings.full_messages_in_list = bool(raw.get("full_messages_in_list", True))
-        from .sessions import GROUP_VIEW_PREFIX, VIEWS
-        view = str(raw.get("session_view", "all"))
-        known = view in [v for v, _label in VIEWS] or (
-            view.startswith(GROUP_VIEW_PREFIX) and len(view) > len(GROUP_VIEW_PREFIX))
-        settings.session_view = view if known else "all"
+        view = raw.get("session_view", "all")
+        settings.session_view = view if isinstance(view, str) and view else "all"
+        saved_filter = raw.get("session_filter")
+        settings.session_filter = saved_filter if isinstance(saved_filter, dict) else None
         notify = str(raw.get("notifications", NOTIFY_ALL))
         settings.notifications = notify if notify in NOTIFY_LEVELS else NOTIFY_ALL
         settings.remote_control = raw.get("remote_control") is True

@@ -32,7 +32,7 @@ Nothing here imports wx, so all of it is tested directly
 from dataclasses import dataclass, field
 from typing import Callable, Dict, FrozenSet, Iterable, List, Mapping, Optional, Sequence, Tuple
 
-from .sessions import (DESKTOP, IDLE, KEPT, NEEDS_YOU, OWN, STATUS_UNAVAILABLE, TERMINAL,
+from .sessions import (IDLE, KEPT, NEEDS_YOU, STATUS_UNAVAILABLE,
                        WORKING, SessionInfo)
 
 AI = "ai"
@@ -298,7 +298,7 @@ def _narrowed(category: Category, flt: SessionFilter, items: List[Item]) -> bool
     return bool(flt.cleared_in(category.id) & {i.id for i in items})
 
 
-def _and_list(words: List[str], joiner: str) -> str:
+def and_list(words: List[str], joiner: str) -> str:
     if len(words) <= 2:
         return f" {joiner} ".join(words)
     return ", ".join(words[:-1]) + f" {joiner} " + words[-1]
@@ -316,15 +316,11 @@ def _show_words(flt: SessionFilter) -> str:
         return "including hidden"
     if not shown:
         return "nothing ticked under Show"
-    return _and_list([w for w in (ARCHIVED, HIDDEN) if w in shown], "and") + " only"
+    return "only " + and_list([w for w in (ARCHIVED, HIDDEN) if w in shown], "and") + " chats"
 
 
-def describe(flt: SessionFilter, context: Context) -> str:
-    """The filter in words, for the list's name and what's said: "Claude or
-    Codex, needs you". "" for a filter that narrows nothing beyond the
-    default. A category is named only when something in it is cleared: by
-    what's ticked when that's one or two items or no more than what isn't,
-    otherwise by what isn't ("every status except idle")."""
+def _categories_words(flt: SessionFilter, context: Context) -> List[str]:
+    """``describe``'s words for every category but Show."""
     parts = []
     for category in CATEGORIES:
         if category.id == SHOW:
@@ -338,9 +334,19 @@ def describe(flt: SessionFilter, context: Context) -> str:
         if not on:
             parts.append(f"nothing ticked under {category.name}")
         elif len(on) <= max(len(off), 2):
-            parts.append(_and_list(on, "or"))
+            parts.append(and_list(on, "or"))
         else:
-            parts.append(f"every {category.noun} except {_and_list(off, 'and')}")
+            parts.append(f"every {category.noun} except {and_list(off, 'and')}")
+    return parts
+
+
+def describe(flt: SessionFilter, context: Context) -> str:
+    """The filter in words, for the list's name and what's said: "Claude or
+    Codex, needs you". "" for a filter that narrows nothing beyond the
+    default. A category is named only when something in it is cleared: by
+    what's ticked when that's one or two items or no more than what isn't,
+    otherwise by what isn't ("every status except idle")."""
+    parts = _categories_words(flt, context)
     show = _show_words(flt)
     if show:
         parts.append(show)
@@ -355,7 +361,7 @@ def left_out(sessions: Iterable[SessionInfo], flt: SessionFilter) -> str:
     count = sum(1 for info in sessions if _show_values(info) & cleared)
     if not count:
         return ""
-    words = _and_list([w for w in (ARCHIVED, HIDDEN) if w in cleared], "or")
+    words = and_list([w for w in (ARCHIVED, HIDDEN) if w in cleared], "or")
     return f"{count} {words} not shown"
 
 
@@ -377,10 +383,18 @@ def summary(flt: SessionFilter, context: Context, shown: int, matching: str = ""
 
 def said(flt: SessionFilter, context: Context, shown: int) -> str:
     """What's said when a filter is chosen or cleared: "Showing Claude or
-    Codex, needs you: 5 of 369 chats, 357 archived or hidden not shown." """
-    what = describe(flt, context) or (
-        "all chats except archived and hidden" if flt.cleared_in(SHOW) == {ARCHIVED, HIDDEN}
-        else "every chat")
+    Codex, needs you: 5 of 369 chats, 357 archived or hidden not shown."
+    With nothing narrowed but Show, it says what Show lets through ("all
+    chats, including archived and hidden", "only archived chats")."""
+    parts = _categories_words(flt, context)
+    show = _show_words(flt)
+    if not parts and not show:
+        parts = ["all chats except archived and hidden"]
+    elif not parts and show.startswith("including"):
+        parts = ["all chats", show]
+    elif show:
+        parts.append(show)
+    what = ", ".join(parts)
     rest = left_out(context.sessions, flt)
     count = f"{shown} of {len(context.sessions)} chat{'s' if len(context.sessions) != 1 else ''}"
     return f"Showing {what}: {count}" + (f", {rest}" if rest else "") + "."

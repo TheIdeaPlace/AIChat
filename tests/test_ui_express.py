@@ -11,6 +11,7 @@ from test_ui_hidden import env, fake_runner, frame, select, settle, tab_order  #
 from fake_env import add_transcript, pump, status_field  # noqa: E402
 from records import assistant_block, text_block, user_text  # noqa: E402
 from thechatplace import express as express_text  # noqa: E402
+from thechatplace import session_filter as sf  # noqa: E402
 from thechatplace.express import EXPRESS_KEY  # noqa: E402
 from thechatplace.sessions import SORT_VALUES, sort_sessions  # noqa: E402
 from thechatplace.ui import express as express_ui  # noqa: E402
@@ -957,11 +958,12 @@ def test_a_hidden_or_deleted_chat_still_leaves(frame, env, focus, where, how):
 
 @pytest.mark.parametrize("where", [None, "chat_list"])
 def test_a_chat_whose_status_leaves_the_view_stays_while_you_are_on_it(frame, env, focus, where):
-    """In Show Sessions, Needs You, the chat you're on is answered: it stays,
-    until you hide it or change the view. None: a dialog or another app."""
-    from thechatplace.sessions import IDLE, NEEDS_YOU, VIEW_NEEDS_YOU, VIEW_WORKING
+    """With only Needs you ticked, the chat you're on is answered: it stays,
+    until you hide it or change the filter. None: a dialog or another app."""
+    from thechatplace.sessions import IDLE, NEEDS_YOU
+    from old_views import VIEW_NEEDS_YOU, VIEW_WORKING
     replies(env)
-    frame.speech.session_view = VIEW_NEEDS_YOU
+    frame._set_filter(sf.from_old_view(VIEW_NEEDS_YOU, frame._filter_context()))
     turn_on(frame)
     open_express(frame)
     row_of(frame, "Blocked one")
@@ -982,7 +984,7 @@ def test_a_chat_whose_status_leaves_the_view_stays_while_you_are_on_it(frame, en
     frame._express_focused(wx.FocusEvent(wx.wxEVT_SET_FOCUS))  # back in the list
     assert frame._express_keys == [key] and still_on(frame, key)
     frame._express_fill()
-    frame.speech.session_view = VIEW_WORKING
+    frame._set_filter(sf.from_old_view(VIEW_WORKING, frame._filter_context()))
     frame._express_fill()
     assert frame._express_keys == []
 
@@ -990,9 +992,10 @@ def test_a_chat_whose_status_leaves_the_view_stays_while_you_are_on_it(frame, en
 def answered_in_needs_you(frame, env):
     """On "Blocked one" in Needs You, with "Quiet one" above or below it
     needing you too; then yours is answered, with you in Express."""
-    from thechatplace.sessions import IDLE, NEEDS_YOU, VIEW_NEEDS_YOU
+    from thechatplace.sessions import IDLE, NEEDS_YOU
+    from old_views import VIEW_NEEDS_YOU
     replies(env)
-    frame.speech.session_view = VIEW_NEEDS_YOU
+    frame._set_filter(sf.from_old_view(VIEW_NEEDS_YOU, frame._filter_context()))
     turn_on(frame)
     _set_chat(frame, "Quiet one", state=NEEDS_YOU)
     open_express(frame)
