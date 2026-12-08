@@ -96,6 +96,25 @@ def test_discovery_pages_until_null_and_deduplicates_without_reading_messages():
     assert conn.closed
 
 
+def test_a_slow_first_page_still_lists_the_rest(monkeypatch):
+    """A page may take as long as session/list's own limit (60 seconds,
+    #701), so discovery's deadline leaves room for the pages after it."""
+    from thechatplace.providers import muse as muse_module
+    from thechatplace.providers.muse_connection import HistoryConnection
+    clock = [1000.]
+    monkeypatch.setattr(muse_module.time, "monotonic", lambda: clock[0])
+
+    class Slow(Connection):
+        def request(self, method, params=None, **kwargs):
+            if method == "session/list" and "cursor" not in (params or {}):
+                clock[0] += HistoryConnection.SLOW_REQUESTS["session/list"]
+            return super().request(method, params, **kwargs)
+
+    conn = Slow(pages=[{"sessions": [session()], "nextCursor": "opaque"},
+                       {"sessions": [session(sessionId="second")], "nextCursor": None}])
+    assert len(MuseProvider(connection=conn).collect().sessions) == 2
+
+
 @pytest.mark.parametrize("page", [None, {}, {"sessions": {}, "nextCursor": None},
     {"sessions": [None], "nextCursor": None}, {"sessions": [], "nextCursor": ""},
     {"sessions": [], "nextCursor": False}])

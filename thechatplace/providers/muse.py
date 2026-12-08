@@ -340,7 +340,9 @@ class MuseReader:
 class MuseProvider:
     provider_id = "muse"
     MAX_PAGES = 1000
-    DISCOVERY_SECONDS = 30.
+    #: The whole list's deadline, checked between pages: room for one page
+    #: as slow as session/list's own limit (60 seconds, #701), and the rest.
+    DISCOVERY_SECONDS = 90.
     PLAN_CACHE_SECONDS = 60
 
     def __init__(self, connection=None, *, executable=None, execution=None):

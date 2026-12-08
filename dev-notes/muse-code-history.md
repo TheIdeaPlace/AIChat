@@ -169,7 +169,10 @@ chats) and read, an owned Ask me chat ran through create, send, a shell
 approval allowed once and completion, its command listed, and log/page was
 granted. The first `session/list` on a fresh 1.4.28 host after the update
 took 28 seconds, beyond the 15-second limit; every one after, on new
-hosts too, took 0.1 seconds.
+hosts too, took 0.1 seconds. So `session/list` has 60 seconds
+(`SLOW_REQUESTS`), and discovery's deadline for the whole list
+(`MuseProvider.DISCOVERY_SECONDS`, checked between pages) went from 30 to
+90 seconds, to leave room for the pages after a slow one.
 
 A build the app hasn't checked fails `initialize` with
 `MuseUnsupportedBuild`, which names the build from `serverInfo.version`

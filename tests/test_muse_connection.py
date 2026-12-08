@@ -333,7 +333,8 @@ def test_unreadable_response_is_bounded_redacted_and_closes(host, answer):
 def test_timeout_closes_transport(host):
     host.answer = lambda message: None
     with pytest.raises(MuseHistoryError, match="timed out"):
-        with HistoryConnection("fake", start=lambda exe: host, timeout=.02) as connection:
+        with HistoryConnection("fake", start=lambda exe: host, timeout=.02,
+                               slow_requests={}) as connection:
             connection.request("session/list", {})
     assert host.closed
 
@@ -594,6 +595,20 @@ def test_opening_a_chat_may_take_longer_than_other_requests(host):
         later.stop()
 
 
+def test_listing_chats_may_take_longer_than_other_requests(host):
+    """The first chat list from Muse Code 1.4.28, just after it updated
+    itself, took 28 seconds; every one after took 0.1 (#701). With the usual
+    limit, discovery failed until whatever Muse Code was doing finished."""
+    later = _Later(host, {"session/list": .3}, {"sessions": [], "nextCursor": None})
+    try:
+        slow = {"session/list": HistoryConnection.SLOW_REQUESTS["session/list"] / 30}
+        with HistoryConnection("fake", start=lambda exe: host, timeout=.1,
+                               slow_requests=slow) as connection:
+            assert connection.request("session/list", {}) == {"sessions": [], "nextCursor": None}
+    finally:
+        later.stop()
+
+
 def test_a_request_answered_late_is_given_up_on_not_the_host(host):
     """The host went on answering others, so only the slow request fails;
     its late answer is ignored and every chat's turn carries on (#701)."""
@@ -665,9 +680,9 @@ def test_managed_requests_go_side_by_side_and_a_catalog_refresh_waits_for_them(h
 
 
 def test_reading_and_opening_have_their_own_limits():
-    assert HistoryConnection.SLOW_REQUESTS == {"session/read": 60., "log/page": 60.}
+    assert HistoryConnection.SLOW_REQUESTS == {"session/list": 60., "session/read": 60., "log/page": 60.}
     for method in ("session/resume", "session/fork", "session/sideChat", "session/start",
-                   "session/read", "log/page"):
+                   "session/list", "session/read", "log/page"):
         assert ExecutionConnection.SLOW_REQUESTS[method] > 15
 
 

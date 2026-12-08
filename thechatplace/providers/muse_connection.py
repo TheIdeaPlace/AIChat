@@ -112,8 +112,11 @@ class HistoryConnection:
     #: Requests that may take longer than the connection's timeout, and how
     #: long each may take (seconds). Reading a long chat's items, or a page
     #: of its raw log, can take as long as opening it (#701); a quick status
-    #: read (excludeItems) keeps the usual limit (_limit).
-    SLOW_REQUESTS = {"session/read": 60., "log/page": 60.}
+    #: read (excludeItems) keeps the usual limit (_limit). The first chat
+    #: list after Muse Code updated itself to 1.4.28 took 28 seconds, and
+    #: every one after 0.1: with the usual limit, discovery failed until
+    #: whatever Muse Code was doing finished.
+    SLOW_REQUESTS = {"session/list": 60., "session/read": 60., "log/page": 60.}
     #: Requests that make something, waited for while the host goes on
     #: answering others: given up on, Muse Code would still make it, and the
     #: app would never know of it (a chat never recorded as its own, or a
