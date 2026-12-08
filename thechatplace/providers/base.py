@@ -22,6 +22,12 @@ def utc_iso(seconds, *, zulu: bool = False) -> str:
     return text.replace("+00:00", "Z") if zulu else text
 
 
+class ShownReason(Exception):
+    """A discovery failure worded by the app to be shown: discovery says it
+    instead of "unavailable" (a Muse Code build not checked yet, #701). Its
+    text must hold nothing from the backend's own errors."""
+
+
 @dataclass
 class Snapshot:
     sessions: List[SessionInfo] = field(default_factory=list)

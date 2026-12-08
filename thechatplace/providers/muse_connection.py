@@ -10,10 +10,12 @@ from collections import OrderedDict, deque
 from dataclasses import dataclass, field
 import json
 import queue
+import re
 import threading
 import time
 
 from .. import __version__, platform_paths
+from .base import ShownReason
 
 
 SCHEMA_FINGERPRINT = "sha256:77dda18550adef14e257b015fe4e6490b722723f7d526df5ba4867939fff68a3"
@@ -34,6 +36,10 @@ VERIFIED_SCHEMAS = frozenset({
     # 1.4.25 only adds to what the app uses too (dev-notes/muse-code-history.md).
     ("sha256:6bf518067b065a503ea7d4f081a44fc056b532cf4b362a1894024863b25fb2aa",
      "sha256:47a1c9ffd261dc7b0ca216aff5864e1b5bd33a52a7d9c4bc1897e4e3f3d98753"),  # 1.4.25
+    # 1.4.28 adds to what the app uses, and changes nothing it sends or reads
+    # (dev-notes/muse-code-history.md).
+    ("sha256:ae5eb5f0dea7d3019da71f157f9e703120d4d43648fdd367bef9d15218e21ed5",
+     "sha256:1ba3f8029685a56a7c39c2154bc03a19806cf2849b9bf3896c0257baaf134ba4"),  # 1.4.28
 })
 
 
@@ -43,6 +49,20 @@ OPTED_OUT_NOTIFICATIONS = ("item/delta",)
 
 class MuseHistoryError(RuntimeError):
     """Public diagnostics never contain raw host errors or private history."""
+
+
+class MuseUnsupportedBuild(MuseHistoryError, ShownReason):
+    """A Muse Code build whose protocol the app hasn't checked: Muse Code
+    updates itself, so this is the usual cause of an outage (1.4.28 on
+    2026-12-08), and it's said as such (#701). Only a plain version number
+    from the handshake is repeated."""
+
+    def __init__(self, version=None):
+        if isinstance(version, str) and re.fullmatch(r"\d{1,4}(\.\d{1,4}){1,3}", version):
+            build = f"Muse Code {version}"
+        else:
+            build = "This Muse Code build"
+        super().__init__(f"{build} isn't compatible with this version of The Chat Place yet.")
 
 
 class MuseRequestError(MuseHistoryError):
@@ -172,8 +192,8 @@ class HistoryConnection:
                     or (schema["fingerprint"], schema["experimentalFingerprint"]) not in VERIFIED_SCHEMAS
                     or not isinstance(handshake.get("serverInfo"), dict)
                     or handshake.get("experimentalApi") is not True):
-                raise MuseHistoryError("Muse Code's history protocol isn't compatible with this app. "
-                                       "Use a supported Muse Code build and refresh.")
+                server = handshake.get("serverInfo")
+                raise MuseUnsupportedBuild(server.get("version") if isinstance(server, dict) else None)
             self._outgoing.put_nowait(b'{"jsonrpc":"2.0","method":"initialized","params":{}}\n')
             self._initialized = True
         except Exception:
@@ -601,9 +621,11 @@ class ManagedMuseConnection:
                 if self._closed:
                     raise MuseHistoryError("Muse Code history is closed.")
             return connection
-        except Exception:
+        except Exception as error:
             if connection is not None:
                 connection.close()
+            if isinstance(error, MuseUnsupportedBuild):
+                raise  # its own words say why, without the host's (#701)
             raise MuseHistoryError("Muse Code history is unavailable. Check its installation and refresh.") from None
         finally:
             with self._condition:

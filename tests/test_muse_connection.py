@@ -8,7 +8,7 @@ import pytest
 from test_muse_account import Host, HANDSHAKE
 from thechatplace.providers.muse_connection import (
     ExecutionConnection, HistoryConnection, ManagedMuseConnection,
-    ManagedMuseExecution, MuseHistoryError, MuseRequestTimeout,
+    ManagedMuseExecution, MuseHistoryError, MuseRequestTimeout, MuseUnsupportedBuild,
     SCHEMA_FINGERPRINT, EXPERIMENTAL_FINGERPRINT,
 )
 
@@ -246,10 +246,12 @@ SCHEMA_1_4_24 = ("sha256:b7fb9137267aa35c92424df37a5ac56287006a0e546b197bf0930d5
                  "sha256:a9f08f8960b531bf661b54c4a48f8fc3968f7af508a70e16c821ee553e06a8ed")
 SCHEMA_1_4_25 = ("sha256:6bf518067b065a503ea7d4f081a44fc056b532cf4b362a1894024863b25fb2aa",
                  "sha256:47a1c9ffd261dc7b0ca216aff5864e1b5bd33a52a7d9c4bc1897e4e3f3d98753")
+SCHEMA_1_4_28 = ("sha256:ae5eb5f0dea7d3019da71f157f9e703120d4d43648fdd367bef9d15218e21ed5",
+                 "sha256:1ba3f8029685a56a7c39c2154bc03a19806cf2849b9bf3896c0257baaf134ba4")
 
 
 @pytest.mark.parametrize("pair", [(SCHEMA_FINGERPRINT, EXPERIMENTAL_FINGERPRINT), NEW_SCHEMA, SCHEMA_1_4_24,
-                                  SCHEMA_1_4_25])
+                                  SCHEMA_1_4_25, SCHEMA_1_4_28])
 def test_verified_history_schema_pairs_keep_read_only_boundary(host, monkeypatch, pair):
     monkeypatch.setitem(HANDSHAKE, "schema", {
         "version": 1, "fingerprint": pair[0], "experimentalFingerprint": pair[1]})
@@ -265,6 +267,7 @@ def test_verified_history_schema_pairs_keep_read_only_boundary(host, monkeypatch
     (SCHEMA_FINGERPRINT, NEW_SCHEMA[1]), (NEW_SCHEMA[0], EXPERIMENTAL_FINGERPRINT),
     (SCHEMA_1_4_24[0], NEW_SCHEMA[1]), (NEW_SCHEMA[0], SCHEMA_1_4_24[1]),
     (SCHEMA_1_4_25[0], SCHEMA_1_4_24[1]), (SCHEMA_1_4_24[0], SCHEMA_1_4_25[1]),
+    (SCHEMA_1_4_28[0], SCHEMA_1_4_25[1]), (SCHEMA_1_4_25[0], SCHEMA_1_4_28[1]),
     (["not-a-fingerprint"], EXPERIMENTAL_FINGERPRINT),
     (SCHEMA_FINGERPRINT, {"not": "a fingerprint"})])
 def test_mixed_or_malformed_schema_pairs_are_rejected_safely(host, monkeypatch, pair):
@@ -273,6 +276,37 @@ def test_mixed_or_malformed_schema_pairs_are_rejected_safely(host, monkeypatch, 
     with pytest.raises(MuseHistoryError, match="compatible"):
         HistoryConnection("fake", start=lambda exe: host)
     assert host.closed and len(host.messages) == 1
+
+
+@pytest.mark.parametrize("version,said", [
+    ("1.4.99", "Muse Code 1.4.99 isn't compatible with this version of The Chat Place yet."),
+    # Only a plain version number is repeated: anything else could be anything.
+    (r"1.4.99 C:\private\path", "This Muse Code build isn't compatible with this version of The Chat Place yet."),
+    ("", "This Muse Code build isn't compatible with this version of The Chat Place yet."),
+    (None, "This Muse Code build isn't compatible with this version of The Chat Place yet.")])
+def test_an_unchecked_build_is_named_as_not_compatible_yet(host, monkeypatch, version, said):
+    """Muse Code updates itself: 1.4.28 arrived mid-afternoon on 2026-12-08,
+    and all the app said was that discovery was unavailable. Say which build
+    it is, and that it's waiting on the app, not broken (#701)."""
+    monkeypatch.setitem(HANDSHAKE, "serverInfo", {"name": "muse", "version": version})
+    monkeypatch.setitem(HANDSHAKE["schema"], "fingerprint", "sha256:" + "9" * 64)
+    with pytest.raises(MuseUnsupportedBuild) as error:
+        HistoryConnection("fake", start=lambda exe: host)
+    assert str(error.value) == said
+    assert "private" not in str(error.value) and host.closed
+
+
+def test_managed_connection_says_why_an_unchecked_build_cant_be_used(host, monkeypatch):
+    """The managed connection turned every failure to connect into "history
+    is unavailable. Check its installation", which hid the reason (#701)."""
+    monkeypatch.setitem(HANDSHAKE, "serverInfo", {"name": "muse", "version": "1.4.99"})
+    monkeypatch.setitem(HANDSHAKE["schema"], "fingerprint", "sha256:" + "9" * 64)
+    managed = ManagedMuseConnection("fake", factory=lambda exe: HistoryConnection("fake", start=lambda e: host))
+    try:
+        with pytest.raises(MuseUnsupportedBuild, match="Muse Code 1.4.99 isn't compatible"):
+            managed.request("session/list", {})
+    finally:
+        managed.close()
 
 
 @pytest.mark.parametrize("field", ["version", "fingerprint", "experimentalFingerprint"])

@@ -121,6 +121,8 @@ one of the installed, verified Muse builds (`VERIFIED_SCHEMAS` in
 - 1.4.24 experimental: `sha256:a9f08f8960b531bf661b54c4a48f8fc3968f7af508a70e16c821ee553e06a8ed`.
 - 1.4.25 stable: `sha256:6bf518067b065a503ea7d4f081a44fc056b532cf4b362a1894024863b25fb2aa`.
 - 1.4.25 experimental: `sha256:47a1c9ffd261dc7b0ca216aff5864e1b5bd33a52a7d9c4bc1897e4e3f3d98753`.
+- 1.4.28 stable: `sha256:ae5eb5f0dea7d3019da71f157f9e703120d4d43648fdd367bef9d15218e21ed5`.
+- 1.4.28 experimental: `sha256:1ba3f8029685a56a7c39c2154bc03a19806cf2849b9bf3896c0257baaf134ba4`.
 
 1.4.24 (2026-11-20) was checked by exporting both builds' schemas
 (`muse schema generate-json-schema`, stable and `--experimental`) and
@@ -147,6 +149,34 @@ the unused `session/reportClientRecords`, an optional `modelId` and
 app's own unpatched code: history listed (95 chats) and read, an owned Ask
 me chat ran through create, send, a shell approval allowed once and
 completion, its command listed, and log/page was granted.
+
+1.4.28 (2026-12-08; Muse Code updated itself to it that afternoon) was
+checked the same way against 1.4.25. Stable adds `ReleaseCause` (a tool
+call's `releaseCause`), `outputRef` on image content, `setupRequired` as a
+sandbox-unavailable reason, skill `aliases`, a workflow child's `modelId`,
+and `ResumedPrunedSubagent` for session/resume's `prunedSubagents` (the
+session/read entry plus `endedWorkflowRunId`; the app reads that list from
+session/read, which still uses `PrunedSubagent`). Experimental adds the
+unused `computerUse/preview/*` and `plugin/*` methods and their
+notifications, `session/runningHooksChanged`, per-tool MCP call policy, a
+`sourcePath` on image and video input parts, and `ifBusy` and
+`instructions` on session/compact. With `ifBusy` (not sent) compact can
+answer `queued`; without it, it still answers `accepted` or `noop`. A
+workflow item's `phasePlan` and `phasePlanUnreadable` gave way to
+`scriptFacts` and `currentPhase`; the app never read either. `rawLog` is
+still grantable. Natively, with the app's own code: history listed (101
+chats) and read, an owned Ask me chat ran through create, send, a shell
+approval allowed once and completion, its command listed, and log/page was
+granted. The first `session/list` on a fresh 1.4.28 host after the update
+took 28 seconds, beyond the 15-second limit; every one after, on new
+hosts too, took 0.1 seconds.
+
+A build the app hasn't checked fails `initialize` with
+`MuseUnsupportedBuild`, which names the build from `serverInfo.version`
+(a plain version number only) and is a `ShownReason`: discovery says it
+("Muse Code 1.4.28 isn't compatible with this version of The Chat Place
+yet") instead of "session discovery is unavailable", which is all the app
+said when 1.4.28 arrived.
 
 A connected host keeps its first catalog, so `MuseProvider.collect()` rotates
 the host (`refresh_catalog()`) before each `session/list`: a conversation saved

@@ -18207,6 +18207,32 @@ def test_f5_names_only_providers_whose_discovery_failed(frame, monkeypatch, snap
         assert told[-1].endswith(said)
 
 
+
+def test_an_outage_that_says_why_is_announced_with_its_reason(frame, monkeypatch):
+    """Muse Code updated itself to a build the app hadn't checked, and all it
+    said was "discovery is unavailable" (#701). The reason is the app's own
+    words, so it's said, on the outage and on F5."""
+    settle(frame)
+    frame._first_snapshot = False
+    told = []
+    monkeypatch.setattr(frame, "_feedback", told.append)
+    reason = "Muse Code 1.4.99 isn't compatible with this version of The Chat Place yet."
+    snapshot = hub.Snapshot(stale_providers={"muse"}, provider_errors={"muse": reason},
+                            newly_failed_providers={"muse"})
+    monkeypatch.setattr(frame.sessions, "collect", lambda *args, **kwargs: snapshot)
+    frame.refresh_sessions(force=True)
+    assert pump(lambda: not frame._snapshot_busy) and told
+    assert told[-1] == reason + " Its listed chats may be out of date."
+    assert any(line.endswith(" " + reason + " Its listed chats may be out of date.")
+               for line in told[:-1])
+    told.clear()
+    snapshot.newly_failed_providers = set()
+    frame.refresh_sessions(force=True)
+    assert pump(lambda: not frame._snapshot_busy) and told
+    assert told[-1].endswith(" " + reason + " Its listed chats may be out of date.")
+    assert "discovery unavailable" not in told[-1]
+
+
 # -- prompt suggestions (#474) ---------------------------------------------------------------
 
 

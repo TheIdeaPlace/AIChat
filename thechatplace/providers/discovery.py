@@ -10,11 +10,31 @@ import threading
 from typing import Iterable
 
 from ..sessions import SORT_STATUS, SessionInfo, sort_sessions
-from .base import SessionProvider, Snapshot
+from .base import SessionProvider, ShownReason, Snapshot
+
+#: What a failed provider's discovery says unless its failure says why.
+UNAVAILABLE = "Session discovery unavailable"
 
 
 class _DiscoveryPending(Exception):
     """An in-flight refresh is not evidence of a provider outage."""
+
+
+class _DiscoveryFailed(Exception):
+    """A provider's worker failed; ``reason`` is what to say, if it said."""
+
+    def __init__(self, reason=""):
+        super().__init__("Provider discovery unavailable")
+        self.reason = reason
+
+
+def shown_reason(error) -> str:
+    """A failure's own words, if they were written to be shown (#701):
+    short, one line. Any other failure says only that it's unavailable."""
+    if not isinstance(error, ShownReason):
+        return ""
+    text = str(error)
+    return text if 0 < len(text) <= 500 and text.isprintable() else ""
 
 
 class DiscoveryRegistry:
@@ -26,6 +46,9 @@ class DiscoveryRegistry:
             self._providers[provider.provider_id] = provider
         self._cache: dict[str, Snapshot] = {}
         self._failed: set[str] = set()
+        #: What each failed provider's last failure said (UNAVAILABLE if it
+        #: didn't say why), for refreshes that find it still failing.
+        self._reasons: dict[str, str] = {}
         self._lock = threading.Lock()
         self._jobs = {}
 
@@ -36,7 +59,7 @@ class DiscoveryRegistry:
         # workers or hold up Claude updates, including optional history columns.
         job = self._jobs.get(provider_id)
         if job is None:
-            done, result = threading.Event(), []
+            done, result, reasons = threading.Event(), [], []
             def run():
                 try:
                     snapshot = deepcopy(provider.collect())
@@ -47,6 +70,7 @@ class DiscoveryRegistry:
                             fill(snapshot.sessions)
                     result.append(snapshot)
                 except Exception as error:  # backend errors never enter UI diagnostics
+                    reasons.append(shown_reason(error))
                     # Only the error's type and the app's own words reach the
                     # log, so a "discovery unavailable" can be explained later.
                     try:
@@ -56,16 +80,16 @@ class DiscoveryRegistry:
                         pass
                 finally:
                     done.set()
-            job = done, result
+            job = done, result, reasons
             self._jobs[provider_id] = job
             threading.Thread(target=run, daemon=True,
                              name=f"{provider_id}-discovery").start()
-        done, result = job
+        done, result, reasons = job
         if not done.wait(self.PROVIDER_WAIT_SECONDS):
             raise _DiscoveryPending()
         del self._jobs[provider_id]
         if not result:
-            raise ValueError("Provider discovery unavailable")
+            raise _DiscoveryFailed(reasons[0] if reasons else "")
         return result[0]
 
     @staticmethod
@@ -114,8 +138,8 @@ class DiscoveryRegistry:
                     merged.pending_providers.add(provider_id)
                 if provider_id in self._failed:
                     failed.add(provider_id)
-                    merged.provider_errors[provider_id] = "Session discovery unavailable"
-            except Exception:  # noqa: BLE001 - isolate backend and malformed data
+                    merged.provider_errors[provider_id] = self._reasons.get(provider_id, UNAVAILABLE)
+            except Exception as error:  # noqa: BLE001 - isolate backend and malformed data
                 if provider_id == "claude":
                     # Preserve the original snapshot-failed path: previous rows,
                     # desktop groups and first-summary state belong to the UI.
@@ -124,7 +148,10 @@ class DiscoveryRegistry:
                 merged.stale_providers.add(provider_id)
                 # RPC error bodies can contain private paths or credentials.
                 # UI diagnostics report the backend, never the raw exception.
-                merged.provider_errors[provider_id] = "Session discovery unavailable"
+                reason = (error.reason if isinstance(error, _DiscoveryFailed)
+                          else shown_reason(error)) or UNAVAILABLE
+                self._reasons[provider_id] = reason
+                merged.provider_errors[provider_id] = reason
                 snapshot = self._cache.get(provider_id, Snapshot())
             snapshot = deepcopy(snapshot)
             merged.sessions.extend(snapshot.sessions)

@@ -83,6 +83,7 @@ from ..hub import (Snapshot, collect, fill_last_message, finished_turns,
 from .. import lists, subagents, tasklist
 from ..session_controller import SessionController
 from ..providers.base import ConversationReader
+from ..providers.discovery import UNAVAILABLE
 from ..providers.claude import ClaudeConversations
 from ..providers.imported import IMPORTED, ImportedChats
 from .. import imported_store
@@ -1544,9 +1545,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             # Only a provider whose discovery failed. One still refreshing is
             # stale too (its last list is shown while it finishes), and is
             # after every F5, since discovery waits only briefly for it.
-            if snap.provider_errors:
-                names = ", ".join(provider_label(p) for p in sorted(snap.provider_errors))
+            unsaid = sorted(p for p, why in snap.provider_errors.items() if why == UNAVAILABLE)
+            if unsaid:
+                names = ", ".join(provider_label(p) for p in unsaid)
                 text += f" {names} discovery unavailable; listed chats may be out of date."
+            for provider in sorted(set(snap.provider_errors) - set(unsaid)):
+                # The failure said why, in the app's own words (#701).
+                text += f" {snap.provider_errors[provider]} Its listed chats may be out of date."
             if force and not first:
                 self._feedback(text)  # F5: Kelly asked
             else:
@@ -1556,8 +1561,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         for provider in sorted(snap.newly_failed_providers):
             # The registry keeps useful cached rows; explain their freshness
             # once per outage without exposing private backend diagnostics.
-            self._feedback(f"{provider_label(provider)} session discovery is unavailable. "
-                           "Its listed chats may be out of date.")
+            why = snap.provider_errors.get(provider, UNAVAILABLE)
+            if why == UNAVAILABLE:
+                self._feedback(f"{provider_label(provider)} session discovery is unavailable. "
+                               "Its listed chats may be out of date.")
+            else:
+                self._feedback(f"{why} Its listed chats may be out of date.")
         self._run_pending_refresh()
 
     def _update_session_list(self, sessions: List[SessionInfo], keep_order: bool = False,
