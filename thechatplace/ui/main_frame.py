@@ -196,6 +196,9 @@ UPDATE_NOTICE_RETRY_MS = 1000
 UPDATE_NOTICE_TRIES = 1800
 APPLY_SPEECH_WAIT_S = 4.0
 CHAT_REFRESH_MS = 2000
+#: The longest the lists wait for a menu to close before a refresh writes
+#: them anyway (#826): a menu left open, or a close never heard of.
+MENU_HOLD_MAX_S = 60
 #: Tool calls and in-between text are gathered this long, then said together (#12).
 ACTIVITY_DELAY_MS = 1200
 #: How often a long Find in All Sessions says how far it's got (#109).
@@ -325,8 +328,16 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         #: A context menu of ours is open over a list (#826).
         self._popups_open = 0
         #: A refresh came while a menu was open, and the lists wait for it
-        #: to close (#826).
-        self._lists_held_for_menu = False
+        #: to close (#826): None, or (force, resort) for the read after it,
+        #: and since when (time.monotonic()).
+        self._lists_held_for_menu: Optional[Tuple[bool, bool]] = None
+        self._lists_held_since = 0.0
+        #: The last snapshot was dropped as read while a turn began or ended,
+        #: and read again (#855); the next one is used whatever.
+        self._snapshot_reread = False
+        #: Providers whose discovery newly failed in a dropped snapshot, still
+        #: to be said (#855).
+        self._failed_owed: set = set()
         self.speech = SpeechSettings.load()
         self._codex_states = {}
         self._codex_drafts = {}
@@ -1117,9 +1128,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._status_latest = ""
 
     def _status(self, text: str):
-        # In the words it's spoken in (#859): "You sent 2 lines", not a
-        # reply's "**2 lines**", as the messages list shows it.
-        text = announce.status_text(strip_for_speech(text))
+        text = announce.status_text(text)
         self._status_latest = text
         self.status_parts.set("message", text)
 
@@ -1395,14 +1404,23 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._snapshot_busy = False
         if self._gone():
             return
-        if running is not None and running != set(self._runners):
+        stale = running is not None and running != set(self._runners)
+        if stale and not self._snapshot_reread:
             # A turn of ours ended (or began) while this was read: the read
             # says a chat whose reply has come and been announced is still
             # working, and Express's row would be written "working" beside
             # the finished reply, and read again by itself (#855). Read again
-            # instead; nothing of this one is used, so nothing is lost.
+            # instead, once in a row, so turns ending one after another can't
+            # hold the lists up. Only which providers newly failed is kept:
+            # discovery won't say it again.
+            self._snapshot_reread = True
+            self._failed_owed |= set(snap.newly_failed_providers)
             self.refresh_sessions(force=force, resort=resort)
             return
+        self._snapshot_reread = False
+        if self._failed_owed:
+            snap.newly_failed_providers = set(snap.newly_failed_providers) | self._failed_owed
+            self._failed_owed = set()
         previous_desktop_groups = self._snapshot.desktop_groups
         # Each agent conversation is one row, its members out of the list (#248).
         snap.sessions = self._agent_rows(snap.sessions)
@@ -1463,13 +1481,17 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 selected = self._list_keys[index]
                 if selected not in {s.key for s in shown}:
                     shown += [s for s in snap.sessions if s.key == selected]
-        if self._a_menu_is_open():
+        if self._a_menu_is_open() and not self._menu_hold_too_long():
             # Not while a menu is open over the lists (#826): a chat hidden or
             # deleted elsewhere would take the selection to its neighbour, and
             # the command chosen (Hide, Rename, Delete) would act on that one.
             # The lists are brought up to date once the menu closes.
-            self._lists_held_for_menu = True
+            held = self._lists_held_for_menu or (False, False)
+            if self._lists_held_for_menu is None:
+                self._lists_held_since = time.monotonic()
+            self._lists_held_for_menu = (held[0] or force, held[1] or resort)
         else:
+            self._lists_held_for_menu = None  # written now: nothing owed
             had_rows = self.session_list.GetCount() > 0
             self._update_session_list(shown, keep_order=keep_order, let_go=force)
             self._update_list_label(len(shown))
@@ -3376,7 +3398,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         own text) when the setting is off, or for a row that isn't a message
         ("Loading messages…", "No session loaded…")."""
         if self._express_open:
-            return self._express_item_text(index)  # #737
+            # Express's row (#737) is read as it is: its text already has as
+            # much of the reply as Settings reads (#816).
+            return None
         if not self.speech.full_messages_in_list:
             return None
         if not (0 <= index < len(self._chat_keys)):
@@ -6936,7 +6960,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return
         if event.kind == "text":
             self._command_speech_state(session_id)['assistant_text'] = True
-            self._status(f"{title}: {announce.first_sentence(event.text)}")
+            self._status(f"{title}: {strip_for_speech(announce.first_sentence(event.text))}")
             if is_open_now and self._show_activity:
                 self._queue_activity("text", event.text)
             return
@@ -7169,7 +7193,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                     # said once more after it if the reply cut it off (#663).
                     self._say(text, about=session_id if cost else "")
                 else:
-                    reply = announce.first_sentence(event.text) if event.text else ""
+                    reply = strip_for_speech(announce.first_sentence(event.text)) if event.text else ""
                     said = f"{title} finished{announce.cost_after(cost)}."
                     self._status(f"{said} {reply}".strip())
                     if cost:
@@ -7323,7 +7347,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 # Settles a "Sent on API credits" only with its cost (#663).
                 self._say(f"{text} {background}", about=session_id if cost else "")
             else:
-                reply = announce.first_sentence(event.text) if event.text else ""
+                reply = strip_for_speech(announce.first_sentence(event.text)) if event.text else ""
                 said = f"{title} answered{announce.cost_after(cost)}."
                 self._status(f"{said} {reply} {background}")
                 if cost:
@@ -9145,13 +9169,22 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         """Every menu is closed: a refresh held while one was open (#826) is
         read again, after the command chosen from it, which is on its way
         already, has acted on the chat you chose."""
-        if self._lists_held_for_menu and not self._a_menu_is_open():
-            self._lists_held_for_menu = False
-            wx.CallAfter(self._refresh_after_menu)
+        if self._lists_held_for_menu is not None and not self._a_menu_is_open():
+            _force, resort = self._lists_held_for_menu
+            self._lists_held_for_menu = None
+            wx.CallAfter(self._refresh_after_menu, resort)
 
-    def _refresh_after_menu(self):
+    def _menu_hold_too_long(self) -> bool:
+        """A failsafe (#826): a menu open for more than MENU_HOLD_MAX_S, or a
+        close the window never heard of, doesn't stop the lists for good."""
+        return (self._lists_held_for_menu is not None
+                and time.monotonic() - self._lists_held_since > MENU_HOLD_MAX_S)
+
+    def _refresh_after_menu(self, resort: bool = False):
+        """The read after a held one (#826), in order again if that one was
+        to be (F5's totals were said when it landed, so not again)."""
         if not self._gone() and not self._closing:
-            self.refresh_sessions()
+            self.refresh_sessions(resort=resort)
 
     def _set_update_available(self, version: str):
         """Help's update item names the version running, or the newer one

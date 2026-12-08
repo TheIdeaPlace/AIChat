@@ -676,14 +676,6 @@ class ExpressView:
         (``a11y.set_row_text``, which keeps Windows' caret on the selection)."""
         set_row_text(self.chat_list, row, line)
 
-    def _express_item_text(self, index: int) -> Optional[str]:
-        """What a screen reader reads for an Express row: None, the row's own
-        text. The row already says as much of the AI's latest reply as
-        Express keeps when Settings reads messages whole (``_express_fill``),
-        so its text and its name are the same words (#816), as a message's
-        row's are (#799)."""
-        return None
-
     def _express_selected(self) -> Optional[SessionInfo]:
         """The chat on the selected row, as the snapshot has it now. None when
         the chat you were on went while you were elsewhere and you haven't
@@ -985,6 +977,12 @@ class ExpressView:
         if (on, count) != (before.express_enabled, before.express_count):
             self._refresh_list_in_place()
             self._express_fill(frozen=False)
+        elif (self._express_open
+              and before.full_messages_in_list != self.speech.full_messages_in_list):
+            # A row's text is whole or cut short as this says (#816): every
+            # row written again, the one you're on too, as for its columns.
+            self._express_steady = {}
+            self._express_fill(frozen=True)
 
     def _fill_express_sort_menu(self, menu):
         """View, Sort Express: radio items, so a screen reader says which
@@ -1046,7 +1044,9 @@ class ExpressView:
             intro=("Each chat in Express is read as one line. Choose what it says, and in "
                    "what order."),
             preview_label="&Preview of the selected chat's line:",
-            line=lambda info, fields: express.row_text(info, fields))
+            # As the row reads it (#816): whole, when Settings reads whole messages.
+            line=lambda info, fields: express.row_text(
+                info, fields, whole=self.speech.full_messages_in_list))
         try:
             fields = dialog.fields() if dialog.ShowModal() == wx.ID_OK else None
         finally:

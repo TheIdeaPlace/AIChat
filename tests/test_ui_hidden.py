@@ -4935,6 +4935,34 @@ def test_the_status_bar_shows_a_reply_in_words_not_markdown(frame, env, fake_run
     assert not any("*" in text or "`" in text for text in shown)
 
 
+def test_a_read_begun_before_a_turn_ended_is_read_again_once(frame, env, fake_runner,
+                                                             monkeypatch):
+    """#855: a read that began before one of our turns ended (or began) says
+    that chat is still working, beside its finished reply; Express wrote its
+    row "working" and read it again by itself. It's read again instead, once
+    in a row, keeping F5's force and resort, and a provider whose discovery
+    failed in it is still said."""
+    _start(frame, fake_runner)
+    settle(frame)
+    snap = frame._snapshot
+    calls = []
+    monkeypatch.setattr(frame, "refresh_sessions",
+                        lambda force=False, resort=False: calls.append((force, resort)))
+    stale = dataclasses.replace(snap, newly_failed_providers={"codex"})
+    frame._apply_snapshot(stale, [], {}, True, True, running=set())  # own-1 runs now
+    assert calls == [(True, True)] and frame._snapshot is snap
+    # The read after it is used whatever, and says what the first one found.
+    again = dataclasses.replace(snap, newly_failed_providers=set())
+    frame._apply_snapshot(again, [], {}, True, True, running=set())
+    assert calls == [(True, True)] and frame._snapshot is again
+    assert any(text.startswith("Codex session discovery is unavailable")
+               for text in env["feedback"])
+    # The same turns running as when it began: used at once.
+    same = dataclasses.replace(snap, newly_failed_providers=set())
+    frame._apply_snapshot(same, [], {}, False, running=set(frame._runners))
+    assert calls == [(True, True)] and frame._snapshot is same
+
+
 def test_the_loaded_chat_is_writing_only_while_its_turn_runs(frame, env, fake_runner):
     """#851: what MessageRows asks before holding the row you're on."""
     assert not frame._chat_still_writing()  # nothing loaded
@@ -7908,9 +7936,9 @@ def _key(dialog, monkeypatch, focus, code, alt=False):
 
 
 def test_columns_dialog_tabs_in_reading_order_and_says_enter_adds(frame):
-    """#860: Available came after OK and Cancel by Tab, from the start on
-    Shown, though it's first on screen. Available, Add, Shown, the buttons
-    for Shown, the preview, OK, Cancel. Enter in Available adds (a Mac has no
+    """#860: Tab goes round in reading order: Available, Add, Shown, the
+    buttons for Shown, the preview, OK, Cancel (Add came after Shown, though
+    it acts on Available). Focus still starts on Shown. Enter in Available adds (a Mac has no
     Alt+A), and its description says so, as a hint after its name. The same
     dialog is Session List, Message List and Express Columns."""
     from thechatplace.ui.a11y import _list_accessible
@@ -7920,7 +7948,8 @@ def test_columns_dialog_tabs_in_reading_order_and_says_enter_adds(frame):
         assert order[:3] == [dialog.available, dialog.add_btn, dialog.shown]
         assert order[3:9] == [dialog.remove_btn, dialog.up_btn, dialog.down_btn,
                               dialog.top_btn, dialog.bottom_btn, dialog.reset_btn]
-        assert [w.GetId() for w in order[-2:]] == [wx.ID_OK, wx.ID_CANCEL]
+        # OK and Cancel last (GTK puts Cancel first, OK last).
+        assert {w.GetId() for w in order[-2:]} == {wx.ID_OK, wx.ID_CANCEL}
         # Each list's label just before it, so its Alt key still reaches it.
         children = list(dialog.GetChildren())
         for start, box in (("Available", dialog.available), ("Shown", dialog.shown)):

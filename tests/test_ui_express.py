@@ -574,6 +574,15 @@ def test_a_rows_text_is_as_much_of_the_reply_as_a_screen_reader_reads(frame, env
     index = row_of(frame, "Hub probe")
     assert long[:900] in frame.chat_list.GetString(index)
     assert frame._message_item_text(index) is None  # the row's own text
+    # Settings reading first lines only: every row cut short at once, the one
+    # you're on too, which would otherwise be held as it was.
+    import copy
+    before = frame.speech
+    frame.speech = copy.copy(before)
+    frame.speech.full_messages_in_list = False
+    frame._express_settings_changed(before)
+    assert long[:900] not in frame.chat_list.GetString(index)
+    assert frame.chat_list.GetSelection() == index
 
 
 def test_shift_enter_reads_the_whole_reply(frame, env, monkeypatch):
