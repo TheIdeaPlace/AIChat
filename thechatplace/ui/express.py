@@ -35,7 +35,8 @@ from ..sessions import (EXPRESS_FIELD_IDS, EXPRESS_FIELDS, DEFAULT_EXPRESS_FIELD
                         field_short_name, in_view)
 from ..transcript import ASSISTANT, ChatMessage
 from . import gtk_a11y, mac_a11y
-from .a11y import delete_rows, refresh_list_item, select_row, set_accessible_name, set_row_text
+from .a11y import (delete_rows, refresh_list_item, select_row, set_accessible_name, set_row_text,
+                   set_rows)
 from .dialogs import ContinueHereQuestionDialog, ExpressReplyDialog, SessionColumnsDialog
 
 #: Not a chat's open generation (they count up from 0): a chat Express got
@@ -640,14 +641,12 @@ class ExpressView:
             # left JAWS reading the chat that used to be on your new row
             # (#853); rewriting your old row while it was still selected
             # would select it again (wx on Windows) and read another chat.
-            self.chat_list.Set(lines)
-            self.chat_list.SetSelection(keys.index(selected))
+            set_rows(self.chat_list, lines, keys.index(selected))
         else:
-            self.chat_list.Set(lines or [express.EMPTY_LINE])
-            if select_first or selected not in keys:
-                self.chat_list.SetSelection(0)
-            else:
-                self.chat_list.SetSelection(keys.index(selected))
+            # set_rows: the row read once, never the first one first while
+            # the list is filled under the focus (#858, #857).
+            set_rows(self.chat_list, lines or [express.EMPTY_LINE],
+                     0 if select_first or selected not in keys else keys.index(selected))
 
     def _express_on_select(self, event):
         """The selection moved in Express: every row but the one you're on
@@ -768,7 +767,7 @@ class ExpressView:
                                   speaker=f"Latest reply in {info.title}")
             self._read_whole_message(message, cwd=info.cwd or "")
             if self._express_open:
-                self.chat_list.SetFocus()
+                self._express_focus_back(self.chat_list)
         self._express_whole_reply(info, show)
 
     def _express_whole_reply(self, info, then):
@@ -823,7 +822,9 @@ class ExpressView:
         finally:
             dialog.Destroy()
         if self._express_open:
-            self.chat_list.SetFocus()
+            # Not again if Windows has put it back as the dialog closed: a
+            # second SetFocus can read the row twice (#805).
+            self._express_focus_back(self.chat_list)
 
     def _express_cannot_reply(self, info):
         note = self._read_only_note(info)
@@ -833,7 +834,7 @@ class ExpressView:
             can_continue = False
         if not can_continue:
             wx.MessageBox(note, express.reply_title(info), wx.OK | wx.ICON_INFORMATION, self)
-            self.chat_list.SetFocus()
+            self._express_focus_back(self.chat_list)
             return
         # The app's own dialog: Escape closes it, and Cancel is the default
         # and focused on every platform (ContinueHereQuestionDialog, bld02).
@@ -847,7 +848,7 @@ class ExpressView:
         if answer == wx.ID_OK:
             self.on_continue_here(source=info)
         elif self._express_open:
-            self.chat_list.SetFocus()
+            self._express_focus_back(self.chat_list)
 
     def _express_send(self, key, text, where=None) -> bool:
         """Send ``text`` to the chat ``key`` through the reply box's own
@@ -1037,6 +1038,22 @@ class ExpressView:
         # the control you were on.
         came_from = wx.Window.FindFocus()
         sample = self._express_selected() or next(iter(self._express_rows.values()), None)
+        before = list(self.speech.express_fields)
+
+        def write(fields):
+            """The rows in the new columns. Every row is written, the one
+            you're on too, this once, even if only a column it's held for
+            changed (Last activity; a working chat's newest line): the columns
+            changed, not the clock. The fill keeps its new basis, so it's held
+            again from here. Done as OK is pressed, while the dialog still has
+            the focus, so the row you go back to is read once, as it is now:
+            written after, under the focus Windows had put back, JAWS read it
+            twice (#857)."""
+            if self._gone() or fields == self.speech.express_fields:
+                return
+            self.speech.express_fields = [f for f in fields if f in EXPRESS_FIELD_IDS]
+            self._express_steady = {}
+            self._express_fill(frozen=True)
         dialog = SessionColumnsDialog(
             self, self.speech.express_fields, sample, self._feedback,
             columns=EXPRESS_FIELDS, defaults=DEFAULT_EXPRESS_FIELDS,
@@ -1046,25 +1063,17 @@ class ExpressView:
             preview_label="&Preview of the selected chat's line:",
             # As the row reads it (#816): whole, when Settings reads whole messages.
             line=lambda info, fields: express.row_text(
-                info, fields, whole=self.speech.full_messages_in_list))
+                info, fields, whole=self.speech.full_messages_in_list),
+            on_ok=write)
         try:
             fields = dialog.fields() if dialog.ShowModal() == wx.ID_OK else None
         finally:
             dialog.Destroy()
         if self._gone():
             return
-        changed = fields is not None and fields != self.speech.express_fields
+        changed = fields is not None and fields != before
         if changed:
-            self.speech.express_fields = [f for f in fields if f in EXPRESS_FIELD_IDS]
-            # The row you're on is written too, this once, even if only a
-            # column it's held for changed (Last activity; a working chat's
-            # newest line): the columns changed, not the clock. The fill keeps
-            # its new basis, so it's held again from here. It's before
-            # _express_focus_back, so where the app puts the focus back itself
-            # the new row is what's read. On Windows wx has put it back by the
-            # time ShowModal returns, so there the row is written under it.
-            self._express_steady = {}
-            self._express_fill(frozen=True)
+            write(fields)  # if OK's press didn't (it did unless it was never pressed)
         self._express_focus_back(came_from)
         if fields is None:
             return

@@ -394,11 +394,11 @@ def main(argv: Optional[list] = None) -> int:
     frame = MainFrame()
     app.frame = frame
     frame.Centre()
-    frame.Show()
     # On a Mac, the window can be in front while another app keeps the menu
     # bar (and VO+M); see mac_a11y.activate_app. Does nothing elsewhere.
     from .ui import mac_a11y
-    mac_a11y.activate_app()
+    # Shown once its session list is read, so the first row is read once (#857).
+    frame.show_when_listed(then=mac_a11y.activate_app)
     pending = ([link] if link is not None else []) + app.waiting
     app.waiting = []
     for each in pending:

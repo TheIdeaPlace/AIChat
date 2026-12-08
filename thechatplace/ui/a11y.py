@@ -81,6 +81,25 @@ def delete_rows(listbox, rows) -> None:
         listbox.Thaw()
 
 
+def set_rows(listbox, lines, row: int) -> None:
+    """``listbox`` made ``lines``, all at once, with ``row`` selected, once:
+    every list's way of writing all its rows. On a focused Windows list box
+    that tells a screen reader of the new rows and of focus and selection on
+    ``row``, and nothing else: no focus on the first row first, whichever
+    row it is and whatever was there before (measured on CI,
+    ``test_set_rows_tells_of_one_row``). Selecting one row and then another,
+    as some lists did, is two focus changes, each read.
+
+    What this can't help: a focus event sent for a row a moment before its
+    text changes is read by the screen reader after, as the new text ("not
+    selected", if that row isn't the one selected now). So a list isn't
+    given the focus on a placeholder ("Loading...") that's about to be
+    replaced (#858, #861, #857)."""
+    listbox.Set(list(lines))
+    if lines:
+        listbox.SetSelection(row)
+
+
 def select_row(listbox, row: int) -> None:
     """``row`` selected, with Windows' caret (its focus, what a screen reader
     reads) on it too, and nothing done if both already are: selecting a row

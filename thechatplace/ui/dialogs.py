@@ -30,7 +30,7 @@ from . import gtk_a11y, mac_a11y
 from .sizes import SCREEN_MARGIN, dialog_size, dip, dip_width, screen_area
 from .typing_box import TypingBox
 from .a11y import (refresh_list_item, set_accessible_name, set_list_description,
-                   set_list_items_accessible, set_row_text)
+                   select_row, set_list_items_accessible, set_row_text, set_rows)
 from .notify import SETTING_LABEL as NOTIFY_SETTING_LABEL, SETTING_NAME as NOTIFY_SETTING_NAME
 
 #: Settings' Claude in Chrome check box (#319). The note Claude is given
@@ -2681,6 +2681,10 @@ _FORMATTED_BROKEN = False
 #: it then has to finish: a whole long chat is a big file to read in.
 FORMATTED_START_TIMEOUT_MS = 10000
 FORMATTED_NAVIGATED_TIMEOUT_MS = 30000
+#: The kept page's window waits this long for its page before showing
+#: without it (run_kept, #862): a first page after starting, while WebView2
+#: itself starts, can take a second or two.
+FORMATTED_SHOW_WAIT_MS = 3000
 #: The page says it's alive this often (_HEARTBEAT), and is taken as dead
 #: after this long without a word while its window is active. A crashed
 #: browser carries no messages, so the heartbeat stops with it. Generous:
@@ -2947,23 +2951,56 @@ class FormattedMessageDialog(wx.Dialog):
         except Exception:  # noqa: BLE001
             came_from = None
         disabler = wx.WindowDisabler(self)
+        self._show_when_loaded = False
         try:
-            self.Show()
-            self.Raise()
-            if self._focus_on_show:
-                # It loaded while hidden: into it now that it can be read.
-                self._focus_on_show = False
-                wx.CallAfter(lambda: self and self.IsModal() and self._into_page())
+            if getattr(self, "_loaded", True) or self._focus_on_show:
+                self._show_now()
+            else:
+                # Its page isn't in yet: the window shows once it is
+                # (_on_loaded), so the focus never lands on a web view with
+                # no page in it, which JAWS read as "Unavailable" and NVDA as
+                # "pane" before the message (#862, #801). A page that's slow
+                # to come shows anyway, so Escape and Close are never long out
+                # of reach.
+                self._show_when_loaded = True
+                self._show_late = wx.CallLater(FORMATTED_SHOW_WAIT_MS, self._show_unloaded)
             loop = wx.GUIEventLoop()
             self._own_loop = loop
             loop.Run()
         finally:
             self._own_loop = None
+            self._stop_waiting_to_show()
             del disabler
             if self:
                 self.Hide()
             _return_to(came_from)
         return self._own_result
+
+    def _show_now(self):
+        self.Show()
+        self.Raise()
+        if self._focus_on_show:
+            # It loaded while hidden: into it now that it can be read.
+            self._focus_on_show = False
+            wx.CallAfter(lambda: self and self.IsModal() and self._into_page())
+
+    def _stop_waiting_to_show(self):
+        self._show_when_loaded = False
+        late = getattr(self, "_show_late", None)
+        self._show_late = None
+        if late is not None:
+            late.Stop()
+
+    def _show_unloaded(self):
+        """The page has been FORMATTED_SHOW_WAIT_MS coming: the window shows
+        without it, with the web view focused (not Close, which a stray key
+        would press), and the page is read once it's in (_on_loaded)."""
+        if not self or not self._show_when_loaded or self._own_loop is None:
+            return
+        self._stop_waiting_to_show()
+        self.Show()
+        self.Raise()
+        self.view.SetFocus()
 
     def _on_destroy_kept(self, event):
         event.Skip()
@@ -3127,6 +3164,14 @@ class FormattedMessageDialog(wx.Dialog):
         if not self._loaded:
             self._loaded = True
             self._heard_from_page()
+            if getattr(self, "_show_when_loaded", False) and self._own_loop is not None:
+                # run_kept is waiting for it (#862, #801): shown, and into
+                # the page, in one go.
+                self._stop_waiting_to_show()
+                self.Show()
+                self.Raise()
+                self._into_page()
+                return
             if not self.IsShown():
                 # Loaded before its window showed (a short message in a
                 # running web view): focusing a hidden window would take
@@ -3316,8 +3361,10 @@ def _show_kept_page(page, owner, title, page_html, start_at):
     # list first, and start the page with its web view focused, not Close.
     _let_waiting_keys_through()
     view = getattr(page, "view", None)
+    # Only into a page that's showing: one still loading shows, and is
+    # focused, once it's in (run_kept, #862).
     if view is not None:
-        wx.CallAfter(lambda: page and page.IsModal() and view.SetFocus())
+        wx.CallAfter(lambda: page and page.IsModal() and page.IsShown() and view.SetFocus())
     import time
     opened = time.monotonic()
     result = _run_kept(page, came_from)
@@ -3327,7 +3374,8 @@ def _show_kept_page(page, owner, title, page_html, start_at):
         # Closed before anything could happen: a stray key, not you. Once more.
         _let_waiting_keys_through()
         if view is not None:
-            wx.CallAfter(lambda: page and page.IsModal() and view.SetFocus())
+            wx.CallAfter(lambda: page and page.IsModal() and page.IsShown()
+                         and view.SetFocus())
         result = _run_kept(page, came_from)
     link, failed = page.app_link, page.failed
     page.park()
@@ -4932,14 +4980,17 @@ class SessionColumnsDialog(wx.Dialog):
     def __init__(self, parent, fields, sample, say, columns=None, defaults=None, clean=None,
                  title="Session List Columns", intro=None,
                  preview_label="&Preview of the selected session's line:", line=None,
-                 required=()):
+                 required=(), on_ok=None):
         """``fields``: the shown column ids, in order. ``sample``: the
         session whose row the preview shows. ``say(text)`` speaks.
         Another list's columns (Express's, #737): ``columns`` its (id, name)
         pairs, ``defaults`` and ``clean`` its default and clean-up,
         ``line(sample, fields)`` its row, and its own ``title``, ``intro``
         and ``preview_label``. ``required``: columns that can't be removed
-        (the messages list's Message)."""
+        (the messages list's Message). ``on_ok(fields)``: called as OK is
+        pressed, before the dialog closes, so rows rewritten for the new
+        columns are written before the focus goes back to them (#857)."""
+        self._on_ok = on_ok
         super().__init__(parent, title=title, size=dialog_size(parent, 640, 560),
                          style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
         self._columns = list(columns) if columns is not None else list(FIELDS)
@@ -5009,6 +5060,7 @@ class SessionColumnsDialog(wx.Dialog):
         buttons = wx.StdDialogButtonSizer()
         ok = wx.Button(self, wx.ID_OK, "OK")
         ok.SetDefault()
+        ok.Bind(wx.EVT_BUTTON, self._ok_pressed)
         buttons.AddButton(ok)
         buttons.AddButton(wx.Button(self, wx.ID_CANCEL, "Cancel"))
         buttons.Realize()
@@ -5038,6 +5090,11 @@ class SessionColumnsDialog(wx.Dialog):
     def fields(self):
         """The shown column ids, in the order they're read."""
         return list(self._shown)
+
+    def _ok_pressed(self, event):
+        event.Skip()  # the dialog closes as ever
+        if self._on_ok is not None:
+            self._on_ok(self.fields())
 
     def _not_shown(self):
         return [f for f in self._ids if f not in self._shown]
@@ -6123,22 +6180,34 @@ class ListsPage(wx.Panel):
         self.list.Bind(wx.EVT_KEY_DOWN, self._on_list_key)
         self.list.Bind(wx.EVT_CHAR, self._on_list_char)
 
-    def fill(self, items):
-        """New items (when the dialog opens, or for a new scope)."""
+    def fill(self, items, keep=None):
+        """New items (when the dialog opens, or for a new scope). ``keep``:
+        a test for the item to stay on, when it's still there."""
         self.items = list(items)
-        self.apply_filter()
+        self.apply_filter(keep)
 
-    def apply_filter(self):
+    def apply_filter(self, keep=None):
         typed = self.filter.GetValue()
         self.shown = [item for item in self.items if item.matches(typed)]
         if self.shown:
-            self.list.Set([item.row for item in self.shown])
+            rows = [item.row for item in self.shown]
         elif self.items:
-            self.list.Set([f"No {lists.NOUNS[self.category]} match."])
+            rows = [f"No {lists.NOUNS[self.category]} match."]
         else:
-            self.list.Set([self.owner.unavailable.get(self.category)
-                           or lists.empty_text(self.category, self.owner.scope)])
-        self.list.SetSelection(0)
+            rows = [self.owner.unavailable.get(self.category)
+                    or lists.empty_text(self.category, self.owner.scope)]
+        row = next((i for i, item in enumerate(self.shown) if keep(item)), 0) if keep else 0
+        if len(rows) == self.list.GetCount():
+            # The same number of rows (a subagent's conversation closing back
+            # here, #828): only the rows that changed are written, and the
+            # row you're on is selected again only if it isn't already, so
+            # it isn't read twice.
+            for index, text in enumerate(rows):
+                if self.list.GetString(index) != text:
+                    set_row_text(self.list, index, text)
+            select_row(self.list, row)
+        else:
+            set_rows(self.list, rows, row)
         label = lists.count_text(self.category, len(self.shown), len(self.items))
         self.list_label.SetLabel(f"&List: {label}:")
         # VoiceOver's name for the list; JAWS and NVDA read the label.
@@ -6206,12 +6275,12 @@ class ListsPage(wx.Panel):
             if not self:
                 return
             # It may have finished meanwhile: its row says how it stands now.
-            self.owner.rebuild(self.category)
-            rows = [i.subagent.agent_id if i.subagent else None for i in self.shown]
-            if chosen in rows:
-                self.list.SetSelection(rows.index(chosen))
-                self.show_selected()
-            self.list.SetFocus()
+            # Rebuilt on the same subagent, and the focus put back only if
+            # Windows hasn't already: each again read the row twice (#828).
+            self.owner.rebuild(self.category, keep=lambda i: (
+                i.subagent is not None and i.subagent.agent_id == chosen))
+            if wx.Window.FindFocus() is not self.list:
+                self.list.SetFocus()
 
         def still_on():
             # The row, not the focus: moving to Details on it is still asking
@@ -6389,12 +6458,13 @@ class ListsDialog(wx.Dialog):
             page.fill(self._built[key])
         self._label_kinds()
 
-    def rebuild(self, category: str):
-        """Build one kind again, for the current scope, keeping its filter."""
+    def rebuild(self, category: str, keep=None):
+        """Build one kind again, for the current scope, keeping its filter;
+        ``keep`` as for ``ListsPage.fill``."""
         for page in self.pages:
             if page.category == category:
                 self._built[(category, self.scope)] = self._build(category, self.scope)
-                page.fill(self._built[(category, self.scope)])
+                page.fill(self._built[(category, self.scope)], keep)
         self._label_kinds()
 
     def _label_kinds(self):
@@ -7081,6 +7151,31 @@ class ConnectedToolsDialog(wx.Dialog):
         self.reload()
         wx.CallAfter(self.list.SetFocus)
 
+    def ShowModal(self):
+        """Shown once its list has been read, or after SHOW_WAIT_MS if that's
+        slow (``claude mcp list`` can take seconds; then "Reading..." is
+        read first, as before). Shown at once, the focus landed on the
+        "Reading..." row and the tools came in under it a moment later: the
+        first tool was read twice (#861)."""
+        if not self.loaded and self._alive():
+            loop = wx.GUIEventLoop()
+            self._first_read = loop
+            late = wx.CallLater(self.SHOW_WAIT_MS, loop.Exit)
+            try:
+                loop.Run()
+            finally:
+                late.Stop()
+                self._first_read = None
+        return super().ShowModal()
+
+    #: How long opening waits for the list to be read (ShowModal).
+    SHOW_WAIT_MS = 1000
+
+    def _read_at_last(self):
+        loop = getattr(self, "_first_read", None)
+        if loop is not None:
+            loop.Exit()
+
     # -- what it shows ----------------------------------------------------------
 
     def _alive(self) -> bool:
@@ -7188,22 +7283,24 @@ class ConnectedToolsDialog(wx.Dialog):
             # Not always the first row: Codex lists its servers, then The Chat
             # Place's session tools, then ChatGPT's apps.
             select = next(i for i, r in enumerate(self.rows) if r is mine[0])
-        self.list.Set(strings)
-        self.list.SetSelection(max(0, min(select or 0, len(strings) - 1)))
+        # At once, and selected once (set_rows): it opened reading its first
+        # row twice (#861).
+        set_rows(self.list, strings, max(0, min(select or 0, len(strings) - 1)))
         self._name_list()
         refresh_list_item(self.list)  # Orca: the row changed under it
         self._show_selected()
+        self._read_at_last()  # ShowModal may be waiting for this
 
     def _failed(self, error: str):
         self.loaded = True
         self.rows = []
         self._empty = False  # not known: the read failed
         self.load_error = f"Couldn't read the connected tools. {error}"
-        self.list.Set([self.load_error])
-        self.list.SetSelection(0)
+        set_rows(self.list, [self.load_error], 0)
         self._name_list()
         refresh_list_item(self.list)
         self._show_selected()
+        self._read_at_last()
 
     def on_refresh(self):
         """Read the list again, staying on the same row and saying how it
