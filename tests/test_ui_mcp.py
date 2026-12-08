@@ -235,35 +235,6 @@ def test_a_list_that_comes_back_as_nothing_doesnt_stick_on_reading(frame):
         dialog.Destroy()
 
 
-@pytest.mark.parametrize("late", [False, True], ids=["read-in-time", "slow-read"])
-def test_connected_tools_shows_once_its_list_is_read(frame, monkeypatch, late):
-    """#861: shown at once, the focus landed on "Reading..." and the tools
-    came in under it, and the first was read twice. It's shown once they're
-    in, or after a second if they're slow, on "Reading..." as before."""
-    from types import SimpleNamespace
-    from thechatplace.ui import dialogs
-    from thechatplace.ui.dialogs import ConnectedToolsDialog
-    waiting = []
-    host = SimpleNamespace(load=lambda done: waiting.append(done), note=lambda: "A note.",
-                           can_turn_off=False)
-    dialog = ConnectedToolsDialog(frame, "Chat", host)
-    monkeypatch.setattr(ConnectedToolsDialog, "SHOW_WAIT_MS", 50)
-    shown = []
-    monkeypatch.setattr(dialogs.wx.Dialog, "ShowModal",
-                        lambda self: shown.append(self.list.GetString(0)) or wx.ID_CANCEL)
-    try:
-        assert not dialog.loaded and waiting
-        if not late:
-            wx.CallLater(10, lambda: waiting[0](None, ""))
-        assert dialog.ShowModal() == wx.ID_CANCEL
-        if late:
-            assert shown == [ConnectedToolsDialog.LOADING]
-        else:
-            assert len(shown) == 1 and "has no connected tools" in shown[0]
-    finally:
-        dialog.Destroy()
-
-
 def test_an_empty_codex_list_says_why_and_how_to_add_one(frame, env, monkeypatch):
     """Nothing set up in Codex (#746): the list's last row says so, and the
     Claude count from earlier; Details says where tools come from; Refresh

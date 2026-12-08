@@ -515,6 +515,9 @@ STEPS = [
     Step("Tools, Subagents", ["alt+t", "g"], expect=["Subagents (2)", "Explore", "Running"]),
     Step("a subagent's conversation", ["Down", "Return"],
          expect=["Subagent code-reviewer", "The retry waits too little"]),
+    # Ctrl+T writes every row and selects yours once (#828).
+    Step("Ctrl+T in the conversation", ["ctrl+t"], expect=["Showing tool activity"]),
+    Step("Ctrl+T again", ["ctrl+t"], expect=["Hiding tool activity"]),
     Step("conversation closed, back in Lists", ["Escape"],
          expect=["code-reviewer: Review the retry change"]),
     # Orca says the window and the message you were on, not the list's name.

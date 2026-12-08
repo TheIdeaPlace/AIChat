@@ -38,8 +38,8 @@ def focused(app):
                                          ([], 0), (LINES, 3)],
                          ids=["loading-to-last", "loading-to-first", "empty", "resorted"])
 def test_set_rows_tells_of_one_row(focused, before, row):
-    """#858, #857, #861: the whole list written, then one row selected: one
-    focus change, on that row, never on the first row first."""
+    """The whole list written, then one row selected: one focus change, on
+    that row, never on the first row first, whatever was there before."""
     listbox, rec, _other = focused
     listbox.Set(before)
     if before:
@@ -82,10 +82,10 @@ def test_focus_set_again_where_it_is_tells_nothing(focused):
 
 @msaa
 def test_an_empty_list_focused_then_filled_tells_of_its_first_row_twice(focused):
-    """Why the window waits for its rows before the focus arrives (#857):
-    an empty list given the focus tells of focus on row 1 (which isn't there
-    yet), and filling it tells of row 1 again. The first is read after the
-    rows have come, as the first row."""
+    """Measured for #857 (the first session row read three times at start):
+    an empty list given the focus tells of focus on row 1, which isn't there
+    yet, and filling it tells of row 1 again. Kept as a record of what
+    Windows sends; the fix is a question for the owner (PR #870)."""
     listbox, rec, other = focused
     listbox.Set([])
     other.SetFocus()

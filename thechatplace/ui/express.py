@@ -35,8 +35,7 @@ from ..sessions import (EXPRESS_FIELD_IDS, EXPRESS_FIELDS, DEFAULT_EXPRESS_FIELD
                         field_short_name, in_view)
 from ..transcript import ASSISTANT, ChatMessage
 from . import gtk_a11y, mac_a11y
-from .a11y import (delete_rows, refresh_list_item, select_row, set_accessible_name, set_row_text,
-                   set_rows)
+from .a11y import delete_rows, refresh_list_item, select_row, set_accessible_name, set_row_text
 from .dialogs import ContinueHereQuestionDialog, ExpressReplyDialog, SessionColumnsDialog
 
 #: Not a chat's open generation (they count up from 0): a chat Express got
@@ -641,12 +640,14 @@ class ExpressView:
             # left JAWS reading the chat that used to be on your new row
             # (#853); rewriting your old row while it was still selected
             # would select it again (wx on Windows) and read another chat.
-            set_rows(self.chat_list, lines, keys.index(selected))
+            self.chat_list.Set(lines)
+            self.chat_list.SetSelection(keys.index(selected))
         else:
-            # set_rows: the row read once, never the first one first while
-            # the list is filled under the focus (#858, #857).
-            set_rows(self.chat_list, lines or [express.EMPTY_LINE],
-                     0 if select_first or selected not in keys else keys.index(selected))
+            self.chat_list.Set(lines or [express.EMPTY_LINE])
+            if select_first or selected not in keys:
+                self.chat_list.SetSelection(0)
+            else:
+                self.chat_list.SetSelection(keys.index(selected))
 
     def _express_on_select(self, event):
         """The selection moved in Express: every row but the one you're on
