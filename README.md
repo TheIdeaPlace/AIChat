@@ -482,7 +482,10 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   it is currently ("Opus (currently Opus 5.5)"); a chat on Opus moves to the next Opus when Claude
   Code does. Codex's and Copilot's lists are exact models, so theirs have no "currently". Effort
   offers only the levels the chosen model
-  takes; a model with no effort setting says "Not offered for this model". If Claude Code can't
+  takes; a model with no effort setting says "Not offered for this model". Choosing another model
+  keeps the level if the new model takes it; otherwise Effort goes back to Default, says so ("Effort
+  changed to …"), and stays on Default if you then return to a model that takes your earlier
+  level. If Claude Code can't
   be asked, the choices are as above. An API-credits chat's list is asked for with its API key.
 - **About models** (Alt+L, after Model in New Session, Continue Here and Codex's and Copilot's
   versions of them) lists the chosen provider's models, with what each is for, its version, the
