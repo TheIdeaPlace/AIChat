@@ -1815,7 +1815,7 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   back. Headings carry the time, and the date whenever the day changes.
 - **Export Chats** (File menu, Alt+F, H, #461) exports many chats at once. It
   lists the chats the session list shows that have a history (found off the
-  window's thread), newest first, hidden ones left out, each
+  window's thread), newest first (hidden ones only when the filter lists them), each
   row "Export:" or "Skip:" in its own text (title, AI, folder, last active), none chosen to begin
   with: Space switches a row, Select All and Select None do every one, and the button says how
   many ("Export 3 Chats"). A **Format** choice (Markdown, Web page, Plain text) is in the same

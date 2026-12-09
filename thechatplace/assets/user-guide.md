@@ -3411,8 +3411,8 @@ that chat.
 
 **File, Export Chats** (Alt+F, H) exports as many chats as you choose, each to its own file.
 
-1. A list of the chats the session list shows opens (use Filter Sessions first to narrow it),
-   newest first, with hidden chats left out.
+1. A list of the chats the session list shows opens (use Filter Sessions first to narrow it,
+   or to include archived or hidden chats), newest first.
    None are chosen to begin with. Each chat starts with **Skip** or **Export**; **Space**
    switches the one you're on, and you hear how many are chosen. **Select All** (Alt+A) and
    **Select None** (Alt+N) do every chat.

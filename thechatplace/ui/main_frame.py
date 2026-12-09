@@ -4243,8 +4243,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 self._feedback("Stopping the export.")
             return
         by_key = {info.key: info for info in self._snapshot.sessions}
-        candidates = [by_key[key] for key in self._list_keys
-                      if key in by_key and key not in self.hidden]
+        # What the list shows, hidden chats too when the filter lists them (#548).
+        candidates = [by_key[key] for key in self._list_keys if key in by_key]
         # Whether each has a history can mean searching Claude's project
         # folders, so it's checked off the window's thread (#462 review).
         listing = {"listing": True}

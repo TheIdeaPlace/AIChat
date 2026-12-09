@@ -17828,16 +17828,22 @@ def test_export_chats_writes_only_the_chosen_ones(frame, env, monkeypatch):
     assert chooser.made[-1].start_format == "html"
 
 
-def test_export_chats_leaves_out_hidden_chats(frame, env, monkeypatch):
+def test_export_chats_offers_hidden_chats_only_when_the_list_shows_them(frame, env,
+                                                                       monkeypatch):
     add_transcript(env, "C:\\G\\Repo", "cli-a", [user_text("Hello")])
     add_transcript(env, "C:\\G\\Repo", "cli-b", [user_text("Hello")])
     select(frame, "Blocked one")
-    key = frame._list_keys[frame.session_list.GetSelection()]
-    frame.hidden.hide(key)
+    frame.on_hide()
     chooser, _folders = _fake_export_dialogs(monkeypatch, env["tmp"], ok=False)
     frame.on_export_chats()
     assert pump(lambda: chooser.made, timeout=20)
     assert [r.split(",")[0] for r in chooser.made[-1].rows] == ["Quiet one"]
+    # Hidden ticked under Show: it's listed, so it's offered (#548).
+    frame._apply_filter(sf.DEFAULT.with_cleared(sf.SHOW, {sf.ARCHIVED}))
+    frame.on_export_chats()
+    assert pump(lambda: len(chooser.made) == 2, timeout=20)
+    assert sorted(r.split(",")[0] for r in chooser.made[-1].rows) == [
+        "Blocked one", "Quiet one"]
 
 
 def test_export_chats_with_nothing_to_export_says_so(frame, env, monkeypatch):
