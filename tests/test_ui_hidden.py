@@ -5655,7 +5655,9 @@ def test_a_bad_read_of_the_desktop_apps_groups_keeps_your_view(frame, env):
     frame.refresh_sessions(force=True)
     settle(frame)
     assert frame._current_filter() == only_idt
-    assert _titles(frame) == []
+    # Quiet one, out of IDT now, is no longer what the filter lets through (its
+    # row may stay while you're on it, as any leaving the list does).
+    assert not frame._in_current_view(list(frame._snapshot.sessions))
 
 
 def test_sign_in_is_checked_and_offered(frame, env, monkeypatch):
