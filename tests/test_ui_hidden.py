@@ -3847,6 +3847,8 @@ class _Chooses:
     """Filter Sessions' dialog, answering with ``result`` (None: Cancel)."""
     result = None
     opened_with = None
+    #: As the real dialog has it: Reset was pressed before Cancel.
+    _was_reset = False
 
     def __init__(self, parent, flt, context, say=None, apply=None):
         _Chooses.opened_with = (flt, context)
@@ -3906,6 +3908,20 @@ def test_filter_sessions_opens_on_the_filter_and_every_chat(frame, monkeypatch):
     opened, context = _Chooses.opened_with
     assert opened == flt
     assert sorted(s.title for s in context.sessions) == ["Blocked one", "Hub probe", "Quiet one"]
+
+
+def test_reset_then_cancel_puts_the_status_bar_back(frame, monkeypatch):
+    """Reset's words in the status bar went with a filter Cancel threw away."""
+    frame._status("Before the filter.")
+    monkeypatch.setattr(_Chooses, "_was_reset", True)
+    frame._status_latest = "Before the filter."
+
+    def reset_said(*a, **k):
+        frame._status("Every list is back to the default.")
+        return wx.ID_CANCEL
+    monkeypatch.setattr(_Chooses, "ShowModal", lambda self: reset_said())
+    _choose_filter(frame, monkeypatch, None)
+    assert frame._status_latest == "Before the filter."
 
 
 def test_a_view_saved_by_an_older_release_becomes_its_filter(env):

@@ -8002,12 +8002,18 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         dialog = SessionFilterDialog(self, self._current_filter(), context,
                                      say=lambda text: self._feedback(text, window=dialog),
                                      apply=apply)
+        status_before = getattr(self, "_status_latest", "")
         try:
             chosen = dialog.result if dialog.ShowModal() == wx.ID_OK else None
+            reset_then_cancelled = chosen is None and dialog._was_reset
         finally:
             dialog.Destroy()
         if chosen is None:
-            return  # Cancel: the filter, and where you were, as they were
+            # Cancel: the filter, and where you were, as they were; and the
+            # status bar too, which Reset's words would otherwise still fill.
+            if reset_then_cancelled:
+                self._status(status_before)
+            return
         self.session_list.SetFocus()
         self._feedback(sf.said(chosen, context, len(shown)))
 
