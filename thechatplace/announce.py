@@ -111,7 +111,7 @@ def reply_words(reply: str) -> str:
     (``spoken_markdown``): no marks, a list item's "-" gone and its line a
     sentence, a code block said as what it is. 0.6.7 bld01's acceptance test
     read the status bar's "- First point: …", which the list doesn't say."""
-    return spoken_markdown(reply, describe_code=True) or strip_for_speech(_words(reply))
+    return _described(reply, True) or strip_for_speech(_words(reply))
 
 
 def reply_sentence(reply: str, limit: int = 200) -> str:
@@ -218,6 +218,31 @@ def spoken_markdown(message: str, describe_code: bool = False) -> str:
     with ``describe_code`` says what it is ("Code block, Python, 14 lines.",
     #17). "" if nothing is left. Used for read-back and for reading a whole
     message in the messages list (#11)."""
+    return _described(message, describe_code)
+
+
+def lines_in_words(text: str) -> str:
+    """Markdown with no code blocks in it, line for line, in the words
+    ``spoken_markdown`` uses: marks and a list item's "-" dropped, a heading
+    a sentence, a line of only marks (a rule) gone. Unlike it, the lines stay
+    lines and nothing is added at their ends, for a box read by line (Ask
+    Aside's Answer box)."""
+    shown: list = []
+    for raw in headings_as_sentences(text or "").split("\n"):
+        line = " ".join(strip_for_speech(_LIST_MARKER.sub("", raw)).split())
+        if not raw.strip():
+            if shown and shown[-1]:
+                shown.append("")  # one blank line between paragraphs
+        elif not _ONLY_MARKS.fullmatch(line):
+            shown.append(line)
+    return "\n".join(shown).strip("\n")
+
+
+def _described(message: str, describe_code: bool) -> str:
+    """``spoken_markdown``'s work. ``reply_words`` asks it directly: one
+    reply, worked out where it's announced, not a chat's rows, which are
+    worked out where the chat is read, off the window's thread (#799, whose
+    tests watch ``spoken_markdown`` for that)."""
     flat = _spoken_markdown(message)
     if describe_code and CODE_NOTE in flat:
         from .codeblocks import find_code_blocks

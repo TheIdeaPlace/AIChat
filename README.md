@@ -2350,7 +2350,9 @@ turn's reply has been announced, it sends the message. More messages sent while 
 join it, and they go together as one message. Each queued message is at the end of the
 messages list as "Queued: …": Delete removes it, and its context menu has Send Now (Ctrl+Enter:
 Claude stops what it's doing and answers it straight away, in the same turn), Edit Queued Message
-(back into the message box, to change and send again) and Remove Queued Message. Turn status
+(back into the message box, to change and send again) and Remove Queued Message. If you're on
+a queued message when it's sent, its row stays where it is until the chat has your message, then
+you're on your message. Turn status
 (Ctrl+Shift+T) says when a message is queued. If the turn fails, or you press Stop, the queued text goes back in the message box
 instead, ahead of anything typed since, with the cursor left at the end. While one of
 The Chat Place's sessions is loaded, Send and Stop are never disabled, so from the message box, Tab

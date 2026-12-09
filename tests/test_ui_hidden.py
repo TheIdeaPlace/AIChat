@@ -1707,6 +1707,35 @@ def test_a_queued_message_you_are_on_stays_your_row_once_it_is_sent(frame, env, 
     assert _caret_with_selection(frame.chat_list)
 
 
+def test_a_sent_queued_row_goes_if_its_own_turn_ends_without_it(frame, env, fake_runner):
+    """Review: the sent message's own turn failing before Claude Code wrote
+    it (a limit, say) gave it back, and its kept row stayed for good."""
+    add_transcript(env, "C:\\G\\Scratch", "own-1", [
+        user_text("first"), assistant_block(text_block("Working on it."), "m1")])
+    _start(frame, fake_runner)
+    assert pump(lambda: frame._chat_loaded and frame.chat_list.GetCount() == 2)
+    frame.reply_text.SetValue("second")
+    frame.on_send()
+    frame.chat_list.SetSelection(frame._chat_keys.index("queued:own-1:0"))
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent("finished", text="Done."))
+    assert "sent:own-1" in frame._chat_keys
+    frame._on_turn_event({"id": "own-1"}, "Hub probe",
+                         TurnEvent("failed", text="Usage limit reached.", is_error=True))
+    assert frame._sent_queued is None
+    assert not any(key.startswith(("queued:", "sent:")) for key in frame._chat_keys)
+
+
+def test_stop_on_a_queued_row_keeps_no_sent_row(frame, env, fake_runner):
+    """Review: Stop gives a queued message back, it doesn't send it."""
+    _start(frame, fake_runner)
+    frame.reply_text.SetValue("queued words")
+    frame.on_send()
+    frame.chat_list.SetSelection(frame._chat_keys.index("queued:own-1:0"))
+    frame.on_stop()
+    assert frame._sent_queued is None
+    assert not any(key.startswith(("queued:", "sent:")) for key in frame._chat_keys)
+
+
 def test_a_queued_message_that_doesnt_go_takes_its_row_with_it(frame, env, fake_runner):
     _start(frame, fake_runner)
     frame.reply_text.SetValue("follow up")
@@ -16349,21 +16378,28 @@ def test_copilot_chats_are_offered_as_reply_targets(frame, monkeypatch):
 def test_the_messages_list_keeps_its_name_while_you_are_in_it(frame, monkeypatch):
     """JAWS showed the list's new name ("Messages in … (idle, on Copilot)")
     on the braille display, in place of the reply, as each turn ended: a
-    state change waits until you leave the list. Opening another chat
-    renames it at once."""
+    state change waits until you leave the list. Since 0.6.7 bld01 the
+    turn's end is the exception (it said "working" long after the reply):
+    held still is a turn starting, or a stale snapshot's idle while the app
+    knows the turn runs. Opening another chat renames it at once."""
     import dataclasses
     settle(frame)
     owned = next(info for info in frame._snapshot.sessions if info.is_own)
-    frame._open = dataclasses.replace(owned, state="working")
+    frame._open = dataclasses.replace(owned, state="idle")
     frame._update_messages_label()
     before = frame.messages_label.GetLabel()
-    assert "working" in before
+    assert "idle" in before
     monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: True)
-    frame._open.state = "idle"
+    frame._open.state = "working"
     frame._update_messages_label()
     assert frame.messages_label.GetLabel() == before  # not while you're there
     frame._on_chat_list_left(wx.FocusEvent(wx.wxEVT_KILL_FOCUS))
-    assert "idle" in frame.messages_label.GetLabel()
+    assert "working" in frame.messages_label.GetLabel()
+    before = frame.messages_label.GetLabel()
+    monkeypatch.setattr(frame, "_chat_still_writing", lambda: True)
+    frame._open.state = "idle"  # a snapshot behind the app's own turn
+    frame._update_messages_label()
+    assert frame.messages_label.GetLabel() == before
     other = dataclasses.replace(owned, key="own:other", title="Another chat", state="idle")
     frame._open = other
     frame._update_messages_label()  # a different chat: at once, even in the list
@@ -16400,10 +16436,10 @@ def test_a_held_list_name_is_dropped_when_the_chat_is_unloaded(frame, monkeypatc
     import dataclasses
     settle(frame)
     owned = next(info for info in frame._snapshot.sessions if info.is_own)
-    frame._open = dataclasses.replace(owned, state="idle")
+    frame._open = dataclasses.replace(owned, state="working", detail="")
     frame._update_messages_label()
     monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: True)
-    frame._open.state = "working"
+    frame._open.detail = "running Bash"
     frame._update_messages_label()  # held
     assert frame._pending_messages_label is not None
     frame._show_no_session()
@@ -16414,8 +16450,9 @@ def test_a_held_list_name_is_dropped_when_the_chat_is_unloaded(frame, monkeypatc
 def test_the_messages_list_says_the_turn_is_over_at_once_while_you_are_in_it(frame, monkeypatch):
     """0.6.7 bld01's acceptance test: with you in the list, its name said
     "working, …" for a minute or more after the reply, while the heading said
-    idle. A change to working, or within it, still waits until you leave (a
-    focused control's new name is read again); the turn's end doesn't."""
+    idle. A change into or within a turn still waits until you leave (a
+    focused control's new name is read again); the turn's end, once the app
+    knows it's over, doesn't."""
     import dataclasses
     settle(frame)
     owned = next(info for info in frame._snapshot.sessions if info.is_own)

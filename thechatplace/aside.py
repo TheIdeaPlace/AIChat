@@ -903,24 +903,22 @@ _COUNTINGS = ((1, False), (1, True), (2, True))
 
 
 def answer_words(answer: str) -> str:
-    """An answer as the Answer box shows it: each paragraph in the words a
-    chat's messages list reads a message in (``announce.spoken_markdown``),
-    without marks ("## Summary" was shown as written, 0.6.7 bld01's
-    acceptance test), with a blank line between paragraphs so it still reads
-    by line. A code block says what it is, as in the list, and keeps its
-    code on the lines after: the box is the only place an answer is read,
-    and the list's words leave the code out. Copy Answer copies the answer
-    as written."""
-    from .announce import spoken_markdown  # announce isn't needed until now
+    """An answer as the Answer box shows it: in the words a chat's messages
+    list reads a message in, without marks ("## Summary" was shown as
+    written, 0.6.7 bld01's acceptance test), line for line, so it still
+    reads by line (``announce.lines_in_words``). A code block says what it
+    is, as in the list, and keeps its code on the lines after: the box is the
+    only place an answer is read, and the list's words leave the code out.
+    Copy Answer copies the answer as written."""
+    from .announce import lines_in_words  # announce isn't needed until now
     from .codeblocks import CodeBlock, split_code_blocks
     shown: List[str] = []
     prose: List[str] = []
 
     def paragraphs():
-        for paragraph in re.split(r"\n[ \t]*\n", "\n".join(prose)):
-            words = spoken_markdown(paragraph)
-            if words:
-                shown.append(words)
+        words = lines_in_words("\n".join(prose))
+        if words:
+            shown.append(words)
         prose.clear()
     for part in split_code_blocks(answer or ""):
         if isinstance(part, CodeBlock):

@@ -686,7 +686,7 @@ def test_aside_rows_and_full_text():
     item.answer, item.asking = "main.py\nonly", False
     assert item.row() == "Q: Which file? A: main.py only"
     # In words, as the messages list reads it (0.6.7 bld01's P6).
-    assert item.full() == "Question: Which   file?\n\nAnswer:\nmain.py only."
+    assert item.full() == "Question: Which   file?\n\nAnswer:\nmain.py\nonly"
     item.failed, item.answer = True, "Stopped."
     assert item.row().endswith("A: not answered: Stopped.")
     # In words, as a chat's messages are (#816), not with its markdown.
@@ -710,18 +710,18 @@ def test_an_aside_row_is_cut_at_a_word():
 
 
 def test_the_answer_box_shows_the_answer_in_words_with_its_code():
-    """0.6.7 bld01: the Answer box showed "## Summary" as written. Now each
-    paragraph in the words the messages list uses; a code block says what it
+    """0.6.7 bld01: the Answer box showed "## Summary" as written. Now line
+    for line in the words the messages list uses; a code block says what it
     is and keeps its code, as the box is where the answer is read. Copy
     Answer still copies it as written."""
     from thechatplace.aside import answer_words
     answer = ("## Summary\n\nThe retry timer now starts in `on_connect`.\n\n"
-              "- First point: the socket opens **first**.\n- Second point.\n\n"
-              "```python\ndef on_connect():\n    start()\n```\n\nThat's all.")
+              "- First point: the socket opens **first**.\n- Second point\n\n---\n\n"
+              "```python\ndef on_connect():\n    start()\n```\n\nThat's all")
     assert answer_words(answer) == (
         "Summary.\n\nThe retry timer now starts in on_connect.\n\n"
-        "First point: the socket opens first. Second point.\n\n"
-        "Code block, Python, 2 lines.\ndef on_connect():\n    start()\n\nThat's all.")
+        "First point: the socket opens first.\nSecond point\n\n"
+        "Code block, Python, 2 lines.\ndef on_connect():\n    start()\n\nThat's all")
     item = AsideItem("q")
     item.answer, item.asking = answer, False
     assert item.full().endswith(answer_words(answer))

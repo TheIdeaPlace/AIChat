@@ -25,6 +25,10 @@ def set_row_text(listbox, row: int, text: str) -> None:
     other control, or any other system, just has its text set."""
     last = (wx.Platform == "__WXMSW__" and isinstance(listbox, wx.ListBox)
             and row < listbox.GetSelection() == listbox.GetCount() - 1)
+    if isinstance(listbox, wx.ListBox) and row == listbox.GetSelection():
+        # wx selects a rewritten selected row again, which reports focus on
+        # it: nothing more to report for its new place (``delete_rows``).
+        listbox._hub_row_moved = None
     if not last:
         listbox.SetString(row, text)
         return
@@ -39,8 +43,8 @@ def set_row_text(listbox, row: int, text: str) -> None:
 
 def delete_rows(listbox, rows) -> None:
     """``rows`` taken out of ``listbox``, with Windows' caret kept on the
-    selected row, so there's no focus change and a screen reader doesn't read
-    your row again. A row deleted above yours leaves the caret on the row
+    selected row, so the focus never moves to another row; your row is
+    reported once at its new place (last paragraph). A row deleted above yours leaves the caret on the row
     below it (``select_row``); selecting yours again puts it right but sends
     a focus event. With yours the last row, Windows keeps the caret on it. So
     the rows below yours come out first, then the ones above go, and the ones
@@ -60,8 +64,12 @@ def delete_rows(listbox, rows) -> None:
     Rows gone from above yours give your row a new number, its child id in
     MSAA, with no event to say so: NVDA kept the old one, and its say-line
     read the row now there, the one below yours (0.6.7 bld01's acceptance
-    test, #822). So once they've gone, focus is reported again on your row
-    at its new number (``_focus_row_again``)."""
+    test, #822). So focus is reported again on your row at its new number,
+    once, by the ``select_row`` every caller makes after its other row
+    writes (``_focus_row_again``): reported here, before your own row is
+    rewritten in the same refresh, it would be read twice, once perhaps with
+    the old text. If your row is rewritten (``set_row_text``), wx selects it
+    again, which reports focus itself, so nothing more is reported."""
     going = set(rows)
     on = listbox.GetSelection()
     last = listbox.GetCount() - 1
@@ -71,7 +79,7 @@ def delete_rows(listbox, rows) -> None:
         for row in sorted(going, reverse=True):
             listbox.Delete(row)
         if windows and above:
-            _focus_row_again(listbox, on - above)  # yours was the last row
+            listbox._hub_row_moved = on - above  # yours was the last row
         return
     below = [listbox.GetString(row) for row in range(on + 1, last + 1) if row not in going]
     top = listbox.GetTopItem()
@@ -89,7 +97,7 @@ def delete_rows(listbox, rows) -> None:
         listbox.SetFirstItem(min(max(0, first), listbox.GetCount() - 1))
     finally:
         listbox.Thaw()
-    _focus_row_again(listbox, on - above)
+    listbox._hub_row_moved = on - above
 
 
 def _focus_row_again(listbox, row: int) -> None:
@@ -140,11 +148,18 @@ def select_row(listbox, row: int) -> None:
     alone says all is well. Selecting the same row again puts the caret back;
     LB_SETCARETINDEX does nothing to a single-selection list box. All measured
     on CI (``test_select_row_puts_windows_caret_back``). GTK and a Mac have no
-    such caret: there only the selection is looked at (#634)."""
+    such caret: there only the selection is looked at (#634).
+
+    After ``delete_rows`` gave your row a new number, with nothing else
+    reporting focus on it since, focus is reported on it here, once."""
+    moved = getattr(listbox, "_hub_row_moved", None)
+    listbox._hub_row_moved = None
     if listbox.GetSelection() == row:
         caret = (platform_paths.list_box_caret(listbox.GetHandle())
                  if isinstance(listbox, wx.ListBox) else None)
         if caret is None or caret == row:
+            if moved == row:
+                _focus_row_again(listbox, row)
             return
     listbox.SetSelection(row)
 

@@ -1359,7 +1359,7 @@ def test_a_row_gone_from_above_sends_one_focus_event_for_its_new_place(app):
     import time
     from ctypes import wintypes
     from thechatplace.platform_paths import list_box_caret
-    from thechatplace.ui.a11y import delete_rows
+    from thechatplace.ui.a11y import delete_rows, select_row
     user32 = ctypes.WinDLL("user32")
     proc_type = ctypes.WINFUNCTYPE(None, wintypes.HANDLE, wintypes.DWORD, wintypes.HWND,
                                    wintypes.LONG, wintypes.LONG, wintypes.DWORD, wintypes.DWORD)
@@ -1402,10 +1402,13 @@ def test_a_row_gone_from_above_sends_one_focus_event_for_its_new_place(app):
         heard.clear()
         delete_rows(listbox, [0, 5])
         deliver()
-        assert heard == [(0x8005, 3)]
-        heard.clear()
+        assert heard == []
         assert listbox.GetStringSelection() == "Row 3"
         assert listbox.GetSelection() == list_box_caret(handle) == 2
+        select_row(listbox, 2)  # as every list does after its writes
+        deliver()
+        assert heard == [(0x8005, 3)]
+        heard.clear()
         # Down, as a key press arrives: the next row, and its focus event,
         # though it has the number yours had.
         user32.PostMessageW(wintypes.HWND(handle), 0x0100, 0x28, 0x01500001)

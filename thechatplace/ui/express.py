@@ -617,7 +617,8 @@ class ExpressView:
         elif frozen and keys and self._express_keys and not select_first:
             # Vanished rows out, the rest rewritten where changed, new ones
             # added at the end (as the session list does). Out by delete_rows,
-            # so yours isn't read again when one goes from above it.
+            # so the caret stays on yours when one goes from above it, and
+            # select_row below reports its new place once (#822).
             delete_rows(self.chat_list, [i for i, key in enumerate(self._express_keys)
                                          if key not in keys])
             kept = [k for k in self._express_keys if k in keys]

@@ -964,8 +964,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # The list's name says the chat's state; a change waits while you're
         # in the list (_update_messages_label) and is made on leaving it.
         self._pending_messages_label: Optional[str] = None
-        self._messages_label_key: Optional[tuple] = None  # (key, title, kind)
-        self.chat_list.Bind(wx.EVT_KILL_FOCUS, self._on_chat_list_left)
+        self._messages_label_key: Optional[tuple] = None  # (key, title, kind)        self.chat_list.Bind(wx.EVT_KILL_FOCUS, self._on_chat_list_left)
         self.chat_list.Bind(wx.EVT_SET_FOCUS, self._express_focused)
         # The end-of-list sound plays once per press, not on a held key's
         # repeats (#714): letting go of a key lets it play again.
@@ -1654,8 +1653,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if keep_order:
             # Vanished rows out, then the rest updated and new ones appended.
             # Out by delete_rows, as in Express: a row going from above yours
-            # leaves Windows' caret on yours, so it's neither read again nor
-            # left on a neighbour that Enter wouldn't act on (#822).
+            # leaves Windows' caret on yours, not on a neighbour that Enter
+            # wouldn't act on, and select_row below reports your row's new
+            # place once (#822).
             delete_rows(self.session_list, [i for i, key in enumerate(self._list_keys)
                                             if key not in by_key])
             kept = [k for k in self._list_keys if k in by_key]
@@ -1936,6 +1936,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         for per_session in (self._attachments, self._drafts, self._queued,
                             self._pending, self._denials):
             per_session.pop(info.cli_session_id, None)
+        if self._sent_queued is not None and self._sent_queued[0] == info.cli_session_id:
+            self._sent_queued = None
         self._aside_histories.pop((info.provider, info.cli_session_id), None)
         self._leave_list(info, refocus=was_loaded)
         if failed is not None:
@@ -2860,16 +2862,20 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # What the chat is, apart from its state: a change there (another
         # chat, a new title, read-only becoming yours) is said at once.
         identity = (info.key, info.title, kind)
-        if (not arriving and info.state == WORKING and self._messages_label_key == identity
+        # The turn is over (idle, failed, ...) and the app knows it: said at
+        # once, as the heading is. Held, the name said "working" for a minute
+        # or more after the reply (0.6.7 bld01's acceptance test). Asked of
+        # the app's own turn, not the snapshot alone, which can be a moment
+        # behind it: a stale state mustn't be set while you're there.
+        over = info.state not in (WORKING, NEEDS_YOU) and not self._chat_still_writing()
+        if (not arriving and not over and self._messages_label_key == identity
                 and self.chat_list.HasFocus()
                 and self.messages_label.GetLabel() != self._messages_label_text(label)):
-            # Only the state changed, to working or within it, with you in
-            # the list: a screen reader says a focused control's new name
-            # again, and on a braille display it replaces the message you're
-            # on (JAWS showed "Messages in … (idle, …)" as each reply came).
-            # Made on leaving. Once the turn is over the name says so at
-            # once, as the heading does: held, it said "working" for a minute
-            # or more after the reply (0.6.7 bld01's acceptance test).
+            # Only the state changed, within or into a turn, with you in the
+            # list: a screen reader says a focused control's new name again,
+            # and on a braille display it replaces the message you're on
+            # (JAWS showed "Messages in … (idle, …)" as each reply came).
+            # Made on leaving.
             self._pending_messages_label = label
             return
         self._set_messages_label(label)
@@ -3363,8 +3369,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 # row but leaves the caret (what a screen reader reads, and
                 # what Enter means to it) on the row it was; select_row puts
                 # it back, and does nothing if both are right (#822).
+                sent = self._sent_queued
                 select_row(self.chat_list, self._tail_row_now(
-                    selected_key, keys, visible, len(old_body), len(body), index))
+                    selected_key, keys, visible, len(old_body), len(body), index,
+                    sent[1] if sent is not None else None))
         elif not keys and current == lines:
             pass  # still only "No messages yet.": a runtime's updates mustn't reset the list
         else:
@@ -3387,12 +3395,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
 
     @staticmethod
     def _tail_row_now(key: str, keys: List[str], visible: List[ChatMessage], old_body: int,
-                      body: int, index: int) -> int:
+                      body: int, index: int, sent_text: Optional[str] = None) -> int:
         """The row for the tail row ``key`` you were on (row ``index``), now
         the rows are ``keys``. A queued message that's been sent stays the row
         you're on (#822): as the row it was (``_sent_queued_row``), then as
-        your message once the chat has it, the first of yours among the rows
-        new above the tail. Otherwise the row in its place, or the last."""
+        your message once the chat has it: among your messages new above the
+        tail, the one saying ``sent_text``, or with no text known (a runtime
+        chat's queue), the first. Otherwise the row in its place, or the last."""
         if key in keys:
             return keys.index(key)
         if key.startswith("queued:"):
@@ -3400,9 +3409,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             if sent in keys:
                 return keys.index(sent)
         if key.startswith(("queued:", "sent:")):
-            yours = next((row for row in range(old_body, body) if visible[row].kind == USER), None)
-            if yours is not None:
-                return yours
+            yours = [row for row in range(old_body, body) if visible[row].kind == USER]
+            if sent_text is not None:
+                yours = [row for row in yours if visible[row].text.strip() == sent_text.strip()]
+            if yours:
+                return yours[0]
         return min(index, len(keys) - 1)
 
     def _nearest_visible(self, key: Optional[str], visible_keys: List[str]) -> int:
@@ -7165,7 +7176,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 # off; and the last announcement then, so Repeat brings it
                 # back (#663 review 5).
                 wx.CallAfter(self._say_untaken, note)
-            queued = self._take_queued(session_id)
+            queued = self._take_queued(session_id, sending=True)
             if queued and is_open:
                 self._rebuild_chat_list()  # sent, or given back: no longer queued
             state, detail = self._turn_end_state(session_id, event, denials)
@@ -7387,7 +7398,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 if cost:
                     # Silent: the cost is still said, as Settings asks (#663).
                     self._speak_announcement(said, interrupt=False, about=session_id)
-        queued = self._take_queued(session_id)
+        queued = self._take_queued(session_id, sending=True)
         runner = self._runners.get(session_id)
         if queued:
             # A queued message going in on its own still needs the key and
@@ -7500,28 +7511,35 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         except (OSError, ValueError):
             pass
 
-    def _take_queued(self, session_id: str) -> Optional[str]:
+    def _take_queued(self, session_id: str, sending: bool = False) -> Optional[str]:
         """All of a session's queued messages, as the one message they're
-        sent as, and the queue emptied."""
+        sent as, and the queue emptied. ``sending``: it's going to Claude now
+        (a turn's end, or into the running turn), not back to you (Stop), so
+        if you're on its row the row stays yours (``_sent_queued_row``)."""
         waiting = self._queued.pop(session_id, None)
-        if self._sent_queued is not None and self._sent_queued[0] == session_id:
-            self._sent_queued = None  # its turn is over: the chat has it, or never will
+        # A row kept for an earlier one goes now: its turn is over, so the
+        # chat has it, or never will (it came back to you).
+        self._drop_sent_queued(session_id, rebuild=not waiting)
         if not waiting:
             return None
         text = "\n\n".join(waiting)
         info = self._open
         selected = self._chat_selected_key()
-        if (info is not None and info.provider == "claude" and info.cli_session_id == session_id
+        if (sending and info is not None and info.provider == "claude"
+                and info.cli_session_id == session_id and self._chat_loaded
                 and selected is not None and selected.startswith(f"queued:{session_id}:")):
-            self._sent_queued = (session_id, text, self._your_message_count())
+            self._sent_queued = (session_id, text, self._your_messages_saying(text))
         return text
 
     def _drop_sent_queued(self, session_id: str, rebuild: bool) -> None:
-        """The queued message taken from the row you were on didn't go: its
-        row goes too, or is a queued one again."""
+        """The row kept for a queued message sent from it goes: it didn't go,
+        or its turn is over. ``rebuild``: the list loses the row now, if it's
+        this chat's (nothing else may rewrite the list for a while)."""
         if self._sent_queued is not None and self._sent_queued[0] == session_id:
             self._sent_queued = None
-            if rebuild:
+            info = self._open
+            if (rebuild and info is not None and info.provider == "claude"
+                    and info.cli_session_id == session_id):
                 self._rebuild_chat_list()
 
     def _chat_selected_key(self) -> Optional[str]:
@@ -7529,19 +7547,17 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         index = self.chat_list.GetSelection()
         return self._chat_keys[index] if 0 <= index < len(self._chat_keys) else None
 
-    def _your_message_count(self) -> int:
-        return sum(1 for m in self._chat_messages if m.kind == USER)
-
     def _sent_queued_row(self) -> List[ChatMessage]:
         """The queued message sent from the row you were on, as that row,
         until the chat has your message (#822). Without it, the row went as
         the message was sent, before the chat had it, and you were left on
         the reply above, still there once your message came in under it
         (0.6.7 bld01's acceptance test). Its key isn't a queued one: nothing
-        acts on it as on a message still waiting."""
+        acts on it as on a message still waiting. It goes once the chat has
+        one more of your messages saying its text, as a steered row does."""
         sent, info = self._sent_queued, self._open
         if (sent is None or info is None or info.provider != "claude"
-                or info.cli_session_id != sent[0] or self._your_message_count() > sent[2]):
+                or info.cli_session_id != sent[0] or self._your_messages_saying(sent[1]) > sent[2]):
             return []
         return [ChatMessage(QUEUED, sent[1], key=f"sent:{sent[0]}")]
 

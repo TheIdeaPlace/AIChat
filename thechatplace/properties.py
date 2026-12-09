@@ -253,7 +253,9 @@ def message_properties(message: ChatMessage, position: int, total: int,
     lines.append(f"Characters: {len(text):,}")
     lines.append(f"Links: {len(find_links([message])):,}")
     lines.append(f"Code blocks: {len(find_code_blocks(text)):,}")
-    if message.kind == QUEUED:
+    if message.kind == QUEUED and message.key.startswith("sent:"):
+        lines.append("Queued: sent, not in the chat yet")  # #822: kept as your row
+    elif message.kind == QUEUED:
         lines.append("Queued: yes, sent when Claude's turn ends")
     elif message.kind == STEERING:
         lines.append(f"Steered into the running turn: {message.sender or 'yes'}")
