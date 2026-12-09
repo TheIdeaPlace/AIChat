@@ -3992,7 +3992,9 @@ def test_deleting_a_group_the_filter_left_out_keeps_the_rest(frame, monkeypatch)
             pass
     monkeypatch.setattr("thechatplace.ui.main_frame.ManageGroupsDialog", Deletes)
     frame.on_manage_groups()
-    assert frame._current_filter() == sf.DEFAULT  # nothing of it left to clear
+    # Old stays cleared: it hides nothing now, and Work is still ticked.
+    assert frame._current_filter() == sf.DEFAULT.with_cleared(sf.GROUP, {sf.group_id("Old")})
+    assert sorted(_titles(frame)) == ["Blocked one", "Hub probe", "Quiet one"]
 
 
 def test_manage_groups_dialog_lists_renames_and_deletes(frame, env, monkeypatch):
@@ -5644,14 +5646,16 @@ def test_a_bad_read_of_the_desktop_apps_groups_keeps_your_view(frame, env):
     assert "IDT" in frame._snapshot.desktop_groups.names  # the last good read kept
     assert frame._current_filter() == only_idt  # a bad read changes nothing
     assert [r.split(",")[0] for r in frame.session_list.GetStrings()] == ["Quiet one"]
-    # Really gone (deleted in the desktop app): it was the only group the
-    # filter showed, so it shows every group again, rather than nothing (#548).
+    # Gone from a later read (deleted, or missing for a moment): the filter
+    # stays as you set it between refreshes, so a group back at the next read
+    # is as it was (#548 review). It's only checked at start-up and after
+    # Manage Groups; the empty list says how to widen it meanwhile.
     config.write_text(json.dumps({"preferences": {"epitaxyPrefs": {"dframe-group-scopes": {
         "a/o": {"groups": [], "assignments": {}}}}}}), encoding="utf-8")
     frame.refresh_sessions(force=True)
     settle(frame)
-    assert frame._current_filter() == sf.DEFAULT
-    assert sorted(_titles(frame)) == ["Blocked one", "Hub probe", "Quiet one"]
+    assert frame._current_filter() == only_idt
+    assert _titles(frame) == []
 
 
 def test_sign_in_is_checked_and_offered(frame, env, monkeypatch):
