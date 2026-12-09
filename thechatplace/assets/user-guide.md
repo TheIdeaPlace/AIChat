@@ -1482,8 +1482,8 @@ the reply box would be, a read-only chat has a short note saying where you reply
 the buttons that apply to it. **Ctrl+3** moves to that note.
 
 To list one kind, use Filter Sessions (Ctrl+Shift+V) and tick only it under Session type:
-**Desktop app**, **Cowork**, **Chat Place**, **Terminal** or **Remote Control**. For Code and
-Cowork together, tick both Desktop app and Cowork. Ctrl+F in
+**Desktop app**, **Cowork**, **Chat Place** or **Terminal**. Remote Control has a list of its
+own. For Code and Cowork together, tick both Desktop app and Cowork. Ctrl+F in
 the session list also finds chats by "cowork" or "terminal".
 
 ### Desktop app sessions
@@ -3087,10 +3087,11 @@ chooses what the list shows. Its dialog has one checked list for each kind of ch
 order:
 
 - **AI** (Alt+A): Claude, Codex, GitHub Copilot, and any other AI whose chats are listed.
-- **Session type** (Alt+T): Desktop app, Cowork, Chat Place, Terminal and Remote Control, plus
-  any other kind a chat has, such as agent conversation, imported or kept chat. A desktop app
-  chat on Remote Control counts as both Desktop app and Remote Control.
-- **Status** (Alt+S): Needs you, Working, New reply and Idle.
+- **Session type** (Alt+T): Desktop app, Cowork, Chat Place and Terminal, plus any other kind a
+  chat has, such as agent conversation, imported or kept chat.
+- **Status** (Alt+S): Needs you, Working and Idle.
+- **New reply** (Alt+P): With a new reply, Without a new reply.
+- **Remote Control** (Alt+M): On Remote Control, Not on Remote Control.
 - **Group** (Alt+G): Ungrouped, then each group, yours and the desktop app's.
 - **Show** (Alt+W): Current chats (not archived or hidden), Archived and Hidden.
 

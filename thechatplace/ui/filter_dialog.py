@@ -37,6 +37,7 @@ class CheckedList:
                  on_change: Callable[[], None]):
         self.items = list(items)
         self._on_change = on_change
+        self._quiet = False
         names = [item.name for item in self.items]
         rows = max(1, min(len(names), MOST_ROWS))
         if wx.Platform == "__WXMSW__":
@@ -72,7 +73,9 @@ class CheckedList:
 
     def _changed(self, event):
         event.Skip()
-        self._on_change()
+        # Windows raises these for a check set in code too (``check``).
+        if not self._quiet:
+            self._on_change()
 
     def select(self, index: int) -> None:
         """The row a screen reader starts on when the list is reached: a list
@@ -92,10 +95,14 @@ class CheckedList:
 
     def check(self, index: int, value: bool) -> None:
         """Set a row's check without counting it as a change of yours."""
-        if isinstance(self.control, wx.ListCtrl):
-            self.control.CheckItem(index, value)
-        else:
-            self.control.Check(index, value)
+        self._quiet = True
+        try:
+            if isinstance(self.control, wx.ListCtrl):
+                self.control.CheckItem(index, value)
+            else:
+                self.control.Check(index, value)
+        finally:
+            self._quiet = False
 
     def cleared(self) -> List[str]:
         return [item.id for index, item in enumerate(self.items) if not self.is_checked(index)]
@@ -112,6 +119,7 @@ class SessionFilterDialog(wx.Dialog):
         super().__init__(parent, title="Filter Sessions", size=dialog_size(parent, 720, 520),
                          style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
         self._start = flt
+        self._was_reset = False
         self._context = context
         self._say = say or (lambda text: None)
         self.result: Optional[sf.SessionFilter] = None
@@ -154,11 +162,14 @@ class SessionFilterDialog(wx.Dialog):
 
     def chosen(self) -> sf.SessionFilter:
         """The filter the lists say now. What's cleared that no list shows
-        (a category or an item this release doesn't know) is kept."""
-        flt = self._start
+        (a category or an item this release doesn't know, an AI with no chats
+        just now) is kept, unless Reset was pressed: then it's the default,
+        as Clear Filter makes it."""
+        start = sf.DEFAULT if self._was_reset else self._start
+        flt = start
         for category_id, checked in self.lists.items():
             shown = {item.id for item in checked.items}
-            unseen = self._start.cleared_in(category_id) - shown
+            unseen = start.cleared_in(category_id) - shown
             flt = flt.with_cleared(category_id, unseen | set(checked.cleared()))
         return flt
 
@@ -166,6 +177,7 @@ class SessionFilterDialog(wx.Dialog):
         self.count.SetValue(sf.count_line(self.chosen(), self._context))
 
     def reset(self):
+        self._was_reset = True
         for category_id, checked in self.lists.items():
             cleared = sf.DEFAULT.cleared_in(category_id)
             for index, item in enumerate(checked.items):

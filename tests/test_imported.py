@@ -356,7 +356,7 @@ def test_restore_summary_says_hidden_after_the_restored_chats():
                              hidden=["imported:x"])
     assert restore_summary(outcome).startswith(
         "Restore finished: 2 chats restored, 1 of them hidden, as it was "
-        "(View, Show Sessions, Hidden), 3 already here.")
+        "(tick Hidden under Show in Filter Sessions to list them), 3 already here.")
     outcome = RestoreOutcome({"added": 0, "updated": 0, "unchanged": 3, "failed": 0}, [],
                              hidden=["imported:x"])
     assert "hidden" not in restore_summary(outcome)

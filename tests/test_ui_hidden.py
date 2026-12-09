@@ -2956,7 +2956,7 @@ def test_cowork_session_menu_remote_control_and_filter(frame, env, monkeypatch):
     frame.on_remote_control()
     assert offered and not any("Continue it here" in choice for choice in offered)
     # Ctrl+F finds it by "Cowork", though its folder has another name.
-    frame._set_session_filter("cowork receipts")
+    frame._set_session_search("cowork receipts")
     assert [frame.session_list.GetString(i).split(",")[0]
             for i in range(frame.session_list.GetCount())] == ["Sort the receipts"]
 
@@ -3599,7 +3599,7 @@ def test_an_empty_session_list_reads_no_sessions_not_unknown(frame, monkeypatch)
     assert accessible.GetState(1)[0] == wx.ACC_NOT_IMPLEMENTED
     assert accessible.GetLocation(1)[0] == wx.ACC_NOT_IMPLEMENTED
 
-    frame._set_session_filter("nothing matches this")
+    frame._set_session_search("nothing matches this")
     assert frame.session_list.GetCount() == 0
     assert accessible.GetName(1) == (wx.ACC_OK, 'No sessions matching "nothing matches this"')
     assert accessible.GetRole(1) == (wx.ACC_OK, wx.ROLE_SYSTEM_LISTITEM)
@@ -3617,7 +3617,7 @@ def test_an_empty_session_list_reads_no_sessions_not_unknown(frame, monkeypatch)
     assert accessible.GetFocus() == (wx.ACC_NOT_IMPLEMENTED, 0, None)
     assert accessible.GetState(1) == (wx.ACC_OK, 0)
 
-    frame._set_session_filter("")
+    frame._set_session_search("")
     assert frame.session_list.GetCount() == 3
     assert accessible.GetName(1) == (wx.ACC_NOT_IMPLEMENTED, "")
     # Naming the list again (its label follows the view) keeps the same accessible.
@@ -3694,7 +3694,7 @@ def test_the_session_list_emptying_elsewhere_says_nothing(frame, monkeypatch):
     frame._apply_snapshot(hub.collect(frame.store.all(), set()), [], {}, False)
     assert frame.session_list.GetCount()
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
-    frame._set_session_filter("nothing matches this")
+    frame._set_session_search("nothing matches this")
     assert frame.session_list.GetCount() == 0
     assert told == []
 
@@ -3718,7 +3718,7 @@ def test_a_tool_hiding_the_last_session_under_you_says_no_sessions(frame, monkey
     told = []
     monkeypatch.setattr(main_frame, "announce_list_emptied", told.append)
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
-    frame._set_session_filter("Quiet one")
+    frame._set_session_search("Quiet one")
     assert frame.session_list.GetCount() == 1
     select(frame, "Quiet one")
     frame.on_hide()
@@ -3726,7 +3726,7 @@ def test_a_tool_hiding_the_last_session_under_you_says_no_sessions(frame, monkey
     settle(frame)
     assert told == []
 
-    frame._set_session_filter("Blocked one")
+    frame._set_session_search("Blocked one")
     assert frame.session_list.GetCount() == 1
     select(frame, "Blocked one")
     assert frame._session_tools_hide(frame._selected_session()) is None
@@ -3744,7 +3744,7 @@ def test_announce_list_emptied_reports_focus_on_the_empty_row(frame, monkeypatch
                         staticmethod(lambda *args: sent.append(args)))
     a11y.announce_list_emptied(frame.session_list)
     assert sent == []  # it has rows: nothing to say
-    frame._set_session_filter("nothing matches this")
+    frame._set_session_search("nothing matches this")
     a11y.announce_list_emptied(frame.session_list)
     assert sent == [(wx.ACC_EVENT_OBJECT_FOCUS, frame.session_list, wx.OBJID_CLIENT, 1)]
 
@@ -3871,7 +3871,7 @@ def test_filter_sessions_filters_names_the_list_and_remembers(frame, env, monkey
     assert "Old work" not in _titles(frame)  # archived: left out by default
     # ... and the list says so, so it doesn't look lost (#542).
     assert frame.session_list.GetName() == "Session list, 3 of 4, 1 archived or hidden not shown"
-    needs = sf.DEFAULT.with_cleared(sf.STATUS, {"working", "new_reply", "idle"})
+    needs = sf.DEFAULT.with_cleared(sf.STATUS, {"working", "idle"})
     _choose_filter(frame, monkeypatch, needs)
     assert _titles(frame) == ["Blocked one"]
     assert frame.session_list.GetName() == (
@@ -3890,8 +3890,7 @@ def test_filter_sessions_filters_names_the_list_and_remembers(frame, env, monkey
     assert _titles(frame) == ["Old work"]
     frame.on_clear_filter()
     assert sorted(_titles(frame)) == ["Blocked one", "Hub probe", "Quiet one"]
-    assert env["feedback"][-1] == ("Showing all chats except archived and hidden: 3 of 4 chats, "
-                                   "1 archived or hidden not shown.")
+    assert env["feedback"][-1] == "Showing all chats except archived and hidden: 3 of 4 chats."
     assert speech.SpeechSettings.load().session_filter == sf.DEFAULT.to_json()
 
 
@@ -3918,7 +3917,7 @@ def test_a_view_saved_by_an_older_release_becomes_its_filter(env):
         assert pump(lambda: window._filter is not None and window.session_list.GetCount() == 1)
         assert _titles(window) == ["Blocked one"]
         assert window._current_filter() == sf.DEFAULT.with_cleared(
-            sf.STATUS, {"working", "new_reply", "idle"})
+            sf.STATUS, {"working", "idle"})
         saved = speech.SpeechSettings.load()
         assert saved.session_filter == window._current_filter().to_json()
         assert saved.session_view == "needs"  # left for the older release
@@ -3931,7 +3930,7 @@ def test_a_refresh_keeps_the_filter(frame, env):
     frame.refresh_sessions(force=True, resort=True)
     settle(frame)
     assert _titles(frame) == ["Hub probe"]
-    assert env["feedback"][-1].endswith("Showing Chat Place: 1.")
+    assert env["feedback"][-1].endswith("Showing Chat Place: 1 of 3 chats.")
 
 
 def test_add_to_a_new_group_then_show_it_then_remove(frame, env, monkeypatch):
@@ -4748,10 +4747,10 @@ def test_shift_f3_with_nothing_selected_starts_from_the_last(frame, env, monkeyp
 
 def test_f5_mentions_the_filter(frame, env, monkeypatch):
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
-    frame._set_session_filter("quiet")
+    frame._set_session_search("quiet")
     frame.refresh_sessions(force=True, resort=True)
     settle(frame)
-    assert env["feedback"][-1].endswith('Showing sessions matching "quiet": 1.')
+    assert env["feedback"][-1].endswith('Showing all chats except archived and hidden, matching "quiet": 1 of 3 chats.')
 
 
 def _load_code(frame, env):
@@ -7711,11 +7710,11 @@ def test_filtering_by_status_keeps_you_on_the_same_session(frame, env):
     assert frame.session_list.GetName() == "Session list, idle, 1 of 3"
     show_view(frame, "new_reply")
     assert _titles(frame) == ["Hub probe"]
-    assert frame.session_list.GetName() == "Session list, new reply, 1 of 3"
+    assert frame.session_list.GetName() == "Session list, with a new reply, 1 of 3"
     show_view(frame, "working")
     assert _titles(frame) == ["Quiet one"]
     assert speech.SpeechSettings.load().session_filter["status"] == [
-        "idle", "needs_you", "new_reply"]
+        "idle", "needs_you"]
     show_view(frame, "all")
     assert frame.session_list.GetCount() == 3
 
@@ -8856,7 +8855,7 @@ def test_a_link_to_a_session_the_filter_leaves_out_widens_it_just_enough(frame, 
     assert "local_a" not in frame._list_keys
     frame.open_link("thechatplace://session/local_a")
     # Idle is ticked for it; Working and New reply stay cleared (#548).
-    assert frame._current_filter().cleared_in(sf.STATUS) == {"working", "new_reply"}
+    assert frame._current_filter().cleared_in(sf.STATUS) == {"working"}
     assert "local_a" in frame._list_keys
     assert "Including idle, to show Quiet one." in env["feedback"]
     assert frame._open.key == "local_a"
@@ -10798,7 +10797,7 @@ def test_find_in_all_sessions_with_no_match_says_so_without_a_dialog(frame, env,
 def test_find_in_all_sessions_searches_only_the_listed_view(frame, env, monkeypatch):
     add_transcript(env, "C:\\G\\Repo", "cli-a", [user_text("needle in a desktop session")])
     add_transcript(env, "C:\\G\\Scratch", "own-1", [user_text("needle in my own")])
-    frame._set_session_filter("Hub probe")  # only that one listed
+    frame._set_session_search("Hub probe")  # only that one listed
     seen = _find_all(frame, monkeypatch, "needle")
     assert [row.split(",")[0] for row in seen["rows"]] == ["Hub probe"]
 
@@ -17810,7 +17809,7 @@ def test_export_chats_writes_only_the_chosen_ones(frame, env, monkeypatch):
     # Only chats with a history are listed (Hub probe has none).
     assert sorted(r.split(",")[0] for r in made.rows) == ["Blocked one", "Quiet one"]
     assert any(r.startswith("Quiet one, Claude, Repo, last active ") for r in made.rows)
-    assert made.heading.startswith("2 chats in the session list's current view")
+    assert made.heading.startswith("2 chats in the session list as it's filtered now")
     assert folders.asked[-1] == "Export 1 chat to which folder?"
     assert env["feedback"][-1] == "Exporting 1 chat. Progress is in the status bar."
     assert pump(lambda: any(b.startswith("Exported 1 chat to ") for b in env["boxes"]), timeout=20)

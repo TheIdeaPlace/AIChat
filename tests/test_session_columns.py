@@ -145,8 +145,7 @@ def test_status_views(view, expected):
 def test_status_is_a_filter_category_and_an_old_view_is_still_read(tmp_path):
     items = sf.BY_ID[sf.STATUS].items(sf.Context())
     assert [(i.name, i.spoken) for i in items] == [
-        ("Needs you", "needs you"), ("Working", "working"), ("New reply", "new reply"),
-        ("Idle", "idle")]
+        ("Needs you", "needs you"), ("Working", "working"), ("Idle", "idle")]
     path = tmp_path / "settings.json"
     path.write_text(json.dumps({"session_view": "new_reply"}), encoding="utf-8")
     assert SpeechSettings.load(path).session_view == "new_reply"  # becomes the filter

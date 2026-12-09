@@ -2112,7 +2112,7 @@ def d_filter_sessions(frame, env):
     frame.groups.create("Releases")
     frame.groups.create("Website")
     frame._set_filter(sf.DEFAULT.with_cleared(sf.AI, {"copilot"}).with_cleared(
-        sf.STATUS, {"idle", "new_reply"}))
+        sf.STATUS, {"idle"}))
     return frame.on_filter_sessions
 
 

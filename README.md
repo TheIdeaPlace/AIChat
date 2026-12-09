@@ -63,10 +63,11 @@ too).
   which sessions are listed. Its dialog has one checked list per category, each one Tab stop:
   arrows move through it and Space ticks or clears an item. In Tab order: **AI** (Alt+A:
   Claude, Codex, GitHub Copilot, and any other AI whose chats are listed); **Session type**
-  (Alt+T: Desktop app, Cowork, Chat Place, Terminal, Remote Control, plus any other kind a chat
-  has, such as agent conversation, imported or kept chat; a desktop app session on Remote
-  Control matches both Desktop app and Remote Control); **Status** (Alt+S: Needs you, Working,
-  New reply, Idle); **Group** (Alt+G: Ungrouped, then each group, yours and the desktop app's);
+  (Alt+T: Desktop app, Cowork, Chat Place, Terminal, plus any other kind a chat has, such as
+  agent conversation, imported or kept chat); **Status** (Alt+S: Needs you, Working, Idle);
+  **New reply** (Alt+P: With a new reply, Without a new reply); **Remote Control** (Alt+M: On
+  Remote Control, Not on Remote Control); **Group** (Alt+G: Ungrouped, then each group, yours
+  and the desktop app's);
   and **Show** (Alt+W: Current chats, meaning not archived or hidden, Archived, Hidden). Then
   come a read-only **Count** box (Alt+C: "Shows 3 of 369 chats.", or "Shows 0 chats: nothing
   ticked under AI."), **Reset** (Alt+R), OK and Cancel. A session is listed when it matches at
@@ -1913,7 +1914,7 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   archive it on claude.ai). While a turn runs, anyone signed in to your account on claude.ai
   can type into it or answer its questions; a question answered there is cleared here.
   It's also on the session's menu (Applications key). A session on Remote Control says so in
-  its row and heading, and matches Remote Control under Session type in Filter Sessions (with only the
+  its row and heading, and matches On Remote Control in Filter Sessions (with only the
   Settings default on, a Chat Place session's row says so once it has connected). For a Claude
   desktop app session, Session, Remote Control offers to open it in the desktop app, where its
   Remote Control is turned on, or to continue it here as a copy with Remote Control on from the
@@ -2207,7 +2208,7 @@ kept in `keys.json`. The user guide's "Changing keyboard shortcuts" has the deta
 | Anywhere | Ctrl+Shift+I | Lists: code blocks, links, changed files, commands, decisions, tasks and subagents, for this message or the whole chat |
 | Anywhere | Ctrl+Shift+D | Lists, on Changed Files: each change to read by line |
 | Anywhere | Ctrl+Shift+U | Usage and context: a list of how full the context is, and each plan limit |
-| Anywhere | Ctrl+Shift+V | Filter Sessions: choose which sessions are listed, by AI, session type, status, group and archived or hidden |
+| Anywhere | Ctrl+Shift+V | Filter Sessions: choose which sessions are listed, by AI, session type, status, new reply, Remote Control, group and archived or hidden |
 | Anywhere | Alt+V, H | Show Sessions: Filter Sessions (F) and Clear Filter (C), which lists every session that isn't archived or hidden |
 | Anywhere | Alt+V, C | Session List Columns: choose what each session's line says, and in what order |
 | Anywhere | Alt+V, U | Message List Columns: choose what each message's line says (who sent it, the message, its cost, its time), and in what order |

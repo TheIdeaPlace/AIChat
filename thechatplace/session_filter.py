@@ -38,6 +38,10 @@ from .sessions import (IDLE, KEPT, NEEDS_YOU, STATUS_UNAVAILABLE,
 AI = "ai"
 TYPE = "type"
 STATUS = "status"
+#: Things a chat has or hasn't, on top of its type and status: each its own
+#: list of two, so it combines like any other (#548 review).
+NEW_REPLY = "new_reply"
+REMOTE = "remote"
 GROUP = "group"
 SHOW = "show"
 
@@ -50,19 +54,22 @@ _NOT_AN_AI = frozenset({"agents", "imported"})
 #: Provider ids that are another's AI: an API-credits Codex chat is Codex.
 _SAME_AI = {"codex-api": "codex"}
 
-#: Session types listed even before any chat has them. Remote Control is a
-#: property rather than where a chat started, so a desktop app chat on Remote
-#: Control matches both Desktop app and Remote Control.
+#: Session types listed even before any chat has them: where a chat started.
 KNOWN_TYPES = (("desktop", "Desktop app"), ("cowork", "Cowork"), ("own", "Chat Place"),
-               ("terminal", "Terminal"), ("remote", "Remote Control"))
+               ("terminal", "Terminal"))
 #: Names for the other sources a provider can advertise; one not here is
 #: named from its id ("command_line" is "Command line").
 _OTHER_TYPES = {"agents": "Agent conversation", "imported": "Imported",
                 "editor": "Editor", "command_line": "Command line",
                 "app_server": "Other app", KEPT: "Kept chat"}
 
-STATUSES = (("needs_you", "Needs you"), ("working", "Working"), ("new_reply", "New reply"),
-            ("idle", "Idle"))
+STATUSES = (("needs_you", "Needs you"), ("working", "Working"), ("idle", "Idle"))
+
+#: (id, name in the dialog, as it's said) for New reply and Remote Control.
+NEW_REPLIES = (("with", "With a new reply", "with a new reply"),
+               ("without", "Without a new reply", "without a new reply"))
+REMOTES = (("on", "On Remote Control", "on Remote Control"),
+           ("off", "Not on Remote Control", "not on Remote Control"))
 
 UNGROUPED = "ungrouped"
 #: A group's item id is this and its name in lower case, so a group can be
@@ -134,10 +141,7 @@ def _ai_items(context: Context) -> List[Item]:
 def _type_values(info: SessionInfo) -> FrozenSet[str]:
     # A kept chat (#438) is still the type it was before its transcript went.
     source = (info.kept_from or KEPT) if info.source == KEPT else info.source
-    found = {"cowork" if info.cowork else source} if (info.cowork or source) else set()
-    if info.remote:
-        found.add("remote")
-    return frozenset(found)
+    return frozenset({"cowork" if info.cowork else source} if (info.cowork or source) else ())
 
 
 def type_name(type_id: str) -> str:
@@ -148,7 +152,7 @@ def type_name(type_id: str) -> str:
 def _type_spoken(type_id: str) -> str:
     name = type_name(type_id)
     # Proper names keep their capitals; "desktop app" doesn't.
-    return name if type_id in ("cowork", "own", "remote") else name.lower()
+    return name if type_id in ("cowork", "own") else name.lower()
 
 
 def _type_items(context: Context) -> List[Item]:
@@ -166,13 +170,23 @@ def _status_values(info: SessionInfo) -> FrozenSet[str]:
         # As the Idle view had it: a Claude chat that isn't busy is idle; any
         # other AI's only when it says so.
         found.add("idle")
-    if info.unread:
-        found.add("new_reply")
     return frozenset(found)
 
 
 def _status_items(_context: Context) -> List[Item]:
     return [Item(i, name, name.lower()) for i, name in STATUSES]
+
+
+def _new_reply_values(info: SessionInfo) -> FrozenSet[str]:
+    return frozenset({"with" if info.unread else "without"})
+
+
+def _remote_values(info: SessionInfo) -> FrozenSet[str]:
+    return frozenset({"on" if info.remote else "off"})
+
+
+def _pair_items(pairs):
+    return lambda _context: [Item(i, name, spoken) for i, name, spoken in pairs]
 
 
 def group_id(name: str) -> str:
@@ -208,6 +222,10 @@ CATEGORIES: Tuple[Category, ...] = (
     Category(AI, "&AI:", "AI", "AI", _ai_items, _ai_values),
     Category(TYPE, "Session &type:", "Session type", "session type", _type_items, _type_values),
     Category(STATUS, "&Status:", "Status", "status", _status_items, _status_values),
+    Category(NEW_REPLY, "New re&ply:", "New reply", "chat", _pair_items(NEW_REPLIES),
+             _new_reply_values),
+    Category(REMOTE, "Re&mote Control:", "Remote Control", "chat", _pair_items(REMOTES),
+             _remote_values),
     Category(GROUP, "&Group:", "Group", "group", _group_items, _group_values),
     Category(SHOW, "Sho&w:", "Show", "kind of chat", _show_items, _show_values),
 )
@@ -381,23 +399,30 @@ def summary(flt: SessionFilter, context: Context, shown: int, matching: str = ""
     return ", ".join(parts)
 
 
-def said(flt: SessionFilter, context: Context, shown: int) -> str:
-    """What's said when a filter is chosen or cleared: "Showing Claude or
-    Codex, needs you: 5 of 369 chats, 357 archived or hidden not shown."
-    With nothing narrowed but Show, it says what Show lets through ("all
-    chats, including archived and hidden", "only archived chats")."""
+def said(flt: SessionFilter, context: Context, shown: int, matching: str = "") -> str:
+    """What's said when a filter is chosen or cleared, and on F5: "Showing
+    Claude or Codex, needs you: 5 of 369 chats, 357 archived or hidden not
+    shown." With nothing narrowed but Show, it says what Show lets through
+    ("all chats, including archived and hidden", "only archived chats");
+    with nothing narrowed at all, that it's every chat but archived and
+    hidden, without saying again that they're left out. ``matching``:
+    Ctrl+F's text, if any."""
     parts = _categories_words(flt, context)
     show = _show_words(flt)
+    nothing = next((p for p in parts + [show] if p.startswith("nothing ticked")), "")
+    total = f"{len(context.sessions)} chat{'s' if len(context.sessions) != 1 else ''}"
+    if nothing:
+        return f"Nothing to show: {nothing}. 0 of {total}."
+    rest = left_out(context.sessions, flt)
     if not parts and not show:
-        parts = ["all chats except archived and hidden"]
+        parts, rest = ["all chats except archived and hidden"], ""
     elif not parts and show.startswith("including"):
         parts = ["all chats", show]
     elif show:
         parts.append(show)
-    what = ", ".join(parts)
-    rest = left_out(context.sessions, flt)
-    count = f"{shown} of {len(context.sessions)} chat{'s' if len(context.sessions) != 1 else ''}"
-    return f"Showing {what}: {count}" + (f", {rest}" if rest else "") + "."
+    if matching:
+        parts.append(f'matching "{matching}"')
+    return f"Showing {', '.join(parts)}: {shown} of {total}" + (f", {rest}" if rest else "") + "."
 
 
 def count_line(flt: SessionFilter, context: Context) -> str:
@@ -441,31 +466,33 @@ def rename_groups(flt: SessionFilter, renamed: Mapping[str, str]) -> SessionFilt
 
 def drop_missing_groups(flt: SessionFilter, groups: Sequence[str],
                         before: Optional[Sequence[str]] = None) -> Tuple[SessionFilter, bool]:
-    """Groups that no longer exist come out of the filter. True when nothing
-    is left ticked under Group because of it, so it was reset to every group,
-    which the window says once: a deleted group mustn't quietly hide every
-    chat. ``before`` is the groups there were (Manage Groups knows); without
-    it (at start-up), a filter with nothing ticked under Group is reset, as
-    it can't be told from one whose ticked group went while the app was shut."""
+    """``flt``, reset to every group if no group that exists is ticked any
+    more because the ones that were have gone, and True when it was, which
+    the window says once: a deleted group mustn't quietly hide every chat.
+
+    Cleared groups that don't exist stay cleared. They hide nothing, and a
+    desktop app group can be missing from one read and back in the next
+    (#548 review): dropping it would lose your choice for good.
+
+    ``before`` is the groups there were (Manage Groups knows). Without it (at
+    start-up), a filter with nothing ticked under Group is reset, as it can't
+    be told from one whose ticked group went while the app was shut."""
     present = {UNGROUPED} | {group_id(g) for g in groups}
     cleared = flt.cleared_in(GROUP)
-    kept = cleared & present
-    if present <= kept:
-        had = None if before is None else ({UNGROUPED} | {group_id(g) for g in before}) - cleared
-        if had is None or had:
-            return flt.with_cleared(GROUP, ()), True
-    if kept == cleared:
+    if not present <= cleared:
         return flt, False
-    return flt.with_cleared(GROUP, kept), False
+    if before is not None and not ({UNGROUPED} | {group_id(g) for g in before}) - cleared:
+        return flt, False  # nothing was ticked before either: that was your choice
+    return flt.with_cleared(GROUP, ()), True
 
 
 # ------------------------------------------------------- the old views (#32)
 
 #: The views View, Show Sessions had, which a saved setting can still name.
 _OLD_STATUS = {"active": {"needs_you", "working"}, "needs": {"needs_you"},
-               "working": {"working"}, "new_reply": {"new_reply"}, "idle": {"idle"}}
+               "working": {"working"}, "idle": {"idle"}}
 _OLD_TYPE = {"desktop": {"desktop", "cowork"}, "cowork": {"cowork"}, "own": {"own"},
-             "terminal": {"terminal"}, "remote": {"remote"}}
+             "terminal": {"terminal"}}
 
 
 def _only(category: str, keep: Iterable[str], context: Context) -> SessionFilter:
@@ -483,6 +510,10 @@ def from_old_view(view: str, context: Context) -> SessionFilter:
         return _only(STATUS, _OLD_STATUS[view], context)
     if view in _OLD_TYPE:
         return _only(TYPE, _OLD_TYPE[view], context)
+    if view == "new_reply":
+        return _only(NEW_REPLY, {"with"}, context)
+    if view == "remote":
+        return _only(REMOTE, {"on"}, context)
     if view.startswith("provider:"):
         return _only(AI, {view[len("provider:"):]}, context)
     if view == "ungrouped":

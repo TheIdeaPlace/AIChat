@@ -89,11 +89,11 @@ def test_on_it_is_the_first_row_under_every_sort_and_filter(frame, env):
         frame.on_sort(order)
         settle(frame)
         assert frame._list_keys[0] == EXPRESS_KEY
-    frame._set_session_filter("Quiet")
+    frame._set_session_search("Quiet")
     assert frame._list_keys[0] == EXPRESS_KEY
     assert frame.session_list.GetString(0) == "Express, 1 chat"
     assert frame.session_list.GetCount() == 2
-    frame._set_session_filter("")
+    frame._set_session_search("")
     frame._express_set(False, say=False)
     assert EXPRESS_KEY not in frame._list_keys
 
@@ -1356,3 +1356,24 @@ def test_a_chat_gone_from_above_leaves_the_focus_on_your_row(frame, env, on):
 
 def test_text_used_in_the_list():
     assert express_text.REPLY_NOTE == "Press R to reply to the chat you're on."
+
+
+def test_filter_sessions_lands_on_the_first_chat_not_express(frame, monkeypatch):
+    """After OK, the first chat the filter shows, not Express's row above it
+    (#548 review)."""
+    turn_on(frame)
+
+    class Chooses:
+        def __init__(self, *a, **k):
+            pass
+
+        def ShowModal(self):
+            return wx.ID_OK
+
+        def Destroy(self):
+            pass
+        result = sf.DEFAULT.with_cleared(sf.STATUS, {"idle"})
+    monkeypatch.setattr("thechatplace.ui.main_frame.SessionFilterDialog", Chooses)
+    frame.on_filter_sessions()
+    assert frame._list_keys[0] == EXPRESS_KEY
+    assert frame.session_list.GetSelection() == 1

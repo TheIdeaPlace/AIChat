@@ -381,7 +381,8 @@ class ExpressView:
         if info.key in self.hidden and not place.chat.hidden:
             # Hiding a chat that's open closes it, so it isn't opened again.
             self._express_back_to_list()
-            self._feedback(f"{info.title} is hidden now. View, Show Sessions, Hidden lists it.")
+            self._feedback(f"{info.title} is hidden now. To list it, tick Hidden under Show in "
+                           "Filter Sessions.")
             return
         self.open_session(info, land=lambda load: self._express_land(place, load))
         if place.message is not None:
@@ -480,8 +481,8 @@ class ExpressView:
         sessions = list(self._snapshot.sessions)
         shown = self._in_current_view(sessions)
         flt = self._current_filter()
-        same = (flt, self._session_filter) == self._express_view
-        self._express_view = (flt, self._session_filter)
+        same = (flt, self._session_search) == self._express_view
+        self._express_view = (flt, self._session_search)
         self._express_kept = None
         if (selected is None or not same or any(s.key == selected for s in shown)
                 or let_go or wx.Window.FindFocus() is self.session_list):

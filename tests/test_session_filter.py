@@ -83,27 +83,47 @@ def test_a_chat_that_fits_no_item_shows_only_when_the_category_narrows_nothing()
     assert not sf.matches(unavailable, sf.DEFAULT.with_cleared(sf.STATUS, {"working"}))
 
 
-def test_types_kept_chats_and_remote_control():
+def test_types_and_kept_chats():
     desk = _info("d", remote=True)
     cowork = _info("c", cowork=True)
     term = _info("t", source=TERMINAL)
     kept = _info("k", source=KEPT, kept_from=OWN)
-    only_own = sf.DEFAULT.with_cleared(sf.TYPE, {"desktop", "cowork", "terminal", "remote"})
+    only_own = sf.DEFAULT.with_cleared(sf.TYPE, {"desktop", "cowork", "terminal"})
     assert shown(only_own, [desk, cowork, term, kept]) == ["k"]  # kept stays in its type (#438)
-    only_remote = sf.DEFAULT.with_cleared(sf.TYPE, {"desktop", "cowork", "own", "terminal"})
-    assert shown(only_remote, [desk, cowork, term, kept]) == ["d"]
-    only_desktop = sf.DEFAULT.with_cleared(sf.TYPE, {"cowork", "own", "terminal", "remote"})
-    assert shown(only_desktop, [desk, cowork, term, kept]) == ["d"]  # Cowork is its own type
+    only_desktop = sf.DEFAULT.with_cleared(sf.TYPE, {"cowork", "own", "terminal"})
+    # Cowork is its own type, and Remote Control is a list of its own.
+    assert shown(only_desktop, [desk, cowork, term, kept]) == ["d"]
 
 
-def test_status_new_reply_and_idle():
-    unread = _info("r", WORKING, unread=True)
+def test_status_and_idle():
     codex_idle = _info("ci", provider="codex", state=IDLE)
     codex_busy_word = _info("cb", provider="codex", state="other")
-    only_idle = sf.DEFAULT.with_cleared(sf.STATUS, {"needs_you", "working", "new_reply"})
-    only_new = sf.DEFAULT.with_cleared(sf.STATUS, {"needs_you", "working", "idle"})
-    assert shown(only_idle, [unread, codex_idle, codex_busy_word]) == ["ci"]
-    assert shown(only_new, [unread, codex_idle]) == ["r"]
+    working = _info("w", WORKING, unread=True)
+    only_idle = sf.DEFAULT.with_cleared(sf.STATUS, {"needs_you", "working"})
+    assert shown(only_idle, [working, codex_idle, codex_busy_word]) == ["ci"]
+
+
+def test_new_reply_and_remote_control_are_lists_of_their_own():
+    """Each is had or not on top of a chat's type and status, so each is a
+    list of two, and clearing one item does what the list's name says."""
+    remote = _info("r", remote=True)
+    plain = _info("p")
+    unread = _info("u", WORKING, unread=True)
+    assert [i.name for i in sf.BY_ID[sf.REMOTE].items(CONTEXT)] == [
+        "On Remote Control", "Not on Remote Control"]
+    not_remote = sf.DEFAULT.with_cleared(sf.REMOTE, {"on"})
+    assert shown(not_remote, [remote, plain]) == ["p"]
+    assert sf.describe(not_remote, CONTEXT) == "not on Remote Control"
+    only_remote = sf.DEFAULT.with_cleared(sf.REMOTE, {"off"})
+    assert shown(only_remote, [remote, plain]) == ["r"]
+    with_reply = sf.DEFAULT.with_cleared(sf.NEW_REPLY, {"without"})
+    assert shown(with_reply, [unread, plain]) == ["u"]
+    assert sf.describe(with_reply, CONTEXT) == "with a new reply"
+    # With Status, as any two lists combine: working and with a new reply.
+    both = with_reply.with_cleared(sf.STATUS, {"needs_you", "idle"})
+    assert shown(both, [unread, plain, _info("w", WORKING)]) == ["u"]
+    wider, added = sf.widen_to_show(not_remote, remote, CONTEXT)
+    assert sf.matches(remote, wider) and added == ["on Remote Control"]
 
 
 def test_show_choices():
@@ -136,7 +156,9 @@ def test_describe_says_whichever_is_shorter():
     more = sf.Context(CHATS, ["Work", "Home", "Garden"])
     assert sf.describe(one_cleared, more) == "every group except Home"
     statuses = sf.DEFAULT.with_cleared(sf.STATUS, {"idle"})
-    assert sf.describe(statuses, CONTEXT) == "every status except idle"
+    assert sf.describe(statuses, CONTEXT) == "needs you or working"  # two ticked: named
+    types = sf.DEFAULT.with_cleared(sf.TYPE, {"terminal"})
+    assert sf.describe(types, CONTEXT) == "every session type except terminal"
     nothing = sf.DEFAULT.with_cleared(sf.AI, {"claude", "codex", "copilot"})
     assert sf.describe(nothing, CONTEXT) == "nothing ticked under AI"
     # Clearing something no chat or list has doesn't narrow anything.
@@ -150,9 +172,14 @@ def test_summary_said_and_what_was_left_out():
     flt = sf.DEFAULT.with_cleared(sf.AI, {"claude", "copilot"})
     assert sf.summary(flt, CONTEXT, 2, matching="fix") == \
         f'Codex, matching "fix", 2 of {total}, 3 archived or hidden not shown'
+    # The default says what it leaves out once, not twice.
     assert sf.said(sf.DEFAULT, CONTEXT, 6) == (
-        f"Showing all chats except archived and hidden: 6 of {total} chats, "
-        "3 archived or hidden not shown.")
+        f"Showing all chats except archived and hidden: 6 of {total} chats.")
+    assert sf.said(sf.DEFAULT, CONTEXT, 1, matching="fix") == (
+        f'Showing all chats except archived and hidden, matching "fix": 1 of {total} chats.')
+    nothing = sf.DEFAULT.with_cleared(sf.AI, {"claude", "codex", "copilot"})
+    assert sf.said(nothing, CONTEXT, 0) == (
+        f"Nothing to show: nothing ticked under AI. 0 of {total} chats.")
     assert sf.said(sf.EVERYTHING, CONTEXT, total) == (
         f"Showing all chats, including archived and hidden: {total} of {total} chats.")
     only_archived = sf.DEFAULT.with_cleared(sf.SHOW, {sf.CURRENT, sf.HIDDEN})
@@ -209,9 +236,9 @@ def test_renamed_and_deleted_groups():
     renamed = sf.rename_groups(flt, {"Home": "House"})
     assert renamed.cleared_in(sf.GROUP) == {sf.group_id("House"), sf.UNGROUPED}
     assert sf.rename_groups(flt, {"Other": "X"}) is flt
-    # Home deleted: it comes out; Work is still ticked, so nothing resets.
-    dropped, reset = sf.drop_missing_groups(flt, ["Work"])
-    assert dropped.cleared_in(sf.GROUP) == {sf.UNGROUPED} and not reset
+    # Home missing: it stays cleared (it may be back at the next read, and it
+    # hides nothing meanwhile); Work is still ticked, so nothing resets.
+    assert sf.drop_missing_groups(flt, ["Work"]) == (flt, False)
     # Only Work was ticked, and Work is deleted: every group again, said once.
     only_work = sf.DEFAULT.with_cleared(sf.GROUP, {sf.UNGROUPED, sf.group_id("Home")})
     dropped, reset = sf.drop_missing_groups(only_work, ["Home"], before=["Work", "Home"])

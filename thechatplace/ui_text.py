@@ -162,7 +162,8 @@ SHORTCUTS = [
         ("Alt+V, O", "Sort Sessions: by status, newest first, oldest first, by title or "
                      "by folder; the choice is remembered"),
         ("Ctrl+Shift+V", "Filter Sessions: choose which sessions are listed, by AI, session "
-                         "type, status, group, and whether archived or hidden ones show; the "
+                         "type, status, new reply, Remote Control, group, and whether "
+                         "archived or hidden ones show; the "
                          "choice is remembered"),
         ("Alt+V, H", "Show Sessions: Filter Sessions (F), or Clear Filter (C) to list every "
                      "session that isn't archived or hidden"),

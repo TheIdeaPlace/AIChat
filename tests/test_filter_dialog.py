@@ -68,7 +68,7 @@ def test_choices_change_the_count_and_the_filter(dialog):
     dialog._update_count()
     assert dialog.count.GetValue() == "Shows 1 of 4 chats."
     chosen = dialog.chosen()
-    assert chosen.cleared_in(sf.STATUS) == {"working", "new_reply", "idle"}
+    assert chosen.cleared_in(sf.STATUS) == {"working", "idle"}
     assert chosen.cleared_in(sf.AI) == {"copilot"}
     # A category this release doesn't show is kept as it was.
     assert chosen.cleared_in("model") == {"gpt-5"}
@@ -87,6 +87,19 @@ def test_reset_puts_every_list_back_and_says_so(dialog):
     assert dialog.said == ["Every list is back to the default: every chat that isn't "
                            "archived or hidden."]
     assert dialog.count.GetValue() == "Shows 3 of 4 chats."
+    # The default, as Clear Filter makes it: nothing kept from before that no
+    # list shows (the fixture's "model", an AI with no chats just now).
+    assert dialog.chosen() == sf.DEFAULT
+
+
+def test_reset_counts_once_not_once_a_row(dialog, monkeypatch):
+    counted = []
+    real = dialog._update_count
+    monkeypatch.setattr(dialog, "_update_count", lambda: counted.append(1) or real())
+    for checked in dialog.lists.values():
+        checked._on_change = dialog._update_count
+    dialog.reset()
+    assert counted == [1]
 
 
 class _Key:
