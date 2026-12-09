@@ -1721,8 +1721,35 @@ def test_a_sent_queued_row_goes_if_its_own_turn_ends_without_it(frame, env, fake
     assert "sent:own-1" in frame._chat_keys
     frame._on_turn_event({"id": "own-1"}, "Hub probe",
                          TurnEvent("failed", text="Usage limit reached.", is_error=True))
+    for _ in range(3):  # the reads after its turn: it isn't in any of them
+        frame._refresh_chat()
+        pump(lambda: False, timeout=0.3)
     assert frame._sent_queued is None
     assert not any(key.startswith(("queued:", "sent:")) for key in frame._chat_keys)
+
+
+def test_a_sent_queued_row_waits_for_the_read_after_a_short_turn(frame, env, fake_runner):
+    """Review: a quick reply can end the sent message's turn before the
+    chat's next read brings your message in; you still land on it."""
+    from thechatplace.transcript import USER
+    path = add_transcript(env, "C:\\G\\Scratch", "own-1", [
+        user_text("first"), assistant_block(text_block("Working on it."), "m1")])
+    _start(frame, fake_runner)
+    assert pump(lambda: frame._chat_loaded and frame.chat_list.GetCount() == 2)
+    frame.reply_text.SetValue("second")
+    frame.on_send()
+    frame.chat_list.SetSelection(frame._chat_keys.index("queued:own-1:0"))
+    real_refresh = frame._refresh_chat
+    frame._refresh_chat = lambda: None  # the turns end before any read lands
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent("finished", text="Done."))
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent("finished", text="Yes."))
+    assert "sent:own-1" in frame._chat_keys  # its turn is over, but no read has had it yet
+    frame._refresh_chat = real_refresh
+    _append(path, [user_text("second"), assistant_block(text_block("Yes."), "m2")])
+    frame._refresh_chat()
+    assert pump(lambda: "sent:own-1" not in frame._chat_keys)
+    message = frame._selected_message()
+    assert message is not None and message.kind == USER and message.text == "second"
 
 
 def test_stop_on_a_queued_row_keeps_no_sent_row(frame, env, fake_runner):
@@ -16393,7 +16420,10 @@ def test_the_messages_list_keeps_its_name_while_you_are_in_it(frame, monkeypatch
     frame._open.state = "working"
     frame._update_messages_label()
     assert frame.messages_label.GetLabel() == before  # not while you're there
-    frame._on_chat_list_left(wx.FocusEvent(wx.wxEVT_KILL_FOCUS))
+    # Leaving, as wx tells of it: the list's own binding makes the name.
+    left = wx.FocusEvent(wx.wxEVT_KILL_FOCUS, frame.chat_list.GetId())
+    left.SetEventObject(frame.chat_list)
+    frame.chat_list.GetEventHandler().ProcessEvent(left)
     assert "working" in frame.messages_label.GetLabel()
     before = frame.messages_label.GetLabel()
     monkeypatch.setattr(frame, "_chat_still_writing", lambda: True)

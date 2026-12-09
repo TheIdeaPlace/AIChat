@@ -521,7 +521,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         #: session, the text, and how many of your messages the chat had then.
         #: Its row stays, as it was, until the chat has your message, so
         #: you're kept on it (``_sent_queued_row``).
-        self._sent_queued: Optional[Tuple[str, str, int]] = None
+        self._sent_queued: Optional[list] = None
         #: Steered messages not yet in the chat's own history (#238, #239),
         #: by the key its queue uses: [text, where it is, how many of your
         #: messages had that text when it was steered, and once its turn is
@@ -964,7 +964,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # The list's name says the chat's state; a change waits while you're
         # in the list (_update_messages_label) and is made on leaving it.
         self._pending_messages_label: Optional[str] = None
-        self._messages_label_key: Optional[tuple] = None  # (key, title, kind)        self.chat_list.Bind(wx.EVT_KILL_FOCUS, self._on_chat_list_left)
+        self._messages_label_key: Optional[tuple] = None  # (key, title, kind)
+        self.chat_list.Bind(wx.EVT_KILL_FOCUS, self._on_chat_list_left)
         self.chat_list.Bind(wx.EVT_SET_FOCUS, self._express_focused)
         # The end-of-list sound plays once per press, not on a held key's
         # repeats (#714): letting go of a key lets it play again.
@@ -3156,6 +3157,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             # A read that found nothing new still counts: a steer whose turn
             # ended is settled by it (#410).
             self._history_reads += 1
+            self._settle_sent_queued()
             if self._drop_steers_in_history():
                 self._rebuild_chat_list()
             if self._changes_due:
@@ -3172,6 +3174,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                                 land_row=self._landing_row() if first_load else None)
         self._chat_loaded = True
         self._history_reads += 1
+        self._settle_sent_queued()
         if self._drop_steers_in_history():
             self._rebuild_chat_list()  # the history has a steered message now
         if self._changes_due and not first_load:
@@ -7517,9 +7520,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         (a turn's end, or into the running turn), not back to you (Stop), so
         if you're on its row the row stays yours (``_sent_queued_row``)."""
         waiting = self._queued.pop(session_id, None)
-        # A row kept for an earlier one goes now: its turn is over, so the
-        # chat has it, or never will (it came back to you).
-        self._drop_sent_queued(session_id, rebuild=not waiting)
+        sent = self._sent_queued
+        if sent is not None and sent[0] == session_id and sent[3] is None:
+            # A row kept for an earlier one: its turn is over, so the chat
+            # has it, or never will (it came back to you). It goes once a read
+            # of the chat since has had its chance (_settle_sent_queued): a
+            # short turn can end before the read that brings your message.
+            sent[3] = self._history_reads
         if not waiting:
             return None
         text = "\n\n".join(waiting)
@@ -7528,8 +7535,22 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if (sending and info is not None and info.provider == "claude"
                 and info.cli_session_id == session_id and self._chat_loaded
                 and selected is not None and selected.startswith(f"queued:{session_id}:")):
-            self._sent_queued = (session_id, text, self._your_messages_saying(text))
+            # [session, text, your messages saying it now, the history read
+            # its turn ended at (None while it runs)]
+            self._sent_queued = [session_id, text, self._your_messages_saying(text), None]
         return text
+
+    def _settle_sent_queued(self) -> None:
+        """After a read of the chat: a kept row whose turn ended before the
+        read before this one goes, if it's still there (#822). Two reads, as
+        one may have started before the turn ended."""
+        sent = self._sent_queued
+        if sent is None or sent[3] is None or self._history_reads <= sent[3] + 1:
+            return
+        showing = f"sent:{sent[0]}" in self._chat_keys
+        self._sent_queued = None
+        if showing:
+            self._rebuild_chat_list()
 
     def _drop_sent_queued(self, session_id: str, rebuild: bool) -> None:
         """The row kept for a queued message sent from it goes: it didn't go,

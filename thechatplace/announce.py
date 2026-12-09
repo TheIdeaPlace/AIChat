@@ -226,7 +226,9 @@ def lines_in_words(text: str) -> str:
     ``spoken_markdown`` uses: marks and a list item's "-" dropped, a heading
     a sentence, a line of only marks (a rule) gone. Unlike it, the lines stay
     lines and nothing is added at their ends, for a box read by line (Ask
-    Aside's Answer box)."""
+    Aside's Answer box). Each line is taken alone, so bold or italic that
+    runs onto the next line keeps its stars: rare in a reply, and the words
+    are all still there."""
     shown: list = []
     for raw in headings_as_sentences(text or "").split("\n"):
         line = " ".join(strip_for_speech(_LIST_MARKER.sub("", raw)).split())

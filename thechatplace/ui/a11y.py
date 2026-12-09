@@ -69,8 +69,10 @@ def delete_rows(listbox, rows) -> None:
     writes (``_focus_row_again``): reported here, before your own row is
     rewritten in the same refresh, it would be read twice, once perhaps with
     the old text. If your row is rewritten (``set_row_text``), wx selects it
-    again, which reports focus itself, so nothing more is reported."""
+    again, which reports focus itself, so nothing more is reported. So a
+    caller must call ``select_row`` on your row once its writes are done."""
     going = set(rows)
+    listbox._hub_row_moved = None  # nothing owed from an earlier call
     on = listbox.GetSelection()
     last = listbox.GetCount() - 1
     windows = wx.Platform == "__WXMSW__" and isinstance(listbox, wx.ListBox)
