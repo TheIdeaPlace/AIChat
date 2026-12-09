@@ -3444,6 +3444,9 @@ setting moves straight to it.
 - **Include GitHub Copilot CLI chats (preview; restart required)** (Alt+I): shown only once
   Copilot CLI is installed or has saved a session on your computer. Off at first. Restart for a
   change to count.
+- **Use Git's OpenSSL connection in Muse Code chats (needed in Muse Code's sandbox; turn off only if your organisation's certificates are in Windows alone; from the next restart)** (Alt+C):
+  Windows only, shown once Muse Code is installed. On at first. Restart for a change to count.
+  See Troubleshooting, Muse Code.
 - **Let Muse Code chats use my GitHub sign-in from this computer, for git and gh (the AI can read it; from the next restart)** (Alt+O): Windows only, shown once Muse Code is installed. Off at first. Restart for a
   change to count. See Troubleshooting, Muse Code, for what it gives the AI.
 - **Let agent conversations hand replies across automatically** (Alt+G): off at first. With it
@@ -4087,7 +4090,14 @@ with forward slashes.
 Git's usual Windows connection fails there before it reaches the site. Muse Code chats started in
 The Chat Place use Git's other connection (OpenSSL), which works there, so `git clone`, `pull`
 and `push` over HTTPS reach GitHub and other sites. A chat started in Muse Code itself doesn't
-get this.
+get this. It's **Use Git's OpenSSL connection in Muse Code chats** in Tools, Settings (Alt+C),
+on unless you turn it off. If it's off, turn it on and restart.
+
+**Git in a Muse Code chat says a site's certificate isn't trusted.** OpenSSL doesn't use the
+Windows certificate store. If your organisation's certificates are only there, and you run the
+chat Unrestricted (outside Muse Code's sandbox), turn off
+**Use Git's OpenSSL connection in Muse Code chats** in Tools, Settings (Alt+C), then restart. Git then uses its own choice again. In the
+sandbox it can't, so with it off, Git in sandboxed chats can't reach any site over HTTPS.
 
 **`git` or `gh` in a Muse Code chat isn't signed in to GitHub.** The separate account can't see
 your Windows Credential Manager, where `gh` and Git Credential Manager keep your GitHub sign-in.

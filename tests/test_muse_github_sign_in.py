@@ -220,7 +220,7 @@ def test_the_execution_connection_uses_the_execution_server(monkeypatch):
     class Stop(Exception):
         pass
 
-    def fake_start(exe, *, github_sign_in=False):
+    def fake_start(exe, *, github_sign_in=False, git_openssl=True):
         used["args"] = (exe, github_sign_in)
         raise Stop
     monkeypatch.setattr(platform_paths, "start_muse_execution_server", fake_start)
@@ -229,3 +229,74 @@ def test_the_execution_connection_uses_the_execution_server(monkeypatch):
         execution.request("skill/list", {})
     execution.close()
     assert used["args"] == ("muse.exe", True)
+
+
+# -- the OpenSSL choice ---------------------------------------------------------------
+
+
+def test_openssl_off_leaves_gits_own_connection():
+    """For someone whose organisation's certificates are only in Windows' store
+    and who runs chats outside the sandbox: git keeps its own choice."""
+    env = platform_paths.muse_execution_environment(
+        environ={"PATH": "x"}, windows=True, git_openssl=False)
+    assert "GIT_CONFIG_COUNT" not in env
+
+
+def test_openssl_off_still_passes_the_sign_in():
+    env = platform_paths.muse_execution_environment(
+        environ={}, windows=True, git_openssl=False, github_sign_in=True,
+        read_token=lambda: FAKE)
+    assert env["GH_TOKEN"] == FAKE
+    keys = [key for key, _ in git_config(env)]
+    assert "http.sslBackend" not in keys
+    assert keys == ["credential.https://github.com.helper"] * 2
+
+
+def test_openssl_off_keeps_existing_git_config_as_it_is():
+    environ = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.autocrlf",
+               "GIT_CONFIG_VALUE_0": "false"}
+    env = platform_paths.muse_execution_environment(
+        environ=environ, windows=True, git_openssl=False)
+    assert git_config(env) == [("core.autocrlf", "false")]
+
+
+def test_the_execution_server_passes_the_openssl_choice(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(platform_paths, "_verified_muse", lambda exe: "muse.exe")
+    monkeypatch.setattr(platform_paths, "muse_execution_environment",
+                        lambda **kwargs: seen.setdefault("kwargs", kwargs) and {})
+    monkeypatch.setattr(platform_paths, "start_muse_server", lambda exe=None, env=None: None)
+    platform_paths.start_muse_execution_server(git_openssl=False)
+    assert seen["kwargs"]["git_openssl"] is False
+
+
+def test_the_execution_connection_passes_the_openssl_choice(monkeypatch):
+    from thechatplace.providers import muse_connection
+    used = {}
+
+    class Stop(Exception):
+        pass
+
+    def fake_start(exe, *, github_sign_in=False, git_openssl=True):
+        used["args"] = (github_sign_in, git_openssl)
+        raise Stop
+    monkeypatch.setattr(platform_paths, "start_muse_execution_server", fake_start)
+    execution = muse_connection.ManagedMuseExecution("muse.exe", git_openssl=lambda: False)
+    with pytest.raises(Exception):
+        execution.request("skill/list", {})
+    execution.close()
+    assert used["args"] == (False, False)
+
+
+@pytest.mark.parametrize("saved, loaded", [(False, False), (True, True), ("no", True), (None, True)])
+def test_openssl_is_on_unless_turned_off(tmp_path, saved, loaded):
+    import json
+    from thechatplace.speech import SpeechSettings
+    assert SpeechSettings().muse_git_openssl is True
+    path = tmp_path / "speech.json"
+    path.write_text(json.dumps({} if saved is None else {"muse_git_openssl": saved}),
+                    encoding="utf-8")
+    settings = SpeechSettings.load(path)
+    assert settings.muse_git_openssl is loaded
+    settings.save(path)
+    assert SpeechSettings.load(path).muse_git_openssl is loaded

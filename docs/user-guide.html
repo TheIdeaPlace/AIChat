@@ -3417,6 +3417,9 @@ setting moves straight to it.</p>
 - <strong>Include GitHub Copilot CLI chats (preview; restart required)</strong> (Alt+I): shown only once
   Copilot CLI is installed or has saved a session on your computer. Off at first. Restart for a
   change to count.
+- <strong>Use Git's OpenSSL connection in Muse Code chats (needed in Muse Code's sandbox; turn off only if your organisation's certificates are in Windows alone; from the next restart)</strong> (Alt+C):
+  Windows only, shown once Muse Code is installed. On at first. Restart for a change to count.
+  See Troubleshooting, Muse Code.
 - <strong>Let Muse Code chats use my GitHub sign-in from this computer, for git and gh (the AI can read it; from the next restart)</strong> (Alt+O): Windows only, shown once Muse Code is installed. Off at first. Restart for a
   change to count. See Troubleshooting, Muse Code, for what it gives the AI.
 - <strong>Let agent conversations hand replies across automatically</strong> (Alt+G): off at first. With it
@@ -3968,7 +3971,13 @@ with forward slashes.</p>
 Git's usual Windows connection fails there before it reaches the site. Muse Code chats started in
 The Chat Place use Git's other connection (OpenSSL), which works there, so <code>git clone</code>, <code>pull</code>
 and <code>push</code> over HTTPS reach GitHub and other sites. A chat started in Muse Code itself doesn't
-get this.</p>
+get this. It's <strong>Use Git's OpenSSL connection in Muse Code chats</strong> in Tools, Settings (Alt+C),
+on unless you turn it off. If it's off, turn it on and restart.</p>
+<p><strong>Git in a Muse Code chat says a site's certificate isn't trusted.</strong> OpenSSL doesn't use the
+Windows certificate store. If your organisation's certificates are only there, and you run the
+chat Unrestricted (outside Muse Code's sandbox), turn off
+<strong>Use Git's OpenSSL connection in Muse Code chats</strong> in Tools, Settings (Alt+C), then restart. Git then uses its own choice again. In the
+sandbox it can't, so with it off, Git in sandboxed chats can't reach any site over HTTPS.</p>
 <p><strong><code>git</code> or <code>gh</code> in a Muse Code chat isn't signed in to GitHub.</strong> The separate account can't see
 your Windows Credential Manager, where <code>gh</code> and Git Credential Manager keep your GitHub sign-in.
 To let the Muse Code chats you start here use it, turn on

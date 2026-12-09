@@ -302,3 +302,11 @@ def test_the_report_says_whether_muse_code_has_your_github_sign_in():
     off = dict(bugreport.environment(SpeechSettings(), {}, claude_version="x"))
     assert on["GitHub sign-in for Muse Code"] == "on"
     assert off["GitHub sign-in for Muse Code"] == "off"
+
+
+def test_the_report_says_whether_muse_code_chats_use_gits_openssl():
+    on = dict(bugreport.environment(SpeechSettings(), {}, claude_version="x"))
+    off = dict(bugreport.environment(SpeechSettings(muse_git_openssl=False), {},
+                                     claude_version="x"))
+    assert on["Git's OpenSSL in Muse Code chats"] == "on"
+    assert off["Git's OpenSSL in Muse Code chats"] == "off"

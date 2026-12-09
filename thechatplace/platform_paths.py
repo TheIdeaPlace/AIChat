@@ -2888,14 +2888,16 @@ def read_github_token(read_credential=None) -> str:
     return ""
 
 
-def offers_muse_github_sign_in() -> bool:
-    """Settings' GitHub sign-in option for Muse Code chats: Windows only,
-    where Credential Manager holds the sign-in and the sandbox can't see it."""
+def offers_muse_git_options() -> bool:
+    """Settings' Git options for Muse Code chats (OpenSSL, GitHub sign-in):
+    Windows only, where the sandbox account has no profile, so Windows' own
+    TLS fails, and can't see the Credential Manager that holds the sign-in."""
     return sys.platform == "win32" and bool(find_muse().path)
 
 
 def muse_execution_environment(*, github_sign_in: bool = False, environ=None,
-                               windows: Optional[bool] = None, read_token=None) -> dict:
+                               windows: Optional[bool] = None, read_token=None,
+                               git_openssl: bool = True) -> dict:
     """Environment for the Muse Code process that runs chats' commands.
 
     On Windows, Muse Code runs commands as a sandbox account with no Windows
@@ -2912,7 +2914,9 @@ def muse_execution_environment(*, github_sign_in: bool = False, environ=None,
     env = muse_child_environment(environ)
     if not (sys.platform == "win32" if windows is None else windows):
         return env
-    config = [("http.sslBackend", "openssl")]
+    # On unless turned off in Settings: off is for someone whose organisation's
+    # certificates are only in Windows' store, running chats outside the sandbox.
+    config = [("http.sslBackend", "openssl")] if git_openssl else []
     if github_sign_in:
         if not (env.get("GH_TOKEN") or env.get("GITHUB_TOKEN")):
             token = (read_token or read_github_token)()
@@ -2921,6 +2925,8 @@ def muse_execution_environment(*, github_sign_in: bool = False, environ=None,
         if _GITHUB_TOKEN.fullmatch(env.get("GH_TOKEN") or env.get("GITHUB_TOKEN") or ""):
             config += [("credential.https://github.com.helper", ""),
                        ("credential.https://github.com.helper", _GITHUB_GIT_HELPER)]
+    if not config:
+        return env  # git's own settings, as you have them
     try:
         start = int(env.get("GIT_CONFIG_COUNT", "0"))
     except ValueError:
@@ -3010,12 +3016,13 @@ def start_muse_history_server(executable: Optional[str] = None) -> CodexServerPr
 
 
 def start_muse_execution_server(executable: Optional[str] = None, *,
-                                github_sign_in: bool = False) -> CodexServerProcess:
+                                github_sign_in: bool = False,
+                                git_openssl: bool = True) -> CodexServerProcess:
     """Start the Muse process that runs chats, verified as history's is, with
-    git's OpenSSL setting and, if chosen, your GitHub sign-in."""
+    git's OpenSSL setting and your GitHub sign-in, each as chosen."""
     selected = _verified_muse(executable)
-    return start_muse_server(
-        selected, env=muse_execution_environment(github_sign_in=github_sign_in))
+    return start_muse_server(selected, env=muse_execution_environment(
+        github_sign_in=github_sign_in, git_openssl=git_openssl))
 
 
 # ---------------------------------------------------------------------------

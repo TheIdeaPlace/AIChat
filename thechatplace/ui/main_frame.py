@@ -382,8 +382,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 # the chats' Muse process (not history's). The choice is taken
                 # now, so a change counts from the next start, as Settings says.
                 github_sign_in = self.speech.muse_github_sign_in
+                git_openssl = self.speech.muse_git_openssl
                 muse = MuseProvider(execution=ManagedMuseExecution(
-                    muse_exe, github_sign_in=lambda: github_sign_in))
+                    muse_exe, github_sign_in=lambda: github_sign_in,
+                    git_openssl=lambda: git_openssl))
                 muse.set_owned_persistence(lambda record: self.store.update(
                     record.cli_session_id, provider="muse",
                     provider_options=dict(record.provider_options)))
@@ -9295,7 +9297,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             " Restart The Chat Place for Muse Code chats to "
             + ("use" if self.speech.muse_github_sign_in else "stop using")
             + " your GitHub sign-in."
-            if before.muse_github_sign_in != self.speech.muse_github_sign_in else ""))
+            if before.muse_github_sign_in != self.speech.muse_github_sign_in else "") + (
+            " Restart The Chat Place for Muse Code chats' git to "
+            + ("use OpenSSL." if self.speech.muse_git_openssl else "stop using OpenSSL.")
+            if before.muse_git_openssl != self.speech.muse_git_openssl else ""))
         self._express_settings_changed(before)  # Express on, off, or its count (#737)
         if (before.full_messages_in_list != self.speech.full_messages_in_list
                 and self._open is not None and self._chat_keys):

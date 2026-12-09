@@ -45,6 +45,11 @@ CHROME_SETTING_LABEL = ("Let Claude use Chrome in Claude chats on your subscript
 #: not if a command encodes it.
 MUSE_GITHUB_SETTING_LABEL = ("Let Muse Code chats use my GitHub sign-in from this c&omputer, "
                              "for git and gh (the AI can read it; from the next restart)")
+#: Settings' OpenSSL choice for Muse Code chats' git. Its access key, C, is
+#: free on Windows, the only place it's shown (GTK's Cancel button has C).
+MUSE_OPENSSL_SETTING_LABEL = ("Use Git's OpenSSL &connection in Muse Code chats (needed in Muse "
+                              "Code's sandbox; turn off only if your organisation's certificates "
+                              "are in Windows alone; from the next restart)")
 #: Settings' prompt suggestions check box (#474). No access key, for the
 #: same reason as the Chrome one: every letter in it is taken.
 SUGGESTIONS_SETTING_LABEL = ("Suggest what to send next after each reply in Claude chats on "
@@ -2520,6 +2525,21 @@ class SettingsDialog(wx.Dialog):
             self.copilot_enabled.SetValue(speech.copilot_enabled)
             outer.Add(self.copilot_enabled, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
 
+        # Muse Code chats run commands as a sandbox account with no Windows
+        # profile, where git's Windows TLS fails; OpenSSL works. On unless
+        # turned off, for someone whose organisation's certificates are only in
+        # Windows' store, running chats outside the sandbox. Shown where it
+        # can matter, or once off so it can be turned on again.
+        self._muse_openssl_choice = speech.muse_git_openssl
+        self.muse_git_openssl = None
+        if sys.platform == "win32" and (not speech.muse_git_openssl
+                                        or platform_paths.offers_muse_git_options()):
+            self.muse_git_openssl = wx.CheckBox(body, label=_wrapped(
+                self, MUSE_OPENSSL_SETTING_LABEL,
+                self.GetClientSize().width - 20 - _check_box_glyph(self)))
+            self.muse_git_openssl.SetValue(speech.muse_git_openssl)
+            outer.Add(self.muse_git_openssl, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+
         # Muse Code chats run commands as a sandbox account that can't see
         # your Credential Manager, so this hands them your GitHub sign-in.
         # Only where it can work (Windows, Muse Code installed), or once on
@@ -2527,7 +2547,7 @@ class SettingsDialog(wx.Dialog):
         self._muse_github_choice = speech.muse_github_sign_in
         self.muse_github_sign_in = None
         if sys.platform == "win32" and (speech.muse_github_sign_in
-                                        or platform_paths.offers_muse_github_sign_in()):
+                                        or platform_paths.offers_muse_git_options()):
             self.muse_github_sign_in = wx.CheckBox(body, label=_wrapped(
                 self, MUSE_GITHUB_SETTING_LABEL,
                 self.GetClientSize().width - 20 - _check_box_glyph(self)))
@@ -2662,7 +2682,8 @@ class SettingsDialog(wx.Dialog):
                         - wx.SystemSettings.GetMetric(wx.SYS_VSCROLL_X, self))
             for box in (self.remote_control, self.task_list, self.chrome, self.suggestions,
                         self.codex_enabled,
-                        self.copilot_enabled, self.muse_github_sign_in, self.agent_auto):
+                        self.copilot_enabled, self.muse_git_openssl, self.muse_github_sign_in,
+                        self.agent_auto):
                 if box is None:
                     continue
                 box.SetLabel(_wrapped(self, box.GetLabel().replace("\n", " "), narrower))
@@ -2705,6 +2726,10 @@ class SettingsDialog(wx.Dialog):
                                    copilot_enabled=(self.copilot_enabled.GetValue()
                                                     if self.copilot_enabled is not None
                                                     else self._copilot_choice),
+                                   muse_git_openssl=(
+                                       self.muse_git_openssl.GetValue()
+                                       if self.muse_git_openssl is not None
+                                       else self._muse_openssl_choice),
                                    muse_github_sign_in=(
                                        self.muse_github_sign_in.GetValue()
                                        if self.muse_github_sign_in is not None

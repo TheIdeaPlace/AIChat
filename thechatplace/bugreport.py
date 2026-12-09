@@ -306,6 +306,7 @@ def environment(speech, counts: Dict[str, Dict[str, int]],
     facts.append(("Claude API key", "set" if api_key else "not set"))
     # Whether it's on, never the token: it explains git failing in a chat.
     facts.append(("GitHub sign-in for Muse Code", "on" if speech.muse_github_sign_in else "off"))
+    facts.append(("Git's OpenSSL in Muse Code chats", "on" if speech.muse_git_openssl else "off"))
     facts += [
         ("Announcements", f"{speech.announce}, speech engine {speech.engine}"),
         # A group's name is yours and may name people or work: never in a report.
