@@ -293,3 +293,12 @@ def test_a_report_says_when_copilot_runs_through_vs_codes_launcher(monkeypatch):
     assert bugreport.cli_version("copilot") == "1.0.105 (through VS Code's launcher)"
     monkeypatch.setattr(platform_paths, "find_copilot", lambda: "C:/tools/copilot.exe")
     assert bugreport.cli_version("copilot") == "1.0.105"
+
+
+def test_the_report_says_whether_muse_code_has_your_github_sign_in():
+    """Whether it's on, never the token: it explains a git failure in a chat."""
+    on = dict(bugreport.environment(SpeechSettings(muse_github_sign_in=True), {},
+                                    claude_version="x"))
+    off = dict(bugreport.environment(SpeechSettings(), {}, claude_version="x"))
+    assert on["GitHub sign-in for Muse Code"] == "on"
+    assert off["GitHub sign-in for Muse Code"] == "off"

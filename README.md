@@ -2061,6 +2061,23 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   denied": make a virtual environment in the chat's folder and ask Muse to use
   `.venv\Scripts\python`. Git refuses the folder as "dubious ownership" until an
   administrator runs `git config --system --add safe.directory C:/path/to/folder`.
+  That account has no Windows profile, so Git's usual Windows connection fails there
+  before it reaches the site. Muse Code chats started here use Git's other connection
+  (OpenSSL) instead, so `git clone`, `git pull` and `git push` over HTTPS reach GitHub and
+  other sites. The account also can't see your Windows Credential Manager, where `gh` and
+  Git Credential Manager keep your GitHub sign-in. To let Muse Code chats use that sign-in,
+  turn on **Let Muse Code chats use my GitHub sign-in from this computer** in Tools,
+  Settings (Alt+N; Windows only, shown once Muse Code is installed), then restart The Chat
+  Place. It's off until you turn it on. The Chat Place then reads your GitHub CLI sign-in
+  (`gh auth login`), or else Git Credential Manager's, and gives it to the Muse Code chats
+  it starts, so `gh` and `git` work for github.com as you; Git gets it only for github.com,
+  never for another site. It never changes your Credential Manager, and it never sends
+  your sign-in to Muse Code's history or sign-in checks. A `GH_TOKEN` you've set yourself is
+  used instead. Know what you're allowing: anything that can use your sign-in can read it,
+  so the AI in a Muse Code chat can. Muse Code hides a token it sees in a command's output,
+  but not one a command disguises, so only turn this on for work you'd trust the AI to do
+  as you on GitHub. To give it less, sign `gh` in with a fine-grained token limited to the
+  repositories you want. Turning it off takes effect when you restart.
   Chat, Chat Settings, Chat Permissions
   explains a Muse chat's permissions. Deleting Muse chats here is not available yet.
   Signing in to Muse Code does not create a saved conversation.

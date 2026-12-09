@@ -39,6 +39,11 @@ from .notify import SETTING_LABEL as NOTIFY_SETTING_LABEL, SETTING_NAME as NOTIF
 #: stock label is "&Cancel" on a Mac and Linux), so it's reached with Tab.
 CHROME_SETTING_LABEL = ("Let Claude use Chrome in Claude chats on your subscription (needs "
                         "the Claude in Chrome extension; from the next turn)")
+#: Settings' GitHub sign-in for Muse Code chats. Its access key is the only
+#: free one left that's in it (N). It says plainly that the AI can read the
+#: token: Muse Code hides it in output, but not if a command encodes it.
+MUSE_GITHUB_SETTING_LABEL = ("Let Muse Code chats use my GitHub sig&n-in from this computer, "
+                             "for git and gh (the AI can read it; from the next restart)")
 #: Settings' prompt suggestions check box (#474). No access key, for the
 #: same reason as the Chrome one: every letter in it is taken.
 SUGGESTIONS_SETTING_LABEL = ("Suggest what to send next after each reply in Claude chats on "
@@ -2514,6 +2519,19 @@ class SettingsDialog(wx.Dialog):
             self.copilot_enabled.SetValue(speech.copilot_enabled)
             outer.Add(self.copilot_enabled, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
 
+        # Muse Code chats run commands as a sandbox account that can't see
+        # your Credential Manager, so this hands them your GitHub sign-in.
+        # Only where it can work (Windows, Muse Code installed), or once on
+        # so it can be turned off; Settings keeps its height for the rest.
+        self._muse_github_choice = speech.muse_github_sign_in
+        self.muse_github_sign_in = None
+        if speech.muse_github_sign_in or platform_paths.offers_muse_github_sign_in():
+            self.muse_github_sign_in = wx.CheckBox(body, label=_wrapped(
+                self, MUSE_GITHUB_SETTING_LABEL,
+                self.GetClientSize().width - 20 - _check_box_glyph(self)))
+            self.muse_github_sign_in.SetValue(speech.muse_github_sign_in)
+            outer.Add(self.muse_github_sign_in, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+
         # Agent conversations (#248): automatic hand-offs are off until
         # turned on here; each conversation then chooses it, and its limit.
         self.agent_auto = wx.CheckBox(body, label=_wrapped(
@@ -2642,7 +2660,7 @@ class SettingsDialog(wx.Dialog):
                         - wx.SystemSettings.GetMetric(wx.SYS_VSCROLL_X, self))
             for box in (self.remote_control, self.task_list, self.chrome, self.suggestions,
                         self.codex_enabled,
-                        self.copilot_enabled, self.agent_auto):
+                        self.copilot_enabled, self.muse_github_sign_in, self.agent_auto):
                 if box is None:
                     continue
                 box.SetLabel(_wrapped(self, box.GetLabel().replace("\n", " "), narrower))
@@ -2685,6 +2703,10 @@ class SettingsDialog(wx.Dialog):
                                    copilot_enabled=(self.copilot_enabled.GetValue()
                                                     if self.copilot_enabled is not None
                                                     else self._copilot_choice),
+                                   muse_github_sign_in=(
+                                       self.muse_github_sign_in.GetValue()
+                                       if self.muse_github_sign_in is not None
+                                       else self._muse_github_choice),
                                    update_installed_notice=self.update_notice.GetValue(),
                                    check_updates_at_start=self.check_updates.GetValue(),
                                    agent_auto_mode=self.agent_auto.GetValue(),

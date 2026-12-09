@@ -126,8 +126,8 @@ Stop waits for Muse to confirm cancellation, and when a turn ends you hear wheth
 finished or stopped. On Windows, a command you allow runs in Muse's sandbox from Muse
 Code 1.4.24; with 1.4.20 it doesn't run, because Muse reports that its sandbox is
 unavailable. To update, run `muse` in a terminal: it updates itself. If a command there
-says "Access is denied", or Git says a folder has "dubious ownership", see Troubleshooting,
-Muse Code. Deleting Muse chats here is not available yet.
+says "Access is denied", Git says a folder has "dubious ownership", or `git` and `gh` aren't
+signed in to GitHub there, see Troubleshooting, Muse Code. Deleting Muse chats here is not available yet.
 Reading does not resume a session or start a turn.
 
 History supports Muse Code 1.4.18, 1.4.20, 1.4.24, 1.4.25 and 1.4.28; execution targets
@@ -3444,6 +3444,8 @@ setting moves straight to it.
 - **Include GitHub Copilot CLI chats (preview; restart required)** (Alt+I): shown only once
   Copilot CLI is installed or has saved a session on your computer. Off at first. Restart for a
   change to count.
+- **Let Muse Code chats use my GitHub sign-in from this computer, for git and gh (the AI can read it; from the next restart)** (Alt+N): Windows only, shown once Muse Code is installed. Off at first. Restart for a
+  change to count. See Troubleshooting, Muse Code, for what it gives the AI.
 - **Let agent conversations hand replies across automatically** (Alt+G): off at first. With it
   on, each agent conversation can choose automatic hand-offs.
 - **Check for updates when The Chat Place starts** (Alt+D). On at first. Off, The Chat Place
@@ -4081,11 +4083,35 @@ In a terminal run as administrator, run
 `git config --system --add safe.directory C:/path/to/folder`, with the chat's folder written
 with forward slashes.
 
+**Git in a Muse Code chat can't reach GitHub.** The separate account has no Windows profile, so
+Git's usual Windows connection fails there before it reaches the site. Muse Code chats started in
+The Chat Place use Git's other connection (OpenSSL), which works there, so `git clone`, `pull`
+and `push` over HTTPS reach GitHub and other sites. A chat started in Muse Code itself doesn't
+get this.
+
+**`git` or `gh` in a Muse Code chat isn't signed in to GitHub.** The separate account can't see
+your Windows Credential Manager, where `gh` and Git Credential Manager keep your GitHub sign-in.
+To let the Muse Code chats you start here use it, turn on
+**Let Muse Code chats use my GitHub sign-in from this computer** in Tools, Settings (Alt+N),
+then restart The Chat Place. It reads
+your GitHub CLI sign-in (`gh auth login`), or else Git Credential Manager's, and gives it to
+those chats, so `gh` and `git` work on GitHub as you. Git gets it only for github.com, never for
+another site, and Muse Code's history and sign-in checks never get it. The Chat Place never
+changes your Credential Manager. A `GH_TOKEN` you've set yourself is used instead.
+
+Know what you're allowing. Anything that can use your sign-in can read it, so the AI in a Muse
+Code chat can. Muse Code hides a token it sees in a command's output, but not one a command
+disguises. Only turn this on for work you'd trust the AI to do as you on GitHub. To give it
+less, sign `gh` in with a fine-grained token limited to the repositories you want
+(`gh auth login --with-token`). It's off until you turn it on, and turning it off takes effect
+when you restart.
+
 ### Reporting a problem
 
 **Something else.** Help, Report a Bug asks what happened and shows exactly what the report
 includes before it goes anywhere: version numbers and settings, whether Claude, Codex and Copilot
-are turned on and signed in, their recent errors and how long ago they happened, and how many
+are turned on and signed in, whether Muse Code chats get your GitHub sign-in (never the sign-in
+itself), their recent errors and how long ago they happened, and how many
 chats of each it lists. Never your chats' titles, folders or messages, or your account. It checks
 each sign-in first, which takes a moment. Open on GitHub files it; Copy Report copies it, to email to
 support@theideaplace.net.

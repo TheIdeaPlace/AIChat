@@ -659,9 +659,14 @@ class ManagedMuseExecution(ManagedMuseConnection):
     """Lazy execution host: nothing starts until the first owned request."""
     METHODS = ExecutionConnection.METHODS
 
-    def __init__(self, executable=None, *, factory=None):
+    def __init__(self, executable=None, *, factory=None, github_sign_in=None):
+        """``github_sign_in``: asked each time a Muse process starts, so the
+        Settings choice holds for the next one; never for history's."""
+        def start(exe):
+            return platform_paths.start_muse_execution_server(
+                exe, github_sign_in=bool(github_sign_in and github_sign_in()))
         super().__init__(executable, factory=factory
-                         or (lambda exe: ExecutionConnection(exe, initialize=False)))
+                         or (lambda exe: ExecutionConnection(exe, initialize=False, start=start)))
 
     def drain_events(self) -> list[dict]:
         """Polling never starts or replaces a host and cannot replay a turn."""

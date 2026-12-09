@@ -378,7 +378,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 from ..providers.muse_connection import ManagedMuseExecution
                 # History and execution stay on separate lazy hosts: neither
                 # starts Muse or requests authentication until first use.
-                muse = MuseProvider(execution=ManagedMuseExecution(muse_exe))
+                # Your GitHub sign-in, only with Settings' option on, is read
+                # when the chats' Muse process starts (not for history's).
+                muse = MuseProvider(execution=ManagedMuseExecution(
+                    muse_exe, github_sign_in=lambda: self.speech.muse_github_sign_in))
                 muse.set_owned_persistence(lambda record: self.store.update(
                     record.cli_session_id, provider="muse",
                     provider_options=dict(record.provider_options)))

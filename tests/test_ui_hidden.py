@@ -14559,6 +14559,30 @@ def test_copilot_setting_shows_once_copilot_has_sessions(frame, env, sessions, e
         dialog.Destroy()
 
 
+@pytest.mark.parametrize("offered, enabled, shown", [
+    (False, False, False), (True, False, True), (False, True, True), (True, True, True)])
+def test_muse_github_sign_in_setting_shows_where_it_can_work(frame, monkeypatch,
+                                                             offered, enabled, shown):
+    """Only on Windows with Muse Code installed, or already on so it can be
+    turned off; off until turned on, and its label says the AI can read it."""
+    from thechatplace.ui.dialogs import SettingsDialog
+    monkeypatch.setattr(platform_paths, "offers_muse_github_sign_in", lambda: offered)
+    settings = speech.SpeechSettings()
+    settings.muse_github_sign_in = enabled
+    dialog = SettingsDialog(frame, settings, speech.default_options())
+    try:
+        box = dialog.muse_github_sign_in
+        assert (box is not None) == shown
+        assert dialog.get_settings().muse_github_sign_in == enabled
+        if shown:
+            label = box.GetLabel().replace("\n", " ")
+            assert "GitHub" in label and "Muse Code" in label and "can read" in label
+            box.SetValue(not enabled)
+            assert dialog.get_settings().muse_github_sign_in == (not enabled)
+    finally:
+        dialog.Destroy()
+
+
 @pytest.mark.parametrize("enabled", [False, True])
 def test_copilot_off_means_no_provider_and_no_rows(env, enabled):
     """With the preview off, Copilot isn't registered and its sessions aren't
