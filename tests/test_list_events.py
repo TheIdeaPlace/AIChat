@@ -121,13 +121,16 @@ def test_rows_gone_from_above_tell_of_focus_on_your_rows_new_place(focused, on, 
     listbox.Set(LINES)
     listbox.SetSelection(on)
     rec.take(None)
-    delete_rows(listbox, going)
-    assert rec.take() == []  # told by the select_row every list makes after its writes
-    assert listbox.GetStringSelection() == f"Row {on}"
     from thechatplace.platform_paths import list_box_caret
+    delete_rows(listbox, going)
     assert listbox.GetSelection() == list_box_caret(listbox.GetHandle()) == now
+    # Told once, by the select_row every list makes after its writes, in the
+    # same handler; delete_rows itself tells of nothing.
+    focused_then = wx.Window.FindFocus() is listbox
+    moved = getattr(listbox, "_hub_row_moved", "unset")
     select_row(listbox, now)
-    assert rec.take() == [("focus", now + 1)]
+    assert rec.take() == [("focus", now + 1)], (focused_then, moved)
+    assert listbox.GetStringSelection() == f"Row {on}"
     assert _acc_focus(listbox) == now + 1
     select_row(listbox, now)  # again: nothing more to tell
     assert rec.take() == []

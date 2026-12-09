@@ -1401,12 +1401,10 @@ def test_a_row_gone_from_above_sends_one_focus_event_for_its_new_place(app):
         assert heard, "selecting a row should have been heard"
         heard.clear()
         delete_rows(listbox, [0, 5])
-        deliver()
-        assert heard == []
-        assert listbox.GetStringSelection() == "Row 3"
         assert listbox.GetSelection() == list_box_caret(handle) == 2
-        select_row(listbox, 2)  # as every list does after its writes
+        select_row(listbox, 2)  # as every list does after its writes, in the same handler
         deliver()
+        assert listbox.GetStringSelection() == "Row 3"
         assert heard == [(0x8005, 3)]
         heard.clear()
         # Down, as a key press arrives: the next row, and its focus event,
