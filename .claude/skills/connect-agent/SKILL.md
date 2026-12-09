@@ -250,7 +250,10 @@ tell an agent that returns empty replies from an app that loses them.
   on CI may be main's change meeting your test (checks run merged with main).
   Read a cancelled job's annotations before blaming a test (macOS runners go
   unacquired or time out). A push cancels running checks: commit locally and
-  push once the run you need is done.
+  push once the run you need is done. Expect CI's slower runners to find
+  timing bugs that pass locally every time: reproduce them with a fake clock
+  before fixing, and never make a test sleep a fixed time for another
+  thread (references/lessons.md section 8).
 - **Main keeps releasing.** Merge it often; move the branch's release notes to
   the open file each time a release tags yours.
 

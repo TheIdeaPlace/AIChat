@@ -312,6 +312,35 @@ Claude, Codex and Copilot do in the same situation, and match it.
   job.
 - **Don't cancel a run you need.** A push cancels the branch's running checks;
   commit locally and push once the run you're waiting on has finished.
+- **CI finds timing bugs a fast PC hides.** Two Muse tests that passed every
+  time locally failed on CI's first run, and both were about time:
+  - **A real bug.** A new chat is waited for in rounds, each needing an
+    answer to some other request to show the host is alive. Near the
+    deadline the last round could be a few milliseconds (a wait on Windows
+    can wake a millisecond early); no answer comes in a sliver, so a host
+    that answered all along was called stuck and the whole connection was
+    closed. Fix: a round shorter than a full one is judged with the round
+    before it. Reproduce such a bug deterministically before fixing it: a
+    fake clock (`monkeypatch` the module's `time.monotonic`) and a fake
+    `Event` whose `wait` advances the clock a little less than asked.
+  - **A test bug.** A test waited a fixed 0.1 seconds for a timer thread's
+    0.05-second message; a loaded macOS runner fired it later. Wait for the
+    condition itself, with a generous cap (`while not done and time <
+    deadline`), so a slow runner only takes longer and a real bug still
+    fails.
+  - Rule: in tests of concurrent code, never sleep a fixed time for
+    something another thread does, and look at any loop whose last
+    iteration can be shorter than the others.
+- **Reading a failed or stuck CI job.** `gh run view --log-failed` gives
+  nothing while other jobs of the run are still going; fetch the job's own
+  log with `gh api --allow-escape-sequences
+  repos/OWNER/REPO/actions/jobs/ID/logs` and strip the colour codes. The
+  check run's annotations say why a job was cancelled: "not acquired"
+  (GitHub had no runner) or "exceeded the maximum execution time". A timed-out
+  job may be a slow runner or a hang: see how far it got (macOS reached 98%
+  of the tests in 45 minutes) and look for a failure before the limit; one
+  was there, and the cancelled job never printed its summary, so read the
+  test's own line in the log.
 - **CRLF warnings aren't CRLF commits.** Check `git show HEAD:<file>` bytes
   before worrying; a shell's `$'\r'` may not reach grep as a carriage return.
 - **Native checks leave chats behind.** The agent had no delete call, so every
