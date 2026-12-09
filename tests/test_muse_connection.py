@@ -283,6 +283,9 @@ def test_mixed_or_malformed_schema_pairs_are_rejected_safely(host, monkeypatch, 
     # Only a plain version number is repeated: anything else could be anything.
     (r"1.4.99 C:\private\path", "This Muse Code build isn't compatible with this version of The Chat Place yet."),
     ("", "This Muse Code build isn't compatible with this version of The Chat Place yet."),
+    # Digits from other scripts (Python's \d matches them) aren't a plain version number.
+    ("１.４.２８", "This Muse Code build isn't compatible with this version of The Chat Place yet."),
+    ("١.٤", "This Muse Code build isn't compatible with this version of The Chat Place yet."),
     (None, "This Muse Code build isn't compatible with this version of The Chat Place yet.")])
 def test_an_unchecked_build_is_named_as_not_compatible_yet(host, monkeypatch, version, said):
     """Muse Code updates itself: 1.4.28 arrived mid-afternoon on 2026-12-08,
@@ -294,6 +297,32 @@ def test_an_unchecked_build_is_named_as_not_compatible_yet(host, monkeypatch, ve
         HistoryConnection("fake", start=lambda exe: host)
     assert str(error.value) == said
     assert "private" not in str(error.value) and host.closed
+
+
+@pytest.mark.parametrize("change", [
+    {"experimentalApi": False}, {"experimentalApi": None}, {"serverInfo": None},
+    {"schema": {"version": 1, "fingerprint": ["not-a-fingerprint"],
+                "experimentalFingerprint": EXPERIMENTAL_FINGERPRINT}},
+    {"schema": None}])
+def test_a_handshake_that_is_wrong_another_way_isnt_called_an_unchecked_build(host, monkeypatch, change):
+    """Only a build whose fingerprints the app hasn't checked is "not
+    compatible yet". A checked build that turns its experimental API off, or
+    a handshake missing what it should have, isn't waiting on an app update,
+    so it keeps the general refusal (#701 review)."""
+    monkeypatch.setitem(HANDSHAKE, "serverInfo", {"name": "muse", "version": "1.4.28"})
+    for key, value in change.items():
+        monkeypatch.setitem(HANDSHAKE, key, value)
+    with pytest.raises(MuseHistoryError, match="compatible") as error:
+        HistoryConnection("fake", start=lambda exe: host)
+    assert not isinstance(error.value, MuseUnsupportedBuild)
+    assert "1.4.28" not in str(error.value) and host.closed
+
+
+def test_a_newer_schema_version_is_an_unchecked_build(host, monkeypatch):
+    monkeypatch.setitem(HANDSHAKE, "serverInfo", {"name": "muse", "version": "2.0.0"})
+    monkeypatch.setitem(HANDSHAKE["schema"], "version", 2)
+    with pytest.raises(MuseUnsupportedBuild, match="Muse Code 2.0.0 isn't compatible"):
+        HistoryConnection("fake", start=lambda exe: host)
 
 
 def test_managed_connection_says_why_an_unchecked_build_cant_be_used(host, monkeypatch):

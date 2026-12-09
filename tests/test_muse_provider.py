@@ -115,6 +115,29 @@ def test_a_slow_first_page_still_lists_the_rest(monkeypatch):
     assert len(MuseProvider(connection=conn).collect().sessions) == 2
 
 
+def test_each_page_gets_only_the_time_left_before_the_deadline(monkeypatch):
+    """The deadline is checked between pages, so a page that starts just
+    before it could run its whole 60 seconds past it (#701 review). Each page
+    is given the time left, at most session/list's own limit."""
+    from thechatplace.providers import muse as muse_module
+    from thechatplace.providers.muse_connection import HistoryConnection
+    clock = [1000.]
+    monkeypatch.setattr(muse_module.time, "monotonic", lambda: clock[0])
+    limits = []
+
+    class Timed(Connection):
+        def request(self, method, params=None, *, limit=None):
+            if method == "session/list":
+                limits.append(limit)
+                clock[0] += 80.  # the first page leaves 10 of the 90 seconds
+            return super().request(method, params)
+
+    conn = Timed(pages=[{"sessions": [session()], "nextCursor": "opaque"},
+                        {"sessions": [session(sessionId="second")], "nextCursor": None}])
+    MuseProvider(connection=conn).collect()
+    assert limits == [HistoryConnection.SLOW_REQUESTS["session/list"], 10.]
+
+
 @pytest.mark.parametrize("page", [None, {}, {"sessions": {}, "nextCursor": None},
     {"sessions": [None], "nextCursor": None}, {"sessions": [], "nextCursor": ""},
     {"sessions": [], "nextCursor": False}])

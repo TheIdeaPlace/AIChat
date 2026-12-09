@@ -134,8 +134,10 @@ History supports Muse Code 1.4.18, 1.4.20, 1.4.24, 1.4.25 and 1.4.28; execution 
 1.4.24, 1.4.25 and 1.4.28.
 Sending is unavailable if Muse Code can't confirm the chat's permission profile. Muse Code
 updates itself. If it updates to a version The Chat Place hasn't been checked with, the app
-says so and names it, for example "Muse Code 1.4.28 isn't compatible with this version of
-The Chat Place yet", and lists none of its chats until an update of the app supports it.
+says which version it is and that it isn't compatible with this version of The Chat Place
+yet. Muse Code chats listed before stay in the list but may be out of date, new ones don't
+appear, and the Muse Code view points to Help, Check for Updates, as an update of the app is
+what brings them back.
 In the Status column, a Muse Code chat started
 here says Working, Needs you or Idle. One started in Muse Code says status unavailable:
 The Chat Place can't see what another Muse Code program is doing. If a refresh fails, the

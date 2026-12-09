@@ -244,6 +244,31 @@ class _Shown(ShownReason):
     pass
 
 
+def _failing(registry, reason):
+    import time
+    for _ in range(200):  # the worker thread reports on a later refresh
+        result = registry.collect()
+        if result.provider_errors.get("muse") == reason:
+            return result
+        time.sleep(0.01)
+    raise AssertionError(f"never failed with {reason!r}")
+
+
+def test_an_outage_that_comes_to_say_why_is_announced_again():
+    """Muse Code updated while the app ran: the first refresh timed out
+    (said only as unavailable), and the next found the build unchecked. The
+    reason must be said then too, not only on F5 (#701 review). The same
+    reason again isn't news."""
+    reason = "Muse Code 1.4.99 isn't compatible with this version of The Chat Place yet."
+    muse = Provider("muse", Snapshot())
+    registry = DiscoveryRegistry([Provider("claude", Snapshot()), muse])
+    muse.error = TimeoutError("private")
+    assert _failing(registry, "Session discovery unavailable").newly_failed_providers == {"muse"}
+    muse.error = _Shown(reason)
+    assert _failing(registry, reason).newly_failed_providers == {"muse"}
+    assert not _failing(registry, reason).newly_failed_providers
+
+
 @pytest.mark.parametrize("error,said", [
     (_Shown("Muse Code 1.4.99 isn't compatible with this version of The Chat Place yet."),
      "Muse Code 1.4.99 isn't compatible with this version of The Chat Place yet."),

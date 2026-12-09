@@ -2069,10 +2069,11 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   History supports Muse Code 1.4.18, 1.4.20, 1.4.24, 1.4.25 and 1.4.28; execution targets
   1.4.24, 1.4.25 and 1.4.28.
   Sending is unavailable if the human permission policy cannot be established.
-  Muse Code updates itself. If it updates to a build the app hasn't been checked with, the
-  app says so and names it, for example "Muse Code 1.4.28 isn't compatible with this version
-  of The Chat Place yet", and lists none of its chats until an update of the app supports
-  it. Session status is shown as
+  Muse Code updates itself. If it updates to a version the app hasn't been checked with, the
+  app says which version it is and that it isn't compatible with this version of The Chat
+  Place yet. Muse Code chats listed before stay in the list but may be out of date, new ones
+  don't appear, and the Muse Code view points to Help, Check for Updates, as an update of the
+  app is what brings them back. Session status is shown as
   unavailable because stored history cannot establish what another Muse process
   is doing. If a refresh fails, previously listed chats and loaded messages stay
   available; press F5 to retry. Unsupported or shortened history is identified

@@ -271,6 +271,11 @@ def test_discovered_muse_row_opens_with_enter_from_provider_filter(frame, monkey
     ("empty", "No Muse Code conversations were found"),
     ("pending", "Checking Muse Code conversations"),
     ("failed", "Muse Code conversations couldn't be checked"),
+    # Retrying or signing in can't help a build the app hasn't been checked
+    # with: say so, and where the app's updates are (#701 review).
+    ("unsupported", "Muse Code 1.4.99 isn't compatible with this version of The Chat Place yet. "
+                    "Its chats can be listed once an update of The Chat Place supports it: "
+                    "Help, Check for Updates."),
     ("absent", "Muse Code wasn't found when this app started"),
     ("filtered", "No Muse Code conversations match this view"),
 ])
@@ -287,6 +292,10 @@ def test_empty_muse_view_and_enter_explain_discovery_state(frame, monkeypatch, s
         snapshot.pending_providers.add("muse")
     elif state == "failed":
         snapshot.stale_providers.add("muse")
+    elif state == "unsupported":
+        snapshot.stale_providers.add("muse")
+        snapshot.provider_errors["muse"] = (
+            "Muse Code 1.4.99 isn't compatible with this version of The Chat Place yet.")
     elif state == "filtered":
         snapshot.sessions.append(session_from_muse(_muse_wire_session()))
         frame._session_filter = "no matching conversation"

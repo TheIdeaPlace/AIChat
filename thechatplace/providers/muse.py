@@ -25,7 +25,8 @@ from ..transcript import (Transcript, ChatMessage, USER, ASSISTANT, TOOL,
 from ..ui_text import last_message_line
 from .base import Snapshot, SessionCapabilities
 from . import muse_changes, muse_rawlog, muse_subagents, muse_usage
-from .muse_connection import ExecutionConnection, ManagedMuseConnection, MuseHistoryError, MuseRequestError
+from .muse_connection import (ExecutionConnection, HistoryConnection, ManagedMuseConnection, MuseHistoryError,
+                              MuseRequestError)
 
 
 def _text(value):
@@ -340,8 +341,9 @@ class MuseReader:
 class MuseProvider:
     provider_id = "muse"
     MAX_PAGES = 1000
-    #: The whole list's deadline, checked between pages: room for one page
-    #: as slow as session/list's own limit (60 seconds, #701), and the rest.
+    #: The whole list's deadline: room for one page as slow as session/list's
+    #: own limit (60 seconds, #701), and the rest. Each page is given only
+    #: the time left, so the list never runs past it.
     DISCOVERY_SECONDS = 90.
     PLAN_CACHE_SECONDS = 60
 
@@ -376,7 +378,9 @@ class MuseProvider:
             params = {"limit": 200}
             if cursor is not None:
                 params["cursor"] = cursor
-            result = self.connection.request("session/list", params)
+            left = deadline - time.monotonic()
+            result = self.connection.request(
+                "session/list", params, limit=min(HistoryConnection.SLOW_REQUESTS["session/list"], left))
             if (not isinstance(result, dict) or not isinstance(result.get("sessions"), list)
                     or "nextCursor" not in result or len(result["sessions"]) > 200):
                 raise MuseHistoryError("Muse Code returned an incomplete session list. Try refreshing.")

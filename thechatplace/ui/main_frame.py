@@ -2230,6 +2230,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                     "Muse Code to check installation, then restart The Chat Place.")
         if self._first_snapshot or "muse" in self._snapshot.pending_providers:
             return "Checking Muse Code conversations. Wait for the list to refresh."
+        why = self._snapshot.provider_errors.get("muse", UNAVAILABLE)
+        if why != UNAVAILABLE:
+            # Muse Code's only reason it says is a build the app hasn't been
+            # checked with (MuseUnsupportedBuild): retrying or signing in
+            # can't help, an update of the app can (#701).
+            return (f"{why} Its chats can be listed once an update of The Chat Place supports it: "
+                    "Help, Check for Updates.")
         if "muse" in self._snapshot.stale_providers or "muse" in self._snapshot.provider_errors:
             return (f"Muse Code conversations couldn't be checked. Press {key_name(your_key('F5'))} to retry. "
                     "Tools, Sign In, Muse Code checks installation and sign-in.")

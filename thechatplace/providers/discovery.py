@@ -49,6 +49,8 @@ class DiscoveryRegistry:
         #: What each failed provider's last failure said (UNAVAILABLE if it
         #: didn't say why), for refreshes that find it still failing.
         self._reasons: dict[str, str] = {}
+        #: What each failed provider's outage was last reported as.
+        self._said: dict[str, str] = {}
         self._lock = threading.Lock()
         self._jobs = {}
 
@@ -161,7 +163,12 @@ class DiscoveryRegistry:
                 merged.cowork_cli_ids = snapshot.cowork_cli_ids
                 merged.live = snapshot.live
                 merged.desktop_groups = snapshot.desktop_groups
-        merged.newly_failed_providers = failed - self._failed
+        # A new outage, or one whose reason changed (a timeout, then a Muse
+        # Code build the app hasn't checked): each is said once (#701).
+        changed = {p for p in failed & self._failed
+                   if merged.provider_errors[p] != self._said.get(p)}
+        merged.newly_failed_providers = (failed - self._failed) | changed
         self._failed = failed
+        self._said = {p: merged.provider_errors[p] for p in failed}
         merged.sessions = sort_sessions(merged.sessions, order)
         return merged

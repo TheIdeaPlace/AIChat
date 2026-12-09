@@ -171,15 +171,21 @@ granted. The first `session/list` on a fresh 1.4.28 host after the update
 took 28 seconds, beyond the 15-second limit; every one after, on new
 hosts too, took 0.1 seconds. So `session/list` has 60 seconds
 (`SLOW_REQUESTS`), and discovery's deadline for the whole list
-(`MuseProvider.DISCOVERY_SECONDS`, checked between pages) went from 30 to
-90 seconds, to leave room for the pages after a slow one.
+(`MuseProvider.DISCOVERY_SECONDS`) went from 30 to 90 seconds, to leave
+room for the pages after a slow one. Each page is given only the time
+left before it, at most the 60, so the list never runs past the 90.
 
 A build the app hasn't checked fails `initialize` with
 `MuseUnsupportedBuild`, which names the build from `serverInfo.version`
 (a plain version number only) and is a `ShownReason`: discovery says it
-("Muse Code 1.4.28 isn't compatible with this version of The Chat Place
+("Muse Code 1.4.99 isn't compatible with this version of The Chat Place
 yet") instead of "session discovery is unavailable", which is all the app
-said when 1.4.28 arrived.
+said when 1.4.28 arrived. Only an unknown fingerprint pair or schema
+version is that; a handshake missing what every build sends, or with the
+experimental API refused, keeps the general refusal, as an app update
+won't help. Discovery says an outage again when its reason changes (a
+timeout, then the unchecked build), and the Muse Code view gives the
+reason and Help, Check for Updates instead of F5 and Sign In.
 
 A connected host keeps its first catalog, so `MuseProvider.collect()` rotates
 the host (`refresh_catalog()`) before each `session/list`: a conversation saved

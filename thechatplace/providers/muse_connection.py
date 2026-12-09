@@ -58,7 +58,7 @@ class MuseUnsupportedBuild(MuseHistoryError, ShownReason):
     from the handshake is repeated."""
 
     def __init__(self, version=None):
-        if isinstance(version, str) and re.fullmatch(r"\d{1,4}(\.\d{1,4}){1,3}", version):
+        if isinstance(version, str) and re.fullmatch(r"[0-9]{1,4}(\.[0-9]{1,4}){1,3}", version):
             build = f"Muse Code {version}"
         else:
             build = "This Muse Code build"
@@ -189,14 +189,17 @@ class HistoryConnection:
                 "capabilities": capabilities})
             schema = handshake.get("schema")
             if (not isinstance(schema, dict) or type(schema.get("version")) is not int
-                    or schema["version"] != 1
                     or not isinstance(schema.get("fingerprint"), str)
                     or not isinstance(schema.get("experimentalFingerprint"), str)
-                    or (schema["fingerprint"], schema["experimentalFingerprint"]) not in VERIFIED_SCHEMAS
                     or not isinstance(handshake.get("serverInfo"), dict)
                     or handshake.get("experimentalApi") is not True):
-                server = handshake.get("serverInfo")
-                raise MuseUnsupportedBuild(server.get("version") if isinstance(server, dict) else None)
+                # Not a build waiting on an app update: a handshake missing
+                # what every build sends, or the experimental API refused.
+                raise MuseHistoryError("Muse Code's history protocol isn't compatible with this app. "
+                                       "Use a supported Muse Code build and refresh.")
+            if (schema["version"] != 1
+                    or (schema["fingerprint"], schema["experimentalFingerprint"]) not in VERIFIED_SCHEMAS):
+                raise MuseUnsupportedBuild(handshake["serverInfo"].get("version"))
             self._outgoing.put_nowait(b'{"jsonrpc":"2.0","method":"initialized","params":{}}\n')
             self._initialized = True
         except Exception:
