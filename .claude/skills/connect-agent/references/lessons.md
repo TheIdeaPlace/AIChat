@@ -1,7 +1,7 @@
 # Lessons from connecting Muse Code
 
 Each entry: what happened, how it showed up, what fixed it, and the general
-rule. Muse Code 1.4.20 and 1.4.24 on Windows, November and December 2026.
+rule. Muse Code 1.4.20 to 1.4.28 on Windows, November and December 2026.
 Expect a new agent to surprise you in the same places.
 
 ## Contents
@@ -14,6 +14,9 @@ Expect a new agent to surprise you in the same places.
 6. History after compaction: rebuilding from a second source
 7. Consistency across providers
 8. Process, docs, CI and release
+9. When the agent updates itself
+10. A chat that gets no reply
+11. Security review
 
 ## 1. Protocol versus the installed build
 
@@ -313,3 +316,113 @@ Claude, Codex and Copilot do in the same situation, and match it.
   before worrying; a shell's `$'\r'` may not reach grep as a carriage return.
 - **Native checks leave chats behind.** The agent had no delete call, so every
   scratch chat stayed in its list. Say which ones, so the user can delete them.
+- **Tests that fail locally on unchanged code: check the environment first.**
+  59 sound, layout and probe tests failed on one PC and passed in CI. Both
+  venvs had app-kit from an older pinned commit, and both reported the same
+  version (0.3.0), so pip never said. Compare the commit in the package's
+  `direct_url.json` with `requirements.txt`; reinstall only that line with
+  `pip install --force-reinstall --no-deps`. A local Python newer than CI's
+  (3.14 against 3.12) failed one more: `PureWindowsPath.as_uri()` started
+  calling `os.path.isabs`, which a test stubs out. Confirm a failure on a
+  clean checkout of the base (`git worktree add --detach`) before calling it
+  "not ours".
+
+## 9. When the agent updates itself
+
+- **It updates without asking, and the pin refuses the new build.** Muse
+  Code went from 1.4.25 to 1.4.28 by itself one afternoon. The app checks the
+  handshake's schema fingerprints against `VERIFIED_SCHEMAS`, so every
+  connection failed, and all the window said was "Muse Code session
+  discovery is unavailable": the managed connection had turned the real
+  reason into "unavailable, check its installation". Find out by connecting
+  the way the app does and printing the exception, then compare the binary's
+  install time (the install folder, `.muse-version`) with when the trouble
+  started.
+- **Name the unchecked build.** The fix: the handshake raises its own error
+  (`MuseUnsupportedBuild`, a `ShownReason`) that says "Muse Code 1.4.28 isn't
+  compatible with this version of The Chat Place yet". Discovery keeps a
+  `ShownReason`'s text instead of "unavailable"; the window says it on the
+  outage and on F5, and the agent's empty view points to Help, Check for
+  Updates instead of F5 and Sign In, which can't help. Rules learned in
+  review:
+  - Only an unknown fingerprint pair or schema version is "not compatible
+    yet". A handshake missing what every build sends, or with the
+    experimental API refused, keeps the general refusal: an app update won't
+    fix it.
+  - Repeat the version only if it's plain ASCII digits and dots (`[0-9]`, not
+    `\d`, which matches other scripts' digits): it comes from the agent.
+  - A reason can change during an outage (a timeout first, then the
+    unchecked build). Say it again when it changes, not only when the outage
+    starts.
+  - Cached rows stay listed (marked possibly out of date) while the agent is
+    refused. Don't write "lists none of its chats".
+  - In user docs, don't give the newly supported version as the example of
+    an unsupported one; describe the message instead.
+- **Checking a new build** (about an hour): read the handshake's
+  fingerprints; export both schema surfaces from the new and the last
+  checked binary; run `scripts/schema_diff.py` with what the app uses;
+  explain every change that isn't an addition (1.4.28: compact gained
+  `queued`, but only when the request asks to queue; resume's sub-agent list
+  moved to a new definition, but the app reads session/read's; a workflow
+  field the app never read went away). Then check natively with the app's own
+  code: list and read history, an owned chat through create, send, an
+  approval allowed once and completion, and any experimental method still
+  granted. Add the pair with tests (accepted, and mixed with the previous
+  build's halves refused), the dev note's fingerprints and findings, README,
+  user guide and release notes.
+- **The first request after an update can be slow.** 1.4.28's first chat
+  list took 28 seconds (every later one, on new hosts too, 0.1): it was
+  doing something once after updating. With a 15-second limit, discovery
+  failed until it finished. Give the list its own limit (`SLOW_REQUESTS`),
+  and give each page of it only the time left before the whole list's
+  deadline, so a page that starts late can't run past it.
+
+## 10. A chat that gets no reply
+
+- **Turns "completed" with nothing in them.** Both turns of a chat ended in
+  seconds with no assistant message. The app read the chat correctly; the
+  history held only the user's messages and two hidden "goal-reminder"
+  items. The agent's own raw log showed why: each model call "succeeded"
+  with 3 stream events and no tokens reported, while a side call on the same
+  model worked. The agent's own reminder noticed ("no deliverable") and
+  retried, also empty, then dropped its next nudge as a duplicate.
+- **How to find it.** Read the chat through the agent's protocol first
+  (session/read: counts of item kinds, the last turn's terminal state). Then
+  read its raw log, records' types and kinds only, and compare a working
+  chat's model calls (events seen, tokens) with the silent one's. Look at
+  the time line: the silent chat ran on the old build 15 minutes before the
+  update installed, and a chat started in the terminal on the new build
+  answered. The likely cause was the service changing ahead of the client;
+  say it's a guess unless the log proves it.
+- **Rule:** when an agent returns nothing, prove where the reply was lost
+  (agent, service, or app) from the agent's own records before changing the
+  app, and ask the user to try the same prompt in the agent's own terminal.
+
+## 11. Security review
+
+A security review of the whole Muse branch found nothing to fix. These are
+the places it traced untrusted text (history, replies, titles, paths, tool
+output) into, and what made each safe. Hold a new provider to the same:
+
+- **Starting the agent:** an argument list with fixed arguments, never a
+  shell or cmd.exe; refuse script wrappers (check for an executable header);
+  validate any version file before it becomes part of a path; nothing from a
+  chat on a command line; strip credential variables from the child's
+  environment.
+- **Allowlists per connection:** history can only list and read; requests
+  from the agent are refused on the history connection, and the execution
+  connection answers only the ones it shows the user, with an empty
+  acknowledgement, never a decision.
+- **Ownership:** send, approvals and the rest only for the app's own records;
+  resume only those; a chat from elsewhere is copied, and the copy's policy
+  set and checked before anything is sent.
+- **Approvals:** the decision comes only from the user's button, checked
+  against a fresh pending list for the same chat, acting on the decision
+  field and one-time scope only. Errors, timeouts and crashes grant nothing.
+- **Rendering:** history becomes ordinary messages through the sanitizing
+  renderer; nothing passes raw HTML; code fences longer than any backtick
+  run inside.
+- **URLs:** open only `https` addresses with a host, no credentials and no
+  control characters.
+- **Logs and the window:** the error's type and the app's own words only;
+  numeric codes, never the agent's message text.

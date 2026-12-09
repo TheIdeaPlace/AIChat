@@ -93,7 +93,9 @@ other chat. Opening one never starts a turn, resumes, or asks for trust.
 
 - A history connection with its own allowlist (list and read only), bounded
   frames, pages and time, and a version/fingerprint check
-  (Muse: `HistoryConnection`, `VERIFIED_SCHEMAS`).
+  (Muse: `HistoryConnection`, `VERIFIED_SCHEMAS`). An unchecked build fails
+  with an error that names it (Muse: `MuseUnsupportedBuild`), not a generic
+  "unavailable": see "When the agent updates itself" below.
 - A provider in `thechatplace/providers/<agent>.py`: `collect()`,
   `open_reader()`, `capabilities()` all read-only, keys `<agent>:<id>`.
 - A transcript mapper that never crashes on an unknown item: count it, show
@@ -189,10 +191,45 @@ any second source:
 3. Build it with a fallback (some chats refuse the source), read it only when
    needed, keep its place, and skip what the history still has.
 
+### When the agent updates itself
+
+Agents update themselves (Muse Code went from 1.4.25 to 1.4.28 one afternoon
+without asking), and a pinned schema then refuses the new build. Plan for it
+from Phase 2:
+
+- **Say which build, and that an app update is what fixes it.** Raise an
+  error of the app's own words that is a `ShownReason`
+  (`providers/base.py`): discovery says its text instead of "unavailable",
+  again whenever the reason changes, and the agent's empty view points to
+  Help, Check for Updates. Only an unknown fingerprint or schema version is
+  that; any other handshake fault keeps the general refusal. Repeat the
+  version only if it's ASCII digits and dots.
+- **Never let a wrapper swallow the reason.** The managed connection turned
+  every failure to connect into "check its installation"; let the
+  named-build error through.
+- **Check the new build before adding it**: export both builds' schemas, run
+  `scripts/schema_diff.py`, explain every change that isn't an addition, then
+  check natively through the app's own code (list, read, an owned chat with
+  an approval). Add it to the verified list with tests, and record the
+  fingerprints and findings in the dev note.
+- **Allow for a slow first request.** The first chat list after the update
+  took 28 seconds, then 0.1 every time. Give the list its own limit, and each
+  page only the time left before the list's deadline.
+
+references/lessons.md sections 9 and 10 have the details, including how to
+tell an agent that returns empty replies from an app that loses them.
+
 ### Phase 5: Validation and docs (every phase)
 
 - Full suite: `.venv/Scripts/python -m pytest -q -p no:cacheprovider tests`
-  (use a `.venv` that has wxPython; a worktree's may not).
+  (use a `.venv` that has wxPython; a worktree's may not). Tests that fail on
+  unchanged code are usually the environment: compare pinned packages'
+  commits (`direct_url.json`) and the Python version with CI's
+  (references/lessons.md section 8).
+- **Security review** before handing over (`/security-review`). Hold the
+  provider to the checklist in references/lessons.md section 11: no shell,
+  per-connection allowlists, ownership before any action, decisions only from
+  the user, sanitized rendering, checked URLs, no agent text in logs.
 - README, `thechatplace/assets/user-guide.md` (then `python tools/make_docs.py`),
   the open release notes (highest `release-notes/vX.Y.Z.md` without a tag :
   if a release tags it meanwhile, move the entries to the next one), the
@@ -237,6 +274,8 @@ outward-facing (filing an issue upstream, posting).
   with the Muse equivalents to copy from.
 - `scripts/schema_check.py`: compare the methods and fields you send with a
   JSON schema export.
+- `scripts/schema_diff.py`: compare two builds' schema exports for
+  everything the app uses, when the agent updates itself.
 - `scripts/probe_template.py`: a native probe harness to copy outside the
   repo.
 - `scripts/sweep_test_template.py`: the Chat-menu sweep test to copy into

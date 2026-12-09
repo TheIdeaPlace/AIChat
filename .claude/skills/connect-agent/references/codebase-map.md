@@ -18,7 +18,9 @@ Where each phase's work goes, with the Muse Code version to read first.
 
 | What | Where | Muse example |
 |---|---|---|
-| History connection, bounds, version check | `thechatplace/providers/<agent>_connection.py` | `HistoryConnection`, `ManagedMuseConnection`, `VERIFIED_SCHEMAS` |
+| History connection, bounds, version check | `thechatplace/providers/<agent>_connection.py` | `HistoryConnection`, `ManagedMuseConnection`, `VERIFIED_SCHEMAS`, `SLOW_REQUESTS` |
+| Naming an unchecked build | the connection's `initialize`; `ShownReason` in `providers/base.py`; `providers/discovery.py` keeps and re-announces it | `MuseUnsupportedBuild` |
+| Saying a discovery failure's reason | `thechatplace/ui/main_frame.py` (`_apply_snapshot`'s outage lines, the empty view) | `UNAVAILABLE` checks, `_muse_empty_view_message` |
 | Provider: collect, reader, capabilities | `thechatplace/providers/<agent>.py` | `MuseProvider`, `MuseReader`, `session_from_muse`, `transcript_from_muse` |
 | Registration with the window | `thechatplace/ui/main_frame.py` (provider setup near the top) | the `muse_exe` block |
 | Labels, view filter, home app | `thechatplace/sessions.py` | `PROVIDER_LABELS`, `HOME_APPS`, `VIEW_MUSE` |
