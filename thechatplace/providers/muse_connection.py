@@ -262,8 +262,14 @@ class HistoryConnection:
                              and not self._closed and not self._error)
                     if (alive and method in self.PATIENT_REQUESTS
                             and time.monotonic() < patient_until):
-                        # Still answering: wait another round, judged afresh.
-                        pending.answers_at_send = self._answers
+                        # Still answering: wait another round, judged afresh,
+                        # unless what's left is shorter than a round. A sliver
+                        # (a wait can wake a millisecond early) holds no
+                        # answer, and judged alone it closed a host that
+                        # answered all along (#701), so it's judged with the
+                        # round before it.
+                        if patient_until - time.monotonic() >= limit:
+                            pending.answers_at_send = self._answers
                         continue
                     stuck = not alive or len(self._abandoned) >= MAX_ABANDONED
                     if not stuck:

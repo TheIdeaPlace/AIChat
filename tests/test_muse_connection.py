@@ -848,6 +848,45 @@ def test_a_new_chat_isnt_waited_for_forever(host, monkeypatch):
         later.stop()
 
 
+def test_the_last_short_round_of_a_patient_wait_isnt_judged_on_its_own(host, monkeypatch):
+    """A new chat is waited for in rounds, each needing an answer to some
+    other request. Near the deadline the last round can be a few
+    milliseconds (a wait on Windows can wake a millisecond early), and no
+    answer comes in a sliver, so a host that answered all along was called
+    stuck and closed: CI's pytest (Windows) on 2026-12-09 (#701). The last
+    short round is judged together with the full one before it."""
+    from types import SimpleNamespace
+    from thechatplace.providers import muse_connection
+    monkeypatch.setattr(muse_connection, "PATIENT_SECONDS", .3)
+    host.answer = lambda message: None  # the new chat is never made in time
+    clock = [100.]
+    with ExecutionConnection("fake", start=lambda exe: host, timeout=.1,
+                             slow_requests={}) as connection:
+        made = []
+
+        class Early(threading.Event):
+            def wait(self, timeout=None):
+                until = time.time() + 2
+                while made[-1].answers_at_send is None and time.time() < until:
+                    time.sleep(.005)  # wait for the request to be written
+                clock[0] += timeout * .98  # woken a little early
+                if timeout >= .05:  # a full round: the host answered others
+                    with connection._lock:
+                        connection._answers += 1
+                return False
+
+        def pending():
+            made.append(SimpleNamespace(ready=Early(), result=None, error_code=None,
+                                        answers_at_send=None))
+            return made[-1]
+
+        monkeypatch.setattr(muse_connection, "_Pending", pending)
+        monkeypatch.setattr(muse_connection.time, "monotonic", lambda: clock[0])
+        with pytest.raises(MuseRequestTimeout):
+            connection.request("session/start", {})
+        assert not connection.closed
+
+
 def test_a_second_answer_to_one_already_answered_still_means_a_broken_host(host):
     def answer(message):
         line = json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": {}}).encode() + b"\n"
