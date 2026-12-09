@@ -406,6 +406,18 @@ and agent-conversation check boxes; the new retention area follows the update no
 All check boxes line up at the left. Both captured themes have intact labels and
 separate OK and Cancel buttons below the body. No new visual defect was found.
 
+## settings-muse: Settings with Muse Code installed (Windows)
+
+No baseline yet: described from a capture on Doug's PC (Windows 11, 850 by 1020,
+light), 2026-12-09, to be retaken in the test VM. The same layout as Settings,
+which already scrolls at that size. Two check boxes sit between the Codex and
+agent-conversation check boxes: "Use Git's OpenSSL connection in Muse Code
+chats …", ticked, its label wrapped onto two lines with the C of "connection"
+underlined; then "Let Muse Code chats use my GitHub sign-in from this computer …",
+unticked, the last control before the body scrolls. They line up at the left with
+the other check boxes. Nothing was cut off or overlapping (the probe flagged no
+layout problems).
+
 ## settings-speech-problem: Settings after an announcement wasn't spoken
 
 The same layout, 680 by 910 (with the update check box, #612; the task-list label now ends "from the next turn", #608). A separate read-only Speech problem box remains below

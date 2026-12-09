@@ -2832,7 +2832,9 @@ GITHUB_CREDENTIAL_TARGETS = (("gh:github.com:", "utf-8"),
                              ("git:https://github.com", "utf-16-le"))
 #: Only a token's own characters: it goes into a variable a shell function
 #: reads, so nothing else (a newline, a quote, a command) is passed on.
-_GITHUB_TOKEN = re.compile(r"(?:gh[opusr]_[A-Za-z0-9]{30,250}|github_pat_[A-Za-z0-9_]{30,250})")
+#: Classic tokens from before 2021 are 40 hex digits, and still work.
+_GITHUB_TOKEN = re.compile(r"(?:gh[opusr]_[A-Za-z0-9]{30,250}|github_pat_[A-Za-z0-9_]{30,250}"
+                           r"|[0-9a-f]{40})")
 #: git's own settings for one process, added through GIT_CONFIG_COUNT so no
 #: config file is written. Scoped to github.com, so the token is never
 #: offered to another host a command names; it answers only git's "get".
@@ -2903,7 +2905,7 @@ def muse_execution_environment(*, github_sign_in: bool = False, environ=None,
     On Windows, Muse Code runs commands as a sandbox account with no Windows
     profile: git's Windows TLS (schannel) fails there before any sign-in, and
     OpenSSL works (checked with Muse Code 1.4.28, December 2026). So git gets
-    OpenSSL always. That account's Credential Manager is empty too, so with
+    OpenSSL unless Settings turns it off (``git_openssl``). That account's Credential Manager is empty too, so with
     Settings' option on, your own GitHub token goes in as GH_TOKEN (which gh
     reads), with a git helper for github.com that reads it. A GH_TOKEN or
     GITHUB_TOKEN you set yourself is kept, and used instead: gh reads GH_TOKEN

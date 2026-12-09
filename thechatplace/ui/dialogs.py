@@ -2532,8 +2532,9 @@ class SettingsDialog(wx.Dialog):
         # can matter, or once off so it can be turned on again.
         self._muse_openssl_choice = speech.muse_git_openssl
         self.muse_git_openssl = None
-        if sys.platform == "win32" and (not speech.muse_git_openssl
-                                        or platform_paths.offers_muse_git_options()):
+        # Looked for once, for both Muse Code check boxes.
+        muse_offered = sys.platform == "win32" and platform_paths.offers_muse_git_options()
+        if sys.platform == "win32" and (not speech.muse_git_openssl or muse_offered):
             self.muse_git_openssl = wx.CheckBox(body, label=_wrapped(
                 self, MUSE_OPENSSL_SETTING_LABEL,
                 self.GetClientSize().width - 20 - _check_box_glyph(self)))
@@ -2546,8 +2547,7 @@ class SettingsDialog(wx.Dialog):
         # so it can be turned off; Settings keeps its height for the rest.
         self._muse_github_choice = speech.muse_github_sign_in
         self.muse_github_sign_in = None
-        if sys.platform == "win32" and (speech.muse_github_sign_in
-                                        or platform_paths.offers_muse_git_options()):
+        if sys.platform == "win32" and (speech.muse_github_sign_in or muse_offered):
             self.muse_github_sign_in = wx.CheckBox(body, label=_wrapped(
                 self, MUSE_GITHUB_SETTING_LABEL,
                 self.GetClientSize().width - 20 - _check_box_glyph(self)))

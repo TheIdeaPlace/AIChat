@@ -14613,6 +14613,47 @@ def test_muse_openssl_setting_shows_where_it_can_work(frame, monkeypatch, offere
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="the option is Windows-only")
+def test_turning_on_muse_github_sign_in_with_none_found_says_so(frame, monkeypatch):
+    """Otherwise the option would quietly do nothing."""
+    from thechatplace.ui import main_frame
+    monkeypatch.setattr(platform_paths, "offers_muse_git_options", lambda: True)
+    monkeypatch.setattr(platform_paths, "read_github_token", lambda: "")
+    heard = []
+    monkeypatch.setattr(frame, "_feedback", lambda text, *a, **k: heard.append(text))
+
+    class Picks(main_frame.SettingsDialog):
+        def ShowModal(self):
+            self.muse_github_sign_in.SetValue(True)
+            return wx.ID_OK
+    monkeypatch.setattr(main_frame, "SettingsDialog", Picks)
+    frame.on_settings()
+    assert "No GitHub sign-in was found" in " ".join(heard)
+    assert "gh auth login" in " ".join(heard)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the option is Windows-only")
+def test_putting_muse_git_options_back_as_they_started_needs_no_restart(frame, monkeypatch):
+    """The restart message is about what the running Muse process has, not
+    what was saved last: back to how it started, there's nothing to restart."""
+    from thechatplace.ui import main_frame
+    monkeypatch.setattr(platform_paths, "offers_muse_git_options", lambda: True)
+    frame.speech.muse_github_sign_in = True       # saved since the app started
+    frame.speech.muse_git_openssl = False
+    frame._muse_git_started = (False, True)       # what the Muse process got
+    heard = []
+    monkeypatch.setattr(frame, "_feedback", lambda text, *a, **k: heard.append(text))
+
+    class Picks(main_frame.SettingsDialog):
+        def ShowModal(self):
+            self.muse_github_sign_in.SetValue(False)
+            self.muse_git_openssl.SetValue(True)
+            return wx.ID_OK
+    monkeypatch.setattr(main_frame, "SettingsDialog", Picks)
+    frame.on_settings()
+    assert "Restart" not in " ".join(heard)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the option is Windows-only")
 @pytest.mark.parametrize("change", [False, True])
 def test_changing_muse_openssl_says_it_needs_a_restart(frame, monkeypatch, change):
     from thechatplace.ui import main_frame

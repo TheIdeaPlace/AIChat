@@ -1394,6 +1394,21 @@ def d_settings_copilot(frame, env):
     return d_settings(frame, env)
 
 
+def d_settings_muse(frame, env):
+    """Settings on Windows with Muse Code installed: its two git check boxes
+    (OpenSSL, GitHub sign-in) show. Put back afterwards."""
+    from thechatplace import platform_paths
+
+    def show():
+        original = platform_paths.offers_muse_git_options
+        platform_paths.offers_muse_git_options = lambda: True
+        try:
+            d_settings(frame, env)()
+        finally:
+            platform_paths.offers_muse_git_options = original
+    return show
+
+
 def d_settings_speech_problem(frame, env):
     """Settings after an announcement wasn't spoken (#98): the read-only box
     under Speaking rate. Put back afterwards, so later surfaces don't show it."""
@@ -3027,6 +3042,8 @@ SURFACES = {
                                    "Tools, Sounds, Sound Tutorial: the scheme Sounds shows"),
     "settings-copilot": ("dialog", d_settings_copilot,
                          "Settings once Copilot CLI has a session: its check box shows"),
+    "settings-muse": ("dialog", d_settings_muse,
+                      "Settings with Muse Code installed (Windows): its two git check boxes"),
     "settings-speech-problem": ("dialog", d_settings_speech_problem,
                                 "Settings after an announcement wasn't spoken: the reason box"),
     "new-session": ("dialog", d_new_session, "File, New Session"),
@@ -3237,6 +3254,7 @@ DIALOG_CLASSES = {
     "sound-tutorial": "SoundTutorialDialog",
     "sound-tutorial-from-sounds": "SoundTutorialDialog",
     "settings-copilot": "SettingsDialog",
+    "settings-muse": "SettingsDialog",
     "settings-speech-problem": "SettingsDialog",
     "new-session": "NewSessionDialog",
     "new-session-api-credits": "NewSessionDialog",

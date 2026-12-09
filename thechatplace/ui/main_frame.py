@@ -381,11 +381,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 # Your GitHub sign-in, only with Settings' option on, goes to
                 # the chats' Muse process (not history's). The choice is taken
                 # now, so a change counts from the next start, as Settings says.
-                github_sign_in = self.speech.muse_github_sign_in
-                git_openssl = self.speech.muse_git_openssl
+                # What the process has until the app restarts, which Settings'
+                # restart message compares with.
+                self._muse_git_started = (self.speech.muse_github_sign_in,
+                                          self.speech.muse_git_openssl)
                 muse = MuseProvider(execution=ManagedMuseExecution(
-                    muse_exe, github_sign_in=lambda: github_sign_in,
-                    git_openssl=lambda: git_openssl))
+                    muse_exe, github_sign_in=self.speech.muse_github_sign_in,
+                    git_openssl=self.speech.muse_git_openssl))
                 muse.set_owned_persistence(lambda record: self.store.update(
                     record.cli_session_id, provider="muse",
                     provider_options=dict(record.provider_options)))
@@ -9264,6 +9266,27 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if isinstance(getattr(outcome, "hidden", None), list):
             outcome.hidden[:] = hidden   # the summary says only what was hidden
 
+    def _muse_git_settings_note(self, before) -> str:
+        """What Settings' Muse Code git options need, said after saving. The
+        running Muse process keeps what it started with until the app restarts,
+        so a restart is asked for only when a choice now differs from that.
+        Turning the sign-in on when none can be found says so, or the option
+        would quietly do nothing."""
+        started = getattr(self, "_muse_git_started",
+                          (before.muse_github_sign_in, before.muse_git_openssl))
+        sign_in, openssl = self.speech.muse_github_sign_in, self.speech.muse_git_openssl
+        note = ""
+        if sign_in and not before.muse_github_sign_in and not platform_paths.read_github_token():
+            note += (" No GitHub sign-in was found in Credential Manager: sign in with "
+                     "gh auth login, or Git Credential Manager, first.")
+        if sign_in != before.muse_github_sign_in and sign_in != started[0]:
+            note += (" Restart The Chat Place for Muse Code chats to "
+                     + ("use" if sign_in else "stop using") + " your GitHub sign-in.")
+        if openssl != before.muse_git_openssl and openssl != started[1]:
+            note += (" Restart The Chat Place for Muse Code chats' git to "
+                     + ("use OpenSSL." if openssl else "stop using OpenSSL."))
+        return note
+
     def on_settings(self, _event=None):
         previous_providers = (self.speech.includes_codex(), self.speech.copilot_enabled)
         before = self.speech
@@ -9292,15 +9315,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._feedback("Settings saved." + (
             " Restart The Chat Place to change which chats are listed."
             if previous_providers != (self.speech.includes_codex(), self.speech.copilot_enabled)
-            else "") + (
-            # Muse Code's chat process has it, or not, until the app restarts.
-            " Restart The Chat Place for Muse Code chats to "
-            + ("use" if self.speech.muse_github_sign_in else "stop using")
-            + " your GitHub sign-in."
-            if before.muse_github_sign_in != self.speech.muse_github_sign_in else "") + (
-            " Restart The Chat Place for Muse Code chats' git to "
-            + ("use OpenSSL." if self.speech.muse_git_openssl else "stop using OpenSSL.")
-            if before.muse_git_openssl != self.speech.muse_git_openssl else ""))
+            else "") + self._muse_git_settings_note(before))
         self._express_settings_changed(before)  # Express on, off, or its count (#737)
         if (before.full_messages_in_list != self.speech.full_messages_in_list
                 and self._open is not None and self._chat_keys):

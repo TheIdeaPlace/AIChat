@@ -68,6 +68,16 @@ def test_a_failing_reader_means_no_token():
     assert platform_paths.read_github_token(broken) == ""
 
 
+def test_classic_tokens_from_before_2021_are_accepted():
+    """40 hex digits, still valid unless revoked: only the token's own
+    characters, so nothing else gets into git's credential answer."""
+    legacy = "0123456789abcdef" * 2 + "01234567"
+    assert platform_paths.read_github_token({"gh:github.com:": legacy.encode()}.get) == legacy
+    env = build({"GH_TOKEN": legacy}, github_sign_in=True)
+    assert any(key == "credential.https://github.com.helper" and value
+               for key, value in git_config(env))
+
+
 def test_fine_grained_tokens_are_accepted():
     pat = "github_pat_" + "A" * 22 + "_" + "b" * 59
     assert platform_paths.read_github_token({"gh:github.com:": pat.encode()}.get) == pat
@@ -224,7 +234,7 @@ def test_the_execution_connection_uses_the_execution_server(monkeypatch):
         used["args"] = (exe, github_sign_in)
         raise Stop
     monkeypatch.setattr(platform_paths, "start_muse_execution_server", fake_start)
-    execution = muse_connection.ManagedMuseExecution("muse.exe", github_sign_in=lambda: True)
+    execution = muse_connection.ManagedMuseExecution("muse.exe", github_sign_in=True)
     with pytest.raises(Exception):
         execution.request("skill/list", {})
     execution.close()
@@ -281,7 +291,7 @@ def test_the_execution_connection_passes_the_openssl_choice(monkeypatch):
         used["args"] = (github_sign_in, git_openssl)
         raise Stop
     monkeypatch.setattr(platform_paths, "start_muse_execution_server", fake_start)
-    execution = muse_connection.ManagedMuseExecution("muse.exe", git_openssl=lambda: False)
+    execution = muse_connection.ManagedMuseExecution("muse.exe", git_openssl=False)
     with pytest.raises(Exception):
         execution.request("skill/list", {})
     execution.close()

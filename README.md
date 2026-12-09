@@ -2076,8 +2076,9 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   (`gh auth login`), or else Git Credential Manager's, and gives it to the Muse Code chats
   it starts, so `gh` and `git` work for github.com as you; Git gets it only for github.com,
   never for another site. It never changes your Credential Manager, and it never sends
-  your sign-in to Muse Code's history or sign-in checks. A `GH_TOKEN` you've set yourself is
-  used instead. Know what you're allowing: anything that can use your sign-in can read it,
+  your sign-in to Muse Code's history or sign-in checks. A `GH_TOKEN` or `GITHUB_TOKEN` you've
+  set yourself is used instead. If no sign-in can be found, Settings says so when you turn it
+  on. Know what you're allowing: anything that can use your sign-in can read it,
   so the AI in a Muse Code chat can. Muse Code hides a token it sees in a command's output,
   but not one a command disguises, so only turn this on for work you'd trust the AI to do
   as you on GitHub. To give it less, sign `gh` in with a fine-grained token limited to the

@@ -304,9 +304,17 @@ def environment(speech, counts: Dict[str, Dict[str, int]],
     if api_key is None:
         api_key = claude_api_key_set()
     facts.append(("Claude API key", "set" if api_key else "not set"))
-    # Whether it's on, never the token: it explains git failing in a chat.
-    facts.append(("GitHub sign-in for Muse Code", "on" if speech.muse_github_sign_in else "off"))
-    facts.append(("Git's OpenSSL in Muse Code chats", "on" if speech.muse_git_openssl else "off"))
+    # Muse Code chats' git options (Windows only, where they do anything):
+    # whether each is on, and whether a sign-in can be found, never the token.
+    # They explain git failing in a chat.
+    if sys.platform == "win32":
+        sign_in = "off"
+        if speech.muse_github_sign_in:
+            sign_in = ("on, sign-in found" if platform_paths.read_github_token()
+                       else "on, no sign-in found")
+        facts.append(("GitHub sign-in for Muse Code", sign_in))
+        facts.append(("Git's OpenSSL in Muse Code chats",
+                      "on" if speech.muse_git_openssl else "off"))
     facts += [
         ("Announcements", f"{speech.announce}, speech engine {speech.engine}"),
         # A group's name is yours and may name people or work: never in a report.

@@ -4107,7 +4107,8 @@ then restart The Chat Place. It reads
 your GitHub CLI sign-in (`gh auth login`), or else Git Credential Manager's, and gives it to
 those chats, so `gh` and `git` work on GitHub as you. Git gets it only for github.com, never for
 another site, and Muse Code's history and sign-in checks never get it. The Chat Place never
-changes your Credential Manager. A `GH_TOKEN` you've set yourself is used instead.
+changes your Credential Manager. A `GH_TOKEN` or `GITHUB_TOKEN` you've set yourself is used
+instead. If no sign-in can be found, Settings says so when you turn it on.
 
 Know what you're allowing. Anything that can use your sign-in can read it, so the AI in a Muse
 Code chat can. Muse Code hides a token it sees in a command's output, but not one a command
@@ -4120,8 +4121,8 @@ when you restart.
 
 **Something else.** Help, Report a Bug asks what happened and shows exactly what the report
 includes before it goes anywhere: version numbers and settings, whether Claude, Codex and Copilot
-are turned on and signed in, whether Muse Code chats get your GitHub sign-in (never the sign-in
-itself), their recent errors and how long ago they happened, and how many
+are turned on and signed in, on Windows whether Muse Code chats use Git's OpenSSL connection and
+get your GitHub sign-in, and whether one was found (never the sign-in itself), their recent errors and how long ago they happened, and how many
 chats of each it lists. Never your chats' titles, folders or messages, or your account. It checks
 each sign-in first, which takes a moment. Open on GitHub files it; Copy Report copies it, to email to
 support@theideaplace.net.

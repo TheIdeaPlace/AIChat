@@ -56,9 +56,10 @@ All in `platform_paths` (`muse_execution_environment`,
 `start_muse_execution_server`), only for the Muse process that runs chats
 (`ManagedMuseExecution`), never history's or the sign-in check's:
 
-- **Always, on Windows:** `http.sslBackend=openssl`, through
-  `GIT_CONFIG_COUNT` / `GIT_CONFIG_KEY_n` / `GIT_CONFIG_VALUE_n` (added after
-  any you've set), so no config file is written.
+- **On Windows, unless Settings turns it off** (`muse_git_openssl`, on by
+  default): `http.sslBackend=openssl`, through `GIT_CONFIG_COUNT` /
+  `GIT_CONFIG_KEY_n` / `GIT_CONFIG_VALUE_n` (added after any you've set), so no
+  config file is written. Off, nothing is added.
 - **With Settings' option on** (`muse_github_sign_in`, off by default, shown on
   Windows once Muse Code is installed): the token from `gh:github.com:`, else
   `git:https://github.com`, goes in as `GH_TOKEN` unless you set one yourself.
