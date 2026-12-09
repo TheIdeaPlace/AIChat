@@ -899,7 +899,12 @@ def test_a_second_answer_to_one_already_answered_still_means_a_broken_host(host)
     with pytest.raises(MuseHistoryError):
         with ExecutionConnection("fake", start=lambda exe: host, timeout=.5) as connection:
             connection.request("session/read", {})
-            time.sleep(.1)
+            # Until the duplicate has come and been read, not a fixed 0.1
+            # seconds: on a loaded macOS runner the timer fired later than
+            # that, and the next read went through (CI, 2026-12-09, #701).
+            until = time.monotonic() + 2
+            while not connection.closed and time.monotonic() < until:
+                time.sleep(.01)
             connection.request("session/read", {})
 
 
