@@ -7985,22 +7985,30 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         """View, Show Sessions, Filter Sessions (#548): choose what the list
         shows, then land on its first chat, told what it shows."""
         context = self._filter_context()
+        shown = []
+
+        def apply(chosen):
+            # While the dialog is still up, so the list, its name and the row
+            # on the first chat are already right when focus comes back to it.
+            shown[:] = self._apply_filter(chosen)
+            # The first chat, not Express's row above it (#737).
+            first = next((i for i, key in enumerate(self._list_keys) if key != EXPRESS_KEY),
+                         None)
+            if first is not None and self.session_list.GetSelection() != first:
+                self.session_list.SetSelection(first)
+
         # Said from the dialog, which VoiceOver needs while it's in front
         # (as API Keys does); ``dialog`` is set by the time Reset says anything.
         dialog = SessionFilterDialog(self, self._current_filter(), context,
-                                     say=lambda text: self._feedback(text, window=dialog))
+                                     say=lambda text: self._feedback(text, window=dialog),
+                                     apply=apply)
         try:
             chosen = dialog.result if dialog.ShowModal() == wx.ID_OK else None
         finally:
             dialog.Destroy()
         if chosen is None:
             return  # Cancel: the filter, and where you were, as they were
-        shown = self._apply_filter(chosen)
         self.session_list.SetFocus()
-        # The first chat, not Express's row above it (#737).
-        first = next((i for i, key in enumerate(self._list_keys) if key != EXPRESS_KEY), None)
-        if first is not None and self.session_list.GetSelection() != first:
-            self.session_list.SetSelection(first)
         self._feedback(sf.said(chosen, context, len(shown)))
 
     def on_clear_filter(self):

@@ -22,7 +22,7 @@ import wx
 
 from .. import session_filter as sf
 from .a11y import set_accessible_name
-from .dialogs import _fit_width, _read_only_text, press_focused_button_on_a_mac
+from .dialogs import _fit_width, press_focused_button_on_a_mac
 from .sizes import dialog_size, dip_width
 
 #: The most rows a list is tall enough for; a longer one (many groups) scrolls.
@@ -112,16 +112,22 @@ class SessionFilterDialog(wx.Dialog):
     """``flt``: the filter now. ``context``: the chats and groups the lists
     and the count are built from. ``say(text)`` speaks (Reset says what it
     did, since pressing a button otherwise says nothing). After OK,
-    ``result`` is the filter chosen."""
+    ``result`` is the filter chosen. ``apply(flt)``, if given, is called with
+    it before the dialog closes, so the window behind is already right when
+    Windows gives it the focus back: changed after, JAWS read the session
+    list's old name and an old chat, as it does Windows' own controls in the
+    same order (bld02's acceptance test)."""
 
     def __init__(self, parent, flt: sf.SessionFilter, context: sf.Context,
-                 say: Optional[Callable[[str], None]] = None):
+                 say: Optional[Callable[[str], None]] = None,
+                 apply: Optional[Callable[[sf.SessionFilter], None]] = None):
         super().__init__(parent, title="Filter Sessions", size=dialog_size(parent, 720, 520),
                          style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
         self._start = flt
         self._was_reset = False
         self._context = context
         self._say = say or (lambda text: None)
+        self._apply = apply
         self.result: Optional[sf.SessionFilter] = None
         self.lists: Dict[str, CheckedList] = {}
         sizer = wx.BoxSizer(wx.VERTICAL)
@@ -139,7 +145,16 @@ class SessionFilterDialog(wx.Dialog):
             self.lists[category.id] = checked
         sizer.Add(columns, 1, wx.EXPAND)
         sizer.Add(wx.StaticText(self, label="&Count:"), 0, wx.LEFT | wx.RIGHT, 8)
-        self.count = _read_only_text(self, "", "Count", min_height=28)
+        # Windows' own read-only box, named by the label just before it, with
+        # no accessible of the app's: JAWS read the app's read-only rich box
+        # (``_read_only_text``) as "Contains text" and never the count, where
+        # it reads Windows' own box's text every time (bld02's acceptance test).
+        self.count = wx.TextCtrl(self, style=wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_NO_VSCROLL)
+        self.count.SetMinSize(wx.Size(-1, dip_width(self, 28)))
+        if wx.Platform == "__WXMSW__":
+            self.count.SetName("Count")
+        else:
+            set_accessible_name(self.count, "Count")
         sizer.Add(self.count, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
         buttons = wx.BoxSizer(wx.HORIZONTAL)
         self.reset_btn = wx.Button(self, label="&Reset")
@@ -187,6 +202,8 @@ class SessionFilterDialog(wx.Dialog):
 
     def accept(self):
         self.result = self.chosen()
+        if self._apply is not None:
+            self._apply(self.result)
         self.EndModal(wx.ID_OK)
 
     def _on_key(self, event):

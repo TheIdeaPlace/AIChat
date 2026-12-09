@@ -3848,11 +3848,16 @@ class _Chooses:
     result = None
     opened_with = None
 
-    def __init__(self, parent, flt, context, say=None):
+    def __init__(self, parent, flt, context, say=None, apply=None):
         _Chooses.opened_with = (flt, context)
+        self._apply = apply
 
     def ShowModal(self):
-        return wx.ID_OK if _Chooses.result is not None else wx.ID_CANCEL
+        if _Chooses.result is None:
+            return wx.ID_CANCEL
+        if self._apply is not None:
+            self._apply(_Chooses.result)  # OK applies it before the dialog closes
+        return wx.ID_OK
 
     def Destroy(self):
         pass

@@ -1364,10 +1364,11 @@ def test_filter_sessions_lands_on_the_first_chat_not_express(frame, monkeypatch)
     turn_on(frame)
 
     class Chooses:
-        def __init__(self, *a, **k):
-            pass
+        def __init__(self, *a, apply=None, **k):
+            self._apply = apply
 
         def ShowModal(self):
+            self._apply(self.result)  # OK applies it before the dialog closes
             return wx.ID_OK
 
         def Destroy(self):

@@ -130,6 +130,45 @@ def test_enter_in_a_list_keeps_the_choices(dialog, monkeypatch):
     assert other.skipped  # Space is the list's own: it ticks
 
 
+def test_ok_applies_the_filter_before_the_dialog_closes(app, monkeypatch):
+    """So the window behind is right when focus goes back to it (bld02)."""
+    from thechatplace.ui.filter_dialog import SessionFilterDialog
+    parent = wx.Frame(None)
+    order = []
+    made = SessionFilterDialog(parent, sf.DEFAULT, CONTEXT,
+                               apply=lambda flt: order.append(("applied", flt)))
+    try:
+        monkeypatch.setattr(made, "EndModal", lambda code: order.append(("closed", code)))
+        made.lists[sf.AI].check(0, False)
+        made.accept()
+        assert order == [("applied", made.result), ("closed", wx.ID_OK)]
+        assert made.result.cleared_in(sf.AI) == {"claude"}
+    finally:
+        made.Destroy()
+        parent.Destroy()
+
+
+@msaa
+def test_the_count_is_windows_own_read_only_box_read_with_its_text(dialog):
+    """JAWS read the app's own read-only rich box as "Contains text" and
+    never the count (bld02), where it reads Windows' own box's text: so it's
+    Windows' box, with no accessible of the app's, named by its label."""
+    from comtypes.client import GetModule
+    oleacc = GetModule("oleacc.dll")
+    assert getattr(dialog.count, "_hub_accessible", None) is None
+    accessible = ctypes.POINTER(oleacc.IAccessible)()
+    objid_client = 0xFFFFFFFC
+    assert ctypes.oledll.oleacc.AccessibleObjectFromWindow(
+        ctypes.c_void_p(dialog.count.GetHandle()), ctypes.c_uint(objid_client),
+        ctypes.byref(oleacc.IAccessible._iid_), ctypes.byref(accessible)) == 0
+    role_system_text, state_system_readonly = 0x2A, 0x40
+    assert accessible.accRole(0) == role_system_text
+    assert accessible.accState(0) & state_system_readonly
+    assert accessible.accName(0) == "Count:"
+    assert accessible.accValue(0) == "Shows 3 of 4 chats."
+    assert accessible.accKeyboardShortcut(0) == "Alt+c"
+
+
 def test_the_labels_access_keys_are_all_different(dialog):
     labels = [w.GetLabel() for w in dialog.GetChildren()
               if isinstance(w, (wx.StaticText, wx.Button)) and "&" in w.GetLabel()]
