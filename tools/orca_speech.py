@@ -205,6 +205,17 @@ STEPS = [
     Step("back to View", ["Left"], expect=["Sort Sessions"]),
     Step("View closed, back in the messages", ["Escape"], expect=["Messages in Visual probe"],
          refuse=["Session list"]),
+    # View, Show Sessions, Filter Sessions (#548): each category a checked
+    # list, one Tab stop, Space ticking or clearing the row you're on, and
+    # Escape changing nothing, back where you were.
+    Step("Filter Sessions", ["ctrl+shift+v"], expect=["Filter Sessions", "AI", "Claude"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("Space clears Claude", ["space"], expect=["not checked"]),
+    Step("Space ticks it again", ["space"], expect=["checked"], refuse=["not checked"]),
+    Step("Tab, the next category", ["Tab"], expect=["Session type", "Desktop app"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("Filter Sessions closed, back in the messages", ["Escape"],
+         expect=["Messages in Visual probe"]),
     # The three menus #575 added, each by its own letter: none is taken by a
     # control in the window, so each opens on its first item.
     Step("Session menu", ["alt+s"], expect=["Load Session"]),
@@ -224,8 +235,8 @@ STEPS = [
     # Orca names the box by its visible label (GTK's labelled-by), so "Key:"
     # then the text role is what shows focus reached the box, not the title.
     Step("Change Key", ["Return"], expect=["Change Key: New Session", "Key: text"]),
-    Step("a key pressed in Change Key", ["ctrl+shift+v"],
-         expect=["Ctrl+Shift+V", "Nobody has it"]),
+    Step("a key pressed in Change Key", ["ctrl+shift+q"],
+         expect=["Ctrl+Shift+Q", "Nobody has it"]),
     Step("Change Key closed, back in the list", ["Escape"],
          expect=["New Session, Ctrl+N, File menu"]),
     Step("Customize Keyboard Shortcuts closed, back in the messages", ["Escape"],

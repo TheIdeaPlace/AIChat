@@ -3601,7 +3601,7 @@ def test_an_empty_session_list_reads_no_sessions_not_unknown(frame, monkeypatch)
 
     frame._set_session_filter("nothing matches this")
     assert frame.session_list.GetCount() == 0
-    assert accessible.GetName(1) == (wx.ACC_OK, "No sessions")
+    assert accessible.GetName(1) == (wx.ACC_OK, 'No sessions matching "nothing matches this"')
     assert accessible.GetRole(1) == (wx.ACC_OK, wx.ROLE_SYSTEM_LISTITEM)
     assert accessible.GetState(1) == (wx.ACC_OK, wx.ACC_STATE_SYSTEM_FOCUSED)
     assert accessible.GetFocus() == (wx.ACC_OK, 0, accessible)
@@ -4514,7 +4514,7 @@ def test_find_sessions_works_with_a_view_and_says_nothing_found(frame, env, monk
     monkeypatch.setattr(frame, "_ask_text", lambda title, prompt, value: "probe")
     frame.on_find()  # "Hub probe" is a Chat Place session, not in this view
     assert frame.session_list.GetCount() == 0
-    assert frame.session_list.GetName() == ('Session list, desktop app sessions, '
+    assert frame.session_list.GetName() == ('Session list, desktop app or Cowork, '
                                             'matching "probe", 0 of 3')
     assert env["feedback"][-1] == 'No sessions matching "probe". Escape shows them all.'
 
@@ -7574,6 +7574,9 @@ def test_ungrouped_shows_sessions_in_no_group_yours_or_the_desktop_apps(frame, e
 
 
 def test_filing_a_session_takes_it_out_of_ungrouped(frame, env, monkeypatch):
+    # With only Ungrouped ticked, Work is cleared: a group made later would
+    # start ticked, as every new item does (#548).
+    frame.groups.create("Work")
     show_view(frame, "ungrouped")
     settle(frame)
     assert len(_titles(frame)) == 3  # nothing is in a group yet
@@ -7581,8 +7584,7 @@ def test_filing_a_session_takes_it_out_of_ungrouped(frame, env, monkeypatch):
     next_title = frame.session_list.GetString(index + 1).split(",")[0] \
         if index + 1 < frame.session_list.GetCount() else None
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
-    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices: 0)  # New group...
-    monkeypatch.setattr(frame, "_ask_group_name", lambda title, value="": "Work")
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices: 0)  # Work
     frame.on_add_to_group()
     assert env["feedback"][-1] == "Added Quiet one to Work."
     assert "Quiet one" not in _titles(frame)
@@ -10874,9 +10876,9 @@ def test_results_wait_while_a_dialog_is_up_and_go_stale(frame, env, monkeypatch)
     assert opened == [] and len(asked) == 1
 
 
-def test_changing_the_view_drops_waiting_results(frame, env):
+def test_changing_the_filter_drops_waiting_results(frame, env):
     frame._find_all_waiting = (0.0, object())
-    show_view(frame, "all")
+    show_view(frame, "needs")
     assert frame._find_all_waiting is None
 
 

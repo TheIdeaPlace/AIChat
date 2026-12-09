@@ -4277,8 +4277,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return
         rows = [export.chat_row(info.title, info.provider_label or info.provider.capitalize(),
                                 info.cwd, info.last_activity_ms) for info in infos]
-        heading = (f"{len(infos)} chat{'s' if len(infos) != 1 else ''} in the session list's "
-                   "current view, newest first. Choose the ones to export and the format; the "
+        heading = (f"{len(infos)} chat{'s' if len(infos) != 1 else ''} in the session list as "
+                   "it's filtered now, newest first. Choose the ones to export and the format; the "
                    "folder comes next. Each chat becomes its own file, and no file is ever "
                    "replaced.")
         dialog = ExportChatsDialog(self, heading, rows, say=lambda text: self._say(text, interrupt=True),
@@ -7895,6 +7895,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         to every group and the status bar says so once, rather than the list
         quietly showing nothing. ``before``: the groups there were, when
         known better than at the last snapshot (Manage Groups)."""
+        if getattr(self.groups, "load_error", None):
+            # groups.json can't be read: its groups look gone but aren't.
+            return
         names = self._group_names()
         if before is None:
             before = self._known_group_names
@@ -8006,6 +8009,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
     def _apply_filter(self, flt: sf.SessionFilter) -> List[SessionInfo]:
         """Show what ``flt`` lets through and remember it, without saying
         anything; the sessions now shown."""
+        if flt != self._current_filter():
+            self._find_all_waiting = None  # they were for the sessions listed before
         self._set_filter(flt)
         shown = self._in_current_view(list(self._snapshot.sessions))
         self._update_session_list(shown)

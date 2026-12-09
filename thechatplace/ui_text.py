@@ -161,10 +161,11 @@ SHORTCUTS = [
                "every few seconds, without moving rows while you're in it)"),
         ("Alt+V, O", "Sort Sessions: by status, newest first, oldest first, by title or "
                      "by folder; the choice is remembered"),
-        ("Alt+V, H", "Show Sessions: all, needs you or working, needs you, working, with a "
-                     "new reply, idle, desktop app, Cowork, The Chat Place, terminal, Remote "
-                     "Control, ungrouped (in no group), Claude chats, Codex chats, GitHub "
-                     "Copilot chats, archived, hidden, or one of your groups"),
+        ("Ctrl+Shift+V", "Filter Sessions: choose which sessions are listed, by AI, session "
+                         "type, status, group, and whether archived or hidden ones show; the "
+                         "choice is remembered"),
+        ("Alt+V, H", "Show Sessions: Filter Sessions (F), or Clear Filter (C) to list every "
+                     "session that isn't archived or hidden"),
         ("Alt+V, C", "Session List Columns: choose what each session's line says and in "
                      "what order, such as status first; in the dialog, Enter adds, Delete "
                      "removes, and Alt+Up, Alt+Down, Alt+Home and Alt+End move"),
@@ -185,8 +186,8 @@ SHORTCUTS = [
                      "with it on)"),
         ("Ctrl+G", "Add the selected session to a group (or a new one); Remove from "
                    "Group and Manage Groups are on the Session menu"),
-        ("Delete", "Hide the selected session; View, Show Sessions, Hidden lists hidden "
-                   "sessions, and Session, Bring Back Session returns one"),
+        ("Delete", "Hide the selected session; tick Hidden under Show in Filter Sessions to "
+                   "list hidden sessions, and Session, Bring Back Session returns one"),
         ("Shift+Delete", "Delete a Claude or Codex chat started here permanently, conversation and "
                          "all, after you confirm, or The Chat Place's copy of a restored or kept chat "
                          "(other chats can only be hidden); on an agent "
