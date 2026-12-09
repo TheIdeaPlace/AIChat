@@ -572,13 +572,14 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   chats and terminal chats, even while a turn is running (it answers from what the chat holds so
   far), but not Cowork chats or kept copies. Type in **Your question** (Enter starts a new line)
   and press Ctrl+Enter or **Ask**; you hear "Asking Claude." The answer appears in the
-  **Answer** box (Alt+W), read by line, focus moves there, and it's read out as a reply is, by
-  your announcement level. Ask again as often as you like: **Questions and answers** (Alt+N)
+  **Answer** box (Alt+W), read by line, in words without markdown marks (a code block says what
+  it is, with its code on the lines after), focus moves there, and it's read out as a reply is,
+  by your announcement level. Ask again as often as you like: **Questions and answers** (Alt+N)
   lists each one, newest last; arrowing shows each in the Answer box and Enter goes there. Each
   new question is sent with the newest 20 earlier answers, a long one shortened, so follow-ups
   work, and a chat's newest 50 questions stay listed until you quit the app (in memory only) or
   choose **Clear List** (Alt+R).
-  **Copy Answer** (Alt+C) copies the selected answer. While Claude is answering, Ask becomes
+  **Copy Answer** (Alt+C) copies the selected answer as it was written. While Claude is answering, Ask becomes
   **Stop**, and Escape stops it; otherwise Escape closes. Claude answers in a copy of the
   conversation that is never saved, with the same model as the chat, and can read files in its
   folder and the chat's More folders (Read, Grep and Glob only; no commands, skills, edits, hooks

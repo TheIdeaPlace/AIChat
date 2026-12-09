@@ -8,7 +8,8 @@ wx = pytest.importorskip("wx")
 
 import win_events  # noqa: E402
 from markers import msaa  # noqa: E402
-from thechatplace.ui.a11y import select_row, set_rows  # noqa: E402
+from thechatplace.ui.a11y import (delete_rows, select_row, set_list_items_accessible,  # noqa: E402
+                                  set_row_text, set_rows)
 
 LINES = [f"Row {n}" for n in range(6)]
 
@@ -93,3 +94,95 @@ def test_an_empty_list_focused_then_filled_tells_of_its_first_row_twice(focused)
     listbox.SetFocus()
     set_rows(listbox, LINES, 0)
     assert rec.take() == [("focus", 0), ("focus", 1), ("focus", 1), ("selection", 1)]
+
+
+def _acc_focus(listbox):
+    """accFocus asked as JAWS and NVDA ask it, through oleacc."""
+    import ctypes
+    from comtypes.client import GetModule
+    oleacc = GetModule("oleacc.dll")
+    accessible = ctypes.POINTER(oleacc.IAccessible)()
+    assert ctypes.oledll.oleacc.AccessibleObjectFromWindow(
+        ctypes.c_void_p(listbox.GetHandle()), ctypes.c_uint(0xFFFFFFFC),
+        ctypes.byref(oleacc.IAccessible._iid_), ctypes.byref(accessible)) == 0
+    return accessible.accFocus
+
+
+@msaa
+@pytest.mark.parametrize("on, going, now", [(3, [0, 5], 2), (5, [0], 4)],
+                         ids=["rows-below-too", "yours-the-last"])
+def test_rows_gone_from_above_tell_of_focus_on_your_rows_new_place(focused, on, going, now):
+    """0.6.7 bld01 (#822): rows going from above yours gave your row a new
+    child id with nothing said, and NVDA's say-line read the old one, the row
+    below yours. Now focus is reported on your row at its new place, once,
+    and accFocus says that row, until the focus leaves the list."""
+    listbox, rec, other = focused
+    set_list_items_accessible(listbox, lambda: "Rows", lambda index: None)
+    listbox.Set(LINES)
+    listbox.SetSelection(on)
+    rec.take(None)
+    delete_rows(listbox, going)
+    assert rec.take() == [("focus", now + 1)]
+    assert listbox.GetStringSelection() == f"Row {on}"
+    from thechatplace.platform_paths import list_box_caret
+    assert listbox.GetSelection() == list_box_caret(listbox.GetHandle()) == now
+    assert _acc_focus(listbox) == now + 1
+    select_row(listbox, now)  # what the lists do next: nothing more to tell
+    assert rec.take() == []
+    other.SetFocus()
+    listbox.SetFocus()
+    rec.take(None)
+    assert _acc_focus(listbox) == 0  # arriving again, the list itself (#616)
+
+
+@msaa
+def test_rows_gone_from_below_tell_nothing(focused):
+    """Rows below yours going leave its number as it was: nothing to tell."""
+    listbox, rec, _other = focused
+    set_list_items_accessible(listbox, lambda: "Rows", lambda index: None)
+    listbox.Set(LINES)
+    listbox.SetSelection(2)
+    rec.take(None)
+    delete_rows(listbox, [4, 5])
+    assert rec.take() == []
+    assert _acc_focus(listbox) == 0
+
+
+def _through_a_dialog(frame, during):
+    """A modal dialog over the window, as View, Session List Columns is,
+    with ``during()`` run as its OK is pressed, then closed with OK."""
+    dialog = wx.Dialog(frame, title="Columns")
+    wx.Button(dialog, wx.ID_OK, "OK").SetFocus()
+
+    def press():
+        during()
+        dialog.EndModal(wx.ID_OK)
+    wx.CallLater(300, press)
+    try:
+        dialog.ShowModal()
+    finally:
+        dialog.Destroy()
+
+
+@msaa
+def test_rows_rewritten_under_a_dialog_tell_of_focus_once_it_closes(focused):
+    """Probe for 0.6.7 bld01's P3 (NVDA read your Express row twice after
+    Express Columns' OK with the order changed, once with nothing changed):
+    what the list tells, from OK to the focus back in it, with every row
+    rewritten as OK is pressed, and without."""
+    listbox, rec, _other = focused
+    frame = listbox.GetParent()
+    listbox.Set(LINES)
+    listbox.SetSelection(2)
+    rec.take(None)
+    _through_a_dialog(frame, lambda: None)
+    unchanged = rec.take()
+
+    def rewrite():
+        for row in range(len(LINES)):
+            set_row_text(listbox, row, f"{LINES[row]}, new")
+    _through_a_dialog(frame, rewrite)
+    rewritten = rec.take(None)
+    assert unchanged == [("focus", 0), ("focus", 3)], (unchanged, rewritten)
+    assert [e for e in rewritten if e[0] in ("focus", "selection")] == unchanged, (
+        unchanged, rewritten)

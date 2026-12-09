@@ -1350,10 +1350,11 @@ def test_deleting_the_selected_row_leaves_it_to_the_caller(frame, env):
 
 
 @pytest.mark.skipif(wx.Platform != "__WXMSW__", reason="Windows' accessibility events")
-def test_a_row_gone_from_above_sends_no_focus_event(app):
+def test_a_row_gone_from_above_sends_one_focus_event_for_its_new_place(app):
     """What Windows tells a screen reader, on a list that has the focus: rows
-    destroyed and created, never FOCUS or SELECTION, which would read your
-    row again. Selecting a row is heard first, so silence means something."""
+    destroyed and created, never SELECTION, and FOCUS once, on your row's new
+    child id, which NVDA otherwise didn't learn of (0.6.7 bld01, #822).
+    Selecting a row is heard first, so what's heard means something."""
     import ctypes
     import time
     from ctypes import wintypes
@@ -1401,7 +1402,8 @@ def test_a_row_gone_from_above_sends_no_focus_event(app):
         heard.clear()
         delete_rows(listbox, [0, 5])
         deliver()
-        assert heard == []
+        assert heard == [(0x8005, 3)]
+        heard.clear()
         assert listbox.GetStringSelection() == "Row 3"
         assert listbox.GetSelection() == list_box_caret(handle) == 2
         # Down, as a key press arrives: the next row, and its focus event,

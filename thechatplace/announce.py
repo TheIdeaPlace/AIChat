@@ -102,8 +102,25 @@ def reply_text(title: str, reply: str, level: str, cost: str = "") -> Optional[s
     # status bar shows this text, "You sent 2 lines", not "**2 lines**".
     if level == ANNOUNCE_SUMMARY:
         words = len(_words(reply).split())
-        return f"{head}: {strip_for_speech(first_sentence(reply))} {words} words."
-    return f"{head}. {strip_for_speech(_words(reply))}"
+        return f"{head}: {reply_sentence(reply)} {words} words."
+    return f"{head}. {reply_words(reply)}"
+
+
+def reply_words(reply: str) -> str:
+    """A reply whole, in the words the messages list reads it in
+    (``spoken_markdown``): no marks, a list item's "-" gone and its line a
+    sentence, a code block said as what it is. 0.6.7 bld01's acceptance test
+    read the status bar's "- First point: …", which the list doesn't say."""
+    return spoken_markdown(reply, describe_code=True) or strip_for_speech(_words(reply))
+
+
+def reply_sentence(reply: str, limit: int = 200) -> str:
+    """A reply's first sentence (``first_sentence``) in the same words as
+    ``reply_words``: no marks, and no list item's "-" ("Summary. First point:
+    …", not "Summary. - First point: …")."""
+    text = without_code_blocks(reply or "", f"\n{CODE_NOTE}\n")
+    text = "\n".join(_LIST_MARKER.sub("", line) for line in text.split("\n"))
+    return strip_for_speech(first_sentence(text, limit))
 
 
 def aside_text(answer: str, level: str) -> Optional[str]:
@@ -362,9 +379,11 @@ def background_text(tasks) -> str:
 
 
 def status_text(text: str, limit: int = 150) -> str:
-    """The same news, short enough for the status bar."""
+    """The same news, short enough for the status bar: cut at a word, with
+    "…" (``cut_line``). Cut mid-word, "a slow server" was "a slow se…"
+    (0.6.7 bld01's acceptance test). Nothing else in it is changed."""
     flat = " ".join((text or "").split())
-    return flat if len(flat) <= limit else flat[: limit - 1] + "…"
+    return flat if len(flat) <= limit else cut_line(flat, limit - 1)
 
 
 __all__ = ["first_sentence", "reply_text", "turn_end_text", "status_text",

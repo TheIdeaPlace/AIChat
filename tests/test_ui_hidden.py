@@ -1672,6 +1672,53 @@ def _start_steering(frame, fake_runner, text="first"):
     return runner
 
 
+def test_a_queued_message_you_are_on_stays_your_row_once_it_is_sent(frame, env, fake_runner):
+    """0.6.7 bld01 (#822): on a queued message as the turn ended and it was
+    sent, you were left on the reply above it, the row's place once the
+    queued row had gone, and stayed there once your message came in under
+    it. Now its row stays as it was until the chat has your message, then
+    you're on your message, with Windows' caret too."""
+    from thechatplace.transcript import USER
+    path = add_transcript(env, "C:\\G\\Scratch", "own-1", [
+        user_text("first"), assistant_block(text_block("Working on it."), "m1")])
+    _start(frame, fake_runner)
+    assert pump(lambda: frame._chat_loaded and frame.chat_list.GetCount() == 2)
+    frame.reply_text.SetValue("second")
+    frame.on_send()
+    row = frame._chat_keys.index("queued:own-1:0")
+    frame.chat_list.SetSelection(row)
+    before = list(frame.chat_list.GetStrings())
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent("finished", text="Done."))
+    assert fake_runner.instances[-1].prompt == "second"
+    pump(lambda: False, timeout=0.5)  # the chat read after the turn lands
+    # Sent, and not in the chat yet: the same row, still yours, but no
+    # longer one that Delete or Edit acts on as queued.
+    assert list(frame.chat_list.GetStrings()) == before
+    assert frame.chat_list.GetSelection() == row
+    assert frame._chat_keys[row] == "sent:own-1"
+    assert frame._selected_queued() is None
+    assert frame._queued == {}
+    _append(path, [user_text("second")])
+    frame._refresh_chat()
+    assert pump(lambda: "sent:own-1" not in frame._chat_keys)
+    message = frame._selected_message()
+    assert message is not None and message.kind == USER and message.text == "second"
+    assert frame.chat_list.GetCount() == len(before)
+    assert _caret_with_selection(frame.chat_list)
+
+
+def test_a_queued_message_that_doesnt_go_takes_its_row_with_it(frame, env, fake_runner):
+    _start(frame, fake_runner)
+    frame.reply_text.SetValue("follow up")
+    frame.on_send()
+    frame.chat_list.SetSelection(frame._chat_keys.index("queued:own-1:0"))
+    frame._on_turn_event({"id": "own-1"}, "Hub probe",
+                         TurnEvent("finished", text="API error", is_error=True))
+    assert frame.reply_text.GetValue() == "follow up"
+    assert frame._sent_queued is None
+    assert not any(key.startswith(("queued:", "sent:")) for key in frame._chat_keys)
+
+
 def test_send_during_a_turn_queues_and_goes_when_it_ends(frame, env, fake_runner):
     _start(frame, fake_runner)
     frame.reply_text.SetValue("second")
@@ -16353,14 +16400,44 @@ def test_a_held_list_name_is_dropped_when_the_chat_is_unloaded(frame, monkeypatc
     import dataclasses
     settle(frame)
     owned = next(info for info in frame._snapshot.sessions if info.is_own)
-    frame._open = dataclasses.replace(owned, state="working")
+    frame._open = dataclasses.replace(owned, state="idle")
     frame._update_messages_label()
     monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: True)
-    frame._open.state = "idle"
+    frame._open.state = "working"
     frame._update_messages_label()  # held
+    assert frame._pending_messages_label is not None
     frame._show_no_session()
     frame._on_chat_list_left(wx.FocusEvent(wx.wxEVT_KILL_FOCUS))
     assert frame.messages_label.GetLabel() == "&Messages:"
+
+
+def test_the_messages_list_says_the_turn_is_over_at_once_while_you_are_in_it(frame, monkeypatch):
+    """0.6.7 bld01's acceptance test: with you in the list, its name said
+    "working, …" for a minute or more after the reply, while the heading said
+    idle. A change to working, or within it, still waits until you leave (a
+    focused control's new name is read again); the turn's end doesn't."""
+    import dataclasses
+    settle(frame)
+    owned = next(info for info in frame._snapshot.sessions if info.is_own)
+    frame._open = dataclasses.replace(owned, state="working", detail="")
+    frame._update_messages_label()
+    assert "(working" in frame.messages_label.GetLabel()
+    monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: True)
+    frame._open.detail = "running Bash"
+    frame._update_messages_label()  # within the turn: held
+    assert "running Bash" not in frame.messages_label.GetLabel()
+    assert "running Bash" in frame._pending_messages_label
+    frame._open.state, frame._open.detail = "idle", ""
+    frame._update_messages_label()  # the turn is over: at once
+    label = frame.messages_label.GetLabel()
+    assert "(idle" in label and "working" not in label, label
+    assert "(idle" in frame.chat_list.GetName()
+    assert frame._pending_messages_label is None
+    frame._on_chat_list_left(wx.FocusEvent(wx.wxEVT_KILL_FOCUS))
+    assert "(idle" in frame.messages_label.GetLabel()  # nothing older put back on leaving
+    frame._open.state = "working"
+    frame._update_messages_label()  # a new turn, with you still there: held
+    assert "(idle" in frame.messages_label.GetLabel()
 
 
 def test_both_replies_are_announced_when_a_message_waited(frame, env, monkeypatch):

@@ -43,7 +43,40 @@ def test_turn_end_levels():
 def test_first_sentence_and_status_text():
     assert announce.first_sentence("No full stop here") == "No full stop here"
     assert announce.first_sentence("a" * 300).endswith("…")
-    assert len(announce.status_text("x " * 200)) == 150
+    cut = announce.status_text("x " * 200)
+    assert len(cut) <= 150 and cut.endswith("x…")
+    assert announce.status_text("x" * 150) == "x" * 150  # fits: as it is
+
+
+def test_the_status_bar_cuts_at_a_word():
+    """0.6.7 bld01's acceptance test: "a test covers a slow se." Cut at a
+    word, with "…", and nothing else changed (batch 1: __init__.py kept)."""
+    text = "Fixed __init__.py. " + "A test covers a slow server " * 10
+    cut = announce.status_text(text)
+    assert cut.startswith("Fixed __init__.py.") and cut.endswith("…")
+    assert cut[:-1].rsplit(" ", 1)[1] in {"A", "test", "covers", "a", "slow", "server"}
+
+
+def test_a_reply_says_its_list_items_as_the_messages_list_does():
+    """0.6.7 bld01: the status bar kept each list item's "-" ("Summary. - First
+    point: …"); the messages list says them as sentences, without it."""
+    reply = ("## Summary\n\nThe retry timer now starts in `on_connect`.\n\n"
+             "- First point: the socket opens first.\n- Second point: a **slow** server.\n")
+    full = announce.reply_text("Count test", reply, ANNOUNCE_FULL)
+    assert full == ("Count test replied. Summary. The retry timer now starts in on_connect. "
+                    "First point: the socket opens first. Second point: a slow server.")
+    assert full.split("replied. ", 1)[1] == announce.spoken_markdown(reply, describe_code=True)
+    assert announce.reply_sentence(reply) == "Summary. The retry timer now starts in on_connect."
+    listed = "- First point: the socket opens first.\n- Second point."
+    assert announce.reply_sentence(listed) == "First point: the socket opens first."
+    summary = announce.reply_text("Count test", listed, ANNOUNCE_SUMMARY)
+    assert summary.startswith("Count test replied: First point: the socket opens first.")
+    assert "-" not in summary
+    # A code block is what it is, as in the list, in the whole reply; its
+    # first sentence keeps the short note.
+    coded = "Run this:\n\n```python\nprint(1)\n```\n"
+    assert "Code block, Python, 1 line" in announce.reply_text("QM", coded, ANNOUNCE_FULL)
+    assert announce.reply_sentence("```python\nprint(1)\n```") == "Code block omitted."
 
 
 def test_own_message_read_back_follows_the_level_and_setting():
