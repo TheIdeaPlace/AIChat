@@ -378,10 +378,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 from ..providers.muse_connection import ManagedMuseExecution
                 # History and execution stay on separate lazy hosts: neither
                 # starts Muse or requests authentication until first use.
-                # Your GitHub sign-in, only with Settings' option on, is read
-                # when the chats' Muse process starts (not for history's).
+                # Your GitHub sign-in, only with Settings' option on, goes to
+                # the chats' Muse process (not history's). The choice is taken
+                # now, so a change counts from the next start, as Settings says.
+                github_sign_in = self.speech.muse_github_sign_in
                 muse = MuseProvider(execution=ManagedMuseExecution(
-                    muse_exe, github_sign_in=lambda: self.speech.muse_github_sign_in))
+                    muse_exe, github_sign_in=lambda: github_sign_in))
                 muse.set_owned_persistence(lambda record: self.store.update(
                     record.cli_session_id, provider="muse",
                     provider_options=dict(record.provider_options)))
@@ -9288,7 +9290,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._feedback("Settings saved." + (
             " Restart The Chat Place to change which chats are listed."
             if previous_providers != (self.speech.includes_codex(), self.speech.copilot_enabled)
-            else ""))
+            else "") + (
+            # Muse Code's chat process has it, or not, until the app restarts.
+            " Restart The Chat Place for Muse Code chats to "
+            + ("use" if self.speech.muse_github_sign_in else "stop using")
+            + " your GitHub sign-in."
+            if before.muse_github_sign_in != self.speech.muse_github_sign_in else ""))
         self._express_settings_changed(before)  # Express on, off, or its count (#737)
         if (before.full_messages_in_list != self.speech.full_messages_in_list
                 and self._open is not None and self._chat_keys):

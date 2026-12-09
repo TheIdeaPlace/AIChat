@@ -39,10 +39,11 @@ from .notify import SETTING_LABEL as NOTIFY_SETTING_LABEL, SETTING_NAME as NOTIF
 #: stock label is "&Cancel" on a Mac and Linux), so it's reached with Tab.
 CHROME_SETTING_LABEL = ("Let Claude use Chrome in Claude chats on your subscription (needs "
                         "the Claude in Chrome extension; from the next turn)")
-#: Settings' GitHub sign-in for Muse Code chats. Its access key is the only
-#: free one left that's in it (N). It says plainly that the AI can read the
-#: token: Muse Code hides it in output, but not if a command encodes it.
-MUSE_GITHUB_SETTING_LABEL = ("Let Muse Code chats use my GitHub sig&n-in from this computer, "
+#: Settings' GitHub sign-in for Muse Code chats. Its access key, O, is free
+#: on Windows, the only place it's shown (GTK's OK button has O). It says
+#: plainly that the AI can read the token: Muse Code hides it in output, but
+#: not if a command encodes it.
+MUSE_GITHUB_SETTING_LABEL = ("Let Muse Code chats use my GitHub sign-in from this c&omputer, "
                              "for git and gh (the AI can read it; from the next restart)")
 #: Settings' prompt suggestions check box (#474). No access key, for the
 #: same reason as the Chrome one: every letter in it is taken.
@@ -2525,7 +2526,8 @@ class SettingsDialog(wx.Dialog):
         # so it can be turned off; Settings keeps its height for the rest.
         self._muse_github_choice = speech.muse_github_sign_in
         self.muse_github_sign_in = None
-        if speech.muse_github_sign_in or platform_paths.offers_muse_github_sign_in():
+        if sys.platform == "win32" and (speech.muse_github_sign_in
+                                        or platform_paths.offers_muse_github_sign_in()):
             self.muse_github_sign_in = wx.CheckBox(body, label=_wrapped(
                 self, MUSE_GITHUB_SETTING_LABEL,
                 self.GetClientSize().width - 20 - _check_box_glyph(self)))

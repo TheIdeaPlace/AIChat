@@ -2837,7 +2837,7 @@ _GITHUB_TOKEN = re.compile(r"(?:gh[opusr]_[A-Za-z0-9]{30,250}|github_pat_[A-Za-z
 #: config file is written. Scoped to github.com, so the token is never
 #: offered to another host a command names; it answers only git's "get".
 _GITHUB_GIT_HELPER = ('!f() { test "$1" = get || return 0; '
-                      'echo username=x-access-token; echo "password=$GH_TOKEN"; }; f')
+                      'echo username=x-access-token; echo "password=${GH_TOKEN:-$GITHUB_TOKEN}"; }; f')
 
 
 def _read_windows_credential(target: str) -> Optional[bytes]:
@@ -2903,19 +2903,22 @@ def muse_execution_environment(*, github_sign_in: bool = False, environ=None,
     OpenSSL works (checked with Muse Code 1.4.28, December 2026). So git gets
     OpenSSL always. That account's Credential Manager is empty too, so with
     Settings' option on, your own GitHub token goes in as GH_TOKEN (which gh
-    reads), with a git helper for github.com that reads it. A GH_TOKEN you
-    set yourself is kept. History and sign-in checks never get any of this.
+    reads), with a git helper for github.com that reads it. A GH_TOKEN or
+    GITHUB_TOKEN you set yourself is kept, and used instead: gh reads GH_TOKEN
+    first, so setting it would override yours. The helper is added only if
+    the token in use looks like a GitHub token, as the helper writes it into
+    git's credential answer. History and sign-in checks never get any of this.
     """
     env = muse_child_environment(environ)
     if not (sys.platform == "win32" if windows is None else windows):
         return env
     config = [("http.sslBackend", "openssl")]
     if github_sign_in:
-        if not env.get("GH_TOKEN"):
+        if not (env.get("GH_TOKEN") or env.get("GITHUB_TOKEN")):
             token = (read_token or read_github_token)()
             if token:
                 env["GH_TOKEN"] = token
-        if env.get("GH_TOKEN"):
+        if _GITHUB_TOKEN.fullmatch(env.get("GH_TOKEN") or env.get("GITHUB_TOKEN") or ""):
             config += [("credential.https://github.com.helper", ""),
                        ("credential.https://github.com.helper", _GITHUB_GIT_HELPER)]
     try:
@@ -2991,25 +2994,26 @@ def _verify_muse_history_executable(executable: str) -> None:
         raise OSError("Muse Code did not report a supported 1.x version.")
 
 
-def start_muse_history_server(executable: Optional[str] = None) -> CodexServerProcess:
-    """Start Muse's history protocol only after bounded native verification."""
+def _verified_muse(executable: Optional[str]) -> str:
+    """The Muse binary to start, after bounded native verification."""
     selected = executable or find_muse().path
     if not selected:
         raise OSError("Install Muse Code, then restart The Chat Place.")
     selected = str(selected)
     _verify_muse_history_executable(selected)
-    return start_muse_server(selected)
+    return selected
+
+
+def start_muse_history_server(executable: Optional[str] = None) -> CodexServerProcess:
+    """Start Muse's history protocol only after bounded native verification."""
+    return start_muse_server(_verified_muse(executable))
 
 
 def start_muse_execution_server(executable: Optional[str] = None, *,
                                 github_sign_in: bool = False) -> CodexServerProcess:
     """Start the Muse process that runs chats, verified as history's is, with
     git's OpenSSL setting and, if chosen, your GitHub sign-in."""
-    selected = executable or find_muse().path
-    if not selected:
-        raise OSError("Install Muse Code, then restart The Chat Place.")
-    selected = str(selected)
-    _verify_muse_history_executable(selected)
+    selected = _verified_muse(executable)
     return start_muse_server(
         selected, env=muse_execution_environment(github_sign_in=github_sign_in))
 

@@ -72,6 +72,18 @@ All in `platform_paths` (`muse_execution_environment`,
   share that one process, so the setting is for all of them, and a change
   counts from the next start (the label says "from the next restart").
 
+## Known limitation: OpenSSL for every chat
+
+The OpenSSL setting overrides `http.sslBackend=schannel`, which is Git for
+Windows' installer default. In the sandbox schannel always fails, so the
+override is needed. Muse's Unrestricted profile reports "filesystem
+unrestricted", though, and probably runs commands as the user, where schannel
+works. Someone whose company's root certificate is only in the Windows
+certificate store could then lose git over HTTPS in an Unrestricted chat.
+Doug chose to keep OpenSSL for every chat (2026-12-09). Not live-checked:
+running a Muse turn on `:unrestricted` with approvals off needs a person's
+go-ahead.
+
 ## Later
 
 - A per-chat choice needs a second Muse process for chats with the sign-in.

@@ -3444,7 +3444,7 @@ setting moves straight to it.
 - **Include GitHub Copilot CLI chats (preview; restart required)** (Alt+I): shown only once
   Copilot CLI is installed or has saved a session on your computer. Off at first. Restart for a
   change to count.
-- **Let Muse Code chats use my GitHub sign-in from this computer, for git and gh (the AI can read it; from the next restart)** (Alt+N): Windows only, shown once Muse Code is installed. Off at first. Restart for a
+- **Let Muse Code chats use my GitHub sign-in from this computer, for git and gh (the AI can read it; from the next restart)** (Alt+O): Windows only, shown once Muse Code is installed. Off at first. Restart for a
   change to count. See Troubleshooting, Muse Code, for what it gives the AI.
 - **Let agent conversations hand replies across automatically** (Alt+G): off at first. With it
   on, each agent conversation can choose automatic hand-offs.
@@ -4092,7 +4092,7 @@ get this.
 **`git` or `gh` in a Muse Code chat isn't signed in to GitHub.** The separate account can't see
 your Windows Credential Manager, where `gh` and Git Credential Manager keep your GitHub sign-in.
 To let the Muse Code chats you start here use it, turn on
-**Let Muse Code chats use my GitHub sign-in from this computer** in Tools, Settings (Alt+N),
+**Let Muse Code chats use my GitHub sign-in from this computer** in Tools, Settings (Alt+O),
 then restart The Chat Place. It reads
 your GitHub CLI sign-in (`gh auth login`), or else Git Credential Manager's, and gives it to
 those chats, so `gh` and `git` work on GitHub as you. Git gets it only for github.com, never for

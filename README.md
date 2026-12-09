@@ -2067,7 +2067,7 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   other sites. The account also can't see your Windows Credential Manager, where `gh` and
   Git Credential Manager keep your GitHub sign-in. To let Muse Code chats use that sign-in,
   turn on **Let Muse Code chats use my GitHub sign-in from this computer** in Tools,
-  Settings (Alt+N; Windows only, shown once Muse Code is installed), then restart The Chat
+  Settings (Alt+O; Windows only, shown once Muse Code is installed), then restart The Chat
   Place. It's off until you turn it on. The Chat Place then reads your GitHub CLI sign-in
   (`gh auth login`), or else Git Credential Manager's, and gives it to the Muse Code chats
   it starts, so `gh` and `git` work for github.com as you; Git gets it only for github.com,

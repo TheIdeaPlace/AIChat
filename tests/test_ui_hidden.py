@@ -8,6 +8,7 @@ import ctypes
 import dataclasses
 import json
 import os
+import sys
 import threading
 import time
 
@@ -8622,6 +8623,7 @@ def test_settings_access_keys_are_all_different(frame, env, monkeypatch):
     from thechatplace.ui.dialogs import SettingsDialog
     # Every optional control shown, so none is missed.
     monkeypatch.setattr(platform_paths, "copilot_has_sessions", lambda: True)
+    monkeypatch.setattr(platform_paths, "offers_muse_github_sign_in", lambda: True)
     dialog = SettingsDialog(frame, frame.speech, speech.default_options(),
                             clear_recent=lambda: None)
     try:
@@ -14564,9 +14566,11 @@ def test_copilot_setting_shows_once_copilot_has_sessions(frame, env, sessions, e
 def test_muse_github_sign_in_setting_shows_where_it_can_work(frame, monkeypatch,
                                                              offered, enabled, shown):
     """Only on Windows with Muse Code installed, or already on so it can be
-    turned off; off until turned on, and its label says the AI can read it."""
+    turned off; off until turned on, and its label says the AI can read it.
+    Never elsewhere: its access key (O) is GTK's OK button's there."""
     from thechatplace.ui.dialogs import SettingsDialog
     monkeypatch.setattr(platform_paths, "offers_muse_github_sign_in", lambda: offered)
+    shown = shown and sys.platform == "win32"
     settings = speech.SpeechSettings()
     settings.muse_github_sign_in = enabled
     dialog = SettingsDialog(frame, settings, speech.default_options())
@@ -14581,6 +14585,27 @@ def test_muse_github_sign_in_setting_shows_where_it_can_work(frame, monkeypatch,
             assert dialog.get_settings().muse_github_sign_in == (not enabled)
     finally:
         dialog.Destroy()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the option is Windows-only")
+@pytest.mark.parametrize("change", [False, True])
+def test_changing_muse_github_sign_in_says_it_needs_a_restart(frame, monkeypatch, change):
+    """Read when the app starts, so a change counts from the next start, and
+    you hear so (the label says it too)."""
+    from thechatplace.ui import main_frame
+    monkeypatch.setattr(platform_paths, "offers_muse_github_sign_in", lambda: True)
+    heard = []
+    monkeypatch.setattr(frame, "_feedback", lambda text, *a, **k: heard.append(text))
+
+    class Picks(main_frame.SettingsDialog):
+        def ShowModal(self):
+            if change:
+                self.muse_github_sign_in.SetValue(not self.muse_github_sign_in.GetValue())
+            return wx.ID_OK
+    monkeypatch.setattr(main_frame, "SettingsDialog", Picks)
+    frame.on_settings()
+    said = " ".join(heard)
+    assert ("GitHub sign-in" in said and "Restart" in said) is change
 
 
 @pytest.mark.parametrize("enabled", [False, True])

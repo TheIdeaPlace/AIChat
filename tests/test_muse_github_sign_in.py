@@ -113,7 +113,7 @@ def test_sign_in_on_passes_the_token_and_a_git_helper_that_reads_it():
     # the sandbox; the helper reads the variable, never holds the token, and
     # answers only git's "get" (not "store" or "erase").
     assert helpers[0] == ""
-    assert len(helpers) == 2 and "$GH_TOKEN" in helpers[1] and FAKE not in helpers[1]
+    assert len(helpers) == 2 and "${GH_TOKEN:-$GITHUB_TOKEN}" in helpers[1] and FAKE not in helpers[1]
     assert '"$1" = get' in helpers[1]
 
 
@@ -126,8 +126,28 @@ def test_sign_in_on_with_no_token_found_adds_only_the_ssl_fix():
 def test_a_gh_token_you_set_yourself_wins():
     env = build({"GH_TOKEN": OTHER}, github_sign_in=True)
     assert env["GH_TOKEN"] == OTHER
-    assert any(key == "credential.https://github.com.helper" and "$GH_TOKEN" in value
+    assert any(key == "credential.https://github.com.helper" and "${GH_TOKEN:-$GITHUB_TOKEN}" in value
                for key, value in git_config(env))
+
+
+def test_a_github_token_you_set_yourself_wins_too():
+    """gh reads GH_TOKEN before GITHUB_TOKEN: setting GH_TOKEN from
+    Credential Manager would quietly replace the token you chose."""
+    env = build({"GITHUB_TOKEN": OTHER}, github_sign_in=True,
+                token=FAKE)
+    assert "GH_TOKEN" not in env and env["GITHUB_TOKEN"] == OTHER
+    helper = [value for key, value in git_config(env)
+              if key == "credential.https://github.com.helper"][-1]
+    assert "${GH_TOKEN:-$GITHUB_TOKEN}" in helper
+
+
+@pytest.mark.parametrize("name", ["GH_TOKEN", "GITHUB_TOKEN"])
+def test_a_token_of_yours_not_shaped_like_one_gets_no_git_helper(name):
+    """The helper writes it into git's credential answer, where a newline
+    would add lines of its own; yours stays in the environment as before."""
+    env = build({name: OTHER + "\nhost=elsewhere.example"}, github_sign_in=True)
+    assert git_config(env) == [("http.sslBackend", "openssl")]
+    assert "GH_TOKEN" not in env or name == "GH_TOKEN"
 
 
 def test_existing_git_config_entries_are_kept_and_appended_to():
