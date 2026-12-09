@@ -719,7 +719,7 @@
    ],
    "capture": "PrintWindow",
    "problems": [],
-   "about": "View, Lists: Decisions"
+   "about": "Tools, Lists: Decisions"
   },
   "main-codex": {
    "kind": "window",
@@ -1657,7 +1657,7 @@
    ],
    "capture": "PrintWindow",
    "problems": [],
-   "about": "View, Subagents: one finished subagent and one at work"
+   "about": "Tools, Subagents: one finished subagent and one at work"
   },
   "subagent-chat": {
    "kind": "dialog",
@@ -2167,7 +2167,7 @@
    "kind": "window",
    "png": "main-express-light-100.png",
    "json": "main-express-light-100.json",
-   "title": "Express â€” The Chat Place",
+   "title": "Express — The Chat Place",
    "class": "MainFrame",
    "size": [
     1000,

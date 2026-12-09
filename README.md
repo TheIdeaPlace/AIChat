@@ -572,13 +572,14 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   chats and terminal chats, even while a turn is running (it answers from what the chat holds so
   far), but not Cowork chats or kept copies. Type in **Your question** (Enter starts a new line)
   and press Ctrl+Enter or **Ask**; you hear "Asking Claude." The answer appears in the
-  **Answer** box (Alt+W), read by line, focus moves there, and it's read out as a reply is, by
-  your announcement level. Ask again as often as you like: **Questions and answers** (Alt+N)
+  **Answer** box (Alt+W), read by line, in words without markdown marks (a code block says what
+  it is, with its code on the lines after), focus moves there, and it's read out as a reply is,
+  by your announcement level. Ask again as often as you like: **Questions and answers** (Alt+N)
   lists each one, newest last; arrowing shows each in the Answer box and Enter goes there. Each
   new question is sent with the newest 20 earlier answers, a long one shortened, so follow-ups
   work, and a chat's newest 50 questions stay listed until you quit the app (in memory only) or
   choose **Clear List** (Alt+R).
-  **Copy Answer** (Alt+C) copies the selected answer. While Claude is answering, Ask becomes
+  **Copy Answer** (Alt+C) copies the selected answer as it was written. While Claude is answering, Ask becomes
   **Stop**, and Escape stops it; otherwise Escape closes. Claude answers in a copy of the
   conversation that is never saved, with the same model as the chat, and can read files in its
   folder and the chat's More folders (Read, Grep and Glob only; no commands, skills, edits, hooks
@@ -2349,7 +2350,9 @@ turn's reply has been announced, it sends the message. More messages sent while 
 join it, and they go together as one message. Each queued message is at the end of the
 messages list as "Queued: …": Delete removes it, and its context menu has Send Now (Ctrl+Enter:
 Claude stops what it's doing and answers it straight away, in the same turn), Edit Queued Message
-(back into the message box, to change and send again) and Remove Queued Message. Turn status
+(back into the message box, to change and send again) and Remove Queued Message. If you're on
+a queued message when it's sent, its row stays where it is until the chat has your message, then
+you're on your message. Turn status
 (Ctrl+Shift+T) says when a message is queued. If the turn fails, or you press Stop, the queued text goes back in the message box
 instead, ahead of anything typed since, with the cursor left at the end. While one of
 The Chat Place's sessions is loaded, Send and Stop are never disabled, so from the message box, Tab

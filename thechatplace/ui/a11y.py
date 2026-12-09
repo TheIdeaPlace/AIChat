@@ -25,6 +25,10 @@ def set_row_text(listbox, row: int, text: str) -> None:
     other control, or any other system, just has its text set."""
     last = (wx.Platform == "__WXMSW__" and isinstance(listbox, wx.ListBox)
             and row < listbox.GetSelection() == listbox.GetCount() - 1)
+    if isinstance(listbox, wx.ListBox) and row == listbox.GetSelection():
+        # wx selects a rewritten selected row again, which reports focus on
+        # it: nothing more to report for its new place (``delete_rows``).
+        listbox._hub_row_moved = None
     if not last:
         listbox.SetString(row, text)
         return
@@ -39,29 +43,45 @@ def set_row_text(listbox, row: int, text: str) -> None:
 
 def delete_rows(listbox, rows) -> None:
     """``rows`` taken out of ``listbox``, with Windows' caret kept on the
-    selected row, so there's no focus change and a screen reader doesn't read
-    your row again. A row deleted above yours leaves the caret on the row
+    selected row, so the focus never moves to another row; your row is
+    reported once at its new place (last paragraph). A row deleted above yours leaves the caret on the row
     below it (``select_row``); selecting yours again puts it right but sends
     a focus event. With yours the last row, Windows keeps the caret on it. So
     the rows below yours come out first, then the ones above go, and the ones
     below go back: Windows says rows went and came, never that the focus
     moved. Measured on a focused list on CI, events and Down included
-    (``test_a_row_gone_from_above_sends_no_focus_event``). Windows' own list
-    view sends no focus event either when a row above the focused one goes
-    (measured once, on a throwaway CI branch, #741).
+    (``test_a_row_gone_from_above_sends_one_focus_event_for_its_new_place``).
+    Windows' own list view sends no focus event either when a row above the
+    focused one goes (measured once, on a throwaway CI branch, #741); but
+    see the last paragraph.
 
     For lists without client data: the rows below yours come back as their
     text alone.
 
     If the selected row itself goes, or on another system, the rows are just
-    deleted, and the caller selects (``select_row``)."""
+    deleted, and the caller selects (``select_row``).
+
+    Rows gone from above yours give your row a new number, its child id in
+    MSAA, with no event to say so: NVDA kept the old one, and its say-line
+    read the row now there, the one below yours (0.6.7 bld01's acceptance
+    test, #822). So focus is reported again on your row at its new number,
+    once, by the ``select_row`` every caller makes after its other row
+    writes (``_focus_row_again``): reported here, before your own row is
+    rewritten in the same refresh, it would be read twice, once perhaps with
+    the old text. If your row is rewritten (``set_row_text``), wx selects it
+    again, which reports focus itself, so nothing more is reported. So a
+    caller must call ``select_row`` on your row once its writes are done."""
     going = set(rows)
+    listbox._hub_row_moved = None  # nothing owed from an earlier call
     on = listbox.GetSelection()
     last = listbox.GetCount() - 1
-    if (wx.Platform != "__WXMSW__" or not isinstance(listbox, wx.ListBox)
-            or on in (wx.NOT_FOUND, last) or on in going or not any(r < on for r in going)):
+    windows = wx.Platform == "__WXMSW__" and isinstance(listbox, wx.ListBox)
+    above = sum(1 for r in going if r < on) if on != wx.NOT_FOUND and on not in going else 0
+    if not windows or on in (wx.NOT_FOUND, last) or on in going or not above:
         for row in sorted(going, reverse=True):
             listbox.Delete(row)
+        if windows and above:
+            listbox._hub_row_moved = on - above  # yours was the last row
         return
     below = [listbox.GetString(row) for row in range(on + 1, last + 1) if row not in going]
     top = listbox.GetTopItem()
@@ -79,6 +99,46 @@ def delete_rows(listbox, rows) -> None:
         listbox.SetFirstItem(min(max(0, first), listbox.GetCount() - 1))
     finally:
         listbox.Thaw()
+    listbox._hub_row_moved = on - above
+
+
+def _focus_row_again(listbox, row: int) -> None:
+    """Focus reported on ``row`` of a focused Windows list box, whose number
+    has just changed under the caret (``delete_rows``): EVENT_OBJECT_FOCUS
+    for its new child id, as MSAA asks when the focused object changes, and
+    the list's accFocus answering that child until the focus leaves the
+    list (``ListAccessible.focus_row``). Only when the caret is on ``row``,
+    as it is after ``delete_rows``: never focus reported where it isn't."""
+    if wx.Window.FindFocus() is not listbox or listbox.GetSelection() != row:
+        return
+    if platform_paths.list_box_caret(listbox.GetHandle()) not in (None, row):
+        return
+    accessible = getattr(listbox, "_hub_accessible", None)
+    if isinstance(accessible, ListAccessible):
+        accessible.focus_row(row + 1)
+    try:
+        wx.Accessible.NotifyEvent(wx.ACC_EVENT_OBJECT_FOCUS, listbox, wx.OBJID_CLIENT, row + 1)
+    except (NotImplementedError, AttributeError):
+        pass
+
+
+def set_rows(listbox, lines, row: int) -> None:
+    """``listbox`` made ``lines``, all at once, with ``row`` selected, once:
+    every list's way of writing all its rows. On a focused Windows list box
+    that tells a screen reader of the new rows and of focus and selection on
+    ``row``, and nothing else: no focus on the first row first, whichever
+    row it is and whatever was there before (measured on CI,
+    ``test_set_rows_tells_of_one_row``). Selecting one row and then another,
+    as some lists did (a subagent's conversation on Ctrl+T, #828), is two
+    focus changes, each read.
+
+    What this can't help: a focus event sent for a row a moment before its
+    text changes may be read by the screen reader after, as the new text
+    ("not selected", if that row isn't the one selected now). That's what
+    focusing a "Loading..." row that's replaced at once does."""
+    listbox.Set(list(lines))
+    if lines:
+        listbox.SetSelection(row)
 
 
 def select_row(listbox, row: int) -> None:
@@ -90,11 +150,18 @@ def select_row(listbox, row: int) -> None:
     alone says all is well. Selecting the same row again puts the caret back;
     LB_SETCARETINDEX does nothing to a single-selection list box. All measured
     on CI (``test_select_row_puts_windows_caret_back``). GTK and a Mac have no
-    such caret: there only the selection is looked at (#634)."""
+    such caret: there only the selection is looked at (#634).
+
+    After ``delete_rows`` gave your row a new number, with nothing else
+    reporting focus on it since, focus is reported on it here, once."""
+    moved = getattr(listbox, "_hub_row_moved", None)
+    listbox._hub_row_moved = None
     if listbox.GetSelection() == row:
         caret = (platform_paths.list_box_caret(listbox.GetHandle())
                  if isinstance(listbox, wx.ListBox) else None)
         if caret is None or caret == row:
+            if moved == row:
+                _focus_row_again(listbox, row)
             return
     listbox.SetSelection(row)
 
@@ -429,6 +496,25 @@ class ListAccessible(wx.Accessible):
         #: The list's description (``set_list_description``): a hint such as
         #: "Delete removes one", read after its name and role, never in it.
         self._description = ""
+        #: The row (child id) focus was reported on again after its number
+        #: changed (``focus_row``), or None.
+        self._focus_child = None
+        self._forgets = False
+
+    def focus_row(self, child: int) -> None:
+        """Focus has been reported on row ``child`` (1 up), whose number has
+        just changed under the caret (``a11y._focus_row_again``): accFocus says
+        that row from now, as it's the focused object, until the focus or the
+        selection moves. Then it's the list again, as on arriving (#616)."""
+        self._focus_child = child
+        window = self.GetWindow()
+        if window and not self._forgets:
+            self._forgets = True
+            window.Bind(wx.EVT_KILL_FOCUS, self._forget_row)
+
+    def _forget_row(self, event) -> None:
+        event.Skip()
+        self._focus_child = None
 
     def GetDescription(self, childId):
         if not childId and self._description:
@@ -489,9 +575,18 @@ class ListAccessible(wx.Accessible):
 
         wxPython calls this with no arguments and takes (status, child id, child accessible),
         whatever its docstring says; the accessible itself is what wx gives as CHILDID_SELF.
-        Checked through oleacc's accFocus in the test VM: 0 with focus, the row's id without."""
+        Checked through oleacc's accFocus in the test VM: 0 with focus, the row's id without.
+
+        After focus was reported on a row again (``focus_row``), that row, while it's still the
+        selected one and the list still has the focus."""
         if self._has_focus():
+            child = self._focus_child
+            window = self.GetWindow()
+            if child is not None and window and window.GetSelection() + 1 == child:
+                return (wx.ACC_OK, child, None)
+            self._focus_child = None
             return (wx.ACC_OK, 0, self)
+        self._focus_child = None
         return (wx.ACC_NOT_IMPLEMENTED, 0, None)
 
 

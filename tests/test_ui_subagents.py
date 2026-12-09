@@ -380,6 +380,52 @@ def test_hiding_tool_activity_on_a_tool_row_stays_near_it(frame, env, tmp_path):
         dialog.Destroy()
 
 
+def test_ctrl_t_selects_your_row_once(frame, env, tmp_path, monkeypatch):
+    """#828: Ctrl+T wrote every row, selected the last, then yours: two
+    selections, and the row read twice. Now one, on yours."""
+    dialog, _path, _said = _conversation_dialog(frame, tmp_path, _reviewer_records())
+    try:
+        dialog.list.SetSelection(0)
+        chosen = dialog.selected()
+        selected = []
+        real = dialog.list.SetSelection
+        monkeypatch.setattr(dialog.list, "SetSelection",
+                            lambda row: (selected.append(row), real(row)))
+        dialog.set_activity(True)
+        assert selected == [0] and dialog.selected() is chosen
+        selected.clear()
+        dialog.set_activity(False)
+        assert selected == [0] and dialog.selected() is chosen
+    finally:
+        dialog.Destroy()
+
+
+def test_closing_a_conversation_leaves_lists_row_alone(frame, tmp_path, monkeypatch):
+    """#828: closing a subagent's conversation back to Lists rebuilt the list,
+    selected its first row and then yours, and set the focus again: the row
+    was read twice. Now the rows are only rewritten where they changed, and
+    yours, already selected, and the focus, already back, are left alone."""
+    asked = []
+    dialog = _two_subagents(frame, tmp_path, lambda *a: asked.append(a))
+    try:
+        page = dialog.current()
+        page.list.SetSelection(1)
+        page.show_selected()
+        page.read_conversation()
+        _sub, _parent, closed, _still_on = asked[0]
+        calls = []
+        for name in ("SetSelection", "Set", "SetFocus"):
+            real = getattr(page.list, name)
+            monkeypatch.setattr(page.list, name,
+                                lambda *a, n=name, r=real: (calls.append(n), r(*a)))
+        monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: page.list))
+        closed()
+        assert calls == [] and page.list.GetSelection() == 1
+        assert page.selected().subagent.agent_id == "a2"
+    finally:
+        dialog.Destroy()
+
+
 def test_hiding_tool_activity_with_nothing_before_the_row_goes_to_the_first(frame, env, tmp_path):
     records = [assistant_block(tool_use_block("Bash", {"command": "ls"}, "tb0"), "s0",
                                timestamp=_at(0)),

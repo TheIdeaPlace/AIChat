@@ -30,7 +30,7 @@ from . import gtk_a11y, mac_a11y
 from .sizes import SCREEN_MARGIN, dialog_size, dip, dip_width, screen_area
 from .typing_box import TypingBox
 from .a11y import (refresh_list_item, set_accessible_name, set_list_description,
-                   set_list_items_accessible, set_row_text)
+                   select_row, set_list_items_accessible, set_row_text, set_rows)
 from .notify import SETTING_LABEL as NOTIFY_SETTING_LABEL, SETTING_NAME as NOTIFY_SETTING_NAME
 
 #: Settings' Claude in Chrome check box (#319). The note Claude is given
@@ -4932,14 +4932,17 @@ class SessionColumnsDialog(wx.Dialog):
     def __init__(self, parent, fields, sample, say, columns=None, defaults=None, clean=None,
                  title="Session List Columns", intro=None,
                  preview_label="&Preview of the selected session's line:", line=None,
-                 required=()):
+                 required=(), on_ok=None):
         """``fields``: the shown column ids, in order. ``sample``: the
         session whose row the preview shows. ``say(text)`` speaks.
         Another list's columns (Express's, #737): ``columns`` its (id, name)
         pairs, ``defaults`` and ``clean`` its default and clean-up,
         ``line(sample, fields)`` its row, and its own ``title``, ``intro``
         and ``preview_label``. ``required``: columns that can't be removed
-        (the messages list's Message)."""
+        (the messages list's Message). ``on_ok(fields)``: called as OK is
+        pressed, before the dialog closes, so rows rewritten for the new
+        columns are written before the focus goes back to them (#857)."""
+        self._on_ok = on_ok
         super().__init__(parent, title=title, size=dialog_size(parent, 640, 560),
                          style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
         self._columns = list(columns) if columns is not None else list(FIELDS)
@@ -5009,6 +5012,7 @@ class SessionColumnsDialog(wx.Dialog):
         buttons = wx.StdDialogButtonSizer()
         ok = wx.Button(self, wx.ID_OK, "OK")
         ok.SetDefault()
+        ok.Bind(wx.EVT_BUTTON, self._ok_pressed)
         buttons.AddButton(ok)
         buttons.AddButton(wx.Button(self, wx.ID_CANCEL, "Cancel"))
         buttons.Realize()
@@ -5038,6 +5042,11 @@ class SessionColumnsDialog(wx.Dialog):
     def fields(self):
         """The shown column ids, in the order they're read."""
         return list(self._shown)
+
+    def _ok_pressed(self, event):
+        event.Skip()  # the dialog closes as ever
+        if self._on_ok is not None:
+            self._on_ok(self.fields())
 
     def _not_shown(self):
         return [f for f in self._ids if f not in self._shown]
@@ -6123,22 +6132,34 @@ class ListsPage(wx.Panel):
         self.list.Bind(wx.EVT_KEY_DOWN, self._on_list_key)
         self.list.Bind(wx.EVT_CHAR, self._on_list_char)
 
-    def fill(self, items):
-        """New items (when the dialog opens, or for a new scope)."""
+    def fill(self, items, keep=None):
+        """New items (when the dialog opens, or for a new scope). ``keep``:
+        a test for the item to stay on, when it's still there."""
         self.items = list(items)
-        self.apply_filter()
+        self.apply_filter(keep)
 
-    def apply_filter(self):
+    def apply_filter(self, keep=None):
         typed = self.filter.GetValue()
         self.shown = [item for item in self.items if item.matches(typed)]
         if self.shown:
-            self.list.Set([item.row for item in self.shown])
+            rows = [item.row for item in self.shown]
         elif self.items:
-            self.list.Set([f"No {lists.NOUNS[self.category]} match."])
+            rows = [f"No {lists.NOUNS[self.category]} match."]
         else:
-            self.list.Set([self.owner.unavailable.get(self.category)
-                           or lists.empty_text(self.category, self.owner.scope)])
-        self.list.SetSelection(0)
+            rows = [self.owner.unavailable.get(self.category)
+                    or lists.empty_text(self.category, self.owner.scope)]
+        row = next((i for i, item in enumerate(self.shown) if keep(item)), 0) if keep else 0
+        if keep is not None and len(rows) == self.list.GetCount():
+            # Built again on the row you're on, as a subagent's conversation
+            # closes back here (#828): only the rows that changed are
+            # written, and yours is selected again only if it isn't already.
+            # Set and selecting its first row, then yours, read it twice.
+            for index, text in enumerate(rows):
+                if self.list.GetString(index) != text:
+                    set_row_text(self.list, index, text)
+            select_row(self.list, row)
+        else:
+            set_rows(self.list, rows, row)
         label = lists.count_text(self.category, len(self.shown), len(self.items))
         self.list_label.SetLabel(f"&List: {label}:")
         # VoiceOver's name for the list; JAWS and NVDA read the label.
@@ -6206,12 +6227,12 @@ class ListsPage(wx.Panel):
             if not self:
                 return
             # It may have finished meanwhile: its row says how it stands now.
-            self.owner.rebuild(self.category)
-            rows = [i.subagent.agent_id if i.subagent else None for i in self.shown]
-            if chosen in rows:
-                self.list.SetSelection(rows.index(chosen))
-                self.show_selected()
-            self.list.SetFocus()
+            # Rebuilt on the same subagent, and the focus put back only if
+            # Windows hasn't already: each again read the row twice (#828).
+            self.owner.rebuild(self.category, keep=lambda i: (
+                i.subagent is not None and i.subagent.agent_id == chosen))
+            if wx.Window.FindFocus() is not self.list:
+                self.list.SetFocus()
 
         def still_on():
             # The row, not the focus: moving to Details on it is still asking
@@ -6389,12 +6410,13 @@ class ListsDialog(wx.Dialog):
             page.fill(self._built[key])
         self._label_kinds()
 
-    def rebuild(self, category: str):
-        """Build one kind again, for the current scope, keeping its filter."""
+    def rebuild(self, category: str, keep=None):
+        """Build one kind again, for the current scope, keeping its filter;
+        ``keep`` as for ``ListsPage.fill``."""
         for page in self.pages:
             if page.category == category:
                 self._built[(category, self.scope)] = self._build(category, self.scope)
-                page.fill(self._built[(category, self.scope)])
+                page.fill(self._built[(category, self.scope)], keep)
         self._label_kinds()
 
     def _label_kinds(self):

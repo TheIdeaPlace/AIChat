@@ -77,6 +77,25 @@
    "selection": 0
   },
   {
+   "class": "Button",
+   "name": "button",
+   "label": "&Add",
+   "rect": [
+    8,
+    340,
+    75,
+    23
+   ],
+   "best": [
+    75,
+    23
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
    "class": "StaticText",
    "name": "staticText",
    "label": "&Shown columns, in the order they're read:",
@@ -119,25 +138,6 @@
     "Cost (what a reply on API credits cost)"
    ],
    "selection": 0
-  },
-  {
-   "class": "Button",
-   "name": "button",
-   "label": "&Add",
-   "rect": [
-    8,
-    340,
-    75,
-    23
-   ],
-   "best": [
-    75,
-    23
-   ],
-   "depth": 0,
-   "parent": -1,
-   "enabled": true,
-   "problems": []
   },
   {
    "class": "Button",

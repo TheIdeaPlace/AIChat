@@ -2270,15 +2270,16 @@ chats.
 
 - Type in **Your question** (Alt+Q). Enter starts a new line; **Ctrl+Enter** asks, as does
   **Ask** (Alt+A). You hear which provider is answering, such as "Asking Codex."
-- The answer appears in the **Answer** box (Alt+W), focus moves there to read it by line, and it's
-  read out as a reply is, by your announcement level.
+- The answer appears in the **Answer** box (Alt+W), in words without markdown marks (a code
+  block says what it is, with its code on the lines after). Focus moves there to read it by line,
+  and it's read out as a reply is, by your announcement level.
 - Ask as many questions as you like. **Questions and answers** (Alt+N) lists them, newest last;
   arrowing shows each one in the Answer box, and Enter takes you there. Each new question is
   sent with the newest 20 earlier answers, a long one shortened, so you can ask a follow-up such
   as "what did you mean by that?".
 - A chat's newest 50 questions stay listed when you close the dialog and come back, until you
   quit The Chat Place. They're kept in memory only, never saved. **Clear List** (Alt+R) removes them.
-- **Copy Answer** (Alt+C) copies the selected answer.
+- **Copy Answer** (Alt+C) copies the selected answer as it was written.
 - While the provider is answering, Ask becomes **Stop** (Alt+S), and Escape stops it too. Otherwise
   Escape, or Close, closes the dialog.
 

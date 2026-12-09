@@ -692,6 +692,66 @@ def test_express_columns_leaves_focus_that_is_already_back(frame, env, monkeypat
     assert focus["window"] is frame.session_list and not focus["set"]
 
 
+def test_express_columns_ok_writes_the_rows_before_the_dialog_closes(frame, env, monkeypatch,
+                                                                     focus):
+    """#857: the rows were written after OK, under the focus Windows had put
+    back, and JAWS read your row twice. They're written as OK is pressed,
+    while the dialog has the focus, and not again after."""
+    from thechatplace.ui import dialogs
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    row = row_of(frame, "Blocked one")
+    seen = {}
+
+    def show(self):
+        focus["window"] = self.shown
+        self._shown = ["title", "status"]
+        event = wx.CommandEvent(wx.wxEVT_BUTTON, wx.ID_OK)
+        self._ok_pressed(event)
+        seen["during"] = frame.chat_list.GetString(row)
+        focus["window"] = frame.chat_list  # Windows puts it back as it closes
+        return wx.ID_OK
+    monkeypatch.setattr(dialogs.SessionColumnsDialog, "ShowModal", show)
+    written = []
+    real = frame._express_fill
+    monkeypatch.setattr(frame, "_express_fill", lambda **kw: (written.append(kw), real(**kw)))
+    frame.on_session_columns()
+    assert seen["during"].startswith("Blocked one")
+    assert seen["during"] == frame.chat_list.GetString(row)
+    assert written == [{"frozen": True}]  # once, as OK was pressed
+    assert frame.speech.express_fields == ["title", "status"]
+    assert focus["window"] is frame.chat_list
+    assert env["feedback"][-1].startswith("Express columns saved.")
+
+
+@pytest.mark.parametrize("back", [True, False], ids=["windows-put-it-back", "nowhere"])
+def test_express_reply_leaves_focus_already_back_alone(frame, env, monkeypatch, focus, back):
+    """#805: after R, the list was given the focus again even when Windows
+    had already put it back, which can read the row twice."""
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    row_of(frame, "Blocked one")
+    monkeypatch.setattr(frame, "_can_edit", lambda info: True)
+
+    class Reply:
+        def __init__(self, *args, **kwargs):
+            self.text = None
+
+        def ShowModal(self):
+            focus["set"][:] = []
+            focus["window"] = frame.chat_list if back else None
+            return wx.ID_CANCEL
+
+        def Destroy(self):
+            pass
+    monkeypatch.setattr(express_ui, "ExpressReplyDialog", Reply)
+    frame.express_reply()
+    assert focus["window"] is frame.chat_list
+    assert focus["set"] == ([] if back else ["chat_list"])
+
+
 def test_express_columns_goes_to_express_when_where_it_opened_is_hidden(frame, env, monkeypatch,
                                                                         focus):
     replies(env)
@@ -1290,15 +1350,16 @@ def test_deleting_the_selected_row_leaves_it_to_the_caller(frame, env):
 
 
 @pytest.mark.skipif(wx.Platform != "__WXMSW__", reason="Windows' accessibility events")
-def test_a_row_gone_from_above_sends_no_focus_event(app):
+def test_a_row_gone_from_above_sends_one_focus_event_for_its_new_place(app):
     """What Windows tells a screen reader, on a list that has the focus: rows
-    destroyed and created, never FOCUS or SELECTION, which would read your
-    row again. Selecting a row is heard first, so silence means something."""
+    destroyed and created, never SELECTION, and FOCUS once, on your row's new
+    child id, which NVDA otherwise didn't learn of (0.6.7 bld01, #822).
+    Selecting a row is heard first, so what's heard means something."""
     import ctypes
     import time
     from ctypes import wintypes
     from thechatplace.platform_paths import list_box_caret
-    from thechatplace.ui.a11y import delete_rows
+    from thechatplace.ui.a11y import delete_rows, select_row
     user32 = ctypes.WinDLL("user32")
     proc_type = ctypes.WINFUNCTYPE(None, wintypes.HANDLE, wintypes.DWORD, wintypes.HWND,
                                    wintypes.LONG, wintypes.LONG, wintypes.DWORD, wintypes.DWORD)
@@ -1340,10 +1401,12 @@ def test_a_row_gone_from_above_sends_no_focus_event(app):
         assert heard, "selecting a row should have been heard"
         heard.clear()
         delete_rows(listbox, [0, 5])
-        deliver()
-        assert heard == []
-        assert listbox.GetStringSelection() == "Row 3"
         assert listbox.GetSelection() == list_box_caret(handle) == 2
+        select_row(listbox, 2)  # as every list does after its writes, in the same handler
+        deliver()
+        assert listbox.GetStringSelection() == "Row 3"
+        assert heard == [(0x8005, 3)]
+        heard.clear()
         # Down, as a key press arrives: the next row, and its focus event,
         # though it has the number yours had.
         user32.PostMessageW(wintypes.HWND(handle), 0x0100, 0x28, 0x01500001)
