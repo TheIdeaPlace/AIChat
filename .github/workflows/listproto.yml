@@ -1,0 +1,109 @@
+name: List control prototype
+
+# The list-control prototype (tools/listproto, dev-notes/list-control.md):
+# every scenario on every candidate backing, measured on Windows, macOS and
+# Linux, what Orca says for each, and a Windows build of the prototype app
+# to try. Runs only when the prototype changes; never part of a release.
+
+on:
+  pull_request:
+    paths:
+      - 'tools/listproto/**'
+      - '.github/workflows/listproto.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: listproto-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    name: measure (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+          - name: macOS
+            os: macos-latest
+          - name: Linux
+            os: ubuntu-24.04
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      LISTPROTO_OUT: listproto-out
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        if: runner.os != 'Linux'
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install
+        if: runner.os != 'Linux'
+        run: python -m pip install -r requirements-dev.txt
+      - name: Measure
+        if: runner.os != 'Linux'
+        run: python -m pytest -v -p no:cacheprovider tools/listproto/tests
+      - name: Install (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            python3-venv python3-wxgtk4.0 xvfb xauth at-spi2-core dbus-x11 openbox \
+            orca speech-dispatcher xdotool x11-xserver-utils python3-gi gir1.2-atspi-2.0
+          /usr/bin/python3 -m venv --system-site-packages .venv
+          .venv/bin/python -m pip install -r requirements-dev.txt
+      - name: Measure (Linux, with an accessibility bus)
+        if: runner.os == 'Linux'
+        run: tools/linux_a11y_session.sh .venv/bin/python -m pytest -v -p no:cacheprovider tools/listproto/tests
+      - name: What Orca says (Linux)
+        if: runner.os == 'Linux'
+        run: timeout 15m tools/linux_a11y_session.sh .venv/bin/python tools/listproto/orca_run.py --out listproto-out/orca.json --keep listproto-out/orca-logs
+      - name: Keep the measurements
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: listproto-${{ matrix.name }}
+          path: listproto-out
+          if-no-files-found: ignore
+
+  build:
+    name: build the prototype (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install
+        run: python -m pip install -r requirements-build.txt
+      - name: Build
+        shell: pwsh
+        run: |
+          python -m PyInstaller --noconfirm --windowed --name ListPrototype `
+            --paths tools/listproto --paths . `
+            --hidden-import listcontrol.backings.listbox --hidden-import listcontrol.backings.listctrl `
+            --hidden-import listcontrol.backings.dataview --hidden-import scenarios `
+            tools/listproto/app.py
+          "commit=${{ github.sha }}`nrun=${{ github.run_id }}`nref=${{ github.head_ref || github.ref_name }}" | Set-Content dist/ListPrototype/BUILD.txt
+          Compress-Archive -Path dist/ListPrototype -DestinationPath ListPrototype-windows-x64.zip
+      - name: Smoke test
+        shell: pwsh
+        run: |
+          $p = Start-Process dist/ListPrototype/ListPrototype.exe -ArgumentList '--backing','dataview' -PassThru
+          Start-Sleep 8
+          if ($p.HasExited) { throw "The prototype exited with $($p.ExitCode)" }
+          Stop-Process $p -Force
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ListPrototype-windows-x64
+          path: ListPrototype-windows-x64.zip
