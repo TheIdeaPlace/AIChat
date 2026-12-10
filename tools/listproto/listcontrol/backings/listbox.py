@@ -226,5 +226,9 @@ class ListBoxRowsBacking(ListBoxBacking):
     report."""
     name = "listbox-rows"
     title = "wx.ListBox, rows as accessible objects"
-    caps = ListBoxBacking.caps | {ROW_OBJECTS, STEADY_IDS}
+    # Not STEADY_IDS: a row going above yours still needs its focus reported
+    # at the new child id. Without it (bld01's acceptance test), the next Down
+    # sent focus on the same child id as the last report, and NVDA dropped it
+    # as a repeat, so Down said nothing.
+    caps = ListBoxBacking.caps | {ROW_OBJECTS}
     row_objects = True

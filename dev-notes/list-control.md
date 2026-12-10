@@ -136,7 +136,7 @@ selection event.
 | Arrival (Tab, access key, F6, dialog or menu return) | Windows' own pair: focus on the list, then on the row, once each. Nothing added: no SetFocus if it's already there, no reselect | n/a | Windows' list box and list view send the same pair |
 | First fill, or fill after busy | One focus report, on the landing row | Selection set, no focus report | List box: Set then one SetSelection sends one report (#870) |
 | Rows appended below yours | Nothing about focus. Rows added (CREATE / `children-changed:add` / row count changed) | Same | Both native controls: nothing about focus |
-| Rows added or removed above yours | Your row keeps the focus and the selection. Its MSAA child id changes, so: with child-id rows, one focus report at its new place (0.6.7 P5, approved after bld01). With rows as objects, none for rows removed; rows added still report once on Windows' list box, whose caret doesn't follow an insert. Never a report on a neighbour | Nothing | List box: selection moves, caret doesn't (#822). List view: both stay with the item, no event |
+| Rows added or removed above yours | Your row keeps the focus and the selection. Its MSAA child id changes, so one focus report at its new place (0.6.7 P5, approved after bld01), with rows as objects too: without it, the next focus report repeats the old child id and NVDA drops it (bld01's acceptance test). Never a report on a neighbour | Nothing | List box: selection moves, caret doesn't (#822). List view: both stay with the item, no event |
 | Your row's text changes, "quiet" (the default) | No event. The next question (say-line, Insert+Tab, braille refresh) gets the new text. Where the backing can't change text without an event (Windows' list box), the row is held as it was and written when you leave it | Written, no event | List box can't. List view: LVM_SETITEMTEXT (see Measurements). Virtual list view: no event, new text on request |
 | Your row's text changes, "announce" | One name change (EVENT_OBJECT_NAMECHANGE / `property-change:accessible-name`), or where the backing has no name change, one focus report | Written, no event | |
 | Other rows' text changes | No event that a screen reader reads; the row is written | Same | |
@@ -357,8 +357,9 @@ What it says:
 - **Rows as objects** fixes #800 (11) without #647's double read on arriving (1), makes rows going
   above you silent with say-line still right (3), and from run 2 gives NVDA's say-line the new text
   of a held row (4, 5). It's the only backing with no extra read in steps 1 to 11 under both, in both
-  runs. Its gap, as every list box's: JAWS reads the list box's own text for say-line, which is held
-  while you're on the row, so JAWS's say-line gives the old text until you move.
+  runs. Its gap, as every list box's: JAWS reads the list box's own text for say-line, and on coming back
+  from a dialog or menu, which is held while you're on the row, so JAWS gives the old text until you
+  move. And it needs P5's report when rows above go (the acceptance test below).
 - **The virtual list view** is the only backing whose say-line is new under both after a quiet
   change (4, 5) with nothing spoken. But every change in the number of rows makes Windows' list view
   report the whole list again, and NVDA reads your row twice (1, 2, 3, 7, 13), in both runs.
@@ -416,6 +417,34 @@ Linux (Orca 46.1, real speech, `orca_run.py`):
 What's left to measure: Narrator (rows as objects have no UI Automation runtime id of their own);
 JAWS's list view in steps 13 to 15 (its Speech History capture was cut short); Inspect's view of
 which UI Automation proxy the list view uses; braille; a third run of each.
+
+### Acceptance test of bld01 (independent, JAWS 2027 and NVDA 2026.2)
+
+The `acceptance-tester` followed the build's guide on backings 2 and 1 under both screen readers and 5
+under NVDA (61 checks, `testing\tcp\listcontrol\bld01\acceptance\results.html`). It found, beyond
+the table above:
+
+- **Rows as objects, Down after a row above yours goes: NVDA silent (7 of 8), JAWS twice (5 of 5).**
+  With no focus report after the removal, the next focus report carries the child id your row had
+  before, and NVDA drops it as a repeat. So rows as objects still need P5's report on renumbering;
+  `steady-ids` is wrong for them. Fixed on the branch after bld01 (the backing no longer claims it);
+  not yet heard.
+- **Rows as objects under JAWS, a held row comes back old after a dialog (13) and a context menu (14).**
+  JAWS reads the list box's own row text, which is held; NVDA reads the object's current name. The
+  same on today's list box under both. A proposal for the owner: a dialog or menu closing ends the
+  hold, so the row is written before focus comes back.
+- **Step 14 under JAWS:** the chat that went is read, then its replacement twice (Windows' list box:
+  once). Varies between presses.
+- **Loading (15):** NVDA never says busy (the list's busy state and description are there; NVDA
+  doesn't speak them); JAWS says "0 items" and, started from the last row, reads the last chat three
+  times. And while loading, accFocus still answers a phantom child 1 named "Loading chats…" in a list
+  with 0 children: the empty-row answer from #648 should go when busy is the list's state.
+- **The data view:** arriving, and after a menu or dialog, NVDA reads the list twice; after rows come or
+  go above yours, Down lands on the wrong row (the current item stays at the old position): a plain
+  bug in the backing.
+- **The description (9)** isn't in Insert+Tab under either screen reader, on any backing or Windows'
+  own; NVDA speaks it when focus comes back into the list.
+- No screen-reader detection: properties are identical with no screen reader, NVDA and JAWS.
 
 ## Recommendation
 
