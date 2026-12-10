@@ -438,6 +438,19 @@ def test_a_mode_without_your_review_warns_first_and_no_keeps_it(world, monkeypat
     assert world.execution.session["permissionState"]["profileId"] == profile
 
 
+def test_the_unrestricted_warning_says_commands_run_as_you():
+    """Checked by hand on Windows (2026-12-10): an Unrestricted chat's commands
+    run as your own account, outside Muse Code's sandbox, and reach every
+    sign-in your Credential Manager holds. The warning says so, in words that
+    fit a Mac's keychain too."""
+    from thechatplace.ui_text import MUSE_MODE_WARNINGS
+    warning = MUSE_MODE_WARNINGS[":unrestricted"].format(title="the new chat")
+    assert "run as you" in warning
+    assert "sign-ins and passwords your computer has saved" in warning
+    assert "Windows" not in warning and "Credential Manager" not in warning
+    assert warning.endswith("Use Unrestricted?")
+
+
 def test_chat_permissions_names_the_chats_profile_and_can_change_it(world):
     from thechatplace.ui.permission_hosts import MusePermissions
     put_in_case(world, "idle")

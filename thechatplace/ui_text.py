@@ -111,11 +111,16 @@ def codex_saved_rules_text(count):
 
 #: What a Muse Code profile without your review means, asked before a chat
 #: is started on it (New Session) or changed to it (Change Permission Mode).
+#: Unrestricted's commands run as your own account, outside Muse Code's
+#: sandbox, and reach your saved sign-ins (checked by hand on Windows,
+#: 2026-12-10: every Credential Manager entry); a Mac's keychain is the same.
 MUSE_MODE_WARNINGS = {
     ":auto-review": ("With Auto-review, an AI reviewer, and any trusted permission hooks, may "
                      "approve restricted actions in {title} without asking you. Use Auto-review?"),
     ":unrestricted": ("With Unrestricted, nothing asks you: {title} runs with no file sandbox and "
                       "no approval prompts, and its commands get direct network access. "
+                      "Its commands also run as you, so they can use anything your account "
+                      "can, including the sign-ins and passwords your computer has saved. "
                       "Use Unrestricted?"),
 }
 
