@@ -107,19 +107,21 @@ class ListCtrlBacking(_ListCtrlBase):
 
     def apply(self, plan: Plan, announce_focused: bool, report_renumber: bool) -> None:
         lc = self.window
+        if plan.kind == "reorder":
+            # Refilled, then your row focused once. Rewriting the rows in
+            # place reports a name change on every row, the focused one
+            # included, with another chat's text (measured on CI): a screen
+            # reader reading that is #853's wrong chat.
+            self.fill(plan.rows, plan.focus)
+            return
         for i in sorted(plan.removed, reverse=True):
             lc.DeleteItem(i)
         for i in plan.inserted:
             lc.InsertItem(i, plan.rows[i].text)
         self.rows = list(plan.rows)
-        if plan.kind == "reorder":
-            for i, row in enumerate(self.rows):
-                if lc.GetItemText(i) != row.text:
-                    lc.SetItemText(i, row.text)
-        else:
-            for i in plan.changed:
-                if lc.GetItemText(i) != plan.rows[i].text:
-                    lc.SetItemText(i, plan.rows[i].text)
+        for i in plan.changed:
+            if lc.GetItemText(i) != plan.rows[i].text:
+                lc.SetItemText(i, plan.rows[i].text)
         moved = self._focus_row(plan.focus)
         if not moved and plan.focus_renumbered and report_renumber and self.has_focus():
             # P5: the row kept its focus as an item, but its child id changed.

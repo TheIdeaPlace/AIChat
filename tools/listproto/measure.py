@@ -163,11 +163,16 @@ class WindowsProbe(Probe):
         heard = list(self.rec.heard)
         self.rec.heard.clear()
         lst = self.frame.lst
-        events = [e for e in heard if e["event"] in (
-            "focus", "selection", "name", "state", "create", "destroy", "reorder",
-            "selection+", "selection-", "description", "value")]
+        mine = {lst.focus_window.GetHandle(), lst.window.GetHandle()}
+        mine.update(child.GetHandle() for child in lst.window.GetChildren())
+        kinds = ("focus", "selection", "name", "state", "create", "destroy", "reorder",
+                 "selection+", "selection-", "description", "value")
+        events = [e for e in heard if e["event"] in kinds and e["hwnd"] in mine]
+        # Other windows' events (the button, the dialog, the status bar), by class.
+        others = [f"{e['class']}:{e['event']}:{e['child']}" for e in heard
+                  if e["event"] in ("focus", "name") and e["hwnd"] not in mine]
         focus_events = [e for e in events if e["event"] == "focus"]
-        out = {"events": [f"{e['event']}:{e['child']}" for e in events],
+        out = {"events": [f"{e['event']}:{e['child']}" for e in events], "others": others,
                "focus_events": len([e for e in focus_events if e["child"]]),
                "list_focus_events": len([e for e in focus_events if not e["child"]])}
         last = focus_events[-1] if focus_events else None
@@ -208,26 +213,46 @@ def _mac_rows(window):
 
 
 class GtkProbe(Probe):
+    """ATK, through GTK's own accessible for the list's widget (ctypes, as
+    the app's gtk_a11y does): its role, name, how many children it has, the
+    selected child's name, and the name of the cell at the focused row."""
+
     def take(self) -> Dict:
         pump(0.3)
         try:
+            import ctypes
             from thechatplace.ui import gtk_a11y
-            gtk_a11y._load()
+            libs = gtk_a11y._load()
+            if not libs:
+                return {"atk": None}
+            atk = libs[1]
+            vp = ctypes.c_void_p
+            atk.atk_role_get_name.restype = ctypes.c_char_p
+            atk.atk_role_get_name.argtypes = [ctypes.c_int]
+            atk.atk_object_get_n_accessible_children.restype = ctypes.c_int
+            atk.atk_object_get_n_accessible_children.argtypes = [vp]
+            atk.atk_selection_get_type.restype = ctypes.c_size_t
+            atk.atk_selection_ref_selection.restype = vp
+            atk.atk_selection_ref_selection.argtypes = [vp, ctypes.c_int]
+            gobject = libs[2]
             accessible = gtk_a11y._accessible(self.frame.lst.focus_window)
             if accessible is None:
                 return {"atk": None}
-            role = accessible.get_role()
-            rows = accessible.get_n_accessible_children()
-            out = {"role": role.value_nick if hasattr(role, "value_nick") else str(role),
-                   "name": accessible.get_name(), "children": rows}
-            selected = None
-            if hasattr(accessible, "ref_selection"):
-                try:
-                    child = accessible.ref_selection(0)
-                    selected = child.get_name() if child is not None else None
-                except Exception:  # noqa: BLE001
-                    selected = None
-            out["selected"] = selected
+
+            def text(pointer):
+                value = atk.atk_object_get_name(pointer)
+                return value.decode("utf-8", "replace") if value else None
+            role = atk.atk_role_get_name(atk.atk_object_get_role(accessible))
+            out = {"role": role.decode() if role else None, "name": text(accessible),
+                   "children": atk.atk_object_get_n_accessible_children(accessible)}
+            if gobject.g_type_check_instance_is_a(accessible, atk.atk_selection_get_type()):
+                child = atk.atk_selection_ref_selection(accessible, 0)
+                out["selected"] = text(child) if child else None
+            if gobject.g_type_check_instance_is_a(accessible, atk.atk_table_get_type()):
+                index = self.frame.lst.backing.focus_index()
+                if index is not None:
+                    cell = atk.atk_table_ref_at(accessible, index, 0)
+                    out["focused_cell"] = text(cell) if cell else None
             return out
         except Exception as exc:  # noqa: BLE001
             return {"error": repr(exc)}
