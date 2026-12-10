@@ -77,16 +77,30 @@ All in `platform_paths` (`muse_execution_environment`,
 
 The OpenSSL setting overrides `http.sslBackend=schannel`, which is Git for
 Windows' installer default. In the sandbox schannel always fails, so the
-override is needed. Muse's Unrestricted profile reports "filesystem
-unrestricted", though, and probably runs commands as the user, where schannel
-works. Someone whose company's root certificate is only in the Windows
-certificate store could then lose git over HTTPS in an Unrestricted chat.
-Doug first chose to keep OpenSSL for every chat, then made it Settings' **Use
-Git's OpenSSL connection in Muse Code chats** (`muse_git_openssl`, Alt+C, on by
-default, Windows only, from the next start), so that person can turn it off
-(2026-12-09). Off, nothing is added to git's settings. Not live-checked:
-running a Muse turn on `:unrestricted` with approvals off needs a person's
-go-ahead.
+override is needed. Muse's Unrestricted profile runs commands as the user,
+outside the sandbox, where schannel works. Someone whose company's root
+certificate is only in the Windows certificate store could then lose git over
+HTTPS in an Unrestricted chat. Doug first chose to keep OpenSSL for every chat,
+then made it Settings' **Use Git's OpenSSL connection in Muse Code chats**
+(`muse_git_openssl`, Alt+C, on by default, Windows only, from the next start),
+so that person can turn it off (2026-12-09). Off, nothing is added to git's
+settings.
+
+Checked by hand on 2026-12-10 (Doug ran one `muse exec --permission-profile
+:unrestricted` turn; `--approval-mode` can't be combined with a profile, and
+Unrestricted approves everything anyway):
+
+| Check | Unrestricted | Sandboxed |
+|---|---|---|
+| Account | the user (`doug_windows\dougl`) | `muse-sbx-r1` |
+| git with schannel | works | fails |
+| git with OpenSSL | works | works |
+| Credential Manager entries visible | all 40 of the user's | 0 |
+
+So in Unrestricted chats the GitHub sign-in option isn't needed (the user's own
+`gh` and Git Credential Manager sign-ins already work there), and a command can
+reach every saved credential the user has, not only GitHub's. That's Muse
+Code's design; the app asks before a chat switches to Unrestricted.
 
 ## Later
 
