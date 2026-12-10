@@ -264,6 +264,14 @@ def measure(backing: str) -> List[Dict]:
     frame.immediate = True
     frame.Show()
     frame.Raise()
+    if IS_MAC:
+        # The app made active, as tests/test_mac_voiceover.py does, so the
+        # window can take the keyboard (and VoiceOver's focus).
+        try:
+            from thechatplace.ui import mac_a11y
+            mac_a11y.activate_app()
+        except Exception:  # noqa: BLE001
+            pass
     pump(0.6)
     probe = (WindowsProbe if IS_WINDOWS else MacProbe if IS_MAC else GtkProbe if IS_GTK
              else Probe)(frame)
