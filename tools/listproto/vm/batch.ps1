@@ -31,7 +31,8 @@ foreach ($t in $Targets) {
   Start-Sleep 7
   $steps = Join-Path $env:TEMP "steps-$t.steps"
   # Brought to the front once, as Alt+Tab would, then never again.
-  @("F $title", 'w 2', "M target-$t") + (Get-Content C:\vmtest\files\scenarios.steps) | Set-Content $steps -Encoding UTF8
+  # g stops the run (VOID) if something else is in front, as JAWS's Speech History once was.
+  @("F $title", 'w 2', "g $title", "M target-$t") + (Get-Content C:\vmtest\files\scenarios.steps) | Set-Content $steps -Encoding UTF8
   $name = "$Sr-$Run-$t"
   & C:\vmtest\files\drive.ps1 -Steps $steps *> (Join-Path $out "$name.txt")
   if ($Sr -eq 'jaws') { Save-History $name }

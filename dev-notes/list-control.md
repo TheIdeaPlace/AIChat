@@ -310,11 +310,152 @@ the third row.
 
 ## Measurements
 
-<!-- MEASUREMENTS -->
+All measured on 2026-12-10, on the prototype at #875 (the VM runs on commit 513894a7, the
+build in `testing\tcp\listcontrol\bld01`, except NVDA run 1 and JAWS run 1, on ab41fb63, which
+differs in the rows-as-objects backing's say-line answer only). Evidence is in the build folder's
+`evidence` and in the CI runs' artifacts.
+
+### By ear: JAWS 2027 and NVDA 2026.2 in the test VM
+
+Real keys (`tools/listproto/vm`: `scenarios.steps` through `drive.ps1`, the window brought to the
+front once and never again), two runs of every target under each screen reader. NVDA's speech from
+its log, per key; JAWS's from Speech History, split at marks spoken through JAWS's API (its capture
+lagged and was cut at about 200 lines, so a few JAWS cells weren't captured).
+
+Each cell gives the reads of your row: **N** NVDA's (run 1, run 2), **J** JAWS's. 1 is once, 2 twice,
+0 nothing, **X** no row or the wrong row. For say-line, **new** is the row as it is now, **old** as it
+was before the change. "Windows LB" and "Windows LV" are Windows' own list box and list view
+(`native.ps1`). Two changes between runs: the data view's inner-window fix (`_Forward`) took effect
+from run 2, and rows as objects answer say-line with the current text from run 2.
+
+| Step | List box | List box, rows as objects | List view | Virtual list view | Data view | Windows LB | Windows LV |
+|---|---|---|---|---|---|---|---|
+| 1 Arrive by Tab | N 1,1 · J 1 | N 1,1 · J 1 | N 1,**2** · J 1 | N **2,2** · J 1 | N **X**,1 · J 1 | N **2,2** · J **2** | N **2,2** · J 1 |
+| 2 Rows added above; say-line | N 1,1 · J 1; right row | N 1,1 · J 1; right row | N 1,1 · J 1; right row | N **2,2** · J 1; right row | N 1,1 · J 1; right row | N 0 · J 0; NVDA say-line **X** (neighbour) | N 0 · J 0; NVDA say-line **X** |
+| 3 Row above goes; say-line | N 1,1 · J 1; right row | N 0,0 · J 0; right row | N 1,1 · J 1; right row | N **2,2** · J 1; right row | N 1,1 · J 1; right row | N 0 · J 0; NVDA say-line **X** | N 0 · J 0; NVDA say-line **X** |
+| 4 Your row's status changes; say-line | 0; N old · J old | 0; N old, **new** · J old | 0; N old · J old | 0; N **new** · J **new** | 0; N new · J old | read 1; new | 0; J new |
+| 5 Your row grows, 5 pieces; say-line | 0; N old · J old | 0; N old, **new** · J old | 0; N old · J old | 0; N **new** · J **new** | 0; N new · J old | N **3,3** · J **12**; new | 0; J new |
+| 6 Your row changes, announced | N 1,1 · J **2** | N 1,1 · J 1 | N 1,1 · J **2** | N 1,1 · J **2** | **0** (no event) | N 1 · J **2** | 0 |
+| 7 Filter, then all again | N 1,1 · J 1 | 0 (your row stayed) | N 1,1 · J 1 | N 1 then **2** · J 1 | N 1,1 · J 1 | 1 | 1 |
+| 8 Re-sort, and back | 1 | 1 | 1 | 1 | 1 | 1 | 1 |
+| 9 Description changes | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| 10 Rows below come and go | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| 11 Menu opened and closed | N **X,X** (#800) · J 1 | N 1,1 · J 1 | 1 | 1 | N **X**,1 · J 1 | 1 | 1 |
+| 12 Re-sort from the menu | N 1 · J **2** | N 1 · J **2** | N 1 · J **2** | N 1 · J **2** | N 1 · J **2** | N 1 · J **2** | N 1 · J **2** |
+| 13 Rows rewritten under a dialog | N 1,1 · J 1 | N 1,1 · J 1 | N **2,2** · J not captured | N **2,2** · J 1 | N **X**,1 · J 1 | N 1,**2** · J 1 | N 1,**2** · J 1 |
+| 14 Your row goes under a context menu | N 1,1 · J old row, then 2 | N 1,1 · J old row, then 2 | N 1,1 · J not captured | N 1,1 · J **3** | N 1,1 · J old row, then 1 | N **2,2** · J 2 | N **2,2** · J 2 |
+| 15 Load again (busy, then rows) | N busy, 1 · J "0 items", 1 | N busy, 1 · J "0 items", 1 | 1 | 1 | 1 | 1 | 1 |
+
+What it says:
+
+- **No backing is clean under both, and neither is Windows.** Every one, Windows' own included,
+  reads your row twice under JAWS after a re-sort from a menu (12): JAWS reads the row as the menu
+  closes, and the sort moves it. That's P4, and it's native. Windows' own controls are worse than
+  ours in places: NVDA reads a row twice on arriving (as #800's comparison found), NVDA's say-line
+  reads a neighbour after rows come or go above (#856), and the list box reads a growing row for
+  every piece.
+- **Rows as objects** fixes #800 (11) without #647's double read on arriving (1), makes rows going
+  above you silent with say-line still right (3), and from run 2 gives NVDA's say-line the new text
+  of a held row (4, 5). It's the only backing with no extra read in steps 1 to 11 under both, in both
+  runs. Its gap, as every list box's: JAWS reads the list box's own text for say-line, which is held
+  while you're on the row, so JAWS's say-line gives the old text until you move.
+- **The virtual list view** is the only backing whose say-line is new under both after a quiet
+  change (4, 5) with nothing spoken. But every change in the number of rows makes Windows' list view
+  report the whole list again, and NVDA reads your row twice (1, 2, 3, 7, 13), in both runs.
+- **The data view** on Windows needed the inner-window fix: without it (run 1) NVDA read the window's
+  class name on arriving and no row after a menu or dialog; with it (run 2) it read like rows as
+  objects, with NVDA's say-line new and JAWS's old after a quiet change. "Announced" is silent: wx's
+  generic data view sends no name change. One run with the fix isn't enough to rely on.
+- **The list view** reads your row twice under NVDA after a dialog (13), and on arriving in one run of
+  two; deleting your row reports focus on the wrong child id (CI); it's silent on a Mac and Linux.
+- **Results that changed between runs** (each a bug until explained): the list view's arrival (1, 2)
+  and Windows' own controls after the dialog (13). Both look like NVDA's race between the list's
+  focus report and the row's (#800's comparison), but that isn't shown yet.
+
+### On CI: what each backing tells the platform
+
+Windows: WinEvents per step (`tools/listproto/report.py`): F focus reports on rows, S selection, N
+name changes, L the list itself focused, and what say-line would read (the object the last focus
+report pointed at, asked afterwards: ok, stale, WRONG). The rows-as-objects column's WRONG is the
+measurement's limit, not the backing's: asked again by child id it resolves to whatever row has that
+number now, where NVDA keeps the object it got (the VM shows the right row). The data view's
+arrive and dialog WRONG mean only the list itself was reported focused, with no report on a row;
+with the inner-window fix NVDA asks the list which row has focus, and read the right one in run 2.
+
+| Step | List box | Rows as objects | List view | Virtual list view | Data view |
+|---|---|---|---|---|---|
+| arrive | F1 L, ok | F1 L, ok | F1 L, ok | F1 L, ok | F0 L, WRONG |
+| load | F1 S1, ok | F1 S1, ok | F1 S1, ok | F1 S1, ok | F1, ok |
+| add-above | F1 S1, ok | F1 S1, ok | F1, ok | F2 S1, ok | F1, ok |
+| remove-above | F1, ok | F0 | F1, ok | F2 S1, ok | F1, ok |
+| status | F0, stale | F0 | F0, stale | F0, ok | F0, ok |
+| stream | F0, stale | F0 | F0, stale | F0, ok | F0, ok |
+| announced | F1 S1, ok | F1 S1, ok | N1, ok | N1, ok | F0 (no event) |
+| filter | F1, ok | F0 | F1, ok | F1 S1, ok | F2, ok |
+| sort | F1 S1, ok | F1 S1, ok | F1 S1, ok | F1 S1, ok | F1, ok |
+| description, below | nothing | nothing | nothing | nothing | nothing |
+| dialog | F2 S1 L, ok | F2 S1 L, ok | F1 N9 L, ok | F1 L, ok | F0 L, WRONG |
+| yours-goes | F1 S1, ok | F1 S1, ok | F1 S1, WRONG | F1, ok | F1, ok |
+
+macOS (VoiceOver's accessibility tree, `mac_a11y.focused_element`, the app made active):
+
+| | List box (both) | List view (both) | Data view |
+|---|---|---|---|
+| What VoiceOver lands on | AXTable "Chats", 8 rows | an element with no name and **no rows** (wx draws it) | AXOutline "Chats", 8 rows |
+
+Linux (Orca 46.1, real speech, `orca_run.py`):
+
+| | List box (both) | List view (both) | Data view |
+|---|---|---|---|
+| Arrival | "table with 8 rows 1 column", your row, once | **nothing** (wx draws it; no ATK) | as the list box |
+| Say-line after a quiet change | new text | nothing | new text |
+| Re-sort, filter | nothing said; say-line right | nothing | nothing said |
+| Menu closed | "table with 9 rows", no row (as NVDA's #800) | nothing | the same |
+| Load again | nothing said | nothing | nothing said |
+
+What's left to measure: Narrator (rows as objects have no UI Automation runtime id of their own);
+JAWS's list view in steps 13 to 15 (its Speech History capture was cut short); Inspect's view of
+which UI Automation proxy the list view uses; braille; a third run of each.
 
 ## Recommendation
 
-<!-- RECOMMENDATION -->
+**Recommended: the list box with rows as objects** (`listbox-rows`): wx.ListBox everywhere, with
+the contract in `AccessibleList`, and on Windows each row answering screen readers as an object of
+its own, found by key.
+
+Why, against the criteria above:
+
+1. **Reads.** It's the only backing with no extra and no missing read under both JAWS and NVDA from
+   arrival to a menu closing (steps 1 to 11), in both runs, and it reads the row after a menu under NVDA (#800,
+   #854) without bringing back #647's double read on arrival. Its remaining extra reads are ones
+   Windows' own controls have too (12, and 14 under JAWS).
+2. **Fresh on request.** Right after rows come or go and after sorts and filters. Not after a quiet
+   change to the row you're on: that's held, and JAWS's say-line gives the old text until you move.
+   This is #851's trade-off, unchanged; the alternative is announcing such changes (`announce`), which
+   is a policy choice per list (question 2).
+3. **Standards.** The list and rows answer role, name, state and location as a list box's do; the
+   row object is a standard MSAA object returned from accFocus and accChild.
+4. **Every platform.** It's NSTableView on a Mac and GtkTreeView on Linux, both read (the row
+   objects are Windows-only). The list view is silent on both.
+5. **Ours vs native.** The control is Windows' own list box; what's ours is the accessible over it,
+   about 150 lines, which we have today in another form (`ListAccessible`). Under NVDA, say-line gives
+   a held row's new text (run 2), through the row object's name (question 4).
+6. **Cost.** The app's lists are list boxes now, so the migration changes how they're written, not
+   what they are, and nothing changes on screen (no visual probe changes expected).
+
+**Runner-up: the data view**, once its inner-window fix has more runs behind it: native on a Mac and
+Linux, and in run 2 it read like rows as objects under NVDA. Against it: it's wx-drawn on Windows
+(how it looks, High Contrast and type-ahead are wx's), "announce" needs a name change we'd send
+ourselves, and JAWS's say-line is old after a quiet change too.
+
+**Worth keeping in mind:** the virtual list view is the one backing that keeps say-line right
+through a quiet change with nothing spoken, under both. If, for the messages list in particular,
+a stale say-line on a growing reply matters more than NVDA's double read on arrival, a Windows-only
+list view for that one list (with the list box elsewhere, and on a Mac and Linux) is the
+alternative. That's question 3.
+
+**Not recommended:** the list view (double reads after a dialog, silent on a Mac and Linux), today's
+list box without row objects (#800 stays).
 
 ## Migration plan
 
@@ -381,4 +522,31 @@ differently from a list box).
 
 ## Open questions for the owner
 
-<!-- QUESTIONS -->
+1. **The backing.** The recommendation is the list box with rows as objects. Try backings 1 to 5
+   and Windows' own (6 and 7) in the build; is that your choice?
+2. **A change to the row you're on, by default.** Quiet (held on screen until you leave it; JAWS's
+   say-line gives the old text meanwhile) or announced (read once, as Windows' own list box does)?
+   Per list: for example, announce a chat's status change in Express (#855) but keep a growing reply
+   quiet (#851)?
+3. **The messages list's say-line.** Accept the held reply's stale say-line under JAWS, or use the
+   virtual list view for that list on Windows only, and accept NVDA's double reads on arriving and
+   when rows are added?
+4. **Rows as objects' say-line under NVDA.** In this build the row object's name is the row's text as
+   last given, so NVDA's say-line can be right while the row on screen still shows the held text.
+   That's a name that differs from the text shown, for as long as the row is held (#799 asked for
+   them to match). Keep it, or keep them always equal (say-line old under NVDA too)?
+5. **Rows coming or going above yours.** Rows as objects make removals silent. Today's list box
+   reports focus once at the row's new place (P5, approved after bld01). Keep P5 where row objects
+   can't help (a row inserted above yours still moves Windows' caret)?
+6. **Loading.** "Loading messages…" becomes the list's busy state and description, not a row; NVDA
+   says "busy" and JAWS "0 items" before the rows. That replaces the "focus once the rows are in"
+   wait (bld01 question 4). OK? The same goes for an emptied list (#649's report on a row that
+   isn't there is replaced by the list's state).
+7. **A re-sort from a menu reads twice under JAWS (P4), on every backing and Windows' own.** Leave it
+   as native, or keep your row where it is on a re-sort (the list moves around you), which avoids
+   the second read but isn't how native lists behave?
+8. **Context menus.** While one is open, updates wait. Under JAWS, closing it read the old row, then
+   the row that took its place twice. Look into it further, or accept it with the hold (#826's fix)?
+9. **Narrator and braille.** Not run. Should Narrator be part of acceptance for this (rows as objects
+   have no UI Automation runtime id of their own)?
+10. **The migration order** in the plan above: quiet dialog lists first, the messages list last. OK?
