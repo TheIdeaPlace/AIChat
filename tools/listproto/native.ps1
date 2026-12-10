@@ -93,7 +93,6 @@ function Later([int]$ms, [scriptblock]$do, $arg = $null) {
   [void]$script:timers.Add($t); $t.Start()
 }
 
-Refill 'radar'
 
 $menu = New-Object Windows.Forms.MainMenu
 $view = $menu.MenuItems.Add('&View')
@@ -132,5 +131,7 @@ $f.Add_KeyDown({
     'R' { $script:order = [Collections.Generic.List[string]]@('release', 'flaky', 'radar', 'prompt', 'budget', 'shopping', 'review', 'plan'); $script:sorted = $false; $script:only = $null; Refill $null }
   }
 })
-$f.Add_Shown({ $list.Focus() })
+# Filled once the window is shown: a list view's item states set before its window exists are lost
+# (it started on the first row, not yours, in the VM).
+$f.Add_Shown({ Refill 'radar'; $list.Focus() })
 [void]$f.ShowDialog()

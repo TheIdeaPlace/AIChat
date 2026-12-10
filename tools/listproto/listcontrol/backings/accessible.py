@@ -168,8 +168,16 @@ class RowAccessible(wx.Accessible):
         return None if index is None else self._parent._backing.row_at(index)
 
     def GetName(self, childId):
+        """The row's text as last given, so say-line is right while a
+        change to the row you're on is held on screen (Windows' list box
+        can't rewrite it without reporting focus). Only then does the name
+        differ from the text shown, which catches up when you leave the row
+        (an open question for the owner, dev-notes/list-control.md)."""
         row = self._row()
-        return (wx.ACC_OK, row.text if row is not None else "")
+        if row is None:
+            return (wx.ACC_OK, "")
+        given = self._parent._backing.owner.row(self._key)
+        return (wx.ACC_OK, given.text if given is not None else row.text)
 
     def GetDescription(self, childId):
         row = self._row()

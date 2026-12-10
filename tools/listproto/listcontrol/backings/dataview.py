@@ -127,7 +127,11 @@ class DataViewBacking(Backing):
             # its window class, "wxdataviewctrlmainwindow" (measured on CI).
             # wx's own accessible for the data view is on the outer control,
             # so the inner window answers with it (``_Forward``).
-            target = self.container.GetAccessible()
+            # Made on demand: GetAccessible alone gave nothing (NVDA in the VM
+            # still read the window class).
+            target = (self.container.GetOrCreateAccessible()
+                      if hasattr(self.container, "GetOrCreateAccessible")
+                      else self.container.GetAccessible())
             if target is not None:
                 self._forward = _Forward(self.window, target, self)
                 self.window.SetAccessible(self._forward)

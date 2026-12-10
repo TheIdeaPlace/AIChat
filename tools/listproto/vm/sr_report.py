@@ -26,6 +26,23 @@ _MARK = re.compile(r"^\[\d+\] MARK (\S+)")
 _SAID = re.compile(r"^\s+said: (.*)$")
 
 
+def _read(path: str) -> str:
+    """A report as PowerShell wrote it: UTF-16 with a BOM (``*>``), or UTF-8."""
+    data = open(path, "rb").read()
+    if data[:2] in (bytes([0xFF, 0xFE]), bytes([0xFE, 0xFF])):
+        return data.decode("utf-16")
+    return data.decode("utf-8-sig", "replace")
+
+
+#: NVDA's log has its speech commands around the words; only the words matter here.
+_NOISE = re.compile(r"LangChangeCommand \('[^']*'\),?\s*|,?\s*CancellableSpeech \(still valid\)|"
+                    r"CharacterModeCommand\((True|False)\),?\s*")
+
+
+def _words(said: str) -> str:
+    return " ".join(part.strip(" '") for part in _NOISE.sub("", said).split("', '"))
+
+
 def nvda_scenarios(text: str) -> "OrderedDict[str, list]":
     out, current = OrderedDict(), None
     for line in text.splitlines():
@@ -36,7 +53,7 @@ def nvda_scenarios(text: str) -> "OrderedDict[str, list]":
             continue
         said = _SAID.match(line)
         if said and current is not None:
-            out[current].append(said.group(1).strip())
+            out[current].append(_words(said.group(1).strip()))
     return out
 
 
@@ -81,8 +98,7 @@ def main(argv=None) -> int:
         if not m:
             continue
         sr, run, target, jaws_file = m.groups()
-        with open(os.path.join(args.folder, name), encoding="utf-8-sig", errors="replace") as f:
-            text = f.read()
+        text = _read(os.path.join(args.folder, name))
         if sr == "nvda" and not jaws_file:
             scen = nvda_scenarios(text)
         elif sr == "jaws" and jaws_file:
