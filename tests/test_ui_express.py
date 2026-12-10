@@ -11,6 +11,7 @@ from test_ui_hidden import env, fake_runner, frame, select, settle, tab_order  #
 from fake_env import add_transcript, pump, status_field  # noqa: E402
 from records import assistant_block, text_block, user_text  # noqa: E402
 from thechatplace import express as express_text  # noqa: E402
+from thechatplace import session_filter as sf  # noqa: E402
 from thechatplace.express import EXPRESS_KEY  # noqa: E402
 from thechatplace.sessions import SORT_VALUES, sort_sessions  # noqa: E402
 from thechatplace.ui import express as express_ui  # noqa: E402
@@ -88,11 +89,11 @@ def test_on_it_is_the_first_row_under_every_sort_and_filter(frame, env):
         frame.on_sort(order)
         settle(frame)
         assert frame._list_keys[0] == EXPRESS_KEY
-    frame._set_session_filter("Quiet")
+    frame._set_session_search("Quiet")
     assert frame._list_keys[0] == EXPRESS_KEY
     assert frame.session_list.GetString(0) == "Express, 1 chat"
     assert frame.session_list.GetCount() == 2
-    frame._set_session_filter("")
+    frame._set_session_search("")
     frame._express_set(False, say=False)
     assert EXPRESS_KEY not in frame._list_keys
 
@@ -957,11 +958,12 @@ def test_a_hidden_or_deleted_chat_still_leaves(frame, env, focus, where, how):
 
 @pytest.mark.parametrize("where", [None, "chat_list"])
 def test_a_chat_whose_status_leaves_the_view_stays_while_you_are_on_it(frame, env, focus, where):
-    """In Show Sessions, Needs You, the chat you're on is answered: it stays,
-    until you hide it or change the view. None: a dialog or another app."""
-    from thechatplace.sessions import IDLE, NEEDS_YOU, VIEW_NEEDS_YOU, VIEW_WORKING
+    """With only Needs you ticked, the chat you're on is answered: it stays,
+    until you hide it or change the filter. None: a dialog or another app."""
+    from thechatplace.sessions import IDLE, NEEDS_YOU
+    from old_views import VIEW_NEEDS_YOU, VIEW_WORKING
     replies(env)
-    frame.speech.session_view = VIEW_NEEDS_YOU
+    frame._set_filter(sf.from_old_view(VIEW_NEEDS_YOU, frame._filter_context()))
     turn_on(frame)
     open_express(frame)
     row_of(frame, "Blocked one")
@@ -982,7 +984,7 @@ def test_a_chat_whose_status_leaves_the_view_stays_while_you_are_on_it(frame, en
     frame._express_focused(wx.FocusEvent(wx.wxEVT_SET_FOCUS))  # back in the list
     assert frame._express_keys == [key] and still_on(frame, key)
     frame._express_fill()
-    frame.speech.session_view = VIEW_WORKING
+    frame._set_filter(sf.from_old_view(VIEW_WORKING, frame._filter_context()))
     frame._express_fill()
     assert frame._express_keys == []
 
@@ -990,9 +992,10 @@ def test_a_chat_whose_status_leaves_the_view_stays_while_you_are_on_it(frame, en
 def answered_in_needs_you(frame, env):
     """On "Blocked one" in Needs You, with "Quiet one" above or below it
     needing you too; then yours is answered, with you in Express."""
-    from thechatplace.sessions import IDLE, NEEDS_YOU, VIEW_NEEDS_YOU
+    from thechatplace.sessions import IDLE, NEEDS_YOU
+    from old_views import VIEW_NEEDS_YOU
     replies(env)
-    frame.speech.session_view = VIEW_NEEDS_YOU
+    frame._set_filter(sf.from_old_view(VIEW_NEEDS_YOU, frame._filter_context()))
     turn_on(frame)
     _set_chat(frame, "Quiet one", state=NEEDS_YOU)
     open_express(frame)
@@ -1353,3 +1356,25 @@ def test_a_chat_gone_from_above_leaves_the_focus_on_your_row(frame, env, on):
 
 def test_text_used_in_the_list():
     assert express_text.REPLY_NOTE == "Press R to reply to the chat you're on."
+
+
+def test_filter_sessions_lands_on_the_first_chat_not_express(frame, monkeypatch):
+    """After OK, the first chat the filter shows, not Express's row above it
+    (#548 review)."""
+    turn_on(frame)
+
+    class Chooses:
+        def __init__(self, *a, apply=None, **k):
+            self._apply = apply
+
+        def ShowModal(self):
+            self._apply(self.result)  # OK applies it before the dialog closes
+            return wx.ID_OK
+
+        def Destroy(self):
+            pass
+        result = sf.DEFAULT.with_cleared(sf.STATUS, {"idle"})
+    monkeypatch.setattr("thechatplace.ui.main_frame.SessionFilterDialog", Chooses)
+    frame.on_filter_sessions()
+    assert frame._list_keys[0] == EXPRESS_KEY
+    assert frame.session_list.GetSelection() == 1

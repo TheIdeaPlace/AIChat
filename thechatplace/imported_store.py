@@ -513,7 +513,7 @@ def restore_summary(outcome) -> str:
         parts.append(f"{n(counts['added'], 'chat')} restored")
         if hidden:
             parts.append(f"{hidden} of them hidden, as {'it was' if hidden == 1 else 'they were'} "
-                         "(View, Show Sessions, Hidden)")
+                         "(tick Hidden under Show in Filter Sessions to list them)")
     if counts.get("updated"):
         parts.append(f"{n(counts['updated'], 'chat')} updated")
     if counts.get("unchanged"):

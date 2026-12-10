@@ -299,6 +299,7 @@ class SoundHost:
             undo_files()  # files written for schemes you didn't keep go again
             return
         try:
+            self._keep_filter_in(chosen)  # as it is now, not as Sounds opened on (#548)
             chosen.save()
         except OSError as exc:
             # As if cancelled, so the settings in use and the sound files always agree: keeping

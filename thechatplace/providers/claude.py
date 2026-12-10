@@ -42,8 +42,8 @@ class ClaudeProvider:
         alive, started = self.alive, self.started
         waiting, background = self.waiting, self.background
         live = self.load_live_status(live_dir, alive=alive, started=started)
-        # Archived ones too, flagged: the list shows them only in its Archived view
-        # (#32) or a group they're in.
+        # Archived ones too, flagged: the list shows them only when its filter's
+        # Show includes Archived (#32, #548).
         desktop: DesktopLoadResult = load_desktop_sessions(desktop_dir, live,
                                                            include_archived=True,
                                                            alive=alive, started=started)

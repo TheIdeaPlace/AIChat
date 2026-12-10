@@ -249,6 +249,19 @@ def ago(seconds: float) -> str:
     return "just now"
 
 
+def _filter_fact(speech) -> str:
+    """"showing every chat not archived or hidden", or "filtered by AI,
+    Group": the categories the filter narrows (#548), named only."""
+    from . import session_filter as sf
+    flt = sf.SessionFilter.from_json(getattr(speech, "session_filter", None))
+    if flt is None:
+        return f"showing the old view {speech.session_view!r}" if not \
+            str(speech.session_view).startswith("group:") else "showing the old view of a group"
+    narrowed = [c.name for c in sf.CATEGORIES if flt.cleared_in(c.id) != sf.DEFAULT.cleared_in(c.id)]
+    return "filtered by " + ", ".join(narrowed) if narrowed \
+        else "showing every chat not archived or hidden"
+
+
 def _system_name() -> str:
     """The label for the operating system line."""
     return {"win32": "Windows", "darwin": "macOS", "linux": "Linux"}.get(sys.platform, "System")
@@ -306,10 +319,9 @@ def environment(speech, counts: Dict[str, Dict[str, int]],
     facts.append(("Claude API key", "set" if api_key else "not set"))
     facts += [
         ("Announcements", f"{speech.announce}, speech engine {speech.engine}"),
-        # A group's name is yours and may name people or work: never in a report.
-        ("Session list", "showing " + ("a group" if speech.session_view.startswith("group:")
-                                       else speech.session_view)
-         + f", sorted {speech.session_order}"),
+        # Which categories the filter narrows, never what's in them: a
+        # group's name is yours and may name people or work (#548).
+        ("Session list", _filter_fact(speech) + f", sorted {speech.session_order}"),
         ("Reading", "formatted full messages" if speech.formatted_messages else "plain text",),
     ]
     if display:

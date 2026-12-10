@@ -165,8 +165,13 @@ MENU_BAR: Tuple[Menu, ...] = (
         SEPARATOR,
         # Radio items: a screen reader says which order is checked.
         Menu("S&ort Sessions", id="sort_sessions"),
-        # Which sessions to list (#32): radio items, groups at the end (#31).
-        Menu("S&how Sessions", id="show_sessions"),
+        # Which sessions to list (#548): a filter of several categories that
+        # combine, in place of #32's views, of which only one could be chosen.
+        # A submenu, so Alt+V, H still leads there.
+        Menu("S&how Sessions", (
+            Command("filter_sessions", "&Filter Sessions...", "Ctrl+Shift+V"),
+            Command("clear_filter", "&Clear Filter"),
+        )),
         # What each row says, and in what order (#134).
         Command("session_list_columns", "Session List &Columns..."),
         # The same for the messages list (#845): who, the message, cost and time.
