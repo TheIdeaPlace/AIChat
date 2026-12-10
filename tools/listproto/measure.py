@@ -286,6 +286,7 @@ def measure(backing: str) -> List[Dict]:
             got = probe.take()
             lst = frame.lst
             got.update({"step": name, "what": what, "backing": backing, "in_front": in_front,
+                        "menus_open": lst._menus, "queued": lst._queued is not None,
                         "focused_key": lst.focused_key, "selected_key": lst.selected_key,
                         "held": lst.held,
                         "focused_text": (lst.backing.row_at(lst.backing.focus_index()).text

@@ -198,8 +198,13 @@ class DataViewBacking(Backing):
         self.rows = list(plan.rows)
         quiet = False
         for i in plan.changed:
-            if i == plan.focus and focused and not announce_focused:
-                quiet = True  # redrawn below; asked again, it says the new text
+            if i == plan.focus and focused and not announce_focused and IS_WINDOWS:
+                # Redrawn below: wx's accessible asks the model each time, so
+                # the next question gets the new text, and nothing is reported.
+                # GTK's tree view keeps the old text in its cell's accessible
+                # until told (say-line stayed stale on CI), and telling it is
+                # silent under Orca, so elsewhere the model is told.
+                quiet = True
                 continue
             self.model.RowChanged(i)
         if quiet:

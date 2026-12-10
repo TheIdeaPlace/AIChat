@@ -26,8 +26,8 @@ import wx
 
 from ..model import ListState, Plan, Row
 from . import accessible
-from .base import (IS_MAC, IS_WINDOWS, ROW_OBJECTS, STEADY_IDS, Backing, gtk_a11y, mac_a11y,
-                   notify)
+from .base import (IS_MAC, IS_WINDOWS, QUIET_REWRITE, ROW_OBJECTS, STEADY_IDS, Backing, gtk_a11y,
+                   mac_a11y, notify)
 
 LB_GETCARETINDEX = 0x019F
 LB_GETITEMRECT = 0x0198
@@ -47,7 +47,11 @@ def _send(hwnd, message, wparam=0, lparam=0):
 class ListBoxBacking(Backing):
     name = "listbox"
     title = "wx.ListBox (Windows LISTBOX, contract enforced)"
-    caps = frozenset()
+    # Only Windows' list box reports focus again for a rewritten row. GTK's
+    # tree view takes the new text silently, and Orca's next question gets
+    # it (measured: say-line after the change, CI's Orca run); a Mac's table
+    # view is reloaded with no notification VoiceOver speaks.
+    caps = frozenset() if IS_WINDOWS else frozenset({QUIET_REWRITE})
     row_objects = False
 
     def __init__(self, parent, owner):
@@ -225,5 +229,5 @@ class ListBoxRowsBacking(ListBoxBacking):
     report."""
     name = "listbox-rows"
     title = "wx.ListBox, rows as accessible objects"
-    caps = frozenset({ROW_OBJECTS, STEADY_IDS})
+    caps = ListBoxBacking.caps | {ROW_OBJECTS, STEADY_IDS}
     row_objects = True

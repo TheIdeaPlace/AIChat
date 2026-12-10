@@ -1,0 +1,108 @@
+"""What JAWS and NVDA said for each scenario on each target, from a VM run
+(``batch.ps1``): NVDA's speech per step from ``drive.ps1``'s report, and
+JAWS's Speech History split at the scenario marks ``drive.ps1`` speaks
+through JAWS's API.
+
+    python tools/listproto/vm/sr_report.py OUT_FOLDER [--json results.json]
+
+For each scenario it lists which chats were read, in order, so a row read
+twice, a neighbour read, or nothing read stands out.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+from collections import OrderedDict
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+import scenarios as sc  # noqa: E402
+
+TITLES = [c[1] for c in sc.CHATS + sc.NEW_CHATS] + ["Meeting notes"]
+_MARK = re.compile(r"^\[\d+\] MARK (\S+)")
+_SAID = re.compile(r"^\s+said: (.*)$")
+
+
+def nvda_scenarios(text: str) -> "OrderedDict[str, list]":
+    out, current = OrderedDict(), None
+    for line in text.splitlines():
+        mark = _MARK.match(line)
+        if mark:
+            current = mark.group(1)
+            out.setdefault(current, [])
+            continue
+        said = _SAID.match(line)
+        if said and current is not None:
+            out[current].append(said.group(1).strip())
+    return out
+
+
+def jaws_scenarios(text: str, target: str) -> "OrderedDict[str, list]":
+    lines = [l.strip() for l in text.splitlines() if l.strip()]
+    start = max((i for i, l in enumerate(lines) if l == f"MARK target-{target}"), default=None)
+    out, current = OrderedDict(), None
+    if start is None:
+        return out
+    for line in lines[start + 1:]:
+        if line.startswith("MARK "):
+            current = line[5:]
+            out.setdefault(current, [])
+        elif current is not None:
+            out[current].append(line)
+    return out
+
+
+def chats_read(utterances) -> list:
+    """The chat titles in what was said, in order: each utterance names at
+    most one row (the first title in it)."""
+    read = []
+    for said in utterances:
+        found = [(said.find(t), t) for t in TITLES if t in said]
+        if found:
+            read.append(min(found)[1])
+    return read
+
+
+def short(title: str) -> str:
+    return title.split()[0] if title else title
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("folder")
+    parser.add_argument("--json")
+    args = parser.parse_args(argv)
+    results = {}
+    for name in sorted(os.listdir(args.folder)):
+        m = re.match(r"(nvda|jaws)-(\d+)-(.+?)(\.jaws-full)?\.txt$", name)
+        if not m:
+            continue
+        sr, run, target, jaws_file = m.groups()
+        with open(os.path.join(args.folder, name), encoding="utf-8-sig", errors="replace") as f:
+            text = f.read()
+        if sr == "nvda" and not jaws_file:
+            scen = nvda_scenarios(text)
+        elif sr == "jaws" and jaws_file:
+            scen = jaws_scenarios(text, target)
+        else:
+            continue
+        results.setdefault(target, {}).setdefault(sr, {})[run] = {
+            k: {"said": v, "read": chats_read(v)} for k, v in scen.items()}
+    if args.json:
+        with open(args.json, "w", encoding="utf-8") as f:
+            json.dump(results, f, indent=1)
+    for target, by_sr in results.items():
+        print(f"## {target}")
+        for sr, runs in by_sr.items():
+            for run, scen in sorted(runs.items()):
+                print(f"### {sr} run {run}")
+                for k, v in scen.items():
+                    print(f"- {k}: {', '.join(v['read']) or '(no row)'}  [{' / '.join(v['said'])[:200]}]")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

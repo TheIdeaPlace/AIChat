@@ -24,6 +24,7 @@ events. What every list used to do for itself is here, once:
 from __future__ import annotations
 
 import threading
+import time
 from dataclasses import dataclass, replace
 from typing import Callable, Hashable, Iterable, List, Optional, Sequence
 
@@ -32,6 +33,10 @@ import wx
 from .backings import BACKINGS
 from .backings.base import QUIET_REWRITE
 from .model import KEEP, Landing, ListState, Plan, Row, plan
+
+
+#: The longest a menu holds a list's updates (#826, #869's failsafe).
+MENU_HOLD_MAX_S = 60.0
 
 
 @dataclass(frozen=True)
@@ -72,6 +77,7 @@ class AccessibleList:
         self.held: Optional[Hashable] = None
         self._queued = None
         self._menus = 0
+        self._held_since = 0.0
         self._posted = None
         self._post_lock = threading.Lock()
         self._last_key = None
@@ -169,7 +175,7 @@ class AccessibleList:
         them. Returns what was done, or None if it's waiting for a menu."""
         if not wx.IsMainThread():
             raise RuntimeError("AccessibleList.update is for the window's thread: use post()")
-        if self._menus and self.policy.hold_during_menus:
+        if self.policy.hold_during_menus and self._holding():
             self._queued = (list(rows), landing, frozenset(announce))
             return None
         return self._apply(list(rows), landing, frozenset(announce))
@@ -249,6 +255,8 @@ class AccessibleList:
 
     def _menu_opened(self, event) -> None:
         event.Skip()
+        if not self._menus:
+            self._held_since = time.monotonic()
         self._menus += 1
 
     def _menu_closed(self, event) -> None:
@@ -258,14 +266,28 @@ class AccessibleList:
             # After the command chosen has run: it acts on the row you heard.
             wx.CallAfter(self._release)
 
+    def _holding(self) -> bool:
+        """A menu is open over the list. A Mac sends a menu-open event to
+        check a menu's items with no close to match (measured: every update
+        waited for ever on CI), and a close can be lost, so a hold longer
+        than ``MENU_HOLD_MAX_S`` is let go (#869 has the same failsafe)."""
+        if not self._menus:
+            return False
+        if time.monotonic() - self._held_since > MENU_HOLD_MAX_S:
+            self._menus = 0
+            return False
+        return True
+
     def _release(self) -> None:
-        if self._menus or self._queued is None or not self.backing.container:
+        if self._holding() or self._queued is None or not self.backing.container:
             return
         queued, self._queued = self._queued, None
         self._apply(*queued)
 
     def popup_menu(self, menu: wx.Menu) -> None:
         """A context menu over the list, with updates held while it's open."""
+        if not self._menus:
+            self._held_since = time.monotonic()
         self._menus += 1
         try:
             self.backing.window.PopupMenu(menu)
