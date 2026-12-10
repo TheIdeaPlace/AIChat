@@ -24,7 +24,7 @@ keep that in step with the build and release scripts.
 ```
 ./macsetup.sh  |  winsetup.bat  |  ./linuxsetup.sh   # make .venv from requirements-build.txt (replaces an existing one)
 .venv/bin/python -m thechatplace                   # run from source (Windows: .venv\Scripts\pythonw TheChatPlace.pyw)
-.venv/bin/python -m pytest -q tests                # what CI runs, on Windows, macOS and Linux (under xvfb-run)
+.venv/bin/python -m pytest -q tests                # what CI runs, on Windows, macOS and Linux (under xvfb-run); not on a developer's PC, see below
 .venv/bin/python -m pytest tests/test_claude_cli.py -k resume   # one file / one test
 BuildAndRelease/MacBuilds/build_macos.sh           # tests, app, Velopack osx feed, .dmg; signed if the keychain has a Developer ID
 BuildAndRelease\WinBuilds\build_windows.cmd         # Windows: tests, app, Velopack installer and feed (always unsigned)
@@ -35,6 +35,10 @@ powershell -File tools\ui_probe_vm.ps1 [-Variant light-100] [-Surface settings] 
 .venv/bin/python tools/coverage_check.py coverage.json [--accept]   # weekly Coverage run against testing/coverage/baseline.json
 ```
 
+- The full suite builds wx windows (`test_ui_hidden.py`, `test_layout.py`, `test_ui_probe.py` and
+  others), hidden but still windows that can take focus and be read aloud. On a developer's own PC
+  run only windowless files (for example `test_tasks.py`, `test_transcript.py`, `test_lists.py`,
+  `test_claude_cli.py`); run the whole suite in the test VM or let CI run it on the pull request.
 - Tests of Windows-only behaviour (made-up `C:\` paths, MSAA via `wx.Accessible`) are marked with
   `windows_paths` / `msaa` / `windows_layout` from `tests/markers.py` and skip elsewhere; ATK names
   (what Orca reads) with `atk`, which runs on Linux only. Use them for new tests of that kind
@@ -48,21 +52,11 @@ powershell -File tools\ui_probe_vm.ps1 [-Variant light-100] [-Surface settings] 
 - The built app supports `--smoke-test out.json`. It imports everything and checks the data files
   (each platform's speech scripts, `speech.engine_script_names()`; `WebView2Loader.dll` on Windows;
   ATK on Linux). A new lazily imported module or data file needs adding to those command lines.
-- Linux build: after PyInstaller, `build_linux.sh` deletes every bundled library except Python's,
-  wxWidgets' and the image ones distributions name differently, so the app runs on the system's
-  GTK, accessibility bridge and WebKitGTK (what Orca reads). The build machine is then the oldest
-  Linux it runs on (Ubuntu 24.04 in CI). Never keep a library every distribution names alike
-  (OpenSSL broke Debian 13's libcurl). The AppImage needs FUSE 2 to run; the build smoke-tests it
-  with `APPIMAGE_EXTRACT_AND_RUN=1` and requires `"updater": "<version>"`.
-- Mac build (follows GHManage): sign inside-out with `sign.sh` (never `codesign --deep`), then
-  `vpk pack --signDisableDeep` adds `Contents/MacOS/UpdateMac` and signs it and the bundle; the
-  `.dmg` is made from the app in `TheChatPlace-osx-Portable.zip` (named "The Chat Place.app"),
-  never from `dist/`, and the build fails unless the packed app's smoke test reports
-  `"updater": "<version>"`. `TCP_SIGN_CODE=0|1` (default: sign if a certificate exists),
-  `TCP_NOTARIZE=1`. `TheChatPlace.entitlements` (vpk insists on the extension) includes Apple
-  Events, which VoiceOver speech (`osascript`) needs under the hardened runtime.
-- Signing secrets come from `~/Documents/GitHub/The-Idea-Place-Projects/signing` (`repos.json`,
-  `sync-secrets.py`), not by hand.
+- Linux and Mac build internals (which libraries the AppImage keeps, inside-out Mac signing,
+  `UpdateMac`, the entitlements) are in DEVELOPING.md, "Build internals". Read them before
+  changing `build_linux.sh`, `build_macos.sh` or `sign.sh`.
+- Signing secrets come from the `signing` folder of The-Idea-Place-Projects (`repos.json`,
+  `sync-secrets.py`; the `signing` skill explains it), not by hand.
 
 ## Releasing
 
@@ -94,7 +88,7 @@ details; every build path writes `thechatplace/_build.py` (never committed) befo
 Only Kelly can release or sign: tags are admin-only by ruleset, and every
 signing run (a tag, a hand run with "sign", a `sign-build` pull request) waits for his approval of
 the `azure-signing` environment, where the signing secrets belong. After his "go", approve only the
-tag run he pushed, never a run on someone else's branch (it runs that branch's workflow with the
+tag run pushed after his go, never a run on someone else's branch (it runs that branch's workflow with the
 secrets), then watch it. The run takes a few seconds to appear after the push; wait until
 `gh run list` shows it waiting, or `id` comes back empty:
 
