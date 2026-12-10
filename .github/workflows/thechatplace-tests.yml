@@ -39,7 +39,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     # The macOS run takes 24 to 29 minutes now, and 30 cut off runs with no
     # failures (#815, 2026-12-02). Its slowest tests are still to be found.
-    timeout-minutes: 45
+    # With Muse Code's tests (#701) it reached 45 minutes too: one run passed
+    # with a second to spare, and two were cut off with no failures, one at
+    # 97% (2026-12-09).
+    timeout-minutes: 60
     steps:
       # Pinned to release commits (v7.0.1, v7.1.0).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
