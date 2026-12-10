@@ -91,6 +91,22 @@ the packed app, never from `dist/`. An app without `UpdateMac` runs perfectly an
 again, so the build checks that Velopack inside the packed app finds its updater. An unsigned
 disk image's README.txt says how to open it (System Settings, Privacy & Security, Open Anyway).
 
+### Build internals
+
+- Linux build: after PyInstaller, `build_linux.sh` deletes every bundled library except Python's,
+  wxWidgets' and the image ones distributions name differently, so the app runs on the system's
+  GTK, accessibility bridge and WebKitGTK (what Orca reads). The build machine is then the oldest
+  Linux it runs on (Ubuntu 24.04 in CI). Never keep a library every distribution names alike
+  (OpenSSL broke Debian 13's libcurl). The AppImage needs FUSE 2 to run; the build smoke-tests it
+  with `APPIMAGE_EXTRACT_AND_RUN=1` and requires `"updater": "<version>"`.
+- Mac build (follows GHManage): sign inside-out with `sign.sh` (never `codesign --deep`), then
+  `vpk pack --signDisableDeep` adds `Contents/MacOS/UpdateMac` and signs it and the bundle; the
+  `.dmg` is made from the app in `TheChatPlace-osx-Portable.zip` (named "The Chat Place.app"),
+  never from `dist/`, and the build fails unless the packed app's smoke test reports
+  `"updater": "<version>"`. `TCP_SIGN_CODE=0|1` (default: sign if a certificate exists),
+  `TCP_NOTARIZE=1`. `TheChatPlace.entitlements` (vpk insists on the extension) includes Apple
+  Events, which VoiceOver speech (`osascript`) needs under the hardened runtime.
+
 ## Releasing
 
 The version lives in one place, `__version__` in `thechatplace/__init__.py`. It's always the
