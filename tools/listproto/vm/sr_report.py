@@ -64,6 +64,8 @@ def jaws_scenarios(text: str, target: str) -> "OrderedDict[str, list]":
     if start is None:
         return out
     for line in lines[start + 1:]:
+        if line.startswith("MARK target-"):
+            break  # the next target's part
         if line.startswith("MARK "):
             current = line[5:]
             out.setdefault(current, [])
@@ -93,6 +95,13 @@ def main(argv=None) -> int:
     parser.add_argument("--json")
     args = parser.parse_args(argv)
     results = {}
+    # JAWS: every capture of a run, as Speech History read after one target can
+    # lag behind it; each target's part is taken from whichever capture has it whole.
+    captures = {}
+    for name in sorted(os.listdir(args.folder)):
+        m = re.match(r"jaws-(\d+)-.+\.jaws-full\.txt$", name)
+        if m:
+            captures.setdefault(m.group(1), []).append(_read(os.path.join(args.folder, name)))
     for name in sorted(os.listdir(args.folder)):
         m = re.match(r"(nvda|jaws)-(\d+)-(.+?)(\.jaws-full)?\.txt$", name)
         if not m:
@@ -101,8 +110,9 @@ def main(argv=None) -> int:
         text = _read(os.path.join(args.folder, name))
         if sr == "nvda" and not jaws_file:
             scen = nvda_scenarios(text)
-        elif sr == "jaws" and jaws_file:
-            scen = jaws_scenarios(text, target)
+        elif sr == "jaws" and not jaws_file and not target.startswith("zz-"):
+            scen = max((jaws_scenarios(t, target) for t in captures.get(run, [])),
+                       key=lambda s: (s.get("end") is not None, len(s)), default={})
         else:
             continue
         results.setdefault(target, {}).setdefault(sr, {})[run] = {

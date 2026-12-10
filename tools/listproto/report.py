@@ -34,11 +34,14 @@ def windows_cell(step):
     focus, selection, names = count("focus"), count("selection"), count("name")
     listed = any(e == "focus:0" for e in events)
     say = step.get("say_line")
+    # Your row as last given (wanted_text), not as shown: a held row's shown
+    # text is out of date, which say-line should not give.
+    now = step.get("wanted_text") or step.get("focused_text")
     if say is None:
         verdict = "-"
-    elif say == step.get("focused_text"):
+    elif say == now:
         verdict = "ok"
-    elif step.get("focused_text") and say.split(",")[0] == step["focused_text"].split(",")[0]:
+    elif now and say.split(",")[0] == now.split(",")[0]:
         verdict = "stale"
     else:
         verdict = "WRONG"
