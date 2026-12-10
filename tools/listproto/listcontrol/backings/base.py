@@ -116,12 +116,31 @@ class Backing:
         """The list's name, description, empty text and busy text."""
         self.state = state
 
-    def label_widget(self) -> wx.Window:
-        return self.window
+    def description(self) -> str:
+        """What the list's description says now: the busy text while it's
+        busy (the list's state, never a row), else its description."""
+        return self.state.busy_text or self.state.description
+
+    def state_changed(self) -> None:
+        """The list's busy state changed: one state change on the list
+        itself (MSAA child 0), never a report on a row."""
+        notify(self.window, wx.ACC_EVENT_OBJECT_STATECHANGE, 0)
+
+    def caret_moved(self) -> None:
+        """The user moved the focus: anything kept about an earlier move
+        is out of date."""
+        acc = getattr(self, "acc", None)
+        if acc is not None:
+            acc.reported = None
 
     def row_rect(self, index: int) -> wx.Rect:
         return wx.Rect()
 
     def destroy(self) -> None:
+        acc = getattr(self, "acc", None)
+        if acc is not None:
+            # A row object a screen reader still holds answers as gone.
+            acc.forget_rows([])
+            acc.dead = True
         if self.container:
             self.container.Destroy()

@@ -63,9 +63,6 @@ class ListBoxBacking(Backing):
         self.window.Bind(wx.EVT_KILL_FOCUS, lambda e: (e.Skip(), owner._user_moved()))
         self.window.Bind(wx.EVT_LISTBOX_DCLICK, lambda e: owner._activated())
         self.window.Bind(wx.EVT_CHAR_HOOK, self._key)
-        if IS_MAC and mac_a11y is not None:
-            # VoiceOver reads a row from its cell's value: the row's own text.
-            pass
 
     def _key(self, event):
         if event.GetKeyCode() in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER) and not event.HasAnyModifiers():
@@ -116,10 +113,10 @@ class ListBoxBacking(Backing):
         lb = self.window
         self.rows = list(rows)
         if not self.rows:
+            # No report on a row that isn't there (the review of #875: read
+            # late, it's whatever real row 1 is by then, #858). The list's
+            # empty or busy text is its state and description.
             lb.Clear()
-            if self.has_focus():
-                # Windows says nothing when a list box empties (#649).
-                notify(lb, wx.ACC_EVENT_OBJECT_FOCUS, 1)
             return
         lb.Set([row.text for row in self.rows])
         lb.SetSelection(focus)
@@ -216,10 +213,10 @@ class ListBoxBacking(Backing):
         self.window.SetName(state.label)
         if IS_MAC and mac_a11y is not None:
             mac_a11y.set_label(self.window, state.label)
-            mac_a11y.set_help(self.window, state.description)
+            mac_a11y.set_help(self.window, self.description())
         if gtk_a11y is not None:
             gtk_a11y.set_label(self.window, state.label)
-            gtk_a11y.set_description(self.window, state.description)
+            gtk_a11y.set_description(self.window, self.description())
 
 
 class ListBoxRowsBacking(ListBoxBacking):

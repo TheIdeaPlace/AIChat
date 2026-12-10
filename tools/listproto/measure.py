@@ -175,9 +175,15 @@ class WindowsProbe(Probe):
         out = {"events": [f"{e['event']}:{e['child']}" for e in events], "others": others,
                "focus_events": len([e for e in focus_events if e["child"]]),
                "list_focus_events": len([e for e in focus_events if not e["child"]])}
-        last = focus_events[-1] if focus_events else None
+        # NVDA keeps the object the last focus report pointed at, from step
+        # to step, and say-line asks it: so it's asked after every step, the
+        # quiet ones too (review of #875), with the last report from any step.
+        if focus_events:
+            self.last = focus_events[-1]
+        last = getattr(self, "last", None)
         out["say_line"] = (self.win_events.name_from_event(last["hwnd"], last["child"])
                            if last else None)
+        out["say_line_new"] = bool(focus_events)
         out["acc_focus"] = self.win_events.acc_focus(lst.focus_window.GetHandle())
         return out
 

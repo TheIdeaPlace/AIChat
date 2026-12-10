@@ -181,8 +181,9 @@ class ProtoFrame(wx.Frame):
         menu = wx.Menu()
         opened = menu.Append(wx.ID_ANY, "&Open")
         hide = menu.Append(wx.ID_ANY, "&Hide this chat")
-        self.Bind(wx.EVT_MENU, lambda e: self._opened(self.lst.focused_key), opened)
-        self.Bind(wx.EVT_MENU, lambda e: self._hide(), hide)
+        # Bound on the menu, so they go with it.
+        menu.Bind(wx.EVT_MENU, lambda e: self._opened(self.lst.focused_key), opened)
+        menu.Bind(wx.EVT_MENU, lambda e: self._hide(), hide)
         self.lst.popup_menu(menu)
         menu.Destroy()
 

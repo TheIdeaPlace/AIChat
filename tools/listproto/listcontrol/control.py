@@ -8,16 +8,20 @@ events. What every list used to do for itself is here, once:
   your row (#822, #853, #856); if your row goes, you're on its neighbour.
 - **The row you're on, changed.** Written quietly where the backing can
   (``QUIET_REWRITE``): no event, and the next question gets the new text, so
-  say-line is right (#851). Where it can't (Windows' list box), held as it
-  was until you leave it, as the messages list holds a growing reply (#799).
-  Announced once instead when the list's ``Policy`` or the update says so.
-- **Menus.** While a menu is open over the list, updates wait, and the
-  newest is written once the menu has closed and its command has run (#826).
-- **Loading.** ``set_busy`` says the rows are coming without a placeholder
-  row for the focus to land on and be replaced under the screen reader
-  (#858, #861); the first rows are one focus report.
+  say-line is right (#851). Where it can't (Windows' list box), its text is
+  held as it was until you leave it, as the messages list holds a growing
+  reply (#799). Announced once instead when the list's ``Policy`` or the
+  update says so.
+- **Menus.** While a menu is open over the list, updates (and a change to
+  busy) wait, and the newest is written once the menu has closed and its
+  command has run (#826), or at a failsafe deadline.
+- **Loading.** ``set_busy`` says the rows are coming as the list's own state,
+  without a placeholder row, and without a focus report on a row that isn't
+  there, which a screen reader reads late as whatever real row 1 is by then
+  (#858, #861). Any update ends it.
 - **Threads.** ``update`` is for the window's thread only. ``post`` takes
-  rows from any thread; the newest are written through ``wx.CallAfter``.
+  rows from any thread; the newest are written through ``wx.CallAfter``,
+  keeping every announcement and a landing asked for.
 - **Its own name.** The label, which never changes under you; what changes
   goes in the description (P2, #372).
 """
@@ -31,7 +35,7 @@ from typing import Callable, Hashable, Iterable, List, Optional, Sequence
 import wx
 
 from .backings import BACKINGS
-from .backings.base import QUIET_REWRITE
+from .backings.base import IS_MAC, QUIET_REWRITE
 from .model import KEEP, Landing, ListState, Plan, Row, plan
 
 
@@ -59,8 +63,9 @@ class Policy:
 class AccessibleList:
     """One list. ``backing`` is a name in ``BACKINGS``.
 
-    ``on_activate(key)``: Enter or a double click on a row.
-    ``on_move(key)``: the focus moved to another row, by the user or not."""
+    ``on_activate(key)``: Enter or a double click on a row (not an inert one).
+    ``on_move(key)``: the focus moved to another row, by the user or by an
+    update (your row went, or a landing moved you), once per move."""
 
     def __init__(self, parent: wx.Window, state: ListState, backing: str = "listbox",
                  policy: Policy = Policy(),
@@ -73,11 +78,14 @@ class AccessibleList:
         self.backing = BACKINGS[backing](parent, self)
         #: The rows last given (``update``), whatever is shown.
         self._wanted: List[Row] = []
-        #: The key whose new row is held back while you're on it.
+        #: The key whose new text is held back while you're on it.
         self.held: Optional[Hashable] = None
         self._queued = None
+        self._queued_state: Optional[ListState] = None
         self._menus = 0
         self._held_since = 0.0
+        self._failsafe: Optional[wx.CallLater] = None
+        self._applying = False
         self._posted = None
         self._post_lock = threading.Lock()
         self._last_key = None
@@ -91,6 +99,8 @@ class AccessibleList:
         if self._top:
             self._top.Unbind(wx.EVT_MENU_OPEN, handler=self._menu_opened)
             self._top.Unbind(wx.EVT_MENU_CLOSE, handler=self._menu_closed)
+        if self._failsafe is not None and self._failsafe.IsRunning():
+            self._failsafe.Stop()
         self.backing.destroy()
 
     # -- the window ---------------------------------------------------------------
@@ -150,7 +160,12 @@ class AccessibleList:
     # -- changing it ----------------------------------------------------------------
 
     def set_state(self, state: ListState) -> None:
-        """The list's label, description, empty and busy texts."""
+        """The list's label, description, empty and busy texts. Starting to
+        be busy empties the list. Held while a menu is open, as rows are."""
+        if self.policy.hold_during_menus and self._holding():
+            self._queued_state = state
+            self._arm_failsafe()
+            return
         was_busy = bool(self.state.busy_text)
         self.state = state
         self.backing.set_state(state)
@@ -158,11 +173,13 @@ class AccessibleList:
             self._wanted = []
             self.held = None
             self.backing.fill([], None)
+        if bool(state.busy_text) != was_busy:
+            self.backing.state_changed()
 
     def set_busy(self, text: str) -> None:
         """The rows are on their way ("Loading messages…"): no rows, and the
-        list says so as its empty text, with its busy state. The next
-        ``update`` with rows ends it."""
+        list says so in its state and description. The next ``update`` ends
+        it, with rows or without."""
         self.set_state(replace(self.state, busy_text=text))
 
     def set_description(self, text: str) -> None:
@@ -176,17 +193,19 @@ class AccessibleList:
         if not wx.IsMainThread():
             raise RuntimeError("AccessibleList.update is for the window's thread: use post()")
         if self.policy.hold_during_menus and self._holding():
-            self._queued = (list(rows), landing, frozenset(announce))
+            self._queued = _merge(self._queued, (list(rows), landing, frozenset(announce)))
+            self._arm_failsafe()
             return None
         return self._apply(list(rows), landing, frozenset(announce))
 
     def post(self, rows: Sequence[Row], landing: Landing = Landing(),
              announce: Iterable[Hashable] = ()) -> None:
         """``update`` from any thread: the newest rows posted are written,
-        once, on the window's thread."""
+        once, on the window's thread. Announcements and a landing on a key
+        aren't lost to a newer post (``_merge``)."""
         with self._post_lock:
             first = self._posted is None
-            self._posted = (list(rows), landing, frozenset(announce))
+            self._posted = _merge(self._posted, (list(rows), landing, frozenset(announce)))
         if first:
             wx.CallAfter(self._flush_posted)
 
@@ -200,38 +219,55 @@ class AccessibleList:
         backing = self.backing
         focused = backing.has_focus()
         focused_key = self.focused_key
+        before_key = self._last_key
         shown = backing.rows
         was_busy = bool(self.state.busy_text)
-        if was_busy and rows:
+        if was_busy:
+            # Any update ends busy, with rows or with none (an empty chat).
             self.state = replace(self.state, busy_text="")
             backing.set_state(self.state)
+            backing.state_changed()
         self._wanted = rows
         self.held = None
         wanted = rows
         announce_all = self.policy.focused_row == "announce"
-        if (focused and focused_key is not None and landing.how == KEEP
-                and QUIET_REWRITE not in backing.caps
+        if (focused and focused_key is not None and QUIET_REWRITE not in backing.caps
                 and not announce_all and focused_key not in announce):
             before = next((r for r in shown if r.key == focused_key), None)
             after = next((r for r in rows if r.key == focused_key), None)
-            if before is not None and after is not None and before != after:
-                # Held as it is until you leave it: a list box can't change
-                # its text without reporting focus on it again.
-                wanted = [before if r.key == focused_key else r for r in rows]
+            if before is not None and after is not None and before.text != after.text:
+                # Its text held as it is until you leave it: a list box can't
+                # change a row's text without reporting focus on it again.
+                # Held whatever the landing, so a row being left isn't
+                # rewritten (and read) while it's still selected.
+                wanted = [replace(after, text=before.text, cells=before.cells)
+                          if r.key == focused_key else r for r in rows]
                 self.held = focused_key
         result = plan(shown, wanted, focused_key, landing, was_empty=(not shown) or was_busy)
         announce_focused = result.focused_row_changed and (
             announce_all or result.focus_key in announce)
-        if result.kind == "fill":
-            backing.fill(result.rows, result.focus)
-        elif result.kind != "same":
-            backing.apply(result, announce_focused, self.policy.renumber == "report")
-        self._last_key = self.focused_key
+        self._applying = True
+        try:
+            if result.kind == "fill":
+                backing.fill(result.rows, result.focus)
+            elif result.kind != "same":
+                backing.apply(result, announce_focused, self.policy.renumber == "report")
+        finally:
+            self._applying = False
+        if self.held is not None and result.focus_key != self.held:
+            wx.CallAfter(self._settle)  # landed elsewhere: the held row can be written
+        after_key = self.focused_key
+        self._last_key = after_key
+        if after_key != before_key and after_key is not None and self._on_move is not None:
+            self._on_move(after_key)
         return result
 
     # -- events from the backing ------------------------------------------------------
 
     def _user_moved(self) -> None:
+        if self._applying:
+            return  # _apply reports the move once, at its end
+        self.backing.caret_moved()
         key = self.focused_key
         if key != self._last_key:
             self._last_key = key
@@ -241,36 +277,49 @@ class AccessibleList:
             wx.CallAfter(self._settle)  # once the list has finished moving
 
     def _settle(self) -> None:
-        """Write the held row once you've left it."""
+        """Write the held row once you've left it (through ``update``, so an
+        open menu still holds it)."""
         if self.held is None or not self.backing.container:
             return
         if self.has_focus() and self.focused_key == self.held:
             return
-        self._apply(self._wanted, Landing(), frozenset())
+        self.update(self._wanted)
 
     def _activated(self) -> None:
         key = self.focused_key
-        if key is not None and self._on_activate is not None:
+        row = self.row(key) if key is not None else None
+        if row is not None and not row.inert and self._on_activate is not None:
             self._on_activate(key)
 
     def _menu_opened(self, event) -> None:
         event.Skip()
+        if IS_MAC:
+            # A Mac sends menu-open when it checks a menu's items, with no
+            # close to match (measured on CI: every update waited). There
+            # only context menus (popup_menu) hold; the menu bar's command
+            # runs after AppKit has closed the menu.
+            return
+        self._hold()
+
+    def _menu_closed(self, event) -> None:
+        event.Skip()
+        if not IS_MAC:
+            self._unhold()
+
+    def _hold(self) -> None:
         if not self._menus:
             self._held_since = time.monotonic()
         self._menus += 1
 
-    def _menu_closed(self, event) -> None:
-        event.Skip()
+    def _unhold(self) -> None:
         self._menus = max(0, self._menus - 1)
         if not self._menus:
             # After the command chosen has run: it acts on the row you heard.
             wx.CallAfter(self._release)
 
     def _holding(self) -> bool:
-        """A menu is open over the list. A Mac sends a menu-open event to
-        check a menu's items with no close to match (measured: every update
-        waited for ever on CI), and a close can be lost, so a hold longer
-        than ``MENU_HOLD_MAX_S`` is let go (#869 has the same failsafe)."""
+        """A menu is open over the list. A close can be lost, so a hold
+        longer than ``MENU_HOLD_MAX_S`` is let go (#869 has the same failsafe)."""
         if not self._menus:
             return False
         if time.monotonic() - self._held_since > MENU_HOLD_MAX_S:
@@ -278,23 +327,50 @@ class AccessibleList:
             return False
         return True
 
+    def _arm_failsafe(self) -> None:
+        """Something waits for a menu: it's written at the failsafe's
+        deadline even if no close and no other update come."""
+        if self._failsafe is None:
+            left = max(0.0, MENU_HOLD_MAX_S - (time.monotonic() - self._held_since))
+            self._failsafe = wx.CallLater(int(left * 1000) + 50, self._release)
+
     def _release(self) -> None:
-        if self._holding() or self._queued is None or not self.backing.container:
+        if self._failsafe is not None:
+            if self._failsafe.IsRunning():
+                self._failsafe.Stop()
+            self._failsafe = None
+        if not self.backing.container:
             return
+        if self._holding():
+            if self._queued is not None or self._queued_state is not None:
+                self._arm_failsafe()
+            return
+        state, self._queued_state = self._queued_state, None
+        if state is not None:
+            self.set_state(state)
         queued, self._queued = self._queued, None
-        self._apply(*queued)
+        if queued is not None:
+            self._apply(*queued)
 
     def popup_menu(self, menu: wx.Menu) -> None:
         """A context menu over the list, with updates held while it's open."""
-        if not self._menus:
-            self._held_since = time.monotonic()
-        self._menus += 1
+        self._hold()
         try:
             self.backing.window.PopupMenu(menu)
         finally:
-            self._menus = max(0, self._menus - 1)
-            if not self._menus:
-                wx.CallAfter(self._release)
+            self._unhold()
 
 
-__all__ = ["AccessibleList", "Policy", "BACKINGS", "Sequence"]
+def _merge(older, newer):
+    """Two waiting updates as one: the newer rows; every announcement of
+    both; the newer landing, unless it's KEEP and the older asked for a place
+    (a new chat to land on) that a routine refresh mustn't undo."""
+    if older is None:
+        return newer
+    rows, landing, announce = newer
+    if landing.how == KEEP and older[1].how != KEEP:
+        landing = older[1]
+    return rows, landing, frozenset(older[2]) | frozenset(announce)
+
+
+__all__ = ["AccessibleList", "Policy", "BACKINGS", "MENU_HOLD_MAX_S"]

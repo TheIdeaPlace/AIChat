@@ -38,6 +38,8 @@ class ListAccessible(wx.Accessible):
         #: the app's list boxes do now. Off: Windows' own answer.
         self._focus_self = focus_self
         self._objects: Dict[Hashable, RowAccessible] = {}
+        #: The list is gone (its backing destroyed): row objects answer as gone.
+        self.dead = False
         #: After rows above yours went or came with no focus event from
         #: Windows, the row the focus was reported on, as accFocus answers it,
         #: until the focus leaves the list or the caret moves (0.6.7 P5).
@@ -69,8 +71,8 @@ class ListAccessible(wx.Accessible):
 
     def GetDescription(self, childId):
         if not childId:
-            if self._backing.state.description:
-                return (wx.ACC_OK, self._backing.state.description)
+            if self._backing.description():
+                return (wx.ACC_OK, self._backing.description())
             return (wx.ACC_NOT_IMPLEMENTED, "")
         row = self._backing.row_at(childId - 1)
         if row is not None and row.description:
@@ -114,6 +116,7 @@ class ListAccessible(wx.Accessible):
 
         wxPython takes (status, child id, child accessible)."""
         if not self._has_focus():
+            self.reported = None  # the focus left: arriving again is #647's case
             return (wx.ACC_NOT_IMPLEMENTED, 0, None)
         index = self._backing.focus_index()
         if self._row_objects and index is not None and not self._empty():
@@ -153,7 +156,12 @@ class RowAccessible(wx.Accessible):
         self._key = key
 
     def _index(self) -> Optional[int]:
-        return self._parent._backing.index_of(self._key)
+        if self._parent.dead:
+            return None
+        try:
+            return self._parent._backing.index_of(self._key)
+        except RuntimeError:  # its window is gone
+            return None
 
     def _row(self):
         index = self._index()
@@ -205,6 +213,13 @@ class RowAccessible(wx.Accessible):
 
     def GetDefaultAction(self, childId):
         return (wx.ACC_OK, "Double Click")
+
+    def DoDefaultAction(self, childId):
+        index = self._index()
+        if index is None:
+            return wx.ACC_FAIL
+        wx.CallAfter(self._parent._backing.owner._activated)
+        return wx.ACC_OK
 
     def GetFocus(self):
         backing = self._parent._backing

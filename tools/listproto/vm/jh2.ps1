@@ -1,6 +1,7 @@
 # Runs in the VM: opens JAWS Speech History (Insert+Space, H), reads its text from the page's
-# data: URL through UI Automation, closes it, clears the history (Insert+Space, Shift+H), writes -Out.
-param([string]$Out = 'C:\vmtest\rec\jaws-history.txt', [switch]$NoClear)
+# data: URL through UI Automation, closes it and writes -Out. It doesn't clear the history (in JAWS 2027
+# Insert+Space, Shift+H opens it again); callers split it at the marks drive.ps1 speaks.
+param([string]$Out = 'C:\vmtest\rec\jaws-history.txt')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms
 Add-Type @'

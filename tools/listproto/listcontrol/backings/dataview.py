@@ -62,8 +62,8 @@ class _Forward(wx.Accessible):
         return self._target.GetName(childId)
 
     def GetDescription(self, childId):
-        if not childId and self._backing.state.description:
-            return (wx.ACC_OK, self._backing.state.description)
+        if not childId and self._backing.description():
+            return (wx.ACC_OK, self._backing.description())
         return self._target.GetDescription(childId)
 
     def GetRole(self, childId):
@@ -220,5 +220,7 @@ class DataViewBacking(Backing):
         self.window.SetName(state.label)
         if IS_MAC and mac_a11y is not None:
             mac_a11y.set_label(self.container, state.label)
+            mac_a11y.set_help(self.container, self.description())
         if gtk_a11y is not None:
             gtk_a11y.set_label(self.container, state.label)
+            gtk_a11y.set_description(self.container, self.description())
