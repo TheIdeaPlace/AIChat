@@ -56,7 +56,6 @@ class DataViewBacking(Backing):
         self.container = dv.DataViewCtrl(parent, style=dv.DV_SINGLE | dv.DV_NO_HEADER)
         self.model = _Model(self)
         self.container.AssociateModel(self.model)
-        self.model.DecRef()  # the control holds it now; the Python reference is ours
         self.column = self.container.AppendTextColumn("Rows", 0, width=600)
         # What gets the keyboard: the control's main window on Windows and
         # Linux (wx's generic, and GTK's tree view), the control on a Mac.
