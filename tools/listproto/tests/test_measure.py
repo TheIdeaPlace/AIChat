@@ -61,4 +61,8 @@ def test_every_scenario(app, backing, tmp_path):
     held = steps["held-dialog"]
     assert held["held"] is None, held
     if wx.Platform == "__WXMSW__" and backing.startswith("listbox"):
+        # It really was held (a list box can't write it quietly), and it's
+        # written now, with one focus report on your row at most.
+        assert held["held_before"] == yours, held
         assert held["focused_text"] == held["wanted_text"], held
+        assert held.get("focus_events", 0) <= 2, held

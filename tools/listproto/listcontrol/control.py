@@ -202,21 +202,23 @@ class AccessibleList:
         return self._apply(list(rows), landing, frozenset(announce))
 
     def write_held(self, why: str) -> None:
-        """Write the held row now, though you're on it: a menu or dialog over
-        the list has just closed, and a screen reader reads your row as it
-        comes back, from the list box's own text (JAWS did, with the old text,
-        in bld01's acceptance test). Before focus comes back, where it can be:
-        a dialog closing reactivates the window before Windows gives the focus
-        back (``_activated_window``). Nothing if nothing is held."""
+        """Write the held row's text now, though you're on it: a menu or
+        dialog over the list has just closed, and a screen reader reads your
+        row as it comes back, from the list box's own text (JAWS did, with the
+        old text, in bld01's acceptance test). Only the held row: rows that
+        waited for a menu are ``_release``'s, after the command chosen has run
+        (#826). Nothing if nothing is held, or a menu is still open."""
         if self.held is None or not self.backing.container:
             return
         if self.policy.hold_during_menus and self._holding():
-            return  # still a menu open: written when the last one closes
+            return
+        if self._queued is not None:
+            return  # _release is on its way, and writes everything
         _log(f"write_held ({why}): {self.held!r}")
-        # Rows that waited for the menu are newer than the held ones: those.
-        rows, landing, announce = self._queued or (self._wanted, Landing(), frozenset())
-        self._queued = None
-        self._apply(rows, landing, announce, write=True)
+        # The rows as last given (only the held one differs from what's
+        # shown), the focus left on your key.
+        self._apply(self._wanted, Landing(), frozenset(), write=True)
+        # What was given for the other rows is still to come (_settle's rows).
 
     def post(self, rows: Sequence[Row], landing: Landing = Landing(),
              announce: Iterable[Hashable] = ()) -> None:
@@ -240,8 +242,10 @@ class AccessibleList:
         """``write``: hold nothing, not even the row you're on
         (``write_held``)."""
         backing = self.backing
-        # Only while its window is the active one: under a dialog the list
-        # keeps Windows' focus for its window but isn't what you're in.
+        # Only while its window is the active one. On Windows has_focus is
+        # already false then (GetFocus is the dialog's control, or nothing);
+        # this says so where a toolkit keeps the list focused in an inactive
+        # window.
         focused = backing.has_focus() and self._top.IsActive()
         focused_key = self.focused_key
         before_key = self._last_key
@@ -296,6 +300,8 @@ class AccessibleList:
         if self._applying:
             return  # _apply reports the move once, at its end
         self.backing.caret_moved()
+        if self._menus:
+            wx.CallAfter(self._focus_left_for_dialog)
         key = self.focused_key
         if key != self._last_key:
             self._last_key = key
@@ -303,6 +309,17 @@ class AccessibleList:
                 self._on_move(key)
         if self.held is not None:
             wx.CallAfter(self._settle)  # once the list has finished moving
+
+    def _focus_left_for_dialog(self) -> None:
+        """The focus went to another window while a menu held the list: a
+        dialog a menu command opened. The hold ends, so the list can be
+        written under the dialog, not after it with its focus back."""
+        focus = wx.Window.FindFocus()
+        top = focus.GetTopLevelParent() if focus is not None else None
+        if self._menus and top is not None and top is not self._top:
+            _log("a dialog took the focus from a menu: hold ended")
+            self._menus = 0
+            self._release()
 
     def _settle(self) -> None:
         """Write the held row once you've left it (through ``update``, so an
@@ -321,6 +338,7 @@ class AccessibleList:
 
     def _menu_opened(self, event) -> None:
         event.Skip()
+        _log(f"menu opened: {self._menus} open before")
         if IS_MAC:
             # A Mac sends menu-open when it checks a menu's items, with no
             # close to match (measured on CI: every update waited). There
@@ -331,16 +349,17 @@ class AccessibleList:
 
     def _menu_closed(self, event) -> None:
         event.Skip()
+        _log(f"menu closed: {self._menus} open before")
         if not IS_MAC:
             self._unhold()
-            if not self._menus:
-                self.write_held("menu closed")
 
     def _activated_window(self, event) -> None:
         """The list's window activated again (a dialog over it closed, or
         Alt+Tab back): the held row written before wx gives the list its
         focus back, which happens after this, in the default handler."""
         event.Skip()
+        _log(f"window active={event.GetActive()} held={self.held!r} "
+             f"focus={type(wx.Window.FindFocus()).__name__}")
         if event.GetActive():
             self.write_held("window activated")
 
@@ -388,7 +407,12 @@ class AccessibleList:
             self.set_state(state)
         queued, self._queued = self._queued, None
         if queued is not None:
-            self._apply(*queued)
+            self._apply(*queued, write=True)
+        elif self.held is not None:
+            # The menu's closed and its command has run: the held row written
+            # (acceptance proposal 1), the rest as last given.
+            _log(f"release writes held {self.held!r}")
+            self._apply(self._wanted, Landing(), frozenset(), write=True)
 
     def popup_menu(self, menu: wx.Menu) -> None:
         """A context menu over the list, with updates held while it's open."""
@@ -397,8 +421,6 @@ class AccessibleList:
             self.backing.window.PopupMenu(menu)
         finally:
             self._unhold()
-            if not self._menus:
-                self.write_held("context menu closed")
 
 
 _LOG = os.environ.get("LISTPROTO_LOG")

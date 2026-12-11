@@ -129,6 +129,7 @@ def run_step(frame, name: str) -> None:
     elif name == "held-dialog":
         frame.s_status()  # held where the backing can't write it quietly
         pump(0.3)
+        frame._held_before = frame.lst.held
         dialog = proto.ColumnsDialog(frame)
         wx.CallLater(800, dialog.EndModal, wx.ID_OK)
         try:
@@ -304,6 +305,7 @@ def measure(backing: str) -> List[Dict]:
             lst = frame.lst
             got.update({"step": name, "what": what, "backing": backing, "in_front": in_front,
                         "menus_open": lst._menus, "queued": lst._queued is not None,
+                        "held_before": getattr(frame, "_held_before", None),
                         "focused_key": lst.focused_key, "selected_key": lst.selected_key,
                         "held": lst.held,
                         "focused_text": (lst.backing.row_at(lst.backing.focus_index()).text
