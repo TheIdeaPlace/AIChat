@@ -1006,6 +1006,16 @@ def quit_words(count: int, doing: str = "quit") -> str:
     return f"{count} chats are waiting for checks Claude set, which won't run if you {doing}."
 
 
+def _online_only(holder) -> bool:
+    """Whether a slot's holder is a chat kept open only to stay online for
+    Remote Control (#118), so a check may take its place."""
+    check = getattr(holder, "online_only_now", None)
+    try:
+        return bool(check()) if callable(check) else False
+    except Exception:  # noqa: BLE001 - when in doubt, it keeps its place
+        return False
+
+
 class WaitSlots:
     """How many chats may keep a process open for waits at once (#749): a
     Settings choice, read each time, so a change applies to the next chat
@@ -1016,9 +1026,12 @@ class WaitSlots:
         self._holders: set = set()
         self._lock = threading.Lock()
 
-    def take(self, holder) -> bool:
+    def take(self, holder, checks: bool = True) -> bool:
         """A slot for ``holder``, which may have one already. False when
-        they're all taken."""
+        they're all taken. ``checks``: it's for Claude's checks, which may
+        take the place of a chat that's only online for Remote Control
+        (#118): that one goes offline (its ``go_offline``, on a thread of
+        its own, never under this lock or the asker's)."""
         try:
             limit = int(self._limit())
         except Exception:  # noqa: BLE001 - a broken setting holds nothing
@@ -1026,10 +1039,18 @@ class WaitSlots:
         with self._lock:
             if holder in self._holders:
                 return True
-            if len(self._holders) >= limit:
+            if len(self._holders) < limit:
+                self._holders.add(holder)
+                return True
+            if not checks or limit <= 0:
                 return False
+            victim = next((h for h in self._holders if _online_only(h)), None)
+            if victim is None:
+                return False
+            self._holders.discard(victim)
             self._holders.add(holder)
-            return True
+        threading.Thread(target=victim.go_offline, daemon=True).start()
+        return True
 
     def release(self, holder) -> None:
         with self._lock:

@@ -277,7 +277,11 @@ if mode == "remote":
     # queued and started with no wakeup_source, a fresh system/init, the
     # message replayed with an origin, the reply, the result, completed,
     # idle. FAKE_CLAUDE_REMOTES is how many (default 1), each that long apart;
-    # FAKE_CLAUDE_REMOTE_SOURCE is their apiKeySource. A message sent from
+    # FAKE_CLAUDE_REMOTE_SOURCE is their apiKeySource. With session state
+    # events on, as the app runs it, "running" comes first (as it does for a
+    # timer's wake, #749); FAKE_CLAUDE_REMOTE_ORDER=lifecycle-first sends the
+    # lifecycle before it, and =no-idle starts the message straight after the
+    # first result, before its idle (#118 review). A message sent from
     # the host is answered as a turn of its own; with
     # FAKE_CLAUDE_FOLLOW_LIFECYCLE=1 it comes with a command_lifecycle too,
     # so the host's own message mustn't be taken for one from claude.ai.
@@ -286,7 +290,9 @@ if mode == "remote":
         "id": "msg_reply", "content": [{"type": "text", "text": "READY"}]})
     out(type="result", subtype="success", is_error=False, result="READY", session_id="abc-1",
         **COST)
-    out(type="system", subtype="session_state_changed", state="idle")
+    remote_order = os.environ.get("FAKE_CLAUDE_REMOTE_ORDER", "")
+    if remote_order != "no-idle":
+        out(type="system", subtype="session_state_changed", state="idle")
     log(waited=True)
     remote_after = os.environ.get("FAKE_CLAUDE_REMOTE")
 
@@ -308,10 +314,15 @@ if mode == "remote":
         for number in range(1, int(os.environ.get("FAKE_CLAUDE_REMOTES", "1")) + 1):
             time.sleep(float(remote_after))
             command = f"remote-{number}"
+            first_no_idle = remote_order == "no-idle" and number == 1
             out(type="command_lifecycle", command_uuid=command, state="queued",
                 session_id="abc-1")
+            if remote_order not in ("lifecycle-first", "no-idle"):
+                out(type="system", subtype="session_state_changed", state="running")
             out(type="command_lifecycle", command_uuid=command, state="started",
                 session_id="abc-1")
+            if remote_order == "lifecycle-first" and not first_no_idle:
+                out(type="system", subtype="session_state_changed", state="running")
             out(type="system", subtype="init", session_id="abc-1",
                 apiKeySource=os.environ.get("FAKE_CLAUDE_REMOTE_SOURCE") or init_source)
             out(type="user", parent_tool_use_id=None, uuid=command, isReplay=True,

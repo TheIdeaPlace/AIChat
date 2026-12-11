@@ -2416,7 +2416,7 @@ one of those is wrong when a check starts, it's stopped and you hear why.</p>
 <p>A check isn't kept, and you hear which ones won't run when Claude's reply ends, when:
 - the chat is on API credits: "This chat ends when Claude's reply does, so the check Claude set
   for 2:00 PM won't run";
-- as many chats as Settings allows are already waiting (5 at first; see "Settings");
+- as many chats as Settings allows are already waiting for checks (3 at first; see "Settings");
 - it's more than 7 days away: "That's more than 7 days away, too long to keep the chat open, so
   the check Claude set for 2:00 PM on Thursday, December 10 won't run."</p>
 <p>A repeating one is said by how often ("the repeating check Claude set to run every 30 minutes"),
@@ -3297,15 +3297,15 @@ setting moves straight to it.</p>
 - <strong>Clear Recent Folders</strong> (Alt+L) asks first, with No as the default, and then clears the list
   at once: Cancel in Settings doesn't bring it back. A folder comes back when a chat works in it
   again.
-- <strong>Claude chats kept open at once, for checks Claude sets or Remote Control</strong> (no access key;
-  Tab to it): how many Claude chats can stay open waiting for a check Claude set, or online for
-  Remote Control, 3 at first, up to 20; 0 keeps none open. Each one keeps its own copy of Claude
-  Code running, about 250 MB of memory. A chat past the limit ends with its reply: you hear which
-  checks won't run, and a Remote Control chat goes offline. It counts for the next chat that asks.
-  See "Replying" and "Remote Control".
-- <strong>Hours a Remote Control chat stays online after each turn</strong> (no access key; Tab to it, just
-  after the limit): 3 at first, 0 to 24. 0 keeps none online after a turn. It counts from each
-  chat's next turn. See "Remote Control".
+- <strong>Claude chats kept open at once</strong> (no access key; Tab to it): how many Claude chats can stay
+  open waiting for a check Claude set, or online for Remote Control, 3 at first, up to 20; 0 keeps
+  none open. Each one keeps its own copy of Claude Code running, about 250 MB of memory. A chat
+  past the limit ends with its reply: you hear which checks won't run, and a Remote Control chat
+  goes offline. A chat with a check Claude set takes the place of one that's only online, which
+  goes offline. It counts for the next chat that asks. See "Replying" and "Remote Control".
+- <strong>Hours a Remote Control chat stays online</strong> (no access key; on the same row, Tab to it next):
+  how long a chat stays online after each turn, 3 at first, 0 to 24. 0 keeps none online after a
+  turn. A change counts at once, for chats already online too. See "Remote Control".
 - <strong>Turn on Remote Control for The Chat Place's sessions</strong> (Alt+U): Claude chats started here
   only, and off at first. It counts from each chat's next turn. Session, Remote Control can set one
   chat on or off instead (see "Remote Control").
@@ -3605,14 +3605,15 @@ Session, Remote Control copies the chat's claude.ai address.</p>
 </ul>
 <p><strong>When it goes offline:</strong></p>
 <ul>
-<li>When its time is up. Settings, "Hours a Remote Control chat stays online after each turn",
-  sets how long (0 to 24 hours; 0 keeps none online after a turn).</li>
+<li>When its time is up. Settings, "Hours a Remote Control chat stays online", sets how long
+  (0 to 24 hours; 0 keeps none online after a turn).</li>
+<li>When you turn Remote Control off for it, in Session, Remote Control or in Settings.</li>
 <li>When you press Stop on it, quit The Chat Place, or install an update. Being online doesn't
   hold up quitting; nothing asks first.</li>
 <li>When the computer sleeps or The Chat Place isn't open. Keep both going while you're away.</li>
-<li>When too many chats are kept open already. Settings, "Claude chats kept open at once, for
-  checks Claude sets or Remote Control", sets how many (3 at first). A chat over the limit goes
-  offline after its turn, as before.</li>
+<li>When too many chats are kept open already. Settings, "Claude chats kept open at once", sets
+  how many (3 at first). A chat over the limit goes offline after its turn, as before. A chat
+  with a check Claude set takes the place of one that's only online, which goes offline.</li>
 </ul>
 <p>Once it's offline, the chat shows as offline on claude.ai until you send your next message from
 The Chat Place. Anything Claude started in it, such as a server, ends when it goes offline.</p>

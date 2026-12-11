@@ -181,10 +181,10 @@ STEPS = [
     # a Remote Control chat stays online (#118) is the next.
     Step("settings, recent folders", ["alt+f"], expect=["Recent folders New Session offers"]),
     Step("settings, chats kept open at once", ["Tab", "Tab", "Tab", "Tab"],
-         expect=["Claude chats kept open at once, for checks Claude sets or Remote Control"],
+         expect=["Claude chats kept open at once"],
          refuse=["unlabeled", "unlabelled"]),
     Step("settings, hours online for Remote Control", ["Tab"],
-         expect=["Hours a Remote Control chat stays online after each turn"],
+         expect=["Hours a Remote Control chat stays online"],
          refuse=["unlabeled", "unlabelled"]),
     Step("settings, history retention", ["alt+y"],
          expect=["History retention and kept copies"]),

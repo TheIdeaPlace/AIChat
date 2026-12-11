@@ -47,9 +47,11 @@ SUGGESTIONS_SETTING_LABEL = ("Suggest what to send next after each reply in Clau
 #: Settings' limit on Claude chats kept open for Claude's checks for later
 #: (#749). No access key, as with the two above: the letters left (j, q, z)
 #: aren't in it, so it's reached with Tab.
-WAIT_LIMIT_LABEL = "Claude chats kept open at once, for checks Claude sets or Remote Control:"
-#: Settings' label for how long a Remote Control chat stays online (#118).
-ONLINE_HOURS_LABEL = "Hours a Remote Control chat stays online after each turn:"
+#: Open for checks Claude sets or for Remote Control (#118); the guide says so.
+WAIT_LIMIT_LABEL = "Claude chats kept open at once:"
+#: Settings' label for how long a Remote Control chat stays online after each
+#: turn (#118). Beside the limit, on its row: Settings mustn't scroll at 100%.
+ONLINE_HOURS_LABEL = "Hours a Remote Control chat stays online:"
 #: Added to it when Claude Code's own flag says it isn't offering them to
 #: this account (platform_paths.claude_offers_prompt_suggestions, #709).
 SUGGESTIONS_NOT_OFFERED = (". Claude Code isn't offering suggestions to your account yet, so "
@@ -2281,20 +2283,19 @@ class SettingsDialog(wx.Dialog):
         self.wait_limit = wx.SpinCtrl(body, min=0, max=scheduled_waits.MAX_WAIT_LIMIT,
                                       initial=speech.wait_limit)
         set_accessible_name(self.wait_limit, WAIT_LIMIT_LABEL.replace("&", "").rstrip(":"))
-        waits_row.Add(self.wait_limit, 0)
-        outer.Add(waits_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
-
+        waits_row.Add(self.wait_limit, 0, wx.RIGHT, 16)
         # #118: how long a chat on Remote Control stays online after each
         # turn, so a message from claude.ai or the Claude app starts one.
-        # 0 keeps none online between turns. Named as the limit's box is.
-        online_row = wx.BoxSizer(wx.HORIZONTAL)
-        online_row.Add(wx.StaticText(body, label=ONLINE_HOURS_LABEL), 0,
-                       wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
+        # 0 keeps none online between turns. On the limit's row, as Express's
+        # two are on one: a row of its own made Settings scroll at 100%.
+        # Named as the limit's box is.
+        waits_row.Add(wx.StaticText(body, label=ONLINE_HOURS_LABEL), 0,
+                      wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
         self.online_hours = wx.SpinCtrl(body, min=0, max=scheduled_waits.MAX_ONLINE_HOURS,
                                         initial=speech.online_hours)
         set_accessible_name(self.online_hours, ONLINE_HOURS_LABEL.replace("&", "").rstrip(":"))
-        online_row.Add(self.online_hours, 0)
-        outer.Add(online_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+        waits_row.Add(self.online_hours, 0)
+        outer.Add(waits_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
 
         # The label wraps onto several lines: as one it ran past the dialog's
         # edge (#176). A check box's label is its spoken name, so screen

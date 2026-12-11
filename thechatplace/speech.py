@@ -429,7 +429,9 @@ class SpeechSettings:
             else DEFAULT_WAIT_LIMIT
         from .scheduled_waits import DEFAULT_ONLINE_HOURS, MAX_ONLINE_HOURS
         hours = raw.get("online_hours", DEFAULT_ONLINE_HOURS)
-        settings.online_hours = hours if isinstance(hours, int)             and not isinstance(hours, bool) and 0 <= hours <= MAX_ONLINE_HOURS             else DEFAULT_ONLINE_HOURS
+        settings.online_hours = hours if isinstance(hours, int) \
+            and not isinstance(hours, bool) and 0 <= hours <= MAX_ONLINE_HOURS \
+            else DEFAULT_ONLINE_HOURS
         from .claude_mcp import is_safe_server_name
         names = raw.get("mcp_off_for_new_chats")
         settings.mcp_off_for_new_chats = list(dict.fromkeys(

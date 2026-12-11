@@ -32,7 +32,8 @@ class Run:
     """A turn against fake_claude.py's remote mode, events collected."""
 
     def __init__(self, tmp_path, monkeypatch, limit=3, slots=None, timer=None,
-                 remote_control=RC, online_hours=HOURS, billing="subscription", **env):
+                 remote_control=RC, online_hours=HOURS, billing="subscription",
+                 online_seconds=None, **env):
         self.clock = [at(NOW)]
         monkeypatch.setattr(sw, "wall_clock", lambda: self.clock[0])
         self.log = tmp_path / "fake.log"
@@ -49,7 +50,8 @@ class Run:
                                  env=cli.child_environment({**cli.child_environment(),
                                                             **variables}),
                                  remote_control=remote_control, wait_slots=self.slots,
-                                 online_seconds=online_hours * 3600, billing=billing,
+                                 online_seconds=(online_seconds if online_seconds is not None
+                                                 else online_hours * 3600), billing=billing,
                                  **kwargs)
         self.runner.start()
 
@@ -271,3 +273,116 @@ def test_a_reply_to_a_message_from_remote_control_is_announced_as_one():
                                remote=True)
     assert said.startswith("PR 118 replied over Remote Control: Done.")
     assert announce.reply_text("PR 118", "Done.", announce.ANNOUNCE_SILENT, remote=True) is None
+
+
+# -- The orders Claude Code may send a message in (#118 review) -------------------------
+
+
+def test_a_message_from_claude_ai_is_its_own_turn_whatever_the_order(tmp_path, monkeypatch):
+    for order in ("", "lifecycle-first"):
+        run = Run(tmp_path, monkeypatch, FAKE_CLAUDE_REMOTE="0.3", FAKE_CLAUDE_REMOTE_ORDER=order)
+        run.wait_for(lambda events: len([e for e in events if e.kind == "waiting"]) == 2)
+        assert run.count("woke") == 1, order
+        assert run.waiting()[1].data["woke"] == REMOTE_WAKE, order
+        assert run.runner.last_activity == "online for Remote Control", order
+        run.online()
+        run.runner.cancel()
+        run.done()
+
+
+def test_a_message_started_before_our_idle_says_our_answer_first(tmp_path, monkeypatch):
+    # Claude Code starts the queued message straight after our result: our
+    # answer is said first, then the message's, as a turn of its own; and a
+    # yes to usage credits for our message isn't kept for it.
+    run = Run(tmp_path, monkeypatch, FAKE_CLAUDE_REMOTE="0.05", FAKE_CLAUDE_REMOTE_ORDER="no-idle")
+    run.runner.allow_overage = True
+    run.wait_for(lambda events: len([e for e in events if e.kind == "waiting"]) == 2)
+    first, second = run.waiting()
+    assert first.text == "READY" and "woke" not in first.data
+    assert (second.text, second.data["woke"]) == ("Remote reply 1", REMOTE_WAKE)
+    assert run.count("woke") == 1 and run.runner.allow_overage is False
+    run.runner.cancel()
+    run.done()
+
+
+def test_a_message_from_claude_ai_never_goes_on_usage_credits(tmp_path, monkeypatch):
+    run = Run(tmp_path, monkeypatch, FAKE_CLAUDE_REMOTE="0.5")
+    run.online()
+    # Claude Code said last that the plan's allowance is used up (#722): the
+    # message's turn is stopped before it runs on usage credits.
+    run.runner._limits_info = {"status": "allowed_warning", "isUsingOverage": True,
+                               "overageStatus": "allowed", "rateLimitType": "five_hour"}
+    run.runner.chosen = "fable"
+    monkeypatch.setattr(cli, "overage_problem",
+                        lambda info, model, billing, allowed: "" if allowed or not info
+                        else "This went on to usage credits.")
+    final = run.done()
+    # Stopped as it starts, before it's said to be working (as a timer's wake
+    # is, in test_keep_waits).
+    assert run.count("woke") == 0
+    assert final.kind == "failed" and "usage credits" in final.text
+    assert run.runner.stopped_for_overage and len(run.slots) == 0
+
+
+def test_without_remote_control_a_lifecycle_isnt_taken_for_a_message(tmp_path, monkeypatch):
+    # A process that never turned Remote Control on: nothing from there can
+    # come, so a lifecycle with no source starts no turn of its own.
+    run = Run(tmp_path, monkeypatch, FAKE_CLAUDE_RC="", FAKE_CLAUDE_REMOTE="0.05",
+              FAKE_CLAUDE_REMOTE_ORDER="no-idle")
+    run.wait_for(lambda events: any(e.kind in ("finished", "failed") for e in events)
+                 or len([e for e in events if e.text == "Remote reply 1"]) >= 1)
+    assert run.count("woke") == 0
+    run.runner.cancel()
+    run.done()
+
+
+# -- Going offline early (#118 review) --------------------------------------------------
+
+
+def test_remote_control_turned_off_takes_the_chat_offline_now(tmp_path, monkeypatch):
+    run = Run(tmp_path, monkeypatch)
+    run.online()
+    assert run.runner.online_only_now()
+    run.runner.go_offline()
+    final = run.done()
+    assert final.kind == "finished" and final.data.get("after_background")
+    assert len(run.slots) == 0 and run.runner.online_until is None
+
+
+def test_a_change_to_the_hours_counts_for_a_chat_already_online(tmp_path, monkeypatch):
+    hours = [3.0]
+    # As the window gives it: a function that reads Settings each time.
+    run = Run(tmp_path, monkeypatch, online_seconds=lambda: hours[0] * 3600)
+    run.online()
+    assert run.runner.online_until_now() == at(NOW) + 3 * 3600
+    hours[0] = 1
+    assert run.runner.online_until_now() == at(NOW) + 3600
+    run.clock[0] = at(NOW) + 3600 + 1
+    run.runner.refresh_online()  # Settings saved: its new time is up
+    assert run.done().kind == "finished"
+
+
+def test_a_check_takes_the_place_of_a_chat_only_online():
+    class Holder:
+        def __init__(self, online):
+            self.online, self.offline = online, threading.Event()
+
+        def online_only_now(self):
+            return self.online
+
+        def go_offline(self):
+            self.offline.set()
+
+    slots = WaitSlots(lambda: 1)
+    online = Holder(True)
+    assert slots.take(online, checks=False)
+    # Another chat only online doesn't push it out.
+    assert not slots.take(Holder(True), checks=False)
+    # One with a check does, and it goes offline.
+    checker = Holder(False)
+    assert slots.take(checker, checks=True)
+    assert online.offline.wait(5) and len(slots) == 1
+    # A chat waiting for a check is never pushed out.
+    assert not slots.take(Holder(False), checks=True)
+    # Nor with a limit of 0.
+    assert not WaitSlots(lambda: 0).take(Holder(False), checks=True)

@@ -510,7 +510,7 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   and has Clear Recent Folders (Alt+L), which asks first and then takes them all off. Just below,
   it sets how many Claude chats can stay open at once for checks Claude sets for later or to stay
   online for Remote Control (3 at first, up to 20; 0 for none; #749, #118), and how many hours a
-  Remote Control chat stays online after each turn (3 at first; #118).
+  Remote Control chat stays online after each turn (3 at first; #118), on the same row.
   Browse (Alt+B) still opens a folder dialog. **From GitHub** (Alt+G) lists your
   repositories with `gh repo list` (the GitHub CLI's own sign-in; The Chat Place keeps no token)
   and says how many there are, or in the list why it couldn't get them. Type to filter, or type
@@ -1886,15 +1886,16 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   Remote Control says it isn't available. A session on Remote Control can be reached from
   claude.ai and your other devices while a turn runs, and for a while after it (#118): its
   Claude Code process is kept open, idle, for the hours Settings says ("Hours a Remote Control
-  chat stays online after each turn", 3 at first, 0 to 24; 0 keeps none online), counted again
-  from the end of every turn. A message sent to it from claude.ai or the Claude app meanwhile
+  chat stays online", 3 at first, 0 to 24; 0 keeps none online), counted again from the end of
+  every turn. A change to the hours counts at once for a chat already online. A message sent to it from claude.ai or the Claude app meanwhile
   runs here as a turn of its own, checked as one you send is (never on an API key, never on
   usage credits), and its reply is announced as "<chat> replied over Remote Control". While it's
   online its row is idle and says "Remote Control, online until 9:30 PM", and Turn Status and
   Properties say so too. A chat kept online takes one of the places Settings allows for chats
-  kept open ("Claude chats kept open at once, for checks Claude sets or Remote Control", 3 at
-  first); with none free, it goes offline after its turn as before. Stop takes it offline at
-  once; quitting or installing an update takes every chat offline without asking. Anything
+  kept open ("Claude chats kept open at once", 3 at first); with none free, it goes offline
+  after its turn as before, and a chat with a check Claude set takes the place of one that's only
+  online, which goes offline. Turning Remote Control off for it, in Session, Remote Control or
+  Settings, takes it offline at once, and so does Stop; quitting or installing an update takes every chat offline without asking. Anything
   Claude started in the chat (a dev server, say) ends when it goes offline, as the process's
   job ends it. The computer has to stay awake, with The Chat Place open. After that, it shows as
   offline until its next turn. The same Remote Control session is joined every turn, and
@@ -2477,7 +2478,7 @@ means the one due by then ran) as `pending_waits`, with a `waits` event after ea
 with no background work but with waits due within 7 days (`scheduled_waits.MAX_HOLD_DAYS`; a
 watch only while it's listed; a repeating timer until Claude Code's 30-day expiry), isn't closed:
 `_end_or_wait` says "scheduled", and the turn waits, "waiting for a scheduled check", for as long as
-something holds it, up to Settings' limit on chats kept open at once (5 at first,
+something holds it, up to Settings' limit on chats kept open at once (3 at first,
 `SpeechSettings.wait_limit`, shared through `scheduled_waits.WaitSlots`). The reply is said then,
 with what's next ("Scheduled check at 2:00 PM"), and the row's detail is "answered, next check at
 2:00 PM" (or "watching: …"); Turn Status and Properties say each wait. When Claude Code starts a

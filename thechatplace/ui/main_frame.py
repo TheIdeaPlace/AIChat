@@ -5098,6 +5098,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if self._open is not None and self._open.key == info.key:
             self._update_heading()
         self._refresh_list_in_place()
+        if not on and self._take_offline(info.cli_session_id):
+            # Kept online for it (#118): not reachable from claude.ai any more.
+            self._feedback(f"Remote Control off for {info.title}. It's offline now.")
+            return
         self._feedback(f"Remote Control {'on' if on else 'off'} for {info.title}, "
                        "from its next turn.")
 
@@ -5331,6 +5335,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         runner = self._runners.get(own.cli_session_id)
         if runner is None:
             return ""
+        if self._online_only(runner):
+            # Only online for Remote Control (#118).
+            return ("; it's online for Remote Control, and until it goes offline, what you or "
+                    "claude.ai send keeps the old settings. Stop takes it offline")
         if getattr(runner, "held_for_waits", False) or getattr(runner, "waiting_for_waits",
                                                               False):
             return ("; it's waiting for checks Claude set, and until they end, they and what "
@@ -5676,11 +5684,15 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if not self._runners:
             self._feedback(f"No turns are running.{loaded}")
             return
-        parts, kept = [], []
+        parts, kept, online = [], [], []
         for session_id, other in self._runners.items():
             own = self.store.get(session_id)
             name = own.title if own else "A session"
-            if getattr(other, "waiting_for_waits", False):
+            if self._online_only(other):
+                # Idle, online for Remote Control (#118).
+                detail = self._online_detail(other).replace("Remote Control, ", "")
+                online.append(f"{name}, {detail}" if detail else name)
+            elif getattr(other, "waiting_for_waits", False):
                 # Idle, open for Claude's checks for later (#749).
                 detail = scheduled_waits.row_detail(self._held_waits(other),
                                                     scheduled_waits.local_now())
@@ -5692,6 +5704,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             said.append("Working: " + "; ".join(parts) + ".")
         if kept:
             said.append("Waiting for checks Claude set: " + "; ".join(kept) + ".")
+        if online:
+            said.append("Online for Remote Control: " + "; ".join(online) + ".")
         self._feedback(" ".join(said) + loaded)
 
     # ------------------------------------------- answering Claude (#187, #188)
@@ -6910,9 +6924,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                             wait_slots=self._wait_slots,
                             # How long it stays online for Remote Control
                             # after each turn (#118), as Settings says.
-                            online_seconds=(3600.0 * getattr(
-                                self.speech, "online_hours",
-                                scheduled_waits.DEFAULT_ONLINE_HOURS) if remote else 0),
+                            # Read each time, so a change in Settings
+                            # counts for a chat already online too.
+                            online_seconds=(self._online_seconds if remote else 0),
                             # Charged as the chat was made to be (#658).
                             **self._billing_kwargs(session_id))
         # What came after the last reply is out of date once a turn starts.
@@ -9285,6 +9299,14 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             index = self.chat_list.GetSelection()
             keep = self._chat_keys[index] if 0 <= index < len(self._chat_keys) else None
             self._rebuild_chat_list(keep_key=keep or "")
+        # Chats kept online for Remote Control (#118): offline at once if
+        # it's now off for them, and their time counted again from Settings.
+        for session_id, runner in list(self._runners.items()):
+            own = self.store.get(session_id)
+            if own is not None and not self._remote_control_on(own):
+                self._take_offline(session_id)
+            elif callable(getattr(runner, "refresh_online", None)):
+                runner.refresh_online()
         # The Remote Control default shows in rows and the heading (#96).
         self.refresh_sessions()
         self._update_heading()
@@ -9486,6 +9508,24 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         keys.update(key for key, state in self._codex_states.items()
                     if state.state == WORKING or state.outcome == 'inProgress' or state.requests)
         return keys
+
+    def _online_seconds(self) -> float:
+        """How long a Remote Control chat stays online after each turn
+        (#118), as Settings says now."""
+        return 3600.0 * getattr(self.speech, "online_hours",
+                                scheduled_waits.DEFAULT_ONLINE_HOURS)
+
+    def _take_offline(self, session_id: str) -> bool:
+        """Remote Control is now off for a chat kept online (#118): it goes
+        offline at once, rather than staying reachable from claude.ai for
+        hours. True if it was online."""
+        runner = self._runners.get(session_id)
+        if runner is None or getattr(runner, "online_until_now", lambda: None)() is None:
+            return False
+        offline = getattr(runner, "go_offline", None)
+        if callable(offline):
+            offline()
+        return True
 
     def _online_only(self, runner) -> bool:
         """A Claude chat kept open, idle, only so it stays online for Remote
