@@ -10655,7 +10655,8 @@ def test_turning_remote_control_off_takes_a_chat_online_offline_at_once(frame, e
     frame.on_remote_control()
     # On a thread of its own: it takes the runner's lock (#663).
     assert pump(lambda: getattr(runner, "went_offline", 0) == 1)
-    assert env["feedback"][-1] == "Remote Control off for Hub probe. It's offline now."
+    # Said as it's turned off; the chat's own load may be said after it.
+    assert "Remote Control off for Hub probe. It's offline now." in env["feedback"]
 
 
 def test_settings_turning_remote_control_off_takes_chats_offline(frame, env, fake_runner,
