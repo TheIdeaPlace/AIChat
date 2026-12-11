@@ -49,6 +49,7 @@ STEPS = [
     ("description", "the list's description changes (Ctrl+9)"),
     ("below", "rows below yours come and go (Ctrl+0)"),
     ("dialog", "rows rewritten under a dialog, then it closes (Ctrl+D)"),
+    ("held-dialog", "your row changes while you're on it (held), then a dialog opens and closes"),
     ("yours-goes", "your own row goes"),
 ]
 
@@ -125,6 +126,16 @@ def run_step(frame, name: str) -> None:
     elif name == "dialog":
         frame.dialog_closes_after = 1600
         frame.s_dialog()
+    elif name == "held-dialog":
+        frame.s_status()  # held where the backing can't write it quietly
+        pump(0.3)
+        dialog = proto.ColumnsDialog(frame)
+        wx.CallLater(800, dialog.EndModal, wx.ID_OK)
+        try:
+            dialog.ShowModal()
+        finally:
+            dialog.Destroy()
+        pump(0.5)
     elif name == "yours-goes":
         frame._hide()
 

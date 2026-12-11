@@ -27,6 +27,7 @@ events. What every list used to do for itself is here, once:
 """
 from __future__ import annotations
 
+import os
 import threading
 import time
 from dataclasses import dataclass, replace
@@ -92,6 +93,7 @@ class AccessibleList:
         self._top = parent.GetTopLevelParent()
         self._top.Bind(wx.EVT_MENU_OPEN, self._menu_opened)
         self._top.Bind(wx.EVT_MENU_CLOSE, self._menu_closed)
+        self._top.Bind(wx.EVT_ACTIVATE, self._activated_window)
         self.backing.set_state(state)
 
     def destroy(self) -> None:
@@ -99,6 +101,7 @@ class AccessibleList:
         if self._top:
             self._top.Unbind(wx.EVT_MENU_OPEN, handler=self._menu_opened)
             self._top.Unbind(wx.EVT_MENU_CLOSE, handler=self._menu_closed)
+            self._top.Unbind(wx.EVT_ACTIVATE, handler=self._activated_window)
         if self._failsafe is not None and self._failsafe.IsRunning():
             self._failsafe.Stop()
         self.backing.destroy()
@@ -198,6 +201,23 @@ class AccessibleList:
             return None
         return self._apply(list(rows), landing, frozenset(announce))
 
+    def write_held(self, why: str) -> None:
+        """Write the held row now, though you're on it: a menu or dialog over
+        the list has just closed, and a screen reader reads your row as it
+        comes back, from the list box's own text (JAWS did, with the old text,
+        in bld01's acceptance test). Before focus comes back, where it can be:
+        a dialog closing reactivates the window before Windows gives the focus
+        back (``_activated_window``). Nothing if nothing is held."""
+        if self.held is None or not self.backing.container:
+            return
+        if self.policy.hold_during_menus and self._holding():
+            return  # still a menu open: written when the last one closes
+        _log(f"write_held ({why}): {self.held!r}")
+        # Rows that waited for the menu are newer than the held ones: those.
+        rows, landing, announce = self._queued or (self._wanted, Landing(), frozenset())
+        self._queued = None
+        self._apply(rows, landing, announce, write=True)
+
     def post(self, rows: Sequence[Row], landing: Landing = Landing(),
              announce: Iterable[Hashable] = ()) -> None:
         """``update`` from any thread: the newest rows posted are written,
@@ -215,9 +235,14 @@ class AccessibleList:
         if posted is not None and self.backing.container:
             self.update(*posted)
 
-    def _apply(self, rows: List[Row], landing: Landing, announce: frozenset) -> Plan:
+    def _apply(self, rows: List[Row], landing: Landing, announce: frozenset,
+               write: bool = False) -> Plan:
+        """``write``: hold nothing, not even the row you're on
+        (``write_held``)."""
         backing = self.backing
-        focused = backing.has_focus()
+        # Only while its window is the active one: under a dialog the list
+        # keeps Windows' focus for its window but isn't what you're in.
+        focused = backing.has_focus() and self._top.IsActive()
         focused_key = self.focused_key
         before_key = self._last_key
         shown = backing.rows
@@ -231,7 +256,8 @@ class AccessibleList:
         self.held = None
         wanted = rows
         announce_all = self.policy.focused_row == "announce"
-        if (focused and focused_key is not None and QUIET_REWRITE not in backing.caps
+        if (focused and not write and focused_key is not None
+                and QUIET_REWRITE not in backing.caps
                 and not announce_all and focused_key not in announce):
             before = next((r for r in shown if r.key == focused_key), None)
             after = next((r for r in rows if r.key == focused_key), None)
@@ -244,6 +270,8 @@ class AccessibleList:
                           if r.key == focused_key else r for r in rows]
                 self.held = focused_key
         result = plan(shown, wanted, focused_key, landing, was_empty=(not shown) or was_busy)
+        _log(f"apply: focused={focused} write={write} key={focused_key!r} kind={result.kind} "
+             f"changed={result.changed} held={self.held!r}")
         announce_focused = result.focused_row_changed and (
             announce_all or result.focus_key in announce)
         self._applying = True
@@ -305,6 +333,16 @@ class AccessibleList:
         event.Skip()
         if not IS_MAC:
             self._unhold()
+            if not self._menus:
+                self.write_held("menu closed")
+
+    def _activated_window(self, event) -> None:
+        """The list's window activated again (a dialog over it closed, or
+        Alt+Tab back): the held row written before wx gives the list its
+        focus back, which happens after this, in the default handler."""
+        event.Skip()
+        if event.GetActive():
+            self.write_held("window activated")
 
     def _hold(self) -> None:
         if not self._menus:
@@ -359,6 +397,22 @@ class AccessibleList:
             self.backing.window.PopupMenu(menu)
         finally:
             self._unhold()
+            if not self._menus:
+                self.write_held("context menu closed")
+
+
+_LOG = os.environ.get("LISTPROTO_LOG")
+
+
+def _log(text: str) -> None:
+    """A line in $LISTPROTO_LOG, for following what the control did in the
+    VM; nothing when it isn't set."""
+    if _LOG:
+        try:
+            with open(_LOG, "a", encoding="utf-8") as f:
+                f.write(f"{time.monotonic():.3f} {text}\n")
+        except OSError:
+            pass
 
 
 def _merge(older, newer):

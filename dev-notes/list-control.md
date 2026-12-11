@@ -431,8 +431,8 @@ the table above:
   not yet heard.
 - **Rows as objects under JAWS, a held row comes back old after a dialog (13) and a context menu (14).**
   JAWS reads the list box's own row text, which is held; NVDA reads the object's current name. The
-  same on today's list box under both. A proposal for the owner: a dialog or menu closing ends the
-  hold, so the row is written before focus comes back.
+  same on today's list box under both. A dialog or menu closing now writes the held row before
+  focus comes back (proposal 1, approved for bld02).
 - **Step 14 under JAWS:** the chat that went is read, then its replacement twice (Windows' list box:
   once). Varies between presses.
 - **Loading (15):** NVDA never says busy (the list's busy state and description are there; NVDA
@@ -446,7 +446,22 @@ the table above:
   own; NVDA speaks it when focus comes back into the list.
 - No screen-reader detection: properties are identical with no screen reader, NVDA and JAWS.
 
-## Recommendation
+## Decision
+
+**Chosen (2026-12-11), after bld01: backing 2, the list box with rows as objects** (`listbox-rows`):
+wx.ListBox with each row an accessible object found by key on Windows, and the plain wx.ListBox on a
+Mac and on Linux. The other open questions below stay open, with today's behavior in the meantime.
+
+Made for bld02 on top of the choice:
+
+- A row going above yours reports your row's new place once (P5), with rows as objects too
+  (8878e9bb; bld01's acceptance test found Down silent under NVDA without it).
+- A held row is written the moment a menu or dialog over the list closes, before a screen reader
+  reads your row again (acceptance proposal 1): a dialog closing reactivates the list's window, and
+  the row is written then, before wx gives the list its focus back; the last menu closing writes it
+  at once. While the list's window isn't the active one (a dialog is up) nothing is held at all.
+
+## Recommendation (as made before the decision)
 
 **Recommended: the list box with rows as objects** (`listbox-rows`): wx.ListBox everywhere, with
 the contract in `AccessibleList`, and on Windows each row answering screen readers as an object of
@@ -551,8 +566,8 @@ differently from a list box).
 
 ## Open questions for the owner
 
-1. **The backing.** The recommendation is the list box with rows as objects. Try backings 1 to 5
-   and Windows' own (6 and 7) in the build; is that your choice?
+1. **The backing.** Decided: the list box with rows as objects (see Decision). To confirm by ear on
+   bld02 before the migration starts.
 2. **A change to the row you're on, by default.** Quiet (held on screen until you leave it; JAWS's
    say-line gives the old text meanwhile) or announced (read once, as Windows' own list box does)?
    Per list: for example, announce a chat's status change in Express (#855) but keep a growing reply

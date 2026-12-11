@@ -22,7 +22,7 @@ import app as proto  # noqa: E402
 #: Steps after which the focus is on the user's own row (the one they
 #: arrowed to at the start), wherever it now is.
 KEEPS_YOURS = {"add-above", "remove-above", "filter", "status", "stream", "announced", "leave-held",
-               "unfilter", "sort", "unsort", "description", "below", "dialog"}
+               "unfilter", "sort", "unsort", "description", "below", "dialog", "held-dialog"}
 
 
 @pytest.fixture(scope="module")
@@ -56,3 +56,9 @@ def test_every_scenario(app, backing, tmp_path):
     assert steps["yours-goes"]["focused_key"] not in (None, yours)
     # Once you've left a held row, nothing is held and every row is as given.
     assert steps["leave-held"]["held"] is None
+    # A dialog closing writes a held row (bld01's acceptance test: JAWS read
+    # the old text after one): nothing held, and the row shows what was given.
+    held = steps["held-dialog"]
+    assert held["held"] is None, held
+    if wx.Platform == "__WXMSW__" and backing.startswith("listbox"):
+        assert held["focused_text"] == held["wanted_text"], held
