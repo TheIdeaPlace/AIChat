@@ -3650,7 +3650,9 @@ one computer opens the chat only on that computer.
 Remote Control is for Claude chats started here. It lets you keep an eye on one when you're away
 from your computer, on claude.ai or in the Claude app on your phone. Turn it on with Session, Remote
 Control, or from the chat's menu. Its line in the session list then says "Remote Control", and
-Session, Remote Control copies the chat's claude.ai address.
+Session, Remote Control copies the chat's claude.ai address. On claude.ai and in the Claude app,
+the chat's name ends in "(The Chat Place)", such as "PR 118 (The Chat Place)", so you can tell it
+from a Claude desktop app chat there. Its title here doesn't change.
 
 **What you can do today:**
 

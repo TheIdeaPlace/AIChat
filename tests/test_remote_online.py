@@ -430,3 +430,11 @@ def test_remote_control_off_closes_it_in_claude_code_even_while_a_check_holds(tm
     assert run.runner.online_until_now() is None
     run.runner.cancel()
     run.done()
+
+
+def test_a_chat_started_here_is_marked_as_the_chat_places_on_remote_control():
+    assert cli.remote_control_name("PR 118") == "PR 118 (The Chat Place)"
+    assert cli.remote_control_name("  PR   118 ") == "PR 118 (The Chat Place)"
+    # Never twice, and never empty.
+    assert cli.remote_control_name("PR 118 (The Chat Place)") == "PR 118 (The Chat Place)"
+    assert cli.remote_control_name("") == "(The Chat Place)"

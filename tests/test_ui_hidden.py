@@ -6176,7 +6176,9 @@ def test_remote_control_follows_the_setting_and_each_session(frame, env, fake_ru
     frame.speech.remote_control = True
     frame.reply_text.SetValue("again")
     frame.on_send()
-    assert fake_runner.instances[-1].remote_control == {"name": "Hub probe", "reattach": ""}
+    # Its name on claude.ai is marked as The Chat Place's (#118).
+    assert fake_runner.instances[-1].remote_control == {"name": "Hub probe (The Chat Place)",
+                                                        "reattach": ""}
     # Its answer is remembered, and joined again next turn.
     frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent("remote_control", data={
         "bridge_session_id": "cse_1", "session_url": "https://claude.ai/code/session_1"}))
@@ -6200,7 +6202,7 @@ def test_remote_control_follows_the_setting_and_each_session(frame, env, fake_ru
     frame.on_remote_control()
     frame.reply_text.SetValue("fourth")
     frame.on_send()
-    assert fake_runner.instances[-1].remote_control == {"name": "Hub probe",
+    assert fake_runner.instances[-1].remote_control == {"name": "Hub probe (The Chat Place)",
                                                         "reattach": "cse_1"}
 
 
@@ -7336,7 +7338,8 @@ def test_remote_control_for_a_desktop_session_offers_both_ways(frame, env, fake_
     runner = fake_runner.instances[-1]
     new_id = runner.command[runner.command.index("--session-id") + 1]
     assert frame.store.get(new_id).remote_control == "on"
-    assert runner.remote_control == {"name": "Desktop work (continued)", "reattach": ""}
+    assert runner.remote_control == {"name": "Desktop work (continued) (The Chat Place)",
+                                     "reattach": ""}
     assert "starts on Remote Control" in env["feedback"][-1]
     # The desktop app's session is untouched.
     assert (env["desktop"] / "local_c" / "org" / "local_c.json").is_file()

@@ -62,7 +62,7 @@ from ..commands import (MENU_BAR, Menu, command as find_command, menu_label,
                         menu_path as find_command_path, with_key)
 from ..keymap import KeyMap, customizable, spoken as spoken_key
 from ..claude_cli import (DEFAULT_PERMISSION_MODE, EFFORT_NOTE, EFFORTS, FILE_EDIT_TOOLS, MODELS,
-                          PERMISSION_MODES, REMOTE_WAKE, PermissionRequest, ResumeRefused, TurnEvent,
+                          PERMISSION_MODES, REMOTE_WAKE, PermissionRequest, remote_control_name, ResumeRefused, TurnEvent,
                           TurnRunner, allow_response, answer_questions_response,
                           build_fork_command, build_new_command, build_resume_command,
                           SESSION_INJECTED_PREFIXES, STRIPPED_VARS, child_environment,
@@ -6917,7 +6917,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             wx.CallAfter(self._on_turn_event, holder, title, event)
 
         own = self.store.get(session_id)
-        remote = ({"name": title, "reattach": own.bridge_session_id}
+        # Marked as The Chat Place's on claude.ai and in session lists (#118).
+        remote = ({"name": remote_control_name(title), "reattach": own.bridge_session_id}
                   if own is not None and self._remote_control_on(own) else None)
         # The session tools (#165): /wrap and the like work here too.
         runner = TurnRunner(command, cwd, prompt, on_event, images=images,

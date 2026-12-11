@@ -730,6 +730,23 @@ def remote_control_off_line() -> bytes:
 REMOTE_WAKE = "remote_control"
 
 
+#: Added to the name a chat started here has on Remote Control (#118), so a
+#: list of Remote Control sessions (claude.ai, the Claude app, another
+#: session's ListAgents) can tell it from a Claude desktop app session: both
+#: report the same origin, Claude Code has no tag for it, and its origin can't
+#: be set to anything new. The chat's own title here is unchanged.
+REMOTE_NAME_MARK = " (The Chat Place)"
+
+
+def remote_control_name(title: str) -> str:
+    """The name a chat started here goes by on Remote Control: its title,
+    marked as The Chat Place's (#118). Never marked twice."""
+    title = " ".join((title or "").split())
+    if title.endswith(REMOTE_NAME_MARK.strip()):
+        return title
+    return f"{title}{REMOTE_NAME_MARK}" if title else REMOTE_NAME_MARK.strip()
+
+
 def remote_control_line(name: str, reattach: str = "") -> bytes:
     """Turn on Remote Control for this turn's session, as the desktop app does
     for its headless sessions: named, kept on claude.ai between turns, and

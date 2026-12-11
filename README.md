@@ -1899,7 +1899,10 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   Claude started in the chat (a dev server, say) ends when it goes offline, as the process's
   job ends it. The computer has to stay awake, with The Chat Place open. After that, it shows as
   offline until its next turn. The same Remote Control session is joined every turn, and
-  Session, Remote Control copies its claude.ai address. Turning it on copies the conversation to claude.ai,
+  Session, Remote Control copies its claude.ai address. Its name there is the chat's title with
+  " (The Chat Place)" added (`claude_cli.remote_control_name`), so a list of Remote Control
+  sessions can tell it from a desktop app session: Claude Code reports both with the same origin
+  and has no tag for it. Turning it on copies the conversation to claude.ai,
   where it stays (turning Remote Control off, or deleting the session, doesn't remove it;
   archive it on claude.ai). While a turn runs, anyone signed in to your account on claude.ai
   can type into it or answer its questions; a question answered there is cleared here.
