@@ -44,6 +44,12 @@ def row_text(message: ChatMessage, text: str, fields: Sequence[str],
              said_time: Callable[[str], str] = spoken_time) -> str:
     """A row with ``text`` as its message and the other ``fields`` around it.
     The time is worked out only when it's shown, by ``said_time``."""
+    if message.note:
+        # A reply's note (#749), such as which of Claude's checks won't run,
+        # is said after its words and before its cost, wherever the columns
+        # put the text.
+        text = text.rstrip()
+        text = f"{text}{'' if text.endswith(('.', '!', '?', '…', ':')) else '.'} {message.note}"
     parts = {MESSAGE_FIELD_SPEAKER: message.label, MESSAGE_FIELD_TEXT: text,
              MESSAGE_FIELD_COST: message.cost}
     if MESSAGE_FIELD_TIME in fields:
