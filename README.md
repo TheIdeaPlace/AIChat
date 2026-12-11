@@ -1902,7 +1902,9 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   Session, Remote Control copies its claude.ai address. Its name there is the chat's title with
   " (The Chat Place)" added (`claude_cli.remote_control_name`), so a list of Remote Control
   sessions can tell it from a desktop app session: Claude Code reports both with the same origin
-  and has no tag for it. Turning it on copies the conversation to claude.ai,
+  and has no tag for it. claude.ai takes the name when the Remote Control session is made and
+  keeps it when it's joined again (checked with Claude Code 2.1.331), so a chat already on Remote
+  Control before 0.6.7 keeps its old name there. Turning it on copies the conversation to claude.ai,
   where it stays (turning Remote Control off, or deleting the session, doesn't remove it;
   archive it on claude.ai). While a turn runs, anyone signed in to your account on claude.ai
   can type into it or answer its questions; a question answered there is cleared here.

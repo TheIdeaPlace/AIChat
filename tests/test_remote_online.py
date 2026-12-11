@@ -438,3 +438,30 @@ def test_a_chat_started_here_is_marked_as_the_chat_places_on_remote_control():
     # Never twice, and never empty.
     assert cli.remote_control_name("PR 118 (The Chat Place)") == "PR 118 (The Chat Place)"
     assert cli.remote_control_name("") == "(The Chat Place)"
+
+
+def test_turned_off_before_claude_code_answers_it_stays_off(tmp_path, monkeypatch):
+    # Remote Control is asked for as the process starts; turned off before
+    # Claude Code says it's on, the late "on" mustn't bring it back.
+    run = Run(tmp_path, monkeypatch, FAKE_CLAUDE_RC_DELAY="1.5")
+    run.wait_for(lambda events: run.runner._rc_requested)
+    run.runner.go_offline()
+    final = run.done()
+    # Not kept online: the turn ended with its reply.
+    assert final.kind == "finished" and final.text == "READY"
+    assert run.count("waiting") == 0 and run.runner.online_until is None
+    assert not run.runner._rc_online
+    # The window never heard it was on, and it was turned off in Claude Code.
+    assert run.count("remote_control") == 0
+    assert "remote_control" in fake_log(run, "controls")
+
+
+def test_a_refusal_to_turn_it_off_ends_the_process(tmp_path, monkeypatch):
+    run = Run(tmp_path, monkeypatch, FAKE_CLAUDE_RC_OFF="error")
+    run.online()
+    held = sw.Wait(sw.CRON, tool_use_id="t1", cron="0 20 10 12 *", set_at=at(NOW))
+    with run.runner._lock:
+        run.runner.pending_waits = [held]   # a check would keep it open...
+    run.runner.go_offline()
+    final = run.done()                       # ...but claude.ai could still reach it
+    assert final.kind == "finished" and len(run.slots) == 0

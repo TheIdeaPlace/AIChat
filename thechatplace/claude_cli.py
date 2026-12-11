@@ -1295,6 +1295,12 @@ class StreamParser:
                 if response.get("subtype") == "error":
                     body = {"error": str(response.get("error") or "it was refused")}
                 return [TurnEvent("remote_control", session_id=self.session_id, data=body)]
+            if response.get("request_id") == RC_OFF_REQUEST_ID:
+                # Turning it off (#118): the runner's alone, never the window's.
+                body = {"off": True}
+                if response.get("subtype") == "error":
+                    body["error"] = str(response.get("error") or "it was refused")
+                return [TurnEvent("remote_control", session_id=self.session_id, data=body)]
             return []
         if etype == "command_lifecycle":
             # A turn Claude Code started by itself for a timer (#749), as the
@@ -2075,6 +2081,9 @@ class TurnRunner:
         #: Remote Control said it's on for this process (#118): its answer
         #: had a claude.ai address and no error.
         self._rc_online = False
+        #: This process asked for Remote Control, whether or not it has
+        #: answered yet: turning it off must reach it either way (#118).
+        self._rc_requested = False
         #: While kept open for Remote Control (#118): when its latest turn
         #: ended, in seconds since the epoch (``scheduled_waits.wall_clock``),
         #: from which ``online_until`` counts. None when it isn't online.
@@ -2357,9 +2366,11 @@ class TurnRunner:
         with self._lock:
             was_online = self.online_until is not None and self.waiting_for_waits
             self._online_from = None
-            was_on, self._rc_online = self._rc_online, False
+            self._rc_online = False
             self.remote_control = None  # and not again in this process
-            if was_on and self._stdin_open:
+            # Asked for, answered or not: an answer still on its way would
+            # otherwise turn it back on (#118 review).
+            if self._rc_requested and self._stdin_open:
                 self._write_raw(remote_control_off_line())
         if reason and was_online:
             # Said, so a chat doesn't go quiet on claude.ai unannounced.
@@ -3045,6 +3056,7 @@ class TurnRunner:
                         process.stdin.write(remote_control_line(
                             self.remote_control.get("name", ""),
                             self.remote_control.get("reattach", "")))
+                        self._rc_requested = True
                     process.stdin.flush()
                     self._stdin_open = True
                 except (OSError, ValueError):
@@ -3196,12 +3208,28 @@ class TurnRunner:
                                                   session_id=self.parser.session_id)
                                 break
                     if event.kind == "remote_control":
-                        # On, with its claude.ai address: the chat can stay
-                        # online after its turns (#118).
                         data = event.data or {}
+                        if data.get("off"):
+                            # The answer to turning it off (#118). Refused:
+                            # claude.ai could still reach the chat, though
+                            # the window said it's offline, so the process
+                            # ends, and with it any checks it was kept for.
+                            if data.get("error"):
+                                with self._lock:
+                                    self._close_stdin_locked()
+                            continue
+                        # On, with its claude.ai address: the chat can stay
+                        # online after its turns (#118). Unless it was
+                        # turned off while this answer was on its way: then
+                        # it stays off, and is turned off again.
                         with self._lock:
-                            self._rc_online = bool(data.get("session_url")) \
-                                and not data.get("error")
+                            turned_off = self.remote_control is None
+                            self._rc_online = (bool(data.get("session_url"))
+                                               and not data.get("error") and not turned_off)
+                            if turned_off and self._stdin_open and not data.get("error"):
+                                self._write_raw(remote_control_off_line())
+                        if turned_off:
+                            continue  # the window was told it's off; nothing to show
                         self._emit(event)  # never a reason to send the message
                         continue
                     if event.kind == "control_answer":

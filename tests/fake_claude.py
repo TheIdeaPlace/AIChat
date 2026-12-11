@@ -96,9 +96,20 @@ for raw in iter(sys.stdin.buffer.readline, b""):
                                    "connect_url": "https://claude.ai/code?environment=",
                                    "environment_id": "", "bridge_epoch": 1,
                                    "bridge_session_id": "cse_01Fake"}}
-        sys.stdout.buffer.write(json.dumps({"type": "control_response",
-                                            "response": answer}).encode("utf-8") + b"\n")
-        sys.stdout.buffer.flush()
+        line = json.dumps({"type": "control_response", "response": answer}).encode("utf-8") + b"\n"
+        delay = float(os.environ.get("FAKE_CLAUDE_RC_DELAY", "0") or 0)
+        if delay:
+            # Answered late (#118 review): a test can turn it off first.
+            import threading as _threading
+
+            def _late(line=line):
+                time.sleep(delay)
+                sys.stdout.buffer.write(line)
+                sys.stdout.buffer.flush()
+            _threading.Thread(target=_late, daemon=True).start()
+        else:
+            sys.stdout.buffer.write(line)
+            sys.stdout.buffer.flush()
     if message.get("type") == "user":
         prompt = message["message"]["content"]
         break
@@ -223,6 +234,14 @@ def answer_controls(until, other=None):
                                                         "kind": "free"}],
                                                        "totalTokens": 2362,
                                                        "maxTokens": 1000000}})
+        elif subtype == "remote_control" and request.get("enabled") is False:
+            # Turned off in a running process (#118): "success", as Claude
+            # Code 2.1.331 answered; FAKE_CLAUDE_RC_OFF=error refuses it.
+            if os.environ.get("FAKE_CLAUDE_RC_OFF") == "error":
+                out(type="control_response", response={
+                    "subtype": "error", "request_id": rid, "error": "Can't turn it off"})
+            else:
+                out(type="control_response", response={"subtype": "success", "request_id": rid})
         elif subtype == "interrupt":
             # As Claude Code 2.1.325 does mid-reply (#658): the answer, then
             # the interrupted turn's result, with what it cost so far.
@@ -342,7 +361,12 @@ if mode == "remote":
     if remote_after:
         threading.Thread(target=remote, daemon=True).start()
     answer_controls(lambda subtype: False, follow)  # until The Chat Place closes stdin
-    log(waited=True, closed=True)
+    # The control requests too, as answer_controls logged them: this line
+    # replaces the log.
+    log(waited=True, closed=True,
+        controls=[m.get("request", {}).get("subtype") for m in received
+                  if m.get("type") == "control_request"
+                  and m.get("request", {}).get("subtype") != "initialize"])
     sys.exit(0)
 if mode == "cron":
     # Claude sets a timer (#749), shaped as Claude Code 2.1.331 sent it in
