@@ -18,7 +18,7 @@
   {
    "class": "ScrolledWindow",
    "name": "panel",
-   "label": "panel",
+   "label": "",
    "rect": [
     0,
     0,
@@ -495,17 +495,36 @@
    "problems": []
   },
   {
-   "class": "StaticText",
-   "name": "staticText",
-   "label": "Claude chats kept open at once for checks Claude sets for later:",
+   "class": "CheckBox",
+   "name": "check",
+   "label": "Show Express at the top of the session list",
    "rect": [
     10,
+    789,
+    430,
+    30
+   ],
+   "best": [
+    430,
+    30
+   ],
+   "depth": 1,
+   "parent": 0,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "StaticText",
+   "name": "staticText",
+   "label": "Chats Express shows at most:",
+   "rect": [
+    456,
     788,
-    590,
+    272,
     31
    ],
    "best": [
-    590,
+    272,
     31
    ],
    "depth": 1,
@@ -515,11 +534,87 @@
   },
   {
    "class": "SpinCtrl",
-   "name": "Claude chats kept open at once for checks Claude sets for later",
+   "name": "Chats Express shows at most",
    "label": "",
    "rect": [
-    608,
+    736,
     785,
+    73,
+    38
+   ],
+   "best": [
+    73,
+    38
+   ],
+   "depth": 1,
+   "parent": 0,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "StaticText",
+   "name": "staticText",
+   "label": "Claude chats kept open at once:",
+   "rect": [
+    10,
+    836,
+    299,
+    31
+   ],
+   "best": [
+    299,
+    31
+   ],
+   "depth": 1,
+   "parent": 0,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "SpinCtrl",
+   "name": "Claude chats kept open at once",
+   "label": "",
+   "rect": [
+    317,
+    833,
+    73,
+    38
+   ],
+   "best": [
+    73,
+    38
+   ],
+   "depth": 1,
+   "parent": 0,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "StaticText",
+   "name": "staticText",
+   "label": "Hours a Remote Control chat stays online:",
+   "rect": [
+    406,
+    836,
+    391,
+    31
+   ],
+   "best": [
+    391,
+    31
+   ],
+   "depth": 1,
+   "parent": 0,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "SpinCtrl",
+   "name": "Hours a Remote Control chat stays online",
+   "label": "",
+   "rect": [
+    805,
+    833,
     73,
     38
    ],
@@ -538,7 +633,7 @@
    "label": "T&urn on Remote Control for The Chat Place's sessions, so you can reach them from claude.ai and other devices.\nTheir conversations are copied to claude.ai and kept there. (Session, Remote Control changes one session.)",
    "rect": [
     10,
-    833,
+    881,
     1103,
     60
    ],
@@ -557,7 +652,7 @@
    "label": "Let Claude &keep a task list in The Chat Place's sessions, as it does in the desktop app, so Tools, Tasks shows\nhow far along it is (from the next turn)",
    "rect": [
     10,
-    903,
+    951,
     1064,
     60
    ],
@@ -576,7 +671,7 @@
    "label": "Let Claude use Chrome in Claude chats on your subscription (needs the Claude in Chrome extension; from the\nnext turn)",
    "rect": [
     10,
-    973,
+    1021,
     1091,
     60
    ],
@@ -595,7 +690,7 @@
    "label": "Suggest what to send next after each reply in Claude chats on your subscription (from the next turn)",
    "rect": [
     10,
-    1043,
+    1091,
     969,
     30
    ],
@@ -614,7 +709,7 @@
    "label": "Include Code&x chats (restart required)",
    "rect": [
     10,
-    1083,
+    1131,
     389,
     30
    ],
@@ -633,7 +728,7 @@
    "label": "Let a&gent conversations hand replies across automatically",
    "rect": [
     10,
-    1123,
+    1171,
     575,
     30
    ],
@@ -652,7 +747,7 @@
    "label": "Check for up&dates when The Chat Place starts",
    "rect": [
     10,
-    1159,
+    1207,
     466,
     30
    ],
@@ -671,7 +766,7 @@
    "label": "&Tell me when an update has been installed, with a link to what's new",
    "rect": [
     10,
-    1199,
+    1247,
     677,
     30
    ],
@@ -690,7 +785,7 @@
    "label": "Histor&y retention and kept copies:",
    "rect": [
     10,
-    1249,
+    1297,
     313,
     31
    ],
@@ -709,7 +804,7 @@
    "label": "Claude Code: cleanupPeriodDays is 30 days in readable global settings (default 30). Folder settings or administrator policy can override this. Recent Claude versions exempt desktop-host transcripts by default.\r\nCodex: no documented automatic age limit for saved threads. Prompt history limits are separate.\r\nCopilot CLI: no documented automatic age limit for saved sessions.\r\nThe Chat Place keeps copies of Claude transcripts it sees, including terminal chats. After the original disappears, the copy is read-only. Copies have no automatic expiry and are unencrypted. Back Up Now includes them; a copy on this disk still needs a backup.\r\nKept Claude chats: 2. Copy or catalog problems: 0. New copies may still be running in the background.",
    "rect": [
     12,
-    1282,
+    1330,
     1116,
     102
    ],
@@ -729,7 +824,7 @@
    "label": "Open Claude's retention settings",
    "rect": [
     10,
-    1392,
+    1440,
     339,
     42
    ],

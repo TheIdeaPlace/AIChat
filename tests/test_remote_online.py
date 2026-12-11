@@ -370,7 +370,8 @@ def test_a_check_takes_the_place_of_a_chat_only_online():
         def online_only_now(self):
             return self.online
 
-        def go_offline(self):
+        def go_offline(self, reason=""):
+            self.reason = reason
             self.offline.set()
 
     slots = WaitSlots(lambda: 1)
@@ -381,8 +382,51 @@ def test_a_check_takes_the_place_of_a_chat_only_online():
     # One with a check does, and it goes offline.
     checker = Holder(False)
     assert slots.take(checker, checks=True)
-    assert online.offline.wait(5) and len(slots) == 1
+    assert online.offline.wait(5) and online.reason == "check" and len(slots) == 1
     # A chat waiting for a check is never pushed out.
     assert not slots.take(Holder(False), checks=True)
     # Nor with a limit of 0.
     assert not WaitSlots(lambda: 0).take(Holder(False), checks=True)
+
+
+def test_the_chat_online_longest_gives_its_place():
+    class Holder:
+        def __init__(self, since):
+            self._online_from, self.offline = since, threading.Event()
+
+        def online_only_now(self):
+            return True
+
+        def go_offline(self, reason=""):
+            self.offline.set()
+    older, newer = Holder(100.0), Holder(200.0)
+    slots = WaitSlots(lambda: 2)
+    assert slots.take(newer, checks=False) and slots.take(older, checks=False)
+    assert slots.take(object(), checks=True)
+    assert older.offline.wait(5) and not newer.offline.is_set()
+
+
+def test_remote_control_off_closes_it_in_claude_code_even_while_a_check_holds(tmp_path,
+                                                                             monkeypatch):
+    run = Run(tmp_path, monkeypatch, FAKE_CLAUDE_REMOTE="1")
+    run.online()
+    # A check of Claude's holds the process too.
+    held = sw.Wait(sw.CRON, tool_use_id="t1", cron="0 20 10 12 *", set_at=at(NOW))
+    with run.runner._lock:
+        run.runner.pending_waits = [held]
+    events_before = len(run.events)
+    run.runner.go_offline("check")
+    # Kept open for the check, but off Remote Control in Claude Code itself.
+    assert run.runner.waiting_for_waits and run.runner.held_waits() == [held]
+    assert run.runner.online_until_now() is None and run.runner.remote_control is None
+    assert "remote_control" in fake_log(run, "controls")
+    [offline] = [e for e in run.events[events_before:] if e.kind == "offline"]
+    assert offline.data == {"reason": "check"}
+    # A message that reaches it anyway isn't taken for one from claude.ai.
+    run.wait_for(lambda events: len([e for e in events if e.kind == "waiting"]) == 2)
+    assert run.count("woke") == 0
+    # The next turn's end doesn't bring it back online either.
+    run.wait_for(lambda events: run.runner.waiting_for_waits)
+    assert run.runner.online_until_now() is None
+    run.runner.cancel()
+    run.done()

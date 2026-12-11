@@ -1016,6 +1016,13 @@ def _online_only(holder) -> bool:
         return False
 
 
+def _online_since(holder) -> float:
+    """When a holder's latest turn ended, for choosing the one online
+    longest; those that can't say, last."""
+    since = getattr(holder, "_online_from", None)
+    return since if isinstance(since, (int, float)) else float("inf")
+
+
 class WaitSlots:
     """How many chats may keep a process open for waits at once (#749): a
     Settings choice, read each time, so a change applies to the next chat
@@ -1044,12 +1051,14 @@ class WaitSlots:
                 return True
             if not checks or limit <= 0:
                 return False
-            victim = next((h for h in self._holders if _online_only(h)), None)
-            if victim is None:
+            online = [h for h in self._holders if _online_only(h)]
+            if not online:
                 return False
+            # The one online longest gives its place.
+            victim = min(online, key=_online_since)
             self._holders.discard(victim)
             self._holders.add(holder)
-        threading.Thread(target=victim.go_offline, daemon=True).start()
+        threading.Thread(target=victim.go_offline, args=("check",), daemon=True).start()
         return True
 
     def release(self, holder) -> None:

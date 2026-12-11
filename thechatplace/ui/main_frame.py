@@ -291,6 +291,21 @@ TAIL_PREFIXES = ("queued:", "steering:", "notice:")
 _RETRY = find_command("retry_from_here")
 
 
+def runner_online_only(runner) -> bool:
+    """A Claude runner kept open, idle, only so its chat stays online for
+    Remote Control (#118): nothing Claude set for later holds it."""
+    if not getattr(runner, "waiting_for_waits", False):
+        return False
+    held = getattr(runner, "held_waits", None)
+    until = getattr(runner, "online_until_now", None)
+    try:
+        if callable(held) and held():
+            return False
+        return callable(until) and until() is not None
+    except Exception:  # noqa: BLE001 - a count must not fail
+        return False
+
+
 class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHost, SubagentsHost,
                 LiveTurns, ClaudeExtras, SoundHost, ExpressView, wx.Frame):
     def __init__(self, store: Optional[OwnSessionStore] = None,
@@ -7162,6 +7177,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             # Claude set a timer or a watch (#749). The runner keeps the
             # list; what it means is said with the reply.
             return
+        if event.kind == "offline":
+            # Its place went to a chat with a check of Claude's (#118).
+            self._status(f"{title} went offline for Remote Control, to keep a check Claude set "
+                         "in another chat.")
+            self.refresh_sessions()
+            return
         if event.kind == "woke":
             # Claude Code started a turn by itself, for a check Claude set
             # (#749, Part 2): the chat is working again, and its answer is
@@ -9306,7 +9327,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             if own is not None and not self._remote_control_on(own):
                 self._take_offline(session_id)
             elif callable(getattr(runner, "refresh_online", None)):
-                runner.refresh_online()
+                # It takes the runner's lock: never on this thread (#663).
+                threading.Thread(target=runner.refresh_online, daemon=True).start()
         # The Remote Control default shows in rows and the heading (#96).
         self.refresh_sessions()
         self._update_heading()
@@ -9516,15 +9538,16 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                                 scheduled_waits.DEFAULT_ONLINE_HOURS)
 
     def _take_offline(self, session_id: str) -> bool:
-        """Remote Control is now off for a chat kept online (#118): it goes
-        offline at once, rather than staying reachable from claude.ai for
-        hours. True if it was online."""
+        """Remote Control is now off for a chat whose process has it on
+        (#118): it's turned off there at once, rather than the chat staying
+        reachable from claude.ai for hours. On a thread of its own: it takes
+        the runner's lock and writes to Claude Code, which the window's
+        thread never does (#663). True if it was on there."""
         runner = self._runners.get(session_id)
-        if runner is None or getattr(runner, "online_until_now", lambda: None)() is None:
-            return False
         offline = getattr(runner, "go_offline", None)
-        if callable(offline):
-            offline()
+        if runner is None or not getattr(runner, "remote_control", None) or not callable(offline):
+            return False
+        threading.Thread(target=offline, daemon=True).start()
         return True
 
     def _online_only(self, runner) -> bool:
@@ -9532,26 +9555,21 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         Control (#118): nothing Claude set for later holds it. It isn't work
         running, so quitting or updating doesn't ask about it; it just goes
         offline until its next turn."""
-        if not getattr(runner, "waiting_for_waits", False) or self._held_waits(runner):
-            return False
-        until = getattr(runner, "online_until_now", None)
-        try:
-            return callable(until) and until() is not None
-        except Exception:  # noqa: BLE001 - a count must not fail
-            return False
+        return runner_online_only(runner)
 
     def _turn_runners(self) -> list:
         """The Claude runners doing work, or waiting for it: all but those
-        only online for Remote Control (#118)."""
-        return [runner for runner in self._runners.values() if not self._online_only(runner)]
+        only online for Remote Control (#118). From ``_runners`` alone, so the
+        counts work for any window with runners."""
+        return [r for r in self._runners.values() if not runner_online_only(r)]
 
     def _running_turn_count(self) -> int:
-        return len(self._turn_runners()) + len(self._running_codex_keys())
+        return len(MainFrame._turn_runners(self)) + len(self._running_codex_keys())
 
     def _scheduled_chat_count(self) -> int:
         """Claude chats kept open only for Claude's checks for later (#749):
         among the running turns, but idle, and able to wait for days."""
-        return sum(1 for runner in self._turn_runners()
+        return sum(1 for runner in MainFrame._turn_runners(self)
                    if getattr(runner, "waiting_for_waits", False))
 
     def _update_blocked_by_turns(self) -> bool:
@@ -9595,8 +9613,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         counts: it's on its way, and quitting would lose it."""
         agent_waiting = {key for key, items in getattr(self, "_agent_codex_waiting", {}).items()
                          if items}
-        return len(self._turn_runners()) + len(self._running_codex_keys()
-                                               | set(self._relay_waiting) | agent_waiting)
+        return len(MainFrame._turn_runners(self)) + len(self._running_codex_keys()
+                                                    | set(self._relay_waiting) | agent_waiting)
 
     def _modal_open(self) -> bool:
         """A dialog of ours is open. A native message box isn't among wx's

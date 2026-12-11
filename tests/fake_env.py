@@ -542,7 +542,7 @@ class FakeRunner:
     def online_until_now(self):
         return self.online_until if self.waiting_for_waits else None
 
-    def go_offline(self):
+    def go_offline(self, reason=""):
         self.went_offline = getattr(self, "went_offline", 0) + 1
         self.online_until = None
 

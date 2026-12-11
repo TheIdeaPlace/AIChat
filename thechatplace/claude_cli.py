@@ -709,6 +709,18 @@ def initialize_line() -> bytes:
 #: The request id of a turn's Remote Control request.
 RC_REQUEST_ID = "thechatplace-remote-control"
 
+#: The request id of turning Remote Control off in a running process (#118).
+RC_OFF_REQUEST_ID = "thechatplace-remote-control-off"
+
+
+def remote_control_off_line() -> bytes:
+    """Turn Remote Control off in a running process (#118): when it's turned
+    off for the chat, or the chat gives its place to a check of Claude's.
+    Checked with Claude Code 2.1.331: answered "success" while idle."""
+    return (json.dumps({"type": "control_request", "request_id": RC_OFF_REQUEST_ID,
+                        "request": {"subtype": "remote_control", "enabled": False}})
+            + "\n").encode("utf-8")
+
 #: The "woke" source of a turn started by a message sent to the chat over
 #: Remote Control, from claude.ai or the Claude app (#118). Checked with
 #: Claude Code 2.1.331: a message typed on claude.ai into an idle process,
@@ -2276,7 +2288,7 @@ class TurnRunner:
         try:
             value = value() if callable(value) else value
             return max(0.0, float(value or 0))
-        except (TypeError, ValueError):
+        except Exception:  # noqa: BLE001 - a window gone, a broken setting: not online
             return 0.0
 
     @property
@@ -2317,13 +2329,25 @@ class TurnRunner:
         return (self.waiting_for_waits and not self.held_waits()
                 and self.online_until_now() is not None)
 
-    def go_offline(self) -> None:
-        """Stop keeping the chat online for Remote Control (#118): Remote
-        Control was turned off for it, or its place went to a chat with a
-        check of Claude's. Unless Claude's waits hold it, the process ends, as
-        when its time is up. Never under another runner's lock."""
+    def go_offline(self, reason: str = "") -> None:
+        """Take the chat off Remote Control for the rest of this process
+        (#118): Remote Control was turned off for it, or (``reason`` "check")
+        its place went to a chat with a check of Claude's. Remote Control is
+        turned off in Claude Code, so claude.ai can't reach it even while
+        Claude's checks keep the process open; unless they do, the process
+        ends, as when its time is up. Takes ``_lock`` and may write: never on
+        the window's thread, or under another runner's lock."""
         with self._lock:
+            was_online = self.online_until is not None and self.waiting_for_waits
             self._online_from = None
+            was_on, self._rc_online = self._rc_online, False
+            self.remote_control = None  # and not again in this process
+            if was_on and self._stdin_open:
+                self._write_raw(remote_control_off_line())
+        if reason and was_online:
+            # Said, so a chat doesn't go quiet on claude.ai unannounced.
+            self._emit(TurnEvent("offline", session_id=self.parser.session_id,
+                                 data={"reason": reason}))
         self._recheck_waits()
 
     def refresh_online(self) -> None:

@@ -225,7 +225,7 @@
    "class": "SettingsDialog",
    "size": [
     680,
-    984
+    1032
    ],
    "capture": "PrintWindow",
    "problems": [],
@@ -589,7 +589,7 @@
    "class": "SettingsDialog",
    "size": [
     680,
-    1009
+    1032
    ],
    "capture": "PrintWindow",
    "problems": [],
@@ -771,7 +771,7 @@
    "class": "SettingsDialog",
    "size": [
     680,
-    969
+    1002
    ],
    "capture": "PrintWindow",
    "problems": [],

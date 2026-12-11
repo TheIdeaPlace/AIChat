@@ -10653,7 +10653,8 @@ def test_turning_remote_control_off_takes_a_chat_online_offline_at_once(frame, e
     monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None:
                         choices.index("Off for this session"))
     frame.on_remote_control()
-    assert getattr(runner, "went_offline", 0) == 1
+    # On a thread of its own: it takes the runner's lock (#663).
+    assert pump(lambda: getattr(runner, "went_offline", 0) == 1)
     assert env["feedback"][-1] == "Remote Control off for Hub probe. It's offline now."
 
 
@@ -10679,14 +10680,15 @@ def test_settings_turning_remote_control_off_takes_chats_offline(frame, env, fak
     monkeypatch.setattr(main_frame, "SettingsDialog", Dialog)
     monkeypatch.setattr(speech.SpeechSettings, "save", lambda self, path=None: None)
     frame.on_settings()
-    assert getattr(runner, "went_offline", 0) == 1
+    assert pump(lambda: getattr(runner, "went_offline", 0) == 1)
     # Still on: its time is counted again from Settings' hours instead.
     runner.online_until = ONLINE_UNTIL
     monkeypatch.setattr(Dialog, "get_settings",
                         lambda self: dataclasses.replace(frame.speech, remote_control=True,
                                                          online_hours=1))
     frame.on_settings()
-    assert getattr(runner, "went_offline", 0) == 1 and runner.refreshed == 1
+    assert pump(lambda: getattr(runner, "refreshed", 0) == 1)
+    assert getattr(runner, "went_offline", 0) == 1
 
 
 def test_what_a_chat_online_for_remote_control_says_elsewhere(frame, env, fake_runner,
@@ -10704,6 +10706,16 @@ def test_what_a_chat_online_for_remote_control_says_elsewhere(frame, env, fake_r
     assert "Online for Remote Control: Hub probe, online until 4:00 PM." in env["feedback"][-1]
     assert "Waiting for checks" not in env["feedback"][-1]
     assert "Working:" not in env["feedback"][-1]
+
+
+def test_a_chat_that_gave_its_place_to_a_check_says_so(frame, env, fake_runner, kept_now):
+    frame.speech.remote_control = True
+    runner = _start(frame, fake_runner)
+    _online(frame, runner)
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent("offline",
+                                                                  data={"reason": "check"}))
+    assert frame._status_latest == ("Hub probe went offline for Remote Control, to keep a "
+                                    "check Claude set in another chat.")
 
 
 def test_stop_takes_a_chat_offline_and_says_nothing_is_lost(frame, env, fake_runner, kept_now):
