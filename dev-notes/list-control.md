@@ -459,7 +459,15 @@ Made for bld02 on top of the choice:
 - A held row is written the moment a menu or dialog over the list closes, before a screen reader
   reads your row again (acceptance proposal 1): a dialog closing reactivates the list's window, and
   the row is written then, before wx gives the list its focus back; the last menu closing writes it
-  at once. While the list's window isn't the active one (a dialog is up) nothing is held at all.
+  after the menu's command has run (#826). While the list's window isn't the active one (a dialog is
+  up) nothing is held at all.
+- **Why the row came back old after the dialog in bld01** (found in the VM with the control's log,
+  `LISTPROTO_LOG`): Windows sends a menu-open (WM_INITMENUPOPUP, which wx turns into EVT_MENU_OPEN)
+  for every key that's a menu item's accelerator, Ctrl+D included, and the close comes only after
+  the dialog the command opened has closed. So the menu hold (#826) held the rows rewritten under
+  the dialog until focus was back on the list. Now a dialog taking the focus while a menu holds the
+  list ends the hold, and the rows are written under the dialog. The app's own menu hold (#869) has
+  the same exposure: every accelerator of a menu item counts as a menu opening.
 
 ## Recommendation (as made before the decision)
 
