@@ -105,14 +105,22 @@ def then(text: str, more: str) -> str:
 
 
 def reply_text(title: str, reply: str, level: str, cost: str = "",
-               woke: bool = False) -> Optional[str]:
+               woke: bool = False, remote: bool = False) -> Optional[str]:
     """A session's reply. None means say nothing. ``cost``: what a reply on
     API credits cost, in words ("6 cents", billing.cost_words), said before
     the reply so a long one doesn't hide it (#658). ``woke``: the answer to a
     check Claude set for later, in a turn it started by itself (#749):
-    "PR 749, scheduled check: The checks passed." """
+    "PR 749, scheduled check: The checks passed." ``remote``: the answer to a
+    message sent over Remote Control, from claude.ai or the Claude app
+    (#118): "PR 749 replied over Remote Control. Done." """
     if level == ANNOUNCE_SILENT or not (reply or "").strip():
         return None
+    if remote:
+        head = f"{title} {REPLIED_REMOTE}{cost_after(cost)}"
+        if level == ANNOUNCE_SUMMARY:
+            words = len(_words(reply).split())
+            return f"{head}: {first_sentence(reply)} {words} words."
+        return f"{head}. {_words(reply)}"
     if woke:
         head = f"{title}, {SCHEDULED_CHECK}{cost_after(cost)}"
         if level == ANNOUNCE_SUMMARY:
@@ -127,6 +135,10 @@ def reply_text(title: str, reply: str, level: str, cost: str = "",
 
 #: Before the answer to a check Claude set for later (#749).
 SCHEDULED_CHECK = "scheduled check"
+
+#: After a chat's title, for the answer to a message sent to it over Remote
+#: Control (#118).
+REPLIED_REMOTE = "replied over Remote Control"
 
 
 def aside_text(answer: str, level: str) -> Optional[str]:

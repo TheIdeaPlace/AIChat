@@ -19,7 +19,7 @@ from thechatplace.ui_text import key_name
 wx = pytest.importorskip("wx")
 
 from thechatplace import announce, hub, platform_paths, speech  # noqa: E402
-from thechatplace.claude_cli import TurnEvent  # noqa: E402
+from thechatplace.claude_cli import REMOTE_WAKE, TurnEvent  # noqa: E402
 from thechatplace.own_store import OwnSession, OwnSessionStore  # noqa: E402
 from thechatplace.providers import copilot_runtime  # noqa: E402
 from thechatplace.scheduled_waits import Wait  # noqa: E402
@@ -10491,7 +10491,7 @@ def test_a_setting_changed_while_kept_open_says_it_waits_for_the_checks(frame, e
 
 def test_the_limit_on_chats_kept_open_is_a_setting(frame, env):
     from thechatplace.ui.dialogs import SettingsDialog
-    assert speech.SpeechSettings().wait_limit == 5
+    assert speech.SpeechSettings().wait_limit == 3
     dialog = SettingsDialog(frame, speech.SpeechSettings(wait_limit=2), speech.default_options())
     try:
         assert dialog.wait_limit.GetValue() == 2
@@ -10505,11 +10505,155 @@ def test_the_limit_on_chats_kept_open_is_a_setting(frame, env):
     assert speech.SpeechSettings.load(path).wait_limit == 3
     for bad in (-1, 21, True, "5", None):
         path.write_text(json.dumps({"wait_limit": bad}), encoding="utf-8")
-        assert speech.SpeechSettings.load(path).wait_limit == 5
+        assert speech.SpeechSettings.load(path).wait_limit == 3
     # The window's slots follow it.
     frame.speech.wait_limit = 1
     assert frame._wait_slots.take("a") and not frame._wait_slots.take("b")
     frame._wait_slots.release("a")
+
+
+# -- #118: a Remote Control chat stays online between turns ----------------------------------
+
+#: When a chat online since WAITS_NOW (1:00 PM) goes offline, three hours on.
+ONLINE_UNTIL = datetime.datetime(2026, 11, 27, 16, 0).timestamp()
+ONLINE_WORDS = ("Online on Remote Control until 4:00 PM: a message sent from claude.ai or "
+                "the Claude app starts a turn.")
+
+
+def test_how_long_a_chat_stays_online_is_a_setting(frame, env):
+    from thechatplace.ui.dialogs import SettingsDialog
+    assert speech.SpeechSettings().online_hours == 3
+    dialog = SettingsDialog(frame, speech.SpeechSettings(online_hours=5), speech.default_options())
+    try:
+        assert dialog.online_hours.GetValue() == 5
+        assert dialog.online_hours.GetMax() == 24 and dialog.online_hours.GetMin() == 0
+        assert dialog.online_hours.GetName() == (
+            "Hours a Remote Control chat stays online after each turn")
+        assert dialog.wait_limit.GetName() == (
+            "Claude chats kept open at once, for checks Claude sets or Remote Control")
+        dialog.online_hours.SetValue(0)
+        assert dialog.get_settings().online_hours == 0
+    finally:
+        dialog.Destroy()
+    path = env["tmp"] / "online.json"
+    speech.SpeechSettings(online_hours=12).save(path)
+    assert speech.SpeechSettings.load(path).online_hours == 12
+    for bad in (-1, 25, True, "3", None):
+        path.write_text(json.dumps({"online_hours": bad}), encoding="utf-8")
+        assert speech.SpeechSettings.load(path).online_hours == 3
+
+
+def test_a_remote_control_turn_asks_to_stay_online_for_the_settings_hours(frame, env,
+                                                                         fake_runner):
+    _start(frame, fake_runner)
+    assert fake_runner.instances[-1].online_seconds == 0  # Remote Control off: never
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent("finished", text="Done."))
+    frame.speech.remote_control = True
+    frame.reply_text.SetValue("again")
+    frame.on_send()
+    assert fake_runner.instances[-1].online_seconds == 3 * 3600
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent("finished", text="Done."))
+    frame.speech.online_hours = 0
+    frame.reply_text.SetValue("third")
+    frame.on_send()
+    assert fake_runner.instances[-1].online_seconds == 0
+
+
+def _info(frame, title):
+    return next(s for s in frame._snapshot.sessions if s.title == title)
+
+
+def _online(frame, runner, text="Done.", **more):
+    """The runner kept the turn open, idle, only to stay online for Remote
+    Control until 4:00 PM, and said its reply."""
+    runner.waiting_for_waits = True
+    runner.held = []
+    runner.online_until = ONLINE_UNTIL
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent("waiting", text=text, data={
+        "tasks": [], "scheduled": True, "waits": [], "far": [], "online_until": ONLINE_UNTIL,
+        "reply_message_id": "m1", **more}))
+
+
+def test_a_chat_online_for_remote_control_is_idle_and_says_until_when(frame, env, fake_runner,
+                                                                      kept_now, monkeypatch):
+    monkeypatch.setattr(frame, "_app_is_active", lambda: False)
+    frame.speech.remote_control = True
+    runner = _start(frame, fake_runner)
+    _online(frame, runner)
+    # Said as any reply, with nothing added about staying online.
+    assert env["spoken"][-1] == "Hub probe replied. Done."
+    assert env["notified"][-1][:2] == ("Hub probe answered", "Done.")
+    assert frame._runners["own-1"] is runner and frame._online_only(runner)
+    assert frame.turn_status.GetLabel() == (
+        f"Claude answered. {ONLINE_WORDS} What you send goes to Claude now.")
+    frame.on_turn_status()
+    assert env["feedback"][-1] == (
+        f"Hub probe: Claude answered. {ONLINE_WORDS} What you send here goes to Claude now too.")
+    # The row: idle, not working, and until when it's online.
+    assert frame._online_detail(runner) == "Remote Control, online until 4:00 PM"
+    frame.refresh_sessions()
+    assert pump(lambda: not frame._snapshot_busy
+                and _info(frame, "Hub probe").detail == "Remote Control, online until 4:00 PM")
+    assert _info(frame, "Hub probe").state == IDLE
+    # Not work running: quitting and updating don't ask about it.
+    assert frame._running_turn_count() == 0 and frame._scheduled_chat_count() == 0
+    assert frame._active_owned_turn_count() == 0
+    assert frame._running_refusal("own-1", "busy") == (
+        "That chat is online for Remote Control. Stop takes it offline.")
+    # A message sent here goes straight in, to the same process.
+    frame.reply_text.SetValue("Any news?")
+    frame.on_send()
+    assert runner.follow_ups == [("Any news?", [])]
+    assert len(fake_runner.instances) == 1
+
+
+def test_a_chat_online_and_waiting_for_a_check_says_both(frame, env, fake_runner, kept_now):
+    frame.speech.remote_control = True
+    runner = _start(frame, fake_runner)
+    _kept_open(frame, runner)
+    runner.online_until = ONLINE_UNTIL
+    assert not frame._online_only(runner)  # a check holds it: still Claude's work
+    assert frame._scheduled_chat_count() == 1
+    assert frame._waits_words(runner) == f"Scheduled check at 2:00 PM. {ONLINE_WORDS}"
+    assert frame._kept_open_detail(runner) == "answered, next check at 2:00 PM"
+
+
+def test_a_message_from_remote_control_is_answered_and_said_as_a_reply(frame, env, fake_runner,
+                                                                       kept_now, monkeypatch):
+    monkeypatch.setattr(frame, "_app_is_active", lambda: False)
+    frame.speech.remote_control = True
+    runner = _start(frame, fake_runner)
+    _online(frame, runner)
+    # A message typed on claude.ai: the chat is working on it.
+    runner.waiting_for_waits = False
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "woke", data={"source": REMOTE_WAKE}))
+    assert frame._status_latest == "Hub probe: a message came in over Remote Control."
+    assert frame.turn_status.GetLabel().startswith("Claude is working")
+    assert not frame._online_only(runner)
+    # Its answer, and it stays online.
+    _online(frame, runner, text="Pong.", woke=REMOTE_WAKE)
+    assert env["spoken"][-1] == "Hub probe replied over Remote Control. Pong."
+    assert env["notified"][-1][:2] == ("Hub probe replied over Remote Control", "Pong.")
+    # When the turn ends with that answer, it's said the same way.
+    runner.waiting_for_waits = False
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "finished", text="Bye.", data={"woke": REMOTE_WAKE}))
+    assert env["spoken"][-1] == "Hub probe replied over Remote Control. Bye."
+    assert env["notified"][-1][:2] == ("Hub probe replied over Remote Control", "Bye.")
+    assert "own-1" not in frame._runners
+
+
+def test_stop_takes_a_chat_offline_and_says_nothing_is_lost(frame, env, fake_runner, kept_now):
+    frame.speech.remote_control = True
+    runner = _start(frame, fake_runner)
+    _online(frame, runner)
+    frame.on_stop()
+    assert runner.cancelled
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "failed", text="Stopped.", is_error=True, data={"reply_message_id": "m1"}))
+    assert "won't run" not in env["spoken"][-1]
+    assert frame.store.get("own-1").reply_notes == {}
 
 
 def test_send_now_on_a_queued_message_while_waiting_sends_it_without_stopping(frame, env,

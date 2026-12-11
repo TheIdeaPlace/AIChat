@@ -709,6 +709,14 @@ def initialize_line() -> bytes:
 #: The request id of a turn's Remote Control request.
 RC_REQUEST_ID = "thechatplace-remote-control"
 
+#: The "woke" source of a turn started by a message sent to the chat over
+#: Remote Control, from claude.ai or the Claude app (#118). Checked with
+#: Claude Code 2.1.331: a message typed on claude.ai into an idle process,
+#: its stdin still open, comes as ``command_lifecycle`` "queued" and then
+#: "started" with no ``wakeup_source``, a fresh ``system/init``, the message
+#: (replayed with an ``origin``), the reply and ``result``, then "completed".
+REMOTE_WAKE = "remote_control"
+
 
 def remote_control_line(name: str, reattach: str = "") -> bytes:
     """Turn on Remote Control for this turn's session, as the desktop app does
@@ -1268,7 +1276,15 @@ class StreamParser:
             # which the runner checks as it would one you sent (Part 2).
             # "completed" adds nothing: the turn's result and idle say it.
             source = event.get("wakeup_source")
-            if event.get("state") != "started" or not isinstance(source, str) or not source:
+            if event.get("state") != "started":
+                return []
+            if source is None:
+                # No wakeup_source: a message that came in over Remote Control
+                # (#118). The runner takes it as a turn of its own only while
+                # the chat is kept open, idle, with nothing of ours unanswered.
+                return [TurnEvent("woke", session_id=self.session_id,
+                                  data={"source": REMOTE_WAKE})]
+            if not isinstance(source, str) or not source:
                 return []
             # "woke" first: the runner is then no longer idle for the waits,
             # so the timer leaving the list can't end the turn it started,
@@ -1781,8 +1797,14 @@ class TurnRunner:
                  ledger=None, chat_id: str = "", purpose: str = "turn",
                  cost_baselines=None, suggestions: bool = False,
                  allow_overage: bool = False,
-                 wait_slots: Optional[WaitSlots] = None) -> None:
+                 wait_slots: Optional[WaitSlots] = None,
+                 online_seconds: float = 0) -> None:
         self.command = command
+        #: How long a chat on Remote Control stays online after each turn
+        #: (#118): its process is kept open, idle, so a message sent from
+        #: claude.ai or the Claude app starts a turn. Takes a place in
+        #: ``wait_slots`` as Claude's waits do. 0 never keeps it open for that.
+        self.online_seconds = max(0.0, float(online_seconds or 0))
         #: Where a turn asks to keep its process open for Claude's waits
         #: (#749, Part 2): the window's, shared by every chat, with Settings'
         #: limit. None never keeps one open for them (Part 1's behaviour).
@@ -2016,8 +2038,16 @@ class TurnRunner:
         #: a timer late after the computer sleeps (#749).
         self._overdue_seen: frozenset = frozenset()
         #: A turn Claude Code started for a timer (command_lifecycle), from
-        #: its "woke" until its reply is said: its wakeup_source.
+        #: its "woke" until its reply is said: its wakeup_source, or
+        #: REMOTE_WAKE for a message sent over Remote Control (#118).
         self._woke_source = ""
+        #: Remote Control said it's on for this process (#118): its answer
+        #: had a claude.ai address and no error.
+        self._rc_online = False
+        #: While kept open for Remote Control (#118): when it stops being,
+        #: in seconds since the epoch (``scheduled_waits.wall_clock``), set
+        #: afresh as each turn ends. None when it isn't online.
+        self.online_until: Optional[float] = None
         #: The latest usage limits Claude Code reported, so a wake turn is
         #: checked against usage credits even if they don't change (#722).
         self._limits_info: Optional[dict] = None
@@ -2221,12 +2251,41 @@ class TurnRunner:
         couldn't be given a fresh, checked one. Call with ``_lock`` held."""
         if (self.wait_slots is None or self.billing == ROUTE_API or self._cancelled
                 or not self._stdin_open or self.no_hold_for_waits):
+            self.online_until = None
             return False
-        held = waits_policy.held_waits(self.pending_waits, self._listed,
-                                       waits_policy.wall_clock())
-        if not held:
+        now = waits_policy.wall_clock()
+        # Remote Control (#118): online for a while after every turn, counted
+        # from this one's end.
+        self.online_until = (now + self.online_seconds
+                             if self._can_be_online_locked() else None)
+        held = waits_policy.held_waits(self.pending_waits, self._listed, now)
+        if not held and self.online_until is None:
             return False
-        return self.wait_slots.take(self)
+        if self.wait_slots.take(self):
+            return True
+        self.online_until = None  # no place left: it goes offline as before
+        return False
+
+    def _can_be_online_locked(self) -> bool:
+        """Whether this process may be kept open for Remote Control (#118):
+        Remote Control is on and answered, the chat isn't on API credits
+        (Remote Control never is, #658) and Settings keeps chats online."""
+        return (bool(self.remote_control) and self._rc_online and self.online_seconds > 0
+                and self.billing != ROUTE_API)
+
+    def _online_locked(self, now: float) -> bool:
+        """Kept open for Remote Control, and its time isn't up. Call with
+        ``_lock`` held."""
+        return self.online_until is not None and now < self.online_until
+
+    def online_until_now(self) -> Optional[float]:
+        """When the chat stops being online for Remote Control (#118), while
+        it's kept open for that; None otherwise. Without ``_lock``, as
+        ``held_waits``: a plain read of values only ever replaced whole."""
+        until = self.online_until
+        if until is None or not self.waiting_for_waits:
+            return None
+        return until if waits_policy.wall_clock() < until else None
 
     def _waits_waiting_data(self) -> dict:
         """For the "waiting" event of a process kept open for waits (#749):
@@ -2243,6 +2302,8 @@ class TurnRunner:
         held = waits_policy.held_waits(waits, listed, now)
         return {"scheduled": True, "waits": [w.to_dict() for w in held],
                 "far": [w.to_dict() for w in far],
+                # Kept open for Remote Control too, until then (#118).
+                "online_until": self.online_until,
                 "reply_uuid": self.parser.reply_uuid,
                 "reply_message_id": self.parser.reply_message_id}
 
@@ -2257,6 +2318,11 @@ class TurnRunner:
         now = waits_policy.wall_clock()
         held = waits_policy.held_waits(list(self.pending_waits), self._listed, now)
         when = waits_policy.next_recheck(held, now)
+        until = self.online_until
+        if until is not None:
+            # Remote Control's time running out is a reason to look again
+            # too (#118).
+            when = until if when is None else min(when, until)
         if when is None:
             return
         # A timer's wait is capped, so a clock changed meanwhile (or a
@@ -2286,7 +2352,9 @@ class TurnRunner:
                 return
             now = waits_policy.wall_clock()
             held = waits_policy.held_waits(self.pending_waits, self._listed, now)
-            if not held:
+            if not self._online_locked(now):
+                self.online_until = None  # its time is up (#118)
+            if not held and self.online_until is None:
                 # A one-time check past its grace is given one more, counted
                 # from now, before the process ends: after the computer
                 # sleeps across its time, Claude Code fires it late, and the
@@ -2951,7 +3019,8 @@ class TurnRunner:
                     self._cancel_wait_timer()
                     return
                 if outcome == "scheduled":
-                    self.last_activity = "waiting for a scheduled check"
+                    self.last_activity = ("waiting for a scheduled check" if self.held_waits()
+                                          else "online for Remote Control")
                 else:
                     self._cancel_wait_timer()
                     self.last_activity = ("waiting for background work: "
@@ -3040,6 +3109,12 @@ class TurnRunner:
                                                   session_id=self.parser.session_id)
                                 break
                     if event.kind == "remote_control":
+                        # On, with its claude.ai address: the chat can stay
+                        # online after its turns (#118).
+                        data = event.data or {}
+                        with self._lock:
+                            self._rc_online = bool(data.get("session_url")) \
+                                and not data.get("error")
                         self._emit(event)  # never a reason to send the message
                         continue
                     if event.kind == "control_answer":
@@ -3068,7 +3143,18 @@ class TurnRunner:
                         # the key and Fable checks below; usage credits are
                         # checked now, on what Claude Code last said, and
                         # never allowed for it: your yes was for your message.
-                        if (final is not None and not said_while_waiting
+                        # Or a message sent over Remote Control (#118), the
+                        # same way: a turn you didn't send from here.
+                        remote = (event.data or {}).get("source") == REMOTE_WAKE
+                        if remote:
+                            with self._lock:
+                                idle = ((self.waiting_for_waits or self.waiting_on_background)
+                                        and not self._unanswered)
+                            if not idle:
+                                # Mid-turn, it joins the turn as before; and
+                                # one of ours just written isn't from there.
+                                continue
+                        if (not remote and final is not None and not said_while_waiting
                                 and not self._unanswered and self.wait_slots is not None
                                 and self.billing != ROUTE_API):
                             # The answer before it was never said (the timer
@@ -3083,10 +3169,15 @@ class TurnRunner:
                         self._cancel_wait_timer()
                         with self._lock:
                             self.waiting_for_waits = False
+                            if remote:
+                                # Answering it now, not idle for background
+                                # work: a message sent here meanwhile steers.
+                                self.waiting_on_background = False
                             self._answered = False
                         self.allow_overage = False
                         self._woke_source = str((event.data or {}).get("source") or "")
-                        self.last_activity = "doing a scheduled check"
+                        self.last_activity = ("answering a message sent over Remote Control"
+                                              if remote else "doing a scheduled check")
                         self.retry = None
                         problem = overage_problem(self._limits_info, self._turn_model(),
                                                   self.billing, False)

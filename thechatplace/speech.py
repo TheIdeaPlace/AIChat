@@ -259,9 +259,15 @@ class SpeechSettings:
     #: How many recent folders New Session offers (#215); 0 offers none.
     recent_folder_limit: int = 20
     #: How many Claude chats may stay open at once for the checks Claude set
-    #: for later (#749): the rest end with the reply, saying which won't run.
-    #: 0 keeps none open. Default in ``scheduled_waits.DEFAULT_WAIT_LIMIT``.
-    wait_limit: int = 5
+    #: for later (#749), or to stay online for Remote Control (#118): the
+    #: rest end with the reply, saying which checks won't run. 0 keeps none
+    #: open. Default in ``scheduled_waits.DEFAULT_WAIT_LIMIT``.
+    wait_limit: int = 3
+    #: How many hours a chat on Remote Control stays online after each turn
+    #: (#118), so a message sent from claude.ai or the Claude app starts a
+    #: turn. 0 keeps none online between turns. Default in
+    #: ``scheduled_waits.DEFAULT_ONLINE_HOURS``.
+    online_hours: int = 3
     #: Claude connected tools that new chats start without and that are never
     #: warned about (Connected Tools, Turn Off for New Chats). The server names.
     mcp_off_for_new_chats: List[str] = field(default_factory=list)
@@ -421,6 +427,9 @@ class SpeechSettings:
         settings.wait_limit = waits if isinstance(waits, int) \
             and not isinstance(waits, bool) and 0 <= waits <= MAX_WAIT_LIMIT \
             else DEFAULT_WAIT_LIMIT
+        from .scheduled_waits import DEFAULT_ONLINE_HOURS, MAX_ONLINE_HOURS
+        hours = raw.get("online_hours", DEFAULT_ONLINE_HOURS)
+        settings.online_hours = hours if isinstance(hours, int)             and not isinstance(hours, bool) and 0 <= hours <= MAX_ONLINE_HOURS             else DEFAULT_ONLINE_HOURS
         from .claude_mcp import is_safe_server_name
         names = raw.get("mcp_off_for_new_chats")
         settings.mcp_off_for_new_chats = list(dict.fromkeys(

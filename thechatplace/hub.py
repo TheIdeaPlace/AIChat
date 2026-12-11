@@ -56,18 +56,22 @@ def collect(own: Iterable[OwnSession], running_own_ids: Set[str],
             started=platform_paths.process_start,
             order: str = SORT_STATUS,
             last_messages: bool = False, replies: bool = False,
-            background: Optional[Dict[str, str]] = None) -> Snapshot:
+            background: Optional[Dict[str, str]] = None,
+            online: Optional[Dict[str, str]] = None) -> Snapshot:
     """``waiting`` maps a running own session to what Claude is waiting for
     (a permission request, question or plan): it needs you, not working.
     ``background``: running own sessions where Claude has answered and the
     turn is open only for background work (#161), or for Claude's waits
-    (#749); a set, or a dict giving each its row's detail.
+    (#749); a set, or a dict giving each its row's detail. ``online``: own
+    sessions kept open, idle, only so they stay online for Remote Control
+    (#118), each with its row's detail ("Remote Control, online until 9:30
+    PM"): idle, not working.
     ``order`` is how the list is sorted (see ``sessions.SORT_ORDERS``).
     ``last_messages`` fills in each session's Last message column (#146):
     only while that column is shown, since it reads every transcript."""
     provider = ClaudeProvider(
         own, running_own_ids, desktop_dir=desktop_dir, live_dir=live_dir,
-        alive=alive, waiting=waiting, started=started, background=background,
+        alive=alive, waiting=waiting, started=started, background=background, online=online,
         projects_dir=terminal_projects_dir, terminal_facts=TERMINAL_FACTS,
         load_live_status=load_live_status)
     snapshot = provider.collect()

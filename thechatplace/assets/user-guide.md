@@ -3325,11 +3325,15 @@ setting moves straight to it.
 - **Clear Recent Folders** (Alt+L) asks first, with No as the default, and then clears the list
   at once: Cancel in Settings doesn't bring it back. A folder comes back when a chat works in it
   again.
-- **Claude chats kept open at once for checks Claude sets for later** (no access key; Tab to it):
-  how many Claude chats can stay open waiting for a check Claude set, 5 at first, up to 20; 0 keeps
-  none open. Each waiting chat keeps its own copy of Claude Code running, about 250 MB of memory.
-  A chat past the limit ends with its reply, and you hear which checks won't run. It counts for the
-  next chat that sets one. See "Replying".
+- **Claude chats kept open at once, for checks Claude sets or Remote Control** (no access key;
+  Tab to it): how many Claude chats can stay open waiting for a check Claude set, or online for
+  Remote Control, 3 at first, up to 20; 0 keeps none open. Each one keeps its own copy of Claude
+  Code running, about 250 MB of memory. A chat past the limit ends with its reply: you hear which
+  checks won't run, and a Remote Control chat goes offline. It counts for the next chat that asks.
+  See "Replying" and "Remote Control".
+- **Hours a Remote Control chat stays online after each turn** (no access key; Tab to it, just
+  after the limit): 3 at first, 0 to 24. 0 keeps none online after a turn. It counts from each
+  chat's next turn. See "Remote Control".
 - **Turn on Remote Control for The Chat Place's sessions** (Alt+U): Claude chats started here
   only, and off at first. It counts from each chat's next turn. Session, Remote Control can set one
   chat on or off instead (see "Remote Control").
@@ -3656,11 +3660,28 @@ Session, Remote Control copies the chat's claude.ai address.
   instead of at your computer, and it can ask again later in the same answer, as often as it
   needs. Whichever place you answer first counts, and the other one stops waiting.
 - Type to Claude there while it's working.
+- Start a new message from your phone or claude.ai after Claude has answered. The chat stays
+  online for 3 hours after each turn. Claude answers your message here, and The Chat Place
+  announces the reply: "PR 118 replied over Remote Control." The chat's line in the session list
+  says until when it's online ("Remote Control, online until 9:30 PM"), and so do Turn Status
+  (Ctrl+Shift+T) and Properties (Alt+Enter). Each turn starts the 3 hours again.
+
+**When it goes offline:**
+
+- When its time is up. Settings, "Hours a Remote Control chat stays online after each turn",
+  sets how long (0 to 24 hours; 0 keeps none online after a turn).
+- When you press Stop on it, quit The Chat Place, or install an update. Being online doesn't
+  hold up quitting; nothing asks first.
+- When the computer sleeps or The Chat Place isn't open. Keep both going while you're away.
+- When too many chats are kept open already. Settings, "Claude chats kept open at once, for
+  checks Claude sets or Remote Control", sets how many (3 at first). A chat over the limit goes
+  offline after its turn, as before.
+
+Once it's offline, the chat shows as offline on claude.ai until you send your next message from
+The Chat Place. Anything Claude started in it, such as a server, ends when it goes offline.
 
 **What you can't do yet:**
 
-- Start a new message from your phone. Once Claude finishes answering, the chat shows as
-  offline on claude.ai until you send your next message from The Chat Place.
 - See the chat from another computer's copy of The Chat Place. The chat lives on the
   computer that started it; claude.ai is how you reach it from elsewhere.
 - Read a chat on another computer from here. You can send it a message and hear its reply
@@ -3669,7 +3690,10 @@ Session, Remote Control copies the chat's claude.ai address.
 
 **Good to know:** turning Remote Control on copies the conversation to claude.ai, and it stays
 there even if you turn Remote Control off or delete the chat here (you can archive it on
-claude.ai). While Claude is working, anyone signed in to your Claude account can type into it.
+claude.ai). While the chat is online, anyone signed in to your Claude account can type into it.
+A message from there is checked as one you send here is, and it never runs on an API key. It
+never goes on usage credits either: if your plan's allowance has run out, The Chat Place ends that
+turn and says why, since there's nobody here to say yes.
 Settings can turn Remote Control on for all Claude chats started here; then a chat's line
 says so once it has connected.
 

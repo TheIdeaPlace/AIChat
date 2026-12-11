@@ -62,7 +62,7 @@ from ..commands import (MENU_BAR, Menu, command as find_command, menu_label,
                         menu_path as find_command_path, with_key)
 from ..keymap import KeyMap, customizable, spoken as spoken_key
 from ..claude_cli import (DEFAULT_PERMISSION_MODE, EFFORT_NOTE, EFFORTS, FILE_EDIT_TOOLS, MODELS,
-                          PERMISSION_MODES, PermissionRequest, ResumeRefused, TurnEvent,
+                          PERMISSION_MODES, REMOTE_WAKE, PermissionRequest, ResumeRefused, TurnEvent,
                           TurnRunner, allow_response, answer_questions_response,
                           build_fork_command, build_new_command, build_resume_command,
                           SESSION_INJECTED_PREFIXES, STRIPPED_VARS, child_environment,
@@ -1338,11 +1338,16 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
 
         owned = deepcopy(self.store.all(provider=None))
         own = [s for s in owned if s.provider == "claude"]
-        running = set(self._runners)
+        # Kept open only to stay online for Remote Control (#118): idle, not
+        # working, and the row says until when.
+        online = {sid: self._online_detail(runner) for sid, runner in self._runners.items()
+                  if self._online_only(runner)}
+        running = set(self._runners) - set(online)
         # Answered and kept open: for background work (#161), or for
         # Claude's waits, with the next one as the row's detail (#749).
         background = {sid: self._kept_open_detail(runner)
-                      for sid, runner in self._runners.items() if self._kept_open(runner)}
+                      for sid, runner in self._runners.items()
+                      if self._kept_open(runner) and sid not in online}
         waiting = self._waiting()
         order = self.speech.session_order
         # Each transcript's end is read only while the column is shown (#146),
@@ -1358,7 +1363,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 snap = self.sessions.collect(
                     lambda: collect(own, running, waiting=waiting, order=order,
                                     last_messages=last_messages, background=background,
-                                    replies=express_replies),
+                                    replies=express_replies, online=online),
                     order, owned=owned, last_messages=last_messages)
                 # The Cost column (#692): off this thread, and the ledgers
                 # are read again only when they've changed.
@@ -4923,7 +4928,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             # After background work that brought no new answer, the answer
             # before it was already notified (#161). A check Claude set for
             # later is headed as one (#749).
-            heading = (f"{title}, {announce.SCHEDULED_CHECK}" if (event.data or {}).get("woke")
+            woke = (event.data or {}).get("woke")
+            heading = (f"{title} {announce.REPLIED_REMOTE}" if woke == REMOTE_WAKE
+                       else f"{title}, {announce.SCHEDULED_CHECK}" if woke
                        else f"{title} finished")
             self._notify(key, heading, body(event.text or "Claude finished its turn."))
         elif lost:
@@ -4970,6 +4977,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         a turn: ``default``, or for one waiting for Claude's checks for later
         (#749), that, and that Stop ends it."""
         runner = self._runners.get(session_id)
+        if self._online_only(runner):
+            return "That chat is online for Remote Control. Stop takes it offline."
         if getattr(runner, "waiting_for_waits", False):
             return "That chat is waiting for a check Claude set. Stop ends it."
         return default
@@ -4991,11 +5000,29 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return f"answered, {detail}" if detail else "answered"
         return "answered, background work running"
 
+    @staticmethod
+    def _online_until(runner):
+        """When a chat kept open for Remote Control goes offline (#118), or
+        None."""
+        until = getattr(runner, "online_until_now", None)
+        try:
+            return until() if callable(until) else None
+        except Exception:  # noqa: BLE001 - a status line must not fail
+            return None
+
+    def _online_detail(self, runner) -> str:
+        """The row's detail for a chat kept open only to stay online for
+        Remote Control (#118): "Remote Control, online until 9:30 PM"."""
+        return scheduled_waits.online_detail(self._online_until(runner),
+                                             scheduled_waits.local_now())
+
     def _waits_words(self, runner) -> str:
         """What a turn kept open for Claude's waits waits for (#749):
-        "Scheduled check at 2:00 PM." for Turn Status and Properties."""
-        return scheduled_waits.waiting_words(self._held_waits(runner),
-                                             scheduled_waits.local_now())
+        "Scheduled check at 2:00 PM." for Turn Status and Properties. Then,
+        when it's online for Remote Control too, until when (#118)."""
+        now = scheduled_waits.local_now()
+        return announce.then(scheduled_waits.waiting_words(self._held_waits(runner), now),
+                             scheduled_waits.online_words(self._online_until(runner), now))
 
     @staticmethod
     def _own_key(session_id: str) -> str:
@@ -5617,6 +5644,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                            f"{announce.background_text(runner.background_tasks)} "
                            f"The turn has run for {describe_elapsed(runner.elapsed())}; "
                            f"Claude carries on when the work finishes.{tasks}")
+            return
+        if runner is not None and self._online_only(runner):
+            # Kept open only to stay online for Remote Control (#118).
+            self._feedback(f"{info.title}: Claude answered. {self._waits_words(runner)} "
+                           f"What you send here goes to Claude now too.{tasks}")
             return
         if runner is not None and getattr(runner, "waiting_for_waits", False):
             # Kept open for Claude's checks for later (#749).
@@ -6876,6 +6908,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                             # Kept open for Claude's waits, up to Settings'
                             # limit (#749); never on API credits.
                             wait_slots=self._wait_slots,
+                            # How long it stays online for Remote Control
+                            # after each turn (#118), as Settings says.
+                            online_seconds=(3600.0 * getattr(
+                                self.speech, "online_hours",
+                                scheduled_waits.DEFAULT_ONLINE_HOURS) if remote else 0),
                             # Charged as the chat was made to be (#658).
                             **self._billing_kwargs(session_id))
         # What came after the last reply is out of date once a turn starts.
@@ -7114,8 +7151,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if event.kind == "woke":
             # Claude Code started a turn by itself, for a check Claude set
             # (#749, Part 2): the chat is working again, and its answer is
-            # said like any reply when it comes.
-            self._status(f"{title}: Claude is doing a scheduled check.")
+            # said like any reply when it comes. Or a message sent to it
+            # over Remote Control (#118), from claude.ai or the Claude app.
+            if (event.data or {}).get("source") == REMOTE_WAKE:
+                self._status(f"{title}: a message came in over Remote Control.")
+            else:
+                self._status(f"{title}: Claude is doing a scheduled check.")
             if is_open_now:
                 self._update_send_state()
             self.refresh_sessions()
@@ -7295,8 +7336,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 # On API credits, what the reply cost (#658), unless
                 # Settings turned that off. A check Claude set for later is
                 # said as one (#749).
+                woke = (event.data or {}).get("woke")
                 text = announce.reply_text(title, event.text, self.speech.announce, cost=cost,
-                                           woke=bool((event.data or {}).get("woke")))
+                                           woke=bool(woke) and woke != REMOTE_WAKE,
+                                           remote=woke == REMOTE_WAKE)
                 if denials and self.speech.enabled:
                     text = ((text or f"{title} finished{announce.cost_after(cost)}.")
                             + f" {detail}: " + "; ".join(denials))
@@ -7419,7 +7462,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         Each answer Claude gives by itself meanwhile (a check's, a watch's)
         comes here too; a check's is said as one ("…, scheduled check: …")."""
         data = event.data or {}
-        woke = bool(data.get("woke"))
+        # A message sent over Remote Control (#118) is answered as a reply,
+        # said as one: not a check Claude set.
+        remote = data.get("woke") == REMOTE_WAKE
+        woke = bool(data.get("woke")) and not remote
         if data.get("scheduled"):
             background = scheduled_waits.waiting_words(
                 scheduled_waits.from_dicts(data.get("waits")), scheduled_waits.local_now())
@@ -7472,7 +7518,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._clear_activity()
         self._store_write(self.store.update, session_id, unread=not is_open,
                           last_activity_ms=int(time.time() * 1000))
-        if quiet and not woke:
+        if quiet and not (woke or remote):
             pass  # its conversation says it when the turn ends (#248)
         elif event.is_error:
             # A check Claude set for later is said in the member's name even
@@ -7491,11 +7537,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                              needs_you=True)
             else:
                 heading = (f"{title}, {announce.SCHEDULED_CHECK}" if woke
+                           else f"{title} {announce.REPLIED_REMOTE}" if remote
                            else f"{title} answered")
                 self._notify(key, heading,
                              announce.then(event.text or "Claude answered.", background))
             text = announce.reply_text(title, event.text, self.speech.announce, cost=cost,
-                                       woke=woke)
+                                       woke=woke, remote=remote)
             if denials and self.speech.enabled:
                 text = ((text or f"{title} answered{announce.cost_after(cost)}.")
                         + f" {detail}: " + "; ".join(denials))
@@ -9440,13 +9487,31 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                     if state.state == WORKING or state.outcome == 'inProgress' or state.requests)
         return keys
 
+    def _online_only(self, runner) -> bool:
+        """A Claude chat kept open, idle, only so it stays online for Remote
+        Control (#118): nothing Claude set for later holds it. It isn't work
+        running, so quitting or updating doesn't ask about it; it just goes
+        offline until its next turn."""
+        if not getattr(runner, "waiting_for_waits", False) or self._held_waits(runner):
+            return False
+        until = getattr(runner, "online_until_now", None)
+        try:
+            return callable(until) and until() is not None
+        except Exception:  # noqa: BLE001 - a count must not fail
+            return False
+
+    def _turn_runners(self) -> list:
+        """The Claude runners doing work, or waiting for it: all but those
+        only online for Remote Control (#118)."""
+        return [runner for runner in self._runners.values() if not self._online_only(runner)]
+
     def _running_turn_count(self) -> int:
-        return len(self._runners) + len(self._running_codex_keys())
+        return len(self._turn_runners()) + len(self._running_codex_keys())
 
     def _scheduled_chat_count(self) -> int:
         """Claude chats kept open only for Claude's checks for later (#749):
         among the running turns, but idle, and able to wait for days."""
-        return sum(1 for runner in self._runners.values()
+        return sum(1 for runner in self._turn_runners()
                    if getattr(runner, "waiting_for_waits", False))
 
     def _update_blocked_by_turns(self) -> bool:
@@ -9490,8 +9555,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         counts: it's on its way, and quitting would lose it."""
         agent_waiting = {key for key, items in getattr(self, "_agent_codex_waiting", {}).items()
                          if items}
-        return len(self._runners) + len(self._running_codex_keys() | set(self._relay_waiting)
-                                        | agent_waiting)
+        return len(self._turn_runners()) + len(self._running_codex_keys()
+                                               | set(self._relay_waiting) | agent_waiting)
 
     def _modal_open(self) -> bool:
         """A dialog of ours is open. A native message box isn't among wx's

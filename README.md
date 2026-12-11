@@ -508,8 +508,9 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   comes back once a session works in it again. Delete still edits a folder you're typing.
   Settings (Ctrl+Comma) sets how many recent folders the list offers (20 at first; 0 for none)
   and has Clear Recent Folders (Alt+L), which asks first and then takes them all off. Just below,
-  it sets how many Claude chats can stay open at once for checks Claude sets for later (5 at
-  first, up to 20; 0 for none; #749).
+  it sets how many Claude chats can stay open at once for checks Claude sets for later or to stay
+  online for Remote Control (3 at first, up to 20; 0 for none; #749, #118), and how many hours a
+  Remote Control chat stays online after each turn (3 at first; #118).
   Browse (Alt+B) still opens a folder dialog. **From GitHub** (Alt+G) lists your
   repositories with `gh repo list` (the GitHub CLI's own sign-in; The Chat Place keeps no token)
   and says how many there are, or in the list why it couldn't get them. Type to filter, or type
@@ -1883,10 +1884,21 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   **Session, Remote Control** turns it on or off for one session (or back to the Settings
   default). It's never on in a chat on API credits, whatever Settings says; there Session,
   Remote Control says it isn't available. A session on Remote Control can be reached from
-  claude.ai and your other devices
-  while one of its turns is running: each turn is its own Claude Code process, so between turns
-  it shows as offline. The same Remote Control session is joined every turn, and Session, Remote
-  Control copies its claude.ai address. Turning it on copies the conversation to claude.ai,
+  claude.ai and your other devices while a turn runs, and for a while after it (#118): its
+  Claude Code process is kept open, idle, for the hours Settings says ("Hours a Remote Control
+  chat stays online after each turn", 3 at first, 0 to 24; 0 keeps none online), counted again
+  from the end of every turn. A message sent to it from claude.ai or the Claude app meanwhile
+  runs here as a turn of its own, checked as one you send is (never on an API key, never on
+  usage credits), and its reply is announced as "<chat> replied over Remote Control". While it's
+  online its row is idle and says "Remote Control, online until 9:30 PM", and Turn Status and
+  Properties say so too. A chat kept online takes one of the places Settings allows for chats
+  kept open ("Claude chats kept open at once, for checks Claude sets or Remote Control", 3 at
+  first); with none free, it goes offline after its turn as before. Stop takes it offline at
+  once; quitting or installing an update takes every chat offline without asking. Anything
+  Claude started in the chat (a dev server, say) ends when it goes offline, as the process's
+  job ends it. The computer has to stay awake, with The Chat Place open. After that, it shows as
+  offline until its next turn. The same Remote Control session is joined every turn, and
+  Session, Remote Control copies its claude.ai address. Turning it on copies the conversation to claude.ai,
   where it stays (turning Remote Control off, or deleting the session, doesn't remove it;
   archive it on claude.ai). While a turn runs, anyone signed in to your account on claude.ai
   can type into it or answer its questions; a question answered there is cleared here.

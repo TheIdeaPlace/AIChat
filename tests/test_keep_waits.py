@@ -40,7 +40,7 @@ def test_timers_due_within_seven_days_hold_and_further_ones_dont():
     assert sw.held_waits([soon, later, far], frozenset(), at(NOW)) == [soon, later]
     assert sw.far_waits([soon, later, far], at(NOW)) == [far]
     # The ceiling is one obvious number.
-    assert sw.MAX_HOLD_DAYS == 7 and sw.DEFAULT_WAIT_LIMIT == 5
+    assert sw.MAX_HOLD_DAYS == 7 and sw.DEFAULT_WAIT_LIMIT == 3
 
 
 def test_a_repeating_timer_holds_until_claude_codes_expiry():

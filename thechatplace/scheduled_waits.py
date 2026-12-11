@@ -75,7 +75,7 @@ NOTE_STARTS = (LOST_START, ENDED_START, USAGE_START, "That's more than ")
 MAX_HOLD_DAYS = 7
 #: How many chats Settings lets keep a process open for waits at once, by
 #: default (``SpeechSettings.wait_limit``), and the most it offers.
-DEFAULT_WAIT_LIMIT = 5
+DEFAULT_WAIT_LIMIT = 3
 MAX_WAIT_LIMIT = 20
 #: Claude Code ends a repeating timer this long after it was set.
 RECURRING_EXPIRY_DAYS = 30
@@ -939,6 +939,38 @@ def waiting_words(held: Iterable[Wait], now: datetime) -> str:
     if watches:
         sentences.append(f"Watching: {_named(watches)}.")
     return " ".join(sentences)
+
+
+#: How long a chat on Remote Control stays online after each turn by
+#: default, in hours (#118), the most Settings offers, and 0 for never.
+DEFAULT_ONLINE_HOURS = 3
+MAX_ONLINE_HOURS = 24
+
+
+def _online_time(until: Optional[float], now: datetime) -> str:
+    """``until`` (seconds since the epoch) said as a time, or ""."""
+    if until is None:
+        return ""
+    when = _local(until)
+    return when_words(when, now) if when is not None else ""
+
+
+def online_detail(until: Optional[float], now: datetime) -> str:
+    """The session list's detail for a chat kept online for Remote Control
+    (#118): "Remote Control, online until 9:30 PM". "" when it isn't."""
+    at = _online_time(until, now)
+    return f"Remote Control, online until {at}" if at else ""
+
+
+def online_words(until: Optional[float], now: datetime) -> str:
+    """For Turn Status and Properties (#118): "Online on Remote Control
+    until 9:30 PM: a message sent from claude.ai or the Claude app starts a
+    turn." "" when it isn't online."""
+    at = _online_time(until, now)
+    if not at:
+        return ""
+    return (f"Online on Remote Control until {at}: a message sent from claude.ai or the "
+            "Claude app starts a turn.")
 
 
 def row_detail(held: Iterable[Wait], now: datetime) -> str:

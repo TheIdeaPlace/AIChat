@@ -82,6 +82,23 @@ for raw in iter(sys.stdin.buffer.readline, b""):
             "subtype": "success", "request_id": message.get("request_id"),
             "response": body}}).encode("utf-8") + b"\n")
         sys.stdout.buffer.flush()
+    if message.get("type") == "control_request" \
+            and message.get("request", {}).get("subtype") == "remote_control" \
+            and os.environ.get("FAKE_CLAUDE_RC"):
+        # Remote Control on (#118), answered as Claude Code 2.1.331 did in
+        # the probe of 2026-12-10. FAKE_CLAUDE_RC=error refuses it.
+        if os.environ.get("FAKE_CLAUDE_RC") == "error":
+            answer = {"subtype": "error", "request_id": message.get("request_id"),
+                      "error": "Remote Control isn't available"}
+        else:
+            answer = {"subtype": "success", "request_id": message.get("request_id"),
+                      "response": {"session_url": "https://claude.ai/code/session_01Fake",
+                                   "connect_url": "https://claude.ai/code?environment=",
+                                   "environment_id": "", "bridge_epoch": 1,
+                                   "bridge_session_id": "cse_01Fake"}}
+        sys.stdout.buffer.write(json.dumps({"type": "control_response",
+                                            "response": answer}).encode("utf-8") + b"\n")
+        sys.stdout.buffer.flush()
     if message.get("type") == "user":
         prompt = message["message"]["content"]
         break
@@ -251,6 +268,70 @@ if mode == "background":
     answer_controls(lambda subtype: subtype == "stop_task")
     out(type="system", subtype="session_state_changed", state="idle")
     answer_controls(lambda subtype: False)  # the context request, until stdin closes
+    sys.exit(0)
+if mode == "remote":
+    # A chat on Remote Control (#118): Claude answers, then the process sits
+    # idle with stdin open. With FAKE_CLAUDE_REMOTE=<seconds>, a message
+    # typed on claude.ai arrives that long after idle, shaped as Claude Code
+    # 2.1.331 delivered it in the probe of 2026-12-10: command_lifecycle
+    # queued and started with no wakeup_source, a fresh system/init, the
+    # message replayed with an origin, the reply, the result, completed,
+    # idle. FAKE_CLAUDE_REMOTES is how many (default 1), each that long apart;
+    # FAKE_CLAUDE_REMOTE_SOURCE is their apiKeySource. A message sent from
+    # the host is answered as a turn of its own; with
+    # FAKE_CLAUDE_FOLLOW_LIFECYCLE=1 it comes with a command_lifecycle too,
+    # so the host's own message mustn't be taken for one from claude.ai.
+    out(type="system", subtype="session_state_changed", state="running")
+    out(type="assistant", parent_tool_use_id=None, uuid="rec-reply", message={
+        "id": "msg_reply", "content": [{"type": "text", "text": "READY"}]})
+    out(type="result", subtype="success", is_error=False, result="READY", session_id="abc-1",
+        **COST)
+    out(type="system", subtype="session_state_changed", state="idle")
+    log(waited=True)
+    remote_after = os.environ.get("FAKE_CLAUDE_REMOTE")
+
+    def follow(message):
+        if message.get("type") != "user":
+            return
+        text = message["message"]["content"]
+        if os.environ.get("FAKE_CLAUDE_FOLLOW_LIFECYCLE") == "1":
+            out(type="command_lifecycle", command_uuid="host-1", state="started",
+                session_id="abc-1")
+        out(type="system", subtype="session_state_changed", state="running")
+        out(type="assistant", parent_tool_use_id=None, uuid="rec-follow", message={
+            "id": "msg_follow", "content": [{"type": "text", "text": f"Got it: {text}"}]})
+        out(type="result", subtype="success", is_error=False, result=f"Got it: {text}",
+            session_id="abc-1", **COST)
+        out(type="system", subtype="session_state_changed", state="idle")
+
+    def remote():
+        for number in range(1, int(os.environ.get("FAKE_CLAUDE_REMOTES", "1")) + 1):
+            time.sleep(float(remote_after))
+            command = f"remote-{number}"
+            out(type="command_lifecycle", command_uuid=command, state="queued",
+                session_id="abc-1")
+            out(type="command_lifecycle", command_uuid=command, state="started",
+                session_id="abc-1")
+            out(type="system", subtype="init", session_id="abc-1",
+                apiKeySource=os.environ.get("FAKE_CLAUDE_REMOTE_SOURCE") or init_source)
+            out(type="user", parent_tool_use_id=None, uuid=command, isReplay=True,
+                origin={"kind": "remote"}, session_id="abc-1",
+                message={"role": "user", "content": f"Remote message {number}"})
+            text = f"Remote reply {number}"
+            out(type="assistant", parent_tool_use_id=None, uuid=f"rec-remote{number}",
+                message={"id": f"msg_remote{number}",
+                         "content": [{"type": "text", "text": text}]})
+            out(type="result", subtype="success", is_error=False, result=text,
+                session_id="abc-1", **COST)
+            out(type="command_lifecycle", command_uuid=command, state="completed",
+                session_id="abc-1")
+            log(waited=True, remotes=number)
+            out(type="system", subtype="session_state_changed", state="idle")
+
+    if remote_after:
+        threading.Thread(target=remote, daemon=True).start()
+    answer_controls(lambda subtype: False, follow)  # until The Chat Place closes stdin
+    log(waited=True, closed=True)
     sys.exit(0)
 if mode == "cron":
     # Claude sets a timer (#749), shaped as Claude Code 2.1.331 sent it in

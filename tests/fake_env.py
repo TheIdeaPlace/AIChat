@@ -455,7 +455,7 @@ class FakeRunner:
                  task_list=False, mcp_config=None, disabled_mcp=(), context_usage=False,
                  billing="subscription", api_key_name="", ledger=None, chat_id="",
                  purpose="turn", cost_baselines=None, suggestions=False, allow_overage=False,
-                 wait_slots=None):
+                 wait_slots=None, online_seconds=0):
         self.allow_overage = allow_overage  # usage credits for this turn (#722)
         # Kept open for Claude's waits (#749, Part 2): a test sets
         # ``waiting_for_waits`` and ``held`` (the waits holding it).
@@ -463,6 +463,10 @@ class FakeRunner:
         self.waiting_for_waits = False
         self.held = []
         self.pending_waits = []
+        # Online for Remote Control after its turn (#118): how long the
+        # window asked for, and, set by a test, until when it's online.
+        self.online_seconds = online_seconds
+        self.online_until = None
         self.command, self.cwd, self.prompt, self.on_event = command, cwd, prompt, on_event
         self.suggestions = suggestions  # prompt suggestions asked for (#474)
         # How the turn is charged (#658), as the window asked.
@@ -534,6 +538,9 @@ class FakeRunner:
 
     def held_waits(self):
         return list(self.held)
+
+    def online_until_now(self):
+        return self.online_until if self.waiting_for_waits else None
 
     def waits_to_lose(self):
         return list(self.pending_waits or self.held)
