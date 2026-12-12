@@ -127,6 +127,21 @@ class ListBoxBacking(Backing):
     def apply(self, plan: Plan, announce_focused: bool, report_renumber: bool) -> None:
         lb = self.window
         if plan.kind == "reorder":
+            stays = (plan.focus is not None and not plan.removed and not plan.inserted
+                     and len(plan.rows) == len(self.rows)
+                     and self.focus_index() == plan.focus
+                     and self.rows[plan.focus] == plan.rows[plan.focus])
+            if stays:
+                # A sort that leaves your row where it was, unchanged: the
+                # other rows rewritten in place, yours untouched, so nothing
+                # is reported (the owner's decision after bld02: silent).
+                # Rewriting the rows that aren't selected sends no focus.
+                self.rows = list(plan.rows)
+                for i, row in enumerate(plan.rows):
+                    if i != plan.focus and lb.GetString(i) != row.text:
+                        self._set_row_text(i, row.text)
+                self._forget()
+                return
             # A sort: every row written at once, one selection (#853, #869):
             # Windows reports focus on the row at its new place only.
             self.fill(plan.rows, plan.focus)
