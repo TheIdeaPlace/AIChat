@@ -10,11 +10,11 @@ events. What every list used to do for itself is here, once:
   (``QUIET_REWRITE``): no event, and the next question gets the new text, so
   say-line is right (#851). Where it can't (Windows' list box), its text is
   held as it was until you leave it, as the messages list holds a growing
-  reply (#799). Announced once instead when the list's ``Policy`` or the
-  update says so.
-- **Menus.** While a menu is open over the list, updates (and a change to
-  busy) wait, and the newest is written once the menu has closed and its
-  command has run (#826), or at a failsafe deadline.
+  reply (#799), or until a menu or dialog over the list is done. Announced
+  once instead when the list's ``Policy`` or the update says so.
+- **Menus** (``hold.MenuHold``). While a menu is over the list, updates wait,
+  and what waited is written once the menu is done and its command has run
+  (#826), with the held row written then too after a real menu.
 - **Loading.** ``set_busy`` says the rows are coming as the list's own state,
   without a placeholder row, and without a focus report on a row that isn't
   there, which a screen reader reads late as whatever real row 1 is by then
@@ -35,13 +35,14 @@ from typing import Callable, Hashable, Iterable, List, Optional, Sequence
 
 import wx
 
+from . import menumode
 from .backings import BACKINGS
 from .backings.base import IS_MAC, QUIET_REWRITE
+from .hold import MENU_HOLD_MAX_S, MenuHold, Release
 from .model import KEEP, Landing, ListState, Plan, Row, plan
 
-
-#: The longest a menu holds a list's updates (#826, #869's failsafe).
-MENU_HOLD_MAX_S = 60.0
+#: How often the list's timer looks at the menu hold while it's holding.
+MENU_TICK_MS = 50
 
 
 @dataclass(frozen=True)
@@ -81,15 +82,12 @@ class AccessibleList:
         self._wanted: List[Row] = []
         #: The key whose new text is held back while you're on it.
         self.held: Optional[Hashable] = None
+        #: Whatever waits for the menu hold: rows and a state.
         self._queued = None
         self._queued_state: Optional[ListState] = None
-        self._menus = 0
-        self._held_since = 0.0
-        #: Windows' menu mode seen on (the watch); the held row is written
-        #: once it ends.
-        self._menu_mode = False
-        self._menu_timer: Optional[wx.Timer] = None
-        self._failsafe: Optional[wx.CallLater] = None
+        self.menus = MenuHold()
+        self._timer = wx.Timer()
+        self._timer.Bind(wx.EVT_TIMER, self._tick)
         self._applying = False
         self._posted = None
         self._post_lock = threading.Lock()
@@ -98,6 +96,7 @@ class AccessibleList:
         self._top.Bind(wx.EVT_MENU_OPEN, self._menu_opened)
         self._top.Bind(wx.EVT_MENU_CLOSE, self._menu_closed)
         self._top.Bind(wx.EVT_ACTIVATE, self._activated_window)
+        menumode.watch(self._menu_mode)
         self.backing.set_state(state)
 
     def destroy(self) -> None:
@@ -106,10 +105,8 @@ class AccessibleList:
             self._top.Unbind(wx.EVT_MENU_OPEN, handler=self._menu_opened)
             self._top.Unbind(wx.EVT_MENU_CLOSE, handler=self._menu_closed)
             self._top.Unbind(wx.EVT_ACTIVATE, handler=self._activated_window)
-        if self._failsafe is not None and self._failsafe.IsRunning():
-            self._failsafe.Stop()
-        if self._menu_timer is not None:
-            self._menu_timer.Stop()
+        menumode.unwatch(self._menu_mode)
+        self._timer.Stop()
         self.backing.destroy()
 
     # -- the window ---------------------------------------------------------------
@@ -168,14 +165,18 @@ class AccessibleList:
 
     # -- changing it ----------------------------------------------------------------
 
+    def _holding(self) -> bool:
+        return self.policy.hold_during_menus and self.menus.holding
+
     def set_state(self, state: ListState) -> None:
         """The list's label, description, empty and busy texts. Starting to
-        be busy empties the list. Held while a menu is open, as rows are."""
-        if self.policy.hold_during_menus and self._holding():
+        be busy empties the list. Held while a menu is over the list, as rows are."""
+        if self._holding():
             self._queued_state = state
-            self._arm_failsafe()
-            self._watch_menus()
             return
+        self._set_state_now(state)
+
+    def _set_state_now(self, state: ListState) -> None:
         was_busy = bool(self.state.busy_text)
         self.state = state
         self.backing.set_state(state)
@@ -202,31 +203,23 @@ class AccessibleList:
         them. Returns what was done, or None if it's waiting for a menu."""
         if not wx.IsMainThread():
             raise RuntimeError("AccessibleList.update is for the window's thread: use post()")
-        if self.policy.hold_during_menus and self._holding():
+        if self._holding():
+            # Merged: a menu command's own update (it comes before the hold
+            # ends) and what waited are written once, the newest rows winning.
             self._queued = _merge(self._queued, (list(rows), landing, frozenset(announce)))
-            self._arm_failsafe()
-            self._watch_menus()
             return None
         return self._apply(list(rows), landing, frozenset(announce))
 
     def write_held(self, why: str) -> None:
         """Write the held row's text now, though you're on it: a menu or
-        dialog over the list has just closed, and a screen reader reads your
-        row as it comes back, from the list box's own text (JAWS did, with the
-        old text, in bld01's acceptance test). Only the held row: rows that
-        waited for a menu are ``_release``'s, after the command chosen has run
-        (#826). Nothing if nothing is held, or a menu is still open."""
-        if self.held is None or not self.backing.container:
+        dialog over the list is done, and a screen reader reads your row as it
+        comes back, from the list box's own text (JAWS read the old text in
+        bld01's acceptance test). The rows as last given, so it's by key, at
+        the row's place now. Nothing if nothing is held, or a menu still holds."""
+        if self.held is None or not self.backing.container or self._holding():
             return
-        if self.policy.hold_during_menus and self._holding():
-            return
-        if self._queued is not None:
-            return  # _release is on its way, and writes everything
         _log(f"write_held ({why}): {self.held!r}")
-        # The rows as last given (only the held one differs from what's
-        # shown), the focus left on your key.
         self._apply(self._wanted, Landing(), frozenset(), write=True)
-        # What was given for the other rows is still to come (_settle's rows).
 
     def post(self, rows: Sequence[Row], landing: Landing = Landing(),
              announce: Iterable[Hashable] = ()) -> None:
@@ -248,7 +241,7 @@ class AccessibleList:
     def _apply(self, rows: List[Row], landing: Landing, announce: frozenset,
                write: bool = False) -> Plan:
         """``write``: hold nothing, not even the row you're on
-        (``write_held``)."""
+        (``write_held``, or a menu that's done)."""
         backing = self.backing
         # Only while its window is the active one. On Windows has_focus is
         # already false then (GetFocus is the dialog's control, or nothing);
@@ -296,13 +289,85 @@ class AccessibleList:
             self._applying = False
         if self.held is not None and result.focus_key != self.held:
             wx.CallAfter(self._settle)  # landed elsewhere: the held row can be written
-        if self.held is not None:
-            self._watch_menus()  # F10 enters menu mode with no menu-open event
         after_key = self.focused_key
         self._last_key = after_key
         if after_key != before_key and after_key is not None and self._on_move is not None:
             self._on_move(after_key)
         return result
+
+    # -- the menu hold ------------------------------------------------------------------
+
+    def _start_ticking(self) -> None:
+        if self.menus.holding and not self._timer.IsRunning() and self.backing.container:
+            self._timer.Start(MENU_TICK_MS)
+
+    def _menu_opened(self, event) -> None:
+        event.Skip()
+        if IS_MAC:
+            # A Mac sends menu-open when it checks a menu's items, with no
+            # close to match (measured on CI: every update waited). There only
+            # context menus (popup_menu) hold; the menu bar's command runs
+            # after AppKit has closed the menu.
+            return
+        _log("menu opened")
+        self.menus.menu_opened()
+        self._start_ticking()
+
+    def _menu_closed(self, event) -> None:
+        event.Skip()
+        if not IS_MAC:
+            _log("menu closed")
+            self.menus.menu_closed()
+
+    def _menu_mode(self, on: bool) -> None:
+        """Windows' menu mode started or ended (``menumode``)."""
+        _log(f"menu mode {'on' if on else 'off'}")
+        self.menus.menu_mode(on)
+        self._start_ticking()
+
+    def _tick(self, _event) -> None:
+        """The list's timer, while holding. Windows delivers its tick only
+        when no other message waits, so it comes after a menu's command; a
+        wx.CallAfter came before it (bld02's acceptance test)."""
+        if not self.backing.container:
+            self._timer.Stop()
+            return
+        if menumode.KNOWN:
+            self.menus.menu_mode(menumode.in_menu_mode())  # a missed event, caught
+        release = self.menus.tick()
+        if release is not None:
+            self._release(release)
+        if not self.menus.holding:
+            self._timer.Stop()
+
+    def _release(self, release: Release) -> None:
+        """What waited for the menu, written once. With a real menu, the row
+        you're on is written even if held (acceptance proposal 1); after an
+        accelerator's menu-open alone, it stays held (bld02's review)."""
+        _log(f"release ({release.why}): write_held={release.write_held} held={self.held!r}")
+        if not self.backing.container:
+            return
+        state, self._queued_state = self._queued_state, None
+        if state is not None:
+            self._set_state_now(state)
+        queued, self._queued = self._queued, None
+        if queued is not None:
+            self._apply(*queued, write=release.write_held)
+        elif self.held is not None and release.write_held:
+            self._apply(self._wanted, Landing(), frozenset(), write=True)
+
+    def popup_menu(self, menu: wx.Menu) -> None:
+        """A context menu over the list, with updates held while it's open.
+        A wx command chosen from it runs inside PopupMenu, on the row you
+        heard; the release comes at the next tick."""
+        self.menus.popup(True)
+        self._start_ticking()
+        try:
+            self.backing.window.PopupMenu(menu)
+        finally:
+            self.menus.popup(False)
+            if not menumode.KNOWN:
+                wx.CallAfter(self._tick, None)
 
     # -- events from the backing ------------------------------------------------------
 
@@ -310,7 +375,7 @@ class AccessibleList:
         if self._applying:
             return  # _apply reports the move once, at its end
         self.backing.caret_moved()
-        if self._menus:
+        if self.menus.holding:
             wx.CallAfter(self._focus_left_for_dialog)
         key = self.focused_key
         if key != self._last_key:
@@ -322,18 +387,18 @@ class AccessibleList:
 
     def _focus_left_for_dialog(self) -> None:
         """The focus went to another window while a menu held the list: a
-        dialog a menu command opened. The hold ends, so the list can be
-        written under the dialog, not after it with its focus back."""
+        dialog a menu command opened. The hold ends, so the list is written
+        under the dialog, not after it with its focus back."""
         focus = wx.Window.FindFocus()
         top = focus.GetTopLevelParent() if focus is not None else None
-        if self._menus and top is not None and top is not self._top:
-            _log("a dialog took the focus from a menu: hold ended")
-            self._menus = 0
-            self._release()
+        if top is not None and top is not self._top:
+            release = self.menus.dialog_took_focus()
+            if release is not None:
+                self._release(release)
 
     def _settle(self) -> None:
-        """Write the held row once you've left it (through ``update``, so an
-        open menu still holds it)."""
+        """Write the held row once you've left it (through ``update``, so a
+        menu still holds it)."""
         if self.held is None or not self.backing.container:
             return
         if self.has_focus() and self.focused_key == self.held:
@@ -346,174 +411,13 @@ class AccessibleList:
         if row is not None and not row.inert and self._on_activate is not None:
             self._on_activate(key)
 
-    def _menu_opened(self, event) -> None:
-        event.Skip()
-        _log(f"menu opened: {self._menus} open before")
-        if IS_MAC:
-            # A Mac sends menu-open when it checks a menu's items, with no
-            # close to match (measured on CI: every update waited). There
-            # only context menus (popup_menu) hold; the menu bar's command
-            # runs after AppKit has closed the menu.
-            return
-        self._hold()
-
-    def _menu_closed(self, event) -> None:
-        event.Skip()
-        _log(f"menu closed: {self._menus} open before")
-        if not IS_MAC:
-            self._unhold()
-
     def _activated_window(self, event) -> None:
         """The list's window activated again (a dialog over it closed, or
         Alt+Tab back): the held row written before wx gives the list its
         focus back, which happens after this, in the default handler."""
         event.Skip()
-        _log(f"window active={event.GetActive()} held={self.held!r} "
-             f"focus={type(wx.Window.FindFocus()).__name__}")
         if event.GetActive():
             self.write_held("window activated")
-
-    def _hold(self) -> None:
-        if not self._menus and not self._menu_mode:
-            self._held_since = time.monotonic()
-        self._menus += 1
-        self._watch_menus()
-
-    def _unhold(self) -> None:
-        self._menus = max(0, self._menus - 1)
-        if not self._menus and not _MENU_MODE_KNOWN:
-            # After the command chosen has run: it acts on the row you heard.
-            wx.CallAfter(self._release)
-        # On Windows the watch releases once Windows' menu mode has ended:
-        # a drop-down closing can leave you in the menu bar (bld02's step 18).
-
-    def _holding(self) -> bool:
-        """A menu is open over the list, or Windows' menu mode is on (the
-        menu bar, F10 with no drop-down open). A close can be lost, so a hold
-        longer than ``MENU_HOLD_MAX_S`` is let go (#869 has the same failsafe)."""
-        if not self._menus and not _in_menu_mode():
-            return False
-        if self._held_since and time.monotonic() - self._held_since > MENU_HOLD_MAX_S:
-            self._menus = 0
-            return False
-        if not self._held_since:
-            self._held_since = time.monotonic()
-        return True
-
-    def _watch_menus(self) -> None:
-        """Windows only: a short timer while something could wait for a menu
-        (a held row, queued rows, a menu open). Its tick is a WM_TIMER, which
-        Windows delivers only when nothing else is waiting, so it comes after
-        the menu's command (#826); a wx.CallAfter came before it (bld02's
-        acceptance test: a held row written at its old place before a View
-        menu command moved it)."""
-        if not _MENU_MODE_KNOWN or not self.backing.container:
-            return
-        if self._menu_timer is None:
-            self._menu_timer = wx.Timer()
-            self._menu_timer.Bind(wx.EVT_TIMER, self._menu_tick)
-        if not self._menu_timer.IsRunning():
-            self._menu_timer.Start(MENU_WATCH_MS)
-
-    def _menu_tick(self, _event) -> None:
-        if not self.backing.container:
-            self._menu_timer.Stop()
-            return
-        if _in_menu_mode():
-            if not self._menu_mode:
-                _log("menu mode on")
-                self._menu_mode = True
-                self._held_since = self._held_since or time.monotonic()
-            return
-        if self._menus and time.monotonic() - self._held_since <= MENU_HOLD_MAX_S:
-            return  # a menu-open with its close still to come (an accelerator's)
-        if self._menu_mode:
-            # Menu mode has ended: you've left the menu bar (Escape, F10,
-            # Alt) or chosen a command, which has run by now.
-            _log("menu mode off")
-            self._menu_mode = False
-            self._menus = 0
-            self._held_since = 0.0
-            self._release(write_held=True)
-        elif self._queued is not None or self._queued_state is not None:
-            self._menus = 0
-            self._held_since = 0.0
-            self._release(write_held=False)
-        if self.held is None and self._queued is None and self._queued_state is None:
-            self._menu_timer.Stop()
-
-    def _arm_failsafe(self) -> None:
-        """Something waits for a menu: it's written at the failsafe's
-        deadline even if no close and no other update come."""
-        if self._failsafe is None:
-            left = max(0.0, MENU_HOLD_MAX_S - (time.monotonic() - self._held_since))
-            self._failsafe = wx.CallLater(int(left * 1000) + 50, self._release)
-
-    def _release(self, write_held: bool = True) -> None:
-        """What waited for a menu, written. ``write_held``: the held row too
-        (only after a real menu: an accelerator's menu-open doesn't count)."""
-        if self._failsafe is not None:
-            if self._failsafe.IsRunning():
-                self._failsafe.Stop()
-            self._failsafe = None
-        if not self.backing.container:
-            return
-        if self._holding():
-            if self._queued is not None or self._queued_state is not None:
-                self._arm_failsafe()
-            return
-        state, self._queued_state = self._queued_state, None
-        if state is not None:
-            self.set_state(state)
-        queued, self._queued = self._queued, None
-        if queued is not None:
-            self._apply(*queued, write=True)
-        elif self.held is not None and write_held:
-            # The menu's closed and its command has run: the held row written
-            # (acceptance proposal 1), the rest as last given.
-            _log(f"release writes held {self.held!r}")
-            self._apply(self._wanted, Landing(), frozenset(), write=True)
-
-    def popup_menu(self, menu: wx.Menu) -> None:
-        """A context menu over the list, with updates held while it's open."""
-        self._hold()
-        # A real menu (an accelerator's menu-open isn't): the held row is
-        # written once it's closed, even if the watch never saw it open.
-        self._menu_mode = _MENU_MODE_KNOWN
-        try:
-            self.backing.window.PopupMenu(menu)
-        finally:
-            self._unhold()
-
-
-#: How often the menu watch looks at Windows' menu mode.
-MENU_WATCH_MS = 100
-
-#: Windows tells whether a thread is in menu mode (GetGUIThreadInfo); there the
-#: hold follows it. Elsewhere it follows wx's menu events.
-_MENU_MODE_KNOWN = wx.Platform == "__WXMSW__"
-
-
-def _in_menu_mode() -> bool:
-    """This thread is in Windows' menu mode (a menu bar or drop-down active,
-    or a popup menu). False off Windows."""
-    if not _MENU_MODE_KNOWN:
-        return False
-    import ctypes
-    from ctypes import wintypes
-
-    class GUITHREADINFO(ctypes.Structure):
-        _fields_ = [("cbSize", wintypes.DWORD), ("flags", wintypes.DWORD),
-                    ("hwndActive", wintypes.HWND), ("hwndFocus", wintypes.HWND),
-                    ("hwndCapture", wintypes.HWND), ("hwndMenuOwner", wintypes.HWND),
-                    ("hwndMoveSize", wintypes.HWND), ("hwndCaret", wintypes.HWND),
-                    ("rcCaret", wintypes.RECT)]
-    info = GUITHREADINFO()
-    info.cbSize = ctypes.sizeof(info)
-    thread = ctypes.windll.kernel32.GetCurrentThreadId()
-    if not ctypes.windll.user32.GetGUIThreadInfo(thread, ctypes.byref(info)):
-        return False
-    return bool(info.flags & (0x4 | 0x10))  # GUI_INMENUMODE, GUI_POPUPMENUMODE
 
 
 _LOG = os.environ.get("LISTPROTO_LOG")
