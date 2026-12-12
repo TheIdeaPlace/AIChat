@@ -184,6 +184,7 @@ def test_a_dialog_the_command_opens_keeps_the_chat_it_acts_on(make):
     dialog.ShowModal()
     seen.append(lst.command_key())
     dialog.Destroy()
+    menu_closed(lst)                  # the shortcut's menu-close, after its command
     assert seen == ["b", "b"]
     measure.pump(0.4)
     if lst.window.GetTopLevelParent().IsActive():
