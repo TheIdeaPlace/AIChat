@@ -10748,6 +10748,32 @@ def test_the_remote_control_list_is_named_for_what_it_is_not_its_prompt(frame):
         plain.Destroy()
 
 
+@msaa
+def test_a_number_box_reports_a_change_only_when_its_number_changes(frame):
+    # wx set a number box's value again each time focus left it, and its
+    # up-down reported a value change a native one doesn't: JAWS said a lone
+    # "0" (#118 acceptance). Nothing to put right: wx's handler doesn't run.
+    # Something to put right, or a typed number not yet reported: it does.
+    from thechatplace.ui.a11y import set_accessible_name
+    spin = wx.SpinCtrl(frame, min=0, max=20, initial=3)
+    try:
+        set_accessible_name(spin, "Claude chats kept open at once")
+
+        def leave() -> bool:
+            event = wx.FocusEvent(wx.wxEVT_KILL_FOCUS, spin.GetId())
+            event.SetEventObject(spin)
+            spin.GetEventHandler().ProcessEvent(event)
+            return event.GetSkipped()
+        assert not leave()                      # unchanged: nothing set again
+        spin.SetValue("99")                      # typed past the end
+        assert leave()                           # wx puts it right, as before
+        set_accessible_name(spin, "Claude chats kept open at once")  # set up once only
+        spin.SetValue(7)                         # set from code, never reported
+        assert leave()
+    finally:
+        spin.Destroy()
+
+
 def test_stop_takes_a_chat_offline_and_says_nothing_is_lost(frame, env, fake_runner, kept_now):
     frame.speech.remote_control = True
     runner = _start(frame, fake_runner)

@@ -225,6 +225,48 @@ def label_shortcut(control: wx.Window) -> str:
     return f"Alt+{key.lower()}" if key else ""
 
 
+def _spin_value_events_like_native(spin: wx.SpinCtrl) -> None:
+    """A number box reports a value change only when its number changes, as
+    Windows' own does (#118 acceptance).
+
+    Each time focus leaves a wx.SpinCtrl on Windows, wx sets its value again
+    (wxSpinCtrl::OnKillFocus, NormalizeValue, SetValue, UDM_SETPOS32), even
+    when nothing changed, and its up-down reports a value change. A native
+    up-down reports one only when its number changes. JAWS read the extra one
+    as a lone "0" after the next box (Shift+Tab from "Claude chats kept open
+    at once" to "Chats Express shows at most" in Settings); a Win32 dialog
+    with the same controls had no such event and no "0". Checked in a test VM
+    with a minimal window: with this, the events match the native dialog's
+    and the "0" is gone; NVDA's speech is the same either way.
+
+    wx's own handler still runs whenever there's something to put right: text
+    that isn't the box's number (out of range, empty, a letter), or a typed
+    number wx hasn't yet sent EVT_SPINCTRL for. Windows only; set up once.
+    """
+    if wx.Platform != "__WXMSW__" or getattr(spin, "_tcp_native_value_events", False):
+        return
+    spin._tcp_native_value_events = True
+    reported = [spin.GetValue()]
+
+    def on_spin(event) -> None:
+        reported[0] = event.GetPosition()
+        event.Skip()
+
+    def on_kill_focus(event) -> None:
+        value = spin.GetValue()
+        if spin.GetTextValue() != str(value) or value != reported[0]:
+            event.Skip()  # wx puts the text right and sends EVT_SPINCTRL, as before
+
+            def settled() -> None:
+                if spin:  # not if the dialog closed meanwhile
+                    reported[0] = spin.GetValue()
+            wx.CallAfter(settled)
+        # Otherwise wx would only set the same value again.
+
+    spin.Bind(wx.EVT_SPINCTRL, on_spin)
+    spin.Bind(wx.EVT_KILL_FOCUS, on_kill_focus)
+
+
 def set_accessible_name(control: wx.Window, label: str, read_only_box: bool = False) -> None:
     """Name a control for JAWS and NVDA. ``read_only_box``: it's a read-only
     box of text; a multi-line text box made read-only is taken as one anyway.
@@ -259,6 +301,8 @@ def set_accessible_name(control: wx.Window, label: str, read_only_box: bool = Fa
         for part in control.GetChildren():
             if isinstance(part, (wx.TextCtrl, wx.SpinButton)):
                 set_accessible_name(part, label)
+    if isinstance(control, wx.SpinCtrl):
+        _spin_value_events_like_native(control)
     if isinstance(control, wx.ListBox):
         if wx.Platform == "__WXMSW__":
             _list_accessible(control)
