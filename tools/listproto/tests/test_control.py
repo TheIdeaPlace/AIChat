@@ -33,9 +33,9 @@ def keys(lst):
 def make(app):
     made = []
 
-    def build(policy=None):
+    def build(policy=None, backing="listbox-rows"):
         frame = wx.Frame(None, size=(400, 300))
-        lst = AccessibleList(frame, ListState("Chats"), "listbox-rows", policy or Policy())
+        lst = AccessibleList(frame, ListState("Chats"), backing, policy or Policy())
         sizer = wx.BoxSizer(wx.VERTICAL)
         sizer.Add(lst.window, 1, wx.EXPAND)
         frame.SetSizer(sizer)
@@ -435,9 +435,9 @@ def test_after_a_real_menu_only_the_first_update_writes_the_held_row(make):
 
 
 @windows_only
-def test_an_update_that_doesnt_touch_your_row_doesnt_use_up_the_write(make):
-    """The review of 542b00be, finding 1: a routine update first, then the
-    command's own change to your row, written once, not held."""
+def test_a_routine_update_that_writes_your_held_row_uses_up_the_write(make):
+    """After a menu, the first update that changes your row writes it; the
+    next change is held as usual."""
     lst = make()
     lst.update(rows("a", "b", "c"))
     on_row(lst, 1)
@@ -463,11 +463,18 @@ def test_a_routine_update_without_your_row_changing_keeps_the_write(make):
     assert lst.held is None and lst.backing.window.GetString(1) == "b, renamed"
 
 
-def test_a_reload_during_a_menu_keeps_the_chat_a_command_acts_on(make):
-    """The review of c90c8245, finding 5: emptying the list isn't arrowing."""
-    lst = make()
+@pytest.mark.parametrize("backing", ["listbox-rows", "listctrl", "dataview"])
+def test_a_reload_during_a_menu_keeps_the_chat_a_command_acts_on(make, backing):
+    """The review of c90c8245, finding 5: emptying the list isn't arrowing,
+    on backings whose emptying sends selection events."""
+    lst = make(backing=backing)
     lst.update(rows("a", "b", "c"))
-    move_to(lst, 1)
+    if backing.startswith("listbox"):
+        move_to(lst, 1)
+    else:
+        lst.backing._focus_row(1)
+        lst._user_moved()
+    assert lst.focused_key == "b"
     menu_mode(lst, True)
     lst.set_busy("Loading…")
     assert lst.target.active and lst.command_key() == "b"

@@ -50,6 +50,7 @@ class CommandTarget:
         self.real = False
         self._over = False      # the captured menu is over (its command may run)
         self._written = False   # the held row was written since it ended
+        self._owed = False      # a held-row write carried from the last capture
         self._wx = 0
         self._popups = 0
         self._since = 0.0
@@ -126,7 +127,7 @@ class CommandTarget:
         it to the end of the capture, a second report (bld03's step 22). A
         context menu's command runs inside PopupMenu, with the popup still
         counted; where menu mode can be read, that it's off is enough."""
-        if not (self.active and self.real) or self._written or menu_mode_on:
+        if not (self.active and (self.real or self._owed)) or self._written or menu_mode_on:
             return False
         if self.watch_wx:
             return not self._popups and not self._wx
@@ -149,8 +150,9 @@ class CommandTarget:
         self.key = key
         self._since = self._clock()
         # The last capture's held-row write, not yet made (a real menu, then
-        # Escape, then a shortcut key before the tick), carries over.
-        self.real = owed
+        # Escape, then a shortcut key before the tick), carries over: apart
+        # from ``real``, so a shortcut key's capture still hosts no drop-down.
+        self._owed = owed
 
     def _continues(self, menu_mode_on: bool) -> bool:
         if self._popups:
@@ -162,8 +164,9 @@ class CommandTarget:
         return menu_mode_on and self.real
 
     def _end(self) -> bool:
-        write = self.active and self.real and not self._written
+        write = self.active and (self.real or self._owed) and not self._written
         self.active = False
+        self._owed = False
         self.key = None
         self.real = False
         self._over = False

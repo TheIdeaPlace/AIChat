@@ -170,3 +170,14 @@ def test_menu_mode_of_another_window_doesnt_make_a_shortcut_real():
     t.wx_menu_opened("c", menu_mode_on=False)
     assert t.tick(True, True) is None      # some menu of the thread's is up
     assert t.tick(False, True) is False    # nothing owed
+
+
+def test_a_carried_write_doesnt_let_a_shortcut_capture_host_a_drop_down():
+    """Real menu, Escape, a shortcut key, then Alt+F, all before a tick: Alt+F
+    captures afresh, and the write is still made once."""
+    t = windows()
+    t.menu_mode_started("a", menu_mode_on=True)
+    t.menu_mode_ended()
+    t.wx_menu_opened("a", menu_mode_on=False)    # the shortcut key: owes the write
+    t.wx_menu_opened("x", menu_mode_on=True)     # Alt+F
+    assert t.key == "x"
