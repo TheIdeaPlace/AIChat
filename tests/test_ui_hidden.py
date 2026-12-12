@@ -10769,7 +10769,12 @@ def test_a_number_box_reports_a_change_only_when_its_number_changes(frame):
         assert leave()                           # wx puts it right, as before
         set_accessible_name(spin, "Claude chats kept open at once")  # set up once only
         spin.SetValue(7)                         # set from code, never reported
-        assert leave()
+        assert leave()                           # ...so wx's handler runs once
+        arrive = wx.FocusEvent(wx.wxEVT_SET_FOCUS, spin.GetId())
+        arrive.SetEventObject(spin)
+        spin.SetValue(9)                         # set from code, then focus arrives
+        spin.GetEventHandler().ProcessEvent(arrive)
+        assert not leave()                       # known on arrival: nothing set again
     finally:
         spin.Destroy()
 

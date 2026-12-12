@@ -252,6 +252,12 @@ def _spin_value_events_like_native(spin: wx.SpinCtrl) -> None:
         reported[0] = event.GetPosition()
         event.Skip()
 
+    def on_set_focus(event) -> None:
+        # What it holds as you arrive: a value set from code since counts as
+        # known, so leaving doesn't set it again (#118 review).
+        reported[0] = spin.GetValue()
+        event.Skip()
+
     def on_kill_focus(event) -> None:
         value = spin.GetValue()
         if spin.GetTextValue() != str(value) or value != reported[0]:
@@ -264,6 +270,7 @@ def _spin_value_events_like_native(spin: wx.SpinCtrl) -> None:
         # Otherwise wx would only set the same value again.
 
     spin.Bind(wx.EVT_SPINCTRL, on_spin)
+    spin.Bind(wx.EVT_SET_FOCUS, on_set_focus)
     spin.Bind(wx.EVT_KILL_FOCUS, on_kill_focus)
 
 
