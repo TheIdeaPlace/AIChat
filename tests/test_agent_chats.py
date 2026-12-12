@@ -1011,7 +1011,7 @@ def test_hand_offs_offers_automatic_saying_only_stops(tmp_path, monkeypatch):
     w = Window(tmp_path, auto_setting=True)
     w._selected_session = lambda: None
     picks = iter([2, 2])  # automatic, only stops; then a limit of 3
-    w._choose = lambda title, prompt, choices, selection=None: next(picks)
+    w._choose = lambda title, prompt, choices, selection=None, **_: next(picks)
     w._agent_check_usage = lambda members, then: then()
     w.on_agent_mode()
     saved = w.saved

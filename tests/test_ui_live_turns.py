@@ -210,7 +210,7 @@ def test_stop_background_task_lists_confirms_and_stops_one(frame, env, monkeypat
     assert frame.stop_background_item.IsEnabled()
     offered = []
 
-    def choose(title, prompt, choices, selection=None):
+    def choose(title, prompt, choices, selection=None, **_):
         offered.append((title, prompt, choices))
         return 0
     monkeypatch.setattr(frame, "_choose", choose)

@@ -2954,7 +2954,7 @@ def test_cowork_session_menu_remote_control_and_filter(frame, env, monkeypatch):
     menu.Destroy()
     offered = []
     monkeypatch.setattr(frame, "_choose",
-                        lambda title, prompt, choices: offered.extend(choices) or None)
+                        lambda title, prompt, choices, **_: offered.extend(choices) or None)
     frame.on_remote_control()
     assert offered and not any("Continue it here" in choice for choice in offered)
     # Ctrl+F finds it by "Cowork", though its folder has another name.
@@ -5742,7 +5742,7 @@ def test_change_model_for_the_next_turns(frame, env, monkeypatch):
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
     offered = []
 
-    def choose(title, prompt, choices, selection=None):
+    def choose(title, prompt, choices, selection=None, **_):
         offered.append((choices, selection, prompt))
         return [c.split(" (")[0] for c in choices].index("Sonnet")
     monkeypatch.setattr(frame, "_choose", choose)
@@ -7314,7 +7314,7 @@ def test_remote_control_for_a_desktop_session_offers_both_ways(frame, env, fake_
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
     asked = []
 
-    def choose(title, prompt, choices, selection=None):
+    def choose(title, prompt, choices, selection=None, **_):
         asked.append((prompt, list(choices)))
         return next(i for i, c in enumerate(choices) if c.startswith("Open it in"))
     monkeypatch.setattr(frame, "_choose", choose)
@@ -7565,7 +7565,7 @@ def test_other_machines_refresh_asks_claude_for_the_list(frame, env, fake_runner
     _load_hub_probe_with_listing(frame)
     seen = {}
     monkeypatch.setattr(frame, "_choose",
-                        lambda title, prompt, choices: seen.update(p=prompt, c=choices) or 0)
+                        lambda title, prompt, choices, **_: seen.update(p=prompt, c=choices) or 0)
     frame.on_other_machines()
     assert "hasn't listed" in seen["p"]
     assert seen["c"] == ["Refresh the list (asks Claude)"]
@@ -7582,7 +7582,7 @@ def test_other_machines_sends_your_words_to_the_chosen_session(frame, env, fake_
                "  Mac work [a03676]  ·  Remote Control  ·  idle")
     seen = {}
     monkeypatch.setattr(frame, "_choose",
-                        lambda title, prompt, choices: seen.update(c=choices) or 1)
+                        lambda title, prompt, choices, **_: seen.update(c=choices) or 1)
     _FakeTextDialog.value = "What's your hostname?"
     monkeypatch.setattr(main_frame.wx, "TextEntryDialog", _FakeTextDialog)
     frame.on_other_machines()
@@ -8716,7 +8716,7 @@ def test_copy_session_link_for_a_desktop_session(frame, env, monkeypatch):
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
     offered = []
 
-    def choose(title, prompt, choices, selection=None):
+    def choose(title, prompt, choices, selection=None, **_):
         offered.append((title, prompt, list(choices), selection))
         return selection
     monkeypatch.setattr(frame, "_choose", choose)
@@ -10781,7 +10781,7 @@ def test_send_now_on_a_queued_message_while_waiting_sends_it_without_stopping(fr
 def _chooser(monkeypatch, frame, pick):
     offered = []
 
-    def choose(title, prompt, choices, selection=None):
+    def choose(title, prompt, choices, selection=None, **_):
         offered.append((title, prompt, choices, selection))
         if pick is None:
             return None
@@ -10946,7 +10946,7 @@ def test_a_new_id_while_the_list_is_open_still_saves_the_change(frame, env, fake
     frame.reply_text.SetValue("go")
     frame.on_send()
 
-    def choose(title, prompt, choices, selection=None):
+    def choose(title, prompt, choices, selection=None, **_):
         frame._on_turn_event({"id": "own-1"}, "Hub probe",
                              TurnEvent("started", session_id="own-9"))
         return [c.split(" (now)")[0] for c in choices].index("Low")
