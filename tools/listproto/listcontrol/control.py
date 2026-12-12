@@ -55,11 +55,14 @@ class Policy:
       (read once).
     - ``renumber``: rows come or go above yours. "report" (focus reported on
       its new place once, 0.6.7 P5) or "silent" (as Windows' own list does).
-    - ``hold_during_menus``: wait while a menu is open (#826).
+    - ``hold_during_menus``: rows wait while a menu is open. Off by default:
+      the owner's decision after bld03 is that rows change live under a menu,
+      as Windows' own list box does, and #826's safety comes from the command
+      acting on the chat captured as the menu opened (``command_key``).
     """
     focused_row: str = "quiet"
     renumber: str = "report"
-    hold_during_menus: bool = True
+    hold_during_menus: bool = False
 
 
 class AccessibleList:
@@ -86,6 +89,9 @@ class AccessibleList:
         self._queued = None
         self._queued_state: Optional[ListState] = None
         self.menus = MenuHold()
+        #: The row you were on as a menu (or a menu item's shortcut key) opened:
+        #: what a command chosen from it acts on, whatever moves under it (#826).
+        self.menu_key: Hashable = None
         self._timer = wx.Timer()
         self._timer.Bind(wx.EVT_TIMER, self._tick)
         self._applying = False
@@ -161,6 +167,19 @@ class AccessibleList:
         index = self.backing.selected_index()
         rows = self.backing.rows
         return rows[index].key if index is not None and 0 <= index < len(rows) else None
+
+    def command_key(self) -> Hashable:
+        """The chat a command should act on: the one you were on when the
+        menu (or a shortcut key) that runs it opened, if one did; else the row
+        you're on. Rows change live under a menu, so the row selected when
+        the command runs may be another chat's (#826)."""
+        return self.menu_key if self.menu_key is not None else self.focused_key
+
+    def _capture(self) -> None:
+        """A menu is starting: remember the row you're on, once per menu."""
+        if not self.menus.holding:
+            self.menu_key = self.focused_key
+            _log(f"menu captured {self.menu_key!r}")
 
     def row(self, key: Hashable) -> Optional[Row]:
         """The row for ``key`` as last given (waiting for a menu included)."""
@@ -267,6 +286,7 @@ class AccessibleList:
             self.state = replace(self.state, busy_text="")
             backing.set_state(self.state)
             backing.state_changed()
+        previous_given = {r.key: r for r in self._wanted}
         self._wanted = rows
         self.held = None
         wanted = rows
@@ -289,6 +309,15 @@ class AccessibleList:
              f"changed={result.changed} held={self.held!r}")
         announce_focused = result.focused_row_changed and (
             announce_all or result.focus_key in announce)
+        # An announced change ends any hold on its row (the owner's decision
+        # after bld03): if the row was held showing what's now given (Ctrl+R's
+        # reset held, then Ctrl+6), the screen doesn't change, but the change
+        # from what was given before is still told, once, as a name change.
+        before_given = previous_given.get(result.focus_key)
+        told_anyway = (not announce_focused and result.focus_key in announce
+                       and not result.focus_moved_key and before_given is not None
+                       and result.focus is not None
+                       and before_given.text != result.rows[result.focus].text)
         self._applying = True
         try:
             if result.kind == "fill":
@@ -297,6 +326,8 @@ class AccessibleList:
                 backing.apply(result, announce_focused, self.policy.renumber == "report")
         finally:
             self._applying = False
+        if told_anyway and focused:
+            backing.announce_row(result.focus)
         if self.held is not None and result.focus_key != self.held:
             wx.CallAfter(self._settle)  # landed elsewhere: the held row can be written
         after_key = self.focused_key
@@ -320,6 +351,7 @@ class AccessibleList:
             # after AppKit has closed the menu.
             return
         _log("menu opened")
+        self._capture()
         self.menus.menu_opened()
         self._start_ticking()
 
@@ -335,6 +367,8 @@ class AccessibleList:
         if root is not None and self._top and root != self._top.GetHandle():
             return
         _log(f"menu mode {'on' if on else 'off'}")
+        if on:
+            self._capture()
         self.menus.menu_mode(on)
         self._start_ticking()
 
@@ -360,6 +394,9 @@ class AccessibleList:
         you're on is written even if held (acceptance proposal 1); after an
         accelerator's menu-open alone, it stays held (bld02's review)."""
         _log(f"release ({release.why}): write_held={release.write_held} held={self.held!r}")
+        # The menu's command has run by now (the tick comes after it): the
+        # captured chat is no longer the target.
+        self.menu_key = None
         if not self.backing.container:
             return
         state, self._queued_state = self._queued_state, None
@@ -377,6 +414,7 @@ class AccessibleList:
         """A context menu over the list, with updates held while it's open.
         A wx command chosen from it runs inside PopupMenu, on the row you
         heard; the release comes at the next tick."""
+        self._capture()
         self.menus.popup(True)
         self._start_ticking()
         try:

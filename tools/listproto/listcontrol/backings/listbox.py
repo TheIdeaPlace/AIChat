@@ -159,7 +159,13 @@ class ListBoxBacking(Backing):
         self.rows = list(plan.rows)
         for i in plan.changed:
             if lb.GetString(i) != plan.rows[i].text:
-                self._set_row_text(i, plan.rows[i].text)
+                announced = announce_focused and i == plan.focus
+                # An announced change keeps the row's object (NVDA held the
+                # old one and its say-line read "blank" when it was replaced,
+                # bld03) and is told as a name change on it.
+                self._set_row_text(i, plan.rows[i].text, renew=not announced)
+                if announced:
+                    notify(lb, wx.ACC_EVENT_OBJECT_NAMECHANGE, i + 1)
         fired = self._select_row(plan.focus)
         if (not fired and plan.focus_renumbered and report_renumber
                 and STEADY_IDS not in self.caps and self.has_focus()):
@@ -183,9 +189,9 @@ class ListBoxBacking(Backing):
         self.window.SetSelection(row)
         return True
 
-    def _set_row_text(self, row: int, text: str) -> None:
+    def _set_row_text(self, row: int, text: str, renew: bool = True) -> None:
         lb = self.window
-        if self.acc is not None and 0 <= row < len(self.rows):
+        if renew and self.acc is not None and 0 <= row < len(self.rows):
             self.acc.renew(self.rows[row].key)
         last = IS_WINDOWS and row < lb.GetSelection() == lb.GetCount() - 1
         if not last:

@@ -126,6 +126,11 @@ class Backing:
         itself (MSAA child 0), never a report on a row."""
         notify(self.window, wx.ACC_EVENT_OBJECT_STATECHANGE, 0)
 
+    def announce_row(self, index: int) -> None:
+        """Tell of a change to row ``index``'s name, once (MSAA's name
+        change), with nothing rewritten."""
+        notify(self.window, wx.ACC_EVENT_OBJECT_NAMECHANGE, index + 1)
+
     def caret_moved(self) -> None:
         """The user moved the focus: anything kept about an earlier move
         is out of date."""

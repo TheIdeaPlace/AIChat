@@ -10,7 +10,7 @@
 param([ValidateSet('ListBox', 'ListView')][string]$Control = 'ListBox')
 Add-Type -AssemblyName System.Windows.Forms
 
-$chats = [ordered]@{
+function New-Chats { [ordered]@{
   release  = @('Release notes for 2.3', 'WeatherApp', 'needs you', '')
   flaky    = @('Flaky upload test', 'PhotoSync', 'idle', '')
   radar    = @('Fix the radar loop', 'WeatherApp', 'working', '')
@@ -22,7 +22,8 @@ $chats = [ordered]@{
   garden   = @('Garden planner', 'home', 'working', '')
   tax      = @('Tax questions for this year', 'home', 'idle', '')
   notes    = @('Meeting notes', 'home', 'idle', '')
-}
+} }
+$chats = New-Chats
 $script:order = [Collections.Generic.List[string]]@('release', 'flaky', 'radar', 'prompt', 'budget', 'shopping', 'review', 'plan')
 $script:sorted = $false; $script:only = $null; $script:shown = @()
 $pieces = 'Counting now. One', 'Counting now. One, two', 'Counting now. One, two, three', 'Counting now. One, two, three, four', 'Counting now. One, two, three, four, five.'
@@ -128,7 +129,7 @@ $f.Add_KeyDown({
       [void]$d.ShowDialog($f)
     }
     'M' { Later 800 { $k = MineKey; if ($k) { [void]$script:order.Remove($k); Edit } }; $ctx.Show($list, (New-Object Drawing.Point(20, 20))) }
-    'R' { $script:order = [Collections.Generic.List[string]]@('release', 'flaky', 'radar', 'prompt', 'budget', 'shopping', 'review', 'plan'); $script:sorted = $false; $script:only = $null; Refill $null }
+    'R' { $script:chats = New-Chats; $script:order = [Collections.Generic.List[string]]@('release', 'flaky', 'radar', 'prompt', 'budget', 'shopping', 'review', 'plan'); $script:sorted = $false; $script:only = $null; Refill $null }
   }
 })
 # Filled once the window is shown: a list view's item states set before its window exists are lost

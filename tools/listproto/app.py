@@ -126,7 +126,14 @@ class ProtoFrame(wx.Frame):
         self.lst.update(self.rows(), landing=landing, announce=announce)
 
     def mine(self) -> Optional[sc.Chat]:
+        """The chat you're on, for a live change to it."""
         key = self.lst.focused_key
+        return self.chats.get(key) if key is not None else None
+
+    def target(self) -> Optional[sc.Chat]:
+        """The chat a command acts on: the one you were on when its menu (or
+        shortcut key) opened, whatever moved under the menu (#826)."""
+        key = self.lst.command_key()
         return self.chats.get(key) if key is not None else None
 
     # -- menus ---------------------------------------------------------------------------
@@ -146,6 +153,8 @@ class ProtoFrame(wx.Frame):
             item = scenario.Append(wx.ID_ANY, f"{label}\t{key}")
             self.Bind(wx.EVT_MENU, lambda e, h=handler: h(), item)
         scenario.AppendSeparator()
+        goes = scenario.Append(wx.ID_ANY, "Your chat goes in t&wo seconds\tCtrl+Shift+M")
+        self.Bind(wx.EVT_MENU, lambda e: self.s_goes_soon(), goes)
         reset = scenario.Append(wx.ID_ANY, "R&eset the rows\tCtrl+R")
         self.Bind(wx.EVT_MENU, lambda e: self.s_reset(), reset)
         bar.Append(scenario, "&Scenario")
@@ -155,6 +164,9 @@ class ProtoFrame(wx.Frame):
         self.Bind(wx.EVT_MENU, lambda e: self.sort_now(), by_title)
         weather = view.Append(wx.ID_ANY, "Show only &WeatherApp, or all")
         self.Bind(wx.EVT_MENU, lambda e: self.filter_now(), weather)
+        view.AppendSeparator()
+        open_it = view.Append(wx.ID_ANY, "&Open the chat you're on")
+        self.Bind(wx.EVT_MENU, lambda e: self._opened(self.lst.command_key()), open_it)
         bar.Append(view, "&View")
 
         backing_menu = wx.Menu()
@@ -182,7 +194,7 @@ class ProtoFrame(wx.Frame):
         opened = menu.Append(wx.ID_ANY, "&Open")
         hide = menu.Append(wx.ID_ANY, "&Hide this chat")
         # Bound on the menu, so they go with it.
-        menu.Bind(wx.EVT_MENU, lambda e: self._opened(self.lst.focused_key), opened)
+        menu.Bind(wx.EVT_MENU, lambda e: self._opened(self.lst.command_key()), opened)
         menu.Bind(wx.EVT_MENU, lambda e: self._hide(), hide)
         self.lst.popup_menu(menu)
         menu.Destroy()
@@ -193,7 +205,7 @@ class ProtoFrame(wx.Frame):
             self.SetStatusText(f"Opened {chat.title}")
 
     def _hide(self):
-        chat = self.mine()
+        chat = self.target()
         if chat is not None and chat.key in self.order:
             self.order.remove(chat.key)
             self.SetStatusText(f"Hid {chat.title}")
@@ -324,6 +336,18 @@ class ProtoFrame(wx.Frame):
                 self.push()
         wx.CallLater(800, during)
         self._context_menu()
+
+    def s_goes_soon(self):
+        """The chat you're on goes two seconds from now: open a menu meanwhile
+        and choose a command, to hear which chat it acts on."""
+        key = self.lst.focused_key
+
+        def run():
+            if key in self.order:
+                self.order.remove(key)
+                self.SetStatusText(f"{self.chats[key].title} went")
+                self.push()
+        self.later(run, 2000)
 
     def s_reset(self):
         self.chats = {c.key: c for c in sc.chats() + sc.new_chats() + sc.below_chats()}

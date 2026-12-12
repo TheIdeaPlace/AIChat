@@ -100,8 +100,9 @@ Mac and ATK/AT-SPI on Linux.
   counts, "Enter adds one") is its description.
 - **R7. Nothing to land on that isn't a row.** Loading is the list's state, not a row (#858, #861,
   #862, #801). An empty list reads its empty text (#648, #649).
-- **R8. Menus act on what you heard.** A refresh while a menu is open doesn't move the selection
-  under it (#826).
+- **R8. Menus act on what you heard.** A command chosen from a menu acts on the chat you were on
+  when the menu opened, even if a refresh moved the rows under it (#826). The rows themselves change
+  live, as in Windows' own list box (decided after bld03).
 - **R9. Columns.** A row's parts are chosen and ordered (#134, #845); multi-column display must not
   change what's read unless that's chosen.
 - **R10. Check boxes** where a list is a set of choices (Filter Sessions, #548): checked and not
@@ -203,20 +204,22 @@ messages.set_description("working")                # never the name
 - **`Landing`**: `KEEP` (your key; its neighbour if it's gone), `FIRST`, `LAST`, or `Landing.on(key)`.
 - **`Policy`**: the choices the contract leaves to each list: what a change to your row does
   (`quiet` or `announce`), what rows above you do (`report` or `silent`), and whether menus hold
-  updates.
+  updates (`hold_during_menus`, off by default since bld03).
 - **`AccessibleList`**:
   - `update(rows, landing, announce)`: the window's thread only; it raises otherwise. `post(...)` from
     any thread: the newest rows are written once, through `wx.CallAfter`.
   - `set_state`, `set_busy`, `set_description`.
   - `focused_key`, `selected_key`, `row(key)`, `rows` (as last given), `shown_rows()` (as shown,
     with a held row as it was).
+  - `command_key()`: the chat a command acts on: the one you were on when its menu (or shortcut
+    key) opened, while that menu lasts; otherwise the row you're on (#826).
   - `focus()`: focus into the list unless it's there.
-  - `popup_menu(menu)`: a context menu with updates held while it's open. The menu bar's menus are
-    held through the window's EVT_MENU_OPEN and EVT_MENU_CLOSE, except on a Mac, which sends
+  - `popup_menu(menu)`: a context menu, with the chat you're on captured for its command (and
+    updates held while it's open, under `hold_during_menus`). The menu bar's menus are tracked through the window's EVT_MENU_OPEN and EVT_MENU_CLOSE, except on a Mac, which sends
     menu-open with no close to match when it checks a menu's items (measured on CI: every update
-    waited); there only context menus hold. A hold longer than 60 seconds is let go, and whatever
+    waited); there only context menus count. A hold longer than 60 seconds is let go, and whatever
     waited is written then even if nothing else happens.
-  - `set_state` and the held row's write wait for a menu too, so nothing changes under it.
+  - Under `hold_during_menus`, `set_state` and the held row's write wait for a menu too.
   - `on_activate(key)`, `on_move(key)`: by key, never by index.
 - **Held rows** are the control's, not each list's: with a backing that can't write quietly, the
   focused row's new text waits in `rows` while `shown_rows()` keeps the old; leaving the row writes
@@ -482,6 +485,22 @@ Decided after bld02's acceptance test (2026-12-11), made for bld03:
 3. **A held row written after a command moved rows** is written by its key, at its new place.
 4. **A re-sort that leaves your row where it was stays silent**, as now.
 
+Decided after bld03's acceptance test (2026-12-12), made for bld04:
+
+1. **An announced rewrite keeps the row's object, and is told as a name change on it.** This revises
+   decision 2's new object per rewrite: with a new object, NVDA's say-line still held the old one and
+   read "blank" (bld03, step 6). A rewrite that isn't announced still gets a new object, as Windows' own
+   row does. **An announced change ends any hold on its row**: if the row was held showing what's now
+   given (Ctrl+R's reset was held, then Ctrl+6 gave "needs you" back), the screen doesn't change, but
+   the change from what was given before is told once, as a name change.
+2. **Rows change live while a menu is open**, as Windows' own list box does (bld03's step 14: JAWS read
+   the chat that went, because we held the removal). `Policy.hold_during_menus` is now off by default;
+   the hold machinery stays, for a policy that wants it and to know when a menu is over. #826's safety
+   moves to the command: the list captures the chat you're on as a menu opens (a drop-down, a context
+   menu, a menu item's shortcut key, or Windows' menu mode), and a command asks `command_key()` for the
+   chat to act on, not the row selected when it runs. The capture ends when the menu does (the timer
+   tick after the command, or the moment a context menu returns).
+
 ### The menu hold, redesigned (after the third local fix)
 
 Three rounds of local fixes to when a held row is written after a menu (114fa2c8, 74650ebe,
@@ -512,7 +531,8 @@ Traced in the VM with the WinEvents a screen reader sees (`tools/listproto/vm/tr
   PopupMenu returns, a few milliseconds after the menu ends, which narrows the race but may not close it.
   Keeping #826's hold means JAWS may still read the old row first now and then; dropping the hold for
   context menus would match Windows' list box but loses #826's protection. A question for the owner if
-  bld03 still shows it.
+  bld03 still shows it. It did; decided after bld03 (above): rows change live, and #826 is kept by the
+  command acting on the chat captured as the menu opened.
 
 ## Recommendation (as made before the decision)
 
@@ -642,8 +662,8 @@ differently from a list box).
 7. **A re-sort from a menu reads twice under JAWS (P4), on every backing and Windows' own.** Leave it
    as native, or keep your row where it is on a re-sort (the list moves around you), which avoids
    the second read but isn't how native lists behave?
-8. **Context menus.** While one is open, updates wait. Under JAWS, closing it read the old row, then
-   the row that took its place twice. Look into it further, or accept it with the hold (#826's fix)?
+8. **Context menus.** Decided after bld03: rows change live under a menu, and a command acts on the
+   chat captured as the menu opened (see Decision).
 9. **Narrator and braille.** Not run. Should Narrator be part of acceptance for this (rows as objects
    have no UI Automation runtime id of their own)?
 10. **The migration order** in the plan above: quiet dialog lists first, the messages list last. OK?
