@@ -152,7 +152,6 @@ MENU_BAR: Tuple[Menu, ...] = (
             # Agent, instructions, output style and more folders (#468).
             Command("chat_options", "Chat &Options..."),
         )),
-        Command("other_machines", "Other &Machines...", "Ctrl+Shift+M"),
     )),
     # Moving around, what the list shows, and reading (#575).
     Menu("&View", (
