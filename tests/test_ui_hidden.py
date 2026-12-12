@@ -10749,12 +10749,16 @@ def test_the_remote_control_list_is_named_for_what_it_is_not_its_prompt(frame):
 
 
 @msaa
-def test_a_number_box_reports_a_change_only_when_its_number_changes(frame):
+def test_a_number_box_reports_a_change_only_when_its_number_changes(frame, monkeypatch):
     # wx set a number box's value again each time focus left it, and its
     # up-down reported a value change a native one doesn't: JAWS said a lone
     # "0" (#118 acceptance). Nothing to put right: wx's handler doesn't run.
     # Something to put right, or a typed number not yet reported: it does.
     from thechatplace.ui.a11y import set_accessible_name
+    told = []
+    real = platform_paths.spin_edit_lost_focus
+    monkeypatch.setattr(platform_paths, "spin_edit_lost_focus",
+                        lambda hwnd, gained=0: told.append(hwnd) or real(hwnd, gained))
     spin = wx.SpinCtrl(frame, min=0, max=20, initial=3)
     try:
         set_accessible_name(spin, "Claude chats kept open at once")
@@ -10765,8 +10769,12 @@ def test_a_number_box_reports_a_change_only_when_its_number_changes(frame):
             spin.GetEventHandler().ProcessEvent(event)
             return event.GetSkipped()
         assert not leave()                      # unchanged: nothing set again
+        # ...but its edit box still hears it lost focus, so it stops drawing
+        # its selection (bld08 left every box it passed through highlighted).
+        assert told == [spin.GetHandle()]
         spin.SetValue("99")                      # typed past the end
         assert leave()                           # wx puts it right, as before
+        assert len(told) == 1                    # and wx tells the edit box itself
         set_accessible_name(spin, "Claude chats kept open at once")  # set up once only
         spin.SetValue(7)                         # set from code, never reported
         assert leave()                           # ...so wx's handler runs once

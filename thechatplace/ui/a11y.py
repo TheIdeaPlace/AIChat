@@ -267,7 +267,15 @@ def _spin_value_events_like_native(spin: wx.SpinCtrl) -> None:
                 if spin:  # not if the dialog closed meanwhile
                     reported[0] = spin.GetValue()
             wx.CallAfter(settled)
-        # Otherwise wx would only set the same value again.
+            return
+        # Otherwise wx would only set the same value again: its handler is
+        # skipped. But the edit box still hears it lost focus, through its
+        # own procedure, so it stops drawing its selection and caret as a
+        # Windows edit box does (#118 acceptance: bld08 left every box it
+        # passed through highlighted).
+        gained = event.GetWindow()
+        platform_paths.spin_edit_lost_focus(spin.GetHandle(),
+                                            gained.GetHandle() if gained else 0)
 
     spin.Bind(wx.EVT_SPINCTRL, on_spin)
     spin.Bind(wx.EVT_SET_FOCUS, on_set_focus)
