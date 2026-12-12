@@ -11,6 +11,16 @@ import wx
 
 #: A JPEG's quality: text in a screenshot stays readable.
 QUALITY = 85
+#: How many decoded pixels a Shrinker keeps at once: seven 4K screenshots.
+MAX_PIXELS = 64_000_000
+#: The image kinds a smaller copy may be made of (a GIF may move).
+_STILL = ("image/png", "image/jpeg", "image/webp")
+
+
+def can_shrink(kind: str) -> bool:
+    """Whether this wx can read ``kind`` to re-save it smaller: no WebP
+    handler is built into wxPython 4.3 on Windows (#701)."""
+    return kind in _STILL and bool(wx.Image.FindHandlerMime(kind))
 
 
 def _flatten(image):
@@ -43,22 +53,33 @@ def _load(path: str):
 
 
 class Shrinker:
-    """Smaller copies for one message. It keeps one decoded image at a time:
-    tried at several sizes in a row, an image is read once; twenty 4K
+    """Smaller copies for one message. It keeps decoded images up to
+    ``max_pixels`` (the least recently used go first), so within that each
+    image is decoded once however many sizes are tried, and twenty 4K
     screenshots never sit in memory together (#701)."""
 
-    def __init__(self):
-        self._images = {}  # at most one: path -> its decoded image
+    can_shrink = staticmethod(can_shrink)
+
+    def __init__(self, max_pixels: int = MAX_PIXELS):
+        from collections import OrderedDict
+        self._images = OrderedDict()  # path -> its decoded image (or None)
+        self._max_pixels = max_pixels
 
     def forget(self, path: str) -> None:
         self._images.pop(path, None)
 
+    def _pixels(self) -> int:
+        return sum(i.GetWidth() * i.GetHeight() for i in self._images.values() if i is not None)
+
     def __call__(self, path: str, scale: float):
         """JPEG bytes of the image at ``path``, scaled by ``scale`` (1.0: its
         own size), or None if it can't be read."""
-        if path not in self._images:
-            self._images.clear()
+        if path in self._images:
+            self._images.move_to_end(path)
+        else:
             self._images[path] = _load(path)
+            while len(self._images) > 1 and self._pixels() > self._max_pixels:
+                self._images.popitem(last=False)
         image = self._images[path]
         if image is None:
             return None

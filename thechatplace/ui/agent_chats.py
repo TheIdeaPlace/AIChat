@@ -25,6 +25,7 @@ from ..claude_cli import describe_elapsed, new_session_id
 from ..own_store import OwnSession
 from ..sessions import NEEDS_YOU, RUNTIME_PROVIDERS, WORKING
 from ..ui_text import key_name, your_key
+from .codex_chats import muse_working
 from .dialogs import AgentConversationDialog, RelayDialog
 
 
@@ -128,8 +129,7 @@ class AgentChats:
         if any(key[0] == native_id for key in getattr(self, "_muse_approvals", {})):
             return "waiting"
         runtime = getattr(self, "_muse_runtime", {}).get(native_id, {})
-        if (runtime.get("state") in ("running", "waiting", "submitting", "cancelling")
-                or runtime.get("background")
+        if (muse_working(runtime)
                 or f"muse:{native_id}" in getattr(self, "_codex_send_pending", ())
                 or f"muse:{native_id}" in self._agent_codex_waiting):
             return "working"

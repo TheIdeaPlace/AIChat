@@ -2012,8 +2012,9 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   until they fit; your files aren't changed. A GIF, or an image that can't be made smaller,
   goes for Muse Code to open itself instead. Attachments are listed under the reply box,
   where Delete removes one. While images are being made smaller you hear so, and Stop then
-  keeps the message from going. If a message is refused, your text and your attachments
-  are put back.
+  keeps the message from going. If a message is refused before it goes, your text and your
+  attachments are put back; if it may have gone, only your text is, so the images aren't
+  sent twice.
   A chat starts on the permissions chosen in New Session. Chat, Chat Settings, Change Permission
   Mode (Ctrl+Shift+O) switches it between Read only, Ask me, Auto-review and Unrestricted,
   and asks you first, with No as the default, before the two that don't ask you: with

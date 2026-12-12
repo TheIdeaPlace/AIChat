@@ -81,6 +81,16 @@ class MuseRequestTooLarge(MuseHistoryError):
         super().__init__("This is too large for Muse Code to take in one request.")
 
 
+class MuseSendUncertain(MuseHistoryError):
+    """A message that may have reached Muse Code: written, then no answer.
+    Not a refusal, so the window doesn't put its images back to go twice
+    (#701)."""
+
+    def __init__(self):
+        super().__init__("Muse Code didn't confirm the message. It may have gone: check the "
+                         "chat before sending it again.")
+
+
 class MuseRequestTimeout(MuseHistoryError):
     """A request Muse Code didn't answer in time while it went on answering
     others: the host is kept, with every chat's running turn, and the late

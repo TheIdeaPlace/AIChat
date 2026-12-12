@@ -1506,12 +1506,28 @@ def test_continue_selection_defaults_legacy_billing_and_honors_explicit_route(mo
     assert calls[0][0][2] == 'My message'
 
 
+def _refusing_codex(w):
+    """Codex refuses the turn before anything goes: a certain refusal."""
+    from thechatplace.providers.codex_rpc import CodexTurnRejected
+
+    def run(action, done, **kw):
+        try:
+            done(action(), False)
+        except Exception as error:  # noqa: BLE001 - the worker's way
+            done(str(error), True)
+
+    def refuse(*args, **kwargs):
+        raise CodexTurnRejected(-32600, 'Refused.')
+    w._codex_work = run
+    w.sessions = SimpleNamespace(owned_action=refuse)
+
+
 def test_a_refused_codex_send_gives_back_its_attachments():
     """As a Muse Code chat's do (#701): the window clears them as the message
-    goes, so a send that fails gives them back with its text."""
+    goes, so a send refused before it went gives them back with its text."""
     w = Window()
     w._attachments = {}
-    w._codex_work = lambda action, done: done('Codex could not confirm this send.', True)
+    _refusing_codex(w)
     w._send_codex_owned(w.record, 'What is this?', attached=['/workspace/shot.png'])
     assert w._attachments[w._open.key] == ['/workspace/shot.png']
 
@@ -1521,7 +1537,7 @@ def test_a_refused_codex_send_gives_back_what_you_typed_not_its_attachment_lines
     with its "Attached image" lines too, sending again named each twice."""
     w = Window()
     w._attachments = {}
-    w._codex_work = lambda action, done: done('Codex could not confirm this send.', True)
+    _refusing_codex(w)
     w.reply_text.SetValue('')
     w._send_codex_owned(w.record, 'What is this?\n\nAttached image: /workspace/shot.png',
                         attached=['/workspace/shot.png'], typed='What is this?')

@@ -304,8 +304,6 @@ TAIL_PREFIXES = ("queued:", "steering:", "notice:")
 _RETRY = find_command("retry_from_here")
 
 
-
-
 class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHost, SubagentsHost,
                 LiveTurns, ClaudeExtras, SoundHost, ExpressView, wx.Frame):
     def __init__(self, store: Optional[OwnSessionStore] = None,
@@ -6175,12 +6173,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         there, your text and attachments come back as they were."""
         from ..providers import muse_input
         from . import image_shrink
-        if muse_input.will_shrink(attached, typed):  # not when none can be
+        if muse_input.will_shrink(attached, typed, image_shrink.can_shrink):  # not when none can be
             self._feedback("Making the images smaller to fit what Muse Code takes in one message.")
         shrink = image_shrink.Shrinker()
         # A send on its way, as far as the rest of the window knows: the Send
         # button, agent conversations, Rewind and every send path (#701).
-        state = self._start_readying(info.key)
+        state = self._start_readying(info.key, typed, attached)
 
         def build():
             try:
@@ -6190,25 +6188,24 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
 
         def built(message, error):
             self._end_readying(info.key, state)
-            if self.store.get(info.cli_session_id, provider="muse") is None:
-                return  # deleted meanwhile: nothing to send it to
-            if error or state["stopped"]:
+            # The chat as it is now: its settings may have changed meanwhile.
+            current = self.store.get(info.cli_session_id, provider="muse")
+            if current is None or state["stopped"]:
+                return  # deleted meanwhile, or stopped (given back already)
+            if error:
                 self._restore_codex_text(info.key, (typed,))
                 note = self._give_back_attachments(self._attachment_key(info), attached)
-                if state["stopped"]:
-                    self._feedback("Not sent, as you pressed Stop. It's back in the reply box." + note)
-                else:
-                    self._feedback((message or "Couldn't get the images ready. "
-                                               "Your message is back in the reply box.") + note)
+                self._feedback((message or "Couldn't get the images ready. "
+                                           "Your message is back in the reply box.") + note)
                 return
-            self._send_codex_owned(record, message, attached=attached, typed=typed, readied=True)
+            self._send_codex_owned(current, message, attached=attached, typed=typed, readied=True)
         # A refusal (too large, too many) is said in its own words; on a
         # worker of its own, as the shared three serve the session list,
         # chat loading and polls (#701).
         self._codex_work(build, built, plain=(ValueError,), pool=self._image_pool)
 
-    def _start_readying(self, key) -> dict:
-        state = {"stopped": False}
+    def _start_readying(self, key, typed="", attached=()) -> dict:
+        state = {"stopped": False, "typed": typed, "attached": list(attached)}
         self._codex_readying[key] = state
         self._codex_send_pending[key] = self._codex_send_pending.get(key, 0) + 1
         self._update_send_state()
@@ -6217,21 +6214,23 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
     def _end_readying(self, key, state) -> None:
         if self._codex_readying.get(key) is state:
             del self._codex_readying[key]
-        remaining = self._codex_send_pending.get(key, 0) - 1
-        if remaining > 0:
-            self._codex_send_pending[key] = remaining
-        else:
-            self._codex_send_pending.pop(key, None)
+        # As a send on its way ends (_send_pending_done, _deliver_held).
+        if not self._send_pending_done(key):
+            self._deliver_held(key, "muse")
         self._update_send_state()
 
-    def _stop_readying(self, key) -> bool:
+    def _stop_readying(self, key, quiet=False) -> bool:
         """Stop a Muse Code message whose images are still being readied:
-        nothing has gone, so it's kept from going and given back (#701)."""
+        nothing has gone, so it's kept from going and given back now. Said
+        here, or (``quiet``) with the turn's own Stop (#701)."""
         state = self._codex_readying.get(key)
-        if state is None:
-            return False
+        if state is None or state["stopped"]:
+            return state is not None
         state["stopped"] = True
-        self._feedback("Stopping before it's sent.")
+        self._restore_codex_text(key, (state["typed"],))
+        note = self._give_back_attachments(key, state["attached"])
+        if not quiet:
+            self._feedback("Not sent, as you pressed Stop. It's back in the reply box." + note)
         return True
 
     def _add_attachments(self, session_id: str, paths: List[str]):
@@ -6247,7 +6246,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 # Said now, not only once sent: over Muse Code's limit
                 # together, the images will go smaller (#701).
                 from ..providers.muse_input import too_large_note
-                note = too_large_note(current, self.reply_text.GetValue())
+                from . import image_shrink
+                note = too_large_note(current, self.reply_text.GetValue(), image_shrink.can_shrink)
             self._feedback(f"Attached {names}. {attachments.describe(current)}.{note}")
 
     def _clear_attachments(self, session_id: str):

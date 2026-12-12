@@ -356,3 +356,28 @@ def test_the_largest_go_for_muse_to_read_first_not_every_gif(tmp_path, monkeypat
 def test_no_unused_size_helper_is_left():
     from thechatplace.providers import muse_input
     assert not hasattr(muse_input, "encoded_size")
+
+
+# -- the attachment review, fifth round (#701): tests written before the fixes -------------
+
+def test_an_image_the_window_cant_read_isnt_promised_smaller(tmp_path, monkeypatch):
+    """A WebP this wx can't read: it goes for Muse to read, the shrinker
+    isn't asked, and you aren't told it'll be made smaller (#701)."""
+    from thechatplace.providers import muse_input
+    webp = tmp_path / "Screenshot (1).webp"
+    webp.write_bytes(b"RIFF" + b"\0\0\0\0" + b"WEBP" + os.urandom(6000))
+    monkeypatch.setattr(muse_input, "MUSE_INPUT_LIMIT", muse_input.MESSAGE_ROOM + 1000)
+    asked = []
+
+    class Shrink:
+        def __call__(self, path, scale):
+            asked.append(path)
+            return _jpeg(10)
+
+        @staticmethod
+        def can_shrink(kind):
+            return kind != "image/webp"
+    message = build_input("x", [str(webp)], shrink=Shrink())
+    assert not asked and message.images == () and f'@"{webp.resolve()}"' in str(message)
+    assert muse_input.too_large_note([str(webp)], can_shrink=Shrink.can_shrink) == ""
+    assert not muse_input.will_shrink([str(webp)], can_shrink=Shrink.can_shrink)

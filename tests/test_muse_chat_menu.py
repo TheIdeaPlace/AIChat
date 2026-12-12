@@ -999,7 +999,11 @@ def test_attachments_left_out_are_said_with_the_reason_not_over_it(world, tmp_pa
     key = world.frame._attachment_key(world.owned)
     world.frame._attachments[key] = [f"C:/synthetic/new {n}.png" for n in range(10)]
     record = world.frame.store.get(world.owned.cli_session_id, provider="muse")
-    monkeypatch.setattr(world.frame, "_codex_work", lambda action, done, **kw: done("Refused for a reason.", True))
+    from thechatplace.providers.muse_connection import MuseHistoryError
+
+    def refuse(action, record, *args, **kwargs):
+        raise MuseHistoryError("Refused for a reason.")  # certain: before anything went
+    monkeypatch.setattr(world.frame.sessions, "owned_action", refuse)
     world.said.clear()
     world.frame._send_codex_owned(record, "Hi", attached=[f"C:/synthetic/sent {n}.png" for n in range(15)],
                                   typed="Hi")
@@ -1043,11 +1047,137 @@ def test_images_are_readied_on_a_worker_of_their_own(world, tmp_path, monkeypatc
     assert used and used[0] == "images"
 
 
-def test_the_shrinker_keeps_one_decoded_image_at_a_time(tmp_path, app):
-    from thechatplace.ui.image_shrink import Shrinker
-    shrink = Shrinker()
+def test_the_shrinker_keeps_decoded_images_within_its_budget(tmp_path, app):
+    """Twenty 4K screenshots never sit in memory together, but within the
+    budget each image is decoded once however many sizes are tried, even
+    when every image is tried at one size before the next (#701)."""
+    from thechatplace.ui import image_shrink
+    paths = []
     for n in range(3):
         path = tmp_path / f"Screenshot ({n}).png"
         assert wx.Image(64, 48).SaveFile(str(path), wx.BITMAP_TYPE_PNG)
-        assert shrink(str(path), 1.0)[:3] == b"\xff\xd8\xff"
-    assert len(shrink._images) == 1
+        paths.append(str(path))
+    loads = []
+    real = image_shrink._load
+    image_shrink_load = lambda p: loads.append(p) or real(p)  # noqa: E731
+    import pytest as _pytest
+    mp = _pytest.MonkeyPatch()
+    mp.setattr(image_shrink, "_load", image_shrink_load)
+    try:
+        roomy = image_shrink.Shrinker()
+        for scale in (1.0, 0.75, 0.5):
+            for path in paths:
+                assert roomy(path, scale)[:3] == b"\xff\xd8\xff"
+        assert sorted(loads) == sorted(paths)  # each decoded once
+        tight = image_shrink.Shrinker(max_pixels=64 * 48 * 2)
+        for path in paths:
+            tight(path, 1.0)
+        assert len(tight._images) <= 2
+    finally:
+        mp.undo()
+
+
+# -- the attachment review, fifth round (#701): tests written before the fixes -------------
+
+def test_whether_webp_can_be_made_smaller_is_what_wx_can_read(app):
+    from thechatplace.ui.image_shrink import can_shrink
+    readable = bool(wx.Image.FindHandlerMime("image/webp"))
+    assert can_shrink("image/webp") == readable
+    assert can_shrink("image/png") and can_shrink("image/jpeg") and not can_shrink("image/gif")
+
+
+def test_a_message_readied_goes_with_the_chat_as_it_is_now(world, tmp_path, monkeypatch):
+    """Its settings changed while the images were readied: the send takes
+    the chat as it is then, not as it was (#701)."""
+    queued, sent = _building(world, tmp_path, monkeypatch)
+    import copy
+    newer = copy.deepcopy(world.frame.store.get(world.owned.cli_session_id, provider="muse"))
+    real_get = world.frame.store.get
+    monkeypatch.setattr(world.frame.store, "get",
+                        lambda native_id, provider=None: newer if native_id == world.owned.cli_session_id
+                        else real_get(native_id, provider=provider))
+    records = []
+    real = world.frame.sessions.owned_action
+    monkeypatch.setattr(world.frame.sessions, "owned_action",
+                        lambda action, record, *a, **k: (records.append(record) if action == "send" else None)
+                        or real(action, record, *a, **k))
+    action, done = queued.pop()
+    done(action(), False)
+    action, done = queued.pop()  # the send
+    done(action(), False)
+    assert records and records[0] is newer
+
+
+def test_stop_during_readying_with_a_turn_running_says_it_once(world, tmp_path, monkeypatch):
+    """One message: the turn's Stop, and that the message with images wasn't
+    sent and is back (#701)."""
+    queued, _sent = _building(world, tmp_path, monkeypatch)
+    world.frame._muse_runtime[world.owned.cli_session_id] = {"state": "running", "pending": (), "notice": ""}
+    monkeypatch.setattr(world.frame, "_codex_work", lambda action, done, **kw: done(action(), False))
+    world.said.clear()
+    world.frame._open = world.owned
+    world.frame.on_stop()
+    action, done = queued.pop()
+    done(action(), False)  # the readying ends: nothing more said
+    assert not any("Stopping before it's sent" in text for text in world.said), world.said
+    assert len([t for t in world.said if "wasn't sent" in t]) == 1, world.said
+    assert world.frame.reply_text.GetValue() == "What do these show?"
+
+
+def test_a_send_that_may_have_gone_gives_back_only_your_text(world, tmp_path, monkeypatch):
+    """Muse Code couldn't confirm it: it may have gone, so the images aren't
+    put back to be sent twice; you're told (#701)."""
+    from test_muse_input import png
+    from thechatplace.providers.muse_connection import MuseSendUncertain
+    put_in_case(world, "idle")
+    _attach(world, monkeypatch, [png(tmp_path / "Screenshot (12).png")])
+
+    def uncertain(action, record, *args, **kwargs):
+        if action == "send":
+            raise MuseSendUncertain()
+        return None
+    monkeypatch.setattr(world.frame.sessions, "owned_action", uncertain)
+    world.said.clear()
+    world.frame.reply_text.SetValue("What is this?")
+    world.frame.on_send()
+    assert world.frame.reply_text.GetValue() == "What is this?"
+    assert not world.frame._attachments.get(world.frame._attachment_key(world.owned))
+    assert any("may have gone" in text for text in world.said), world.said
+
+
+def test_held_back_updates_go_once_readying_ends(world, tmp_path, monkeypatch):
+    """Readying counts as a send on its way, so its end does what a send's
+    does: chat updates held back meanwhile are delivered (#701)."""
+    queued, _sent = _building(world, tmp_path, monkeypatch)
+    from thechatplace.ui import main_frame as mf
+    delivered = []
+    monkeypatch.setattr(world.frame, "_on_owned_update", lambda provider, state: delivered.append(state))
+    monkeypatch.setattr(world.frame, "_send_codex_owned", lambda *a, **k: None)
+    world.frame._codex_delayed_updates[world.owned.key] = ["held"]
+    action, done = queued.pop()
+    done(action(), False)
+    assert delivered == ["held"]
+
+
+def test_one_check_says_whether_a_muse_chat_is_at_work():
+    """Shared by Stop and agent conversations, so they don't disagree; Stop
+    also tries when Muse Code's state isn't known (#701)."""
+    from thechatplace.ui import agent_chats, codex_chats
+    assert agent_chats.muse_working is codex_chats.muse_working
+    for runtime, working in (({"state": "running"}, True), ({"state": "submitting"}, True),
+                             ({"state": "idle", "background": True}, True), ({"state": "idle"}, False),
+                             ({"state": "unknown"}, False)):
+        assert codex_chats.muse_working(runtime) is working
+
+
+def test_a_codex_chat_gives_back_as_many_attachments_as_codex_takes(monkeypatch):
+    from thechatplace.providers import codex_input
+    from thechatplace.ui.codex_chats import CodexChats
+    monkeypatch.setattr(codex_input, "MAX_ATTACHMENTS", 2)
+
+    class W(CodexChats):
+        def __init__(self):
+            self._attachments = {}
+    w = W()
+    w._give_back_attachments("codex:owned", ["/a.png", "/b.png", "/c.png"])
+    assert w._attachments["codex:owned"] == ["/a.png", "/b.png"]

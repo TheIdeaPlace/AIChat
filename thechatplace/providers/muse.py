@@ -24,9 +24,9 @@ from ..transcript import (Transcript, ChatMessage, USER, ASSISTANT, TOOL,
                           TOOL_RESULT, THINKING, ERROR, EVENT, COMPACTION)
 from ..ui_text import last_message_line
 from .base import Snapshot, SessionCapabilities
-from . import muse_changes, muse_input, muse_rawlog, muse_subagents, muse_usage
+from . import muse_changes, muse_rawlog, muse_subagents, muse_usage
 from .muse_connection import (ExecutionConnection, HistoryConnection, ManagedMuseConnection, MuseHistoryError,
-                              MuseRequestError, MuseRequestTooLarge)
+                              MuseRequestError, MuseRequestTooLarge, MuseSendUncertain)
 
 
 def _text(value):
@@ -1102,9 +1102,9 @@ class MuseOwnedChats:
             if saved.get("command_id") == key:
                 raise MuseHistoryError("That command was already submitted. Refresh the chat instead of sending it again.")
             parts = self._input(record, str(text))
-            # A MuseInput's images, fitted to Muse Code's limit (build_input);
-            # one still too large is refused by the connection before it's
-            # written (MuseRequestTooLarge, below).
+            # A MuseInput's images, fitted to Muse Code's limit (muse_input's
+            # build_input); one still too large is refused by the connection
+            # before it's written (MuseRequestTooLarge, below).
             parts += list(getattr(text, "images", ()))
             command = {"command_id": key, "turn_id": "", "state": "submitting"}
             self._remember(record, command, required=True)
@@ -1131,17 +1131,18 @@ class MuseOwnedChats:
                                            "with Insert Command or Skill.") from None
                 raise
             except Exception:
+                # Written, then lost: it may have gone (#701).
                 command = {**command, "state": "unknown"}
                 self._in_flight[record.cli_session_id] = command
                 self._remember(record, command)
-                raise
+                raise MuseSendUncertain() from None
             if (not isinstance(result, dict) or result.get("commandId") != key
                     or result.get("status") != "accepted" or not _identity(result.get("turnId"))
                     or result.get("disposition") != "started" or result.get("startedNewTurn") is not True):
                 command = {**command, "state": "unknown"}
                 self._in_flight[record.cli_session_id] = command
                 self._remember(record, command)
-                raise MuseHistoryError("Muse Code didn't confirm a new running turn. Check the chat before sending again.")
+                raise MuseSendUncertain()  # it went: what came of it isn't known
             command = {**command, "state": "running", "turn_id": result["turnId"]}
             self._in_flight[record.cli_session_id] = command
             self._remember(record, command)

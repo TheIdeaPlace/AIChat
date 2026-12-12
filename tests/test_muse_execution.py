@@ -1524,3 +1524,24 @@ def test_a_steer_too_large_to_go_is_refused_and_forgotten(owned):
         owned.steer(own, "x")
     assert "too large" in str(error.value) and "didn't confirm" not in str(error.value)
     assert not own.provider_options["muse_command"].get("steers")
+
+
+def test_a_send_muse_code_couldnt_confirm_says_it_may_have_gone(owned):
+    """Not a refusal: it may have reached Muse Code, and the error says so,
+    so the window knows not to put its images back (#701)."""
+    from thechatplace.providers.muse_connection import MuseSendUncertain
+    own = record(owned)
+    forward = owned.execution.request
+
+    def lost(method, params, *, limit=None):
+        if method == "turn/start":
+            raise RuntimeError("the connection went")
+        return forward(method, params)
+    owned.execution.request = lost
+    with pytest.raises(MuseSendUncertain):
+        owned.send(own, "Synthetic question")
+
+
+def test_the_provider_doesnt_import_what_it_doesnt_use():
+    from thechatplace.providers import muse
+    assert "muse_input" not in vars(muse)

@@ -56,14 +56,18 @@ class LongCodexInput(str):
         return value
 
 
+#: As many attachments (and skills) as one Codex message takes.
+MAX_ATTACHMENTS = 20
+
+
 def build_input(text, paths=(), *, skills=(), allow_long=False):
     """Assemble a message's text, attachment lines and native parts.
 
     ``allow_long``: an assembled message over the send limit (attachment
     lines included) comes back as a LongCodexInput instead of being
     refused, for the caller to hand over in a file."""
-    if not isinstance(text, str) or len(paths) + len(skills) > 20:
-        raise ValueError('Choose at most 20 attachments.')
+    if not isinstance(text, str) or len(paths) + len(skills) > MAX_ATTACHMENTS:
+        raise ValueError(f'Choose at most {MAX_ATTACHMENTS} attachments.')
     lines, parts = [text.strip()] if text.strip() else [], []
     for supplied in paths:
         path = Path(supplied).resolve(strict=True)

@@ -41,8 +41,13 @@ MESSAGE_ROOM = 64 * 1024
 #: (a JPEG copy of a screenshot is a fraction of its PNG), then scaled down.
 SHRINK_SCALES = (1.0, 0.75, 0.5, 0.35)
 #: What can be re-saved smaller as a still image without losing anything you
-#: meant to show (a GIF may move).
+#: meant to show (a GIF may move), if the window can read it: its shrinker's
+#: ``can_shrink(kind)`` says (this wx reads no WebP, #701).
 SHRINKABLE = ("image/png", "image/jpeg", "image/webp")
+
+
+def _can(kind, can_shrink) -> bool:
+    return kind in SHRINKABLE and (can_shrink is None or bool(can_shrink(kind)))
 
 
 class MuseInput(str):
@@ -85,13 +90,13 @@ def _image_kind(path: str):
     return sniffed_type(path) if media_type(path) else None
 
 
-def _inline(kind, size, budget, shrinking) -> bool:
+def _inline(kind, size, budget, shrinking, can_shrink=None) -> bool:
     """Whether an image goes in the message itself (else for Muse to read):
     one that fits alone, or one that can be made smaller."""
-    return bool(kind) and (size <= budget or (shrinking and kind in SHRINKABLE))
+    return bool(kind) and (size <= budget or (shrinking and _can(kind, can_shrink)))
 
 
-def _over(paths, text):
+def _over(paths, text, can_shrink=None):
     """(the images that would go in the message, together, the budget, and
     whether any of them can be made smaller)."""
     budget, total, shrinkable = _budget(text), 0, False
@@ -101,24 +106,24 @@ def _over(paths, text):
             size = encoded_length(os.path.getsize(supplied))
         except OSError:
             continue
-        if _inline(kind, size, budget, True):
+        if _inline(kind, size, budget, True, can_shrink):
             total += size
-            shrinkable = shrinkable or kind in SHRINKABLE
+            shrinkable = shrinkable or _can(kind, can_shrink)
     return total, budget, shrinkable
 
 
-def will_shrink(paths, text: str = "") -> bool:
+def will_shrink(paths, text: str = "", can_shrink=None) -> bool:
     """Whether sending ``paths`` with ``text`` makes images smaller: over the
     limit, with one that can be (#701)."""
-    total, budget, shrinkable = _over(paths, text)
+    total, budget, shrinkable = _over(paths, text, can_shrink)
     return total > budget and shrinkable
 
 
-def too_large_note(paths, text: str = "") -> str:
+def too_large_note(paths, text: str = "", can_shrink=None) -> str:
     """Said when the images that would go in a Muse Code message (not those
     too large that go for Muse to read), with ``text``, are over its limit,
     so you know before you send; "" when they fit."""
-    total, budget, shrinkable = _over(paths, text)
+    total, budget, shrinkable = _over(paths, text, can_shrink)
     if total <= budget:
         return ""
     then = ("so the largest will be sent smaller if they can be." if shrinkable else
@@ -136,6 +141,7 @@ def build_input(text: str, paths=(), *, shrink=None) -> MuseInput:
     if not isinstance(text, str) or len(paths) > MAX_ATTACHMENTS:
         raise ValueError(f"Choose at most {MAX_ATTACHMENTS} attachments.")
     budget = _budget(text)
+    can_shrink = getattr(shrink, "can_shrink", None)
     if budget < 0:
         raise ValueError(f"This message's text is {_megabytes(_text_size(text))}, more than the "
                          f"{_megabytes(MUSE_INPUT_LIMIT)} Muse Code takes in one message. "
@@ -147,7 +153,7 @@ def build_input(text: str, paths=(), *, shrink=None) -> MuseInput:
             raise ValueError("An attachment is not a file.")
         kind = _image_kind(str(path))
         size = encoded_length(os.path.getsize(path))
-        if _inline(kind, size, budget, shrink is not None):
+        if _inline(kind, size, budget, shrink is not None, can_shrink):
             # Read only if it's sent as it is: one made smaller, or read
             # instead, never is (#701).
             images.append({"path": path, "kind": kind, "size": size, "data": None,
@@ -157,7 +163,7 @@ def build_input(text: str, paths=(), *, shrink=None) -> MuseInput:
             # smaller: Muse reads it with its file tool.
             others.append(path)
     try:
-        shrunk, read_instead = _fit(images, budget, shrink)
+        shrunk, read_instead = _fit(images, budget, shrink, can_shrink)
     finally:
         forget = getattr(shrink, "forget", None)
         if callable(forget):
@@ -181,7 +187,7 @@ def build_input(text: str, paths=(), *, shrink=None) -> MuseInput:
     return MuseInput("\n\n".join(lines), parts, typed=text, attached=paths, shrunk=shrunk)
 
 
-def _fit(images, budget, shrink):
+def _fit(images, budget, shrink, can_shrink=None):
     """Plan ``images`` to fit ``budget`` together, the largest first and only
     as many as need it: (how many were made smaller, the paths of those that
     go for Muse to read instead). Raises ValueError if they can't fit."""
@@ -192,7 +198,7 @@ def _fit(images, budget, shrink):
         raise ValueError(f"These images are {_megabytes(total)} together, more than the "
                          f"{_megabytes(MUSE_INPUT_LIMIT)} Muse Code takes in one message. "
                          "Send some of them in another message.")
-    smaller, stuck = set(), {i for i, image in enumerate(images) if image["kind"] not in SHRINKABLE}
+    smaller, stuck = set(), {i for i, image in enumerate(images) if not _can(image["kind"], can_shrink)}
     for scale in SHRINK_SCALES:
         for index in sorted(range(len(images)), key=lambda i: -images[i]["size"]):
             if total <= budget:
