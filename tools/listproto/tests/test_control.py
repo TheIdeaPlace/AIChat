@@ -143,20 +143,23 @@ def test_with_the_hold_a_reload_after_rows_drops_them(make):
 # -- the chat a menu command acts on ------------------------------------------------
 
 
-def test_a_menu_bar_command_acts_on_the_chat_you_opened_the_menu_on(make):
+def test_a_menu_bar_command_acts_on_the_chat_you_opened_the_menu_on(make, monkeypatch):
     """#826 with live rows: Alt+V, your chat goes while the menu is open; the
     row you're on is now another chat, and the command still acts on yours.
     The tick after the command ends it."""
+    from listcontrol import menumode
     lst = make()
     lst.update(rows("a", "b", "c", "d"))
     on_row(lst, 2)
     assert lst.command_key() == "c"
+    monkeypatch.setattr(menumode, "in_menu_mode", lambda: True)  # as Windows says, menu up
     menu_mode(lst, True)
-    menu_opened(lst)
     lst.update(rows("a", "b", "d"))
+    menu_opened(lst)                  # a drop-down opened after the rows moved
     assert lst.focused_key != "c"
     assert lst.command_key() == "c"
     menu_closed(lst)
+    monkeypatch.setattr(menumode, "in_menu_mode", lambda: False)
     menu_mode(lst, False)
     assert lst.command_key() == "c"   # the command runs now
     lst._tick(None)
@@ -383,3 +386,44 @@ def test_an_unannounced_rewrite_gets_a_new_row_object(make):
     measure.pump(0.3)
     assert lst.held is None and lst.backing.window.GetString(1) == "c, working"
     assert acc.GetChild(2)[1] is not before
+
+
+@windows_only
+def test_a_context_menu_command_that_moves_a_held_row_writes_it_once(make, monkeypatch):
+    """The review of c90c8245, finding 1: the command runs inside PopupMenu,
+    after the menu is gone; its update writes the held row, once."""
+    lst = make()
+    lst.update(rows("a", "b", "c", "d", "e"))
+    on_row(lst, 2)
+    lst.update([Row(k, f"{k}, new" if k == "c" else k) for k in "abcde"])
+    assert lst.held == "c"
+
+    def popup(_menu):
+        lst.update([Row(k, f"{k}, new" if k == "c" else k) for k in "acde"])  # Hide "b"
+        return True
+    monkeypatch.setattr(lst.backing.window, "PopupMenu", popup)
+    import win_events
+    with win_events.ProcessRecorder() as rec:
+        measure.pump(0.2)
+        rec.heard.clear()
+        lst.popup_menu(wx.Menu())
+        measure.pump(0.4)
+    assert lst.held is None and lst.backing.window.GetString(1) == "c, new"
+    assert _child_focus(rec) == [2], rec.heard
+
+
+@windows_only
+def test_after_a_real_menu_only_the_first_update_writes_the_held_row(make):
+    """The review of c90c8245, finding 3: a reply streaming into your row
+    just after a menu holds again after the first write."""
+    lst = make()
+    lst.update(rows("a", "b", "c"))
+    on_row(lst, 1)
+    lst.update([Row("a", "a"), Row("b", "b, 1"), Row("c", "c")])
+    assert lst.held == "b"
+    menu_mode(lst, True)
+    menu_mode(lst, False)
+    lst.update([Row("a", "a"), Row("b", "b, 2"), Row("c", "c")])
+    assert lst.held is None and lst.backing.window.GetString(1) == "b, 2"
+    lst.update([Row("a", "a"), Row("b", "b, 3"), Row("c", "c")])
+    assert lst.held == "b" and lst.backing.window.GetString(1) == "b, 2"

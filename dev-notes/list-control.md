@@ -510,15 +510,17 @@ close that never comes) and one that ended under a dialog the command opened (a 
 first then acted on the neighbour). So the capture is its own small state machine
 (`listcontrol/target.py`, tested without a window in `tests/test_target.py`):
 
-- **Captured** when a menu starts with no menu already open, so a stale capture can't carry into the
-  next menu.
-- **Lasts** until the command has finished: the list's next timer tick with no menu open and the
-  list's window active with the focus in it, with no modal dialog. A dialog the command opens keeps
-  it. Arrowing to another row ends it at once (no menu can be open then); the list losing the focus
-  doesn't.
+- **Captured** when a menu starts afresh: not a drop-down or submenu of the menu still open, or
+  starting after the last menu was over (Escape, then Alt+F before the tick, captures again).
+- **Lasts** until the command has finished: the list's next timer tick with no menu open and no
+  dialog of the command's up (no other modal wx dialog, and on Windows the list's window active, which
+  also covers a native message box). A dialog the command opens keeps it. Arrowing to another row
+  ends it at once (no menu can be open then); the list losing the focus, or being emptied by a
+  reload, doesn't. A command reads it as it runs, not from a CallAfter.
 - **A held row** is written once a real menu (menu mode, or a context menu) is over: by the first
-  update after it, usually the command's own, wherever that update puts the row; or at the capture's
-  end if no update came. A menu shortcut key alone writes nothing.
+  update after it, usually the command's own (a context menu's runs inside PopupMenu, with menu mode
+  already off), wherever that update puts the row; or at the capture's end if no update came. Later
+  updates hold as usual. A menu shortcut key alone writes nothing.
 - Where Windows' menu mode can't be read (Linux), wx's balanced menu-open and close say a menu is
   open, with a 60-second failsafe. **A Mac's menu bar isn't watched**: it sends menu-open with no
   close when it checks items, so a Mac menu-bar command acts on the row you're on. Context menus are

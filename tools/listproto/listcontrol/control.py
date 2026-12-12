@@ -179,8 +179,9 @@ class AccessibleList:
         change live under a menu, so the row selected when the command runs
         may be another chat's (#826). The chat may no longer be in the list
         (it went while the menu was open): a command says so rather than act
-        on another. Not on a Mac's menu bar, which isn't watched
-        (``target``)."""
+        on another. Read it as the command runs, not from a CallAfter or a
+        CallLater, by when the capture has ended. Not on a Mac's menu bar,
+        which isn't watched (``target``)."""
         return self.target.key if self.target.active else self.focused_key
 
     def _menu_mode_now(self) -> bool:
@@ -190,8 +191,9 @@ class AccessibleList:
         """No dialog of a command's is up: no modal wx dialog, and on Windows
         (where a native message box is invisible to wx) the list's window is
         the active one."""
-        if any(isinstance(w, wx.Dialog) and w.IsModal() for w in wx.GetTopLevelWindows()):
-            return False
+        if any(isinstance(w, wx.Dialog) and w.IsModal() and w is not self._top
+               for w in wx.GetTopLevelWindows()):
+            return False  # not the list's own window, if that's a modal dialog
         return bool(self._top) and (self._top.IsActive() if menumode.KNOWN else True)
 
     def row(self, key: Hashable) -> Optional[Row]:
@@ -221,7 +223,11 @@ class AccessibleList:
         if state.busy_text and not was_busy:
             self._wanted = []
             self.held = None
-            self.backing.fill([], None)
+            self._applying = True  # emptying it isn't you arrowing (a menu's capture stays)
+            try:
+                self.backing.fill([], None)
+            finally:
+                self._applying = False
         if bool(state.busy_text) != was_busy:
             self.backing.state_changed()
 
@@ -289,8 +295,9 @@ class AccessibleList:
             # A real menu is over: any update now (its command's own, usually)
             # writes the held row, once, wherever the update puts it. Left to
             # the capture's end just after, it was a second report of the same
-            # row (bld03's step 22).
+            # row (bld03's step 22). Only the first: later updates hold again.
             write = True
+            self.target.wrote()
         backing = self.backing
         # Only while its window is the active one. On Windows has_focus is
         # already false then (GetFocus is the dialog's control, or nothing);
@@ -397,6 +404,8 @@ class AccessibleList:
         if on:
             self.target.menu_mode_started(self.focused_key, self._menu_mode_now())
             _log(f"target {self.target.key!r}")
+        else:
+            self.target.menu_mode_ended()
         if self.policy.hold_during_menus:
             self.menus.menu_mode(on)
         self._start_ticking()
@@ -417,10 +426,10 @@ class AccessibleList:
             release = (self._dialog_release() if menumode.KNOWN else None) or self.menus.tick()
             if release is not None:
                 self._release(release)
-        real = self.target.tick(mode, self._ready())
-        if real is not None:
-            _log(f"target ended (real={real}) held={self.held!r}")
-            if real and self.held is not None and not self.policy.hold_during_menus:
+        write = self.target.tick(mode, self._ready())
+        if write is not None:
+            _log(f"target ended (write={write}) held={self.held!r}")
+            if write and self.held is not None and not self.policy.hold_during_menus:
                 # A real menu is over with no update since: the row you're on
                 # is written now (acceptance proposal 1 of bld01).
                 self._apply(self._wanted, Landing(), frozenset(), write=True)

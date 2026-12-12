@@ -104,11 +104,35 @@ def test_a_context_menu():
     t.popup(True, "c", menu_mode_on=False)
     t.menu_mode_started("d", menu_mode_on=True)   # its menu mode
     assert t.key == "c" and t.real
+    assert not t.command_running(True)             # the menu is up
     assert t.tick(False, True) is None             # PopupMenu hasn't returned
-    assert t.command_running(False) is False       # popups still counted
-    t.popup(False)
+    # Its command runs inside PopupMenu with menu mode off: an update now
+    # writes the held row (the review of c90c8245, finding 1).
     assert t.command_running(False)
-    assert t.tick(False, True) is True
+    t.wrote()
+    assert not t.command_running(False)            # once
+    t.popup(False)
+    assert t.tick(False, True) is False            # written already
+
+
+def test_the_held_row_is_written_once_after_a_real_menu():
+    t = windows()
+    t.menu_mode_started("c", menu_mode_on=True)
+    assert t.command_running(False)
+    t.wrote()
+    assert not t.command_running(False)            # a streamed piece next holds as usual
+    assert t.tick(False, True) is False
+
+
+def test_a_menu_starting_after_the_last_ended_captures_afresh():
+    """Escape, then Alt+F before the tick (the review of c90c8245, finding 4)."""
+    t = windows()
+    t.menu_mode_started("a", menu_mode_on=True)
+    t.menu_mode_ended()
+    t.wx_menu_opened("x", menu_mode_on=True)       # Alt+F: a drop-down, in menu mode
+    assert t.key == "x"
+    t.menu_mode_started("y", menu_mode_on=True)    # its late menu-start event
+    assert t.key == "x"
 
 
 def test_wx_menus_keep_it_where_menu_mode_cant_be_read():
