@@ -38,7 +38,7 @@ class _ListCtrlBase(Backing):
         self.acc = accessible.install(self.window, self)
         owner = self.owner
         self.window.Bind(wx.EVT_LIST_ITEM_FOCUSED, lambda e: (e.Skip(), owner._user_moved()))
-        self.window.Bind(wx.EVT_KILL_FOCUS, lambda e: (e.Skip(), owner._user_moved()))
+        self.window.Bind(wx.EVT_KILL_FOCUS, lambda e: (e.Skip(), owner._user_moved(arrowed=False)))
         self.window.Bind(wx.EVT_LIST_ITEM_ACTIVATED, lambda e: owner._activated())
 
     def _fit_column(self, event):

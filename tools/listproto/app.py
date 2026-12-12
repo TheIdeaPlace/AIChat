@@ -201,15 +201,24 @@ class ProtoFrame(wx.Frame):
 
     def _opened(self, key):
         chat = self.chats.get(key)
-        if chat is not None:
-            self.SetStatusText(f"Opened {chat.title}")
+        if chat is None:
+            return
+        if chat.key not in self.order:
+            # It went while the menu was open: say so; never open another.
+            self.SetStatusText(f"{chat.title} isn't in the list any more")
+            return
+        self.SetStatusText(f"Opened {chat.title}")
 
     def _hide(self):
         chat = self.target()
-        if chat is not None and chat.key in self.order:
-            self.order.remove(chat.key)
-            self.SetStatusText(f"Hid {chat.title}")
-            self.push()
+        if chat is None:
+            return
+        if chat.key not in self.order:
+            self.SetStatusText(f"{chat.title} isn't in the list any more")
+            return
+        self.order.remove(chat.key)
+        self.SetStatusText(f"Hid {chat.title}")
+        self.push()
 
     def later(self, fn, ms: int = DELAY_MS):
         """``fn`` after ``ms``, as a live update comes. Measuring

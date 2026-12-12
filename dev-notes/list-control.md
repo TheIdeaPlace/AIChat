@@ -212,7 +212,8 @@ messages.set_description("working")                # never the name
   - `focused_key`, `selected_key`, `row(key)`, `rows` (as last given), `shown_rows()` (as shown,
     with a held row as it was).
   - `command_key()`: the chat a command acts on: the one you were on when its menu (or shortcut
-    key) opened, while that menu lasts; otherwise the row you're on (#826).
+    key) started, until its command has finished (a dialog it opens included); otherwise the row
+    you're on (#826). It may be a chat no longer in the list. Not on a Mac's menu bar.
   - `focus()`: focus into the list unless it's there.
   - `popup_menu(menu)`: a context menu, with the chat you're on captured for its command (and
     updates held while it's open, under `hold_during_menus`). The menu bar's menus are tracked through the window's EVT_MENU_OPEN and EVT_MENU_CLOSE, except on a Mac, which sends
@@ -495,11 +496,33 @@ Decided after bld03's acceptance test (2026-12-12), made for bld04:
    the change from what was given before is told once, as a name change.
 2. **Rows change live while a menu is open**, as Windows' own list box does (bld03's step 14: JAWS read
    the chat that went, because we held the removal). `Policy.hold_during_menus` is now off by default;
-   the hold machinery stays, for a policy that wants it and to know when a menu is over. #826's safety
-   moves to the command: the list captures the chat you're on as a menu opens (a drop-down, a context
-   menu, a menu item's shortcut key, or Windows' menu mode), and a command asks `command_key()` for the
-   chat to act on, not the row selected when it runs. The capture ends when the menu does (the timer
-   tick after the command, or the moment a context menu returns).
+   the menu hold (`hold.py`) is fed only under that policy. #826's safety moves to the command: the
+   list captures the chat you're on as a menu starts (a drop-down, a context menu, a menu item's
+   shortcut key, or Windows' menu mode), and a command asks `command_key()` for the chat to act on,
+   not the row selected when it runs. A command finding that chat gone says so; it never acts on
+   another.
+
+### The command target, its own design (bld04's review)
+
+The first cut kept the capture on the menu hold, and the review counted five local fixes to the hold
+since its redesign, with two more cases found: a capture that outlived its menu (a menu shortcut's
+close that never comes) and one that ended under a dialog the command opened (a command that asks
+first then acted on the neighbour). So the capture is its own small state machine
+(`listcontrol/target.py`, tested without a window in `tests/test_target.py`):
+
+- **Captured** when a menu starts with no menu already open, so a stale capture can't carry into the
+  next menu.
+- **Lasts** until the command has finished: the list's next timer tick with no menu open and the
+  list's window active with the focus in it, with no modal dialog. A dialog the command opens keeps
+  it. Arrowing to another row ends it at once (no menu can be open then); the list losing the focus
+  doesn't.
+- **A held row** is written once a real menu (menu mode, or a context menu) is over: by the first
+  update after it, usually the command's own, wherever that update puts the row; or at the capture's
+  end if no update came. A menu shortcut key alone writes nothing.
+- Where Windows' menu mode can't be read (Linux), wx's balanced menu-open and close say a menu is
+  open, with a 60-second failsafe. **A Mac's menu bar isn't watched**: it sends menu-open with no
+  close when it checks items, so a Mac menu-bar command acts on the row you're on. Context menus are
+  watched everywhere.
 
 ### The menu hold, redesigned (after the third local fix)
 

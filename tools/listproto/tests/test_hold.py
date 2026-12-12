@@ -164,22 +164,3 @@ def test_state_names():
     h.menu_opened()
     assert h.state == MENU
 
-
-def test_real_is_a_menu_whose_release_writes_the_held_row():
-    """``real``: a menu command's own update can write the held row once,
-    rather than leaving it to the release just after (bld03's step 22)."""
-    h, _ = hold()
-    assert not h.real
-    h.menu_opened()            # an accelerator's menu-open alone
-    assert not h.real
-    h.menu_mode(True)
-    assert h.real
-    h.menu_mode(False)
-    assert h.real              # the command runs before the tick
-    h.tick()
-    assert not h.real
-    h.popup(True)
-    assert h.real
-    h.popup(False)
-    h.tick()
-    assert not h.real

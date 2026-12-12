@@ -9,6 +9,10 @@ flags. Two states:
 - **Idle.** Updates are written as they come.
 - **Menu.** A menu is over the list: updates wait (#826), merged into one.
 
+Used only under ``Policy.hold_during_menus``, off by default since bld03:
+rows are live under menus, and the chat a command acts on is
+``target.CommandTarget``'s.
+
 It enters Menu when wx says a menu opened (EVT_MENU_OPEN: a drop-down, a
 context menu, or a menu item's accelerator key, which Windows announces as a
 menu opening) or Windows' menu mode starts (the menu bar, F10 with no
@@ -121,12 +125,6 @@ class MenuHold:
     @property
     def holding(self) -> bool:
         return self.state == MENU
-
-    @property
-    def real(self) -> bool:
-        """A real menu (Windows' menu mode, or a context menu) was seen in
-        this hold: its release will write the row you're on even if held."""
-        return self.state == MENU and self._real
 
     def _enter(self) -> None:
         if self.state == IDLE:

@@ -25,12 +25,6 @@ KEEPS_YOURS = {"add-above", "remove-above", "filter", "status", "stream", "annou
                "unfilter", "sort", "unsort", "description", "below", "dialog", "held-dialog"}
 
 
-@pytest.fixture(scope="module")
-def app():
-    application = wx.App()
-    yield application
-
-
 def _generic_off_windows(backing):
     return backing.startswith("listctrl") and wx.Platform != "__WXMSW__"
 

@@ -136,7 +136,7 @@ class DataViewBacking(Backing):
                 self._forward = _Forward(self.window, target, self)
                 self.window.SetAccessible(self._forward)
         self.container.Bind(dv.EVT_DATAVIEW_SELECTION_CHANGED, lambda e: (e.Skip(), owner._user_moved()))
-        self.window.Bind(wx.EVT_KILL_FOCUS, lambda e: (e.Skip(), owner._user_moved()))
+        self.window.Bind(wx.EVT_KILL_FOCUS, lambda e: (e.Skip(), owner._user_moved(arrowed=False)))
         self.container.Bind(dv.EVT_DATAVIEW_ITEM_ACTIVATED, lambda e: owner._activated())
 
     def row_at(self, index: int) -> Optional[Row]:

@@ -143,7 +143,9 @@ class ListAccessible(wx.Accessible):
         by deleting and inserting it): the next question gets a new object,
         as Windows' own list box gives a new row. Kept, NVDA took the rewritten
         row for the one it had and said nothing (bld02's acceptance test,
-        step 6)."""
+        step 6). Not for an announced rewrite: that keeps its object and is
+        told as a name change, since a new one left NVDA's say-line reading
+        "blank" (bld03's step 6, the owner's decision after it)."""
         self._objects.pop(key, None)
 
     def forget_rows(self, keys) -> None:

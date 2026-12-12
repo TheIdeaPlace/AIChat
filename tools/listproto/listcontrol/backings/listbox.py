@@ -60,7 +60,7 @@ class ListBoxBacking(Backing):
         self.acc = accessible.install(self.window, self, row_objects=self.row_objects,
                                       focus_self=not self.row_objects)
         self.window.Bind(wx.EVT_LISTBOX, lambda e: (e.Skip(), owner._user_moved()))
-        self.window.Bind(wx.EVT_KILL_FOCUS, lambda e: (e.Skip(), owner._user_moved()))
+        self.window.Bind(wx.EVT_KILL_FOCUS, lambda e: (e.Skip(), owner._user_moved(arrowed=False)))
         self.window.Bind(wx.EVT_LISTBOX_DCLICK, lambda e: owner._activated())
         self.window.Bind(wx.EVT_CHAR_HOOK, self._key)
 
@@ -157,8 +157,10 @@ class ListBoxBacking(Backing):
             lb.Insert(plan.rows[i].text, i)
             self.rows.insert(i, plan.rows[i])
         self.rows = list(plan.rows)
+        rewrote_focus = False
         for i in plan.changed:
             if lb.GetString(i) != plan.rows[i].text:
+                rewrote_focus = rewrote_focus or (i == plan.focus and lb.GetSelection() == i)
                 announced = announce_focused and i == plan.focus
                 # An announced change keeps the row's object (NVDA held the
                 # old one and its say-line read "blank" when it was replaced,
@@ -166,7 +168,9 @@ class ListBoxBacking(Backing):
                 self._set_row_text(i, plan.rows[i].text, renew=not announced)
                 if announced:
                     notify(lb, wx.ACC_EVENT_OBJECT_NAMECHANGE, i + 1)
-        fired = self._select_row(plan.focus)
+        # Rewriting the selected row reselects it, which reports focus on it
+        # at its place now: P5's report would be a second.
+        fired = self._select_row(plan.focus) or rewrote_focus
         if (not fired and plan.focus_renumbered and report_renumber
                 and STEADY_IDS not in self.caps and self.has_focus()):
             # P5: your row's child id changed and Windows said nothing.

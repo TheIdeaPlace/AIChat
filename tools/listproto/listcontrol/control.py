@@ -12,9 +12,11 @@ events. What every list used to do for itself is here, once:
   held as it was until you leave it, as the messages list holds a growing
   reply (#799), or until a menu or dialog over the list is done. Announced
   once instead when the list's ``Policy`` or the update says so.
-- **Menus** (``hold.MenuHold``). While a menu is over the list, updates wait,
-  and what waited is written once the menu is done and its command has run
-  (#826), with the held row written then too after a real menu.
+- **Menus.** Rows change live under a menu, as in Windows' own list box. A
+  command acts on the chat you were on as its menu started (``command_key``,
+  ``target.CommandTarget``, #826), and a held row is written once a real menu
+  is over. Holding rows while a menu is open (``hold.MenuHold``) is a policy,
+  off by default since bld03.
 - **Loading.** ``set_busy`` says the rows are coming as the list's own state,
   without a placeholder row, and without a focus report on a row that isn't
   there, which a screen reader reads late as whatever real row 1 is by then
@@ -40,8 +42,9 @@ from .backings import BACKINGS
 from .backings.base import IS_MAC, QUIET_REWRITE
 from .hold import MENU_HOLD_MAX_S, MenuHold, Release
 from .model import KEEP, Landing, ListState, Plan, Row, plan
+from .target import CommandTarget
 
-#: How often the list's timer looks at the menu hold while it's holding.
+#: How often the list's timer looks at menus while one may be open.
 MENU_TICK_MS = 50
 
 
@@ -55,10 +58,11 @@ class Policy:
       (read once).
     - ``renumber``: rows come or go above yours. "report" (focus reported on
       its new place once, 0.6.7 P5) or "silent" (as Windows' own list does).
-    - ``hold_during_menus``: rows wait while a menu is open. Off by default:
-      the owner's decision after bld03 is that rows change live under a menu,
-      as Windows' own list box does, and #826's safety comes from the command
-      acting on the chat captured as the menu opened (``command_key``).
+    - ``hold_during_menus``: rows wait while a menu is open (``MenuHold``).
+      Off by default: the owner's decision after bld03 is that rows change
+      live under a menu, as Windows' own list box does, and #826's safety
+      comes from the command acting on the chat captured as the menu started
+      (``command_key``), which happens under either policy.
     """
     focused_row: str = "quiet"
     renumber: str = "report"
@@ -88,10 +92,10 @@ class AccessibleList:
         #: Whatever waits for the menu hold: rows and a state.
         self._queued = None
         self._queued_state: Optional[ListState] = None
+        #: Fed only under ``hold_during_menus``.
         self.menus = MenuHold()
-        #: The row you were on as a menu (or a menu item's shortcut key) opened:
-        #: what a command chosen from it acts on, whatever moves under it (#826).
-        self.menu_key: Hashable = None
+        #: The chat a menu's command acts on (#826).
+        self.target = CommandTarget(watch_wx=not menumode.KNOWN)
         self._timer = wx.Timer()
         self._timer.Bind(wx.EVT_TIMER, self._tick)
         self._applying = False
@@ -170,16 +174,25 @@ class AccessibleList:
 
     def command_key(self) -> Hashable:
         """The chat a command should act on: the one you were on when the
-        menu (or a shortcut key) that runs it opened, if one did; else the row
-        you're on. Rows change live under a menu, so the row selected when
-        the command runs may be another chat's (#826)."""
-        return self.menu_key if self.menu_key is not None else self.focused_key
+        menu (or shortcut key) that runs it started, until the command has
+        finished, a dialog it opens included; else the row you're on. Rows
+        change live under a menu, so the row selected when the command runs
+        may be another chat's (#826). The chat may no longer be in the list
+        (it went while the menu was open): a command says so rather than act
+        on another. Not on a Mac's menu bar, which isn't watched
+        (``target``)."""
+        return self.target.key if self.target.active else self.focused_key
 
-    def _capture(self) -> None:
-        """A menu is starting: remember the row you're on, once per menu."""
-        if not self.menus.holding:
-            self.menu_key = self.focused_key
-            _log(f"menu captured {self.menu_key!r}")
+    def _menu_mode_now(self) -> bool:
+        return menumode.in_menu_mode() if menumode.KNOWN else False
+
+    def _ready(self) -> bool:
+        """No dialog of a command's is up: no modal wx dialog, and on Windows
+        (where a native message box is invisible to wx) the list's window is
+        the active one."""
+        if any(isinstance(w, wx.Dialog) and w.IsModal() for w in wx.GetTopLevelWindows()):
+            return False
+        return bool(self._top) and (self._top.IsActive() if menumode.KNOWN else True)
 
     def row(self, key: Hashable) -> Optional[Row]:
         """The row for ``key`` as last given (waiting for a menu included)."""
@@ -271,12 +284,12 @@ class AccessibleList:
                write: bool = False) -> Plan:
         """``write``: hold nothing, not even the row you're on
         (``write_held``, or a menu that's done)."""
-        if (not write and self.menus.real and menumode.KNOWN
-                and not menumode.in_menu_mode()):
-            # A real menu is over and its command is running (its update comes
-            # before the tick that ends the hold). The release would write the
-            # held row just after this, a second report of the same row; with
-            # rows live under menus, it's written once, now (bld03's step 22).
+        if (not write and not self.policy.hold_during_menus and menumode.KNOWN
+                and self.target.command_running(menumode.in_menu_mode())):
+            # A real menu is over: any update now (its command's own, usually)
+            # writes the held row, once, wherever the update puts it. Left to
+            # the capture's end just after, it was a second report of the same
+            # row (bld03's step 22).
             write = True
         backing = self.backing
         # Only while its window is the active one. On Windows has_focus is
@@ -321,7 +334,9 @@ class AccessibleList:
         # reset held, then Ctrl+6), the screen doesn't change, but the change
         # from what was given before is still told, once, as a name change.
         before_given = previous_given.get(result.focus_key)
+        # Not on a fill (a sort): its one focus report already reads the row.
         told_anyway = (not announce_focused and result.focus_key in announce
+                       and result.kind != "fill"
                        and not result.focus_moved_key and before_given is not None
                        and result.focus is not None
                        and before_given.text != result.rows[result.focus].text)
@@ -346,7 +361,8 @@ class AccessibleList:
     # -- the menu hold ------------------------------------------------------------------
 
     def _start_ticking(self) -> None:
-        if self.menus.holding and not self._timer.IsRunning() and self.backing.container:
+        if ((self.menus.holding or self.target.active) and not self._timer.IsRunning()
+                and self.backing.container):
             self._timer.Start(MENU_TICK_MS)
 
     def _menu_opened(self, event) -> None:
@@ -358,15 +374,19 @@ class AccessibleList:
             # after AppKit has closed the menu.
             return
         _log("menu opened")
-        self._capture()
-        self.menus.menu_opened()
+        self.target.wx_menu_opened(self.focused_key, self._menu_mode_now())
+        _log(f"target {self.target.key!r}")
+        if self.policy.hold_during_menus:
+            self.menus.menu_opened()
         self._start_ticking()
 
     def _menu_closed(self, event) -> None:
         event.Skip()
         if not IS_MAC:
             _log("menu closed")
-            self.menus.menu_closed()
+            self.target.wx_menu_closed()
+            if self.policy.hold_during_menus:
+                self.menus.menu_closed()
 
     def _menu_mode(self, on: bool, root=None) -> None:
         """Windows' menu mode started or ended (``menumode``), for a menu of
@@ -375,8 +395,10 @@ class AccessibleList:
             return
         _log(f"menu mode {'on' if on else 'off'}")
         if on:
-            self._capture()
-        self.menus.menu_mode(on)
+            self.target.menu_mode_started(self.focused_key, self._menu_mode_now())
+            _log(f"target {self.target.key!r}")
+        if self.policy.hold_during_menus:
+            self.menus.menu_mode(on)
         self._start_ticking()
 
     def _tick(self, _event) -> None:
@@ -386,14 +408,23 @@ class AccessibleList:
         if not self.backing.container:
             self._timer.Stop()
             return
-        if menumode.KNOWN:
-            self.menus.menu_mode(menumode.in_menu_mode())  # a missed event, caught
-        # The focus check at the tick is for native dialogs on Windows; off
-        # Windows a popup menu may leave wx with no focus while it's up.
-        release = (self._dialog_release() if menumode.KNOWN else None) or self.menus.tick()
-        if release is not None:
-            self._release(release)
-        if not self.menus.holding:
+        mode = self._menu_mode_now()
+        if self.policy.hold_during_menus and self.menus.holding:
+            if menumode.KNOWN:
+                self.menus.menu_mode(mode)  # a missed event, caught
+            # The focus check at the tick is for native dialogs on Windows; off
+            # Windows a popup menu may leave wx with no focus while it's up.
+            release = (self._dialog_release() if menumode.KNOWN else None) or self.menus.tick()
+            if release is not None:
+                self._release(release)
+        real = self.target.tick(mode, self._ready())
+        if real is not None:
+            _log(f"target ended (real={real}) held={self.held!r}")
+            if real and self.held is not None and not self.policy.hold_during_menus:
+                # A real menu is over with no update since: the row you're on
+                # is written now (acceptance proposal 1 of bld01).
+                self._apply(self._wanted, Landing(), frozenset(), write=True)
+        if not self.menus.holding and not self.target.active:
             self._timer.Stop()
 
     def _release(self, release: Release) -> None:
@@ -401,9 +432,6 @@ class AccessibleList:
         you're on is written even if held (acceptance proposal 1); after an
         accelerator's menu-open alone, it stays held (bld02's review)."""
         _log(f"release ({release.why}): write_held={release.write_held} held={self.held!r}")
-        # The menu's command has run by now (the tick comes after it): the
-        # captured chat is no longer the target.
-        self.menu_key = None
         if not self.backing.container:
             return
         state, self._queued_state = self._queued_state, None
@@ -418,16 +446,19 @@ class AccessibleList:
             self._settle()  # moved off a held row while the menu held it
 
     def popup_menu(self, menu: wx.Menu) -> None:
-        """A context menu over the list, with updates held while it's open.
-        A wx command chosen from it runs inside PopupMenu, on the row you
-        heard; the release comes at the next tick."""
-        self._capture()
-        self.menus.popup(True)
+        """A context menu over the list. A wx command chosen from it runs
+        inside PopupMenu, and acts on the chat you were on as it opened
+        (``command_key``); under ``hold_during_menus`` rows wait meanwhile."""
+        self.target.popup(True, self.focused_key, self._menu_mode_now())
+        if self.policy.hold_during_menus:
+            self.menus.popup(True)
         self._start_ticking()
         try:
             self.backing.window.PopupMenu(menu)
         finally:
-            self.menus.popup(False)
+            self.target.popup(False)
+            if self.policy.hold_during_menus:
+                self.menus.popup(False)
             # wx has run the command chosen by the time PopupMenu returns, and
             # the menu is gone: release now, not at the next tick. The trace
             # of bld02's step 14 showed JAWS reading the chat that went, as the
@@ -436,13 +467,17 @@ class AccessibleList:
 
     # -- events from the backing ------------------------------------------------------
 
-    def _user_moved(self) -> None:
+    def _user_moved(self, arrowed: bool = True) -> None:
+        """The backing's selection moved (``arrowed``), or the list lost the
+        focus."""
         if self._applying:
             return  # _apply reports the move once, at its end
         self.backing.caret_moved()
         if self.menus.holding:
             wx.CallAfter(self._focus_left_for_dialog)
         key = self.focused_key
+        if arrowed:
+            self.target.moved_to(key)  # no menu is open while you arrow
         if key != self._last_key:
             self._last_key = key
             if self._on_move is not None and key is not None:
