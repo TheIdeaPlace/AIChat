@@ -172,22 +172,30 @@ def _fit(images, budget, shrink):
             path, image = images[index]
             copy = shrink(str(path), scale)
             if not copy:
-                stuck.add(index)  # the toolkit can't read it
+                stuck.add(index)  # the toolkit can't read it (now)
                 continue
             data = base64.b64encode(copy).decode("ascii")
             if len(data) >= len(image["base64Data"]):
                 continue
             total -= len(image["base64Data"]) - len(data)
             image.update(mediaType="image/jpeg", base64Data=data)
+            # Named as the JPEG it now is; the text names it as you attached it.
+            image["clientRef"] = _client_ref(Path(path).stem + ".jpg") or image.get("clientRef")
+            if image["clientRef"] is None:
+                image.pop("clientRef")
             smaller.add(index)
-    read_instead = []
-    for index in sorted(stuck, key=lambda i: -size(i)):
+    # Still too large: what couldn't be made smaller enough, largest first,
+    # goes for Muse to read instead: a GIF, one the toolkit can't read, or
+    # one whose copies were never small enough (a well-compressed JPEG).
+    read_instead, read = [], set()
+    for index in sorted(range(len(images)), key=lambda i: (i not in stuck, -size(i))):
         if total <= budget:
             break
         total -= size(index)
         read_instead.append(images[index][0])
+        read.add(index)
     if total <= budget:
-        return len(smaller), read_instead  # those read instead were never made smaller
+        return len(smaller - read), read_instead
     raise ValueError(f"These images are too large for one Muse Code message, even made smaller "
                      f"({_megabytes(total)}; it takes {_megabytes(MUSE_INPUT_LIMIT)}). "
                      "Send some of them in another message.")

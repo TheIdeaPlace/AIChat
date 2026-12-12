@@ -670,7 +670,7 @@ def test_screenshots_too_large_together_are_sent_smaller_and_you_hear_so(world, 
     pictures = [png(tmp_path / f"Screenshot ({n}).png", size=40) for n in (12, 13, 14)]
     one = len(base64.b64encode(pictures[0].read_bytes()))
     monkeypatch.setattr(muse_input, "MUSE_INPUT_LIMIT", muse_input.MESSAGE_ROOM + 2 * one)
-    monkeypatch.setattr(image_shrink, "shrink_image", lambda path, scale: b"\xff\xd8\xff" + b"j" * 20)
+    monkeypatch.setattr(image_shrink, "Shrinker", lambda: (lambda path, scale: b"\xff\xd8\xff" + b"j" * 20))
     _attach(world, monkeypatch, pictures)
     assert any("smaller" in text for text in world.said)  # said when attached
     sent = []
@@ -739,8 +739,8 @@ def test_images_are_made_smaller_off_the_windows_thread_and_you_hear_so(world, t
     one = len(base64.b64encode(pictures[0].read_bytes()))
     monkeypatch.setattr(muse_input, "MUSE_INPUT_LIMIT", muse_input.MESSAGE_ROOM + 2 * one)
     shrunk = []
-    monkeypatch.setattr(image_shrink, "shrink_image",
-                        lambda path, scale: shrunk.append(path) or b"\xff\xd8\xff" + b"j" * 20)
+    monkeypatch.setattr(image_shrink, "Shrinker",
+                        lambda: (lambda path, scale: shrunk.append(path) or b"\xff\xd8\xff" + b"j" * 20))
     _attach(world, monkeypatch, pictures)
     queued = []
     monkeypatch.setattr(world.frame, "_codex_work", lambda action, done: queued.append((action, done)))
@@ -760,3 +760,116 @@ def test_attachments_given_back_never_pass_twenty(world, monkeypatch):
     kept = world.frame._attachments[key]
     assert len(kept) == 20 and kept[:15] == [f"C:/synthetic/sent {n}.png" for n in range(15)]
     assert any("again" in text for text in world.said)  # the ones left out are named
+
+
+# -- the attachment review, second round (#701): tests written before the fixes ------------
+
+def test_a_muse_chats_attachments_are_in_the_attachments_list(world, tmp_path, monkeypatch):
+    """Under the reply box, to arrow through and Delete, as Claude's and
+    Codex's are: unseen, they could go with the next message by surprise."""
+    from test_muse_input import png
+    put_in_case(world, "idle")
+    world.frame._open = world.owned
+    _attach(world, monkeypatch, [png(tmp_path / "Screenshot (12).png")])
+    assert world.frame.attach_list.IsShown()
+    assert world.frame.attach_list.GetString(0) == "Screenshot (12).png"
+
+
+def test_why_a_message_cant_be_sent_is_said_as_it_is(world, tmp_path, monkeypatch):
+    """Built on a worker, its refusal still reaches you in its own words,
+    not as a missing file (#701)."""
+    from test_muse_input import png
+    from thechatplace.providers import muse_input
+    put_in_case(world, "idle")
+    _attach(world, monkeypatch, [png(tmp_path / "Screenshot (12).png")])
+
+    def refuse(*args, **kwargs):
+        raise ValueError("These images are too large for one Muse Code message, even made smaller.")
+    monkeypatch.setattr(muse_input, "build_input", refuse)
+    world.said.clear()
+    world.frame.reply_text.SetValue("What do these show?")
+    world.frame.on_send()
+    assert any("too large for one Muse Code message" in text for text in world.said), world.said
+    assert not any("no longer there" in text for text in world.said)
+    assert world.frame.reply_text.GetValue() == "What do these show?"
+
+
+def _building(world, tmp_path, monkeypatch):
+    """A Muse Code message with images, its build waiting for a worker."""
+    from test_muse_input import png
+    put_in_case(world, "idle")
+    _attach(world, monkeypatch, [png(tmp_path / "Screenshot (12).png")])
+    queued = []
+    monkeypatch.setattr(world.frame, "_codex_work", lambda action, done: queued.append((action, done)))
+    sent = []
+    real = world.frame.sessions.owned_action
+
+    def spy(action, record, *args, **kwargs):
+        if action == "send":
+            sent.append(args[0])
+        return real(action, record, *args, **kwargs)
+    monkeypatch.setattr(world.frame.sessions, "owned_action", spy)
+    world.frame.reply_text.SetValue("What do these show?")
+    world.frame.on_send()
+    assert len(queued) == 1
+    return queued, sent
+
+
+def test_stop_while_the_images_are_got_ready_stops_the_message(world, tmp_path, monkeypatch):
+    """Nothing had gone yet: Stop keeps it from going, and gives it back."""
+    queued, sent = _building(world, tmp_path, monkeypatch)
+    world.frame._open = world.owned
+    world.frame.on_stop()
+    action, done = queued.pop()
+    done(action(), False)
+    assert not sent
+    assert world.frame.reply_text.GetValue() == "What do these show?"
+    assert world.frame._attachments.get(world.frame._attachment_key(world.owned))
+
+
+def test_another_message_waits_while_the_images_are_got_ready(world, tmp_path, monkeypatch):
+    queued, sent = _building(world, tmp_path, monkeypatch)
+    world.said.clear()
+    world.frame.reply_text.SetValue("And another thing")
+    world.frame.on_send()
+    assert world.frame.reply_text.GetValue() == "And another thing"  # kept, not sent
+    assert any("images ready" in text for text in world.said)
+    assert len(queued) == 1 and not sent
+
+
+def test_a_chat_deleted_while_its_images_are_got_ready_isnt_sent_to(world, tmp_path, monkeypatch):
+    queued, sent = _building(world, tmp_path, monkeypatch)
+    world.frame.store.remove(world.owned.cli_session_id, provider="muse")
+    action, done = queued.pop()
+    done(action(), False)
+    assert not sent
+
+
+def test_a_part_transparent_pixel_is_blended_onto_white(tmp_path, app):
+    """Not cut at half: a soft shadow's darker half isn't left black (#701)."""
+    import io
+    from thechatplace.ui.image_shrink import shrink_image
+    image = wx.Image(40, 40)
+    image.SetData(bytes(40 * 40 * 3))  # black
+    image.InitAlpha()
+    for x in range(40):
+        for y in range(40):
+            image.SetAlpha(x, y, 200)  # mostly opaque black
+    path = tmp_path / "shadow.png"
+    assert image.SaveFile(str(path), wx.BITMAP_TYPE_PNG)
+    copy = wx.Image(io.BytesIO(shrink_image(str(path), 1.0)), wx.BITMAP_TYPE_JPEG)
+    assert 30 < copy.GetRed(20, 20) < 90  # 255 - 200, about: blended, not black
+
+
+def test_each_image_is_read_once_however_many_sizes_are_tried(tmp_path, app, monkeypatch):
+    from thechatplace.ui import image_shrink
+    image = wx.Image(64, 48)
+    path = tmp_path / "Screenshot (1).png"
+    assert image.SaveFile(str(path), wx.BITMAP_TYPE_PNG)
+    loads = []
+    real = image_shrink._load
+    monkeypatch.setattr(image_shrink, "_load", lambda p: loads.append(p) or real(p))
+    shrink = image_shrink.Shrinker()
+    for scale in (1.0, 0.75, 0.5):
+        assert shrink(str(path), scale)[:3] == b"\xff\xd8\xff"
+    assert loads == [str(path)]

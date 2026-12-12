@@ -89,13 +89,6 @@ def test_a_skill_message_keeps_its_attachments(owned, tmp_path):
     assert parts[1]["type"] == "image"
 
 
-def test_attachments_too_large_together_are_refused_before_sending(owned, tmp_path, monkeypatch):
-    from thechatplace.providers import muse
-    monkeypatch.setattr(muse, "MAX_INPUT_BYTES", 10)
-    own = record(owned)
-    with pytest.raises(MuseHistoryError, match="too large"):
-        owned.send(own, build_input("x", [str(png(tmp_path / "s.png"))]))
-    assert not any(m == "turn/start" for m, _ in owned.execution.messages)
 
 
 def test_attachments_are_a_capability_of_chats_started_here_only(owned):
@@ -120,7 +113,8 @@ def test_the_limit_is_muse_codes_own():
     (limitBytes 10485760); two images of 9.6 MiB in all were taken."""
     from thechatplace.providers import muse, muse_input
     assert muse_input.MUSE_INPUT_LIMIT == 10 * 1024 * 1024
-    assert muse.MAX_INPUT_BYTES == muse_input.MUSE_INPUT_LIMIT
+    # One size check, the connection's: send's second one was redundant.
+    assert not hasattr(muse, "MAX_INPUT_BYTES")
 
 
 def test_a_message_keeps_what_you_typed_and_attached(tmp_path):
@@ -157,17 +151,19 @@ def test_images_too_large_together_are_made_smaller_largest_first(tmp_path, monk
         return _jpeg(200)
     message = build_input("Look.", [str(big), str(small)], shrink=shrink)
     kinds = {image["clientRef"]["name"]: image["mediaType"] for image in message.images}
-    assert kinds == {"big.png": "image/jpeg", "small.png": "image/png"}
+    assert kinds == {"big.jpg": "image/jpeg", "small.png": "image/png"}  # named as it now is
     assert message.shrunk == 1 and asked == [("big.png", 1.0)]
     assert str(message).count("Attached image:") == 2  # still named as you attached them
 
 
-def test_images_that_cant_be_made_small_enough_are_refused_in_plain_words(tmp_path, monkeypatch):
+def test_images_that_cant_be_made_small_enough_go_for_muse_to_read(tmp_path, monkeypatch):
+    """Rather than refuse the message (#701), as many as need it, largest
+    first, go as @"path"."""
     from thechatplace.providers import muse_input
     paths = [str(png(tmp_path / f"s{n}.png", size=40)) for n in range(3)]
     monkeypatch.setattr(muse_input, "MUSE_INPUT_LIMIT", muse_input.MESSAGE_ROOM + 10)
-    with pytest.raises(ValueError, match="too large for one Muse Code message"):
-        build_input("x", paths, shrink=lambda path, scale: _jpeg(5000))
+    message = build_input("x", paths, shrink=lambda path, scale: _jpeg(5000))
+    assert message.images == () and str(message).count('@"') == 3
 
 
 def test_without_a_way_to_shrink_them_images_too_large_together_are_refused(tmp_path, monkeypatch):
@@ -235,3 +231,38 @@ def test_the_size_as_sent_is_worked_out_in_one_place():
     assert muse_input.encoded_length is attachments.encoded_length
     for size in range(12):
         assert attachments.encoded_length(size) == len(base64.b64encode(b"x" * size))
+
+
+# -- the attachment review, second round (#701): tests written before the fixes ------------
+
+def test_an_image_whose_copy_is_never_smaller_goes_for_muse_to_read(tmp_path, monkeypatch):
+    """An already well-compressed JPEG doesn't shrink: rather than refuse the
+    message, it goes as @"path" (#701)."""
+    from thechatplace.providers import muse_input
+    tight = tmp_path / "tight.jpg"
+    tight.write_bytes(b"\xff\xd8\xff" + os.urandom(6000))
+    monkeypatch.setattr(muse_input, "MUSE_INPUT_LIMIT", muse_input.MESSAGE_ROOM + 1000)
+    message = build_input("x", [str(tight)], shrink=lambda path, scale: _jpeg(9000))
+    assert message.images == () and f'@"{tight.resolve()}"' in str(message)
+
+
+def test_a_smaller_copy_is_named_as_the_jpeg_it_is(tmp_path, monkeypatch):
+    from thechatplace.providers import muse_input
+    big = noisy_png(tmp_path / "Screenshot (12).png", 6000)
+    monkeypatch.setattr(muse_input, "MUSE_INPUT_LIMIT", muse_input.MESSAGE_ROOM + 1000)
+    message = build_input("x", [str(big)], shrink=lambda path, scale: _jpeg(100))
+    (image,) = message.images
+    assert image["mediaType"] == "image/jpeg" and image["clientRef"] == {"name": "Screenshot (12).jpg"}
+    assert "Attached image: Screenshot (12).png" in str(message)  # as you attached it
+
+
+def test_one_sent_for_muse_to_read_isnt_counted_as_sent_smaller(tmp_path, monkeypatch):
+    """Made smaller at one size, then unreadable (moved, say): it goes for
+    Muse to read, and isn't counted as an image sent smaller (#701)."""
+    from thechatplace.providers import muse_input
+    big = noisy_png(tmp_path / "big.png", 6000)
+    monkeypatch.setattr(muse_input, "MUSE_INPUT_LIMIT", muse_input.MESSAGE_ROOM + 1000)
+    copies = iter([_jpeg(3000)])  # smaller, not enough; then nothing
+    message = build_input("x", [str(big)], shrink=lambda path, scale: next(copies, None))
+    assert message.images == () and message.shrunk == 0
+    assert f'@"{big.resolve()}"' in str(message)

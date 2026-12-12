@@ -1501,13 +1501,18 @@ class CodexChats(SoundHost, CodexExtras):
                 f'{provider_name(record.provider)} was given it as a file to read.')
 
     def _send_codex_owned(self, record, text, announce_send=True, restore=True, on_result=None,
-                          refused=None, attached=()):
+                          refused=None, attached=(), typed=None):
         """``announce_send`` and ``restore`` off: an agent conversation (#248)
         says what was sent, and keeps the text if it fails (``on_result``).
         ``refused(problem)``: told instead, before anything goes, when API
         credits stop it (no key, a limit, Cancel at the question); the caller
         keeps the text (Express's reply box, #737). False is returned then."""
         key = record.to_info().key
+        # What comes back if it's refused: what you typed (the message itself
+        # may carry its attachments' lines) and the attachments, which the
+        # window cleared as it went (#701).
+        typed = getattr(text, 'typed', text) if typed is None else typed
+        attached = attached or getattr(text, 'attached', ())
         if record.provider == 'codex-api':
             problem = self._api_send_problem(key)
             if problem is not None and refused is not None:
@@ -1515,7 +1520,8 @@ class CodexChats(SoundHost, CodexExtras):
                 return False
             if problem is not None:
                 if restore:
-                    self._restore_codex_text(key, (text,))
+                    self._restore_codex_text(key, (typed,))
+                    self._give_back_attachments(key, attached)
                 self._feedback(problem or "Not sent. Your message is in the reply box.")
                 if on_result is not None:
                     on_result(problem or 'No message was sent.', True)
@@ -1543,9 +1549,9 @@ class CodexChats(SoundHost, CodexExtras):
                 # What you typed, and your attachments, back as they were: a
                 # Muse Code message's text names its images, and sent again
                 # without them it went with only their names (#701).
-                self._restore_codex_text(key, (getattr(text, 'typed', text),))
+                self._restore_codex_text(key, (typed,))
                 # Any provider's: the window cleared them as the message went.
-                self._give_back_attachments(key, attached or getattr(text, 'attached', ()))
+                self._give_back_attachments(key, attached)
                 self._feedback(queued or f'{provider_name(record.provider)} could not confirm this send. Check the chat history before sending again.')
             elif record.provider == 'codex-api' and not queued:
                 self._sound(sound_events.SENT, key)
@@ -1714,6 +1720,9 @@ class CodexChats(SoundHost, CodexExtras):
     def _stop_codex_owned(self, info, take_back=None):
         """``take_back(texts)``: an agent conversation (#369) takes back the
         waiting messages that were its own, and returns the rest."""
+        stop_readying = getattr(self, '_stop_readying', None)
+        if stop_readying is not None and stop_readying(info.key):
+            return  # a message whose images were still being readied
         record = self.store.get(info.cli_session_id, provider=info.provider)
         if record is None:
             return

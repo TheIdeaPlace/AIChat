@@ -304,6 +304,11 @@ TAIL_PREFIXES = ("queued:", "steering:", "notice:")
 _RETRY = find_command("retry_from_here")
 
 
+
+class _Refused(str):
+    """Why a message couldn't be built, in its own words (#701)."""
+
+
 class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHost, SubagentsHost,
                 LiveTurns, ClaudeExtras, SoundHost, ExpressView, wx.Frame):
     def __init__(self, store: Optional[OwnSessionStore] = None,
@@ -6163,23 +6168,50 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         """A Muse Code message with attachments: built on a worker, as making
         many screenshots smaller takes seconds (#701), then sent. Refused
         there, your text and attachments come back as they were."""
-        from ..providers.muse_input import build_input as build_muse_input, too_large_note
+        from ..providers import muse_input
         from . import image_shrink
-        if too_large_note(attached, typed):
+        if muse_input.too_large_note(attached, typed):
             self._feedback("Making the images smaller to fit what Muse Code takes in one message.")
-        shrink = image_shrink.shrink_image
+        shrink = image_shrink.Shrinker()
+        readying = self._muse_readying = getattr(self, '_muse_readying', {})
+        readying[info.key] = state = {"stopped": False}
 
         def build():
-            return build_muse_input(typed, attached, shrink=shrink)
+            # Refusals are kept in their own words: the worker's error
+            # passes on only some kinds, and this one's reason matters.
+            try:
+                return muse_input.build_input(typed, attached, shrink=shrink)
+            except ValueError as error:
+                return _Refused(str(error))
+            except OSError:
+                return _Refused("An attached file is no longer there. Attach it again.")
 
         def built(message, error):
-            if error:
+            if readying.get(info.key) is state:
+                del readying[info.key]
+            if self.store.get(info.cli_session_id, provider="muse") is None:
+                return  # deleted meanwhile: nothing to send it to
+            if error or isinstance(message, _Refused) or state["stopped"]:
                 self._restore_codex_text(info.key, (typed,))
                 self._give_back_attachments(self._attachment_key(info), attached)
-                self._feedback(message or "An attached file is no longer there. Attach it again.")
+                if state["stopped"]:
+                    self._feedback("Not sent, as you pressed Stop. It's back in the reply box.")
+                else:
+                    self._feedback(str(message) if isinstance(message, _Refused) else
+                                   "Couldn't get the images ready. Your message is back in the reply box.")
                 return
-            self._send_codex_owned(record, message, attached=attached)
+            self._send_codex_owned(record, message, attached=attached, typed=typed)
         self._codex_work(build, built)
+
+    def _stop_readying(self, key) -> bool:
+        """Stop a Muse Code message whose images are still being readied:
+        nothing has gone, so it's kept from going and given back (#701)."""
+        state = getattr(self, '_muse_readying', {}).get(key)
+        if state is None:
+            return False
+        state["stopped"] = True
+        self._feedback("Stopping before it's sent.")
+        return True
 
     def _add_attachments(self, session_id: str, paths: List[str]):
         current = self._attachments.setdefault(session_id, [])
@@ -6296,7 +6328,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         """The loaded session's attachments, under the reply box."""
         info = self._open
         paths = (self._attachments.get(self._attachment_key(info), [])
-                 if info and info.is_own and info.provider in ('claude', 'codex', 'codex-api') else [])
+                 if info and info.is_own and info.provider in ('claude', 'codex', 'codex-api', 'muse')
+                 else [])
         if paths:
             self.attach_list.Set([os.path.basename(p) for p in paths])
             self.attach_list.SetSelection(0)
@@ -6715,6 +6748,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 self._feedback("Type a message first.")
                 return
             record = self.store.get(info.cli_session_id, provider=info.provider)
+            if record is not None and info.key in getattr(self, '_muse_readying', {}):
+                # One at a time: this would go first, and the other be
+                # refused as the chat would be busy (#701).
+                self._feedback("Still getting the images ready for your last message. "
+                               "Send this once that one has gone.")
+                return
             if record is not None:
                 if self._files_going_back_in(getattr(record, 'cwd', '')):
                     # Here, before anything's cleared: refused later on, the
@@ -6722,6 +6761,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                     # the picture, so sending again gave Codex the path (#468).
                     self._feedback('Still putting files back in this folder. Send again in a moment.')
                     return
+                typed = message
                 if info.provider in ('codex', 'codex-api'):
                     try:
                         message = self._codex_message(info, message)
@@ -6738,7 +6778,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 if info.provider == 'muse' and attached:
                     self._send_muse_with_attachments(info, record, message, attached)
                     return
-                self._send_codex_owned(record, message, attached=attached)
+                self._send_codex_owned(record, message, attached=attached, typed=typed)
             return
         if info is not None and info.provider != "claude" and not self._require_capability("send", info):
             return

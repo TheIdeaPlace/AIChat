@@ -1514,3 +1514,29 @@ def test_a_refused_codex_send_gives_back_its_attachments():
     w._codex_work = lambda action, done: done('Codex could not confirm this send.', True)
     w._send_codex_owned(w.record, 'What is this?', attached=['/workspace/shot.png'])
     assert w._attachments[w._open.key] == ['/workspace/shot.png']
+
+
+def test_a_refused_codex_send_gives_back_what_you_typed_not_its_attachment_lines():
+    """The files come back attached, so the text comes back as you typed it:
+    with its "Attached image" lines too, sending again named each twice."""
+    w = Window()
+    w._attachments = {}
+    w._codex_work = lambda action, done: done('Codex could not confirm this send.', True)
+    w.reply_text.SetValue('')
+    w._send_codex_owned(w.record, 'What is this?\n\nAttached image: /workspace/shot.png',
+                        attached=['/workspace/shot.png'], typed='What is this?')
+    assert w.reply_text.GetValue() == 'What is this?'
+    assert w._attachments[w._open.key] == ['/workspace/shot.png']
+
+
+def test_a_codex_api_send_refused_before_it_goes_gives_back_its_attachments():
+    """No key, a limit, or Cancel at the API-credits question: the text and
+    the attachments come back (#701)."""
+    w = Window()
+    w.record = OwnSession('owned', 'My chat', '/workspace', provider='codex-api')
+    w._open = w.record.to_info()
+    w._attachments = {}
+    w._api_send_problem = lambda key, ask=True: 'Add an OpenAI key first.'
+    w.reply_text.SetValue('')
+    w._send_codex_owned(w.record, 'What is this?', attached=['/workspace/shot.png'], typed='What is this?')
+    assert w._attachments[w._open.key] == ['/workspace/shot.png']

@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import contextlib
 import functools
-import json
 from collections import OrderedDict
 from dataclasses import dataclass, field, replace
 from datetime import datetime
@@ -790,9 +789,6 @@ def _tiers(entry) -> tuple:
     return tuple(t for t in variants if t in EFFORT_LABELS) if isinstance(variants, list) else ()
 
 
-#: The most a message's parts may hold, base64 images included: Muse Code's
-#: own limit (muse_input, measured), which build_input fits the images to.
-MAX_INPUT_BYTES = muse_input.MUSE_INPUT_LIMIT
 #: How long a status read made outside the shared lock may take: as long as
 #: a full read, for a long chat that isn't open (#701).
 STATUS_OUTSIDE_SECONDS = 60.
@@ -1106,12 +1102,10 @@ class MuseOwnedChats:
             if saved.get("command_id") == key:
                 raise MuseHistoryError("That command was already submitted. Refresh the chat instead of sending it again.")
             parts = self._input(record, str(text))
-            parts += list(getattr(text, "images", ()))  # a MuseInput's attached images
-            # Counted as the request carries it: text outside plain English
-            # goes as \uXXXX escapes (#701).
-            if len(json.dumps(parts)) > MAX_INPUT_BYTES:
-                raise MuseHistoryError("These attachments are too large to send together. "
-                                       "Attach fewer or smaller images.")
+            # A MuseInput's images, fitted to Muse Code's limit (build_input);
+            # one still too large is refused by the connection before it's
+            # written (MuseRequestTooLarge, below).
+            parts += list(getattr(text, "images", ()))
             command = {"command_id": key, "turn_id": "", "state": "submitting"}
             self._remember(record, command, required=True)
             self._in_flight[record.cli_session_id] = command
