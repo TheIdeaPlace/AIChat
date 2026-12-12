@@ -2,6 +2,8 @@
 import sys
 import urllib.parse
 
+import pytest
+
 from thechatplace import bugreport
 from thechatplace.speech import SpeechSettings
 
@@ -293,3 +295,43 @@ def test_a_report_says_when_copilot_runs_through_vs_codes_launcher(monkeypatch):
     assert bugreport.cli_version("copilot") == "1.0.105 (through VS Code's launcher)"
     monkeypatch.setattr(platform_paths, "find_copilot", lambda: "C:/tools/copilot.exe")
     assert bugreport.cli_version("copilot") == "1.0.105"
+
+
+@pytest.mark.parametrize("token, said", [("gho_" + "a" * 36, "on, sign-in found"),
+                                         ("", "on, no sign-in found")])
+def test_the_report_says_whether_muse_code_has_your_github_sign_in(monkeypatch, token, said):
+    """Whether it's on and whether a sign-in was found, never the token: it
+    explains a git failure in a chat."""
+    monkeypatch.setattr(bugreport.sys, "platform", "win32")
+    monkeypatch.setattr(bugreport.platform_paths, "read_github_token", lambda: token)
+    on = dict(bugreport.environment(SpeechSettings(muse_github_sign_in=True), {},
+                                    claude_version="x"))
+    assert on["GitHub sign-in for Muse Code"] == said
+    assert token not in " ".join(map(str, on.values())) or not token
+
+
+def test_the_report_reads_no_credential_with_the_sign_in_off(monkeypatch):
+    monkeypatch.setattr(bugreport.sys, "platform", "win32")
+    def must_not_read():
+        raise AssertionError("read the GitHub sign-in with the option off")
+    monkeypatch.setattr(bugreport.platform_paths, "read_github_token", must_not_read)
+    off = dict(bugreport.environment(SpeechSettings(), {}, claude_version="x"))
+    assert off["GitHub sign-in for Muse Code"] == "off"
+
+
+def test_the_report_says_whether_muse_code_chats_use_gits_openssl(monkeypatch):
+    monkeypatch.setattr(bugreport.sys, "platform", "win32")
+    on = dict(bugreport.environment(SpeechSettings(), {}, claude_version="x"))
+    off = dict(bugreport.environment(SpeechSettings(muse_git_openssl=False), {},
+                                     claude_version="x"))
+    assert on["Git's OpenSSL in Muse Code chats"] == "on"
+    assert off["Git's OpenSSL in Muse Code chats"] == "off"
+
+
+def test_the_muse_git_lines_are_windows_only(monkeypatch):
+    """Elsewhere neither option does anything, so the report doesn't say it."""
+    monkeypatch.setattr(bugreport.sys, "platform", "darwin")
+    facts = dict(bugreport.environment(SpeechSettings(muse_github_sign_in=True), {},
+                                       claude_version="x"))
+    assert "GitHub sign-in for Muse Code" not in facts
+    assert "Git's OpenSSL in Muse Code chats" not in facts

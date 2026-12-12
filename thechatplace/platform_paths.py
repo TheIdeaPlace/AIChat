@@ -2704,6 +2704,330 @@ def start_codex_api_server(executable=None, *, home=None) -> CodexServerProcess:
 
 
 # ---------------------------------------------------------------------------
+# Muse Code: executable discovery and safe environment
+# ---------------------------------------------------------------------------
+
+
+class MuseLookup:
+    """Where ``muse`` is, or why the installed command cannot be used."""
+
+    def __init__(self, path: Optional[str] = None, reason: str = "",
+                 install_help: str = "", unusable: str = "") -> None:
+        self.path = path
+        self.reason = reason
+        self.install_help = install_help
+        self.unusable = unusable
+
+    @property
+    def problem(self) -> str:
+        if not self.reason:
+            return ""
+        return f"{self.reason} To install it, choose Tools, Sign In, Muse Code."
+
+
+MUSE_INSTALL_SH = "curl -fsSL https://dev.meta.ai/install.sh | sh"
+MUSE_INSTALL_PS1 = "irm https://dev.meta.ai/install.ps1 | iex"
+
+
+def muse_install_help() -> str:
+    """Commands from Muse Code's official installer documentation."""
+    if sys.platform == "win32":
+        command = f"In PowerShell:\n    {MUSE_INSTALL_PS1}"
+    elif sys.platform == "darwin":
+        command = f"In Terminal:\n    {MUSE_INSTALL_SH}"
+    else:
+        command = f"In a terminal:\n    {MUSE_INSTALL_SH}"
+    return (f"To install Muse Code, use its official installer. {command}\n"
+            "Verify it with: muse --version\n"
+            "Then choose Tools, Sign In, Muse Code again. If it still isn't found, restart "
+            "The Chat Place.\n"
+            "Official instructions: https://dev.meta.ai/docs/muse-code")
+
+
+def muse_native_candidates() -> List[Path]:
+    """Installer locations, including the Windows layout verified with 1.4.18."""
+    if sys.platform == "win32":
+        local = os.environ.get("LOCALAPPDATA")
+        binary = _muse_windows_binary(Path(local) / "Programs" / "muse") if local else None
+        return [binary] if binary else []
+    if sys.platform == "darwin" or sys.platform.startswith("linux"):
+        return [Path.home() / ".local/bin/muse"]
+    return []
+
+
+def _muse_windows_binary(directory: Path) -> Optional[Path]:
+    """Follow the installer's active version without executing its CMD/PS1 wrapper."""
+    try:
+        with (directory / ".muse-version").open(encoding="utf-8-sig") as state:
+            version = state.read(129).strip()
+        if len(version) > 128 or not re.fullmatch(r"\d+\.\d+\.\d+(?:-[A-Za-z0-9][A-Za-z0-9._-]*)?", version):
+            return None
+        binary = directory / f"muse-bin-{version}.exe"
+        return binary if _native_muse(str(binary)) else None
+    except (OSError, UnicodeError):
+        return None
+
+
+def _native_muse(path: str) -> bool:
+    """Accept a native executable, never a command or interpreter script."""
+    if path.lower().endswith(_SCRIPT_SUFFIXES):
+        return False
+    try:
+        with open(path, "rb") as stream:
+            header = stream.read(4)
+        native = (header.startswith(b"MZ") or header == b"\x7fELF"
+                  or header in (b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe",
+                                b"\xfe\xed\xfa\xcf", b"\xcf\xfa\xed\xfe",
+                                b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca",
+                                b"\xca\xfe\xba\xbf", b"\xbf\xba\xfe\xca"))
+        return native and os.access(path, os.X_OK)
+    except OSError:
+        return False
+
+
+def find_muse(which=None, native_candidates=None) -> MuseLookup:
+    """Find Muse Code's native executable without invoking it."""
+    import shutil
+
+    found = (which or shutil.which)("muse")
+    if native_candidates is None:
+        native_candidates = muse_native_candidates()
+    if found and _native_muse(str(found)):
+        return MuseLookup(str(found))
+    if found and Path(found).name.lower() == "muse.cmd":
+        binary = _muse_windows_binary(Path(found).parent)
+        if binary:
+            return MuseLookup(str(binary))
+    for candidate in native_candidates:
+        candidate = str(candidate)
+        if _native_muse(candidate):
+            return MuseLookup(candidate)
+    if found:
+        return MuseLookup(
+            reason=("The muse command on this computer is not a native Muse Code "
+                    f"program, so The Chat Place will not run it. ({found})"),
+            install_help=muse_install_help(), unusable=str(found))
+    return MuseLookup(reason="Muse Code isn't installed, or The Chat Place can't find it.",
+                      install_help=muse_install_help())
+
+
+MUSE_OVERRIDE_VARS = frozenset({"META_API_KEY"})
+
+
+def muse_child_environment(environ=None) -> dict:
+    """Environment for sign-in checks and app-launched Muse.
+
+    An API key would override the browser sign-in and bill a different
+    credential, so the app deliberately removes it from its own checks.
+    """
+    source = os.environ if environ is None else environ
+    return {key: value for key, value in source.items()
+            if key.upper() not in MUSE_OVERRIDE_VARS}
+
+
+#: Where your GitHub sign-in is in Credential Manager, in the order tried:
+#: GitHub CLI's active account (``gh auth login``, UTF-8), then Git
+#: Credential Manager's (UTF-16). Checked on Windows 11, December 2026.
+GITHUB_CREDENTIAL_TARGETS = (("gh:github.com:", "utf-8"),
+                             ("git:https://github.com", "utf-16-le"))
+#: Only a token's own characters: it goes into a variable a shell function
+#: reads, so nothing else (a newline, a quote, a command) is passed on.
+#: Classic tokens from before 2021 are 40 hex digits, and still work.
+_GITHUB_TOKEN = re.compile(r"(?:gh[opusr]_[A-Za-z0-9]{30,250}|github_pat_[A-Za-z0-9_]{30,250}"
+                           r"|[0-9a-f]{40})")
+#: git's own settings for one process, added through GIT_CONFIG_COUNT so no
+#: config file is written. Scoped to github.com, so the token is never
+#: offered to another host a command names; it answers only git's "get".
+_GITHUB_GIT_HELPER = ('!f() { test "$1" = get || return 0; '
+                      'echo username=x-access-token; echo "password=${GH_TOKEN:-$GITHUB_TOKEN}"; }; f')
+
+
+def _read_windows_credential(target: str) -> Optional[bytes]:
+    """A generic credential's secret from your own Credential Manager, or
+    None. Read only: the app never adds, changes or removes one."""
+    if sys.platform != "win32":
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    class CREDENTIAL(ctypes.Structure):
+        _fields_ = [("Flags", wintypes.DWORD), ("Type", wintypes.DWORD),
+                    ("TargetName", wintypes.LPWSTR), ("Comment", wintypes.LPWSTR),
+                    ("LastWritten", wintypes.FILETIME), ("CredentialBlobSize", wintypes.DWORD),
+                    ("CredentialBlob", ctypes.POINTER(ctypes.c_ubyte)),
+                    ("Persist", wintypes.DWORD), ("AttributeCount", wintypes.DWORD),
+                    ("Attributes", ctypes.c_void_p), ("TargetAlias", wintypes.LPWSTR),
+                    ("UserName", wintypes.LPWSTR)]
+
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    read = advapi.CredReadW
+    read.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+                     ctypes.POINTER(ctypes.POINTER(CREDENTIAL))]
+    read.restype = wintypes.BOOL
+    advapi.CredFree.argtypes = [ctypes.c_void_p]
+    found = ctypes.POINTER(CREDENTIAL)()
+    if not read(target, 1, 0, ctypes.byref(found)):  # 1: CRED_TYPE_GENERIC
+        return None
+    try:
+        credential = found.contents
+        return ctypes.string_at(credential.CredentialBlob, credential.CredentialBlobSize)
+    finally:
+        advapi.CredFree(found)
+
+
+def read_github_token(read_credential=None) -> str:
+    """Your GitHub token from Credential Manager, or "" if there's none the
+    app can use. Never logged or saved anywhere."""
+    read_credential = read_credential or _read_windows_credential
+    for target, encoding in GITHUB_CREDENTIAL_TARGETS:
+        try:
+            blob = read_credential(target)
+            token = blob.decode(encoding) if blob else ""
+        except Exception:
+            continue
+        if _GITHUB_TOKEN.fullmatch(token):
+            return token
+    return ""
+
+
+def offers_muse_git_options() -> bool:
+    """Settings' Git options for Muse Code chats (OpenSSL, GitHub sign-in):
+    Windows only, where the sandbox account has no profile, so Windows' own
+    TLS fails, and can't see the Credential Manager that holds the sign-in."""
+    return sys.platform == "win32" and bool(find_muse().path)
+
+
+def muse_execution_environment(*, github_sign_in: bool = False, environ=None,
+                               windows: Optional[bool] = None, read_token=None,
+                               git_openssl: bool = True) -> dict:
+    """Environment for the Muse Code process that runs chats' commands.
+
+    On Windows, Muse Code runs commands as a sandbox account with no Windows
+    profile: git's Windows TLS (schannel) fails there before any sign-in, and
+    OpenSSL works (checked with Muse Code 1.4.28, December 2026). So git gets
+    OpenSSL unless Settings turns it off (``git_openssl``). That account's Credential Manager is empty too, so with
+    Settings' option on, your own GitHub token goes in as GH_TOKEN (which gh
+    reads), with a git helper for github.com that reads it. A GH_TOKEN or
+    GITHUB_TOKEN you set yourself is kept, and used instead: gh reads GH_TOKEN
+    first, so setting it would override yours. The helper is added only if
+    the token in use looks like a GitHub token, as the helper writes it into
+    git's credential answer. History and sign-in checks never get any of this.
+    """
+    env = muse_child_environment(environ)
+    if not (sys.platform == "win32" if windows is None else windows):
+        return env
+    # On unless turned off in Settings: off is for someone whose organisation's
+    # certificates are only in Windows' store, running chats outside the sandbox.
+    config = [("http.sslBackend", "openssl")] if git_openssl else []
+    if github_sign_in:
+        if not (env.get("GH_TOKEN") or env.get("GITHUB_TOKEN")):
+            token = (read_token or read_github_token)()
+            if token:
+                env["GH_TOKEN"] = token
+        if _GITHUB_TOKEN.fullmatch(env.get("GH_TOKEN") or env.get("GITHUB_TOKEN") or ""):
+            config += [("credential.https://github.com.helper", ""),
+                       ("credential.https://github.com.helper", _GITHUB_GIT_HELPER)]
+    if not config:
+        return env  # git's own settings, as you have them
+    try:
+        start = int(env.get("GIT_CONFIG_COUNT", "0"))
+    except ValueError:
+        start = 0
+    start = max(start, 0)
+    for offset, (key, value) in enumerate(config):
+        env[f"GIT_CONFIG_KEY_{start + offset}"] = key
+        env[f"GIT_CONFIG_VALUE_{start + offset}"] = value
+    env["GIT_CONFIG_COUNT"] = str(start + len(config))
+    return env
+
+
+def start_muse_server(executable: Optional[str] = None, env: Optional[dict] = None
+                      ) -> CodexServerProcess:
+    """Start Muse's stdio session protocol without a shell."""
+    import subprocess
+
+    executable = executable or find_muse().path
+    if not executable or not _native_muse(executable):
+        raise OSError("Install Muse Code, then restart The Chat Place.")
+    tree = ProcessTree()
+    process = subprocess.Popen([executable, "serve"],
+                               env=muse_child_environment() if env is None else env,
+                               stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                               stderr=subprocess.DEVNULL, **tree.popen_kwargs())
+    owned = CodexServerProcess(process, tree)
+    try:
+        tree.attach(process)
+    except Exception:
+        owned.close()
+        raise
+    return owned
+
+
+_MUSE_VERSION = re.compile(
+    r"\bmuse(?:\s+code)?\s+v?(\d+(?:\.\d+){1,3})\b",
+    re.IGNORECASE,
+)
+
+
+def _verify_muse_history_executable(executable: str) -> None:
+    """Verify the native Muse binary before starting its history protocol."""
+    if not _native_muse(executable):
+        raise OSError("Muse Code is not a supported native executable.")
+
+    import subprocess
+
+    try:
+        result = subprocess.run(
+            [executable, "--version"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=10,
+            env=muse_child_environment(),
+            creationflags=hidden_window_flags(),
+        )
+    except subprocess.TimeoutExpired:
+        raise OSError("Muse Code did not report its version within 10 seconds.") from None
+    except (OSError, subprocess.SubprocessError):
+        raise OSError("Muse Code could not be verified.") from None
+
+    if result.returncode != 0:
+        raise OSError("Muse Code did not report a supported 1.x version.")
+    output = "\n".join(
+        value for value in (result.stdout, result.stderr) if isinstance(value, str)
+    )
+    match = _MUSE_VERSION.search(output)
+    if not match or match.group(1).split(".", 1)[0] != "1":
+        raise OSError("Muse Code did not report a supported 1.x version.")
+
+
+def _verified_muse(executable: Optional[str]) -> str:
+    """The Muse binary to start, after bounded native verification."""
+    selected = executable or find_muse().path
+    if not selected:
+        raise OSError("Install Muse Code, then restart The Chat Place.")
+    selected = str(selected)
+    _verify_muse_history_executable(selected)
+    return selected
+
+
+def start_muse_history_server(executable: Optional[str] = None) -> CodexServerProcess:
+    """Start Muse's history protocol only after bounded native verification."""
+    return start_muse_server(_verified_muse(executable))
+
+
+def start_muse_execution_server(executable: Optional[str] = None, *,
+                                github_sign_in: bool = False,
+                                git_openssl: bool = True) -> CodexServerProcess:
+    """Start the Muse process that runs chats, verified as history's is, with
+    git's OpenSSL setting and your GitHub sign-in, each as chosen."""
+    selected = _verified_muse(executable)
+    return start_muse_server(selected, env=muse_execution_environment(
+        github_sign_in=github_sign_in, git_openssl=git_openssl))
+
+
+# ---------------------------------------------------------------------------
 # GitHub Copilot CLI (#352)
 # ---------------------------------------------------------------------------
 

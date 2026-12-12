@@ -663,6 +663,21 @@ def d_agent_new_copilot(frame, env):
     return show
 
 
+def d_agent_new_muse(frame, env):
+    """A new Muse Code chat as the second agent (#701): its permission is
+    New Session's four profiles, on Ask me."""
+    from thechatplace.ui.dialogs import AgentConversationDialog
+    folder = env["folders"]["Scratch"]
+
+    def show():
+        dialog = AgentConversationDialog(frame, [], ["claude", "codex", "copilot", "muse"],
+                                         folders=[folder])
+        dialog.chats[1].SetSelection(3)
+        dialog._sync()
+        frame._modal(dialog)
+    return show
+
+
 def d_agent_hand_off(frame, env):
     s_main_agents(frame, env)
     return frame.on_send_reply_to
@@ -817,6 +832,104 @@ def s_main_codex(frame, env, *, file_changes=False):
                                    sessions=[*frame._snapshot.sessions, session_from_thread(thread, False)])
     frame._apply_snapshot(snapshot, [], {}, False)
     _open(frame, "Codex history preview")
+
+
+def _muse_probe(frame, env, *, unavailable=False, empty=False):
+    """Install an in-memory read-only Muse backend for UI probes.
+
+    This deliberately does not import or start Muse.  It exercises the same
+    ``SessionController`` reader/capability boundary as the real adapter,
+    while keeping probe runs safe on a developer workstation.
+    """
+    import dataclasses
+    from thechatplace.providers.base import SessionCapabilities, Snapshot
+    from thechatplace.providers.claude import ClaudeConversations
+    from thechatplace.session_controller import SessionController
+    from thechatplace.sessions import STATUS_UNAVAILABLE, SessionInfo
+    from thechatplace.transcript import ASSISTANT, USER, ChatMessage, Transcript
+
+    title = "Muse Code history preview"
+    info = SessionInfo("external", "muse:synthetic", title,
+                       str(env["folders"]["Scratch"]), "synthetic",
+                       provider="muse", provider_label="Muse Code",
+                       # Muse cannot infer another host's live state from its
+                       # catalog. Keep the probe aligned with production.
+                       state=STATUS_UNAVAILABLE,
+                       detail="Muse Code history is unavailable" if unavailable else "")
+
+    class Reader:
+        def __init__(self):
+            self.transcript = Transcript(messages=[
+                ChatMessage(USER, "Explain the upload test.", key="muse-user",
+                            assistant_name="Muse Code"),
+                ChatMessage(ASSISTANT, "The upload waits for the server before sending.",
+                            key="muse-answer", assistant_name="Muse Code")], turns=1)
+
+        def refresh(self):
+            return False
+
+    class Provider:
+        provider_id = "muse"
+
+        def __init__(self):
+            self.reader = Reader()
+
+        def collect(self):
+            return Snapshot(sessions=[] if empty else [dataclasses.replace(info)])
+
+        def has_history(self, session):
+            return not unavailable
+
+        def open_reader(self, session):
+            return None if unavailable else self.reader
+
+        def last_reply(self, session):
+            return "The upload waits for the server before sending."
+
+        def capabilities(self, session):
+            return SessionCapabilities(read=True)
+
+    frame._list_timer.Stop()
+    frame.sessions = SessionController([ClaudeConversations(), Provider()])
+    existing = [session for session in frame._snapshot.sessions
+                if session.key != info.key]
+    snapshot = dataclasses.replace(frame._snapshot, sessions=existing if empty else [*existing, info])
+    frame._apply_snapshot(snapshot, [], {}, False)
+    return info
+
+
+def s_main_muse(frame, env):
+    """Synthetic Muse Code history in the shared read-only conversation view."""
+    _muse_probe(frame, env)
+    _open(frame, "Muse Code history preview")
+
+
+def s_main_muse_unavailable(frame, env):
+    """Synthetic Muse outage after a readable transcript was loaded."""
+    _muse_probe(frame, env, unavailable=False)
+    _open(frame, "Muse Code history preview")
+    # Exercise the same callback used by a failed background reader. The
+    # already loaded transcript must remain visible and the safe status must
+    # be persistent without exposing the transport exception.
+    frame._apply_chat(frame._open_generation, False, [], 0,
+                      RuntimeError("synthetic Muse transport details"))
+
+
+def s_main_muse_restore(frame, env):
+    """Return from the Muse outage probe to the original Visual probe chat."""
+    from thechatplace.sessions import VIEW_ALL
+    frame._apply_view(VIEW_ALL)
+    _open(frame, "Visual probe")
+    frame.focus_messages()
+
+
+def s_main_muse_empty(frame, env):
+    """A successful empty Muse catalog, with other providers still available."""
+    from thechatplace.sessions import VIEW_MUSE
+    frame.unload_session()
+    _muse_probe(frame, env, empty=True)
+    frame.on_view(VIEW_MUSE)
+    frame.focus_sessions()
 
 
 def s_main_codex_filter(frame, env):
@@ -1153,6 +1266,12 @@ def d_shortcuts_plain(frame, env):
     return lambda: frame._modal(ShortcutsDialog(frame))
 
 
+def d_muse_login(frame, env):
+    from thechatplace.ui.dialogs import MuseLoginDialog
+    dialog = MuseLoginDialog(frame, "https://meta.ai/device", "ABCD-EFGH", lambda: None)
+    return lambda: frame._muse_modal(dialog)
+
+
 def d_user_guide(frame, env):
     return frame.on_user_guide
 
@@ -1273,6 +1392,21 @@ def d_settings_copilot(frame, env):
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "events.jsonl").touch()
     return d_settings(frame, env)
+
+
+def d_settings_muse(frame, env):
+    """Settings on Windows with Muse Code installed: its two git check boxes
+    (OpenSSL, GitHub sign-in) show. Put back afterwards."""
+    from thechatplace import platform_paths
+
+    def show():
+        original = platform_paths.offers_muse_git_options
+        platform_paths.offers_muse_git_options = lambda: True
+        try:
+            d_settings(frame, env)()
+        finally:
+            platform_paths.offers_muse_git_options = original
+    return show
 
 
 def d_settings_speech_problem(frame, env):
@@ -1568,11 +1702,75 @@ def d_copilot_continue(frame, env):
         source_state=WORKING, copilot_models=models))
 
 
+def d_muse_continue(frame, env):
+    """Continue Here from a chat started in Muse Code that may still be
+    working (#701): the longest note, and Model and Effort starting on the
+    original chat's own."""
+    from thechatplace.ui.dialogs import NewSessionDialog
+    from thechatplace.sessions import WORKING
+    choices = {"models": (("muse-probe-a", "muse-probe-a", ("low", "medium", "high"), "high"),
+                          ("muse-probe-b", "muse-probe-b", ("minimal", "low", "high", "max"), "max")),
+               "profiles": ((":read-only", "Read only"), (":ask-me", "Ask me"),
+                            (":auto-review", "Auto-review"), (":unrestricted", "Unrestricted"))}
+    return lambda: frame._modal(NewSessionDialog(frame, env["folders"]["Scratch"],
+        continue_from="Muse Code still working", providers=("muse",), provider="muse",
+        source_state=WORKING, load_muse_choices=lambda done: done(choices, False)))
+
+
 def d_copilot_new(frame, env):
     from thechatplace.ui.dialogs import NewSessionDialog
     return lambda: frame._modal(NewSessionDialog(frame, env["folders"]["Scratch"],
                                                 providers=("claude", "codex", "copilot"),
                                                 provider="copilot"))
+
+
+def d_muse_new(frame, env):
+    from thechatplace.ui.dialogs import NewSessionDialog
+    # Synthetic choices shaped like installed Muse 1.4.24's, so Model,
+    # Effort and Permission mode show their lists, not only Muse's defaults.
+    choices = {"models": (("muse-probe-a", "muse-probe-a", ("low", "medium", "high"), "high"),
+                          ("muse-probe-b", "muse-probe-b", ("minimal", "low", "high", "max"), "max")),
+               "profiles": ((":read-only", "Read only"), (":ask-me", "Ask me"),
+                            (":auto-review", "Auto-review"), (":unrestricted", "Unrestricted"))}
+    return lambda: frame._modal(NewSessionDialog(frame, env["folders"]["Scratch"],
+                                                providers=("claude", "muse"),
+                                                provider="muse",
+                                                load_muse_choices=lambda done: done(choices, False)))
+
+
+def d_muse_approval(frame, env):
+    """Muse Code asks permission to run a command in an owned chat."""
+    from thechatplace.ui.dialogs import MuseApprovalDialog
+    dialog = MuseApprovalDialog(frame, "Muse probe chat",
+                                "Run the synthetic test command",
+                                "pytest -q tests/test_muse_execution.py", "approval")
+    return lambda: frame._modal(dialog)
+
+
+def d_muse_question(frame, env):
+    """An actual answer entry, rather than an allow/deny decision."""
+    from thechatplace.ui.dialogs import MuseApprovalDialog
+    dialog = MuseApprovalDialog(frame, "Muse probe chat", "Choose a test scope", "",
+                                "question", questions=({
+                                    "id": "scope", "header": "Scope",
+                                    "question": "Which synthetic tests should run?",
+                                    "selection": {"mode": "single"},
+                                    "options": [{"label": "Focused tests"},
+                                                {"label": "Full suite"}],
+                                },))
+    return lambda: frame._modal(dialog)
+
+
+def d_chat_permissions_muse(frame, env):
+    """Chat, Chat Settings, Chat Permissions for an owned Muse Code chat:
+    nothing is kept here, so there are no rules to remove."""
+    from thechatplace.own_store import OwnSession
+    from thechatplace.ui.dialogs import ChatPermissionsDialog
+    from thechatplace.ui.permission_hosts import MusePermissions
+    record = OwnSession("probe-muse", "Muse probe chat",
+                        str(env["folders"]["Scratch"]), provider="muse", started=True)
+    host = MusePermissions(frame, record.to_info(), record)
+    return lambda: frame._modal(ChatPermissionsDialog(frame, record.title, host))
 
 
 def d_new_session_copilot(frame, env):
@@ -2788,6 +2986,12 @@ SURFACES = {
                   "Kept Claude history after its original transcript is removed: read-only"),
     "main-codex": ("window", s_main_codex,
                    "Synthetic Codex history in the shared window: read-only controls and Codex labels"),
+    "main-muse": ("window", s_main_muse,
+                  "Synthetic Muse Code history in the shared window: read-only controls and Muse Code labels"),
+    "main-muse-unavailable": ("window", s_main_muse_unavailable,
+                              "Loaded synthetic Muse Code history with a safe history-read failure status"),
+    "main-muse-empty": ("window", s_main_muse_empty,
+                        "Empty Muse Code filter with persistent guidance to start a Muse conversation and refresh"),
     "main-codex-owned": ("window", s_main_codex_owned,
                          "Owned Codex chat with send/stop controls, queued text and a draft"),
     "main-codex-interrupted": ("window", s_main_codex_interrupted,
@@ -2822,6 +3026,7 @@ SURFACES = {
     "main-narrow": ("window", s_main_narrow, "An own session in a 640 by 480 window"),
     "shortcuts-page": ("dialog", d_shortcuts_page, "Help, Keyboard Shortcuts (formatted page)"),
     "shortcuts-plain": ("dialog", d_shortcuts_plain, "Keyboard Shortcuts as plain text"),
+    "muse-login": ("dialog", d_muse_login, "Muse Code device-code sign-in"),
     "user-guide": ("dialog", d_user_guide, "Help, User Guide (formatted page)"),
     "message-formatted": ("dialog", d_message_formatted,
                           "A message read as a formatted page: heading, list, code, table, link"),
@@ -2837,6 +3042,8 @@ SURFACES = {
                                    "Tools, Sounds, Sound Tutorial: the scheme Sounds shows"),
     "settings-copilot": ("dialog", d_settings_copilot,
                          "Settings once Copilot CLI has a session: its check box shows"),
+    "settings-muse": ("dialog", d_settings_muse,
+                      "Settings with Muse Code installed (Windows): its two git check boxes"),
     "settings-speech-problem": ("dialog", d_settings_speech_problem,
                                 "Settings after an announcement wasn't spoken: the reason box"),
     "new-session": ("dialog", d_new_session, "File, New Session"),
@@ -2865,8 +3072,15 @@ SURFACES = {
     "codex-auto-review": ("dialog", d_codex_auto_review, "New Codex chat with automatic approval review selected"),
     "codex-review-history": ("dialog", d_codex_review_history, "Automatic reviewer, boundaries and recent decisions"),
     "copilot-new": ("dialog", d_copilot_new, "New Session with Copilot selected as Provider"),
+    "muse-new": ("dialog", d_muse_new, "New Session with Muse Code selected as Provider"),
+    "muse-approval": ("dialog", d_muse_approval, "Muse Code asks permission to run a command"),
+    "muse-question": ("dialog", d_muse_question, "Answer a Muse Code question with a choice or typed text"),
+    "chat-permissions-muse": ("dialog", d_chat_permissions_muse,
+                              "Chat Permissions: an owned Muse Code chat keeps no rules"),
     "copilot-continue": ("dialog", d_copilot_continue,
                          "Continue Here from a Copilot CLI chat that may still be working"),
+    "muse-continue": ("dialog", d_muse_continue,
+                      "Continue Here from a Muse Code chat that may still be working"),
     "new-session-copilot": ("dialog", d_new_session_copilot,
                             "New Session for Copilot, choosing from the models it offered"),
     "copilot-permission": ("dialog", d_copilot_permission, "Copilot asks to run a command, once"),
@@ -2999,6 +3213,8 @@ SURFACES = {
                               "Three new Codex agents with automatic approval review selected"),
     "agent-new-copilot": ("dialog", d_agent_new_copilot,
                           "New Agent Conversation with a new Claude chat and a new Copilot chat"),
+    "agent-new-muse": ("dialog", d_agent_new_muse,
+                       "New Agent Conversation with a new Claude chat and a new Muse Code chat"),
     "agent-hand-off": ("dialog", d_agent_hand_off, "An agent conversation's hand-off "
                                                    "(Ctrl+Shift+E): a reply going to the other agent"),
     "rename": ("dialog", d_rename, "Rename Session (wx's own text entry dialog)"),
@@ -3025,6 +3241,7 @@ DIALOG_CLASSES = {
     "about-models-api": "ModelDetailsDialog",
     "shortcuts-page": "FormattedMessageDialog",
     "shortcuts-plain": "ShortcutsDialog",
+    "muse-login": "MuseLoginDialog",
     "user-guide": "FormattedMessageDialog",
     "message-formatted": "FormattedMessageDialog",
     "whole-chat": "FormattedMessageDialog",
@@ -3037,6 +3254,7 @@ DIALOG_CLASSES = {
     "sound-tutorial": "SoundTutorialDialog",
     "sound-tutorial-from-sounds": "SoundTutorialDialog",
     "settings-copilot": "SettingsDialog",
+    "settings-muse": "SettingsDialog",
     "settings-speech-problem": "SettingsDialog",
     "new-session": "NewSessionDialog",
     "new-session-api-credits": "NewSessionDialog",
@@ -3053,7 +3271,12 @@ DIALOG_CLASSES = {
     "codex-auto-review": "NewSessionDialog",
     "codex-review-history": "ChatPermissionsDialog",
     "copilot-new": "NewSessionDialog",
+    "muse-new": "NewSessionDialog",
+    "muse-approval": "MuseApprovalDialog",
+    "muse-question": "MuseApprovalDialog",
+    "chat-permissions-muse": "ChatPermissionsDialog",
     "copilot-continue": "NewSessionDialog",
+    "muse-continue": "NewSessionDialog",
     "new-session-copilot": "NewSessionDialog",
     "copilot-permission": "CodexPermissionDialog",
     "copilot-permission-keep": "CodexPermissionDialog",
@@ -3153,6 +3376,7 @@ DIALOG_CLASSES = {
     "agent-new": "AgentConversationDialog",
     "agent-new-three": "AgentConversationDialog",
     "agent-new-copilot": "AgentConversationDialog",
+    "agent-new-muse": "AgentConversationDialog",
     "agent-new-auto-review": "AgentConversationDialog",
     "agent-hand-off": "RelayDialog",
     "rename": "TextEntryDialog",

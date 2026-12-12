@@ -1,7 +1,7 @@
 import pytest
 
 from thechatplace.desktop_groups import DesktopGroups
-from thechatplace.providers.base import Snapshot
+from thechatplace.providers.base import ShownReason, Snapshot
 from thechatplace.providers.discovery import DiscoveryRegistry
 from thechatplace.sessions import IDLE, NEEDS_YOU, WORKING, SessionInfo, SORT_NEWEST, SORT_VALUES
 from thechatplace.hub import finished_turns
@@ -220,3 +220,76 @@ def test_normal_pending_refresh_keeps_completion_comparison_but_outage_drops_it(
     assert finished_turns(previous, [codex]) == [codex]
     outage = Snapshot(sessions=[codex], stale_providers={"codex"})
     assert not outage.fresh_states(previous)
+
+
+def test_a_failed_discovery_is_logged_with_its_provider(tmp_path, monkeypatch):
+    """Discovery hides the error from the window, but logs its type (#184)."""
+    import time
+    from thechatplace import platform_paths
+    path = tmp_path / "codex-errors.log"
+    monkeypatch.setattr(platform_paths, "codex_diagnostic_path", lambda: path)
+    claude = Provider("claude", Snapshot())
+    muse = Provider("muse", Snapshot())
+    muse.error = TimeoutError(r"C:\private\path")
+    registry = DiscoveryRegistry([claude, muse])
+    for _ in range(100):  # the worker thread reports on a later refresh
+        if registry.collect().provider_errors:
+            break
+        time.sleep(0.01)
+    text = path.read_text(encoding="utf-8")
+    assert "muse discovery failed: TimeoutError; details redacted." in text and "private" not in text
+
+
+class _Shown(ShownReason):
+    pass
+
+
+def _failing(registry, reason):
+    import time
+    for _ in range(200):  # the worker thread reports on a later refresh
+        result = registry.collect()
+        if result.provider_errors.get("muse") == reason:
+            return result
+        time.sleep(0.01)
+    raise AssertionError(f"never failed with {reason!r}")
+
+
+def test_an_outage_that_comes_to_say_why_is_announced_again():
+    """Muse Code updated while the app ran: the first refresh timed out
+    (said only as unavailable), and the next found the build unchecked. The
+    reason must be said then too, not only on F5 (#701 review). The same
+    reason again isn't news."""
+    reason = "Muse Code 1.4.99 isn't compatible with this version of The Chat Place yet."
+    muse = Provider("muse", Snapshot())
+    registry = DiscoveryRegistry([Provider("claude", Snapshot()), muse])
+    muse.error = TimeoutError("private")
+    assert _failing(registry, "Session discovery unavailable").newly_failed_providers == {"muse"}
+    muse.error = _Shown(reason)
+    assert _failing(registry, reason).newly_failed_providers == {"muse"}
+    assert not _failing(registry, reason).newly_failed_providers
+
+
+@pytest.mark.parametrize("error,said", [
+    (_Shown("Muse Code 1.4.99 isn't compatible with this version of The Chat Place yet."),
+     "Muse Code 1.4.99 isn't compatible with this version of The Chat Place yet."),
+    # Other errors can carry paths or credentials, so they stay unsaid.
+    (RuntimeError("private credential"), "Session discovery unavailable"),
+    # A reason too long, or with a line break in it, isn't the app's own words.
+    (_Shown("x" * 501), "Session discovery unavailable"),
+    (_Shown("first line\nprivate"),"Session discovery unavailable")])
+def test_a_failure_that_says_why_keeps_its_reason(error, said):
+    """A provider whose failure is worded to be shown (a Muse Code build the
+    app hasn't checked yet, #701) keeps that reason, from the worker thread
+    foreign providers run on; any other failure stays the generic one."""
+    import time
+    claude = Provider("claude", Snapshot())
+    muse = Provider("muse", Snapshot())
+    muse.error = error
+    registry = DiscoveryRegistry([claude, muse])
+    for _ in range(200):  # the worker thread reports on a later refresh
+        result = registry.collect()
+        if result.provider_errors:
+            break
+        time.sleep(0.01)
+    assert result.provider_errors == {"muse": said}
+    assert result.newly_failed_providers == {"muse"}

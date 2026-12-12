@@ -35,8 +35,11 @@ COPILOT_ACCOUNT_LINE = "Copilot account usage is shared"
 #: For each runtime provider, the first of its usage lines that are about
 #: the account, not the chat (listed once in a conversation's usage, not
 #: under each member), and how they're labelled there.
+#: Muse Code's plan lines (muse_usage.plan_lines) each name Muse Code already.
+MUSE_ACCOUNT_LINE = "Muse Code "
 ACCOUNT_LINES = {"codex": (CODEX_ACCOUNT_LINE, "Codex account: "),
-                 "copilot": (COPILOT_ACCOUNT_LINE, "Copilot account: ")}
+                 "copilot": (COPILOT_ACCOUNT_LINE, "Copilot account: "),
+                 "muse": (MUSE_ACCOUNT_LINE, "")}
 
 
 class AgentChats:
@@ -117,6 +120,21 @@ class AgentChats:
                 found.discard((provider, old_id))
                 found.add((provider, new_id))
 
+    def _agent_muse_state(self, member) -> str:
+        """A Muse Code member's "waiting" (a request for you), "working" or
+        "idle" (#701). Muse Code's state is its monitor's, not the runtime
+        state Codex's and Copilot's come from."""
+        native_id = member.native_id
+        if any(key[0] == native_id for key in getattr(self, "_muse_approvals", {})):
+            return "waiting"
+        runtime = getattr(self, "_muse_runtime", {}).get(native_id, {})
+        if (runtime.get("state") in ("running", "waiting", "submitting", "cancelling")
+                or runtime.get("background")
+                or f"muse:{native_id}" in getattr(self, "_codex_send_pending", ())
+                or f"muse:{native_id}" in self._agent_codex_waiting):
+            return "working"
+        return "idle"
+
     def _agent_send_state(self, info) -> str:
         """The one-line status under the reply box for a conversation."""
         conversation = self._agent_conversation(info)
@@ -131,13 +149,17 @@ class AgentChats:
             state = (self._codex_states.get(member.key)
                      if member.provider in RUNTIME_PROVIDERS else None)
             if (member.provider == "claude" and self._pending.get(member.native_id)) or (
-                    state is not None and state.requests):
+                    state is not None and state.requests) or (
+                    member.provider == "muse" and self._agent_muse_state(member) == "waiting"):
                 return (f"{member.name} is waiting for you. "
                         f"{key_name(your_key('Ctrl+Shift+A'))} answers.")
         working = []
         for member in conversation.members:
             if member.provider == "claude" and member.native_id in self._runners:
                 working.append(member.name)
+            elif member.provider == "muse":
+                if self._agent_muse_state(member) == "working":
+                    working.append(member.name)
             elif member.provider in RUNTIME_PROVIDERS:
                 state = self._codex_states.get(member.key)
                 if member.key in self._agent_codex_waiting or (
@@ -335,6 +357,10 @@ class AgentChats:
                 # a conversation hands work between its chats (#424).
                 from ..providers.copilot_runtime import AGENT_MODE
                 options = dict(copilot_mode=AGENT_MODE)
+            elif provider == "muse":
+                # The permission profile chosen, Ask me unless another was
+                # (#701); model and effort are Muse Code's own.
+                options = dict(profile=choice.permission or ":ask-me")
 
             def create():
                 return self.sessions.create_owned(provider, plan.folder, title, **options)
@@ -1069,6 +1095,14 @@ class AgentChats:
                         body = queued.partition(agents.SETUP_END)[2].strip() or queued
                         taken_back.append(self._agent_keep_unseen(
                             conversation.conversation_id, index, body))
+            elif member.provider == "muse":
+                # Muse Code's state is its monitor's (#701); one the
+                # conversation is waiting on is stopped anyway, as the
+                # window's view can lag a turn just starting.
+                if awaited or self._agent_muse_state(member) != "idle":
+                    self._stop_codex_owned(member_info)
+                    stopped.append(member.name)
+                    stopped_at.append(index)
             elif member.provider in RUNTIME_PROVIDERS:
                 state = self._codex_states.get(member_info.key)
                 # The window's state can lag Copilot's runtime (a turn ended
@@ -1176,6 +1210,11 @@ class AgentChats:
                     parts.append(f"{member.name} is working ({describe_elapsed(runner.elapsed())}).")
                 else:
                     parts.append(f"{member.name} is idle.")
+            elif member.provider == "muse":
+                now = self._agent_muse_state(member)
+                parts.append(f"{member.name} is getting ready." if member_info.key in
+                             self._agent_codex_waiting else f"{member.name} is waiting for you."
+                             if now == "waiting" else f"{member.name} is {now}.")
             else:
                 state = self._codex_states.get(member_info.key)
                 if member_info.key in self._agent_codex_waiting:

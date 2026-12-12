@@ -39,7 +39,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     # The macOS run takes 24 to 29 minutes now, and 30 cut off runs with no
     # failures (#815, 2026-12-02). Its slowest tests are still to be found.
-    timeout-minutes: 45
+    # With Muse Code's tests (#701) it reached 45 minutes too: one run passed
+    # with a second to spare, and two were cut off with no failures, one at
+    # 97% (2026-12-09).
+    timeout-minutes: 60
     steps:
       # Pinned to release commits (v7.0.1, v7.1.0).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -90,7 +93,9 @@ jobs:
   orca:
     name: Orca (Linux)
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # Room for both Orca steps' limits (14 + 12 minutes) with install, so
+    # the step that keeps Orca's logs still runs after one that sticks.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Install
@@ -106,9 +111,11 @@ jobs:
       - name: ATK names, with an accessibility bus
         run: tools/linux_a11y_session.sh .venv/bin/python -m pytest -v tests/test_linux.py
       - name: What Orca says
-        # About 4 minutes. Inside the job's 30, so a run that sticks still
-        # shows its log. Orca's debug log and the app's output are kept.
-        run: timeout 10m tools/orca_speech.sh --json orca-speech.json --keep orca-logs
+        # About 10 minutes for 355 steps (main's took 9 of the 10 allowed,
+        # and Muse Code added its own). Inside the job's 40 with the next
+        # step's 12 and install's 2, so a run that sticks still shows its
+        # log. Orca's debug log and the app's output are kept.
+        run: timeout 14m tools/orca_speech.sh --json orca-speech.json --keep orca-logs
       - name: Every control Orca reaches has a name
         if: always()
         # About 5 minutes for 131 surfaces (it was 10 before #579 sped up

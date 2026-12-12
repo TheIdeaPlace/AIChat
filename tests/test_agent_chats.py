@@ -2056,3 +2056,85 @@ def test_text_you_queued_in_the_member_chat_keeps_the_reply_sound(tmp_path):
     assert w._agent_queued_is_ours('claude', 'c1', ['My own note\n\n' + sent.strip()])
     w.member_replied('claude', 'c1', 'Part one.', more_queued=True, queued_ours=False)
     assert w.sounds == [('reply', 'own:c1')]
+
+
+# -- Muse Code members (#701) ----------------------------------------------------------------
+
+
+def _with_muse(w, index=1):
+    """Make member ``index`` a Muse Code chat, as one started here."""
+    w.records[('muse', 'm1')] = OwnSession('m1', 'Muse chat', '/work', provider='muse')
+    conversation = w.agents.get(w.cid)
+    conversation.members[index] = Member('muse', 'm1', 'Muse Code', 'Review')
+    w.agents.remove(w.cid)
+    w.agents.add(conversation)
+    return conversation
+
+
+def test_a_muse_code_member_is_sent_to_and_hands_its_reply_on(tmp_path):
+    w = Window(tmp_path)
+    _with_muse(w)
+    w.send('@Muse Code review this')
+    native, text, _on_result = w.codex_sent[-1]
+    assert native == 'm1' and text.startswith(agents.SETUP_START)
+    assert w._agent_awaiting[('muse', 'm1')] == (w.cid, True)
+    w._agent_turn_ended('muse', 'm1', 'One bug in a.py.', False)
+    assert w.saved.pending.text == 'One bug in a.py.'
+    assert 'Muse Code' in agents.relay_text(w.saved, w.saved.pending.from_index, w.saved.pending.text)
+
+
+def test_a_muse_code_members_state_is_its_monitors(tmp_path):
+    """Working and waiting come from Muse Code's monitor, not the runtime
+    state Codex's and Copilot's come from."""
+    w = Window(tmp_path)
+    _with_muse(w)
+    w._muse_runtime = {'m1': {'state': 'running'}}
+    w._muse_approvals = {}
+    assert w._agent_send_state(w._open) == 'Muse Code is working.'
+    assert 'Muse Code is working.' in w._agent_status_text(w._open)
+    w._muse_approvals = {('m1', 'permission-1'): object()}
+    assert w._agent_send_state(w._open).startswith('Muse Code is waiting for you.')
+    assert 'Muse Code is waiting for you.' in w._agent_status_text(w._open)
+    w._muse_approvals, w._muse_runtime = {}, {'m1': {'state': 'idle', 'background': True}}
+    assert w._agent_send_state(w._open) == 'Muse Code is working.'  # work left running
+    w._muse_runtime = {'m1': {'state': 'idle'}}
+    assert 'Muse Code is idle.' in w._agent_status_text(w._open)
+
+
+def test_stop_reaches_a_muse_code_member_the_conversation_is_waiting_on(tmp_path):
+    w = Window(tmp_path)
+    _with_muse(w)
+    calls = []
+    w._stop_codex_owned = lambda info, take_back=None: calls.append(info.key)
+    w.send('@Muse Code review this')  # awaited, though the window may still show it idle
+    w._agent_stop(w._open)
+    assert calls == ['muse:m1']
+    assert w.feedback[-1] == 'Stopping Muse Code. The relay is stopped.'
+
+
+@pytest.mark.parametrize('chosen', [':ask-me', ':read-only'])
+def test_a_new_muse_code_member_starts_on_the_profile_chosen(tmp_path, chosen):
+    w = Window(tmp_path)
+    added, created = [], []
+    w.store.add = added.append
+    w._store_write = lambda method, *a, **k: method(*a, **k) or True
+    w._agent_open = lambda conversation: None
+
+    def create(provider, folder, title, **options):
+        created.append((provider, title, options))
+        return OwnSession('new-m', title, folder, provider=provider)
+    w.sessions.create_owned = create
+    plan = SimpleNamespace(
+        title='Pair', folder=str(tmp_path), mode='approve', turn_limit=6, message='',
+        first=0, to_all=False,
+        members=[SimpleNamespace(info=None, provider='claude', role='', permission='plan'),
+                 SimpleNamespace(info=None, provider='muse', role='', permission=chosen,
+                                 approval_policy='on-request', approvals_reviewer='user')])
+    w._agent_create(plan)
+    while w.work:
+        action, done = w.work.pop(0)
+        done(action(), False)
+    assert created == [('muse', 'Pair: Muse Code', {'profile': chosen})]
+    made = next(c for c in w.agents.all() if c.title == 'Pair')
+    assert [(m.provider, m.name) for m in made.members] == [('claude', 'Claude'),
+                                                            ('muse', 'Muse Code')]

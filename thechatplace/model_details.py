@@ -155,15 +155,36 @@ def _copilot(model):
             "Effort is Copilot's own setting."]
 
 
+def _muse(model, tiers, default):
+    """Muse Code's models (#701): what model/list says, nothing guessed."""
+    if not model:
+        return ["Muse Code's default: whichever model Muse Code's own settings choose. "
+                "Which one is known when the chat starts.",
+                "Effort offers the levels every listed model takes."]
+    from .providers.muse import EFFORT_LABELS  # as New Session's Effort says them
+    lines = ["Offered by Muse Code to your Meta account."]
+    if tiers:
+        levels = ", ".join(EFFORT_LABELS.get(t, t) for t in tiers)
+        lines.append(f"Effort levels: {levels}" + (f"; its default is {EFFORT_LABELS.get(default, default)}."
+                                                    if default else "."))
+    else:
+        lines.append("Muse Code lists no effort levels for it.")
+    return lines
+
+
 def describe_models(provider, billing, choices, catalog=()):
     """Details for exactly the caller's choices, default entry included.
     ``choices``: CodexModel for Codex, (value, label) for Claude and
-    Copilot. ``catalog``: the ClaudeModel tuple Claude Code listed."""
+    Copilot, (value, label, tiers, default tier) for Muse Code.
+    ``catalog``: the ClaudeModel tuple Claude Code listed."""
     result = []
     for choice in choices:
         if provider in ("codex", "codex-api"):
             model, label = choice.model, choice.label
             lines = _codex(choice, billing)
+        elif provider == "muse":
+            model, label, tiers, default = choice
+            lines = _muse(model, tiers, default)
         else:
             model, label = choice
             lines = _claude(model, billing, catalog) if provider == "claude" else _copilot(model)

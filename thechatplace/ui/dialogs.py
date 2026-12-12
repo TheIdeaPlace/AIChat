@@ -17,7 +17,7 @@ from .. import chat_permissions, claude_settings, lists, workplaces, platform_pa
 from ..claude_cli import (DEFAULT_PERMISSION_MODE, EFFORT_LABELS, EFFORT_NOTE, EFFORTS, MODELS,
                           PERMISSION_MODES, fable_in_plan, is_pinned_model, model_offered,
                           model_spoken, models_for)
-from ..sessions import (DEFAULT_FIELDS, FIELDS, clean_fields, field_short_name,
+from ..sessions import (DEFAULT_FIELDS, FIELDS, clean_fields, field_short_name, provider_label,
                         WORKING, NEEDS_YOU, STATUS_UNAVAILABLE)
 from ..speech import (ANNOUNCE_LABELS, ANNOUNCE_LEVELS, API_NOTICE_LABELS, API_NOTICES,
                       EXPRESS_COUNT_MAX, EXPRESS_COUNT_MIN,
@@ -26,7 +26,7 @@ from ..prompts import MAX_NAME as PROMPT_NAME_MAX
 from ..ui_text import (CODEX_DEFAULT, choose_access_key, codex_effort_label, key_name, your_key,
                        mark_access_key,
                        shortcuts_text)
-from . import gtk_a11y, mac_a11y
+from . import gtk_a11y, mac_a11y, paste
 from .sizes import SCREEN_MARGIN, dialog_size, dip, dip_width, screen_area
 from .typing_box import TypingBox
 from .a11y import (refresh_list_item, set_accessible_name, set_list_description,
@@ -39,6 +39,17 @@ from .notify import SETTING_LABEL as NOTIFY_SETTING_LABEL, SETTING_NAME as NOTIF
 #: stock label is "&Cancel" on a Mac and Linux), so it's reached with Tab.
 CHROME_SETTING_LABEL = ("Let Claude use Chrome in Claude chats on your subscription (needs "
                         "the Claude in Chrome extension; from the next turn)")
+#: Settings' GitHub sign-in for Muse Code chats. Its access key, O, is free
+#: on Windows, the only place it's shown (GTK's OK button has O). It says
+#: plainly that the AI can read the token: Muse Code hides it in output, but
+#: not if a command encodes it.
+MUSE_GITHUB_SETTING_LABEL = ("Let Muse Code chats use my GitHub sign-in from this c&omputer, "
+                             "for git and gh (the AI can read it; from the next restart)")
+#: Settings' OpenSSL choice for Muse Code chats' git. Its access key, C, is
+#: free on Windows, the only place it's shown (GTK's Cancel button has C).
+MUSE_OPENSSL_SETTING_LABEL = ("Use Git's OpenSSL &connection in Muse Code chats (needed in Muse "
+                              "Code's sandbox; turn off only if your organisation's certificates "
+                              "are in Windows alone; from the next restart)")
 #: Settings' prompt suggestions check box (#474). No access key, for the
 #: same reason as the Chrome one: every letter in it is taken.
 SUGGESTIONS_SETTING_LABEL = ("Suggest what to send next after each reply in Claude chats on "
@@ -355,6 +366,38 @@ COPILOT_CONTINUE_NOTE = (
     "The original chat isn't changed.")
 
 
+def muse_note() -> str:
+    """What New Session says about a Muse Code chat. A function, not a
+    constant, so it names your key for Review Permission if you changed it
+    after the app started (#635)."""
+    return ("Muse Code chats start here and run on your Meta account. Model lists the models "
+            "Muse Code offers, after its own default. Effort lists the efforts the chosen model "
+            "offers, after the model's default. Permission mode is Muse Code's permission "
+            "profile, Ask me unless you choose another. In Read only and Ask me, Muse Code "
+            "asks before it runs a command or changes a file, and each request is announced "
+            f"even while you read another chat. Press {key_name(your_key('Ctrl+Shift+A'))} to "
+            "allow it once, deny it or answer its question, or Stop cancels the turn. In "
+            "Auto-review an AI reviewer may approve instead, and in Unrestricted nothing asks "
+            "you: either is confirmed when you press Start. Change Model, Change Effort and "
+            "Change Permission Mode, in Chat, Chat Settings, change them later. The Chat Place "
+            "never sends to a Muse Code chat it didn't start.")
+
+
+#: New Session's first Model choice for Muse Code: no model is set, so the
+#: chat starts on the one Muse Code would choose itself (its own settings,
+#: not the catalog's isDefault: checked on installed 1.4.24).
+MUSE_DEFAULT_MODEL = "Muse Code's default"
+#: Continue Here's first Model and Effort choice for Muse Code (#701): a copy
+#: starts on the original chat's own.
+MUSE_SAME_AS_ORIGINAL = "Same as the original chat"
+#: What Continue Here says about a Muse Code chat (#701).
+MUSE_CONTINUE_NOTE = (
+    "The copy is a new Muse Code chat of The Chat Place's own, in the same folder, with the "
+    "whole conversation so far, Muse Code's tool calls included. Model and Effort start the same "
+    "as the original's. Muse Code notes in the original chat's record that it was copied; its "
+    "conversation isn't changed, and it's never sent anything.")
+
+
 def _refill(choice, labels) -> None:
     """Give a wx.Choice ``labels`` only if they changed: refilling one you're
     on re-announces it, and resets it while its list is open (#843)."""
@@ -482,8 +525,10 @@ class NewSessionDialog(wx.Dialog):
                  title_text: str = "", message: str = "", copilot_models=(),
                  copilot_plan: bool = True, load_chat_choices=None, api_key: bool = False,
                  openai_key: bool = False, load_api_models=None, load_copilot_models=None,
-                 load_claude_models=None):
-        """``api_key``: a Claude API key is kept, so Charge to is offered (#658)."""
+                 load_claude_models=None, load_muse_choices=None):
+        """``api_key``: a Claude API key is kept, so Charge to is offered (#658).
+        ``load_muse_choices(callback)`` reads Muse Code's models and profiles
+        in the background, then calls ``callback(choices, error)``."""
         title = f"Continue Here: {continue_from}" if continue_from \
             else "New Chat Place Session"
         super().__init__(parent, title=title, size=dialog_size(parent, 680, 620),
@@ -536,7 +581,7 @@ class NewSessionDialog(wx.Dialog):
         outer = wx.BoxSizer(wx.VERTICAL)
         grid = wx.FlexGridSizer(cols=2, vgap=8, hgap=8)
         grid.AddGrowableCol(1, 1)
-        self._providers = tuple(p for p in providers if p in ("claude", "codex", "copilot")) or ("claude",)
+        self._providers = tuple(p for p in providers if p in ("claude", "codex", "copilot", "muse")) or ("claude",)
         self._provider = provider if provider in self._providers else self._providers[0]
         self.provider_choice = None
         self._control_provider = "claude"
@@ -556,9 +601,22 @@ class NewSessionDialog(wx.Dialog):
                                "copilot": ("", "", 0)}
         self._codex_model_error = False
         self._codex_models_loaded = False
+        # Muse Code's choices, read in the background when it's chosen: until
+        # then Model and Effort offer only Muse's own, and Permission mode its
+        # four profiles. Kept by value, so a list read again keeps your place.
+        from ..providers.muse import PROFILE_LABELS
+        self._load_muse_choices = load_muse_choices
+        self._muse_requested = False
+        self._muse_models = ()  # (id, label, tiers, default tier) each
+        self._muse_profiles = tuple(PROFILE_LABELS.items())
+        self._muse_profile_choice = ":ask-me"
+        self._muse_status = ""
+        self._saved_choices["muse"] = ("", "", 0)
         if len(self._providers) > 1:
             grid.Add(wx.StaticText(self, label="Pro&vider:"), 0, wx.ALIGN_CENTER_VERTICAL)
-            self.provider_choice = wx.Choice(self, choices=[p.capitalize() for p in self._providers])
+            # Each provider's own name ("Muse Code", not "Muse"), as the
+            # session list's Provider column says it.
+            self.provider_choice = wx.Choice(self, choices=[provider_label(p) for p in self._providers])
             self.provider_choice.SetSelection(self._providers.index(self._provider))
             set_accessible_name(self.provider_choice, "Provider")
             grid.Add(self.provider_choice, 1, wx.EXPAND)
@@ -727,6 +785,8 @@ class NewSessionDialog(wx.Dialog):
         # A reply sent on to a new chat (#378) starts here, to read first.
         self.message = TypingBox(self, value=message)
         set_accessible_name(self.message, "First message")
+        # Console output goes in as a code block, as in the reply box (#701).
+        self.message.Bind(wx.EVT_TEXT_PASTE, self._on_message_paste)
         outer.Add(self.message, 1, wx.EXPAND | wx.ALL, 10)
 
         buttons = wx.StdDialogButtonSizer()
@@ -773,7 +833,7 @@ class NewSessionDialog(wx.Dialog):
         self.Bind(wx.EVT_CHAR_HOOK, self._on_char_hook)
         if self.provider_choice is not None:
             self.provider_choice.Bind(wx.EVT_CHOICE, self._on_provider)
-        if self._provider in ("codex", "copilot"):
+        if self._provider in ("codex", "copilot", "muse"):
             self._on_provider()
         if load_models is not None and "codex" in self._providers:
             wx.CallAfter(self._request_model_catalog, "subscription")
@@ -781,6 +841,10 @@ class NewSessionDialog(wx.Dialog):
             wx.CallAfter(self._request_claude_models, "subscription")
         # Continuing, the folder is fixed: start at the first thing to type.
         wx.CallAfter(self._focus_first)
+
+    def _on_message_paste(self, event):
+        if not paste.paste_console_as_code(self.message, self._feedback):
+            event.Skip()
 
     def _focus_first(self):
         if self:
@@ -1202,6 +1266,9 @@ class NewSessionDialog(wx.Dialog):
         if not self.message.GetValue().strip():
             self._warn("Type the first message for this session.", self.message)
             return
+        if not self._muse_profile_confirmed():
+            self.mode.SetFocus()
+            return
         if not self.continuing and self.work_in.GetSelection() == WORK_IN_WORKTREE:
             self.make_worktree()  # Start finishes when it's made
             return
@@ -1295,7 +1362,7 @@ class NewSessionDialog(wx.Dialog):
             else DEFAULT_PERMISSION_MODE
         model = self._model_id() or ""
         if self.provider() != "claude":
-            mode = DEFAULT_PERMISSION_MODE  # Codex's are codex_policy; Copilot always asks
+            mode = DEFAULT_PERMISSION_MODE  # Codex's are codex_policy; Copilot always asks; Muse's is muse_profile()
         return folder, title, mode, message, model
 
     def copilot_mode(self) -> str:
@@ -1305,6 +1372,92 @@ class NewSessionDialog(wx.Dialog):
             return ""
         index = max(self.mode.GetSelection(), 0)
         return self._copilot_modes[min(index, len(self._copilot_modes) - 1)][0]
+
+    def muse_profile(self) -> str:
+        """The Muse Code permission profile to start on, such as ":ask-me";
+        "" for another provider."""
+        return self._muse_profile_shown() if self.provider() == "muse" else ""
+
+    def _muse_profile_shown(self) -> str:
+        """The profile Permission mode shows while it lists Muse Code's."""
+        index = self.mode.GetSelection()
+        profiles = self._muse_profiles
+        return profiles[index][0] if 0 <= index < len(profiles) else ":ask-me"
+
+    def _muse_profile_confirmed(self) -> bool:
+        """Start on a profile you don't review yourself only after Yes in
+        the same warning Change Permission Mode gives, No the default."""
+        from ..ui_text import MUSE_MODE_WARNINGS
+        warning = MUSE_MODE_WARNINGS.get(self.muse_profile())
+        if not warning:
+            return True
+        return wx.MessageBox(warning.format(title="the new chat"), self.GetTitle(),
+                             wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING, self) == wx.YES
+
+    def _muse_entries(self):
+        """Muse Code's Model items: its own default first (a copy's: the
+        original's), then the models it listed."""
+        first = MUSE_SAME_AS_ORIGINAL if self.continuing else MUSE_DEFAULT_MODEL
+        return [("", first)] + [(m[0], m[1]) for m in self._muse_models]
+
+    def _muse_effort_entries(self, model):
+        """Effort's items for Muse Code ``model``: that model's tiers, after
+        its default. For Muse Code's own model, which isn't known until the
+        chat starts, only the tiers every listed model has, so whichever it
+        is takes the one chosen."""
+        from ..providers.muse import EFFORT_LABELS
+        found = next((m for m in self._muse_models if m[0] == model), None) if model else None
+        if found is not None:
+            tiers, default = found[2], found[3]
+        else:
+            tiers = tuple(t for t in EFFORT_LABELS
+                          if self._muse_models and all(t in m[2] for m in self._muse_models))
+            default = ""
+        first = f"The model's default ({EFFORT_LABELS[default]})" if default else "The model's default"
+        if self.continuing:
+            # A copy keeps the original's effort; with another model that
+            # doesn't offer it, that model's default, and you hear so (#701).
+            first = MUSE_SAME_AS_ORIGINAL
+        return [("", first)] + [(t, EFFORT_LABELS[t]) for t in tiers]
+
+    def _show_muse_profiles(self, profile):
+        """Permission mode: Muse Code's profiles, ``profile`` chosen (Ask me
+        when it isn't offered)."""
+        values = [p for p, _label in self._muse_profiles]
+        _refill(self.mode, [label for _p, label in self._muse_profiles])
+        index = (values.index(profile) if profile in values
+                 else values.index(":ask-me") if ":ask-me" in values else 0)
+        if self.mode.GetSelection() != index:
+            self.mode.SetSelection(index)
+        self.mode.Enable()
+
+    def _show_muse_controls(self, model, effort):
+        """Model and Effort for Muse Code, kept by value, all on so Tab stops
+        on each (a turned-off one is skipped)."""
+        self._set_model_entries(self._muse_entries(), model)
+        self.model.Enable()
+        self._set_effort_entries(self._muse_effort_entries(self._model_id() or ""), effort)
+
+    def _set_muse_choices(self, choices, error):
+        """Muse Code's models and profiles, read in the background. May come
+        after Cancel, so it touches nothing then."""
+        if not self or self.IsBeingDeleted():
+            return
+        if not error and isinstance(choices, dict):
+            self._muse_models = tuple(choices.get("models") or ())
+            self._muse_profiles = tuple(choices.get("profiles") or ()) or self._muse_profiles
+            self._muse_status = (f"Muse Code's list, read at {_clock()}. It lists the models your "
+                                 "Meta account can use now.")
+        else:
+            self._muse_status = ("Muse Code's list couldn't be read, so only its default "
+                                 "model is here.")
+        active = self.provider() == "muse"
+        if active:
+            self._show_muse_profiles(self.muse_profile())
+        self._after_list_read(active, not error)
+        if active and self.IsShown() and self._model_details_dialog is None:
+            self._feedback("Muse Code model choices are available." if self._muse_models else
+                           "Muse Code's models couldn't be listed. Its default model is used.")
 
     def codex_policy(self):
         from .permission_hosts import CODEX_REVIEW_MODES
@@ -1404,6 +1557,8 @@ class NewSessionDialog(wx.Dialog):
         if previous != provider:
             self._chat_options, self._chat_folders = saved.get(provider, (ChatOptions(), []))
             self._update_chat_options_summary()
+        if self._control_provider == "muse":
+            self._muse_profile_choice = self._muse_profile_shown()
         # Kept by value: a list read again meanwhile may have moved them.
         kept = "codex" if self._control_provider in ('codex', 'codex-api') else self._control_provider
         model = self._model_id()
@@ -1431,6 +1586,20 @@ class NewSessionDialog(wx.Dialog):
                 if self._source_state in (WORKING, NEEDS_YOU, STATUS_UNAVAILABLE):
                     note = "This chat may still be working in Copilot CLI. " + note
                 self.note.SetValue(note + "\n\n" + COPILOT_NOTE)
+        elif provider == "muse":
+            # Muse's own models, efforts and profiles, read once when Muse
+            # is first chosen; its own model and Ask me until they arrive.
+            self._show_muse_controls(model, effort)
+            self._show_muse_profiles(self._muse_profile_choice)
+            if not self._muse_requested and self._load_muse_choices is not None:
+                self._muse_requested = True
+                wx.CallAfter(self._load_muse_choices, self._set_muse_choices)
+            self.note.SetValue(muse_note())
+            if self.continuing:
+                note = MUSE_CONTINUE_NOTE
+                if self._source_state in (WORKING, NEEDS_YOU, STATUS_UNAVAILABLE):
+                    note = "This chat may still be working in Muse Code. " + note
+                self.note.SetValue(note + "\n\n" + muse_note())
         elif provider in ('codex', 'codex-api'):
             # "Codex's default", as Change Effort and Properties say it (#596).
             paid = self.billing() == 'api'
@@ -1593,6 +1762,8 @@ class NewSessionDialog(wx.Dialog):
             found = self._set_model_entries(
                 [("", "Copilot's configured model")] + list(self._copilot_models), model)
             self.model.Enable(bool(self._copilot_models) or not found)
+        elif provider == "muse":
+            self._show_muse_controls(model, effort)
         self._sync_access_keys()
 
     def _say_effort_change(self, before):
@@ -1668,6 +1839,9 @@ class NewSessionDialog(wx.Dialog):
         elif provider == "claude":
             entries = self._claude_effort_entries(model or "")
             self._set_effort_entries(entries, effort, enabled=len(entries) > 1)
+        elif provider == "muse":
+            # The chosen model's efforts, keeping yours if it has it (#701).
+            self._set_effort_entries(self._muse_effort_entries(model or ""), effort)
         self._say_effort_change(effort)
         self._sync_access_keys()
 
@@ -1715,6 +1889,10 @@ class NewSessionDialog(wx.Dialog):
         if provider == "copilot":
             return describe_models(provider, billing,
                                    (("", "Copilot's configured model"),) + self._copilot_models)
+        if provider == "muse":
+            first = self._muse_entries()[0]
+            return describe_models(provider, billing,
+                                   ((first[0], first[1], (), ""),) + self._muse_models)
         catalog = self._claude_catalog()
         # The family names, then the pinned versions in Claude Code's order:
         # one chosen with Use selected model keeps its place, so the list
@@ -1744,6 +1922,11 @@ class NewSessionDialog(wx.Dialog):
                         "Copilot chat, then Refresh here.")
             return ("The models Copilot offered its latest chat here. Refresh reads that list "
                     "again; it doesn't start a chat.")
+        if provider == "muse":
+            return self._muse_status or (
+                "Asking Muse Code for its models. Its default model is here meanwhile."
+                if self._load_muse_choices is not None
+                else "Muse Code's own list isn't available here.")
         loader = self._load_api_models if billing == "api" else self._load_models
         return self._model_fetch_status.get(billing,
             "Asking Codex for its models. Codex's default is here meanwhile." if loader
@@ -1852,6 +2035,14 @@ class NewSessionDialog(wx.Dialog):
             self._request_model_catalog(billing, done)
         elif provider == "claude":
             self._request_claude_models(billing, done, use_kept=False)
+        elif provider == "muse" and self._load_muse_choices is not None:
+            def received(choices, error):
+                if not self or self.IsBeingDeleted():
+                    return
+                self._set_muse_choices(choices, error)
+                if self.provider() == "muse":
+                    done(self._model_info_choices(), self._model_info_status())
+            self._load_muse_choices(received)
         elif provider == "copilot" and self._load_copilot_models is not None:
             self._copilot_model_request += 1
             generation = self._copilot_model_request
@@ -1873,7 +2064,8 @@ class NewSessionDialog(wx.Dialog):
     def on_about_models(self):
         """About models (#843): every model the chosen provider offers, with
         what it's for and what it takes; Use selected model chooses it."""
-        dialog = ModelDetailsDialog(self, self.provider().capitalize(), self._model_info_choices(),
+        name = "Muse Code" if self.provider() == "muse" else self.provider().capitalize()
+        dialog = ModelDetailsDialog(self, name, self._model_info_choices(),
                                     self._model_id(), self._model_info_status(),
                                     self._refresh_model_info, self._feedback)
         self._model_details_dialog = dialog
@@ -2333,6 +2525,35 @@ class SettingsDialog(wx.Dialog):
             self.copilot_enabled.SetValue(speech.copilot_enabled)
             outer.Add(self.copilot_enabled, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
 
+        # Muse Code chats run commands as a sandbox account with no Windows
+        # profile, where git's Windows TLS fails; OpenSSL works. On unless
+        # turned off, for someone whose organisation's certificates are only in
+        # Windows' store, running chats outside the sandbox. Shown where it
+        # can matter, or once off so it can be turned on again.
+        self._muse_openssl_choice = speech.muse_git_openssl
+        self.muse_git_openssl = None
+        # Looked for once, for both Muse Code check boxes.
+        muse_offered = sys.platform == "win32" and platform_paths.offers_muse_git_options()
+        if sys.platform == "win32" and (not speech.muse_git_openssl or muse_offered):
+            self.muse_git_openssl = wx.CheckBox(body, label=_wrapped(
+                self, MUSE_OPENSSL_SETTING_LABEL,
+                self.GetClientSize().width - 20 - _check_box_glyph(self)))
+            self.muse_git_openssl.SetValue(speech.muse_git_openssl)
+            outer.Add(self.muse_git_openssl, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+
+        # Muse Code chats run commands as a sandbox account that can't see
+        # your Credential Manager, so this hands them your GitHub sign-in.
+        # Only where it can work (Windows, Muse Code installed), or once on
+        # so it can be turned off; Settings keeps its height for the rest.
+        self._muse_github_choice = speech.muse_github_sign_in
+        self.muse_github_sign_in = None
+        if sys.platform == "win32" and (speech.muse_github_sign_in or muse_offered):
+            self.muse_github_sign_in = wx.CheckBox(body, label=_wrapped(
+                self, MUSE_GITHUB_SETTING_LABEL,
+                self.GetClientSize().width - 20 - _check_box_glyph(self)))
+            self.muse_github_sign_in.SetValue(speech.muse_github_sign_in)
+            outer.Add(self.muse_github_sign_in, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+
         # Agent conversations (#248): automatic hand-offs are off until
         # turned on here; each conversation then chooses it, and its limit.
         self.agent_auto = wx.CheckBox(body, label=_wrapped(
@@ -2461,7 +2682,8 @@ class SettingsDialog(wx.Dialog):
                         - wx.SystemSettings.GetMetric(wx.SYS_VSCROLL_X, self))
             for box in (self.remote_control, self.task_list, self.chrome, self.suggestions,
                         self.codex_enabled,
-                        self.copilot_enabled, self.agent_auto):
+                        self.copilot_enabled, self.muse_git_openssl, self.muse_github_sign_in,
+                        self.agent_auto):
                 if box is None:
                     continue
                 box.SetLabel(_wrapped(self, box.GetLabel().replace("\n", " "), narrower))
@@ -2504,6 +2726,14 @@ class SettingsDialog(wx.Dialog):
                                    copilot_enabled=(self.copilot_enabled.GetValue()
                                                     if self.copilot_enabled is not None
                                                     else self._copilot_choice),
+                                   muse_git_openssl=(
+                                       self.muse_git_openssl.GetValue()
+                                       if self.muse_git_openssl is not None
+                                       else self._muse_openssl_choice),
+                                   muse_github_sign_in=(
+                                       self.muse_github_sign_in.GetValue()
+                                       if self.muse_github_sign_in is not None
+                                       else self._muse_github_choice),
                                    update_installed_notice=self.update_notice.GetValue(),
                                    check_updates_at_start=self.check_updates.GetValue(),
                                    agent_auto_mode=self.agent_auto.GetValue(),
@@ -2555,6 +2785,204 @@ class MessageDialog(wx.Dialog):
         self.text.SetInsertionPoint(position)
         self.text.ShowPosition(position)
         wx.CallAfter(self.text.SetFocus)
+
+
+class MuseLoginDialog(wx.Dialog):
+    """Accessible device-code sign-in instructions for Muse Code.
+
+    The address and code are read-only text controls so a screen-reader user
+    can review them by character and copy either value.  Opening the browser
+    is deliberately a separate button: displaying a device code never starts
+    an external process by itself.
+    """
+
+    def __init__(self, parent, url: str, code: str, open_browser):
+        super().__init__(parent, title="Muse Code Sign-in",
+                         size=dialog_size(parent, 620, 300),
+                         style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
+        outer = wx.BoxSizer(wx.VERTICAL)
+        intro = wx.StaticText(
+            self,
+            label="Muse Code is ready for sign-in. Open the address, then enter the device code.")
+        outer.Add(intro, 0, wx.EXPAND | wx.ALL, 10)
+
+        outer.Add(wx.StaticText(self, label="&Browser address"), 0,
+                   wx.LEFT | wx.RIGHT | wx.TOP, 10)
+        self.url = wx.TextCtrl(self, value=url,
+                               style=wx.TE_READONLY | wx.TE_RICH2)
+        set_accessible_name(self.url, "Browser address")
+        outer.Add(self.url, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+
+        outer.Add(wx.StaticText(self, label="&Device code"), 0,
+                   wx.LEFT | wx.RIGHT | wx.TOP, 10)
+        self.code = wx.TextCtrl(self, value=code,
+                                style=wx.TE_READONLY | wx.TE_RICH2)
+        set_accessible_name(self.code, "Device code")
+        outer.Add(self.code, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+
+        buttons = wx.BoxSizer(wx.HORIZONTAL)
+        self.open_button = wx.Button(self, wx.ID_ANY, "Open Browser")
+        self.cancel_button = wx.Button(self, wx.ID_CANCEL, "Cancel")
+        def open():
+            self.open_button.Disable()
+            opened = False
+            try:
+                opened = open_browser() is not False
+            except Exception:  # noqa: BLE001 - the caller reports a fixed error
+                pass
+            if not opened:
+                try:
+                    self.open_button.Enable()
+                    self.open_button.SetFocus()
+                except RuntimeError:
+                    pass  # login may have completed while the warning was open
+        self.open_button.Bind(wx.EVT_BUTTON, lambda _event: open())
+        buttons.Add(self.open_button, 0, wx.RIGHT, 8)
+        buttons.Add(self.cancel_button, 0)
+        outer.Add(buttons, 0, wx.ALIGN_RIGHT | wx.ALL, 10)
+        self.SetSizerAndFit(outer)
+        self.SetEscapeId(wx.ID_CANCEL)
+        wx.CallAfter(self.url.SetFocus)
+
+
+#: The longest typed answer Muse Code accepts (the provider refuses more).
+MUSE_ANSWER_MAX = 500
+
+
+class MuseApprovalDialog(wx.Dialog):
+    """Review native permissions or answer Muse questions without guessing consent."""
+
+    def __init__(self, parent, title, summary, details, kind, *, choices=None, questions=()):
+        question = kind == "question"
+        heading = {"approval": "Muse Code wants to run",
+                   "question": "Muse Code asks"}.get(kind, "Muse Code asks permission")
+        super().__init__(parent, title=f"{'Question' if question else 'Permission'}: {title}",
+                         size=dialog_size(parent, 660, 520),
+                         style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
+        self.decision = None
+        self.answers = None
+        self.answer_controls = []
+        self._questions = tuple(questions)
+        outer = wx.BoxSizer(wx.VERTICAL)
+        body = wx.ScrolledWindow(self, style=wx.VSCROLL)
+        body.SetScrollRate(0, 12)
+        content = wx.BoxSizer(wx.VERTICAL)
+        content.Add(wx.StaticText(body, label=f"{heading}:"), 0, wx.ALL, 10)
+        self.summary = wx.TextCtrl(body, value=summary,
+                                   style=wx.TE_READONLY | wx.TE_RICH2 | wx.TE_MULTILINE)
+        self.summary.SetMinSize(dip(self, -1, 65))
+        # Named by the heading it sits under: on Linux, Orca reads that label,
+        # not a name of its own (#701), so every screen reader says the same.
+        set_accessible_name(self.summary, heading)
+        content.Add(self.summary, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+        if details:
+            content.Add(wx.StaticText(body, label="&Details"), 0, wx.LEFT | wx.RIGHT, 10)
+            self.details = wx.TextCtrl(body, value=details,
+                                       style=wx.TE_READONLY | wx.TE_RICH2 | wx.TE_MULTILINE)
+            self.details.SetMinSize(dip(self, -1, 80))
+            set_accessible_name(self.details, "Details")
+            content.Add(self.details, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+        for prompt in self._questions:
+            label = prompt["question"]
+            question_text = wx.TextCtrl(body, value=label,
+                style=wx.TE_READONLY | wx.TE_RICH2 | wx.TE_MULTILINE)
+            question_text.SetMinSize(dip(self, -1, 60))
+            set_accessible_name(question_text, "Question")
+            content.Add(question_text, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 10)
+            options = prompt.get("options", ())
+            shown = [option["label"] + (" - " + option["description"]
+                     if option.get("description") else "") for option in options]
+            multiple = prompt.get("selection", {}).get("mode") == "multiple"
+            pick = None
+            if shown:
+                pick = (wx.CheckListBox(body, choices=shown) if multiple
+                        else wx.Choice(body, choices=shown))
+                if not multiple:
+                    pick.SetSelection(wx.NOT_FOUND)
+                set_accessible_name(pick, label + ("; choose one or more" if multiple else "; choose one"))
+                content.Add(pick, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+            content.Add(wx.StaticText(body, label="Type an answer" if not shown else
+                                      "Or type a different answer"), 0, wx.LEFT | wx.RIGHT, 10)
+            # No SetMaxLength: GTK's multi-line box has none (it asserts, so
+            # the dialog never opened on Linux), and on Windows it silently
+            # drops the end of a paste. Send Answers says it's too long.
+            text = wx.TextCtrl(body, style=ANSWER_BOX_STYLE)
+            set_accessible_name(text, label + "; typed answer")
+            content.Add(text, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+            self.answer_controls.append((pick, text))
+        body.SetSizer(content)
+        outer.Add(body, 1, wx.EXPAND)
+        buttons = wx.WrapSizer(wx.HORIZONTAL)
+        self.choice_buttons = []
+        if question:
+            self.allow_button = wx.Button(self, wx.ID_ANY, "&Send Answers")
+            self.deny_button = wx.Button(self, wx.ID_ANY, "Cancel &Question")
+            self.allow_button.Enable(bool(self._questions))
+            self.allow_button.Bind(wx.EVT_BUTTON, self._send_answers)
+            self.deny_button.Bind(wx.EVT_BUTTON, lambda _event: self._end("deny"))
+            self.choice_buttons.extend((self.allow_button, self.deny_button))
+        else:
+            for choice in choices or ():
+                button = wx.Button(self, wx.ID_ANY, choice["label"])
+                button.Bind(wx.EVT_BUTTON, lambda _event, value=choice["choiceId"]: self._end(value))
+                self.choice_buttons.append(button)
+            if choices is None:
+                # Synthetic probes and older callers use the narrow once/deny form.
+                self.allow_button = wx.Button(self, wx.ID_ANY, "Allow &Once")
+                self.deny_button = wx.Button(self, wx.ID_ANY, "&Deny")
+                self.allow_button.Bind(wx.EVT_BUTTON, lambda _event: self._end("allow"))
+                self.deny_button.Bind(wx.EVT_BUTTON, lambda _event: self._end("deny"))
+                self.choice_buttons.extend((self.allow_button, self.deny_button))
+            elif not choices:
+                content.Add(wx.StaticText(body, label=
+                    "No decision supported by The Chat Place is available. "
+                    "Leave this pending or stop the turn."), 0, wx.ALL, 10)
+        for button in self.choice_buttons:
+            buttons.Add(button, 0, wx.RIGHT | wx.BOTTOM, 8)
+        self.cancel_button = wx.Button(self, wx.ID_CANCEL, "Not &Yet")
+        buttons.Add(self.cancel_button, 0, wx.BOTTOM, 8)
+        outer.Add(buttons, 0, wx.ALIGN_RIGHT | wx.ALL, 10)
+        self.SetSizer(outer)
+        self.SetEscapeId(wx.ID_CANCEL)
+        wx.CallAfter(self.summary.SetFocus)
+
+    def _send_answers(self, _event):
+        answers = []
+        for prompt, (pick, text) in zip(self._questions, self.answer_controls):
+            answer = {"questionId": prompt["id"]}
+            typed = text.GetValue().strip()
+            if len(typed) > MUSE_ANSWER_MAX:
+                wx.MessageBox(f"A typed answer can be at most {MUSE_ANSWER_MAX} characters; "
+                              f"this one has {len(typed)}. Shorten it, or choose an option.",
+                              self.GetTitle(), wx.OK | wx.ICON_INFORMATION, self)
+                text.SetFocus()
+                return
+            if typed:
+                answer["freeText"] = typed
+            elif prompt.get("selection", {}).get("mode") == "multiple" and pick is not None:
+                selected = list(pick.GetCheckedItems())
+                limits = prompt["selection"]
+                minimum, maximum = limits.get("minSelections", 1), limits.get("maxSelections", len(prompt["options"]))
+                if not minimum <= len(selected) <= maximum:
+                    wx.MessageBox(f"Choose between {minimum} and {maximum} options, or type an answer.",
+                                  self.GetTitle(), wx.OK | wx.ICON_INFORMATION, self)
+                    pick.SetFocus()
+                    return
+                answer["selectedLabels"] = [prompt["options"][index]["label"] for index in selected]
+            elif pick is not None and pick.GetSelection() != wx.NOT_FOUND:
+                answer["selectedLabel"] = prompt["options"][pick.GetSelection()]["label"]
+            else:
+                wx.MessageBox("Answer each question before sending. Not Yet leaves it waiting.",
+                              self.GetTitle(), wx.OK | wx.ICON_INFORMATION, self)
+                (pick or text).SetFocus()
+                return
+            answers.append(answer)
+        self.answers = answers
+        self._end("answer")
+
+    def _end(self, decision):
+        self.decision = decision
+        self.EndModal(wx.ID_OK)
 
 
 class UpdateInstalledDialog(wx.Dialog):
@@ -5492,17 +5920,21 @@ class AgentConversationDialog(wx.Dialog):
     """File, New Agent Conversation (#248): what kind of conversation (a
     template fills in roles, permissions and who goes first, or your own);
     two chats, and an optional third, each an existing one of The Chat
-    Place's own or a new Claude, Codex or Copilot chat, with a role each; how
+    Place's own or a new Claude, Codex, Copilot or Muse Code chat, with a role each; how
     hand-offs go; who answers first; and the opening message. Ctrl+Enter
     starts it from anywhere, as Send does in the reply box. ``result`` holds
     what was chosen once Start is pressed."""
 
     NEW_LABELS = {"claude": "New Claude chat", "codex": "New Codex chat",
-                  "copilot": "New Copilot chat"}
+                  "copilot": "New Copilot chat", "muse": "New Muse Code chat"}
     #: A new Copilot chat has nothing to choose (#369): it always asks
     #: before it acts, and the runtime makes sure it still does (#364). The
     #: one choice says so where the others' permission would be.
     COPILOT_MODES = (("ask", "Asks you before it changes files or runs commands"),)
+    #: A new Muse Code chat's permission profiles, as New Session offers
+    #: them; Ask me, the second, is where it starts (#701).
+    MUSE_MODES = ((":read-only", "Read only"), (":ask-me", "Ask me"),
+                  (":auto-review", "Auto-review"), (":unrestricted", "Unrestricted"))
     NO_THIRD = "No third agent"
     SLOT_NAMES = ("First agent", "Second agent", "Third agent")
     #: Each agent's labels, with access keys no other control here uses.
@@ -5531,7 +5963,8 @@ class AgentConversationDialog(wx.Dialog):
         self._options = ([("new", kind) for kind in self._new_kinds]
                          + [("chat", info) for info in self._existing])
         labels = ([self.NEW_LABELS[kind] for kind in self._new_kinds]
-                  + [f"{i.title}, {i.provider.capitalize()}, {i.repo}" for i in self._existing])
+                  # Each provider's own name, as the session list says it.
+                  + [f"{i.title}, {provider_label(i.provider)}, {i.repo}" for i in self._existing])
         body = wx.ScrolledWindow(self, style=wx.VSCROLL)
         body.SetScrollRate(0, 10)
         outer = wx.BoxSizer(wx.VERTICAL)
@@ -5671,7 +6104,8 @@ class AgentConversationDialog(wx.Dialog):
 
     def _modes(self, provider):
         return (self._claude_modes if provider == "claude"
-                else self.COPILOT_MODES if provider == "copilot" else self._codex_modes)
+                else self.COPILOT_MODES if provider == "copilot"
+                else self.MUSE_MODES if provider == "muse" else self._codex_modes)
 
     def _sync(self):
         """Each new chat's permission choice, the third agent's role, the
@@ -5732,10 +6166,14 @@ class AgentConversationDialog(wx.Dialog):
         no part in it; otherwise the first choice, as in New Session."""
         template = self._template()
         if template is None or provider == "copilot":
-            return 0
+            return 1 if template is None and provider == "muse" else 0  # Ask me (#701)
         claude_mode, codex_sandbox = (template.permissions[slot]
                                       if slot < len(template.permissions)
                                       else ("plan", "read-only"))
+        if provider == "muse":
+            # Read only where the template's Codex chat can't write, such
+            # as a reviewer's; Ask me otherwise (#701).
+            return 0 if codex_sandbox == "read-only" else 1
         wanted = claude_mode if provider == "claude" else codex_sandbox
         for position, (value, _label) in enumerate(self._modes(provider)):
             if (value if provider == "claude" else value[0]) == wanted:
@@ -5811,7 +6249,7 @@ class AgentConversationDialog(wx.Dialog):
             if info is None:
                 index = max(self.permissions[slot].GetSelection(), 0)
                 value = self._modes(provider)[index][0]
-                if provider == "claude":
+                if provider in ("claude", "muse"):
                     permission = value
                 elif provider in ('codex', 'codex-api'):
                     permission, approval_policy, approvals_reviewer = value
@@ -5820,6 +6258,8 @@ class AgentConversationDialog(wx.Dialog):
                                            permission=permission,
                                            approval_policy=approval_policy,
                                            approvals_reviewer=approvals_reviewer))
+        if not self._muse_profiles_confirmed(members):
+            return
         first = self.first.GetSelection()
         to_all = first == slots
         self.result = SimpleNamespace(
@@ -5829,6 +6269,22 @@ class AgentConversationDialog(wx.Dialog):
             turn_limit=self.limit.GetValue(), message=self.message.GetValue().strip(),
             first=0 if to_all else max(first, 0), to_all=to_all)
         self.EndModal(wx.ID_OK)
+
+    def _muse_profiles_confirmed(self, members) -> bool:
+        """A new Muse Code member on a profile you don't review yourself
+        starts only after Yes in the warning Change Permission Mode and New
+        Session give, No the default; No goes back to its permission (#701).
+        A relay that hands work on by itself is where that matters most."""
+        from ..ui_text import MUSE_MODE_WARNINGS
+        for slot, member in enumerate(members):
+            warning = (MUSE_MODE_WARNINGS.get(member.permission)
+                       if member.info is None and member.provider == "muse" else None)
+            if warning and wx.MessageBox(
+                    warning.format(title=f"the {self.SLOT_NAMES[slot].lower()}'s new chat"),
+                    self.GetTitle(), wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING, self) != wx.YES:
+                self.permissions[slot].SetFocus()
+                return False
+        return True
 
     def _default_title(self):
         line = self.message.GetValue().strip().split("\n")[0]

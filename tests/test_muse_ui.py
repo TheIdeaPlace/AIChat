@@ -1,0 +1,832 @@
+"""Muse Code sign-in UI behavior (tests precede implementation)."""
+
+import time
+
+import pytest
+
+pytest_plugins = ["test_ui_hidden"]
+
+wx = pytest.importorskip("wx")
+
+
+def test_muse_sign_in_is_available_from_tools_sign_in_submenu(frame, monkeypatch):
+    """Setup stays available alongside the other providers even when Muse is absent."""
+    from thechatplace.ui import main_frame
+
+    called = []
+    monkeypatch.setattr(frame, "_check_muse_sign_in", lambda: called.append(True))
+    bar = frame.GetMenuBar()
+    tools_index = next(i for i in range(bar.GetMenuCount()) if bar.GetMenuLabelText(i) == "Tools")
+    tools = bar.GetMenu(tools_index)
+    sign_in = next(item.GetSubMenu() for item in tools.GetMenuItems()
+                   if item.GetItemLabelText() == "Sign In")
+    assert [item.GetItemLabelText() for item in sign_in.GetMenuItems()] == [
+        "Claude Code...", "Codex...", "Copilot...", "Muse Code..."]
+    assert frame.menu_items["muse_sign_in"].GetMenu() is sign_in
+    frame.on_muse_sign_in()
+    assert called == [True]
+
+
+def test_muse_missing_status_uses_the_same_ok_message_box_as_copilot(frame, monkeypatch):
+    from thechatplace.ui import main_frame
+    from thechatplace import muse_signin
+
+    shown = []
+    monkeypatch.setattr(wx, "MessageBox",
+                        lambda *args, **kwargs: shown.append((args, kwargs)) or wx.OK)
+    monkeypatch.setattr(main_frame, "MessageDialog",
+                        lambda *args, **kwargs: pytest.fail("missing Muse must use the native OK dialog"))
+    status = muse_signin.SignIn(False, signed_in=False, missing=True,
+                                problem="Muse Code wasn't found")
+    status_text = "Muse Code wasn't found. Install Muse Code, then choose Muse Code Sign-in again."
+    monkeypatch.setattr(main_frame.muse_signin, "describe", lambda value: status_text)
+    frame._on_muse_sign_in_result(status)
+
+    assert shown
+    args, kwargs = shown[-1]
+    assert args[1] == "Muse Code Sign-in"
+    assert status_text in args[0]
+    assert "muse --version" in args[0]
+    assert args[2] == wx.OK | wx.ICON_WARNING
+    assert args[3] is frame
+
+
+def test_muse_sign_in_starts_device_flow_only_after_confirmation(frame, monkeypatch):
+    from thechatplace.ui import main_frame
+    from thechatplace import muse_signin
+
+    answers = [wx.NO, wx.YES]
+    monkeypatch.setattr(wx, "MessageBox", lambda *args, **kwargs: answers.pop(0))
+    started = []
+    monkeypatch.setattr(frame, "_start_muse_device_login", lambda status: started.append(status))
+    status = muse_signin.SignIn(True, signed_in=False, credential_required=True,
+                                account_state="loggedOut", executable="muse.exe")
+    monkeypatch.setattr(main_frame.muse_signin, "describe", lambda value: "Muse Code isn't signed in.")
+
+    frame._on_muse_sign_in_result(status)
+    assert started == []
+    frame._on_muse_sign_in_result(status)
+    assert len(started) == 1 and started[0] is status
+
+
+def test_muse_sign_in_check_ignores_results_after_close(frame, monkeypatch):
+    from thechatplace.ui import main_frame
+
+    frame._closing = True
+    shown = []
+    monkeypatch.setattr(wx, "MessageBox", lambda *args, **kwargs: shown.append(args))
+    from thechatplace import muse_signin
+    status = muse_signin.SignIn(False, signed_in=False, missing=True,
+                                problem="Muse Code wasn't found")
+    frame._on_muse_sign_in_result(status)
+    assert shown == []
+
+
+def test_muse_login_dialog_names_selectable_code_and_actions(app):
+    from thechatplace.ui.dialogs import MuseLoginDialog
+
+    opened = []
+    dialog = MuseLoginDialog(None, "https://example.test/device", "ABCD-EFGH",
+                             lambda: opened.append(True))
+    try:
+        assert dialog.url.GetValue() == "https://example.test/device"
+        assert dialog.code.GetValue() == "ABCD-EFGH"
+        assert dialog.url.GetName() == "Browser address"
+        assert dialog.code.GetName() == "Device code"
+        assert dialog.open_button.GetLabelText() == "Open Browser"
+        assert dialog.cancel_button.GetLabelText() == "Cancel"
+        dialog.open_button.ProcessEvent(wx.CommandEvent(wx.wxEVT_BUTTON,
+                                                        dialog.open_button.GetId()))
+        assert opened == [True]
+    finally:
+        dialog.Destroy()
+
+
+def test_muse_status_check_does_not_start_a_duplicate_worker(frame, monkeypatch):
+    frame._muse_signin_busy = True
+    submitted = []
+    monkeypatch.setattr(frame._pool, "submit", lambda *args, **kwargs: submitted.append(True))
+    frame._check_muse_sign_in()
+    assert submitted == []
+
+
+def test_muse_dialog_restores_the_control_that_invoked_it(frame, monkeypatch):
+    from thechatplace.ui import main_frame
+
+    class Focus:
+        def __init__(self):
+            self.restored = False
+        def IsShown(self): return True
+        def IsEnabled(self): return True
+        def SetFocus(self): self.restored = True
+
+    focus = Focus()
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: focus))
+    monkeypatch.setattr(frame, "_modal", lambda dialog: wx.ID_OK)
+    frame._muse_modal(object())
+    assert focus.restored
+
+
+def test_muse_login_completion_rechecks_without_reprompting(frame, monkeypatch):
+    checks = []
+    monkeypatch.setattr(frame, "_check_muse_sign_in",
+                        lambda report_only=False: checks.append(report_only))
+    monkeypatch.setattr(wx, "CallAfter", lambda fn, *args: fn(*args))
+
+    import threading
+    operation = {"cancel": threading.Event(), "flow": None, "dialog": None}
+    frame._muse_login_operation = operation
+    frame._on_muse_login_done("granted", operation)
+    assert checks == [True]
+
+
+@pytest.mark.parametrize("state,method", [("apiKey", "an API key"), ("envKey", "META_API_KEY")])
+def test_muse_key_states_show_guidance_without_a_login_offer(frame, monkeypatch, state, method):
+    from thechatplace import muse_signin
+    shown = []
+    monkeypatch.setattr(wx, "MessageBox", lambda *args: shown.append(args) or wx.OK)
+    monkeypatch.setattr(frame, "_muse_modal", lambda dialog: pytest.fail("read-only status dialog"))
+    frame._on_muse_sign_in_result(muse_signin.SignIn(True, signed_in=False,
+        account_state=state, method=method, credential_required=True))
+    assert len(shown) == 1
+    assert shown[0][2] == wx.OK | wx.ICON_WARNING
+
+
+def test_muse_unknown_account_does_not_show_installation_commands(frame, monkeypatch):
+    from thechatplace import muse_signin
+    shown = []
+
+    monkeypatch.setattr(wx, "MessageBox", lambda *args: shown.append(args[0]) or wx.OK)
+    monkeypatch.setattr(frame, "_muse_modal", lambda dialog: pytest.fail("read-only status dialog"))
+    frame._on_muse_sign_in_result(muse_signin.SignIn(False, problem="Update Muse Code and retry"))
+    assert "Update Muse Code" in shown[0] and "install.ps1" not in shown[0]
+
+
+@pytest.mark.parametrize("known,signed_in,state,required,report_only,icon", [
+    (True, True, "accountLogin", True, False, wx.ICON_INFORMATION),
+    (False, None, "", False, False, wx.ICON_WARNING),
+    (True, False, "loggedOut", True, True, wx.ICON_WARNING),
+    (True, False, "loggedOut", False, False, wx.ICON_INFORMATION),
+])
+def test_muse_status_notices_use_native_ok_and_restore_focus(
+        frame, monkeypatch, known, signed_in, state, required, report_only, icon):
+    from thechatplace import muse_signin
+    from thechatplace.ui import main_frame
+    shown, restored = [], []
+    monkeypatch.setattr(wx, "MessageBox", lambda *args: shown.append(args) or wx.OK)
+    monkeypatch.setattr(main_frame, "MessageDialog", lambda *a, **k: pytest.fail("read-only status dialog"))
+    monkeypatch.setattr(frame, "_restore_muse_focus", lambda: restored.append(True))
+    frame._on_muse_sign_in_result(muse_signin.SignIn(
+        known, signed_in=signed_in, account_state=state, credential_required=required), report_only)
+    assert len(shown) == 1 and shown[0][1:] == ("Muse Code Sign-in", wx.OK | icon, frame)
+    assert restored == [True]
+
+
+def test_muse_unavailable_before_login_uses_native_ok_warning(frame, monkeypatch):
+    from thechatplace import muse_signin
+    from thechatplace.ui import main_frame
+    shown, restored = [], []
+    monkeypatch.setattr(wx, "MessageBox", lambda *args: shown.append(args) or wx.OK)
+    monkeypatch.setattr(main_frame, "MessageDialog", lambda *a, **k: pytest.fail("read-only error dialog"))
+    monkeypatch.setattr(frame, "_restore_muse_focus", lambda: restored.append(True))
+    frame._start_muse_device_login(muse_signin.SignIn(True))
+    assert "no longer available" in shown[0][0]
+    assert shown[0][2] == wx.OK | wx.ICON_WARNING
+    assert restored == [True]
+
+
+def test_muse_browser_failure_ok_notice_belongs_to_device_dialog(frame, monkeypatch):
+    from thechatplace import platform_paths
+    parent = object()
+    shown = []
+
+    def fail(url): raise OSError("private browser failure")
+
+    monkeypatch.setattr(platform_paths, "open_url", fail)
+    monkeypatch.setattr(wx, "MessageBox", lambda *args: shown.append(args) or wx.OK)
+    assert frame._open_muse_browser("https://example.test/device", parent) is False
+    assert shown[0][2] == wx.OK | wx.ICON_WARNING and shown[0][3] is parent
+    assert "private" not in shown[0][0]
+
+
+def test_muse_browser_retry_button_regains_focus_after_failure(app, monkeypatch):
+    from thechatplace.ui.dialogs import MuseLoginDialog
+    dialog = MuseLoginDialog(None, "https://example.test/device", "ABC", lambda: False)
+    focused = []
+    try:
+        monkeypatch.setattr(dialog.open_button, "SetFocus", lambda: focused.append(True))
+        dialog.open_button.ProcessEvent(wx.CommandEvent(wx.wxEVT_BUTTON, dialog.open_button.GetId()))
+        assert dialog.open_button.IsEnabled() and focused == [True]
+    finally:
+        dialog.Destroy()
+
+
+def test_muse_duplicate_activation_does_not_replace_focus_or_announce(frame, env, monkeypatch):
+    import threading
+    frame._muse_login_operation = {"cancel": threading.Event(), "flow": None, "dialog": None}
+    calls = []
+    monkeypatch.setattr(frame, "_check_muse_sign_in", lambda: calls.append(True))
+    before = list(env["feedback"])
+    frame.on_muse_sign_in()
+    assert calls == [] and env["feedback"] == before
+
+
+def test_muse_late_completion_after_cancel_rechecks_and_clears_operation(frame, monkeypatch):
+    import threading
+    checks = []
+    monkeypatch.setattr(frame, "_check_muse_sign_in", lambda report_only=False: checks.append(report_only))
+    monkeypatch.setattr(wx, "CallAfter", lambda fn, *args: fn(*args))
+
+    class DestroyedDialog:
+        def IsModal(self): raise RuntimeError("wrapped C/C++ object has been deleted")
+
+    operation = {"cancel": threading.Event(), "flow": None, "dialog": DestroyedDialog()}
+    frame._muse_login_operation = operation
+    frame._on_muse_login_done("cancelled", operation)
+    assert frame._muse_login_operation is None and checks == [True]
+
+
+def test_muse_host_is_reachable_for_cleanup_before_prompt_callback_runs(frame, monkeypatch):
+    import threading
+    from thechatplace import muse_signin
+    queued, callbacks = [], []
+    closed = threading.Event()
+
+    class Flow:
+        def start(self): return muse_signin.LoginPrompt("https://example.test/device", "ABC")
+        def close(self): closed.set()
+
+    flow = Flow()
+    monkeypatch.setattr(muse_signin, "LoginFlow", lambda executable: flow)
+    monkeypatch.setattr(frame._pool, "submit", lambda fn: queued.append(fn))
+    monkeypatch.setattr(wx, "CallAfter", lambda fn, *args: callbacks.append((fn, args)))
+    status = muse_signin.SignIn(True, signed_in=False, credential_required=True,
+                                account_state="loggedOut", executable="synthetic")
+    frame._start_muse_device_login(status)
+    queued.pop()()
+    assert callbacks  # prompt is queued but its UI callback has not run
+    frame._cancel_muse_login()
+    assert closed.wait(2)
+    assert frame._muse_login_operation["cancel"].is_set()
+
+
+def test_muse_start_failure_closes_host_before_reporting_result(frame, monkeypatch):
+    from thechatplace import muse_signin
+    queued, closed_when_reported = [], []
+
+    class Flow:
+        closed = False
+        def start(self): raise OSError("private failure")
+        def close(self): self.closed = True
+
+    flow = Flow()
+    monkeypatch.setattr(muse_signin, "LoginFlow", lambda executable: flow)
+    monkeypatch.setattr(frame._pool, "submit", lambda fn: queued.append(fn))
+    monkeypatch.setattr(wx, "CallAfter", lambda *args: closed_when_reported.append(flow.closed))
+    frame._start_muse_device_login(muse_signin.SignIn(True, executable="synthetic"))
+    queued.pop()()
+    assert closed_when_reported == [True]
+
+
+def test_muse_permission_starts_review_on_request_and_uses_native_choice(app, monkeypatch):
+    from thechatplace.ui.dialogs import MuseApprovalDialog
+    queued, ended = [], []
+    monkeypatch.setattr(wx, "CallAfter", lambda fn, *args: queued.append((fn, args)))
+    dialog = MuseApprovalDialog(None, "Synthetic", "Run a synthetic command", "Details", "approval",
+        choices=({"choiceId": "native-deny", "label": "Deny this request"},))
+    try:
+        monkeypatch.setattr(dialog, "EndModal", lambda result: ended.append(result))
+        assert queued[0][0] == dialog.summary.SetFocus
+        assert dialog.summary.GetName() == "Muse Code wants to run"
+        assert dialog.decision is None
+        dialog.choice_buttons[0].ProcessEvent(wx.CommandEvent(
+            wx.wxEVT_BUTTON, dialog.choice_buttons[0].GetId()))
+        assert dialog.decision == "native-deny" and ended == [wx.ID_OK]
+    finally:
+        dialog.Destroy()
+
+
+def test_muse_questions_submit_only_actual_answers(app, monkeypatch):
+    from thechatplace.ui.dialogs import MuseApprovalDialog
+    monkeypatch.setattr(wx, "CallAfter", lambda *args: None)
+    questions = (
+        {"id": "single", "question": "Choose a scope", "selection": {"mode": "single"},
+         "options": [{"label": "Focused", "description": "Run a few tests"}, {"label": "All"}]},
+        {"id": "multiple", "question": "Choose platforms", "selection": {
+            "mode": "multiple", "minSelections": 1, "maxSelections": 2},
+         "options": [{"label": "Windows"}, {"label": "Mac"}]},
+        {"id": "text", "question": "What name?", "selection": {"mode": "single"},
+         "options": []},
+    )
+    dialog = MuseApprovalDialog(None, "Synthetic", "Questions need answers", "", "question",
+                                questions=questions)
+    try:
+        ended = []
+        monkeypatch.setattr(dialog, "EndModal", lambda result: ended.append(result))
+        assert dialog.answer_controls[0][0].GetSelection() == wx.NOT_FOUND
+        dialog.answer_controls[0][0].SetSelection(0)
+        dialog.answer_controls[1][0].Check(1)
+        dialog.answer_controls[2][1].SetValue("Synthetic answer")
+        dialog._send_answers(None)
+        assert dialog.answers == [
+            {"questionId": "single", "selectedLabel": "Focused"},
+            {"questionId": "multiple", "selectedLabels": ["Mac"]},
+            {"questionId": "text", "freeText": "Synthetic answer"},
+        ]
+        assert dialog.decision == "answer" and ended == [wx.ID_OK]
+    finally:
+        dialog.Destroy()
+
+
+def test_muse_unanswered_question_stays_pending(app, monkeypatch):
+    from thechatplace.ui.dialogs import MuseApprovalDialog
+    monkeypatch.setattr(wx, "CallAfter", lambda *args: None)
+    notices = []
+    monkeypatch.setattr(wx, "MessageBox", lambda *args: notices.append(args) or wx.OK)
+    dialog = MuseApprovalDialog(None, "Synthetic", "Name this fixture", "", "question",
+        questions=({"id": "name", "question": "Which name?", "selection": {"mode": "single"},
+                    "options": []},))
+    try:
+        dialog._send_answers(None)
+        assert notices and dialog.decision is None and dialog.answers is None
+        assert dialog.GetEscapeId() == wx.ID_CANCEL
+    finally:
+        dialog.Destroy()
+
+
+def test_muse_question_opens_and_says_a_typed_answer_is_too_long(app, monkeypatch):
+    """The typed answer box is multi-line, which has no length limit on GTK:
+    setting one asserted, so the question never opened on Linux (Orca, #701).
+    Muse refuses an answer over 500 characters, so Send Answers says so."""
+    from thechatplace.ui.dialogs import MUSE_ANSWER_MAX, MuseApprovalDialog
+    monkeypatch.setattr(wx, "CallAfter", lambda *args: None)
+    notices = []
+    monkeypatch.setattr(wx, "MessageBox", lambda *args: notices.append(args) or wx.OK)
+    dialog = MuseApprovalDialog(None, "Synthetic", "Name this fixture", "", "question",
+        questions=({"id": "name", "question": "Which name?", "selection": {"mode": "single"},
+                    "options": []},))
+    try:
+        ended = []
+        monkeypatch.setattr(dialog, "EndModal", lambda result: ended.append(result))
+        text = dialog.answer_controls[0][1]
+        text.SetValue("x" * (MUSE_ANSWER_MAX + 1))
+        dialog._send_answers(None)
+        assert f"at most {MUSE_ANSWER_MAX} characters" in notices[-1][0]
+        assert dialog.answers is None and ended == []
+        text.SetValue("x" * MUSE_ANSWER_MAX)
+        dialog._send_answers(None)
+        assert dialog.answers == [{"questionId": "name", "freeText": "x" * MUSE_ANSWER_MAX}]
+    finally:
+        dialog.Destroy()
+
+
+def test_muse_monitor_survives_selection_changes_and_quiet_polls(frame, monkeypatch):
+    import threading
+    from thechatplace.own_store import OwnSession
+    from thechatplace.ui import codex_chats
+    record = OwnSession("synthetic-muse", "Synthetic Muse", "C:\\work", provider="muse")
+    frame.store.add(record)
+    queued, callbacks, reads = [], [], []
+    monkeypatch.setattr(frame._pool, "submit", lambda fn: queued.append(fn))
+    monkeypatch.setattr(wx, "CallAfter", lambda fn, *args: callbacks.append((fn, args)))
+    class InstantEvent:
+        def is_set(self): return False
+        def wait(self, timeout): return False
+    monkeypatch.setattr(codex_chats.threading, "Event", InstantEvent)
+    def poll(action, current):
+        assert action == "poll" and current is record
+        reads.append(True)
+        frame._open_generation += 1
+        return {"state": "idle" if len(reads) == 5 else "running", "pending": ()}
+    monkeypatch.setattr(frame.sessions, "owned_action", poll)
+    frame._poll_muse_owned(record)
+    frame._poll_muse_owned(record)
+    assert len(queued) == 1  # one monitor per native chat
+    queued.pop()()
+    assert len(reads) == 5  # no settlement after three quiet polls
+    assert frame._muse_runtime == {}  # worker never updates UI state
+    for callback, args in callbacks:
+        callback(*args)
+    assert frame._muse_runtime[record.cli_session_id]["state"] == "idle"
+    assert record.cli_session_id not in frame._muse_monitors
+
+
+def test_muse_unknown_state_is_persistent_and_late_callbacks_are_ignored(frame, monkeypatch):
+    import threading
+    from thechatplace.own_store import OwnSession
+    record = OwnSession("synthetic-muse", "Synthetic Muse", "C:\\work", provider="muse")
+    frame.store.add(record)
+    token = threading.Event()
+    frame._muse_monitors[record.cli_session_id] = token
+    update = {"state": "unknown", "notice": "Muse Code's state is unknown."}
+    frame._apply_muse_owned_update(record, update, token)
+    assert frame._muse_runtime[record.cli_session_id] == update
+    frame._apply_muse_owned_update(record, {"state": "idle"}, token)
+    assert frame._muse_runtime[record.cli_session_id] == update
+
+
+@pytest.mark.parametrize("terminal,said", [
+    ("completed", "Synthetic Muse: Muse Code finished."),
+    ("cancelled", "Synthetic Muse: Muse Code stopped."),
+    ("failed", "Synthetic Muse: Muse Code's turn failed. Its messages so far are in the chat."),
+    ("failed:modelError", "Synthetic Muse: Muse Code's turn failed: it couldn't use this chat's "
+     "model, which your account may not have access to. Choose another with Chat, Chat "
+     "Settings, Change Model."),
+])
+def test_muse_turn_end_says_how_it_ended(frame, monkeypatch, terminal, said):
+    import threading
+    from thechatplace.own_store import OwnSession
+    record = OwnSession("synthetic-muse", "Synthetic Muse", r"C:\work", provider="muse")
+    frame.store.add(record)
+    token = threading.Event()
+    frame._muse_monitors[record.cli_session_id] = token
+    spoken = []
+    monkeypatch.setattr(frame, "_say", lambda text, **kwargs: spoken.append(text))
+    frame._apply_muse_owned_update(record, {"state": "cancelling", "pending": ()}, token)
+    terminal, _, failure = terminal.partition(":")
+    frame._apply_muse_owned_update(record, {"state": "idle", "pending": (), "terminal": terminal,
+                                            "failure": failure}, token)
+    assert spoken == [said]
+
+
+def test_muse_monitor_keeps_watching_background_work_until_the_reply(frame, monkeypatch):
+    """Muse 1.4.24 ends the turn that starts a workflow, its sub-agents ask
+    permission afterwards, and Muse replies in a turn of its own. The monitor
+    keeps going through all of that, and says "finished" only after the reply."""
+    from thechatplace.own_store import OwnSession
+    from thechatplace.ui import codex_chats
+    record = OwnSession("synthetic-muse", "Synthetic Muse", r"C:\work", provider="muse")
+    frame.store.add(record)
+    queued, callbacks, waits, spoken = [], [], [], []
+    monkeypatch.setattr(frame._pool, "submit", lambda fn: queued.append(fn))
+    monkeypatch.setattr(wx, "CallAfter", lambda fn, *args: callbacks.append((fn, args)))
+    monkeypatch.setattr(frame, "_say", lambda text, **kwargs: spoken.append(text))
+    class InstantEvent:
+        def is_set(self): return False
+        def wait(self, timeout): waits.append(timeout); return False
+    monkeypatch.setattr(codex_chats.threading, "Event", InstantEvent)
+    updates = iter([
+        {"state": "running", "pending": ()},
+        {"state": "idle", "pending": (), "background": True, "terminal": "completed"},
+        {"state": "waiting", "pending": (), "background": True},
+        {"state": "idle", "pending": (), "background": True, "terminal": "completed"},
+        {"state": "running", "pending": (), "background": False},
+        {"state": "idle", "pending": (), "background": False, "terminal": "completed"},
+    ])
+    monkeypatch.setattr(frame.sessions, "owned_action", lambda action, current: next(updates))
+    frame._poll_muse_owned(record)
+    queued.pop()()
+    assert next(updates, None) is None  # every update was polled, then it stopped
+    assert waits == [2.5, 5, 5, 5, 2.5]  # less often while only background work runs
+    for callback, args in callbacks:
+        callback(*args)
+    assert spoken == [
+        "Synthetic Muse: Muse Code is working in the background. You'll hear its reply when the work is done.",
+        "Synthetic Muse: Muse Code finished."]
+    assert record.cli_session_id not in frame._muse_monitors
+
+
+@pytest.mark.parametrize("update,said", [
+    ({"state": "idle", "background": True}, "Muse Code is working in the background."),
+    ({"state": "waiting", "background": True}, "Muse Code is waiting for you."),
+    ({"state": "idle"}, "Ready."),
+])
+def test_muse_turn_status_says_background_work(frame, update, said):
+    from thechatplace.own_store import OwnSession
+    record = OwnSession("synthetic-muse", "Synthetic Muse", r"C:\work", provider="muse")
+    frame._muse_runtime[record.cli_session_id] = update
+    assert frame._muse_state_text(record.to_info()).startswith(said)
+
+
+@pytest.mark.parametrize("model_fails", [False, True])
+def test_new_muse_chat_starts_on_your_profile_model_and_effort_before_sending(
+        frame, monkeypatch, model_fails):
+    """New Session's Muse choices: the profile at session/start, then the
+    model and effort through Change Model's and Change Effort's checked calls,
+    all before the first message. One not taken is said, and the chat kept."""
+    from thechatplace.own_store import OwnSession
+    from thechatplace.providers.muse_connection import MuseHistoryError
+    record = OwnSession("synthetic-new-muse", "Synthetic new", "C:\\work", provider="muse",
+                        started=True)
+    calls, said = [], []
+    monkeypatch.setattr(frame, "_codex_work", lambda action, done: done(action(), False))
+    def create(provider, folder, title, **options):
+        calls.append(("create", provider, options))
+        return record
+    def owned(action, current, *args):
+        assert current is record
+        calls.append((action, *args))
+        if action == "set_model" and model_fails:
+            raise MuseHistoryError("Muse Code doesn't offer that model for this chat now. "
+                                   "Choose Change Model again.")
+        return ("Synthetic B", "") if action == "set_model" else "high"
+    monkeypatch.setattr(frame.sessions, "create_owned", create)
+    monkeypatch.setattr(frame.sessions, "owned_action", owned)
+    monkeypatch.setattr(frame, "open_session", lambda info: None)
+    monkeypatch.setattr(frame, "_send_codex_owned",
+                        lambda current, text: calls.append(("send", text)))
+    monkeypatch.setattr(frame, "_feedback", said.append)
+    frame._create_muse_owned("C:\\work", "Synthetic new", "First message",
+                             model="synthetic-b", effort="high", profile=":read-only")
+    assert calls == [("create", "muse", {"profile": ":read-only"}),
+                     ("set_model", "synthetic-b"), ("set_effort", "high"),
+                     ("send", "First message")]
+    if model_fails:
+        assert said[0] == ("Synthetic new started on Muse Code's default model, not the one "
+                           "you chose. Muse Code doesn't offer that model for this chat now. "
+                           "Choose Change Model again.")
+    else:
+        assert not any("started on" in text for text in said)
+    assert frame.store.get(record.cli_session_id, provider="muse") is not None
+
+
+def test_new_muse_chat_with_muse_defaults_sets_nothing_after_start(frame, monkeypatch):
+    from thechatplace.own_store import OwnSession
+    record = OwnSession("synthetic-plain-muse", "Plain", "C:\\work", provider="muse", started=True)
+    calls = []
+    monkeypatch.setattr(frame, "_codex_work", lambda action, done: done(action(), False))
+    monkeypatch.setattr(frame.sessions, "create_owned",
+                        lambda provider, folder, title, **options: calls.append(options) or record)
+    monkeypatch.setattr(frame.sessions, "owned_action",
+                        lambda *args: pytest.fail("Muse's own model and effort need no call"))
+    monkeypatch.setattr(frame, "open_session", lambda info: None)
+    frame._create_muse_owned("C:\\work", "Plain", "")
+    assert calls == [{}]
+
+
+def _muse_member(frame, monkeypatch):
+    """A Muse Code chat started here, with the agent conversation's hooks
+    recorded (#701)."""
+    from thechatplace.own_store import OwnSession
+    record = OwnSession("synthetic-member", "Synthetic member", r"C:\work", provider="muse",
+                        started=True)
+    frame.store.add(record)
+    calls = []
+    monkeypatch.setattr(frame, "_agent_quiet", lambda provider, native: True)
+    monkeypatch.setattr(frame, "_agent_owe_reply_sound",
+                        lambda provider, native: calls.append(("owe", provider, native)) or True)
+    monkeypatch.setattr(frame, "_agent_pay_reply_sound",
+                        lambda provider, native: calls.append(("pay", provider, native)))
+    monkeypatch.setattr(frame, "_agent_turn_ended",
+                        lambda provider, native, reply, failed, **k: calls.append(
+                            ("ended", provider, native, reply, failed, k.get("detail", ""))))
+    monkeypatch.setattr(frame, "_agent_answered",
+                        lambda provider, native, reply, **k: calls.append(("answered", reply)))
+    monkeypatch.setattr(frame, "_agent_member_asked",
+                        lambda provider, native: calls.append(("asked", native)))
+    token = object()
+    frame._muse_monitors[record.cli_session_id] = token
+    return record, calls, token
+
+
+def test_a_muse_member_hands_its_reply_to_the_conversation_quietly(frame, env, monkeypatch):
+    record, calls, token = _muse_member(frame, monkeypatch)
+    said = list(env["spoken"])
+    frame._apply_muse_owned_update(record, {"state": "running", "pending": ()}, token)
+    frame._muse_monitors[record.cli_session_id] = token
+    frame._apply_muse_owned_update(record, {"state": "idle", "pending": (), "terminal": "completed",
+                                            "reply": "Looks right.\nDONE"}, token)
+    assert calls == [("owe", "muse", "synthetic-member"), (
+        "ended", "muse", "synthetic-member", "Looks right.\nDONE", False, ""),
+        ("pay", "muse", "synthetic-member")]
+    # The conversation says it, by its own name: the member chat doesn't.
+    assert not any("Muse Code finished" in text for text in env["spoken"][len(said):])
+
+
+def test_a_stopped_muse_member_is_said_as_stopped_to_the_conversation(frame, monkeypatch):
+    record, calls, token = _muse_member(frame, monkeypatch)
+    frame._apply_muse_owned_update(record, {"state": "running", "pending": ()}, token)
+    frame._muse_monitors[record.cli_session_id] = token
+    frame._apply_muse_owned_update(record, {"state": "idle", "pending": (), "terminal": "cancelled",
+                                            "reply": ""}, token)
+    assert ("ended", "muse", "synthetic-member", "", True, "It was stopped.") in calls
+    assert not any(call[0] == "owe" for call in calls)
+
+
+def test_a_muse_member_that_works_on_in_the_background_answers_now(frame, monkeypatch):
+    """Its reply goes through the conversation when the work begins (#161);
+    the turn's real end comes when the work is done."""
+    record, calls, token = _muse_member(frame, monkeypatch)
+    frame._apply_muse_owned_update(record, {"state": "running", "pending": ()}, token)
+    frame._apply_muse_owned_update(record, {"state": "idle", "pending": (), "background": True,
+                                            "terminal": "completed",
+                                            "reply": "Started a review."}, token)
+    assert calls == [("answered", "Started a review.")]
+    frame._apply_muse_owned_update(record, {"state": "idle", "pending": (), "background": False,
+                                            "terminal": "completed",
+                                            "reply": "Started a review.\n\nNo bugs."}, token)
+    assert calls[-2][:4] == ("ended", "muse", "synthetic-member", "Started a review.\n\nNo bugs.")
+
+
+def test_a_muse_members_request_and_answer_reach_the_conversation(frame, env, monkeypatch):
+    from types import SimpleNamespace
+    record, calls, token = _muse_member(frame, monkeypatch)
+    monkeypatch.setattr(frame, "_announce_muse_approval", lambda *a: None)
+    approval = SimpleNamespace(native_id=record.cli_session_id, request_id="permission-1",
+                               kind="approval", summary="Run a synthetic command", details="",
+                               choices=(), questions=())
+    frame._apply_muse_owned_update(record, {"state": "waiting", "pending": (approval,)}, token)
+    assert ("asked", record.cli_session_id) in calls
+    answered = []
+    monkeypatch.setattr(frame, "_agent_member_answered",
+                        lambda provider, native, allowed: answered.append((provider, allowed)))
+
+    class Dialog:
+        def __init__(self, *a, **k):
+            self.decision, self.answers = "deny", None
+
+        def ShowModal(self):
+            return wx.ID_OK
+
+        def Destroy(self):
+            pass
+    from thechatplace.ui import dialogs
+    monkeypatch.setattr(dialogs, "MuseApprovalDialog", Dialog)
+    monkeypatch.setattr(frame, "_codex_work", lambda action, done: done({}, False))
+    monkeypatch.setattr(frame, "_poll_muse_owned", lambda record: None)
+    frame._answer_muse_owned(record.to_info(), approval)
+    assert answered == [("muse", False)]  # a refusal pauses the relay
+
+
+
+def _terminal_muse(tmp_path):
+    """A chat started in Muse Code's terminal, in a folder that's there."""
+    from thechatplace.providers.muse import session_from_muse
+    return session_from_muse({"sessionId": "019a84c2-a1f0-7e3b-9c1e-0000000000cc",
+                              "name": "Synthetic terminal chat", "workspaceRoot": str(tmp_path)})
+
+
+def test_continue_here_copies_a_muse_code_chat_with_the_choices_made(frame, monkeypatch, tmp_path):
+    """#701: the dialog is Muse Code's, and the copy is made from the original
+    with its model, effort and profile, as a new chat would be."""
+    from thechatplace.ui import main_frame
+    info = _terminal_muse(tmp_path)
+    monkeypatch.setattr(frame, "_require_capability", lambda *a: True)
+    opened, made = [], []
+
+    class Dialog:
+        def __init__(self, parent, folder, **kwargs):
+            opened.append((folder, kwargs))
+
+        def ShowModal(self):
+            return wx.ID_OK
+
+        def values(self):
+            return folder, "Synthetic chat (continued)", "default", "Carry on.", "synthetic-b"
+
+        def effort(self):
+            return "high"
+
+        def muse_profile(self):
+            return ":read-only"
+
+        def Destroy(self):
+            pass
+    folder = str(tmp_path)
+    monkeypatch.setattr(main_frame, "NewSessionDialog", Dialog)
+    monkeypatch.setattr(frame, "_create_muse_owned",
+                        lambda *a, **k: made.append((a, k)))
+    frame.on_continue_here(source=info)
+    assert opened[0][0] == folder
+    assert opened[0][1]["continue_from"] == "Synthetic terminal chat"
+    assert opened[0][1]["providers"] == ("muse",) and opened[0][1]["provider"] == "muse"
+    assert made == [((folder, "Synthetic chat (continued)", "Carry on."),
+                     {"model": "synthetic-b", "effort": "high", "profile": ":read-only",
+                      "source": info})]
+
+
+def test_continue_here_refuses_a_muse_code_chat_whose_folder_is_gone(frame, monkeypatch, tmp_path):
+    from thechatplace.providers.muse import session_from_muse
+    info = session_from_muse({"sessionId": "019a84c2-a1f0-7e3b-9c1e-0000000000cd",
+                              "name": "Gone", "workspaceRoot": str(tmp_path / "gone")})
+    monkeypatch.setattr(frame, "_require_capability", lambda *a: True)
+    shown = []
+    monkeypatch.setattr(wx, "MessageBox", lambda text, *a, **k: shown.append(text) or wx.OK)
+    monkeypatch.setattr(frame, "_create_muse_owned", lambda *a, **k: pytest.fail("nothing made"))
+    frame.on_continue_here(source=info)
+    assert shown and "doesn't exist any more" in shown[0]
+
+
+def test_a_continued_muse_code_chat_is_forked_then_set_and_sent(frame, monkeypatch, tmp_path):
+    from thechatplace.own_store import OwnSession
+    from thechatplace.providers.muse_connection import MuseHistoryError
+    info = _terminal_muse(tmp_path)
+    copy = OwnSession("019a84c2-a1f0-7e3b-9c1e-0000000000ce", "Copy", str(tmp_path),
+                      provider="muse", started=True)
+    calls, said = [], []
+    monkeypatch.setattr(frame, "_codex_work", lambda action, done: done(action(), False))
+    monkeypatch.setattr(frame.sessions, "fork_owned",
+                        lambda source, title, **options: calls.append(("fork", source, options)) or copy)
+    monkeypatch.setattr(frame.sessions, "create_owned",
+                        lambda *a, **k: pytest.fail("a copy, not a new chat"))
+
+    def owned(action, record, *args):
+        calls.append((action, *args))
+        if action == "set_model":
+            raise MuseHistoryError("Muse Code doesn't offer that model for this chat now. "
+                                   "Choose Change Model again.")
+        return "high"
+    monkeypatch.setattr(frame.sessions, "owned_action", owned)
+    monkeypatch.setattr(frame, "open_session", lambda info: None)
+    monkeypatch.setattr(frame, "_send_codex_owned", lambda record, text: calls.append(("send", text)))
+    monkeypatch.setattr(frame, "_feedback", said.append)
+    frame._create_muse_owned(str(tmp_path), "Copy", "Carry on.", model="synthetic-b",
+                             effort="high", profile=":read-only", source=info)
+    assert calls == [("fork", info, {"profile": ":read-only"}), ("set_model", "synthetic-b"),
+                     ("set_effort", "high"), ("send", "Carry on.")]
+    assert said[0].startswith("Copy started on the original chat's model, not the one you chose.")
+
+
+def test_continue_here_dialog_for_muse_code_keeps_the_originals_model_and_effort(frame, tmp_path):
+    from thechatplace.ui.dialogs import MUSE_CONTINUE_NOTE, NewSessionDialog
+    choices = {"models": (("synthetic-a", "Synthetic A", ("low", "high"), "high"),),
+               "profiles": ((":read-only", "Read only"), (":ask-me", "Ask me"),
+                            (":auto-review", "Auto-review"), (":unrestricted", "Unrestricted"))}
+    dialog = NewSessionDialog(frame, str(tmp_path), continue_from="Synthetic terminal chat",
+                              providers=("muse",), provider="muse",
+                              load_muse_choices=lambda done: done(choices, False))
+    try:
+        wx.GetApp().ProcessPendingEvents()
+        assert [dialog.model.GetString(i) for i in range(dialog.model.GetCount())] == [
+            "Same as the original chat", "Synthetic A"]
+        assert dialog.effort_choice.GetString(0) == "Same as the original chat"
+        assert dialog.mode.GetStringSelection() == "Ask me"
+        assert dialog.values()[4] == "" and dialog.effort() == ""  # nothing to change
+        assert MUSE_CONTINUE_NOTE in dialog.note.GetValue()
+        assert "tool calls included" in MUSE_CONTINUE_NOTE
+    finally:
+        dialog.Destroy()
+
+
+
+def test_a_muse_code_chats_sub_agents_are_read_with_its_own_tracker(frame, monkeypatch):
+    """Tools, Subagents and Lists' Subagents tab (#701): a Muse Code chat's
+    sub-agents are read on the pool, through the chat's own connection."""
+    from types import SimpleNamespace
+    from thechatplace.providers.muse import session_from_muse
+    from thechatplace.providers.muse_subagents import MuseSubagentTracker
+    from thechatplace.transcript import Transcript
+    info = session_from_muse({"sessionId": "019a84c2-a1f0-7e3b-9c1e-0000000000b0",
+                              "name": "Synthetic workflow chat"})
+    frame._open = info
+    frame._subagent_tracker = None
+    reader = SimpleNamespace(connection=object(), native_id=info.cli_session_id,
+                             transcript=Transcript())
+    queued = []
+    monkeypatch.setattr(frame._pool, "submit", queued.append)
+    frame._refresh_subagents(frame._open_generation, reader)
+    assert isinstance(frame._subagent_tracker, MuseSubagentTracker)
+    assert frame._subagent_tracker.parent_reader is reader and len(queued) == 1
+    frame._subagents_busy = False
+
+
+
+def _compact_world(frame, monkeypatch, answer, state="completed"):
+    """A Muse Code chat started here, with /compact's calls recorded (#701)."""
+    from thechatplace.own_store import OwnSession
+    record = OwnSession("synthetic-compact", "Synthetic compact", r"C:\work", provider="muse",
+                        started=True)
+    frame.store.add(record)
+    calls, said, sounds = [], [], []
+    monkeypatch.setattr(wx, "MessageBox", lambda text, *a, **k: (
+        calls.append(("asked", text)), wx.YES if answer else wx.NO)[1])
+    monkeypatch.setattr(frame, "_codex_work", lambda action, done: done(action(), False))
+    monkeypatch.setattr(frame._pool, "submit", lambda fn: fn())
+    monkeypatch.setattr(wx, "CallAfter", lambda fn, *args: fn(*args))
+    monkeypatch.setattr(frame, "_say", lambda text, **k: said.append(text))
+    monkeypatch.setattr(frame, "_sound", lambda event, key=None, **k: sounds.append(event))
+    monkeypatch.setattr(frame, "_refresh_chat", lambda *a, **k: None)
+
+    def owned(action, current, *args):
+        calls.append((action, *args))
+        return ("old",) if action == "compact" else state
+    monkeypatch.setattr(frame.sessions, "owned_action", owned)
+    return record, calls, said, sounds
+
+
+def test_compact_in_a_muse_chat_is_done_and_its_end_said(frame, env, monkeypatch):
+    """Not asked first, as Codex's /compact isn't: the tool calls from before
+    are read from Muse Code's log afterwards (#701)."""
+    from thechatplace import sound_events
+    record, calls, said, sounds = _compact_world(frame, monkeypatch, answer=True)
+    frame.reply_text.SetValue("")
+    assert frame._handle_muse_command(record.to_info(), "/compact\nAnd then carry on.")
+    assert frame.reply_text.GetValue() == "And then carry on."  # the rest stays in the box
+    assert [c[0] for c in calls] == ["compact", "compaction_state"]  # no question
+    assert calls[1][1] == ("old",)  # it follows the new compaction, not an earlier one
+    assert env["feedback"][-1] == "Asking Muse Code to compact this chat."
+    assert said[-1] == "Synthetic compact: context compacted."
+    assert sound_events.COMPACTED in sounds
+
+
+def test_a_failed_compaction_is_said(frame, env, monkeypatch):
+    record, _calls, said, _sounds = _compact_world(frame, monkeypatch, answer=True, state="failed")
+    frame._handle_muse_command(record.to_info(), "/compact")
+    assert said[-1] == "Synthetic compact: Muse Code couldn't compact its context."
+
+
+def test_other_messages_go_to_muse_as_they_are(frame, monkeypatch):
+    record, calls, _said, _sounds = _compact_world(frame, monkeypatch, answer=True)
+    assert not frame._handle_muse_command(record.to_info(), "/compactify this")
+    assert not frame._handle_muse_command(record.to_info(), "Please /compact later")
+    assert calls == []
