@@ -137,8 +137,9 @@ feed, and Linux copies stay on the release before.
 
 - **Windows:** runs the tests, fails if the tag and `__version__` disagree, builds the app with
   PyInstaller, smoke-tests the built exe, signs it with Azure Artifact Signing, packs the Velopack
-  installer, portable zip and update feed (signing Setup, the updater and the launcher too), and
-  checks every signature.
+  installer, portable zip and update feed (signing Setup, the updater and the launcher too),
+  checks that the portable zip holds only what its updater accepts beside it
+  (`tools/check_portable_zip.py`, #747), and checks every signature.
 - **Mac:** runs `build_macos.sh` with the Developer ID certificate in a throwaway keychain, so the
   app is signed, packed with its updater and notarized, the disk image notarized and stapled, and
   Gatekeeper's verdict checked. It needs the repository secrets `MACOS_CERTIFICATE_P12`,
@@ -489,6 +490,7 @@ the combined figure, because each skips the others' tests.
 | `thechatplace/build_info.py` | Which build this is, for Help, About, bug reports and the smoke test |
 | `thechatplace/updater.py` | Velopack updates, adapted from GHManage's updater |
 | `tools/check_version.py` | Prints the version (`--pack`: with a test build's label); checks a release tag against it |
+| `tools/check_portable_zip.py` | Fails a Windows build whose portable zip holds a name the updater would refuse beside it (`updater.PORTABLE_ENTRIES`, #747) |
 | `tools/make_version_info.py` | The Windows version resource for the built exe |
 | `tools/write_build_info.py` | Writes `thechatplace/_build.py`: which build this is (label, commit, branch, date) |
 | `tools/coverage_check.py`, `testing/coverage/baseline.json`, `.coveragerc` | The weekly coverage check, its baseline and its settings |
