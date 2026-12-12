@@ -153,12 +153,17 @@ def test_a_menu_bar_command_acts_on_the_chat_you_opened_the_menu_on(make, monkey
     on_row(lst, 2)
     assert lst.command_key() == "c"
     monkeypatch.setattr(menumode, "in_menu_mode", lambda: True)  # as Windows says, menu up
-    menu_mode(lst, True)
+    if IS_WINDOWS:
+        menu_mode(lst, True)          # Alt: the menu bar
+    else:
+        menu_opened(lst)              # no menu mode to read: the first drop-down
     lst.update(rows("a", "b", "d"))
     menu_opened(lst)                  # a drop-down opened after the rows moved
     assert lst.focused_key != "c"
     assert lst.command_key() == "c"
     menu_closed(lst)
+    if not IS_WINDOWS:
+        menu_closed(lst)
     monkeypatch.setattr(menumode, "in_menu_mode", lambda: False)
     menu_mode(lst, False)
     assert lst.command_key() == "c"   # the command runs now
