@@ -41,10 +41,13 @@ if KNOWN:
     _user32.SetWinEventHook.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.HMODULE, _PROC,
                                         wintypes.DWORD, wintypes.DWORD, wintypes.DWORD]
     _user32.UnhookWinEvent.argtypes = [wintypes.HANDLE]
+    _user32.GetAncestor.restype = wintypes.HWND
+    _user32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
 
 GUI_INMENUMODE = 0x4
 GUI_POPUPMENUMODE = 0x10
 EVENT_SYSTEM_MENUSTART = 0x4
+EVENT_SYSTEM_MENUEND = 0x5
 EVENT_SYSTEM_MENUPOPUPSTART = 0x6
 EVENT_SYSTEM_MENUPOPUPEND = 0x7
 
@@ -61,34 +64,42 @@ def in_menu_mode() -> bool:
     return bool(info.flags & (GUI_INMENUMODE | GUI_POPUPMENUMODE))
 
 
-def _event(_hook, event, _hwnd, _obj, _child, _thread, _time):
-    on = event in (EVENT_SYSTEM_MENUSTART, EVENT_SYSTEM_MENUPOPUPSTART) or in_menu_mode()
+GA_ROOT = 2
+
+
+def _event(_hook, event, hwnd, _obj, _child, _thread, _time):
+    if event not in (EVENT_SYSTEM_MENUSTART, EVENT_SYSTEM_MENUEND):
+        return  # popups: a list's own come through popup_menu
+    on = event == EVENT_SYSTEM_MENUSTART or in_menu_mode()
+    root = _user32.GetAncestor(hwnd, GA_ROOT) if hwnd else None
     for watcher in list(_watchers):
         try:
-            watcher(on)
+            watcher(on, root)
         except Exception:  # noqa: BLE001 - an exception can't cross into Windows
             pass
 
 
-def watch(callback: Callable[[bool], None]) -> None:
-    """``callback(on)`` as this process's menu mode starts and ends. The hook
-    is made on the first call, on the window's thread, whose message loop
-    delivers its events."""
+def watch(callback: Callable[[bool, int], None]) -> None:
+    """``callback(on, root_window)`` as a menu bar's menu mode starts and
+    ends in this process. The hook is made on the first call, on the window's
+    thread, whose message loop delivers its events."""
     global _hook, _proc
     if not KNOWN:
         return
     _watchers.append(callback)
     if _hook is None:
-        _proc = _PROC(_event)
+        if _proc is None:
+            _proc = _PROC(_event)  # one for the life of the process
         _hook = _user32.SetWinEventHook(EVENT_SYSTEM_MENUSTART, EVENT_SYSTEM_MENUPOPUPEND, None,
                                         _proc, os.getpid(), 0, 0)  # WINEVENT_OUTOFCONTEXT
 
 
-def unwatch(callback: Callable[[bool], None]) -> None:
-    global _hook, _proc
+def unwatch(callback: Callable[[bool, int], None]) -> None:
+    global _hook
     if callback in _watchers:
         _watchers.remove(callback)
     if not _watchers and _hook:
         _user32.UnhookWinEvent(_hook)
         _hook = None
-        _proc = None
+        # _proc is kept: an event Windows queued before the unhook may still
+        # be delivered, and must not call into freed memory.

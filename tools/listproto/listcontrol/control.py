@@ -135,8 +135,9 @@ class AccessibleList:
 
     @property
     def rows(self) -> List[Row]:
-        """The rows as last given (the held row as it is now, not as shown)."""
-        return list(self._wanted)
+        """The rows as last given (the held row as it is now, not as shown),
+        including any waiting for a menu."""
+        return list(self._queued[0] if self._queued is not None else self._wanted)
 
     def shown_rows(self) -> List[Row]:
         return list(self.backing.rows)
@@ -173,6 +174,8 @@ class AccessibleList:
         be busy empties the list. Held while a menu is over the list, as rows are."""
         if self._holding():
             self._queued_state = state
+            if state.busy_text:
+                self._queued = None  # a reload: rows that waited are older than it
             return
         self._set_state_now(state)
 
@@ -207,6 +210,9 @@ class AccessibleList:
             # Merged: a menu command's own update (it comes before the hold
             # ends) and what waited are written once, the newest rows winning.
             self._queued = _merge(self._queued, (list(rows), landing, frozenset(announce)))
+            if self._queued_state is not None and self._queued_state.busy_text:
+                # Rows after a queued busy: the load is done, so it isn't busy.
+                self._queued_state = replace(self._queued_state, busy_text="")
             return None
         return self._apply(list(rows), landing, frozenset(announce))
 
@@ -319,8 +325,11 @@ class AccessibleList:
             _log("menu closed")
             self.menus.menu_closed()
 
-    def _menu_mode(self, on: bool) -> None:
-        """Windows' menu mode started or ended (``menumode``)."""
+    def _menu_mode(self, on: bool, root=None) -> None:
+        """Windows' menu mode started or ended (``menumode``), for a menu of
+        this list's window (another frame's menus aren't this list's)."""
+        if root is not None and self._top and root != self._top.GetHandle():
+            return
         _log(f"menu mode {'on' if on else 'off'}")
         self.menus.menu_mode(on)
         self._start_ticking()
@@ -394,7 +403,9 @@ class AccessibleList:
         under the dialog, not after it with its focus back."""
         focus = wx.Window.FindFocus()
         top = focus.GetTopLevelParent() if focus is not None else None
-        if top is not None and top is not self._top:
+        # None too: a native dialog (a message box, a file dialog) isn't a wx
+        # window, and focus in it is None to wx (review of d4383249).
+        if top is not self._top:
             release = self.menus.dialog_took_focus()
             if release is not None:
                 self._release(release)
@@ -402,8 +413,8 @@ class AccessibleList:
     def _settle(self) -> None:
         """Write the held row once you've left it (through ``update``, so a
         menu still holds it)."""
-        if self.held is None or not self.backing.container:
-            return
+        if self.held is None or not self.backing.container or self._holding():
+            return  # holding: the release writes it, with the newer rows
         if self.has_focus() and self.focused_key == self.held:
             return
         self.update(self._wanted)

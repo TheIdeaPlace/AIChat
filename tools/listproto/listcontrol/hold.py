@@ -51,6 +51,7 @@ class MenuHold:
         self._clock = clock
         self.state = IDLE
         self._wx_menus = 0
+        self._popups = 0
         self._mode_on = False
         self._real = False    # Windows' menu mode or a context menu seen in this hold
         self._since = 0.0
@@ -77,12 +78,15 @@ class MenuHold:
             self._mode_on = False
 
     def popup(self, opening: bool) -> None:
-        """A context menu of the list's own (``popup_menu``): a real menu."""
+        """A context menu of the list's own (``popup_menu``): a real menu,
+        counted apart from wx's menu-opens (an accelerator that opened it has
+        its own, whose close comes only after its handler returns)."""
         if opening:
             self._real = True
-            self.menu_opened()
+            self._popups += 1
+            self._enter()
         else:
-            self.menu_closed()
+            self._popups = max(0, self._popups - 1)
 
     def dialog_took_focus(self) -> Optional[Release]:
         """The focus went to another window (a dialog a command opened) while
@@ -96,10 +100,14 @@ class MenuHold:
         or at the failsafe."""
         if self.state != MENU:
             return None
-        if self._clock() - self._since > MENU_HOLD_MAX_S:
-            return self._leave("failsafe")
-        if self._wx_menus == 0 and not self._mode_on:
+        if self._mode_on or self._popups:
+            return None  # a menu is really open: no failsafe for that
+        if self._wx_menus == 0 or self._real:
+            # Every menu is done. After a real menu, a wx menu-open still
+            # counted is an accelerator's, whose close comes later.
             return self._leave("menu ended")
+        if self._clock() - self._since > MENU_HOLD_MAX_S:
+            return self._leave("failsafe")  # a close that never came
         return None
 
     # -- state ---------------------------------------------------------------------
@@ -117,6 +125,7 @@ class MenuHold:
         release = Release(self._real, why)
         self.state = IDLE
         self._wx_menus = 0
+        self._popups = 0
         self._mode_on = False
         self._real = False
         self._since = 0.0

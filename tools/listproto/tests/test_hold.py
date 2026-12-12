@@ -121,6 +121,42 @@ def test_nested_menus_wait_for_the_last():
     assert h.tick() is not None
 
 
+def test_a_context_menu_opened_by_an_accelerator_releases_when_it_returns():
+    """Review of d4383249, finding 1: Ctrl+M's own menu-open is still counted
+    when the popup it opened has returned."""
+    h, _ = hold()
+    h.menu_opened()            # Ctrl+M's accelerator
+    h.popup(True)
+    h.menu_opened()            # wx's for the popup itself
+    h.menu_closed()
+    h.popup(False)
+    release = h.tick()
+    assert release is not None and release.write_held
+    h.menu_closed()            # the accelerator's late close
+    assert h.tick() is None and not h.holding
+
+
+def test_no_failsafe_while_a_menu_is_really_open():
+    """Review finding 5: sixty seconds in the menu bar keeps holding."""
+    h, clock = hold()
+    h.menu_mode(True)
+    clock.now += MENU_HOLD_MAX_S * 2
+    assert h.tick() is None and h.holding
+    h.menu_mode(False)
+    assert h.tick().write_held
+
+
+def test_a_late_menu_start_after_a_release_holds_again_and_lets_go():
+    h, _ = hold()
+    h.menu_mode(True)
+    h.menu_mode(False)
+    assert h.tick() is not None
+    h.menu_mode(True)          # a hook event delivered late
+    assert h.holding
+    h.menu_mode(False)
+    assert h.tick() is not None and not h.holding
+
+
 def test_state_names():
     h, _ = hold()
     assert h.state == IDLE
