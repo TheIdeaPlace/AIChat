@@ -938,3 +938,15 @@ def test_a_new_chat_is_given_up_on_at_the_deadline_not_a_round_later(host, monke
             assert errors and time.monotonic() - started < .8
     finally:
         later.stop()
+
+
+def test_a_request_too_large_to_send_leaves_muse_code_running(host):
+    """Refused before it's written: nothing reached Muse Code, so it isn't
+    closed, and the caller can tell nothing went (#701)."""
+    from thechatplace.providers.muse_connection import MuseRequestTooLarge
+    host.answer = lambda message: {}
+    with ExecutionConnection("fake", start=lambda exe: host, frame_limit=2048) as connection:
+        with pytest.raises(MuseRequestTooLarge):
+            connection.request("turn/start", {"input": [{"type": "text", "text": "x" * 4096}]})
+        assert not connection.closed and not host.closed
+        assert connection.request("session/read", {}) == {}

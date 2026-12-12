@@ -55,9 +55,14 @@ def sniffed_type(path: str) -> Optional[str]:
     return None
 
 
+def encoded_length(size: int) -> int:
+    """A file of ``size`` bytes, base64-encoded, as an image is sent."""
+    return 4 * ((size + 2) // 3)
+
+
 def fits_inline(size: int) -> bool:
     """Whether a file this size is within the limit once base64-encoded."""
-    return 4 * ((size + 2) // 3) <= MAX_IMAGE_BYTES
+    return encoded_length(size) <= MAX_IMAGE_BYTES
 
 
 def mention(path: str) -> str:

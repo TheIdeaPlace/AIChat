@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import json
 from collections import OrderedDict
 from dataclasses import dataclass, field, replace
 from datetime import datetime
@@ -26,7 +27,7 @@ from ..ui_text import last_message_line
 from .base import Snapshot, SessionCapabilities
 from . import muse_changes, muse_input, muse_rawlog, muse_subagents, muse_usage
 from .muse_connection import (ExecutionConnection, HistoryConnection, ManagedMuseConnection, MuseHistoryError,
-                              MuseRequestError)
+                              MuseRequestError, MuseRequestTooLarge)
 
 
 def _text(value):
@@ -1106,7 +1107,9 @@ class MuseOwnedChats:
                 raise MuseHistoryError("That command was already submitted. Refresh the chat instead of sending it again.")
             parts = self._input(record, str(text))
             parts += list(getattr(text, "images", ()))  # a MuseInput's attached images
-            if sum(len(str(value)) for part in parts for value in part.values()) > MAX_INPUT_BYTES:
+            # Counted as the request carries it: text outside plain English
+            # goes as \uXXXX escapes (#701).
+            if len(json.dumps(parts)) > MAX_INPUT_BYTES:
                 raise MuseHistoryError("These attachments are too large to send together. "
                                        "Attach fewer or smaller images.")
             command = {"command_id": key, "turn_id": "", "state": "submitting"}
@@ -1115,6 +1118,12 @@ class MuseOwnedChats:
             try:
                 result = self.execution.request("turn/start", {
                     "sessionId": record.cli_session_id, "commandId": key, "input": parts})
+            except MuseRequestTooLarge:
+                # Refused before it was written: nothing was sent (#701).
+                command = {**command, "state": "rejected"}
+                self._in_flight.pop(record.cli_session_id, None)
+                self._remember(record, command)
+                raise
             except MuseRequestError as error:
                 command = {**command, "state": "rejected"}
                 self._in_flight.pop(record.cli_session_id, None)

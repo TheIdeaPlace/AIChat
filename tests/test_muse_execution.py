@@ -1465,3 +1465,21 @@ def test_prepare_hands_back_what_it_read_and_keeps_no_record_list(owned):
     result = owned.prepare(own)
     assert isinstance(result, dict) and result["session"]["sessionId"] == NATIVE_ID
     assert not hasattr(MuseOwnedChats, "_open") and not hasattr(owned, "_records")
+
+
+def test_a_send_too_large_to_go_is_refused_not_left_unknown(owned):
+    """The connection refusing a message too large to write means nothing
+    was sent: the chat isn't left saying its outcome is unknown (#701)."""
+    from thechatplace.providers.muse_connection import MuseRequestTooLarge
+    own = record(owned)
+    forward = owned.execution.request
+
+    def too_large(method, params, *, limit=None):
+        if method == "turn/start":
+            raise MuseRequestTooLarge()
+        return forward(method, params)
+    owned.execution.request = too_large
+    with pytest.raises(MuseHistoryError, match="too large"):
+        owned.send(own, "Synthetic question")
+    assert not owned.in_flight(NATIVE_ID)
+    assert own.provider_options["muse_command"]["state"] == "rejected"

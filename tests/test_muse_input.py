@@ -177,3 +177,61 @@ def test_without_a_way_to_shrink_them_images_too_large_together_are_refused(tmp_
     monkeypatch.setattr(muse_input, "MUSE_INPUT_LIMIT", muse_input.MESSAGE_ROOM + 2 * one)
     with pytest.raises(ValueError, match="another message"):
         build_input("x", paths)
+
+
+# -- the attachment review (#701): tests written before the fixes ---------------------------
+
+def test_an_image_that_cant_be_made_smaller_goes_for_muse_to_read(tmp_path, monkeypatch):
+    """One the window can't re-save (damaged, or a kind wx can't read)
+    doesn't block the message: it goes as @"path", as before (#701)."""
+    from thechatplace.providers import muse_input
+    big = noisy_png(tmp_path / "big.png", 6000)
+    small = png(tmp_path / "small.png", size=4)
+    monkeypatch.setattr(muse_input, "MUSE_INPUT_LIMIT", muse_input.MESSAGE_ROOM + 1000)
+    message = build_input("Look.", [str(big), str(small)], shrink=lambda path, scale: None)
+    assert [i["clientRef"]["name"] for i in message.images] == ["small.png"]
+    assert f'@"{big.resolve()}"' in str(message) and "Attached image: big.png" not in str(message)
+
+
+def test_the_room_for_the_text_counts_it_as_the_request_carries_it(tmp_path, monkeypatch):
+    """Text outside plain English goes as \\uXXXX escapes, 6 bytes a
+    character: counted so, a message filled with images stays under Muse
+    Code's limit (#701)."""
+    from thechatplace.providers import muse_input
+    image = noisy_png(tmp_path / "shot.png", 3000)
+    encoded = len(base64.b64encode(image.read_bytes()))
+    text = "漢" * 1000  # 3,000 bytes of UTF-8, 6,000 escaped
+    monkeypatch.setattr(muse_input, "MUSE_INPUT_LIMIT", muse_input.MESSAGE_ROOM + encoded + 4000)
+    asked = []
+    message = build_input(text, [str(image)], shrink=lambda path, scale: asked.append(scale) or _jpeg(10))
+    assert asked and message.shrunk == 1
+
+
+def test_a_gif_is_never_made_smaller(tmp_path, monkeypatch):
+    """A JPEG copy of an animated GIF would be its first frame only: too
+    large, it goes for Muse to read instead (#701)."""
+    from thechatplace.providers import muse_input
+    gif = tmp_path / "moving.gif"
+    gif.write_bytes(b"GIF89a" + os.urandom(6000))
+    monkeypatch.setattr(muse_input, "MUSE_INPUT_LIMIT", muse_input.MESSAGE_ROOM + 1000)
+    asked = []
+    message = build_input("x", [str(gif)], shrink=lambda path, scale: asked.append(path) or _jpeg(10))
+    assert not asked and message.images == () and f'@"{gif.resolve()}"' in str(message)
+
+
+def test_the_note_when_attaching_counts_your_text_and_doesnt_promise(tmp_path, monkeypatch):
+    from thechatplace.providers import muse_input
+    image = noisy_png(tmp_path / "shot.png", 3000)
+    encoded = len(base64.b64encode(image.read_bytes()))
+    monkeypatch.setattr(muse_input, "MUSE_INPUT_LIMIT", muse_input.MESSAGE_ROOM + encoded + 100)
+    assert muse_input.too_large_note([str(image)]) == ""
+    note = muse_input.too_large_note([str(image)], "x" * 500)  # your text tips it over
+    assert "if they can be" in note
+
+
+def test_the_size_as_sent_is_worked_out_in_one_place():
+    from thechatplace import attachments
+    from thechatplace.providers import muse_input
+    assert muse_input.encoded_length is attachments.encoded_length
+    for size in range(12):
+        assert attachments.encoded_length(size) == len(base64.b64encode(b"x" * size))

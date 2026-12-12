@@ -79,7 +79,8 @@ Chat, Attach Files (Ctrl+Shift+F) attaches files to your next message: Muse Code
 an image, and reads any other file wherever it is. You can attach several screenshots at
 once. Muse Code takes about 10 MB in one message, so if the images are more than that
 together you hear so when you attach them, and the largest are sent as smaller copies
-until they fit; your files aren't changed. If a message is refused, your text and your
+until they fit; your files aren't changed. A GIF, or an image that can't be made smaller,
+goes for Muse Code to open itself instead. If a message is refused, your text and your
 attachments are put back.
 A chat starts on the permissions chosen in New Session. Chat, Chat Settings, Change Permission
 Mode (Ctrl+Shift+O) switches it between Read only, Ask me, Auto-review and Unrestricted,

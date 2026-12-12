@@ -27,7 +27,14 @@ def shrink_image(path: str, scale: float):
             height = max(1, int(image.GetHeight() * scale))
             image = image.Scale(width, height, wx.IMAGE_QUALITY_HIGH)
         if image.HasAlpha():
-            image.ClearAlpha()  # a JPEG has none (screenshots have none either)
+            # A JPEG has no transparency: what's transparent (a Mac window
+            # screenshot's shadow) goes on white, not the black under it.
+            red, green, blue = image.FindFirstUnusedColour()[-3:]
+            if image.ConvertAlphaToMask(red, green, blue, 128):
+                image.Replace(red, green, blue, 255, 255, 255)
+                image.SetMask(False)
+            else:
+                image.ClearAlpha()
         image.SetOption(wx.IMAGE_OPTION_QUALITY, QUALITY)
         out = io.BytesIO()
         if not image.SaveFile(out, wx.BITMAP_TYPE_JPEG):

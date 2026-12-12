@@ -184,14 +184,24 @@ class CodexChats(SoundHost, CodexExtras):
         self._pool.submit(work)
 
     def _give_back_attachments(self, key, paths):
-        """A refused send's attachments, attached again (#701)."""
+        """A refused send's attachments, attached again, ahead of any you
+        attached since, up to as many as a message takes (#701)."""
         if not paths or not hasattr(self, '_attachments'):
             return
-        current = self._attachments.setdefault(key, [])
-        current[:0] = [p for p in paths if p not in current]
+        from ..providers.muse_input import MAX_ATTACHMENTS
+        since = [p for p in self._attachments.get(key, []) if p not in paths]
+        back = list(dict.fromkeys(paths))
+        kept = (back + since)[:MAX_ATTACHMENTS]
+        self._attachments[key] = kept
+        left_out = [p for p in back + since if p not in kept]
         show = getattr(self, '_show_attachments', None)
         if show is not None:
             show()
+        if left_out:
+            import os
+            names = ", ".join(os.path.basename(p) for p in left_out)
+            self._feedback(f"Not attached, as a message takes {MAX_ATTACHMENTS}: {names}. "
+                           "Attach them again after this one goes.")
 
     @staticmethod
     def _shrunk_note(text) -> str:
@@ -1491,7 +1501,7 @@ class CodexChats(SoundHost, CodexExtras):
                 f'{provider_name(record.provider)} was given it as a file to read.')
 
     def _send_codex_owned(self, record, text, announce_send=True, restore=True, on_result=None,
-                          refused=None):
+                          refused=None, attached=()):
         """``announce_send`` and ``restore`` off: an agent conversation (#248)
         says what was sent, and keeps the text if it fails (``on_result``).
         ``refused(problem)``: told instead, before anything goes, when API
@@ -1534,7 +1544,8 @@ class CodexChats(SoundHost, CodexExtras):
                 # Muse Code message's text names its images, and sent again
                 # without them it went with only their names (#701).
                 self._restore_codex_text(key, (getattr(text, 'typed', text),))
-                self._give_back_attachments(key, getattr(text, 'attached', ()))
+                # Any provider's: the window cleared them as the message went.
+                self._give_back_attachments(key, attached or getattr(text, 'attached', ()))
                 self._feedback(queued or f'{provider_name(record.provider)} could not confirm this send. Check the chat history before sending again.')
             elif record.provider == 'codex-api' and not queued:
                 self._sound(sound_events.SENT, key)

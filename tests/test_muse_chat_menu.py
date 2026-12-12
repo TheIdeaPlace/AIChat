@@ -707,3 +707,56 @@ def test_the_window_makes_a_smaller_jpeg_copy_of_a_screenshot(tmp_path, app):
     assert (read.GetWidth(), read.GetHeight()) == (160, 100)
     assert path.read_bytes() == before
     assert shrink_image(str(tmp_path / "missing.png"), 1.0) is None
+
+
+# -- the attachment review (#701): tests written before the fixes ---------------------------
+
+def test_a_transparent_part_of_an_image_comes_out_white(tmp_path, app):
+    """A Mac window screenshot's shadow is transparent: in the JPEG copy it's
+    on white, not black (#701)."""
+    import io
+    from thechatplace.ui.image_shrink import shrink_image
+    image = wx.Image(80, 60)
+    image.SetData(bytes(80 * 60 * 3))  # black under it
+    image.InitAlpha()
+    for x in range(80):
+        for y in range(60):
+            image.SetAlpha(x, y, 0)  # all of it transparent
+    path = tmp_path / "Window screenshot.png"
+    assert image.SaveFile(str(path), wx.BITMAP_TYPE_PNG)
+    copy = wx.Image(io.BytesIO(shrink_image(str(path), 1.0)), wx.BITMAP_TYPE_JPEG)
+    assert min(copy.GetRed(40, 30), copy.GetGreen(40, 30), copy.GetBlue(40, 30)) > 240
+
+
+def test_images_are_made_smaller_off_the_windows_thread_and_you_hear_so(world, tmp_path, monkeypatch):
+    """Shrinking many screenshots takes seconds: it isn't done on the
+    window's thread, and you hear that it's happening (#701)."""
+    from test_muse_input import png
+    from thechatplace.providers import muse_input
+    from thechatplace.ui import image_shrink
+    put_in_case(world, "idle")
+    pictures = [png(tmp_path / f"Screenshot ({n}).png", size=40) for n in (12, 13, 14)]
+    one = len(base64.b64encode(pictures[0].read_bytes()))
+    monkeypatch.setattr(muse_input, "MUSE_INPUT_LIMIT", muse_input.MESSAGE_ROOM + 2 * one)
+    shrunk = []
+    monkeypatch.setattr(image_shrink, "shrink_image",
+                        lambda path, scale: shrunk.append(path) or b"\xff\xd8\xff" + b"j" * 20)
+    _attach(world, monkeypatch, pictures)
+    queued = []
+    monkeypatch.setattr(world.frame, "_codex_work", lambda action, done: queued.append((action, done)))
+    world.said.clear()
+    world.frame.reply_text.SetValue("What do these show?")
+    world.frame.on_send()
+    assert not shrunk and queued  # waiting for a worker, not done here
+    assert any("smaller" in text for text in world.said)
+
+
+def test_attachments_given_back_never_pass_twenty(world, monkeypatch):
+    put_in_case(world, "idle")
+    key = world.frame._attachment_key(world.owned)
+    world.frame._attachments[key] = [f"C:/synthetic/new {n}.png" for n in range(10)]
+    world.said.clear()
+    world.frame._give_back_attachments(key, [f"C:/synthetic/sent {n}.png" for n in range(15)])
+    kept = world.frame._attachments[key]
+    assert len(kept) == 20 and kept[:15] == [f"C:/synthetic/sent {n}.png" for n in range(15)]
+    assert any("again" in text for text in world.said)  # the ones left out are named

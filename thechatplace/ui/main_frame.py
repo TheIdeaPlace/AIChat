@@ -6159,6 +6159,28 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
     def _attachment_key(info):
         return info.cli_session_id if info.provider == 'claude' else info.key
 
+    def _send_muse_with_attachments(self, info, record, typed, attached):
+        """A Muse Code message with attachments: built on a worker, as making
+        many screenshots smaller takes seconds (#701), then sent. Refused
+        there, your text and attachments come back as they were."""
+        from ..providers.muse_input import build_input as build_muse_input, too_large_note
+        from . import image_shrink
+        if too_large_note(attached, typed):
+            self._feedback("Making the images smaller to fit what Muse Code takes in one message.")
+        shrink = image_shrink.shrink_image
+
+        def build():
+            return build_muse_input(typed, attached, shrink=shrink)
+
+        def built(message, error):
+            if error:
+                self._restore_codex_text(info.key, (typed,))
+                self._give_back_attachments(self._attachment_key(info), attached)
+                self._feedback(message or "An attached file is no longer there. Attach it again.")
+                return
+            self._send_codex_owned(record, message, attached=attached)
+        self._codex_work(build, built)
+
     def _add_attachments(self, session_id: str, paths: List[str]):
         current = self._attachments.setdefault(session_id, [])
         added = [p for p in paths if p not in current]
@@ -6172,7 +6194,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 # Said now, not only once sent: over Muse Code's limit
                 # together, the images will go smaller (#701).
                 from ..providers.muse_input import too_large_note
-                note = too_large_note(current)
+                note = too_large_note(current, self.reply_text.GetValue())
             self._feedback(f"Attached {names}. {attachments.describe(current)}.{note}")
 
     def _clear_attachments(self, session_id: str):
@@ -6706,25 +6728,17 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                     except (ValueError, OSError) as error:
                         self._feedback(str(error))  # too long, too many, or a file gone
                         return
-                attached = self._attachments.get(self._attachment_key(info), [])
-                if info.provider == 'muse' and attached:
-                    from ..providers.muse_input import build_input as build_muse_input
-                    from . import image_shrink
-                    try:
-                        # Too large together, the images go smaller (#701).
-                        message = build_muse_input(message, attached,
-                                                   shrink=image_shrink.shrink_image)
-                    except (ValueError, OSError) as error:
-                        self._feedback(str(error) if isinstance(error, ValueError)
-                                       else "An attached file is no longer there. Attach it again.")
-                        return
+                attached = list(self._attachments.get(self._attachment_key(info), []))
                 self.reply_text.SetValue("")
                 self._codex_drafts.pop(info.key, None)
                 if info.provider in ('codex', 'codex-api', 'muse'):
                     # Cleared before it goes: a send refused gives them back.
                     self._clear_attachments(self._attachment_key(info))
                     getattr(self, '_codex_skills', {}).pop(info.key, None)
-                self._send_codex_owned(record, message)
+                if info.provider == 'muse' and attached:
+                    self._send_muse_with_attachments(info, record, message, attached)
+                    return
+                self._send_codex_owned(record, message, attached=attached)
             return
         if info is not None and info.provider != "claude" and not self._require_capability("send", info):
             return

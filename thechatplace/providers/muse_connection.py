@@ -73,6 +73,15 @@ class MuseRequestError(MuseHistoryError):
         self.code = code
 
 
+class MuseRequestTooLarge(MuseHistoryError):
+    """A request too large to write: refused before anything reached Muse
+    Code, so the host is kept and the caller knows nothing went (#701)."""
+
+    def __init__(self):
+        super().__init__("This message is too large for Muse Code to take. "
+                         "Attach fewer or smaller images.")
+
+
 class MuseRequestTimeout(MuseHistoryError):
     """A request Muse Code didn't answer in time while it went on answering
     others: the host is kept, with every chat's running turn, and the late
@@ -242,7 +251,7 @@ class HistoryConnection:
                                "method": method, "params": params},
                               separators=(",", ":")).encode("utf-8") + b"\n"
             if len(data) > self._frame_limit:
-                raise MuseHistoryError("Muse Code's history request is too large.")
+                raise MuseRequestTooLarge()
             self._outgoing.put((ident, data), timeout=self._timeout)
             limit = limit or self._limit(method, params)
             patient_until = time.monotonic() + PATIENT_SECONDS
@@ -290,7 +299,7 @@ class HistoryConnection:
         except (queue.Full, ValueError, TypeError):
             self.close()
             raise MuseHistoryError("Muse Code's history request couldn't be sent.") from None
-        except (MuseRequestError, MuseRequestTimeout):
+        except (MuseRequestError, MuseRequestTimeout, MuseRequestTooLarge):
             raise
         except MuseHistoryError:
             self.close()

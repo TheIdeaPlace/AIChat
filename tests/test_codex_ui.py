@@ -1504,3 +1504,13 @@ def test_continue_selection_defaults_legacy_billing_and_honors_explicit_route(mo
     assert calls[0][1]['provider'] == ('codex-api' if billing == 'api' else 'codex')
     assert calls[0][1]['source'] is source
     assert calls[0][0][2] == 'My message'
+
+
+def test_a_refused_codex_send_gives_back_its_attachments():
+    """As a Muse Code chat's do (#701): the window clears them as the message
+    goes, so a send that fails gives them back with its text."""
+    w = Window()
+    w._attachments = {}
+    w._codex_work = lambda action, done: done('Codex could not confirm this send.', True)
+    w._send_codex_owned(w.record, 'What is this?', attached=['/workspace/shot.png'])
+    assert w._attachments[w._open.key] == ['/workspace/shot.png']
