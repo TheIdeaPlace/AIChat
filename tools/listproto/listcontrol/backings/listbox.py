@@ -118,6 +118,8 @@ class ListBoxBacking(Backing):
             # empty or busy text is its state and description.
             lb.Clear()
             return
+        if self.acc is not None:
+            self.acc.forget_rows([])  # every row re-created
         lb.Set([row.text for row in self.rows])
         lb.SetSelection(focus)
         self._forget()
@@ -168,6 +170,8 @@ class ListBoxBacking(Backing):
 
     def _set_row_text(self, row: int, text: str) -> None:
         lb = self.window
+        if self.acc is not None and 0 <= row < len(self.rows):
+            self.acc.renew(self.rows[row].key)
         last = IS_WINDOWS and row < lb.GetSelection() == lb.GetCount() - 1
         if not last:
             lb.SetString(row, text)

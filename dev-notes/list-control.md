@@ -469,6 +469,19 @@ Made for bld02 on top of the choice:
   list ends the hold, and the rows are written under the dialog. The app's own menu hold (#869) has
   the same exposure: every accelerator of a menu item counts as a menu opening.
 
+Decided after bld02's acceptance test (2026-12-11), made for bld03:
+
+1. **A held row is written when Windows' menu mode ends**, not when a drop-down closes: you've left
+   the menu bar (Escape, Alt, F10, F10 then Escape included) or chosen a command, which has run by
+   then. While menu mode is on, updates wait too (#826 widened to the menu bar with no drop-down
+   open). The watch is a short Windows timer reading GetGUIThreadInfo's menu-mode flags; its tick
+   comes after the menu's command, where a wx.CallAfter had come before it.
+2. **A row object answers like Windows' own row:** an empty value (accValue), and a new object when
+   the row is re-created (the list box rewrites a row by deleting and inserting it). With the old
+   object kept, NVDA took an announced change for no change (step 6).
+3. **A held row written after a command moved rows** is written by its key, at its new place.
+4. **A re-sort that leaves your row where it was stays silent**, as now.
+
 ## Recommendation (as made before the decision)
 
 **Recommended: the list box with rows as objects** (`listbox-rows`): wx.ListBox everywhere, with

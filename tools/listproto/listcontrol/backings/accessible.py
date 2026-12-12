@@ -138,6 +138,14 @@ class ListAccessible(wx.Accessible):
             found = self._objects[key] = RowAccessible(self, key)
         return found
 
+    def renew(self, key: Hashable) -> None:
+        """The row for ``key`` was re-created (Windows' list box rewrites a row
+        by deleting and inserting it): the next question gets a new object,
+        as Windows' own list box gives a new row. Kept, NVDA took the rewritten
+        row for the one it had and said nothing (bld02's acceptance test,
+        step 6)."""
+        self._objects.pop(key, None)
+
     def forget_rows(self, keys) -> None:
         """Row objects for keys no longer shown are let go. One a screen
         reader still holds answers as gone (wx marks it so)."""
@@ -187,6 +195,11 @@ class RowAccessible(wx.Accessible):
 
     def GetRole(self, childId):
         return (wx.ACC_OK, wx.ROLE_SYSTEM_LISTITEM)
+
+    def GetValue(self, childId):
+        """Empty, as Windows' list box answers for its rows (bld02's
+        acceptance test: not implemented here, where Windows' own answers)."""
+        return (wx.ACC_OK, "")
 
     def GetState(self, childId):
         index = self._index()
