@@ -19,7 +19,7 @@ class FakeUser32:
 @pytest.fixture
 def heard(monkeypatch):
     got = []
-    monkeypatch.setattr(menumode, "_user32", FakeUser32())
+    monkeypatch.setattr(menumode, "_user32", FakeUser32(), raising=False)  # not made off Windows
     monkeypatch.setattr(menumode, "in_menu_mode", lambda: False)
     monkeypatch.setattr(menumode, "_watchers", [lambda on, root: got.append((on, root))])
     return got
