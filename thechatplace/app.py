@@ -100,6 +100,7 @@ def smoke_test(out_path: str) -> int:
         from .providers.muse import MuseProvider  # noqa: F401 - no process on import
         from .providers.muse_connection import HistoryConnection  # noqa: F401
         from .providers.muse_input import build_input  # noqa: F401 - imported when attaching
+        from .ui.image_shrink import shrink_image  # noqa: F401 - imported when sending images
         report["muse_reader"] = True
     except Exception as exc:  # noqa: BLE001
         problems.append(f"wx/ui: {exc}")
