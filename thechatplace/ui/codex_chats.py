@@ -170,18 +170,33 @@ class CodexChats(SoundHost, CodexExtras):
             text += ' ' + counted
         return text
 
-    def _codex_work(self, action, done):
+    def _codex_work(self, action, done, plain=()):
+        """``action()`` on a worker, then ``done(result, error)`` here. An
+        error of a ``plain`` kind is a refusal meant to be said: its words are
+        the result. Any other is recorded, and only a safe reason passed on."""
         def work():
             try:
                 result, error = action(), False
             except Exception as exc:
-                record_failure(exc)
-                result, error = safe_reason(exc) or None, True
+                if plain and isinstance(exc, plain):
+                    result, error = str(exc), True
+                else:
+                    record_failure(exc)
+                    result, error = safe_reason(exc) or None, True
             wx.CallAfter(finish, result, error)
         def finish(result, error):
             if not self._gone():
                 done(result, error)
         self._pool.submit(work)
+
+    def _turn_running(self, info) -> bool:
+        """Whether a turn is running in ``info``'s chat, as its last update
+        said: a Codex or Copilot chat's state, a Muse Code chat's runtime."""
+        state = self._codex_states.get(info.key)
+        if state is not None and state.outcome == 'inProgress':
+            return True
+        runtime = getattr(self, '_muse_runtime', {}).get(info.cli_session_id) or {}
+        return runtime.get('state') in ('running', 'waiting', 'cancelling')
 
     def _give_back_attachments(self, key, paths):
         """A refused send's attachments, attached again, ahead of any you
@@ -1501,7 +1516,7 @@ class CodexChats(SoundHost, CodexExtras):
                 f'{provider_name(record.provider)} was given it as a file to read.')
 
     def _send_codex_owned(self, record, text, announce_send=True, restore=True, on_result=None,
-                          refused=None, attached=(), typed=None):
+                          refused=None, attached=(), typed=None, readied=False):
         """``announce_send`` and ``restore`` off: an agent conversation (#248)
         says what was sent, and keeps the text if it fails (``on_result``).
         ``refused(problem)``: told instead, before anything goes, when API
@@ -1513,6 +1528,22 @@ class CodexChats(SoundHost, CodexExtras):
         # window cleared as it went (#701).
         typed = getattr(text, 'typed', text) if typed is None else typed
         attached = attached or getattr(text, 'attached', ())
+        if not readied and key in getattr(self, '_codex_readying', {}):
+            # From anywhere (the reply box, Express, an agent conversation, a
+            # relay): none goes ahead of a message still being readied, which
+            # would then be refused as the chat would be busy (#701).
+            problem = ("Still getting the images ready for your last message to this chat. "
+                       "Send this once that one has gone.")
+            if refused is not None:
+                refused(problem)
+                return False
+            if restore:
+                self._restore_codex_text(key, (typed,))
+                self._give_back_attachments(key, attached)
+            self._feedback(problem)
+            if on_result is not None:
+                on_result(problem, True)
+            return False
         if record.provider == 'codex-api':
             problem = self._api_send_problem(key)
             if problem is not None and refused is not None:
@@ -1721,8 +1752,8 @@ class CodexChats(SoundHost, CodexExtras):
         """``take_back(texts)``: an agent conversation (#369) takes back the
         waiting messages that were its own, and returns the rest."""
         stop_readying = getattr(self, '_stop_readying', None)
-        if stop_readying is not None and stop_readying(info.key):
-            return  # a message whose images were still being readied
+        if stop_readying is not None and stop_readying(info.key) and not self._turn_running(info):
+            return  # only a message whose images were being readied: nothing ran
         record = self.store.get(info.cli_session_id, provider=info.provider)
         if record is None:
             return

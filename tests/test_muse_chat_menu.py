@@ -743,7 +743,7 @@ def test_images_are_made_smaller_off_the_windows_thread_and_you_hear_so(world, t
                         lambda: (lambda path, scale: shrunk.append(path) or b"\xff\xd8\xff" + b"j" * 20))
     _attach(world, monkeypatch, pictures)
     queued = []
-    monkeypatch.setattr(world.frame, "_codex_work", lambda action, done: queued.append((action, done)))
+    monkeypatch.setattr(world.frame, "_codex_work", lambda action, done, **kw: queued.append((action, done)))
     world.said.clear()
     world.frame.reply_text.SetValue("What do these show?")
     world.frame.on_send()
@@ -800,7 +800,7 @@ def _building(world, tmp_path, monkeypatch):
     put_in_case(world, "idle")
     _attach(world, monkeypatch, [png(tmp_path / "Screenshot (12).png")])
     queued = []
-    monkeypatch.setattr(world.frame, "_codex_work", lambda action, done: queued.append((action, done)))
+    monkeypatch.setattr(world.frame, "_codex_work", lambda action, done, **kw: queued.append((action, done)))
     sent = []
     real = world.frame.sessions.owned_action
 
@@ -873,3 +873,84 @@ def test_each_image_is_read_once_however_many_sizes_are_tried(tmp_path, app, mon
     for scale in (1.0, 0.75, 0.5):
         assert shrink(str(path), scale)[:3] == b"\xff\xd8\xff"
     assert loads == [str(path)]
+
+
+# -- the attachment review, third round (#701): tests written before the fixes -------------
+
+def test_readying_counts_as_a_send_on_its_way(world, tmp_path, monkeypatch):
+    """So the Send button, agent conversations and Rewind see the chat busy,
+    as they do any send on its way (#701)."""
+    queued, _sent = _building(world, tmp_path, monkeypatch)
+    assert world.frame._codex_send_pending.get(world.owned.key)
+    action, done = queued.pop()
+    done(action(), False)  # readied: now the message itself is on its way
+    assert world.owned.key not in world.frame._codex_readying
+    assert world.frame._codex_send_pending.get(world.owned.key) == 1
+    action, done = queued.pop()  # the send
+    done(action(), False)
+    assert not world.frame._codex_send_pending.get(world.owned.key)
+
+
+def test_a_send_from_anywhere_waits_while_a_chats_images_are_readied(world, tmp_path, monkeypatch):
+    """Express, agent conversations and relays send through the same place
+    as the reply box: none goes ahead of a message still being readied."""
+    queued, sent = _building(world, tmp_path, monkeypatch)
+    record = world.frame.store.get(world.owned.cli_session_id, provider="muse")
+    world.said.clear()
+    refused = []
+    world.frame._send_codex_owned(record, "From Express", restore=False,
+                                  on_result=lambda reason, error: refused.append((reason, error)))
+    assert not sent and refused and refused[0][1] and "images ready" in refused[0][0]
+
+
+def test_stop_while_images_are_readied_also_stops_the_running_turn(world, tmp_path, monkeypatch):
+    """A turn was running when the message with images was sent: Stop keeps
+    that message from going and stops the turn too (#701)."""
+    from test_muse_input import png
+    put_in_case(world, "running")
+    _attach(world, monkeypatch, [png(tmp_path / "Screenshot (12).png")])
+    queued = []
+    monkeypatch.setattr(world.frame, "_codex_work", lambda action, done, **kw: queued.append((action, done)))
+    world.frame.reply_text.SetValue("What do these show?")
+    world.frame._send_muse_with_attachments(world.owned, world.frame.store.get(
+        world.owned.cli_session_id, provider="muse"), "What do these show?",
+        list(world.frame._attachments.get(world.frame._attachment_key(world.owned), [])) or
+        [str(tmp_path / "Screenshot (12).png")])
+    stops = []
+    real = world.frame.sessions.owned_action
+
+    def spy(action, record, *args, **kwargs):
+        if action == "stop":
+            stops.append(record.cli_session_id)
+        return real(action, record, *args, **kwargs)
+    monkeypatch.setattr(world.frame.sessions, "owned_action", spy)
+    monkeypatch.setattr(world.frame, "_codex_work", lambda action, done, **kw: done(action(), False))
+    world.frame._open = world.owned
+    world.frame.on_stop()
+    assert stops == [world.owned.cli_session_id]
+
+
+def test_the_worker_passes_on_a_refusal_in_its_own_words(world):
+    """No wrapper type needed: the worker says why a refusal was given
+    when it's one meant to be said (#701)."""
+    from thechatplace.ui import main_frame
+    got = []
+
+    def refuse():
+        raise ValueError("These images are too large for one Muse Code message.")
+    world.frame._codex_work(refuse, lambda result, error: got.append((result, error)),
+                            plain=(ValueError,))
+    assert got == [("These images are too large for one Muse Code message.", True)]
+    assert not hasattr(main_frame, "_Refused")
+
+
+def test_a_masked_transparency_comes_out_white(tmp_path, app):
+    """Some PNGs keep transparency as a mask colour, not alpha: flattened
+    onto white too, not left as that colour (#701)."""
+    from thechatplace.ui.image_shrink import _flatten
+    image = wx.Image(20, 20)
+    image.SetData(bytes([1, 0, 0]) * 400)  # all the mask colour
+    image.SetMaskColour(1, 0, 0)
+    flat = _flatten(image)
+    assert not flat.HasMask() and not flat.HasAlpha()
+    assert (flat.GetRed(10, 10), flat.GetGreen(10, 10), flat.GetBlue(10, 10)) == (255, 255, 255)

@@ -266,3 +266,71 @@ def test_one_sent_for_muse_to_read_isnt_counted_as_sent_smaller(tmp_path, monkey
     message = build_input("x", [str(big)], shrink=lambda path, scale: next(copies, None))
     assert message.images == () and message.shrunk == 0
     assert f'@"{big.resolve()}"' in str(message)
+
+
+# -- the attachment review, third round (#701): tests written before the fixes -------------
+
+def test_text_too_long_on_its_own_is_said_as_the_text(tmp_path, monkeypatch):
+    """Not blamed on the images: a message whose text alone is over Muse
+    Code's limit says so (#701)."""
+    from thechatplace.providers import muse_input
+    monkeypatch.setattr(muse_input, "MUSE_INPUT_LIMIT", muse_input.MESSAGE_ROOM + 1000)
+    with pytest.raises(ValueError) as error:
+        build_input("x" * 5000, [str(png(tmp_path / "s.png"))], shrink=lambda path, scale: _jpeg(10))
+    assert "text" in str(error.value) and "images are" not in str(error.value)
+
+
+def test_the_note_doesnt_count_an_image_that_goes_for_muse_to_read(tmp_path, monkeypatch):
+    """A GIF too large alone goes as @"path": nothing is made smaller, so
+    nothing is said about it (#701)."""
+    from thechatplace.providers import muse_input
+    gif = tmp_path / "moving.gif"
+    gif.write_bytes(b"GIF89a" + os.urandom(6000))
+    monkeypatch.setattr(muse_input, "MUSE_INPUT_LIMIT", muse_input.MESSAGE_ROOM + 1000)
+    assert muse_input.too_large_note([str(gif)]) == ""
+
+
+def test_an_image_that_goes_for_muse_to_read_is_never_read_into_memory(tmp_path, monkeypatch):
+    """Only the images sent are read whole; those made smaller are let go of
+    once decided (#701)."""
+    import pathlib
+    from thechatplace.providers import muse_input
+    gif = tmp_path / "moving.gif"
+    gif.write_bytes(b"GIF89a" + os.urandom(6000))
+    small = png(tmp_path / "small.png", size=4)
+    monkeypatch.setattr(muse_input, "MUSE_INPUT_LIMIT", muse_input.MESSAGE_ROOM + 1000)
+    read = []
+    real = pathlib.Path.read_bytes
+    monkeypatch.setattr(pathlib.Path, "read_bytes", lambda self: read.append(self.name) or real(self))
+    build_input("x", [str(gif), str(small)], shrink=lambda path, scale: None)
+    assert "moving.gif" not in read and "small.png" in read
+
+
+def test_the_shrinker_is_told_when_it_can_let_an_image_go(tmp_path, monkeypatch):
+    from thechatplace.providers import muse_input
+    big = noisy_png(tmp_path / "big.png", 6000)
+    monkeypatch.setattr(muse_input, "MUSE_INPUT_LIMIT", muse_input.MESSAGE_ROOM + 1000)
+
+    class Shrink:
+        def __init__(self):
+            self.forgotten = []
+
+        def __call__(self, path, scale):
+            return _jpeg(100)
+
+        def forget(self, path):
+            self.forgotten.append(os.path.basename(path))
+    shrink = Shrink()
+    build_input("x", [str(big)], shrink=shrink)
+    assert shrink.forgotten == ["big.png"]
+
+
+def test_a_smaller_copy_whose_new_name_wont_fit_has_none(tmp_path, monkeypatch):
+    from thechatplace.providers import muse_input
+    big = noisy_png(tmp_path / ("s" * 200 + ".png"), 6000)
+    monkeypatch.setattr(muse_input, "MUSE_INPUT_LIMIT", muse_input.MESSAGE_ROOM + 1000)
+    monkeypatch.setattr(muse_input, "_client_ref",
+                        lambda name: None if name.endswith(".jpg") else {"name": name})
+    message = build_input("x", [str(big)], shrink=lambda path, scale: _jpeg(100))
+    (image,) = message.images
+    assert "clientRef" not in image  # not left with the .png name of what it was

@@ -78,8 +78,7 @@ class MuseRequestTooLarge(MuseHistoryError):
     Code, so the host is kept and the caller knows nothing went (#701)."""
 
     def __init__(self):
-        super().__init__("This message is too large for Muse Code to take. "
-                         "Attach fewer or smaller images.")
+        super().__init__("This is too large for Muse Code to take in one request.")
 
 
 class MuseRequestTimeout(MuseHistoryError):

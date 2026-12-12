@@ -99,100 +99,129 @@ def encoded_size(paths) -> int:
     return total
 
 
+def _inline(kind, size, budget, shrinking) -> bool:
+    """Whether an image goes in the message itself (else for Muse to read):
+    one that fits alone, or one that can be made smaller."""
+    return bool(kind) and (size <= budget or (shrinking and kind in SHRINKABLE))
+
+
 def too_large_note(paths, text: str = "") -> str:
-    """Said when images attached to a Muse Code message, with ``text``, are
-    over its limit, so you know before you send; "" when they fit."""
-    total = encoded_size(paths)
-    if total <= _budget(text):
+    """Said when the images that would go in a Muse Code message (not those
+    too large that go for Muse to read), with ``text``, are over its limit,
+    so you know before you send; "" when they fit."""
+    budget, total, shrinkable = _budget(text), 0, False
+    for supplied in paths:
+        try:
+            kind = _image_kind(str(supplied))
+            size = encoded_length(os.path.getsize(supplied))
+        except OSError:
+            continue
+        if _inline(kind, size, budget, True):
+            total += size
+            shrinkable = shrinkable or kind in SHRINKABLE
+    if total <= budget:
         return ""
+    then = ("so the largest will be sent smaller if they can be." if shrinkable else
+            "so some will go for Muse Code to open itself instead.")
     return (f" Together the images are {_megabytes(total)}, more than the "
-            f"{_megabytes(MUSE_INPUT_LIMIT)} Muse Code takes in one message, so the largest "
-            "will be sent smaller if they can be.")
+            f"{_megabytes(MUSE_INPUT_LIMIT)} Muse Code takes in one message, {then}")
 
 
 def build_input(text: str, paths=(), *, shrink=None) -> MuseInput:
     """``text`` with ``paths`` attached. Raises OSError for a file that's
-    gone, ValueError for too many, a path that isn't a file, or images too
-    large for one message. ``shrink(path, scale)`` gives a smaller JPEG copy
-    of an image (bytes, or None if it can't)."""
+    gone, ValueError for too many, a path that isn't a file, text too long
+    on its own, or images too large for one message. ``shrink(path, scale)``
+    gives a smaller JPEG copy of an image (bytes, or None if it can't); its
+    ``forget(path)``, if it has one, is called once an image is decided."""
     if not isinstance(text, str) or len(paths) > MAX_ATTACHMENTS:
         raise ValueError(f"Choose at most {MAX_ATTACHMENTS} attachments.")
     budget = _budget(text)
-    images, others = [], []  # (path, part); paths for Muse to read
+    if budget < 0:
+        raise ValueError(f"This message's text is {_megabytes(_text_size(text))}, more than the "
+                         f"{_megabytes(MUSE_INPUT_LIMIT)} Muse Code takes in one message. "
+                         "Shorten it, or attach it as a file.")
+    images, others = [], []  # each image's plan; paths for Muse to read
     for supplied in paths:
         path = Path(supplied).resolve(strict=True)
         if not path.is_file():
             raise ValueError("An attachment is not a file.")
         kind = _image_kind(str(path))
         size = encoded_length(os.path.getsize(path))
-        if kind and (size <= budget or (shrink is not None and kind in SHRINKABLE)):
-            image = {"type": "image", "mediaType": kind,
-                     "base64Data": base64.b64encode(path.read_bytes()).decode("ascii")}
-            ref = _client_ref(path.name)
-            if ref:
-                image["clientRef"] = ref
-            images.append((path, image))
+        if _inline(kind, size, budget, shrink is not None):
+            # Read only if it's sent as it is: one made smaller, or read
+            # instead, never is (#701).
+            images.append({"path": path, "kind": kind, "size": size, "data": None,
+                           "ref": _client_ref(path.name)})
         else:
             # Not an image, or one too large even alone that can't be made
             # smaller: Muse reads it with its file tool.
             others.append(path)
-    shrunk, read_instead = _fit(images, budget, shrink)
-    kept = [(path, image) for path, image in images if path not in read_instead]
+    try:
+        shrunk, read_instead = _fit(images, budget, shrink)
+    finally:
+        forget = getattr(shrink, "forget", None)
+        if callable(forget):
+            for image in images:
+                forget(str(image["path"]))
+    parts = []
+    for image in images:
+        if image["path"] in read_instead:
+            continue
+        data = image["data"] or base64.b64encode(image["path"].read_bytes()).decode("ascii")
+        part = {"type": "image", "mediaType": image["kind"], "base64Data": data}
+        if image["ref"]:
+            part["clientRef"] = image["ref"]
+        parts.append(part)
     lines = [text.strip()] if text.strip() else []
-    lines += ["Attached image: " + path.name for path, _image in kept]
+    lines += ["Attached image: " + image["path"].name for image in images
+              if image["path"] not in read_instead]
     mentions = [f'@"{path}"' for path in others + read_instead]
     if mentions:
         lines.append("Attached: " + " ".join(mentions))
-    return MuseInput("\n\n".join(lines), [image for _path, image in kept],
-                     typed=text, attached=paths, shrunk=shrunk)
+    return MuseInput("\n\n".join(lines), parts, typed=text, attached=paths, shrunk=shrunk)
 
 
 def _fit(images, budget, shrink):
-    """Make ``images`` fit ``budget`` together, the largest first and only as
-    many as need it: (how many were made smaller, the paths of those that
+    """Plan ``images`` to fit ``budget`` together, the largest first and only
+    as many as need it: (how many were made smaller, the paths of those that
     go for Muse to read instead). Raises ValueError if they can't fit."""
-    total = sum(len(image["base64Data"]) for _path, image in images)
+    total = sum(image["size"] for image in images)
     if total <= budget:
         return 0, []
     if shrink is None:
         raise ValueError(f"These images are {_megabytes(total)} together, more than the "
                          f"{_megabytes(MUSE_INPUT_LIMIT)} Muse Code takes in one message. "
                          "Send some of them in another message.")
-    size = lambda index: len(images[index][1]["base64Data"])  # noqa: E731
-    smaller, stuck = set(), set()
-    for index, (_path, image) in enumerate(images):
-        if image["mediaType"] not in SHRINKABLE:
-            stuck.add(index)
+    smaller, stuck = set(), {i for i, image in enumerate(images) if image["kind"] not in SHRINKABLE}
     for scale in SHRINK_SCALES:
-        for index in sorted(range(len(images)), key=lambda i: -size(i)):
+        for index in sorted(range(len(images)), key=lambda i: -images[i]["size"]):
             if total <= budget:
                 return len(smaller), []
             if index in stuck:
                 continue
-            path, image = images[index]
-            copy = shrink(str(path), scale)
+            image = images[index]
+            copy = shrink(str(image["path"]), scale)
             if not copy:
                 stuck.add(index)  # the toolkit can't read it (now)
                 continue
             data = base64.b64encode(copy).decode("ascii")
-            if len(data) >= len(image["base64Data"]):
+            if len(data) >= image["size"]:
                 continue
-            total -= len(image["base64Data"]) - len(data)
-            image.update(mediaType="image/jpeg", base64Data=data)
-            # Named as the JPEG it now is; the text names it as you attached it.
-            image["clientRef"] = _client_ref(Path(path).stem + ".jpg") or image.get("clientRef")
-            if image["clientRef"] is None:
-                image.pop("clientRef")
+            total -= image["size"] - len(data)
+            # Named as the JPEG it now is (none if that won't fit); the text
+            # names it as you attached it.
+            image.update(kind="image/jpeg", size=len(data), data=data,
+                         ref=_client_ref(image["path"].stem + ".jpg"))
             smaller.add(index)
     # Still too large: what couldn't be made smaller enough, largest first,
     # goes for Muse to read instead: a GIF, one the toolkit can't read, or
     # one whose copies were never small enough (a well-compressed JPEG).
     read_instead, read = [], set()
-    for index in sorted(range(len(images)), key=lambda i: (i not in stuck, -size(i))):
+    for index in sorted(range(len(images)), key=lambda i: (i not in stuck, -images[i]["size"])):
         if total <= budget:
             break
-        total -= size(index)
-        read_instead.append(images[index][0])
+        total -= images[index]["size"]
+        read_instead.append(images[index]["path"])
         read.add(index)
     if total <= budget:
         return len(smaller - read), read_instead

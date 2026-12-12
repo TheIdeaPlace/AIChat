@@ -305,9 +305,6 @@ _RETRY = find_command("retry_from_here")
 
 
 
-class _Refused(str):
-    """Why a message couldn't be built, in its own words (#701)."""
-
 
 class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHost, SubagentsHost,
                 LiveTurns, ClaudeExtras, SoundHost, ExpressView, wx.Frame):
@@ -347,6 +344,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._codex_preparing = {}
         self._codex_preparation_running = set()
         self._codex_send_pending = {}
+        #: Chats whose message is having its images readied (#701): a send on
+        #: its way, counted in _codex_send_pending too.
+        self._codex_readying = {}
         self._codex_policy_pending = set()
         self._codex_delayed_updates = {}
         self._codex_finished = set()
@@ -6173,40 +6173,54 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if muse_input.too_large_note(attached, typed):
             self._feedback("Making the images smaller to fit what Muse Code takes in one message.")
         shrink = image_shrink.Shrinker()
-        readying = self._muse_readying = getattr(self, '_muse_readying', {})
-        readying[info.key] = state = {"stopped": False}
+        # A send on its way, as far as the rest of the window knows: the Send
+        # button, agent conversations, Rewind and every send path (#701).
+        state = self._start_readying(info.key)
 
         def build():
-            # Refusals are kept in their own words: the worker's error
-            # passes on only some kinds, and this one's reason matters.
             try:
                 return muse_input.build_input(typed, attached, shrink=shrink)
-            except ValueError as error:
-                return _Refused(str(error))
             except OSError:
-                return _Refused("An attached file is no longer there. Attach it again.")
+                raise ValueError("An attached file is no longer there. Attach it again.") from None
 
         def built(message, error):
-            if readying.get(info.key) is state:
-                del readying[info.key]
+            self._end_readying(info.key, state)
             if self.store.get(info.cli_session_id, provider="muse") is None:
                 return  # deleted meanwhile: nothing to send it to
-            if error or isinstance(message, _Refused) or state["stopped"]:
+            if error or state["stopped"]:
                 self._restore_codex_text(info.key, (typed,))
                 self._give_back_attachments(self._attachment_key(info), attached)
                 if state["stopped"]:
                     self._feedback("Not sent, as you pressed Stop. It's back in the reply box.")
                 else:
-                    self._feedback(str(message) if isinstance(message, _Refused) else
-                                   "Couldn't get the images ready. Your message is back in the reply box.")
+                    self._feedback(message or "Couldn't get the images ready. "
+                                              "Your message is back in the reply box.")
                 return
-            self._send_codex_owned(record, message, attached=attached, typed=typed)
-        self._codex_work(build, built)
+            self._send_codex_owned(record, message, attached=attached, typed=typed, readied=True)
+        # A refusal (too large, too many) is said in its own words.
+        self._codex_work(build, built, plain=(ValueError,))
+
+    def _start_readying(self, key) -> dict:
+        state = {"stopped": False}
+        self._codex_readying[key] = state
+        self._codex_send_pending[key] = self._codex_send_pending.get(key, 0) + 1
+        self._update_send_state()
+        return state
+
+    def _end_readying(self, key, state) -> None:
+        if self._codex_readying.get(key) is state:
+            del self._codex_readying[key]
+        remaining = self._codex_send_pending.get(key, 0) - 1
+        if remaining > 0:
+            self._codex_send_pending[key] = remaining
+        else:
+            self._codex_send_pending.pop(key, None)
+        self._update_send_state()
 
     def _stop_readying(self, key) -> bool:
         """Stop a Muse Code message whose images are still being readied:
         nothing has gone, so it's kept from going and given back (#701)."""
-        state = getattr(self, '_muse_readying', {}).get(key)
+        state = self._codex_readying.get(key)
         if state is None:
             return False
         state["stopped"] = True
@@ -6748,7 +6762,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 self._feedback("Type a message first.")
                 return
             record = self.store.get(info.cli_session_id, provider=info.provider)
-            if record is not None and info.key in getattr(self, '_muse_readying', {}):
+            if record is not None and info.key in self._codex_readying:
                 # One at a time: this would go first, and the other be
                 # refused as the chat would be busy (#701).
                 self._feedback("Still getting the images ready for your last message. "

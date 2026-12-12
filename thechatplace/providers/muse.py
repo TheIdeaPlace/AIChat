@@ -1117,7 +1117,11 @@ class MuseOwnedChats:
                 command = {**command, "state": "rejected"}
                 self._in_flight.pop(record.cli_session_id, None)
                 self._remember(record, command)
-                raise
+                if len(parts) > 1:
+                    raise MuseHistoryError("This message is too large for Muse Code to take. "
+                                           "Attach fewer or smaller images.") from None
+                raise MuseHistoryError("This message is too large for Muse Code to take. "
+                                       "Shorten it, or attach the text as a file.") from None
             except MuseRequestError as error:
                 command = {**command, "state": "rejected"}
                 self._in_flight.pop(record.cli_session_id, None)

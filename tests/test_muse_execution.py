@@ -1483,3 +1483,25 @@ def test_a_send_too_large_to_go_is_refused_not_left_unknown(owned):
         owned.send(own, "Synthetic question")
     assert not owned.in_flight(NATIVE_ID)
     assert own.provider_options["muse_command"]["state"] == "rejected"
+
+
+@pytest.mark.parametrize("with_images", [False, True])
+def test_a_message_too_large_to_go_is_told_as_it_is(owned, tmp_path, with_images):
+    """Only a message with images is told to attach fewer: one of text alone
+    is told to be shorter (#701)."""
+    from test_muse_input import png
+    from thechatplace.providers.muse_connection import MuseRequestTooLarge
+    from thechatplace.providers.muse_input import build_input
+    own = record(owned)
+    forward = owned.execution.request
+
+    def too_large(method, params, *, limit=None):
+        if method == "turn/start":
+            raise MuseRequestTooLarge()
+        return forward(method, params)
+    owned.execution.request = too_large
+    text = (build_input("Look.", [str(png(tmp_path / "s.png"))]) if with_images else "Look.")
+    with pytest.raises(MuseHistoryError) as error:
+        owned.send(own, text)
+    said = str(error.value)
+    assert ("images" in said) == with_images and "too large" in said

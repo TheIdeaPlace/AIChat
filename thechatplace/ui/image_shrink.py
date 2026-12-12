@@ -13,30 +13,44 @@ import wx
 QUALITY = 85
 
 
+def _flatten(image):
+    """``image`` on white: a JPEG has no transparency, so what's transparent
+    (a Mac window screenshot's soft shadow, or a PNG's mask colour) is
+    blended onto white, not left black or that colour."""
+    if image.HasMask():
+        image = image.Copy()
+        image.InitAlpha()  # the mask becomes transparency
+    if not image.HasAlpha():
+        return image
+    white = wx.Image(image.GetWidth(), image.GetHeight())
+    white.SetRGB(wx.Rect(0, 0, image.GetWidth(), image.GetHeight()), 255, 255, 255)
+    white.Paste(image, 0, 0, wx.IMAGE_ALPHA_BLEND_COMPOSE)
+    if white.HasAlpha():
+        white.ClearAlpha()  # opaque now: blended onto white
+    return white
+
+
 def _load(path: str):
-    """The image at ``path``, flattened onto white (a JPEG has no
-    transparency: a Mac window screenshot's soft shadow is blended, not left
-    black), or None if it can't be read."""
+    """The image at ``path``, flattened onto white, or None if it can't be
+    read."""
     if not os.path.isfile(path):
         return None
     with wx.LogNull():  # a file wx can't read says nothing on screen
         image = wx.Image(path)
     if not image.IsOk():
         return None
-    if image.HasAlpha():
-        white = wx.Image(image.GetWidth(), image.GetHeight())
-        white.SetRGB(wx.Rect(0, 0, image.GetWidth(), image.GetHeight()), 255, 255, 255)
-        white.Paste(image, 0, 0, wx.IMAGE_ALPHA_BLEND_COMPOSE)
-        image = white
-    return image
+    return _flatten(image)
 
 
 class Shrinker:
     """Smaller copies for one message: each image is read once, however many
-    sizes are tried, and scaled from what was read."""
+    sizes are tried, and let go of once it's decided (``forget``)."""
 
     def __init__(self):
         self._images = {}
+
+    def forget(self, path: str) -> None:
+        self._images.pop(path, None)
 
     def __call__(self, path: str, scale: float):
         """JPEG bytes of the image at ``path``, scaled by ``scale`` (1.0: its
