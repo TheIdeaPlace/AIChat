@@ -24,7 +24,7 @@ from ..transcript import (Transcript, ChatMessage, USER, ASSISTANT, TOOL,
                           TOOL_RESULT, THINKING, ERROR, EVENT, COMPACTION)
 from ..ui_text import last_message_line
 from .base import Snapshot, SessionCapabilities
-from . import muse_changes, muse_rawlog, muse_subagents, muse_usage
+from . import muse_changes, muse_input, muse_rawlog, muse_subagents, muse_usage
 from .muse_connection import (ExecutionConnection, HistoryConnection, ManagedMuseConnection, MuseHistoryError,
                               MuseRequestError)
 
@@ -789,9 +789,9 @@ def _tiers(entry) -> tuple:
     return tuple(t for t in variants if t in EFFORT_LABELS) if isinstance(variants, list) else ()
 
 
-#: The most a message's parts may hold, base64 images included: under the
-#: connection's 10 MB frame, with room for the request around them.
-MAX_INPUT_BYTES = 8 * 1024 * 1024
+#: The most a message's parts may hold, base64 images included: Muse Code's
+#: own limit (muse_input, measured), which build_input fits the images to.
+MAX_INPUT_BYTES = muse_input.MUSE_INPUT_LIMIT
 #: How long a status read made outside the shared lock may take: as long as
 #: a full read, for a long chat that isn't open (#701).
 STATUS_OUTSIDE_SECONDS = 60.

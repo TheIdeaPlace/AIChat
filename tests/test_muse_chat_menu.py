@@ -10,6 +10,7 @@ in behaviour, or a new Chat menu command without an expectation, fails here.
 
 Synthetic content only; no Muse, Claude or Codex process is started.
 """
+import base64
 import dataclasses
 
 import pytest
@@ -629,3 +630,80 @@ def test_a_muse_chat_started_here_announces_its_own_turns_once(world):
     and "needs you" notices would repeat what the Muse monitor says."""
     assert world.frame._runtime_announces(world.owned) is True
     assert world.frame._runtime_announces(world.foreign) is False
+
+
+# -- several screenshots at once (#701) ------------------------------------------------------
+
+def _attach(world, monkeypatch, paths):
+    monkeypatch.setattr(wx.FileDialog, "ShowModal", lambda self: wx.ID_OK)
+    monkeypatch.setattr(wx.FileDialog, "GetPaths", lambda self: [str(p) for p in paths])
+    world.frame._command_handlers()["attach_files"](wx.CommandEvent())
+
+
+def test_a_refused_muse_send_keeps_your_text_and_attachments(world, tmp_path, monkeypatch):
+    """Refused, the message came back as built, its "Attached image" lines
+    and all, with the attachments gone: sent again, only the names went."""
+    from test_muse_input import png
+    from thechatplace.providers.muse_connection import MuseHistoryError
+    put_in_case(world, "idle")
+    pictures = [png(tmp_path / f"Screenshot ({n}).png") for n in (12, 13)]
+    _attach(world, monkeypatch, pictures)
+    real = world.frame.sessions.owned_action
+
+    def refuse(action, record, *args, **kwargs):
+        if action == "send":
+            raise MuseHistoryError("These attachments are too large to send together.")
+        return real(action, record, *args, **kwargs)
+    monkeypatch.setattr(world.frame.sessions, "owned_action", refuse)
+    world.frame.reply_text.SetValue("What went wrong?")
+    world.frame.on_send()
+    assert world.frame.reply_text.GetValue() == "What went wrong?"
+    kept = world.frame._attachments.get(world.frame._attachment_key(world.owned))
+    assert kept == [str(p) for p in pictures]
+
+
+def test_screenshots_too_large_together_are_sent_smaller_and_you_hear_so(world, tmp_path, monkeypatch):
+    from test_muse_input import png
+    from thechatplace.providers import muse_input
+    from thechatplace.ui import image_shrink
+    put_in_case(world, "idle")
+    pictures = [png(tmp_path / f"Screenshot ({n}).png", size=40) for n in (12, 13, 14)]
+    one = len(base64.b64encode(pictures[0].read_bytes()))
+    monkeypatch.setattr(muse_input, "MUSE_INPUT_LIMIT", muse_input.MESSAGE_ROOM + 2 * one)
+    monkeypatch.setattr(image_shrink, "shrink_image", lambda path, scale: b"\xff\xd8\xff" + b"j" * 20)
+    _attach(world, monkeypatch, pictures)
+    assert any("smaller" in text for text in world.said)  # said when attached
+    sent = []
+    real = world.frame.sessions.owned_action
+
+    def spy(action, record, *args, **kwargs):
+        if action == "send":
+            sent.append(args[0])
+        return real(action, record, *args, **kwargs)
+    monkeypatch.setattr(world.frame.sessions, "owned_action", spy)
+    world.said.clear()
+    world.frame.reply_text.SetValue("What do these show?")
+    world.frame.on_send()
+    assert len(sent[0].images) == 3 and sent[0].shrunk >= 1
+    assert any("sent smaller" in text for text in world.said)
+
+
+def test_the_window_makes_a_smaller_jpeg_copy_of_a_screenshot(tmp_path, app):
+    """wx re-saves it as a JPEG in memory, at full size or scaled; the
+    original isn't touched."""
+    from thechatplace.ui.image_shrink import shrink_image
+    image = wx.Image(320, 200)
+    for x in range(320):
+        for y in range(0, 200, 4):
+            image.SetRGB(x, y, x % 256, y % 256, 128)
+    path = tmp_path / "Screenshot (1).png"
+    assert image.SaveFile(str(path), wx.BITMAP_TYPE_PNG)
+    before = path.read_bytes()
+    full = shrink_image(str(path), 1.0)
+    half = shrink_image(str(path), 0.5)
+    assert full[:3] == b"\xff\xd8\xff" and half[:3] == b"\xff\xd8\xff"
+    import io
+    read = wx.Image(io.BytesIO(half), wx.BITMAP_TYPE_JPEG)
+    assert (read.GetWidth(), read.GetHeight()) == (160, 100)
+    assert path.read_bytes() == before
+    assert shrink_image(str(tmp_path / "missing.png"), 1.0) is None

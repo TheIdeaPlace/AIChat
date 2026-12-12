@@ -3,6 +3,7 @@
 any other file as `@"path"` in the text, which Muse reads with its file tool
 (natively, inside and outside the chat's folder). Synthetic files only."""
 import base64
+import os
 import struct
 import zlib
 
@@ -54,8 +55,10 @@ def test_a_file_named_like_an_image_but_not_one_is_mentioned(tmp_path):
 
 
 def test_an_image_too_big_to_send_inline_is_mentioned(tmp_path, monkeypatch):
+    """Too big for a Muse Code message even alone, with nothing to make it
+    smaller: Muse reads it with its file tool instead."""
     from thechatplace.providers import muse_input
-    monkeypatch.setattr(muse_input, "fits_inline", lambda size: False)
+    monkeypatch.setattr(muse_input, "MUSE_INPUT_LIMIT", muse_input.MESSAGE_ROOM + 10)
     message = build_input("x", [str(png(tmp_path / "big.png"))])
     assert message.images == () and "big.png" in str(message)
 
@@ -100,3 +103,77 @@ def test_attachments_are_a_capability_of_chats_started_here_only(owned):
     provider = MuseProvider(connection=object(), execution=owned.execution)
     assert provider.capabilities(record(owned).to_info()).attachments is True
     assert provider.capabilities(session_from_muse({"sessionId": "external-1", "name": "x"})).attachments is False
+
+
+# -- several screenshots at once (#701): Muse Code takes about 10 MiB in one message ------
+
+def test_several_images_go_together_as_image_parts(tmp_path):
+    paths = [str(png(tmp_path / f"shot {n}.png")) for n in range(3)]
+    message = build_input("What do these show?", paths)
+    assert len(message.images) == 3
+    assert str(message).count("Attached image: shot") == 3
+
+
+def test_the_limit_is_muse_codes_own():
+    """Measured on installed 1.4.28 (2026-12-12): Muse Code refuses a
+    message over 10 MiB, its images as sent (base64), with inputTooLarge
+    (limitBytes 10485760); two images of 9.6 MiB in all were taken."""
+    from thechatplace.providers import muse, muse_input
+    assert muse_input.MUSE_INPUT_LIMIT == 10 * 1024 * 1024
+    assert muse.MAX_INPUT_BYTES == muse_input.MUSE_INPUT_LIMIT
+
+
+def test_a_message_keeps_what_you_typed_and_attached(tmp_path):
+    paths = [str(png(tmp_path / "a.png")), str(png(tmp_path / "b.png"))]
+    message = build_input("What is this?", paths)
+    assert message.typed == "What is this?"
+    assert message.attached == tuple(paths)
+    assert message.shrunk == 0
+
+
+def _jpeg(size):
+    return b"\xff\xd8\xff" + b"j" * size
+
+
+def noisy_png(path, size):
+    """A file Muse takes as a PNG (its signature), ``size`` bytes that don't
+    compress: as large as a screenshot is, for its size."""
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + os.urandom(size))
+    return path
+
+
+def test_images_too_large_together_are_made_smaller_largest_first(tmp_path, monkeypatch):
+    from thechatplace.providers import muse_input
+    big = noisy_png(tmp_path / "big.png", 6000)
+    small = png(tmp_path / "small.png", size=4)
+    encoded = lambda path: len(base64.b64encode(path.read_bytes()))
+    # Room for the small one and a shrunk big one, not both as they are.
+    monkeypatch.setattr(muse_input, "MUSE_INPUT_LIMIT",
+                        encoded(small) + 400 + muse_input.MESSAGE_ROOM + 100)
+    asked = []
+
+    def shrink(path, scale):
+        asked.append((os.path.basename(path), scale))
+        return _jpeg(200)
+    message = build_input("Look.", [str(big), str(small)], shrink=shrink)
+    kinds = {image["clientRef"]["name"]: image["mediaType"] for image in message.images}
+    assert kinds == {"big.png": "image/jpeg", "small.png": "image/png"}
+    assert message.shrunk == 1 and asked == [("big.png", 1.0)]
+    assert str(message).count("Attached image:") == 2  # still named as you attached them
+
+
+def test_images_that_cant_be_made_small_enough_are_refused_in_plain_words(tmp_path, monkeypatch):
+    from thechatplace.providers import muse_input
+    paths = [str(png(tmp_path / f"s{n}.png", size=40)) for n in range(3)]
+    monkeypatch.setattr(muse_input, "MUSE_INPUT_LIMIT", muse_input.MESSAGE_ROOM + 10)
+    with pytest.raises(ValueError, match="too large for one Muse Code message"):
+        build_input("x", paths, shrink=lambda path, scale: _jpeg(5000))
+
+
+def test_without_a_way_to_shrink_them_images_too_large_together_are_refused(tmp_path, monkeypatch):
+    from thechatplace.providers import muse_input
+    paths = [str(png(tmp_path / f"s{n}.png", size=40)) for n in range(3)]
+    one = len(base64.b64encode(open(paths[0], "rb").read()))
+    monkeypatch.setattr(muse_input, "MUSE_INPUT_LIMIT", muse_input.MESSAGE_ROOM + 2 * one)
+    with pytest.raises(ValueError, match="another message"):
+        build_input("x", paths)

@@ -6167,7 +6167,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self.reply_text.SetFocus()
         if added:
             names = ", ".join(os.path.basename(p) for p in added)
-            self._feedback(f"Attached {names}. {attachments.describe(current)}.")
+            note = ""
+            if session_id.startswith("muse:"):
+                # Said now, not only once sent: over Muse Code's limit
+                # together, the images will go smaller (#701).
+                from ..providers.muse_input import too_large_note
+                note = too_large_note(current)
+            self._feedback(f"Attached {names}. {attachments.describe(current)}.{note}")
 
     def _clear_attachments(self, session_id: str):
         self._attachments.pop(session_id, None)
@@ -6703,18 +6709,22 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 attached = self._attachments.get(self._attachment_key(info), [])
                 if info.provider == 'muse' and attached:
                     from ..providers.muse_input import build_input as build_muse_input
+                    from . import image_shrink
                     try:
-                        message = build_muse_input(message, attached)
+                        # Too large together, the images go smaller (#701).
+                        message = build_muse_input(message, attached,
+                                                   shrink=image_shrink.shrink_image)
                     except (ValueError, OSError) as error:
                         self._feedback(str(error) if isinstance(error, ValueError)
                                        else "An attached file is no longer there. Attach it again.")
                         return
                 self.reply_text.SetValue("")
                 self._codex_drafts.pop(info.key, None)
-                self._send_codex_owned(record, message)
                 if info.provider in ('codex', 'codex-api', 'muse'):
+                    # Cleared before it goes: a send refused gives them back.
                     self._clear_attachments(self._attachment_key(info))
                     getattr(self, '_codex_skills', {}).pop(info.key, None)
+                self._send_codex_owned(record, message)
             return
         if info is not None and info.provider != "claude" and not self._require_capability("send", info):
             return

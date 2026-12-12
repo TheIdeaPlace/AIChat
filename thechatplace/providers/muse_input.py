@@ -6,6 +6,13 @@ model sees; any other file goes as ``@"path"`` in the text, which Muse reads
 with its file tool, inside the chat's folder or outside it. Bad base64 is
 refused by Muse (-32602) before any turn starts.
 
+One message takes at most MUSE_INPUT_LIMIT, its images counted as sent
+(base64): seven full-screen screenshots are over it. Images too large
+together are made smaller to fit, the largest first and only as many as
+need it, by ``shrink`` (the window's, as it takes a toolkit to re-save an
+image); without one, or when even smaller copies don't fit, the message is
+refused in plain words before anything is sent (#701).
+
 The text stays a string (as CodexInput's does), so the window's send path,
 announcements and failed-send recovery keep working.
 """
@@ -15,18 +22,33 @@ import base64
 import os
 from pathlib import Path
 
-from ..attachments import fits_inline, media_type, sniffed_type
+from ..attachments import media_type, sniffed_type
 
 #: As many attachments as one message takes, as for Codex.
 MAX_ATTACHMENTS = 20
+#: The most Muse Code takes in one message: measured on installed 1.4.28
+#: (2026-12-12), a message over 10 MiB of images as sent (base64) was refused
+#: with inputTooLarge (limitBytes 10485760), from one image or several; two
+#: images of 9.6 MiB in all were taken.
+MUSE_INPUT_LIMIT = 10 * 1024 * 1024
+#: Kept for the message's own text and the request around it.
+MESSAGE_ROOM = 64 * 1024
+#: The sizes tried when images must be made smaller: re-saved as they are
+#: (a JPEG copy of a screenshot is a fraction of its PNG), then scaled down.
+SHRINK_SCALES = (1.0, 0.75, 0.5, 0.35)
 
 
 class MuseInput(str):
-    """The message text, carrying its image parts."""
+    """The message text, carrying its image parts, what you typed and
+    attached (so a refused send gives them back as they were), and how many
+    images were sent smaller."""
 
-    def __new__(cls, text, images=()):
+    def __new__(cls, text, images=(), *, typed=None, attached=(), shrunk=0):
         value = super().__new__(cls, text)
         value._images = tuple(dict(image) for image in images)
+        value.typed = text if typed is None else typed
+        value.attached = tuple(attached)
+        value.shrunk = shrunk
         return value
 
     @property
@@ -39,11 +61,43 @@ def _client_ref(name: str):
     return {"name": name} if 0 < len(name.encode("utf-8")) <= 256 else None
 
 
-def build_input(text: str, paths=()) -> MuseInput:
+def _megabytes(size: int) -> str:
+    return f"{size / (1024 * 1024):.1f} MB"
+
+
+def encoded_size(paths) -> int:
+    """The images among ``paths`` as they'd be sent (base64), together: what
+    Muse Code's limit counts. Files that aren't images, or are gone, count
+    nothing."""
+    total = 0
+    for supplied in paths:
+        try:
+            if media_type(str(supplied)) and sniffed_type(str(supplied)):
+                total += 4 * ((os.path.getsize(supplied) + 2) // 3)
+        except OSError:
+            continue
+    return total
+
+
+def too_large_note(paths) -> str:
+    """Said when images attached to a Muse Code message are over its limit
+    together, so you know before you send; "" when they fit."""
+    total = encoded_size(paths)
+    if total <= MUSE_INPUT_LIMIT - MESSAGE_ROOM:
+        return ""
+    return (f" Together the images are {_megabytes(total)}, more than the "
+            f"{_megabytes(MUSE_INPUT_LIMIT)} Muse Code takes in one message, so they'll be "
+            "sent smaller.")
+
+
+def build_input(text: str, paths=(), *, shrink=None) -> MuseInput:
     """``text`` with ``paths`` attached. Raises OSError for a file that's
-    gone, ValueError for too many or a path that isn't a file."""
+    gone, ValueError for too many, a path that isn't a file, or images too
+    large for one message. ``shrink(path, scale)`` gives a smaller JPEG copy
+    of an image (bytes, or None if it can't)."""
     if not isinstance(text, str) or len(paths) > MAX_ATTACHMENTS:
         raise ValueError(f"Choose at most {MAX_ATTACHMENTS} attachments.")
+    budget = MUSE_INPUT_LIMIT - MESSAGE_ROOM - len(text.encode("utf-8"))
     lines = [text.strip()] if text.strip() else []
     images, mentions = [], []
     for supplied in paths:
@@ -51,16 +105,54 @@ def build_input(text: str, paths=()) -> MuseInput:
         if not path.is_file():
             raise ValueError("An attachment is not a file.")
         kind = sniffed_type(str(path)) if media_type(str(path)) else None
-        if kind and fits_inline(os.path.getsize(path)):
+        size = 4 * ((os.path.getsize(path) + 2) // 3)
+        if kind and (size <= budget or shrink is not None):
             image = {"type": "image", "mediaType": kind,
                      "base64Data": base64.b64encode(path.read_bytes()).decode("ascii")}
             ref = _client_ref(path.name)
             if ref:
                 image["clientRef"] = ref
-            images.append(image)
+            images.append((str(path), image))
             lines.append("Attached image: " + path.name)
         else:
+            # Not an image, or one too large even alone with nothing to make
+            # it smaller: Muse reads it with its file tool.
             mentions.append(f'@"{path}"')
     if mentions:
         lines.append("Attached: " + " ".join(mentions))
-    return MuseInput("\n\n".join(lines), images)
+    shrunk = _fit(images, budget, shrink)
+    return MuseInput("\n\n".join(lines), [image for _path, image in images],
+                     typed=text, attached=paths, shrunk=shrunk)
+
+
+def _fit(images, budget, shrink) -> int:
+    """Make ``images`` fit ``budget`` together, the largest first and only as
+    many as need it; how many were made smaller. Raises ValueError if they
+    can't fit."""
+    total = sum(len(image["base64Data"]) for _path, image in images)
+    if total <= budget:
+        return 0
+    if shrink is None:
+        raise ValueError(f"These images are {_megabytes(total)} together, more than the "
+                         f"{_megabytes(MUSE_INPUT_LIMIT)} Muse Code takes in one message. "
+                         "Send some of them in another message.")
+    smaller = set()
+    for scale in SHRINK_SCALES:
+        for index in sorted(range(len(images)), key=lambda i: -len(images[i][1]["base64Data"])):
+            if total <= budget:
+                return len(smaller)
+            path, image = images[index]
+            copy = shrink(path, scale)
+            if not copy:
+                continue
+            data = base64.b64encode(copy).decode("ascii")
+            if len(data) >= len(image["base64Data"]):
+                continue
+            total -= len(image["base64Data"]) - len(data)
+            image.update(mediaType="image/jpeg", base64Data=data)
+            smaller.add(index)
+    if total <= budget:
+        return len(smaller)
+    raise ValueError(f"These images are too large for one Muse Code message, even made smaller "
+                     f"({_megabytes(total)}; it takes {_megabytes(MUSE_INPUT_LIMIT)}). "
+                     "Send some of them in another message.")

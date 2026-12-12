@@ -183,6 +183,26 @@ class CodexChats(SoundHost, CodexExtras):
                 done(result, error)
         self._pool.submit(work)
 
+    def _give_back_attachments(self, key, paths):
+        """A refused send's attachments, attached again (#701)."""
+        if not paths or not hasattr(self, '_attachments'):
+            return
+        current = self._attachments.setdefault(key, [])
+        current[:0] = [p for p in paths if p not in current]
+        show = getattr(self, '_show_attachments', None)
+        if show is not None:
+            show()
+
+    @staticmethod
+    def _shrunk_note(text) -> str:
+        """Said once a Muse Code message went with smaller copies of its
+        images, as they were too large together (#701)."""
+        count = getattr(text, 'shrunk', 0)
+        if not count:
+            return ""
+        return (f" {count} image{'s were' if count != 1 else ' was'} sent smaller, to fit "
+                "the most Muse Code takes in one message.")
+
     def _restore_codex_text(self, key, texts):
         text = '\n\n'.join(texts)
         if not text:
@@ -1510,7 +1530,11 @@ class CodexChats(SoundHost, CodexExtras):
                 self._sound(sound_events.NOT_SENT, key, on_its_own=True)
             elif error:
                 self._sound(sound_events.NOT_SENT, key)
-                self._restore_codex_text(key, (text,))
+                # What you typed, and your attachments, back as they were: a
+                # Muse Code message's text names its images, and sent again
+                # without them it went with only their names (#701).
+                self._restore_codex_text(key, (getattr(text, 'typed', text),))
+                self._give_back_attachments(key, getattr(text, 'attached', ()))
                 self._feedback(queued or f'{provider_name(record.provider)} could not confirm this send. Check the chat history before sending again.')
             elif record.provider == 'codex-api' and not queued:
                 self._sound(sound_events.SENT, key)
@@ -1529,7 +1553,7 @@ class CodexChats(SoundHost, CodexExtras):
                 formatter = announce.queued_text if queued else announce.sent_text
                 self._feedback(formatter(record.title, text, self.speech.announce,
                                          self.speech.announce_own)
-                               + self._too_long_note(record, saved))
+                               + self._too_long_note(record, saved) + self._shrunk_note(text))
             if record.provider == 'codex-api' and (error or queued):
                 self._api_read_back.pop(key, None)
                 if error:

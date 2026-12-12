@@ -511,6 +511,32 @@ request); a question needing a shell command made no request (the read-only
 side chat couldn't run it, the #149 sandbox problem) and the model said so;
 no decision was sent and the main chat got only its own messages.
 
+### Step 3, several screenshots in one message (2026-12-12)
+
+Seven 1920x1080 screenshots reached Muse Code as their names only. The
+history's userMessage had no `attachments` (the one-screenshot message
+before it had one); the raw log's `user_intent.accepted` had text blocks
+only. The app had refused the message (over its own 8 MB), then put back
+the built text, "Attached image" lines and all, after clearing the
+attachments; sent again, only the names went.
+
+Measured on installed 1.4.28 with raw `turn/start` on a scratch chat: a
+message over 10 MiB of images as sent (base64) is refused with
+`inputTooLarge` (-32002, `limitBytes` 10485760), from one image of 12 MiB
+or two of 6; two of 9.6 MiB in all were taken. Seven screenshots are about
+11 MiB. An image Muse Code reads by `@"path"` is seen (`read_file` gives
+the model the image), but on Read only one outside the chat's folder is
+refused, and Ask me would ask for each: no answer for screenshots.
+
+So `muse_input.build_input` fits images to `MUSE_INPUT_LIMIT` (less room
+for the text): the largest first, only as many as need it, re-saved as a
+JPEG by the window's `ui/image_shrink.shrink_image` (wx, in memory; the
+originals are never touched), then scaled down. Attaching says when the
+images are over the limit together; a refused send puts back what you
+typed and your attachments. Natively: seven synthetic screenshots (10.6
+MiB) went with one made smaller (9.5 MiB); Muse Code recorded seven
+attachments and named each one's colour.
+
 ### Step 3, Attach Files done (2026-11-14)
 
 Native check first (installed 1.4.20): an `image` input part
