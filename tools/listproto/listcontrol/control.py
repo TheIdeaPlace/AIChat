@@ -271,6 +271,13 @@ class AccessibleList:
                write: bool = False) -> Plan:
         """``write``: hold nothing, not even the row you're on
         (``write_held``, or a menu that's done)."""
+        if (not write and self.menus.real and menumode.KNOWN
+                and not menumode.in_menu_mode()):
+            # A real menu is over and its command is running (its update comes
+            # before the tick that ends the hold). The release would write the
+            # held row just after this, a second report of the same row; with
+            # rows live under menus, it's written once, now (bld03's step 22).
+            write = True
         backing = self.backing
         # Only while its window is the active one. On Windows has_focus is
         # already false then (GetFocus is the dialog's control, or nothing);

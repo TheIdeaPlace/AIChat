@@ -122,6 +122,12 @@ class MenuHold:
     def holding(self) -> bool:
         return self.state == MENU
 
+    @property
+    def real(self) -> bool:
+        """A real menu (Windows' menu mode, or a context menu) was seen in
+        this hold: its release will write the row you're on even if held."""
+        return self.state == MENU and self._real
+
     def _enter(self) -> None:
         if self.state == IDLE:
             self.state = MENU

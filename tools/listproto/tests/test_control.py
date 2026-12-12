@@ -249,3 +249,30 @@ def test_an_announced_rewrite_keeps_the_row_object(make):
     assert lst.backing.window.GetString(1) == "c, working"
     assert acc.GetChild(2)[1] is before
     assert before.GetName(0)[1] == "c, working"
+
+
+@pytest.mark.skipif(not IS_WINDOWS, reason="the held row is Windows' list box's")
+def test_a_menu_command_that_moves_a_held_row_writes_it_once(make):
+    """bld03's step 22 with live rows: your row's change is held, then a menu
+    command moves the rows. The command's own update writes your row, by key,
+    at its new place, with its new text, reported once; the release after it
+    has nothing left to write."""
+    lst = make()
+    lst.update(rows("a", "b", "c", "d", "e"))
+    on_row(lst, 2)
+    lst.update([Row(k, f"{k}, new" if k == "c" else k) for k in "abcde"])
+    assert lst.held == "c"
+    import win_events
+    with win_events.ProcessRecorder() as rec:
+        measure.pump(0.2)
+        rec.heard.clear()
+        lst._capture()
+        lst.menus.menu_mode(True)    # Alt+V
+        lst.menus.menu_mode(False)   # W chosen: the menu is over, its command runs
+        lst.update([Row(k, f"{k}, new" if k == "c" else k) for k in "ace"])
+        assert lst.held is None
+        assert lst.backing.window.GetString(1) == "c, new"
+        lst._tick(None)
+        measure.pump(0.4)
+    assert lst.focused_key == "c" and not lst.menus.holding
+    assert _child_focus(rec) == [2], rec.heard
