@@ -5095,7 +5095,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         index = self._choose("Remote Control",
                              f"Remote Control for {info.title}. When it's on, the "
                              "conversation is copied to claude.ai and kept there:",
-                             labels, selection=now)
+                             labels, selection=now, list_name="Remote Control")
         if index is None or values[index] == own.remote_control:
             return
         if values[index] == "copy":
@@ -5264,7 +5264,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         else:
             prompt = (f"{info.title} is a Claude desktop app session, which The Chat Place "
                       "doesn't change. How do you want to reach it from claude.ai?")
-        index = self._choose("Remote Control", prompt, choices)
+        # Named "Remote Control": the prompt explains, so it isn't the list's
+        # name (#118 acceptance).
+        index = self._choose("Remote Control", prompt, choices, list_name="Remote Control")
         if index is not None:
             actions[index]()
 
@@ -8556,12 +8558,14 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         return info
 
     def _choose(self, title: str, prompt: str, choices: List[str],
-                selection: Optional[int] = None) -> Optional[int]:
+                selection: Optional[int] = None, list_name: str = "") -> Optional[int]:
         """A standard single-choice list (wx's own dialog, which screen
-        readers handle well). The chosen index, or None."""
+        readers handle well). The chosen index, or None. ``list_name``: the
+        list's own name, for a prompt that explains rather than labels."""
         # Over the dialog it was chosen from (Chat Permissions' Change, #329),
         # so closing it returns there rather than to the disabled window.
-        dialog = single_choice_dialog(self._open_modal() or self, prompt, title, choices)
+        dialog = single_choice_dialog(self._open_modal() or self, prompt, title, choices,
+                                      list_name=list_name)
         if selection is not None:
             dialog.SetSelection(selection)  # on the current choice, not the first
         try:

@@ -237,7 +237,8 @@ FABLE_PLAN_NOTE = ("Fable uses your plan's Fable allowance. If a turn would go p
                    "Claude Code says so, and asks each time you send whether to use them.")
 
 
-def single_choice_dialog(parent, prompt: str, title: str, choices) -> wx.SingleChoiceDialog:
+def single_choice_dialog(parent, prompt: str, title: str, choices,
+                         list_name: str = "") -> wx.SingleChoiceDialog:
     """wx's own single-choice list, which screen readers handle well. On
     Linux its list has no name of its own (Windows takes the label before
     it), and Orca reached "a table with no name" (#230, found by the Orca
@@ -246,10 +247,18 @@ def single_choice_dialog(parent, prompt: str, title: str, choices) -> wx.SingleC
     accessible too (#647), which reads its row once; its name stays
     Windows' own, from the label before it."""
     dialog = wx.SingleChoiceDialog(parent, prompt, title, choices)
-    if gtk_a11y.IS_LINUX or wx.Platform == "__WXMSW__":
+    if gtk_a11y.IS_LINUX or wx.Platform == "__WXMSW__" or list_name:
         for child in dialog.GetChildren():
             if isinstance(child, wx.ListBox):
-                set_accessible_name(child, title)
+                set_accessible_name(child, list_name or title)
+                if list_name and wx.Platform == "__WXMSW__":
+                    # A prompt that explains, rather than labels (#118
+                    # acceptance): on Windows the list would take all of it
+                    # as its name, and the dialog says it again as its text.
+                    # The list is named for what it is; the prompt stays the
+                    # dialog's text, said once.
+                    set_list_items_accessible(child, lambda name=list_name: name,
+                                              lambda index, box=child: box.GetString(index))
     return dialog
 
 

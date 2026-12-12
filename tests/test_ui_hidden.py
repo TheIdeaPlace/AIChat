@@ -3878,7 +3878,7 @@ def test_a_refresh_keeps_the_view(frame, env):
 def test_add_to_a_new_group_then_show_it_then_remove(frame, env, monkeypatch):
     select(frame, "Quiet one")
     picks = iter([0, 0])  # "New group..." (the only choice so far), then the group
-    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices: next(picks))
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, **_: next(picks))
     monkeypatch.setattr(frame, "_ask_group_name", lambda title, value="": "Work")
     frame.on_add_to_group()
     assert env["feedback"][-1] == "Added Quiet one to Work."
@@ -5537,7 +5537,7 @@ def test_the_desktop_apps_groups_show_in_the_list_and_views(frame, env, monkeypa
     frame.on_view("all")
     settle(frame)
     select(frame, "Hub probe")
-    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices: choices.index("IDT"))
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, **_: choices.index("IDT"))
     frame.on_add_to_group()
     assert env["feedback"][-1] == "Added Hub probe to IDT."
     frame.on_view("group:IDT")
@@ -5547,7 +5547,7 @@ def test_the_desktop_apps_groups_show_in_the_list_and_views(frame, env, monkeypa
 
     # Already in it (the desktop app's group): said, nothing made.
     select(frame, "Quiet one")
-    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices: next(
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, **_: next(
         i for i, c in enumerate(choices) if c.startswith("IDT")))
     frame.on_add_to_group()
     assert env["feedback"][-1] == "Quiet one is already in IDT."
@@ -6186,7 +6186,7 @@ def test_remote_control_follows_the_setting_and_each_session(frame, env, fake_ru
     frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent("finished", text="Done."))
     # This session says off, whatever the setting.
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
-    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None:
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None, **_:
                         choices.index("Off for this session"))
     frame.on_remote_control()
     assert frame.store.get("own-1").remote_control == "off"
@@ -6196,7 +6196,7 @@ def test_remote_control_follows_the_setting_and_each_session(frame, env, fake_ru
     assert fake_runner.instances[-1].remote_control is None
     # Turned on for the session: the same Remote Control session is joined.
     frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent("finished", text="Done."))
-    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None:
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None, **_:
                         choices.index("On for this session"))
     frame.speech.remote_control = False
     frame.on_remote_control()
@@ -6227,7 +6227,7 @@ def test_remote_control_address_copied_and_a_refusal_said_once(frame, env, monke
     assert env["spoken"][-1].startswith("Hub probe is on Remote Control.")
     select(frame, "Hub probe")
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
-    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None: next(
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None, **_: next(
         i for i, c in enumerate(choices) if c.startswith("Copy its claude.ai address")))
     frame.on_remote_control()
     assert env["copied"][-1] == "https://claude.ai/code/session_9"
@@ -7206,7 +7206,7 @@ def test_turning_remote_control_on_shows_in_the_row_heading_and_view(frame, env,
     frame.on_open_session()
     assert pump(lambda: frame._open is not None)
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
-    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None:
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None, **_:
                         choices.index("On for this session"))
     frame.on_remote_control()
     assert frame.session_heading.GetLabel().endswith(", Remote Control on.")
@@ -7222,7 +7222,7 @@ def test_turning_remote_control_on_shows_in_the_row_heading_and_view(frame, env,
     frame.on_view("all")
     settle(frame)
     select(frame, "Hub probe")
-    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None:
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None, **_:
                         choices.index("Off for this session"))
     frame.on_remote_control()
     assert not any(r.startswith("Hub probe") and "Remote Control" in r
@@ -7265,7 +7265,7 @@ def test_a_linked_desktop_session_is_said_to_be_on_remote_control(frame, env, mo
     # Its dialog says nothing more is needed, rather than offering to turn it on.
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
     asked = []
-    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None:
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None, **_:
                         asked.append((prompt, choices)))
     frame.on_remote_control()
     prompt, choices = asked[-1]
@@ -7282,7 +7282,7 @@ def test_desktop_remote_control_offers_only_what_can_work(frame, env, monkeypatc
     select(frame, "No transcript")
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
     asked = []
-    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None:
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None, **_:
                         asked.append(choices))
     frame.on_remote_control()
     assert asked[-1] == ["Open it in the Claude desktop app, to turn on Remote Control there"]
@@ -7325,7 +7325,7 @@ def test_remote_control_for_a_desktop_session_offers_both_ways(frame, env, fake_
                        "Continue it here as a copy, with Remote Control on"]
     assert env["opened"][-1].startswith("claude://")
     # Continuing it here starts the copy on Remote Control from its first turn.
-    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None:
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None, **_:
                         choices.index("Continue it here as a copy, with Remote Control on"))
     from thechatplace.ui import dialogs
 
@@ -7348,7 +7348,7 @@ def test_remote_control_for_a_desktop_session_offers_both_ways(frame, env, fake_
 def test_remote_control_for_a_desktop_session_cancelled_does_nothing(frame, env, monkeypatch):
     select(frame, "Quiet one")
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
-    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None: None)
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None, **_: None)
     frame.on_remote_control()
     assert env["opened"] == [] and len(frame.store.all()) == 1
 
@@ -7511,7 +7511,7 @@ def test_filing_a_session_takes_it_out_of_ungrouped(frame, env, monkeypatch):
     next_title = frame.session_list.GetString(index + 1).split(",")[0] \
         if index + 1 < frame.session_list.GetCount() else None
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
-    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices: 0)  # New group...
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, **_: 0)  # New group...
     monkeypatch.setattr(frame, "_ask_group_name", lambda title, value="": "Work")
     frame.on_add_to_group()
     assert env["feedback"][-1] == "Added Quiet one to Work."
@@ -7601,7 +7601,7 @@ def test_other_machines_sends_your_words_to_the_chosen_session(frame, env, fake_
 def test_other_machines_not_during_a_turn(frame, env, fake_runner, monkeypatch):
     _load_hub_probe_with_listing(frame)
     frame._runners["own-1"] = FakeRunner([], "", "", None)
-    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices: 0)
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, **_: 0)
     frame.on_other_machines()
     # Not queued, where Claude's instructions would show as your message.
     assert not frame._queued.get("own-1")
@@ -7613,7 +7613,7 @@ def test_other_machines_empty_message_sends_nothing(frame, env, fake_runner, mon
     from thechatplace.ui import main_frame
     _load_hub_probe_with_listing(
         frame, "Peer sessions (1):\n  Mac work [a03676]  ·  Remote Control  ·  idle")
-    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices: 0)
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, **_: 0)
     _FakeTextDialog.value = "   "
     monkeypatch.setattr(main_frame.wx, "TextEntryDialog", _FakeTextDialog)
     frame.on_other_machines()
@@ -8728,7 +8728,7 @@ def test_copy_session_link_for_a_desktop_session(frame, env, monkeypatch):
     assert env["copied"][-1] == "[Quiet one](thechatplace://session/local_a)"
     assert env["feedback"][-1] == ("Copied a Markdown link to Quiet one, to open it in The "
                                    "Chat Place.")
-    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None: next(
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None, **_: next(
         i for i, c in enumerate(choices) if c.startswith("Open in Claude, the link only")))
     frame.on_copy_session_link()
     assert env["copied"][-1] == "claude://claude.ai/epitaxy/local_a"
@@ -8743,7 +8743,7 @@ def test_copy_session_link_for_an_own_session_on_remote_control(frame, env, monk
     select(frame, "Hub probe")
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
     offered = []
-    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None:
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None, **_:
                         offered.append(list(choices)) or len(choices) - 1)
     frame.on_copy_session_link()
     assert [c.split(",")[0] for c in offered[0]] == [
@@ -10653,7 +10653,7 @@ def test_turning_remote_control_off_takes_a_chat_online_offline_at_once(frame, e
     runner = _start(frame, fake_runner)
     _online(frame, runner)
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
-    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None:
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None, **_:
                         choices.index("Off for this session"))
     frame.on_remote_control()
     # On a thread of its own: it takes the runner's lock (#663).
@@ -10720,6 +10720,32 @@ def test_a_chat_that_gave_its_place_to_a_check_says_so(frame, env, fake_runner, 
                                                                   data={"reason": "check"}))
     assert frame._status_latest == ("Hub probe went offline for Remote Control, to keep a "
                                     "check Claude set in another chat.")
+
+
+@msaa
+def test_the_remote_control_list_is_named_for_what_it_is_not_its_prompt(frame):
+    # A prompt that explains (#118 acceptance): on Windows the list took all of
+    # it as its name, and JAWS read it twice. The list is "Remote Control"; the
+    # prompt stays the dialog's text. Without a list name, as before.
+    from thechatplace.ui.dialogs import single_choice_dialog
+    prompt = ("PR 118 was started in a terminal, which The Chat Place doesn't change; to "
+              "reach it from claude.ai as it is, type /remote-control in that terminal. Or here:")
+    dialog = single_choice_dialog(frame, prompt, "Remote Control", ["Continue it here"],
+                                  list_name="Remote Control")
+    plain = single_choice_dialog(frame, "Choose a mode:", "Change Permission Mode", ["A"])
+    try:
+        [listbox] = [c for c in dialog.GetChildren() if isinstance(c, wx.ListBox)]
+        assert listbox.GetAccessible().GetName(0) == (wx.ACC_OK, "Remote Control")
+        assert listbox.GetAccessible().GetName(1)[1] in ("", "Continue it here")
+        # wx may split the prompt into a text control per line.
+        said = " ".join(c.GetLabel() for c in dialog.GetChildren()
+                        if isinstance(c, wx.StaticText))
+        assert "/remote-control" in said
+        [other] = [c for c in plain.GetChildren() if isinstance(c, wx.ListBox)]
+        assert other.GetAccessible().GetName(0) == (wx.ACC_NOT_IMPLEMENTED, "")
+    finally:
+        dialog.Destroy()
+        plain.Destroy()
 
 
 def test_stop_takes_a_chat_offline_and_says_nothing_is_lost(frame, env, fake_runner, kept_now):
@@ -16036,7 +16062,7 @@ def test_a_real_switch_clears_plan_not_set_in_the_window(frame, env, monkeypatch
         assert _copilot_state(frame).problem == PLAN_NOT_SET
         info = frame._open
         monkeypatch.setattr(frame, "_selected_session", lambda: info)
-        monkeypatch.setattr(frame, "_choose", lambda title, prompt, labels, selection=None: 0)
+        monkeypatch.setattr(frame, "_choose", lambda title, prompt, labels, selection=None, **_: 0)
         frame.on_change_permission_mode()
         assert pump(lambda: _copilot_state(frame).problem == ""
                     and env["feedback"][-1:] == ["Unconfirmed Plan: agent mode."],
