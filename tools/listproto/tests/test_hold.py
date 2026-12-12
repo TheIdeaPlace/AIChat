@@ -115,9 +115,10 @@ def test_nested_menus_wait_for_the_last():
     h.menu_opened()
     h.menu_opened()            # a submenu
     h.menu_closed()
-    h.menu_mode(False)
-    assert h.tick() is None    # one still open
+    assert h.tick() is None    # menu mode on: the menu bar's still open
     h.menu_closed()
+    assert h.tick() is None
+    h.menu_mode(False)         # Windows says no menu is open: that's the end
     assert h.tick() is not None
 
 
