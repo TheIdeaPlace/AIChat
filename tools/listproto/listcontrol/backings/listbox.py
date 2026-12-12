@@ -1,0 +1,253 @@
+"""wx.ListBox, with the contract enforced: Windows' own LISTBOX (MSAA through
+its standard proxy, UI Automation through the MSAA proxy), NSTableView on a
+Mac, GtkTreeView on Linux. Native on all three.
+
+What Windows' list box can't do, and what this does instead (each measured
+on CI, #822, #870):
+
+- **No "row text changed".** wx rewrites a row by deleting and inserting it;
+  the selected row comes back selected, which reports focus on it again. So a
+  change to the row you're on can't be quiet: the control holds it until you
+  leave (``caps`` has no QUIET_REWRITE), or announces it once.
+- **The caret stays put when rows come or go above it.** Rows going are
+  taken out so the caret never moves (``_delete``); rows coming need the row
+  selected again, which reports focus once at its new place.
+- **The last row.** Rewriting a row above a selected last row drops the
+  caret onto the row above; a spare row stops it (``_set_row_text``).
+
+``row_objects``: the "rows as objects" variant: accFocus and accChild answer
+with an object per row, found by key (``accessible.RowAccessible``).
+"""
+from __future__ import annotations
+
+from typing import Optional, Sequence
+
+import wx
+
+from ..model import ListState, Plan, Row
+from . import accessible
+from .base import (IS_MAC, IS_WINDOWS, QUIET_REWRITE, ROW_OBJECTS, STEADY_IDS, Backing, gtk_a11y,
+                   mac_a11y, notify)
+
+LB_GETCARETINDEX = 0x019F
+LB_GETITEMRECT = 0x0198
+LB_GETTOPINDEX = 0x018E
+
+
+def _send(hwnd, message, wparam=0, lparam=0):
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.WinDLL("user32")
+    user32.SendMessageW.restype = ctypes.c_ssize_t
+    user32.SendMessageW.argtypes = (wintypes.HWND, wintypes.UINT, ctypes.c_size_t,
+                                    ctypes.c_ssize_t)
+    return user32.SendMessageW(hwnd, message, wparam, lparam)
+
+
+class ListBoxBacking(Backing):
+    name = "listbox"
+    title = "wx.ListBox (Windows LISTBOX, contract enforced)"
+    # Only Windows' list box reports focus again for a rewritten row. GTK's
+    # tree view takes the new text silently, and Orca's next question gets
+    # it (measured: say-line after the change, CI's Orca run); a Mac's table
+    # view is reloaded with no notification VoiceOver speaks.
+    caps = frozenset() if IS_WINDOWS else frozenset({QUIET_REWRITE})
+    row_objects = False
+
+    def __init__(self, parent, owner):
+        super().__init__(parent, owner)
+        self.window = self.container = wx.ListBox(parent, style=wx.LB_SINGLE)
+        self.acc = accessible.install(self.window, self, row_objects=self.row_objects,
+                                      focus_self=not self.row_objects)
+        self.window.Bind(wx.EVT_LISTBOX, lambda e: (e.Skip(), owner._user_moved()))
+        self.window.Bind(wx.EVT_KILL_FOCUS, lambda e: (e.Skip(), owner._user_moved()))
+        self.window.Bind(wx.EVT_LISTBOX_DCLICK, lambda e: owner._activated())
+        self.window.Bind(wx.EVT_CHAR_HOOK, self._key)
+
+    def _key(self, event):
+        if event.GetKeyCode() in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER) and not event.HasAnyModifiers():
+            self.owner._activated()
+            return
+        event.Skip()
+
+    # -- lookups --------------------------------------------------------------------
+
+    def row_at(self, index: int) -> Optional[Row]:
+        return self.rows[index] if 0 <= index < len(self.rows) else None
+
+    def index_of(self, key) -> Optional[int]:
+        return self.owner.index_of(key)
+
+    def selected_index(self) -> Optional[int]:
+        index = self.window.GetSelection()
+        return None if index == wx.NOT_FOUND else index
+
+    def focus_index(self) -> Optional[int]:
+        if not self.rows:
+            return None
+        if IS_WINDOWS:
+            caret = _send(self.window.GetHandle(), LB_GETCARETINDEX)
+            return caret if 0 <= caret < len(self.rows) else None
+        return self.selected_index()
+
+    def row_visible(self, index: int) -> bool:
+        rect = self.row_rect(index)
+        return bool(rect.height) and self.window.GetScreenRect().Intersects(rect)
+
+    def row_rect(self, index: int) -> wx.Rect:
+        if not IS_WINDOWS:
+            return wx.Rect()
+        import ctypes
+        from ctypes import wintypes
+        rect = wintypes.RECT()
+        if _send(self.window.GetHandle(), LB_GETITEMRECT, index, ctypes.addressof(rect)) == -1:
+            return wx.Rect()
+        corner = self.window.ClientToScreen(wx.Point(rect.left, rect.top))
+        return wx.Rect(corner.x, corner.y, rect.right - rect.left, rect.bottom - rect.top)
+
+    # -- changes --------------------------------------------------------------------
+
+    def fill(self, rows: Sequence[Row], focus: Optional[int]) -> None:
+        """Set, then one SetSelection: one focus report, on that row only,
+        whatever was there before (measured, #870)."""
+        lb = self.window
+        self.rows = list(rows)
+        if not self.rows:
+            # No report on a row that isn't there (the review of #875: read
+            # late, it's whatever real row 1 is by then, #858). The list's
+            # empty or busy text is its state and description.
+            lb.Clear()
+            return
+        if self.acc is not None:
+            self.acc.forget_rows([])  # every row re-created
+        lb.Set([row.text for row in self.rows])
+        lb.SetSelection(focus)
+        self._forget()
+
+    def apply(self, plan: Plan, announce_focused: bool, report_renumber: bool) -> None:
+        lb = self.window
+        if plan.kind == "reorder":
+            stays = (plan.focus is not None and not plan.removed and not plan.inserted
+                     and len(plan.rows) == len(self.rows)
+                     and self.focus_index() == plan.focus
+                     and self.rows[plan.focus] == plan.rows[plan.focus])
+            if stays:
+                # A sort that leaves your row where it was, unchanged: the
+                # other rows rewritten in place, yours untouched, so nothing
+                # is reported (the owner's decision after bld02: silent).
+                # Rewriting the rows that aren't selected sends no focus.
+                self.rows = list(plan.rows)
+                for i, row in enumerate(plan.rows):
+                    if i != plan.focus and lb.GetString(i) != row.text:
+                        self._set_row_text(i, row.text)
+                self._forget()
+                return
+            # A sort: every row written at once, one selection (#853, #869):
+            # Windows reports focus on the row at its new place only.
+            self.fill(plan.rows, plan.focus)
+            return
+        if not plan.rows:
+            self.fill([], None)
+            return
+        if plan.removed:
+            self._delete(plan.removed)
+            going = set(plan.removed)
+            self.rows = [row for i, row in enumerate(self.rows) if i not in going]
+        for i in plan.inserted:
+            lb.Insert(plan.rows[i].text, i)
+            self.rows.insert(i, plan.rows[i])
+        self.rows = list(plan.rows)
+        for i in plan.changed:
+            if lb.GetString(i) != plan.rows[i].text:
+                self._set_row_text(i, plan.rows[i].text)
+        fired = self._select_row(plan.focus)
+        if (not fired and plan.focus_renumbered and report_renumber
+                and STEADY_IDS not in self.caps and self.has_focus()):
+            # P5: your row's child id changed and Windows said nothing.
+            if self.acc is not None:
+                self.acc.reported = plan.focus
+            notify(lb, wx.ACC_EVENT_OBJECT_FOCUS, plan.focus + 1)
+        self._forget()
+
+    def _forget(self):
+        if self.acc is not None:
+            self.acc.forget_rows([row.key for row in self.rows])
+
+    def _select_row(self, row: Optional[int]) -> bool:
+        """``row`` selected with the caret on it; nothing if both already
+        are (selecting a row again is read again). True if it selected."""
+        if row is None:
+            return False
+        if self.window.GetSelection() == row and (not IS_WINDOWS or self.focus_index() == row):
+            return False
+        self.window.SetSelection(row)
+        return True
+
+    def _set_row_text(self, row: int, text: str) -> None:
+        lb = self.window
+        if self.acc is not None and 0 <= row < len(self.rows):
+            self.acc.renew(self.rows[row].key)
+        last = IS_WINDOWS and row < lb.GetSelection() == lb.GetCount() - 1
+        if not last:
+            lb.SetString(row, text)
+            return
+        lb.Freeze()
+        try:
+            spare = lb.Append("")
+            lb.SetString(row, text)
+            lb.Delete(spare)
+        finally:
+            lb.Thaw()
+
+    def _delete(self, rows) -> None:
+        """Rows out with the caret kept on the selected row and no focus
+        event: the rows below yours out first, then the ones above, then
+        those below back (``a11y.delete_rows``, measured on CI)."""
+        lb = self.window
+        going = set(rows)
+        on = lb.GetSelection()
+        last = lb.GetCount() - 1
+        if (not IS_WINDOWS or on in (wx.NOT_FOUND, last) or on in going
+                or not any(r < on for r in going)):
+            for row in sorted(going, reverse=True):
+                lb.Delete(row)
+            return
+        below = [lb.GetString(row) for row in range(on + 1, last + 1) if row not in going]
+        top = lb.GetTopItem()
+        lb.Freeze()
+        try:
+            for row in range(last, on, -1):
+                lb.Delete(row)
+            for row in sorted((r for r in going if r < on), reverse=True):
+                lb.Delete(row)
+            if below:
+                lb.Append(below)
+            first = top - sum(1 for r in going if r < top)
+            lb.SetFirstItem(min(max(0, first), lb.GetCount() - 1))
+        finally:
+            lb.Thaw()
+
+    def set_state(self, state: ListState) -> None:
+        super().set_state(state)
+        self.window.SetName(state.label)
+        if IS_MAC and mac_a11y is not None:
+            mac_a11y.set_label(self.window, state.label)
+            mac_a11y.set_help(self.window, self.description())
+        if gtk_a11y is not None:
+            gtk_a11y.set_label(self.window, state.label)
+            gtk_a11y.set_description(self.window, self.description())
+
+
+class ListBoxRowsBacking(ListBoxBacking):
+    """The same list box, its rows answered as objects of their own (#800's
+    prototype): accFocus is the focused row's object, so NVDA reads the row
+    after a menu closes; and a row is found by key, so renumbering needs no
+    report."""
+    name = "listbox-rows"
+    title = "wx.ListBox, rows as accessible objects"
+    # Not STEADY_IDS: a row going above yours still needs its focus reported
+    # at the new child id. Without it (bld01's acceptance test), the next Down
+    # sent focus on the same child id as the last report, and NVDA dropped it
+    # as a repeat, so Down said nothing.
+    caps = ListBoxBacking.caps | {ROW_OBJECTS}
+    row_objects = True

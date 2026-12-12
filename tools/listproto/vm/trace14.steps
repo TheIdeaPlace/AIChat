@@ -1,0 +1,6 @@
+M t-step14
+k ^m
+w 2
+k {ESC}
+w 2.5
+M t-end

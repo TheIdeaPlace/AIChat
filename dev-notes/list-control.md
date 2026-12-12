@@ -1,0 +1,649 @@
+# One list control (design)
+
+For the umbrella issue (#876). The prototype and its measurements are in draft PR #875
+(`tools/listproto/`, not part of the app). Nothing in the app's lists changes until the owner
+chooses a backing.
+
+## Why
+
+Every list in the app is a `wx.ListBox` with its own refresh, selection, focus, held-row and naming
+code layered over it: `a11y.set_row_text`, `delete_rows`, `select_row`, `set_rows` and
+`ListAccessible` in `ui/a11y.py`; `MessageRows` in `ui/message_rows.py`; `_express_write_rows`
+and `_express_on_select` in `ui/express.py`; `_write_session_rows`, `_leave_list` and
+`_rebuild_chat_list` in `ui/main_frame.py`; and each dialog's own `fill` (`ListsPage.fill` and
+`closed`, Connected Tools, the Columns dialogs, Find results, Ask Aside). Live rows plus the way
+Windows' list box works keep producing one class of bug, list after list:
+
+| Symptom | Issues |
+|---|---|
+| A row read twice | #807, #828, #857, #861, P3 and P4 (0.6.7 bld01), #805, Lists' Kinds list (bld04) |
+| "Not selected", or a stale row read, as a list fills | #858, #803 |
+| A neighbour read, or the focus left on one | #822, #853, #856 |
+| Nothing read after a menu or a sort (NVDA) | #800, #854 |
+| A stale row on say-line | #851, #856, P5 (bld01) |
+| A row read again by itself when it changes | #855, #851 question, bld01 Q1 and Q2 |
+| A changed list name read or brailled, or a stale one | #372, P2 (bld04) |
+| A command acting on the next row | #826 |
+| A placeholder read as a row ("Loading messages…", "Unavailable") | #858, #861, #862, #801 |
+
+0.6.7 has had three rounds of local fixes to this class (#869, #870 and the P1 to P6 batch). The
+project's rule is that the third local fix to the same kind of problem means stopping to rethink the
+design. This is that rethink.
+
+### What actually causes them
+
+Measured on CI (#870's `tests/test_list_events.py`, and this prototype's `measure.py`) and heard in
+the 0.6.5 and 0.6.7 acceptance runs:
+
+1. **Windows' list box can't say "this row's text changed".** It has no message for that. wx rewrites
+   a row by deleting and inserting it, and re-selects it if it was selected, which reports focus on
+   it again. So a change to the row you're on is either read again or left stale. Every "read again
+   by itself" and every stale say-line comes from this choice being made list by list.
+2. **Identity is an index.** MSAA names a list box's rows by number. A row coming or going above
+   yours changes your row's number without a word, and the list box moves its selection but not its
+   caret (#822). A screen reader holding the old number reads a neighbour (#856, P5).
+3. **Placeholder rows take the focus.** A list focused while it shows "Loading messages…" (or is
+   empty) reports focus on row 1; the screen reader handles that event a moment later, after the
+   real rows are in, and reads whatever row 1 is now ("not selected"). No order of `Set` and
+   `SetSelection` fixes that (#870).
+4. **Extra focus moves on return.** Windows gives focus back to a list after a dialog or menu; code
+   that then calls `SetFocus`, `SetSelection` or rewrites the row adds a second report (#805, #828,
+   #857, P3).
+5. **State in names.** The messages list's name carried "working"; changing it under the user was
+   read and brailled (#372), and holding it went stale (P2).
+6. **`accFocus` answers "the list".** #647 made it so, to stop NVDA's double read on arrival. It
+   also means that after a menu closes, with no focus event, NVDA asks the list who has focus, gets
+   the list, and reads no row (#800, #854).
+7. **Every list does it differently.** The same three tricks (keep the caret, avoid the last-row
+   caret jump, don't reselect) are applied in some lists and not others, and each new list starts
+   over.
+
+## The lists
+
+| List | Where | Live? | Today's special handling |
+|---|---|---|---|
+| Session list | `main_frame.session_list` | yes: snapshots every few seconds | keep-order refresh, quiet clock ticks, held selected row while working, `_leave_list`, #826 menu hold (#869) |
+| A chat's messages | `main_frame.chat_list` | yes: transcript and runtime updates, streaming | `MessageRows` held row, queued tail, sent rows (P1), name held while focused (#372, P2) |
+| Express | `chat_list` in Express mode (`express.py`) | yes | held rows while working, re-sort in place (#853), delete_rows, menu hold |
+| Attachments | `main_frame.attach_list` | no | |
+| Tools, Lists (each page) and its Kinds list | `ListsPage`, `ListsDialog.kinds` | yes, from the open chat | `fill(keep=…)` (#870), close-back (#828) |
+| A subagent's conversation | `SubagentChatDialog.list` | yes | Ctrl+T `set_rows` (#870) |
+| Columns dialogs: Available, Shown | `SessionColumnsDialog` | no | rewrites under the dialog (P3, #857) |
+| Filter Sessions (draft #872) | `filter_dialog.CheckedList` | no | Windows list view with check boxes on Windows; CheckListBox elsewhere |
+| Find results, Find in All Sessions | `FindResultsDialog` | no | |
+| Connected Tools | `ConnectedToolsDialog.list` | loads, then fills | placeholder row (#861) |
+| Ask Aside history | `AskAsideDialog.history` | grows | placeholder row |
+| Prompts, Groups, Command picker, Chat chooser, Relay targets, Model details, GitHub repos, Chat permissions, About You, Chat Options folders, Lines, Keys, Sounds (two), Sound gallery | `dialogs.py`, `keys_dialog.py`, `sounds_dialog.py`, `sound_gallery_dialog.py` | no | `set_accessible_name`, description hints |
+
+## Requirements
+
+Each comes from an issue or an acceptance finding. "Native" means what the same scenario does in
+Windows' own control, and the standards are MSAA and UI Automation on Windows, NSAccessibility on a
+Mac and ATK/AT-SPI on Linux.
+
+- **R1. One read per arrival.** Tab, Shift+Tab, an access key, F6, a Go to command, a dialog closing,
+  a menu closing: the focused row is read once, as a native list's is (#807, #857, #861, #828).
+  NVDA reads a native list box's row twice on some arrivals (MMC's list on #800: 2 to 7 in 8); our
+  lists must not add to that.
+- **R2. A row after a menu.** When a menu closes over the list, every screen reader can read the row
+  (NVDA: #800, #854). accFocus and UI Automation's focused element are the row.
+- **R3. You stay on your row.** Rows added, removed, re-sorted or filtered around yours leave you on
+  it; Enter, the context menu and say-line act on it and read it (#822, #853, #856). If it goes, you
+  land on its neighbour, which is read once.
+- **R4. No unasked reads.** A refresh doesn't read the row you're on again unless the list says this
+  change should be heard, and then once (#851, #855, #828, #805).
+- **R5. Fresh on request.** Say-line, NVDA+Tab, Insert+Tab, NVDA+Up, braille and VoiceOver's VO+F3
+  give the row as it is now (#851, #856, P5), and the list's name and description as they are now
+  (P2's JAWS Insert+Tab).
+- **R6. Name is the row's text.** A row's accessible name is the text on screen (#799, #816). The
+  list's name is its label and doesn't change while you're in it (#372); what changes (state,
+  counts, "Enter adds one") is its description.
+- **R7. Nothing to land on that isn't a row.** Loading is the list's state, not a row (#858, #861,
+  #862, #801). An empty list reads its empty text (#648, #649).
+- **R8. Menus act on what you heard.** A refresh while a menu is open doesn't move the selection
+  under it (#826).
+- **R9. Columns.** A row's parts are chosen and ordered (#134, #845); multi-column display must not
+  change what's read unless that's chosen.
+- **R10. Check boxes** where a list is a set of choices (Filter Sessions, #548): checked and not
+  checked states, Space toggles, read as in any native checked list.
+- **R11. Every platform.** The same API works with VoiceOver (NSTableView or NSOutlineView rows),
+  Orca (GtkTreeView, ATK), JAWS, NVDA and Narrator (MSAA and UI Automation).
+- **R12. Threads.** Data is gathered off the window's thread; rows reach the list only through
+  `wx.CallAfter`. A burst of updates writes once.
+- **R13. Size.** Hundreds of sessions, thousands of messages, rows up to 40,000 characters
+  (`ROW_LIMIT`). The diff is linear in the list's length (it compares every row); what's written
+  should be only what changed. The prototype doesn't meet that yet on Windows' list box, whose
+  caret trick rewrites every row below yours when one above goes, and it looks keys up by scanning:
+  a key-to-index map and a timing test with thousands of large rows come with step 1 of the
+  migration.
+- **R14. Testable.** The change logic runs without a window; the events each backing sends are
+  measured on CI; Orca's speech on CI; VoiceOver's tree on CI; JAWS and NVDA by ear in the VM.
+- **R15. Keyboard basics.** One Tab stop; arrows, Home, End, Page Up and Down, type-ahead; Enter
+  activates; the Applications key and Shift+F10 open the row's menu.
+
+## The accessibility contract
+
+What the list tells the platform for each operation. "Focus" means EVENT_OBJECT_FOCUS on the row
+(UI Automation: AutomationFocusChanged; ATK: `state-changed:focused` on the row and
+`active-descendant-changed` on the list; macOS: `NSAccessibilitySelectedRowsChangedNotification`
+on the table, and VoiceOver reads the selected row). A focus report that moves the selection is
+paired with the selection's (EVENT_OBJECT_SELECTION; UIA SelectionItem_ElementSelected; ATK
+`selection-changed`); the one report that doesn't move it (your row renumbered, below) has no
+selection event.
+
+| Operation | The list has focus | The list doesn't have focus | Native comparison |
+|---|---|---|---|
+| Arrival (Tab, access key, F6, dialog or menu return) | Windows' own pair: focus on the list, then on the row, once each. Nothing added: no SetFocus if it's already there, no reselect | n/a | Windows' list box and list view send the same pair |
+| First fill, or fill after busy | One focus report, on the landing row | Selection set, no focus report | List box: Set then one SetSelection sends one report (#870) |
+| Rows appended below yours | Nothing about focus. Rows added (CREATE / `children-changed:add` / row count changed) | Same | Both native controls: nothing about focus |
+| Rows added or removed above yours | Your row keeps the focus and the selection. Its MSAA child id changes, so one focus report at its new place (0.6.7 P5, approved after bld01), with rows as objects too: without it, the next focus report repeats the old child id and NVDA drops it (bld01's acceptance test). Never a report on a neighbour | Nothing | List box: selection moves, caret doesn't (#822). List view: both stay with the item, no event |
+| Your row's text changes, "quiet" (the default) | No event. The next question (say-line, Insert+Tab, braille refresh) gets the new text. Where the backing can't change text without an event (Windows' list box), the row is held as it was and written when you leave it | Written, no event | List box can't. List view: LVM_SETITEMTEXT (see Measurements). Virtual list view: no event, new text on request |
+| Your row's text changes, "announce" | One name change (EVENT_OBJECT_NAMECHANGE / `property-change:accessible-name`), or where the backing has no name change, one focus report | Written, no event | |
+| Other rows' text changes | No event that a screen reader reads; the row is written | Same | |
+| Re-sort | Every row written, then one focus report on your row at its new place. Every backing in the prototype refills, so it reports even when your row's place didn't change; a virtual list view could skip it | Rows written, selection moved, no report | Native list box refilled and reselected: one report at the new place |
+| Filter change | As re-sort; your row if it stays, else the landing row, once | As re-sort | |
+| Your row goes | One focus report, on the row that takes its place | Selection moved, no report | |
+| The list empties while focused | The list's state and description say it's empty; no report on a row that isn't there (today's #649 fix reports focus on child 1, which a screen reader can read late as whatever real row 1 is by then: the review of #875) | Nothing | List box says nothing (#649) |
+| A row's state changes (checked, sent) | EVENT_OBJECT_STATECHANGE on the row (ATK `state-changed:checked`) | Same | List view with check boxes: state change |
+| The list's description changes | No event while focused (it's read on request); EVENT_OBJECT_DESCRIPTIONCHANGE is allowed, never a name change | Same | |
+| The list's name | Never changes while the list has focus | Changes allowed | |
+| Busy | The list's state is busy (STATE_SYSTEM_BUSY with EVENT_OBJECT_STATECHANGE on the list; ATK `busy`); its description is the busy text; no rows, and no report on a row. Any update ends it | Same | |
+| Menu open over the list | No row changes are written; the newest is written once the menu has closed and its command has run | n/a | |
+
+What every answer gives (MSAA. UI Automation reads the list box and wx's generic data view through
+its MSAA proxy. Windows' list view has a UI Automation proxy of its own; whether wx's IAccessible
+over it is what UIA reads is still to be checked with Inspect, and is listed under open questions):
+
+- **The list:** role list (ROLE_SYSTEM_LIST; UIA List; ATK `list` or `table`; AXTable or AXOutline);
+  name = its label; description = its hint or state; state focusable, focused, busy while loading;
+  accFocus = the focused row (R2), except where #647's answer is kept (see Open questions).
+- **A row:** role list item; name = its text, exactly as shown; description = anything more
+  ("sent, not in the chat yet"); state selectable, focusable, selected, focused, checked where it
+  has a check box; location its rectangle.
+
+### Never
+
+- Detect a screen reader, or change anything because one is running.
+- Put content in a name to make it speak, or change the list's name while you're in it.
+- Call SetFocus on a list that has focus, or select a row that's already selected.
+- Show a row that isn't an item (a placeholder) where the focus can land on it.
+- Write the list while a menu is open over it.
+
+## The API
+
+The prototype's API (`tools/listproto/listcontrol/`). The model is plain Python; the control owns
+everything the lists do for themselves today; a backing knows its native control.
+
+```python
+from listcontrol import AccessibleList, Row, ListState, Landing, Policy, LAST
+
+messages = AccessibleList(panel, ListState("Messages", empty_text="No messages yet."),
+                          backing="…", policy=Policy(focused_row="quiet", renumber="report"),
+                          on_activate=open_message, on_move=moved)
+messages.set_busy("Loading messages…")            # a state, not a row
+# ...on a worker thread, read the chat, then:
+messages.post([Row(m.key, words(m)) for m in visible], landing=Landing(LAST))
+# ...each refresh gives every row again; only what changed is written:
+messages.update(rows)                              # you stay on your key
+messages.update(rows, announce={finished_key})     # this change is to be heard, once
+messages.set_description("working")                # never the name
+```
+
+- **`Row(key, text, cells=(), description="", checked=None, inert=False)`**, immutable. `key` is the
+  row's identity: the message key, the session key, the column id. `text` is what it shows and its
+  accessible name (R6). `cells` are the same words by column, for backings that show columns.
+  `description` is read after the name. `checked` gives the row a check box. A row's text is
+  compared to decide what to hold or announce; a change to its description alone is a description
+  change, not a rewrite.
+- **`ListState(label, description, empty_text, busy_text)`**: what the list says about itself.
+- **`plan(old, new, focused_key, landing, was_empty)`** (`model.py`): the diff. It says which rows go, which come,
+  which changed, whether the survivors changed order (`reorder`), whether it's a first fill, where
+  the focus lands, and whether your row was renumbered or changed. Tested without a window, including
+  random edits (`tests/test_model.py`).
+- **`Landing`**: `KEEP` (your key; its neighbour if it's gone), `FIRST`, `LAST`, or `Landing.on(key)`.
+- **`Policy`**: the choices the contract leaves to each list: what a change to your row does
+  (`quiet` or `announce`), what rows above you do (`report` or `silent`), and whether menus hold
+  updates.
+- **`AccessibleList`**:
+  - `update(rows, landing, announce)`: the window's thread only; it raises otherwise. `post(...)` from
+    any thread: the newest rows are written once, through `wx.CallAfter`.
+  - `set_state`, `set_busy`, `set_description`.
+  - `focused_key`, `selected_key`, `row(key)`, `rows` (as last given), `shown_rows()` (as shown,
+    with a held row as it was).
+  - `focus()`: focus into the list unless it's there.
+  - `popup_menu(menu)`: a context menu with updates held while it's open. The menu bar's menus are
+    held through the window's EVT_MENU_OPEN and EVT_MENU_CLOSE, except on a Mac, which sends
+    menu-open with no close to match when it checks a menu's items (measured on CI: every update
+    waited); there only context menus hold. A hold longer than 60 seconds is let go, and whatever
+    waited is written then even if nothing else happens.
+  - `set_state` and the held row's write wait for a menu too, so nothing changes under it.
+  - `on_activate(key)`, `on_move(key)`: by key, never by index.
+- **Held rows** are the control's, not each list's: with a backing that can't write quietly, the
+  focused row's new text waits in `rows` while `shown_rows()` keeps the old; leaving the row writes
+  it (`_settle`). A streaming reply is just a row whose text keeps changing.
+
+### Where it goes from here (not in the prototype)
+
+- **Row templates and columns.** A list declares its columns once (id, label, how to make the text
+  from the item); `Row.cells` follows the chosen columns and `text` is them joined as today's
+  `join_row` does. A one-column backing shows `text`; a multi-column one shows `cells` with a header.
+  The Columns dialogs edit the column list, not the rows.
+- **Row kinds.** A `kind` on `Row` (message, tool, queued, sent, placeholder-free "No messages
+  yet") selects a template and the commands that apply; `inert` rows are skipped by commands.
+- **Filters and groups.** A filter is a function of the items; the list gets the filtered rows, so
+  Filter Sessions (#548), Find (Ctrl+F) and groups compose before the list sees them. The list's
+  description says what's left out.
+- **Live sources.** A list's owner turns a snapshot into rows (`Row`s are cheap to compare); the
+  diff makes "update everything every time" cost only what changed.
+- **Check boxes.** `checked` plus an `on_check(key, value)` callback; the backing gives the native
+  checked state (the list view's check boxes on Windows, NSButton cells, GtkCellRendererToggle).
+- **Multi-select.** Not needed by any list now. If one does, `selected_keys` and a `Landing` for a
+  range; the contract's events for it are the native control's.
+- **New platforms.** A backing is one class; the contract tests run against it unchanged.
+
+## The backing
+
+A backing (`backings/base.py`) shows rows and applies a plan with the fewest and right events for
+its control, and says what it can do (`caps`): write a row quietly (`quiet-rewrite`), rows as
+objects of their own (`row-objects`), steady ids (`steady-ids`), columns, check boxes.
+
+Candidates built in the prototype:
+
+| Backing | Windows | macOS | Linux |
+|---|---|---|---|
+| `listbox`: wx.ListBox, contract enforced (today's tricks, in one place) | LISTBOX (native), MSAA via wx's accessible over Windows' proxy | NSTableView (native) | GtkTreeView (native) |
+| `listbox-rows`: the same, rows answered as objects by key (#800's prototype) | as above | as above | as above |
+| `listctrl`: wx.ListCtrl, report mode | SysListView32 (native) | wx's generic list (drawn by wx) | wx's generic list |
+| `listctrl-virtual`: the same, owner data | SysListView32, LVS_OWNERDATA | generic | generic |
+| `dataview`: wx.dataview.DataViewCtrl with a list model (what DataViewListCtrl is) | wx's generic data view, MSAA by wx (wxDataViewCtrlAccessible) | NSOutlineView (native) | GtkTreeView (native) |
+
+Considered and not built:
+
+- **A custom owner-drawn control with an accessible of our own** (a `wx.VListBox` with a full
+  `wx.Accessible`). It would give complete control of every event on Windows, but we would own the
+  drawing, keyboard, High Contrast, DPI, type-ahead and every MSAA/UIA answer, forever, and it would
+  still need a native backing on a Mac and Linux. `dataview` on Windows is exactly that kind of
+  control, already maintained by wx; if it measures well, ours adds nothing; if it measures badly,
+  that tells us what ours would face. `listbox-rows` takes the one part of it that's cheap: rows as
+  objects.
+- **A UI Automation provider of our own.** wxPython has no UIA support; it would be a native
+  extension. Out of scope unless Narrator needs it.
+- **Community-Access/wx-accessible-grid**: ruled out as a dependency (maintenance). Learnable: keep
+  the model plain Python and test it headless; set the current item before taking focus so a row is
+  read once. Its README says `DataViewListCtrl` is "the native list view" on Windows; on Windows
+  it's wx's generic data view (measured below).
+
+### Choosing a backing: the criteria
+
+In order:
+
+1. **No extra or missing reads** across the scenarios, with JAWS and NVDA, by ear in the VM (R1, R2,
+   R4): the count of reads per step, against the native control's.
+2. **Fresh on request** (R5): say-line after each change reads your row as it is now.
+3. **Standards**: roles, names, states and events as the contract says, checked on CI.
+4. **Cross-platform**: VoiceOver and Orca read it (R11); one backing everywhere, or a clear split.
+5. **Native, or maintained by wx**: the less of it is ours, the better.
+6. **Cost to adopt**: what the app's lists would have to change.
+
+## Scenarios
+
+`tools/listproto/app.py` runs each on any backing; `native.ps1` runs them on Windows' own list box
+and list view; `measure.py` and `orca_run.py` run them for CI. You start on "Fix the radar loop",
+the third row.
+
+| Key | Scenario | Should be heard |
+|---|---|---|
+| Ctrl+1 | Load again: busy, then rows | The busy text, then the landing row, once |
+| Ctrl+2 | Two rows added above yours | Nothing, or your row once at its new place |
+| Ctrl+3 | A row above yours goes | Nothing, or your row once; say-line reads your row |
+| Ctrl+4 | Your row's status changes (quiet) | Nothing; say-line reads the new status |
+| Ctrl+5 | Your row grows in five pieces (quiet) | Nothing; say-line after reads the whole reply |
+| Ctrl+6 | Your row changes, announced | Your row once, new text |
+| Ctrl+7 | Filter, or back | Your row once if it stays |
+| Ctrl+8 | Re-sort, or back | Your row once at its new place |
+| Ctrl+9 | The list's description changes | Nothing; the description on request |
+| Ctrl+0 | Rows below yours come and go | Nothing |
+| Ctrl+D | Rows rewritten under a dialog | On closing: your row once, new text |
+| Ctrl+M | Your row goes while a context menu is open | Nothing while open; on closing, the landing row once |
+| Alt+V, T | Re-sort from the menu | Your row once, at its new place |
+| Alt+V, Escape, Escape | A menu opened and closed | Your row (NVDA too) |
+
+## Measurements
+
+All measured on 2026-12-10, on the prototype at #875 (the VM runs on commit 513894a7, the
+build in `testing\tcp\listcontrol\bld01`, except NVDA run 1 and JAWS run 1, on ab41fb63, which
+differs in the rows-as-objects backing's say-line answer only). Evidence is in the build folder's
+`evidence` and in the CI runs' artifacts.
+
+### By ear: JAWS 2027 and NVDA 2026.2 in the test VM
+
+Real keys (`tools/listproto/vm`: `scenarios.steps` through `drive.ps1`, the window brought to the
+front once and never again), two runs of every target under each screen reader. NVDA's speech from
+its log, per key; JAWS's from Speech History, split at marks spoken through JAWS's API (its capture
+lagged and was cut at about 200 lines, so a few JAWS cells weren't captured).
+
+Each cell gives the reads of your row: **N** NVDA's (run 1, run 2), **J** JAWS's. 1 is once, 2 twice,
+0 nothing, **X** no row or the wrong row. For say-line, **new** is the row as it is now, **old** as it
+was before the change. "Windows LB" and "Windows LV" are Windows' own list box and list view
+(`native.ps1`). Two changes between runs: the data view's inner-window fix (`_Forward`) took effect
+from run 2, and rows as objects answer say-line with the current text from run 2.
+
+| Step | List box | List box, rows as objects | List view | Virtual list view | Data view | Windows LB | Windows LV |
+|---|---|---|---|---|---|---|---|
+| 1 Arrive by Tab | N 1,1 · J 1 | N 1,1 · J 1 | N 1,**2** · J 1 | N **2,2** · J 1 | N **X**,1 · J 1 | N **2,2** · J **2** | N **2,2** · J 1 |
+| 2 Rows added above; say-line | N 1,1 · J 1; right row | N 1,1 · J 1; right row | N 1,1 · J 1; right row | N **2,2** · J 1; right row | N 1,1 · J 1; right row | N 0 · J 0; NVDA say-line **X** (neighbour) | N 0 · J 0; NVDA say-line **X** |
+| 3 Row above goes; say-line | N 1,1 · J 1; right row | N 0,0 · J 0; right row | N 1,1 · J 1; right row | N **2,2** · J 1; right row | N 1,1 · J 1; right row | N 0 · J 0; NVDA say-line **X** | N 0 · J 0; NVDA say-line **X** |
+| 4 Your row's status changes; say-line | 0; N old · J old | 0; N old, **new** · J old | 0; N old · J old | 0; N **new** · J **new** | 0; N new · J old | read 1; new | 0; J new |
+| 5 Your row grows, 5 pieces; say-line | 0; N old · J old | 0; N old, **new** · J old | 0; N old · J old | 0; N **new** · J **new** | 0; N new · J old | N **3,3** · J **12**; new | 0; J new |
+| 6 Your row changes, announced | N 1,1 · J **2** | N 1,1 · J 1 | N 1,1 · J **2** | N 1,1 · J **2** | **0** (no event) | N 1 · J **2** | 0 |
+| 7 Filter, then all again | N 1,1 · J 1 | 0 (your row stayed) | N 1,1 · J 1 | N 1 then **2** · J 1 | N 1,1 · J 1 | 1 | 1 |
+| 8 Re-sort, and back | 1 | 1 | 1 | 1 | 1 | 1 | 1 |
+| 9 Description changes | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| 10 Rows below come and go | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| 11 Menu opened and closed | N **X,X** (#800) · J 1 | N 1,1 · J 1 | 1 | 1 | N **X**,1 · J 1 | 1 | 1 |
+| 12 Re-sort from the menu | N 1 · J **2** | N 1 · J **2** | N 1 · J **2** | N 1 · J **2** | N 1 · J **2** | N 1 · J **2** | N 1 · J **2** |
+| 13 Rows rewritten under a dialog | N 1,1 · J 1 | N 1,1 · J 1 | N **2,2** · J not captured | N **2,2** · J 1 | N **X**,1 · J 1 | N 1,**2** · J 1 | N 1,**2** · J 1 |
+| 14 Your row goes under a context menu | N 1,1 · J old row, then 2 | N 1,1 · J old row, then 2 | N 1,1 · J not captured | N 1,1 · J **3** | N 1,1 · J old row, then 1 | N **2,2** · J 2 | N **2,2** · J 2 |
+| 15 Load again (busy, then rows) | N busy, 1 · J "0 items", 1 | N busy, 1 · J "0 items", 1 | 1 | 1 | 1 | 1 | 1 |
+
+What it says:
+
+- **No backing is clean under both, and neither is Windows.** Every one, Windows' own included,
+  reads your row twice under JAWS after a re-sort from a menu (12): JAWS reads the row as the menu
+  closes, and the sort moves it. That's P4, and it's native. Windows' own controls are worse than
+  ours in places: NVDA reads a row twice on arriving (as #800's comparison found), NVDA's say-line
+  reads a neighbour after rows come or go above (#856), and the list box reads a growing row for
+  every piece.
+- **Rows as objects** fixes #800 (11) without #647's double read on arriving (1), makes rows going
+  above you silent with say-line still right (3), and from run 2 gives NVDA's say-line the new text
+  of a held row (4, 5). It's the only backing with no extra read in steps 1 to 11 under both, in both
+  runs. Its gap, as every list box's: JAWS reads the list box's own text for say-line, and on coming back
+  from a dialog or menu, which is held while you're on the row, so JAWS gives the old text until you
+  move. And it needs P5's report when rows above go (the acceptance test below).
+- **The virtual list view** is the only backing whose say-line is new under both after a quiet
+  change (4, 5) with nothing spoken. But every change in the number of rows makes Windows' list view
+  report the whole list again, and NVDA reads your row twice (1, 2, 3, 7, 13), in both runs.
+- **The data view** on Windows needed the inner-window fix: without it (run 1) NVDA read the window's
+  class name on arriving and no row after a menu or dialog; with it (run 2) it read like rows as
+  objects, with NVDA's say-line new and JAWS's old after a quiet change. "Announced" is silent: wx's
+  generic data view sends no name change. One run with the fix isn't enough to rely on.
+- **The list view** reads your row twice under NVDA after a dialog (13), and on arriving in one run of
+  two; deleting your row reports focus on the wrong child id (CI); it's silent on a Mac and Linux.
+- **Results that changed between runs** (each a bug until explained): the list view's arrival (1, 2)
+  and Windows' own controls after the dialog (13). Both look like NVDA's race between the list's
+  focus report and the row's (#800's comparison), but that isn't shown yet.
+
+### On CI: what each backing tells the platform
+
+Windows: WinEvents per step (`tools/listproto/report.py`): F focus reports on rows, S selection, N
+name changes, L the list itself focused, and what say-line would read (the object the last focus
+report pointed at, asked afterwards: ok, stale, WRONG). The rows-as-objects column's WRONG is the
+measurement's limit, not the backing's: asked again by child id it resolves to whatever row has that
+number now, where NVDA keeps the object it got (the VM shows the right row). The data view's
+arrive and dialog WRONG mean only the list itself was reported focused, with no report on a row;
+with the inner-window fix NVDA asks the list which row has focus, and read the right one in run 2.
+
+| Step | List box | Rows as objects | List view | Virtual list view | Data view |
+|---|---|---|---|---|---|
+| arrive | F1 L, ok | F1 L, ok | F1 L, ok | F1 L, ok | F0 L, WRONG |
+| load | F1 S1, ok | F1 S1, ok | F1 S1, ok | F1 S1, ok | F1, ok |
+| add-above | F1 S1, ok | F1 S1, ok | F1, ok | F2 S1, ok | F1, ok |
+| remove-above | F1, ok | F0 | F1, ok | F2 S1, ok | F1, ok |
+| status | F0, stale | F0 | F0, stale | F0, ok | F0, ok |
+| stream | F0, stale | F0 | F0, stale | F0, ok | F0, ok |
+| announced | F1 S1, ok | F1 S1, ok | N1, ok | N1, ok | F0 (no event) |
+| filter | F1, ok | F0 | F1, ok | F1 S1, ok | F2, ok |
+| sort | F1 S1, ok | F1 S1, ok | F1 S1, ok | F1 S1, ok | F1, ok |
+| description, below | nothing | nothing | nothing | nothing | nothing |
+| dialog | F2 S1 L, ok | F2 S1 L, ok | F1 N9 L, ok | F1 L, ok | F0 L, WRONG |
+| yours-goes | F1 S1, ok | F1 S1, ok | F1 S1, WRONG | F1, ok | F1, ok |
+
+macOS (VoiceOver's accessibility tree, `mac_a11y.focused_element`, the app made active):
+
+| | List box (both) | List view (both) | Data view |
+|---|---|---|---|
+| What VoiceOver lands on | AXTable "Chats", 8 rows | an element with no name and **no rows** (wx draws it) | AXOutline "Chats", 8 rows |
+
+Linux (Orca 46.1, real speech, `orca_run.py`):
+
+| | List box (both) | List view (both) | Data view |
+|---|---|---|---|
+| Arrival | "table with 8 rows 1 column", your row, once | **nothing** (wx draws it; no ATK) | as the list box |
+| Say-line after a quiet change | new text | nothing | new text |
+| Re-sort, filter | nothing said; say-line right | nothing | nothing said |
+| Menu closed | "table with 9 rows", no row (as NVDA's #800) | nothing | the same |
+| Load again | nothing said | nothing | nothing said |
+
+What's left to measure: Narrator (rows as objects have no UI Automation runtime id of their own);
+JAWS's list view in steps 13 to 15 (its Speech History capture was cut short); Inspect's view of
+which UI Automation proxy the list view uses; braille; a third run of each.
+
+### Acceptance test of bld01 (independent, JAWS 2027 and NVDA 2026.2)
+
+The `acceptance-tester` followed the build's guide on backings 2 and 1 under both screen readers and 5
+under NVDA (61 checks, `testing\tcp\listcontrol\bld01\acceptance\results.html`). It found, beyond
+the table above:
+
+- **Rows as objects, Down after a row above yours goes: NVDA silent (7 of 8), JAWS twice (5 of 5).**
+  With no focus report after the removal, the next focus report carries the child id your row had
+  before, and NVDA drops it as a repeat. So rows as objects still need P5's report on renumbering;
+  `steady-ids` is wrong for them. Fixed on the branch after bld01 (the backing no longer claims it);
+  not yet heard.
+- **Rows as objects under JAWS, a held row comes back old after a dialog (13) and a context menu (14).**
+  JAWS reads the list box's own row text, which is held; NVDA reads the object's current name. The
+  same on today's list box under both. A dialog or menu closing now writes the held row before
+  focus comes back (proposal 1, approved for bld02).
+- **Step 14 under JAWS:** the chat that went is read, then its replacement twice (Windows' list box:
+  once). Varies between presses.
+- **Loading (15):** NVDA never says busy (the list's busy state and description are there; NVDA
+  doesn't speak them); JAWS says "0 items" and, started from the last row, reads the last chat three
+  times. And while loading, accFocus still answers a phantom child 1 named "Loading chats…" in a list
+  with 0 children: the empty-row answer from #648 should go when busy is the list's state.
+- **The data view:** arriving, and after a menu or dialog, NVDA reads the list twice; after rows come or
+  go above yours, Down lands on the wrong row (the current item stays at the old position): a plain
+  bug in the backing.
+- **The description (9)** isn't in Insert+Tab under either screen reader, on any backing or Windows'
+  own; NVDA speaks it when focus comes back into the list.
+- No screen-reader detection: properties are identical with no screen reader, NVDA and JAWS.
+
+## Decision
+
+**Chosen (2026-12-11), after bld01: backing 2, the list box with rows as objects** (`listbox-rows`):
+wx.ListBox with each row an accessible object found by key on Windows, and the plain wx.ListBox on a
+Mac and on Linux. The other open questions below stay open, with today's behavior in the meantime.
+
+Made for bld02 on top of the choice:
+
+- A row going above yours reports your row's new place once (P5), with rows as objects too
+  (8878e9bb; bld01's acceptance test found Down silent under NVDA without it).
+- A held row is written the moment a menu or dialog over the list closes, before a screen reader
+  reads your row again (acceptance proposal 1): a dialog closing reactivates the list's window, and
+  the row is written then, before wx gives the list its focus back; the last menu closing writes it
+  after the menu's command has run (#826). While the list's window isn't the active one (a dialog is
+  up) nothing is held at all.
+- **Why the row came back old after the dialog in bld01** (found in the VM with the control's log,
+  `LISTPROTO_LOG`): Windows sends a menu-open (WM_INITMENUPOPUP, which wx turns into EVT_MENU_OPEN)
+  for every key that's a menu item's accelerator, Ctrl+D included, and the close comes only after
+  the dialog the command opened has closed. So the menu hold (#826) held the rows rewritten under
+  the dialog until focus was back on the list. Now a dialog taking the focus while a menu holds the
+  list ends the hold, and the rows are written under the dialog. The app's own menu hold (#869) has
+  the same exposure: every accelerator of a menu item counts as a menu opening.
+
+Decided after bld02's acceptance test (2026-12-11), made for bld03:
+
+1. **A held row is written when Windows' menu mode ends**, not when a drop-down closes: you've left
+   the menu bar (Escape, Alt, F10, F10 then Escape included) or chosen a command, which has run by
+   then. While menu mode is on, updates wait too (#826 widened to the menu bar with no drop-down
+   open). The watch is a short Windows timer reading GetGUIThreadInfo's menu-mode flags; its tick
+   comes after the menu's command, where a wx.CallAfter had come before it.
+2. **A row object answers like Windows' own row:** an empty value (accValue), and a new object when
+   the row is re-created (the list box rewrites a row by deleting and inserting it). With the old
+   object kept, NVDA took an announced change for no change (step 6).
+3. **A held row written after a command moved rows** is written by its key, at its new place.
+4. **A re-sort that leaves your row where it was stays silent**, as now.
+
+### The menu hold, redesigned (after the third local fix)
+
+Three rounds of local fixes to when a held row is written after a menu (114fa2c8, 74650ebe,
+822b6c26) each found a new ordering case: the menu bar, F10 with no drop-down, a wx.CallAfter running
+before the menu's command, menu shortcut keys that Windows announces as menus. By the project's rule,
+the review stopped the patching. The hold is now one state machine (`listcontrol/hold.py`, tested
+without a window in `tests/test_hold.py`):
+
+- **Idle**, or **Menu** (updates wait, merged into one). It enters Menu on wx's menu-open (a drop-down,
+  a context menu, or a menu item's shortcut key) or when Windows' menu mode starts (EVENT_SYSTEM_MENUSTART,
+  hooked out of context in `listcontrol/menumode.py`, so a quick F10 then Escape isn't missed).
+- It leaves Menu at the list's next timer tick once every menu and menu mode has ended (Windows delivers
+  WM_TIMER only when no other message waits, so after the menu's command; the command's own update came
+  while still in Menu and is merged, so the list is written once), when a dialog takes the focus (written
+  under it), when a context menu returns (wx has run its command by then), or at the 60-second failsafe.
+- Leaving writes what waited, and the held row too, but only after a real menu (menu mode or a context
+  menu): a menu shortcut key alone doesn't end a hold.
+
+### Step 14 under JAWS (a chat goes while a context menu is open)
+
+Traced in the VM with the WinEvents a screen reader sees (`tools/listproto/vm/trace.ps1`):
+
+- **Windows' own list box** removes the row while the menu is open: focus moves to another row then, and
+  nothing is fired when the menu ends. JAWS reads the new row as the menu ends.
+- **Backing 2** held the removal until after the menu (#826, so a command acts on the row you heard): the
+  menu ended, JAWS re-read the focused row, which was still the chat that went, and then the change came
+  about 50 ms later and was read again. The cause is ours: the hold. The release now happens the moment
+  PopupMenu returns, a few milliseconds after the menu ends, which narrows the race but may not close it.
+  Keeping #826's hold means JAWS may still read the old row first now and then; dropping the hold for
+  context menus would match Windows' list box but loses #826's protection. A question for the owner if
+  bld03 still shows it.
+
+## Recommendation (as made before the decision)
+
+**Recommended: the list box with rows as objects** (`listbox-rows`): wx.ListBox everywhere, with
+the contract in `AccessibleList`, and on Windows each row answering screen readers as an object of
+its own, found by key.
+
+Why, against the criteria above:
+
+1. **Reads.** It's the only backing with no extra and no missing read under both JAWS and NVDA from
+   arrival to a menu closing (steps 1 to 11), in both runs, and it reads the row after a menu under NVDA (#800,
+   #854) without bringing back #647's double read on arrival. Its remaining extra reads are ones
+   Windows' own controls have too (12, and 14 under JAWS).
+2. **Fresh on request.** Right after rows come or go and after sorts and filters. Not after a quiet
+   change to the row you're on: that's held, and JAWS's say-line gives the old text until you move.
+   This is #851's trade-off, unchanged; the alternative is announcing such changes (`announce`), which
+   is a policy choice per list (question 2).
+3. **Standards.** The list and rows answer role, name, state and location as a list box's do; the
+   row object is a standard MSAA object returned from accFocus and accChild.
+4. **Every platform.** It's NSTableView on a Mac and GtkTreeView on Linux, both read (the row
+   objects are Windows-only). The list view is silent on both.
+5. **Ours vs native.** The control is Windows' own list box; what's ours is the accessible over it,
+   about 150 lines, which we have today in another form (`ListAccessible`). Under NVDA, say-line gives
+   a held row's new text (run 2), through the row object's name (question 4).
+6. **Cost.** The app's lists are list boxes now, so the migration changes how they're written, not
+   what they are, and nothing changes on screen (no visual probe changes expected).
+
+**Runner-up: the data view**, once its inner-window fix has more runs behind it: native on a Mac and
+Linux, and in run 2 it read like rows as objects under NVDA. Against it: it's wx-drawn on Windows
+(how it looks, High Contrast and type-ahead are wx's), "announce" needs a name change we'd send
+ourselves, and JAWS's say-line is old after a quiet change too.
+
+**Worth keeping in mind:** the virtual list view is the one backing that keeps say-line right
+through a quiet change with nothing spoken, under both. If, for the messages list in particular,
+a stale say-line on a growing reply matters more than NVDA's double read on arrival, a Windows-only
+list view for that one list (with the list box elsewhere, and on a Mac and Linux) is the
+alternative. That's question 3.
+
+**Not recommended:** the list view (double reads after a dialog, silent on a Mac and Linux), today's
+list box without row objects (#800 stays).
+
+## Migration plan
+
+Each step ships on its own, behind no flag, with its tests, and leaves the app better than before.
+The order puts what fixes the most heard bugs with the least risk first.
+
+1. **The control, under the app, on one quiet list.** Move the prototype's `listcontrol` into
+   `thechatplace/ui/listcontrol/` with the chosen backing (and `listbox` kept as the fallback
+   backing). Move one dialog list with no live updates onto it, such as Find results or Prompts, so
+   the API meets real code with nothing live at stake. Contract tests on CI.
+2. **Connected Tools and Ask Aside history**: their placeholder rows become `set_busy` (#861).
+3. **Tools, Lists (pages and Kinds) and a subagent's conversation**: live lists in dialogs; #828 and
+   the Kinds double read go with them.
+4. **The Columns dialogs** (Available, Shown) and **Filter Sessions** (#548, check boxes): columns and
+   checks in the API; P3 goes (rows written by the control, no rewrite under the dialog).
+5. **Express**: live, re-sorted, filtered; #853, #855, P4 and #856 are the contract's re-sort and
+   renumber rules. Express's held rows go to the control.
+6. **The session list**: the menu hold (#826), quiet clock ticks become "quiet" changes, `_leave_list`
+   becomes "your row goes".
+7. **A chat's messages**: the last and largest. `MessageRows`' held row, the queued tail and sent rows
+   (P1) become rows and kinds; "Loading messages…" becomes `set_busy` (#858, #803); the list's name
+   becomes its label and the chat's state its description (P2, #372).
+8. **Remove** `set_row_text`, `delete_rows`, `select_row`, `set_rows` and `ListAccessible`'s row
+   logic from `a11y.py`, and every list's own fill code.
+9. **The rest of the dialog lists** (Groups, Command picker, Chat chooser, Relay, Model details,
+   repos, permissions, About You, folders, Lines, Keys, Sounds, Sound gallery, attachments), a few
+   per release; each is a small change once the control exists.
+
+Each step: its acceptance steps in the build's testing guide, JAWS and NVDA in the VM, Orca steps on
+CI, and the visual probe for any list whose look changes (a list view or data view draws rows
+differently from a list box).
+
+## Testing
+
+- **Windowless, everywhere:** `plan` and the control's policies (`tests/test_model.py`): every
+  scenario's plan, random edits replayed as a backing would, landing rules.
+- **Windows, on CI:** the WinEvents each backing sends for each scenario (`measure.py`, built on
+  #870's `win_events.py`), what accFocus answers, and what say-line would read (the name of the
+  object the last focus event points at, asked afterwards, as NVDA's say-line asks it). Once a
+  backing is chosen, these become assertions: the contract table above, cell by cell.
+- **Linux, on CI:** ATK roles, names and the selected row per backing; and real Orca's speech per
+  scenario (`orca_run.py`, on the app's Orca tooling). In the app, each list's key paths are steps in
+  `tools/orca_speech.py`.
+- **macOS, on CI:** what VoiceOver lands on (`mac_a11y.focused_element`) and the rows the AX API
+  gives, per scenario (`measure.py`); in the app, `tests/test_mac_voiceover.py` for each list.
+- **The visual probe:** a surface per list whose backing changes; contrast measured.
+- **The VM, by ear:** JAWS and NVDA, with real keys, each scenario at least three times (a result
+  that changes between runs is a bug), compared with `native.ps1`'s list box and list view. Then a
+  Tab and Shift+Tab walk round every window whose list changes.
+
+## Risks
+
+- **The list view and data view read differently from a list box.** JAWS and NVDA say "list view" or
+  "table", may read column headers, and handle type-ahead and Home/End their own way. That's a
+  change people will hear, even where it's more standard.
+- **wx's generic data view on Windows** depends on wx's own accessible, which wx maintains but few
+  apps exercise with JAWS. A wx upgrade could change it. The contract tests catch that on CI.
+- **A list box backing keeps its one limit:** your row can't change quietly, so it's held, and
+  say-line is stale until you move (#851's trade-off) unless the change is announced.
+- **Rows as objects** rest on how NVDA treats an object from accFocus and accChild; NVDA could change
+  it. JAWS and Narrator must be measured with it (#800's open question).
+- **Migration size.** The messages list and session list carry years of fixes; each moves only with
+  its tests moved first.
+
+## Open questions for the owner
+
+1. **The backing.** Decided: the list box with rows as objects (see Decision). To confirm by ear on
+   bld02 before the migration starts.
+2. **A change to the row you're on, by default.** Quiet (held on screen until you leave it; JAWS's
+   say-line gives the old text meanwhile) or announced (read once, as Windows' own list box does)?
+   Per list: for example, announce a chat's status change in Express (#855) but keep a growing reply
+   quiet (#851)?
+3. **The messages list's say-line.** Accept the held reply's stale say-line under JAWS, or use the
+   virtual list view for that list on Windows only, and accept NVDA's double reads on arriving and
+   when rows are added?
+4. **Rows as objects' say-line under NVDA.** In this build the row object's name is the row's text as
+   last given, so NVDA's say-line can be right while the row on screen still shows the held text.
+   That's a name that differs from the text shown, for as long as the row is held (#799 asked for
+   them to match). Keep it, or keep them always equal (say-line old under NVDA too)?
+5. **Rows coming or going above yours.** Rows as objects make removals silent. Today's list box
+   reports focus once at the row's new place (P5, approved after bld01). Keep P5 where row objects
+   can't help (a row inserted above yours still moves Windows' caret)?
+6. **Loading.** "Loading messages…" becomes the list's busy state and description, not a row; NVDA
+   says "busy" and JAWS "0 items" before the rows. That replaces the "focus once the rows are in"
+   wait (bld01 question 4). OK? The same goes for an emptied list (#649's report on a row that
+   isn't there is replaced by the list's state).
+7. **A re-sort from a menu reads twice under JAWS (P4), on every backing and Windows' own.** Leave it
+   as native, or keep your row where it is on a re-sort (the list moves around you), which avoids
+   the second read but isn't how native lists behave?
+8. **Context menus.** While one is open, updates wait. Under JAWS, closing it read the old row, then
+   the row that took its place twice. Look into it further, or accept it with the hold (#826's fix)?
+9. **Narrator and braille.** Not run. Should Narrator be part of acceptance for this (rows as objects
+   have no UI Automation runtime id of their own)?
+10. **The migration order** in the plan above: quiet dialog lists first, the messages list last. OK?
