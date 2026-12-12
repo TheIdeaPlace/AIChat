@@ -366,8 +366,11 @@ class AccessibleList:
             self.backing.window.PopupMenu(menu)
         finally:
             self.menus.popup(False)
-            if not menumode.KNOWN:
-                wx.CallAfter(self._tick, None)
+            # wx has run the command chosen by the time PopupMenu returns, and
+            # the menu is gone: release now, not at the next tick. The trace
+            # of bld02's step 14 showed JAWS reading the chat that went, as the
+            # menu ended, in the ~50 ms before the tick wrote the change.
+            self._tick(None)
 
     # -- events from the backing ------------------------------------------------------
 
