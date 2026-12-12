@@ -11,6 +11,7 @@ in behaviour, or a new Chat menu command without an expectation, fails here.
 Synthetic content only; no Muse, Claude or Codex process is started.
 """
 import base64
+import os
 import dataclasses
 
 import pytest
@@ -105,6 +106,7 @@ def world(tmp_path, monkeypatch, app):
     monkeypatch.setattr(frame, "_start_turn", lambda *a, **k: w.claude_turns.append(a))
     # Background work runs at once; monitoring is tested in test_muse_ui.
     monkeypatch.setattr(frame._pool, "submit", lambda fn, *a, **k: fn(*a, **k))
+    monkeypatch.setattr(frame._image_pool, "submit", lambda fn, *a, **k: fn(*a, **k))
     monkeypatch.setattr(wx, "CallAfter", lambda fn, *a, **k: fn(*a, **k))
     monkeypatch.setattr(frame, "_poll_muse_owned", lambda record: None)
     yield w
@@ -755,11 +757,10 @@ def test_attachments_given_back_never_pass_twenty(world, monkeypatch):
     put_in_case(world, "idle")
     key = world.frame._attachment_key(world.owned)
     world.frame._attachments[key] = [f"C:/synthetic/new {n}.png" for n in range(10)]
-    world.said.clear()
-    world.frame._give_back_attachments(key, [f"C:/synthetic/sent {n}.png" for n in range(15)])
+    note = world.frame._give_back_attachments(key, [f"C:/synthetic/sent {n}.png" for n in range(15)])
     kept = world.frame._attachments[key]
     assert len(kept) == 20 and kept[:15] == [f"C:/synthetic/sent {n}.png" for n in range(15)]
-    assert any("again" in text for text in world.said)  # the ones left out are named
+    assert "again" in note and "new 9.png" in note  # the ones left out, for the caller to say
 
 
 # -- the attachment review, second round (#701): tests written before the fixes ------------
@@ -954,3 +955,99 @@ def test_a_masked_transparency_comes_out_white(tmp_path, app):
     flat = _flatten(image)
     assert not flat.HasMask() and not flat.HasAlpha()
     assert (flat.GetRed(10, 10), flat.GetGreen(10, 10), flat.GetBlue(10, 10)) == (255, 255, 255)
+
+
+# -- the attachment review, fourth round (#701): tests written before the fixes ------------
+
+@pytest.mark.parametrize("runtime", [{"state": "idle", "background": True}, {"state": "submitting"},
+                                     {"state": "unknown"}])
+def test_stop_while_images_are_readied_stops_anything_else_at_work(world, tmp_path, monkeypatch, runtime):
+    """Background work, an earlier send still going, or a state not known:
+    Stop stops those too, not only the message being readied (#701)."""
+    queued, _sent = _building(world, tmp_path, monkeypatch)
+    world.frame._muse_runtime[world.owned.cli_session_id] = dict(runtime, pending=(), notice="")
+    stops = []
+    real = world.frame.sessions.owned_action
+    monkeypatch.setattr(world.frame.sessions, "owned_action",
+                        lambda action, record, *a, **k: (stops.append(action) if action == "stop" else None)
+                        or real(action, record, *a, **k))
+    monkeypatch.setattr(world.frame, "_codex_work", lambda action, done, **kw: done(action(), False))
+    world.frame._open = world.owned
+    world.frame.on_stop()
+    assert stops == ["stop"]
+
+
+def test_a_steer_waits_while_a_chats_images_are_readied(world, tmp_path, monkeypatch):
+    queued, sent = _building(world, tmp_path, monkeypatch)
+    world.frame._muse_runtime[world.owned.cli_session_id] = {"state": "running", "pending": (), "notice": ""}
+    steered = []
+    real = world.frame.sessions.owned_action
+    monkeypatch.setattr(world.frame.sessions, "owned_action",
+                        lambda action, record, *a, **k: (steered.append(action) if action == "steer" else None)
+                        or real(action, record, *a, **k))
+    world.said.clear()
+    world.frame.reply_text.SetValue("And look at this too")
+    world.frame._steer_muse_owned(world.owned)
+    assert not steered and world.frame.reply_text.GetValue() == "And look at this too"
+    assert any("images ready" in text for text in world.said)
+
+
+def test_attachments_left_out_are_said_with_the_reason_not_over_it(world, tmp_path, monkeypatch):
+    """One message says both: why it wasn't sent, and which files weren't
+    attached again, so neither is talked over (#701)."""
+    put_in_case(world, "idle")
+    key = world.frame._attachment_key(world.owned)
+    world.frame._attachments[key] = [f"C:/synthetic/new {n}.png" for n in range(10)]
+    record = world.frame.store.get(world.owned.cli_session_id, provider="muse")
+    monkeypatch.setattr(world.frame, "_codex_work", lambda action, done, **kw: done("Refused for a reason.", True))
+    world.said.clear()
+    world.frame._send_codex_owned(record, "Hi", attached=[f"C:/synthetic/sent {n}.png" for n in range(15)],
+                                  typed="Hi")
+    last = world.said[-1]
+    assert "Refused for a reason." in last and "Not attached" in last and "new 9.png" in last
+
+
+def test_nothing_is_said_about_making_images_smaller_when_none_can_be(world, tmp_path, monkeypatch):
+    from thechatplace.providers import muse_input
+    put_in_case(world, "idle")
+    gifs = []
+    for n in range(3):
+        gif = tmp_path / f"moving {n}.gif"
+        gif.write_bytes(b"GIF89a" + os.urandom(800))
+        gifs.append(gif)
+    monkeypatch.setattr(muse_input, "MUSE_INPUT_LIMIT", muse_input.MESSAGE_ROOM + 2000)
+    _attach(world, monkeypatch, gifs)
+    monkeypatch.setattr(world.frame, "_codex_work", lambda action, done, **kw: None)
+    world.said.clear()
+    world.frame.reply_text.SetValue("Look")
+    world.frame.on_send()
+    assert not any("Making the images smaller" in text for text in world.said)
+
+
+def test_the_status_says_the_images_are_being_readied(world, tmp_path, monkeypatch):
+    """Not "Ready." while a message's images are got ready (#701)."""
+    _building(world, tmp_path, monkeypatch)
+    assert "images" in world.frame._muse_state_text(world.owned)
+
+
+def test_images_are_readied_on_a_worker_of_their_own(world, tmp_path, monkeypatch):
+    """Not on the three the session list, chat loading and polls share."""
+    from test_muse_input import png
+    put_in_case(world, "idle")
+    _attach(world, monkeypatch, [png(tmp_path / "Screenshot (12).png")])
+    used = []
+    monkeypatch.setattr(world.frame._pool, "submit", lambda fn, *a, **k: used.append("shared"))
+    monkeypatch.setattr(world.frame._image_pool, "submit", lambda fn, *a, **k: used.append("images"))
+    world.frame.reply_text.SetValue("What is this?")
+    world.frame.on_send()
+    assert used and used[0] == "images"
+
+
+def test_the_shrinker_keeps_one_decoded_image_at_a_time(tmp_path, app):
+    from thechatplace.ui.image_shrink import Shrinker
+    shrink = Shrinker()
+    for n in range(3):
+        path = tmp_path / f"Screenshot ({n}).png"
+        assert wx.Image(64, 48).SaveFile(str(path), wx.BITMAP_TYPE_PNG)
+        assert shrink(str(path), 1.0)[:3] == b"\xff\xd8\xff"
+    assert len(shrink._images) == 1

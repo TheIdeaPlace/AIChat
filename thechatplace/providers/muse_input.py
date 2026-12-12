@@ -85,30 +85,15 @@ def _image_kind(path: str):
     return sniffed_type(path) if media_type(path) else None
 
 
-def encoded_size(paths) -> int:
-    """The images among ``paths`` as they'd be sent (base64), together: what
-    Muse Code's limit counts. Files that aren't images, or are gone, count
-    nothing."""
-    total = 0
-    for supplied in paths:
-        try:
-            if _image_kind(str(supplied)):
-                total += encoded_length(os.path.getsize(supplied))
-        except OSError:
-            continue
-    return total
-
-
 def _inline(kind, size, budget, shrinking) -> bool:
     """Whether an image goes in the message itself (else for Muse to read):
     one that fits alone, or one that can be made smaller."""
     return bool(kind) and (size <= budget or (shrinking and kind in SHRINKABLE))
 
 
-def too_large_note(paths, text: str = "") -> str:
-    """Said when the images that would go in a Muse Code message (not those
-    too large that go for Muse to read), with ``text``, are over its limit,
-    so you know before you send; "" when they fit."""
+def _over(paths, text):
+    """(the images that would go in the message, together, the budget, and
+    whether any of them can be made smaller)."""
     budget, total, shrinkable = _budget(text), 0, False
     for supplied in paths:
         try:
@@ -119,6 +104,21 @@ def too_large_note(paths, text: str = "") -> str:
         if _inline(kind, size, budget, True):
             total += size
             shrinkable = shrinkable or kind in SHRINKABLE
+    return total, budget, shrinkable
+
+
+def will_shrink(paths, text: str = "") -> bool:
+    """Whether sending ``paths`` with ``text`` makes images smaller: over the
+    limit, with one that can be (#701)."""
+    total, budget, shrinkable = _over(paths, text)
+    return total > budget and shrinkable
+
+
+def too_large_note(paths, text: str = "") -> str:
+    """Said when the images that would go in a Muse Code message (not those
+    too large that go for Muse to read), with ``text``, are over its limit,
+    so you know before you send; "" when they fit."""
+    total, budget, shrinkable = _over(paths, text)
     if total <= budget:
         return ""
     then = ("so the largest will be sent smaller if they can be." if shrinkable else
@@ -213,18 +213,14 @@ def _fit(images, budget, shrink):
             image.update(kind="image/jpeg", size=len(data), data=data,
                          ref=_client_ref(image["path"].stem + ".jpg"))
             smaller.add(index)
-    # Still too large: what couldn't be made smaller enough, largest first,
-    # goes for Muse to read instead: a GIF, one the toolkit can't read, or
-    # one whose copies were never small enough (a well-compressed JPEG).
+    # Still too large: the largest go for Muse to read instead, as few as
+    # need it (a small GIF that fits stays). The budget is at least nothing
+    # (build_input), so with every one read instead it always fits.
     read_instead, read = [], set()
-    for index in sorted(range(len(images)), key=lambda i: (i not in stuck, -images[i]["size"])):
+    for index in sorted(range(len(images)), key=lambda i: -images[i]["size"]):
         if total <= budget:
             break
         total -= images[index]["size"]
         read_instead.append(images[index]["path"])
         read.add(index)
-    if total <= budget:
-        return len(smaller - read), read_instead
-    raise ValueError(f"These images are too large for one Muse Code message, even made smaller "
-                     f"({_megabytes(total)}; it takes {_megabytes(MUSE_INPUT_LIMIT)}). "
-                     "Send some of them in another message.")
+    return len(smaller - read), read_instead

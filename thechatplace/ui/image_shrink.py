@@ -43,11 +43,12 @@ def _load(path: str):
 
 
 class Shrinker:
-    """Smaller copies for one message: each image is read once, however many
-    sizes are tried, and let go of once it's decided (``forget``)."""
+    """Smaller copies for one message. It keeps one decoded image at a time:
+    tried at several sizes in a row, an image is read once; twenty 4K
+    screenshots never sit in memory together (#701)."""
 
     def __init__(self):
-        self._images = {}
+        self._images = {}  # at most one: path -> its decoded image
 
     def forget(self, path: str) -> None:
         self._images.pop(path, None)
@@ -56,6 +57,7 @@ class Shrinker:
         """JPEG bytes of the image at ``path``, scaled by ``scale`` (1.0: its
         own size), or None if it can't be read."""
         if path not in self._images:
+            self._images.clear()
             self._images[path] = _load(path)
         image = self._images[path]
         if image is None:
@@ -64,9 +66,7 @@ class Shrinker:
             width = max(1, int(image.GetWidth() * scale))
             height = max(1, int(image.GetHeight() * scale))
             image = image.Scale(width, height, wx.IMAGE_QUALITY_HIGH)
-        else:
-            image = image.Copy()
-        image.SetOption(wx.IMAGE_OPTION_QUALITY, QUALITY)
+        image.SetOption(wx.IMAGE_OPTION_QUALITY, QUALITY)  # saving changes nothing else
         out = io.BytesIO()
         with wx.LogNull():
             if not image.SaveFile(out, wx.BITMAP_TYPE_JPEG):

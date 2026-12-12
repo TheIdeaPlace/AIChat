@@ -1176,6 +1176,11 @@ class MuseOwnedChats:
                 result = self.execution.request("turn/steer", {
                     "sessionId": record.cli_session_id, "commandId": ident,
                     "expectedTurnId": turn, "input": [{"type": "text", "text": text}]})
+            except MuseRequestTooLarge:
+                # Refused before it was written: nothing went (#701).
+                self._remember(record, {**command, "steers": steers})
+                raise MuseHistoryError("This message is too large for Muse Code to take. "
+                                       "Shorten it, or attach the text as a file.") from None
             except MuseRequestError as error:
                 # Refused, so nothing went: forget the steer.
                 self._remember(record, {**command, "steers": steers})

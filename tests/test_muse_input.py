@@ -334,3 +334,25 @@ def test_a_smaller_copy_whose_new_name_wont_fit_has_none(tmp_path, monkeypatch):
     message = build_input("x", [str(big)], shrink=lambda path, scale: _jpeg(100))
     (image,) = message.images
     assert "clientRef" not in image  # not left with the .png name of what it was
+
+
+# -- the attachment review, fourth round (#701): tests written before the fixes ------------
+
+def test_the_largest_go_for_muse_to_read_first_not_every_gif(tmp_path, monkeypatch):
+    """Still too large: the fewest move to @"path", the largest first, so a
+    small GIF that fits stays in the message (#701)."""
+    from thechatplace.providers import muse_input
+    gif = tmp_path / "small.gif"
+    gif.write_bytes(b"GIF89a" + os.urandom(200))
+    big = noisy_png(tmp_path / "big.png", 6000)
+    gif_size = len(base64.b64encode(gif.read_bytes()))
+    monkeypatch.setattr(muse_input, "MUSE_INPUT_LIMIT", muse_input.MESSAGE_ROOM + gif_size + 50)
+    # The big one shrinks, but never enough; the GIF can't shrink at all.
+    message = build_input("x", [str(gif), str(big)], shrink=lambda path, scale: _jpeg(1000))
+    assert [i["clientRef"]["name"] for i in message.images] == ["small.gif"]
+    assert f'@"{big.resolve()}"' in str(message)
+
+
+def test_no_unused_size_helper_is_left():
+    from thechatplace.providers import muse_input
+    assert not hasattr(muse_input, "encoded_size")

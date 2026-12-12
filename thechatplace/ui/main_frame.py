@@ -463,6 +463,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 lambda: self and gtk_a11y.press_menu_bar_key(self)))
 
         self._pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix="hub")
+        #: Readying a Muse Code message's images (#701): seconds of work, kept
+        #: off the shared workers.
+        self._image_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="images")
         self._snapshot = Snapshot()
         self._snapshot_busy = False
         self._previous_states: Dict[str, str] = {}
@@ -5638,6 +5641,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         """What a Muse chat started here is doing, from Muse's own state as
         last read: the turn-status line and Turn Status both say this."""
         update = self._muse_runtime.get(info.cli_session_id, {})
+        if info.key in self._codex_readying:
+            return "Getting the images ready to send."
         labels = {
             "waiting": f"Muse Code is waiting for you. {key_name(your_key('Ctrl+Shift+A'))} answers.",
             "cancelling": "Muse Code is cancelling the turn.",
@@ -6170,7 +6175,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         there, your text and attachments come back as they were."""
         from ..providers import muse_input
         from . import image_shrink
-        if muse_input.too_large_note(attached, typed):
+        if muse_input.will_shrink(attached, typed):  # not when none can be
             self._feedback("Making the images smaller to fit what Muse Code takes in one message.")
         shrink = image_shrink.Shrinker()
         # A send on its way, as far as the rest of the window knows: the Send
@@ -6189,16 +6194,18 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 return  # deleted meanwhile: nothing to send it to
             if error or state["stopped"]:
                 self._restore_codex_text(info.key, (typed,))
-                self._give_back_attachments(self._attachment_key(info), attached)
+                note = self._give_back_attachments(self._attachment_key(info), attached)
                 if state["stopped"]:
-                    self._feedback("Not sent, as you pressed Stop. It's back in the reply box.")
+                    self._feedback("Not sent, as you pressed Stop. It's back in the reply box." + note)
                 else:
-                    self._feedback(message or "Couldn't get the images ready. "
-                                              "Your message is back in the reply box.")
+                    self._feedback((message or "Couldn't get the images ready. "
+                                               "Your message is back in the reply box.") + note)
                 return
             self._send_codex_owned(record, message, attached=attached, typed=typed, readied=True)
-        # A refusal (too large, too many) is said in its own words.
-        self._codex_work(build, built, plain=(ValueError,))
+        # A refusal (too large, too many) is said in its own words; on a
+        # worker of its own, as the shared three serve the session list,
+        # chat loading and polls (#701).
+        self._codex_work(build, built, plain=(ValueError,), pool=self._image_pool)
 
     def _start_readying(self, key) -> dict:
         state = {"stopped": False}
@@ -7948,6 +7955,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         (_muse_runtime). Muse refuses a steer for a turn that has ended
         (expectedTurnId), so it never lands in the next one; refused or
         unconfirmed, the text comes back to the reply box, never resent."""
+        if info.key in self._codex_readying:
+            # It would go ahead of the message being readied (#701).
+            self._feedback("Still getting the images ready for your last message. "
+                           "Send this once that one has gone.")
+            return
         state = self._muse_runtime.get(info.cli_session_id, {}).get("state", "idle")
         if state not in ("running", "waiting", "cancelling", "submitting"):
             self.on_send()  # nothing running to steer (unknown: Send explains)
@@ -10918,6 +10930,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         speaker.window_announcer = None
         self._notifier.close()  # its icon would keep the app running
         self._pool.shutdown(wait=False, cancel_futures=True)
+        self._image_pool.shutdown(wait=False, cancel_futures=True)
         self._close_session_tools()
         self._close_providers()
         self._forget_long_messages()  # no turn of this run will read them now (#625)

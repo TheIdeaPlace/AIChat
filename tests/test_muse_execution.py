@@ -1505,3 +1505,22 @@ def test_a_message_too_large_to_go_is_told_as_it_is(owned, tmp_path, with_images
         owned.send(own, text)
     said = str(error.value)
     assert ("images" in said) == with_images and "too large" in said
+
+
+def test_a_steer_too_large_to_go_is_refused_and_forgotten(owned):
+    """Nothing was written: said so, and not kept as a steer that counts
+    towards the turn's 16 (#701)."""
+    from thechatplace.providers.muse_connection import MuseRequestTooLarge
+    own = record(owned)
+    owned.send(own, "Synthetic question")
+    forward = owned.execution.request
+
+    def too_large(method, params, *, limit=None):
+        if method == "turn/steer":
+            raise MuseRequestTooLarge()
+        return forward(method, params)
+    owned.execution.request = too_large
+    with pytest.raises(MuseHistoryError) as error:
+        owned.steer(own, "x")
+    assert "too large" in str(error.value) and "didn't confirm" not in str(error.value)
+    assert not own.provider_options["muse_command"].get("steers")

@@ -170,7 +170,7 @@ class CodexChats(SoundHost, CodexExtras):
             text += ' ' + counted
         return text
 
-    def _codex_work(self, action, done, plain=()):
+    def _codex_work(self, action, done, plain=(), pool=None):
         """``action()`` on a worker, then ``done(result, error)`` here. An
         error of a ``plain`` kind is a refusal meant to be said: its words are
         the result. Any other is recorded, and only a safe reason passed on."""
@@ -187,7 +187,7 @@ class CodexChats(SoundHost, CodexExtras):
         def finish(result, error):
             if not self._gone():
                 done(result, error)
-        self._pool.submit(work)
+        (pool or self._pool).submit(work)
 
     def _turn_running(self, info) -> bool:
         """Whether a turn is running in ``info``'s chat, as its last update
@@ -196,13 +196,19 @@ class CodexChats(SoundHost, CodexExtras):
         if state is not None and state.outcome == 'inProgress':
             return True
         runtime = getattr(self, '_muse_runtime', {}).get(info.cli_session_id) or {}
-        return runtime.get('state') in ('running', 'waiting', 'cancelling')
+        # Counted as the agent conversations and relays count a chat at
+        # work: an earlier send still going, a state not known, or work it
+        # left running in the background (#701).
+        return bool(runtime.get('background')) or runtime.get('state') in (
+            'running', 'waiting', 'cancelling', 'submitting', 'unknown')
 
-    def _give_back_attachments(self, key, paths):
+    def _give_back_attachments(self, key, paths) -> str:
         """A refused send's attachments, attached again, ahead of any you
-        attached since, up to as many as a message takes (#701)."""
+        attached since, up to as many as a message takes (#701). What's left
+        out is handed back as a note for the caller to say with its own
+        message, so neither talks over the other."""
         if not paths or not hasattr(self, '_attachments'):
-            return
+            return ""
         from ..providers.muse_input import MAX_ATTACHMENTS
         since = [p for p in self._attachments.get(key, []) if p not in paths]
         back = list(dict.fromkeys(paths))
@@ -212,11 +218,12 @@ class CodexChats(SoundHost, CodexExtras):
         show = getattr(self, '_show_attachments', None)
         if show is not None:
             show()
-        if left_out:
-            import os
-            names = ", ".join(os.path.basename(p) for p in left_out)
-            self._feedback(f"Not attached, as a message takes {MAX_ATTACHMENTS}: {names}. "
-                           "Attach them again after this one goes.")
+        if not left_out:
+            return ""
+        import os
+        names = ", ".join(os.path.basename(p) for p in left_out)
+        return (f" Not attached, as a message takes {MAX_ATTACHMENTS}: {names}. "
+                "Attach them again after this one goes.")
 
     @staticmethod
     def _shrunk_note(text) -> str:
@@ -1537,10 +1544,11 @@ class CodexChats(SoundHost, CodexExtras):
             if refused is not None:
                 refused(problem)
                 return False
+            note = ""
             if restore:
                 self._restore_codex_text(key, (typed,))
-                self._give_back_attachments(key, attached)
-            self._feedback(problem)
+                note = self._give_back_attachments(key, attached)
+            self._feedback(problem + note)
             if on_result is not None:
                 on_result(problem, True)
             return False
@@ -1550,10 +1558,11 @@ class CodexChats(SoundHost, CodexExtras):
                 refused(problem)
                 return False
             if problem is not None:
+                note = ""
                 if restore:
                     self._restore_codex_text(key, (typed,))
-                    self._give_back_attachments(key, attached)
-                self._feedback(problem or "Not sent. Your message is in the reply box.")
+                    note = self._give_back_attachments(key, attached)
+                self._feedback((problem or "Not sent. Your message is in the reply box.") + note)
                 if on_result is not None:
                     on_result(problem or 'No message was sent.', True)
                 return
@@ -1582,8 +1591,8 @@ class CodexChats(SoundHost, CodexExtras):
                 # without them it went with only their names (#701).
                 self._restore_codex_text(key, (typed,))
                 # Any provider's: the window cleared them as the message went.
-                self._give_back_attachments(key, attached)
-                self._feedback(queued or f'{provider_name(record.provider)} could not confirm this send. Check the chat history before sending again.')
+                note = self._give_back_attachments(key, attached)
+                self._feedback((queued or f'{provider_name(record.provider)} could not confirm this send. Check the chat history before sending again.') + note)
             elif record.provider == 'codex-api' and not queued:
                 self._sound(sound_events.SENT, key)
                 # The writer's api_sent consumed the held read-back and
