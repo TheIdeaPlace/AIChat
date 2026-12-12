@@ -9,7 +9,7 @@ text is its name.
 A row that holds its whole message changes with every piece of a reply being
 written, and a rewritten row under focus is read again. So the row you're on
 is held: while it only grows past its first line it stays as it was, and it's
-written once you leave it.
+written once you leave it, or once the reply is finished (#851).
 """
 from __future__ import annotations
 
@@ -93,10 +93,16 @@ class MessageRows:
 
     def __init__(self, listbox: wx.ListBox, whole: Callable[[], bool],
                  write: Callable[[], None],
-                 fields: Callable[[], Sequence[str]] = lambda: DEFAULT_MESSAGE_FIELDS):
+                 fields: Callable[[], Sequence[str]] = lambda: DEFAULT_MESSAGE_FIELDS,
+                 writing: Callable[[], bool] = lambda: True):
         self._list = listbox
         self._whole = whole
         self._write = write
+        #: Whether the chat is still writing its reply (#851). The row you're
+        #: on is held only while it is: once the turn ends nothing more comes,
+        #: so the row is written as it finished, once, as a native list's
+        #: row says its new text, and say-line reads the finished reply.
+        self._writing = writing
         #: View, Message List Columns as it is now: which parts a row reads.
         self._fields = fields
         #: Each row's raw first line when the list was last filled. By row,
@@ -141,10 +147,12 @@ class MessageRows:
                         self._said_time)
 
     def short_line(self, message: ChatMessage) -> str:
-        """The message's raw first line with the chosen columns around it:
-        what Find says on landing on a message. With the default columns it's
-        ``ChatMessage.list_line``."""
-        return row_text(message, message.first_line(), self._fields(), self._said_time)
+        """The message's first line in words, with the chosen columns around
+        it: what Find says on landing on a message. Without its markdown marks
+        (#816), as the row says it with Settings reading first lines: a
+        heading's "##" was said."""
+        prepare_words([message], self.known)
+        return row_text(message, self.known[_key(message)][1], self._fields(), self._said_time)
 
     def row(self, message: ChatMessage) -> str:
         """A message's row: the same words as its name, or, with Settings
@@ -174,7 +182,7 @@ class MessageRows:
         didn't change: returns which."""
         held = None
         selected = self._list.GetSelection()
-        focused = self._list.HasFocus()
+        focused = self._list.HasFocus() and self._writing()
         for i in range(count):
             if current[i] == lines[i]:
                 continue
@@ -195,12 +203,14 @@ class MessageRows:
         self._basis, self.held, self.known = [], None, {}
 
     def settle(self) -> None:
-        """Write the held row if you've left it. Called after the selection or
-        focus moves, and on each refresh, as the selection also moves with no
-        event (Find, a right-click)."""
+        """Write the held row if you've left it, or once its chat has
+        finished writing (#851). Called after the selection or focus moves,
+        and on each refresh, as the selection also moves with no event (Find,
+        a right-click), and the turn ends with no event here."""
         if self.held is None or not self._list or self._list.IsBeingDeleted():
             return
-        if self._list.HasFocus() and self._list.GetSelection() == self.held:
+        if (self._list.HasFocus() and self._list.GetSelection() == self.held
+                and self._writing()):
             return
         self._write()
 

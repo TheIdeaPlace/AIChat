@@ -83,6 +83,7 @@ from .claude_cli import (INIT_ANSWER_WAIT, INIT_UNANSWERED_API, STOP_COST_WAIT, 
                          fable_problem, initialize_line, is_safe_dir, is_safe_model,
                          message_line, overage_paused, overage_problem, resolved_model,
                          _decode, _session_of)
+from .ui_text import spoken_line
 
 #: The tools an aside may use: it can look at files, never change anything.
 ASIDE_TOOLS = "Read,Grep,Glob"
@@ -937,12 +938,13 @@ class AsideItem:
     provider: str = "Claude"
 
     def row(self, limit: int = 160) -> str:
-        """The row the dialog's list shows: question, then the answer's start."""
+        """The row the dialog's list shows: question, then the answer's start,
+        in words, as a chat's messages are, not with its markdown (#816)."""
         question = " ".join(self.question.split())
         if self.asking:
             answer = "asking…"
         else:
-            answer = " ".join(self.answer.split()) or "no answer"
+            answer = (spoken_line(self.answer, limit) if self.answer.strip() else "") or "no answer"
             if self.failed:
                 answer = "not answered: " + answer
         text = f"Q: {question} A: {answer}"

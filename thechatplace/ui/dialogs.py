@@ -4993,6 +4993,14 @@ class SessionColumnsDialog(wx.Dialog):
         for button in (self.add_btn, self.remove_btn, self.up_btn, self.down_btn,
                        self.top_btn, self.bottom_btn, self.reset_btn):
             row.Add(button, 0, wx.RIGHT | wx.BOTTOM, 6)
+        # Tab goes in reading order (#860): Available, then Add, which acts on
+        # it, then Shown and the buttons that act on Shown. Add stays in the
+        # row of buttons on screen; Shown's label stays just before Shown, so
+        # Alt+S still reaches it.
+        self.add_btn.MoveAfterInTabOrder(self.available)
+        # Enter in Available adds (_on_char_hook), as a Mac has no Alt+A;
+        # said with the list, as a hint, not in its name (#860).
+        set_list_description(self.available, "Enter adds one")
         sizer.Add(row, 0, wx.LEFT | wx.RIGHT, 8)
         sizer.Add(wx.StaticText(self, label=preview_label), 0, wx.LEFT | wx.TOP, 8)
         self.preview = _read_only_text(self, "", preview_label.replace("&", "").rstrip(":"),

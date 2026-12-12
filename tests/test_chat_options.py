@@ -688,6 +688,11 @@ def test_aside_rows_and_full_text():
     assert item.full() == "Question: Which   file?\n\nAnswer:\nmain.py\nonly"
     item.failed, item.answer = True, "Stopped."
     assert item.row().endswith("A: not answered: Stopped.")
+    # In words, as a chat's messages are (#816), not with its markdown.
+    item.failed, item.answer = False, "## Answer\n\nUse **main.py**, not `app.py`."
+    assert item.row() == "Q: Which file? A: Answer. Use main.py, not app.py."
+    item.answer = "   "
+    assert item.row() == "Q: Which file? A: no answer"
 
 
 def test_the_same_question_with_the_same_result_is_its_own_row():
