@@ -3924,6 +3924,68 @@ def test_reset_then_cancel_puts_the_status_bar_back(frame, monkeypatch):
     assert frame._status_latest == "Before the filter."
 
 
+def _names_when_rows_change(frame, monkeypatch):
+    """The list's name at each moment its rows are written, or a row goes."""
+    seen = []
+    write = frame._write_session_rows
+    monkeypatch.setattr(frame, "_write_session_rows", lambda *a, **k: (
+        seen.append(frame.session_list.GetName()), write(*a, **k))[1])
+    return seen
+
+
+def test_the_list_name_is_new_before_its_rows_change(frame, monkeypatch):
+    """Every path changes the name first: a screen reader told of a new row
+    or of focus reads the name as it is then (#548, bld02 and bld03)."""
+    seen = _names_when_rows_change(frame, monkeypatch)
+    show_view(frame, "needs")
+    assert seen[-1] == frame.session_list.GetName() == "Session list, needs you, 1 of 3"
+    frame.refresh_sessions(force=True, resort=True)
+    settle(frame)
+    assert seen[-1] == "Session list, needs you, 1 of 3"
+
+
+def test_find_changes_the_list_and_its_name_before_its_dialog_closes(frame, env, monkeypatch):
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
+    when_ok = []
+
+    def ask(title, prompt, value, on_ok=None):
+        on_ok("quiet")  # OK, with the dialog still up
+        when_ok.append(frame.session_list.GetName())
+        return "quiet"
+    monkeypatch.setattr(frame, "_ask_text", ask)
+    frame.on_find()
+    assert when_ok == ['Session list, matching "quiet", 1 of 3']
+    assert _titles(frame) == ["Quiet one"]
+    assert env["feedback"][-1].startswith("1 session matching")
+
+
+def test_delete_changes_the_list_name_before_the_next_row_is_selected(frame, env, monkeypatch):
+    select(frame, "Hub probe")
+    names = []
+    delete = frame.session_list.Delete
+    monkeypatch.setattr(frame.session_list, "Delete",
+                        lambda index: (names.append(frame.session_list.GetName()),
+                                       delete(index))[1])
+    frame.on_hide()
+    assert names == ["Session list, 2 of 3, 1 archived or hidden not shown"]
+
+
+def test_the_saved_filter_is_in_the_list_name_before_the_first_read(env):
+    """So the name is right when the list first takes focus (bld03)."""
+    from thechatplace.ui.main_frame import MainFrame
+    settings = speech.SpeechSettings()
+    settings.session_filter = sf.DEFAULT.with_cleared(
+        sf.STATUS, {"working", "idle"}).to_json()
+    settings.save()
+    window = MainFrame(store=OwnSessionStore(env["tmp"] / "own.json"),
+                       check_updates_at_start=False)
+    try:
+        assert window._first_snapshot  # nothing read yet
+        assert window.session_list.GetName() == "Session list, needs you"
+    finally:
+        fake_env.close_frame(window)
+
+
 def test_a_view_saved_by_an_older_release_becomes_its_filter(env):
     from thechatplace.ui.main_frame import MainFrame
     add_desktop(env, "local_a", "cli-a", "Quiet one")
@@ -4519,7 +4581,7 @@ def test_shift_insert_pastes_through_the_same_path(frame, monkeypatch):
 
 def test_find_sessions_filters_by_text_and_escape_clears(frame, env, monkeypatch):
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
-    monkeypatch.setattr(frame, "_ask_text", lambda title, prompt, value: "pick NAME")
+    monkeypatch.setattr(frame, "_ask_text", lambda title, prompt, value, on_ok=None: "pick NAME")
     frame.on_find()
     assert [s.split(",")[0] for s in frame.session_list.GetStrings()] == ["Blocked one"]
     assert frame.session_list.GetName() == 'Session list, matching "pick NAME", 1 of 3'
@@ -4533,7 +4595,7 @@ def test_find_sessions_filters_by_text_and_escape_clears(frame, env, monkeypatch
 def test_find_sessions_works_with_a_view_and_says_nothing_found(frame, env, monkeypatch):
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
     show_view(frame, "desktop")
-    monkeypatch.setattr(frame, "_ask_text", lambda title, prompt, value: "probe")
+    monkeypatch.setattr(frame, "_ask_text", lambda title, prompt, value, on_ok=None: "probe")
     frame.on_find()  # "Hub probe" is a Chat Place session, not in this view
     assert frame.session_list.GetCount() == 0
     assert frame.session_list.GetName() == ('Session list, desktop app or Cowork, '
@@ -4555,7 +4617,7 @@ def _load_three(frame, env):
 def test_find_in_messages_searches_whole_text_and_moves_with_f3(frame, env, monkeypatch):
     _load_three(frame, env)
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
-    monkeypatch.setattr(frame, "_ask_text", lambda title, prompt, value: "giraffe")
+    monkeypatch.setattr(frame, "_ask_text", lambda title, prompt, value, on_ok=None: "giraffe")
     frame.chat_list.SetSelection(0)
     frame.on_find()
     assert frame.chat_list.GetSelection() == 1  # found past the first line
@@ -4576,7 +4638,7 @@ def test_find_in_messages_searches_whole_text_and_moves_with_f3(frame, env, monk
 def test_find_in_messages_says_when_nothing_matches(frame, env, monkeypatch):
     _load_three(frame, env)
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
-    monkeypatch.setattr(frame, "_ask_text", lambda title, prompt, value: "zebra")
+    monkeypatch.setattr(frame, "_ask_text", lambda title, prompt, value, on_ok=None: "zebra")
     frame.on_find()
     assert env["feedback"][-1] == 'No message contains "zebra".'
 # -- usage and context (#19) -----------------------------------------------------------------
@@ -4740,7 +4802,7 @@ def test_find_says_when_it_goes_round_at_either_end(frame, env, monkeypatch):
     assert frame.chat_list.GetSelection() == 2
     assert env["feedback"][-1].endswith("Searched round from the other end.")
     frame.chat_list.SetSelection(3)
-    monkeypatch.setattr(frame, "_ask_text", lambda title, prompt, value: "giraffe")
+    monkeypatch.setattr(frame, "_ask_text", lambda title, prompt, value, on_ok=None: "giraffe")
     frame.on_find()  # a new search from the last message goes round too
     assert frame.chat_list.GetSelection() == 1
     assert env["feedback"][-1].endswith("Searched round from the other end.")

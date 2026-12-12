@@ -49,7 +49,7 @@ import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 import wx
 
@@ -586,6 +586,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
 
         self._build_menu()
         self._build_ui()
+        # The saved filter in the list's name from the start, before the list
+        # can take focus (#548): JAWS read the name it had then, without it.
+        self._update_list_label(0)
         self._build_status_bar()
         icon = platform_paths.app_icon_path()
         if icon.is_file():
@@ -1448,7 +1451,6 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                     shown += [s for s in snap.sessions if s.key == selected]
         had_rows = self.session_list.GetCount() > 0
         self._update_session_list(shown, keep_order=keep_order, let_go=force)
-        self._update_list_label(len(shown))
         if had_rows and not force:  # F5 says how many sessions there are itself
             self._announce_if_list_emptied()
 
@@ -1518,7 +1520,14 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         """The rows for ``sessions``, with Express's first when it's on
         (#737), whatever the sort, view or filter; and Express's own list,
         if it's open, from the same sessions (``let_go``: F5 or Refresh,
-        ``_express_shown``)."""
+        ``_express_shown``).
+
+        The list's name is changed first, before any row or selection: a
+        screen reader that's told of a new row or of focus reads the name
+        as it is then. Changed after, JAWS read the name from before every
+        change, as it does Windows' own label and list in that order (#548,
+        bld02's and bld03's acceptance tests)."""
+        self._update_list_label(len(sessions))
         rows = self._with_express_row(sessions)
         if keep_order and rows and rows[0].key == EXPRESS_KEY and (
                 EXPRESS_KEY not in self._list_keys[:1]):
@@ -1955,6 +1964,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             refocus = True
         index = self._list_keys.index(info.key) if info.key in self._list_keys else -1
         if index >= 0:
+            # The name first, as the list will be (see _update_session_list):
+            # JAWS read the count from before the delete (bld03). A hidden one
+            # still counts, among those not shown; one deleted for good doesn't.
+            left = sum(1 for key in self._list_keys if key not in (EXPRESS_KEY, info.key))
+            self._update_list_label(left, without=None if info.key in self.hidden else info.key)
             selected = self.session_list.GetSelection()
             self.session_list.Delete(index)
             del self._list_keys[index]
@@ -7950,13 +7964,23 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         kind = " Cowork" if info.cowork else " terminal" if info.is_terminal else ""
         return f"{info.title} {info.repo} {info.detail}{kind}".casefold()
 
-    def _update_list_label(self, shown: int):
+    def _update_list_label(self, shown: int, without: Optional[str] = None):
         """The list's label, and so its name, says what the filter shows and
         what it leaves out (#548): "Session list, Codex, needs you, 3 of 369,
         357 archived or hidden not shown". Just "Session list" when it shows
-        every chat there is."""
+        every chat there is. Before the first read of the chats, just what the
+        filter is ("Session list, needs you"), so the name is right when the
+        list first takes focus (bld03's acceptance test). ``without``: a
+        session's key that's gone from the list but not yet from the last
+        read (one just deleted)."""
         context = self._filter_context()
-        rest = sf.summary(self._current_filter(), context, shown, matching=self._session_search)
+        if without is not None:
+            context.sessions = [s for s in context.sessions if s.key != without]
+        if self._first_snapshot and not context.sessions:
+            rest = sf.describe(self._current_filter(), context)
+        else:
+            rest = sf.summary(self._current_filter(), context, shown,
+                              matching=self._session_search)
         rest = f", {rest}" if rest else ""
         label = "Session list" + rest
         # Alt+L stays on "list" whatever follows it.
@@ -7964,7 +7988,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if self.sessions_label.GetLabel() != shown_label:
             self.sessions_label.SetLabel(shown_label)
             set_accessible_name(self.session_list, label)
-        if not self.session_list.GetCount():
+        if not shown:
+            # Set with the name, before the rows: the list is about to be empty.
             set_empty_list_text(self.session_list, self._empty_list_text(context))
 
     def _empty_list_text(self, context: sf.Context) -> str:
@@ -8032,7 +8057,6 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._set_filter(flt)
         shown = self._in_current_view(list(self._snapshot.sessions))
         self._update_session_list(shown)
-        self._update_list_label(len(shown))
         return shown
 
     # ----------------------------------------------------------- search (#21)
@@ -8045,8 +8069,17 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         else:
             self._find_in_messages()
 
-    def _ask_text(self, title: str, prompt: str, value: str) -> Optional[str]:
+    def _ask_text(self, title: str, prompt: str, value: str,
+                  on_ok: Optional[Callable[[str], None]] = None) -> Optional[str]:
+        """The text typed, or None for Cancel. ``on_ok(text)``, if given, runs
+        on OK while the dialog is still up, so what it changes behind is right
+        when focus comes back there (Find Sessions, #548)."""
         dialog = wx.TextEntryDialog(self, prompt, title, value)
+        if on_ok is not None:
+            def ok(event):
+                on_ok(" ".join(dialog.GetValue().split()))
+                event.Skip()
+            dialog.Bind(wx.EVT_BUTTON, ok, id=wx.ID_OK)
         try:
             if dialog.ShowModal() != wx.ID_OK:
                 return None
@@ -8055,18 +8088,35 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             dialog.Destroy()
 
     def _find_sessions(self):
+        applied = {}
+
+        def apply(text):
+            # The list and its name changed while the dialog is still up, so
+            # they're right when focus comes back to the list (as OK in Filter
+            # Sessions does): changed after, JAWS read the name from before.
+            applied[text] = self._apply_session_search(text)
+
         text = self._ask_text("Find Sessions", "Show sessions whose title, folder or what they "
-                              "need contains (empty shows them all):", self._session_search)
+                              "need contains (empty shows them all):", self._session_search,
+                              on_ok=apply)
         if text is None:
             self.session_list.SetFocus()
             return
-        self._set_session_search(text)
+        shown = applied[text] if text in applied else self._apply_session_search(text)
+        self._said_session_search(text, shown)
 
-    def _set_session_search(self, text: str):
+    def _apply_session_search(self, text: str) -> List[SessionInfo]:
+        """Show only the sessions matching ``text`` among those the filter
+        shows, without saying anything; the sessions now shown."""
         self._session_search = text
         shown = self._in_current_view(list(self._snapshot.sessions))
         self._update_session_list(shown)
-        self._update_list_label(len(shown))
+        return shown
+
+    def _set_session_search(self, text: str):
+        self._said_session_search(text, self._apply_session_search(text))
+
+    def _said_session_search(self, text: str, shown: List[SessionInfo]):
         self.session_list.SetFocus()
         if not text:
             self._feedback(f"Showing all {len(shown)} sessions the filter shows.")
@@ -8402,7 +8452,6 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._update_session_list(shown,
                                   keep_order=wx.Window.FindFocus() is self.session_list,
                                   rewrite=rewrite)
-        self._update_list_label(len(shown))
 
     def on_sort(self, order: str):
         """View, Sort Sessions: put the list in ``order`` now, keeping you on
