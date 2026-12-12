@@ -427,3 +427,67 @@ def test_after_a_real_menu_only_the_first_update_writes_the_held_row(make):
     assert lst.held is None and lst.backing.window.GetString(1) == "b, 2"
     lst.update([Row("a", "a"), Row("b", "b, 3"), Row("c", "c")])
     assert lst.held == "b" and lst.backing.window.GetString(1) == "b, 2"
+
+
+@windows_only
+def test_an_update_that_doesnt_touch_your_row_doesnt_use_up_the_write(make):
+    """The review of 542b00be, finding 1: a routine update first, then the
+    command's own change to your row, written once, not held."""
+    lst = make()
+    lst.update(rows("a", "b", "c"))
+    on_row(lst, 1)
+    lst.update([Row("a", "a"), Row("b", "b, 1"), Row("c", "c")])
+    assert lst.held == "b"
+    menu_mode(lst, True)
+    menu_mode(lst, False)
+    lst.update([Row("a", "a, x"), Row("b", "b, 1"), Row("c", "c")])  # routine: writes yours too
+    assert lst.held is None
+    lst.update([Row("a", "a, x"), Row("b", "b, 2"), Row("c", "c")])  # later: held again
+    assert lst.held == "b"
+
+
+@windows_only
+def test_a_routine_update_without_your_row_changing_keeps_the_write(make):
+    lst = make()
+    lst.update(rows("a", "b", "c"))
+    on_row(lst, 1)
+    menu_mode(lst, True)
+    menu_mode(lst, False)
+    lst.update([Row("a", "a, x"), Row("b", "b"), Row("c", "c")])  # not your row
+    lst.update([Row("a", "a, x"), Row("b", "b, renamed"), Row("c", "c")])  # the command's
+    assert lst.held is None and lst.backing.window.GetString(1) == "b, renamed"
+
+
+def test_a_reload_during_a_menu_keeps_the_chat_a_command_acts_on(make):
+    """The review of c90c8245, finding 5: emptying the list isn't arrowing."""
+    lst = make()
+    lst.update(rows("a", "b", "c"))
+    move_to(lst, 1)
+    menu_mode(lst, True)
+    lst.set_busy("Loading…")
+    assert lst.target.active and lst.command_key() == "b"
+
+
+def test_a_list_in_a_modal_dialog_ends_its_capture(app):
+    """The review of c90c8245, finding 2: the list's own modal window isn't
+    a dialog of the command's."""
+    dialog = wx.Dialog(None, title="Columns")
+    lst = AccessibleList(dialog, ListState("Columns"), "listbox-rows", Policy())
+    sizer = wx.BoxSizer(wx.VERTICAL)
+    sizer.Add(lst.window, 1, wx.EXPAND)
+    dialog.SetSizer(sizer)
+    lst.update(rows("a", "b"))
+    ended = []
+
+    def inside():
+        menu_mode(lst, True)
+        menu_mode(lst, False)
+        lst._top.IsActive = lambda: True  # in front or not, on CI
+        lst._tick(None)
+        ended.append(not lst.target.active)
+        dialog.EndModal(wx.ID_OK)
+    wx.CallLater(300, inside)
+    dialog.ShowModal()
+    lst.destroy()
+    dialog.Destroy()
+    assert ended == [True]

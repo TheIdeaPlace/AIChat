@@ -153,3 +153,20 @@ def test_the_failsafe_for_a_close_that_never_came():
     assert t.tick(False, True) is None
     clock.now += 2
     assert t.tick(False, True) is False and not t.active
+
+
+def test_an_owed_write_carries_into_the_next_capture():
+    """A real menu, Escape, then a shortcut key before the tick: the held row
+    still gets written (the review of 542b00be, finding 2)."""
+    t = windows()
+    t.menu_mode_started("c", menu_mode_on=True)
+    t.menu_mode_ended()
+    t.wx_menu_opened("c", menu_mode_on=False)
+    assert t.tick(False, True) is True
+
+
+def test_menu_mode_of_another_window_doesnt_make_a_shortcut_real():
+    t = windows()
+    t.wx_menu_opened("c", menu_mode_on=False)
+    assert t.tick(True, True) is None      # some menu of the thread's is up
+    assert t.tick(False, True) is False    # nothing owed

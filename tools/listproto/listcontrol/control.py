@@ -290,14 +290,14 @@ class AccessibleList:
                write: bool = False) -> Plan:
         """``write``: hold nothing, not even the row you're on
         (``write_held``, or a menu that's done)."""
-        if (not write and not self.policy.hold_during_menus and menumode.KNOWN
-                and self.target.command_running(menumode.in_menu_mode())):
-            # A real menu is over: any update now (its command's own, usually)
-            # writes the held row, once, wherever the update puts it. Left to
-            # the capture's end just after, it was a second report of the same
-            # row (bld03's step 22). Only the first: later updates hold again.
-            write = True
-            self.target.wrote()
+        # A real menu is over: the first update that changes the row you're on
+        # (its command's own, usually) writes it rather than hold it, wherever
+        # the update puts it. Left to the capture's end just after, it was a
+        # second report of the same row (bld03's step 22). Only once: later
+        # updates hold again. An update that doesn't touch your row, or comes
+        # while a dialog is up, doesn't use it up (bld04's review).
+        menu_over = (not write and not self.policy.hold_during_menus and menumode.KNOWN
+                     and self.target.command_running(menumode.in_menu_mode()))
         backing = self.backing
         # Only while its window is the active one. On Windows has_focus is
         # already false then (GetFocus is the dialog's control, or nothing);
@@ -323,7 +323,10 @@ class AccessibleList:
                 and not announce_all and focused_key not in announce):
             before = next((r for r in shown if r.key == focused_key), None)
             after = next((r for r in rows if r.key == focused_key), None)
-            if before is not None and after is not None and before.text != after.text:
+            if before is not None and after is not None and before.text != after.text \
+                    and menu_over:
+                self.target.wrote()  # written now, not held
+            elif before is not None and after is not None and before.text != after.text:
                 # Its text held as it is until you leave it: a list box can't
                 # change a row's text without reporting focus on it again.
                 # Held whatever the landing, so a row being left isn't

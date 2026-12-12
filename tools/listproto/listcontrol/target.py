@@ -107,9 +107,10 @@ class CommandTarget:
         update has written it), else False; None while it lasts."""
         if not self.active:
             return None
-        if menu_mode_on:
-            self.real = True    # a menu-start event missed
-        elif self.real and not self._popups:
+        # Not "a menu-start event missed" from menu_mode_on: Windows' menu mode
+        # is the whole thread's (another frame's menu, a dialog's edit-box
+        # menu), so only this window's events make a menu real.
+        if not menu_mode_on and self.real and not self._popups:
             self._over = True
         wx_waits = self.watch_wx and self._wx > 0
         if wx_waits and self._clock() - self._since > WX_MENU_MAX_S:
@@ -143,10 +144,13 @@ class CommandTarget:
         menu (a drop-down or submenu of it, or its late menu-start event)."""
         if self.active and not self._over and self._continues(menu_mode_on):
             return
-        self._end()
+        owed = self._end()
         self.active = True
         self.key = key
         self._since = self._clock()
+        # The last capture's held-row write, not yet made (a real menu, then
+        # Escape, then a shortcut key before the tick), carries over.
+        self.real = owed
 
     def _continues(self, menu_mode_on: bool) -> bool:
         if self._popups:
