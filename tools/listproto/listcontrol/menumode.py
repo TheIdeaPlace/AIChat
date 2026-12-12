@@ -1,7 +1,8 @@
 """Windows' menu mode for this process, as screen readers see it: the
-EVENT_SYSTEM_MENUSTART / MENUEND / MENUPOPUPSTART / MENUPOPUPEND events,
-hooked out of context (they arrive as messages on the thread that hooked), and
-GetGUIThreadInfo's menu-mode flags. A list holds its updates while menu mode
+EVENT_SYSTEM_MENUSTART and MENUEND events (a menu bar's), hooked out of
+context (they arrive as messages on the thread that hooked) and passed on
+with the root window they're for, and GetGUIThreadInfo's menu-mode flags.
+A list's own context menus come through ``popup_menu`` instead. A list holds its updates while menu mode
 is on (``hold.MenuHold``), including the menu bar with no drop-down open
 (F10), which wx has no event for.
 
@@ -19,7 +20,7 @@ import wx
 
 KNOWN = wx.Platform == "__WXMSW__"
 
-_watchers: List[Callable[[bool], None]] = []
+_watchers: List[Callable[[bool, int], None]] = []
 _hook = None
 _proc = None
 
@@ -90,7 +91,7 @@ def watch(callback: Callable[[bool, int], None]) -> None:
     if _hook is None:
         if _proc is None:
             _proc = _PROC(_event)  # one for the life of the process
-        _hook = _user32.SetWinEventHook(EVENT_SYSTEM_MENUSTART, EVENT_SYSTEM_MENUPOPUPEND, None,
+        _hook = _user32.SetWinEventHook(EVENT_SYSTEM_MENUSTART, EVENT_SYSTEM_MENUEND, None,
                                         _proc, os.getpid(), 0, 0)  # WINEVENT_OUTOFCONTEXT
 
 

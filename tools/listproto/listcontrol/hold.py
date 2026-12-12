@@ -17,6 +17,12 @@ timer, whose tick Windows delivers only when no other message waits, so after
 the menu's command), when a dialog takes the focus (a command opened one: the
 list is written under it), or at a failsafe deadline.
 
+Context menus (``popup``) are counted apart from wx's menu-opens. Once a real
+menu has been seen (menu mode, or a context menu), a wx menu-open still
+counted is an accelerator's, whose close comes later, and doesn't keep the
+hold. The failsafe is for a close that never comes: it doesn't apply while
+Windows says a menu is really open.
+
 Leaving gives a ``Release``: whatever waited is written once, with the
 command's own update merged in (it came while still in Menu), and the row
 you're on written even if held only when a real menu was seen (Windows' menu

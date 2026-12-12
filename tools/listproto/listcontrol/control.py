@@ -137,6 +137,8 @@ class AccessibleList:
     def rows(self) -> List[Row]:
         """The rows as last given (the held row as it is now, not as shown),
         including any waiting for a menu."""
+        if self._queued_state is not None and self._queued_state.busy_text and self._queued is None:
+            return []  # a reload waits: the list will be empty
         return list(self._queued[0] if self._queued is not None else self._wanted)
 
     def shown_rows(self) -> List[Row]:
@@ -161,8 +163,8 @@ class AccessibleList:
         return rows[index].key if index is not None and 0 <= index < len(rows) else None
 
     def row(self, key: Hashable) -> Optional[Row]:
-        """The row for ``key`` as last given."""
-        return next((r for r in self._wanted if r.key == key), None)
+        """The row for ``key`` as last given (waiting for a menu included)."""
+        return next((r for r in self.rows if r.key == key), None)
 
     # -- changing it ----------------------------------------------------------------
 
@@ -190,14 +192,18 @@ class AccessibleList:
         if bool(state.busy_text) != was_busy:
             self.backing.state_changed()
 
+    def _latest_state(self) -> ListState:
+        """The state as it will be: what waits for a menu, else what's shown."""
+        return self._queued_state if self._queued_state is not None else self.state
+
     def set_busy(self, text: str) -> None:
         """The rows are on their way ("Loading messages…"): no rows, and the
         list says so in its state and description. The next ``update`` ends
         it, with rows or without."""
-        self.set_state(replace(self.state, busy_text=text))
+        self.set_state(replace(self._latest_state(), busy_text=text))
 
     def set_description(self, text: str) -> None:
-        self.set_state(replace(self.state, description=text))
+        self.set_state(replace(self._latest_state(), description=text))
 
     def update(self, rows: Sequence[Row], landing: Landing = Landing(),
                announce: Iterable[Hashable] = ()) -> Optional[Plan]:
@@ -210,9 +216,6 @@ class AccessibleList:
             # Merged: a menu command's own update (it comes before the hold
             # ends) and what waited are written once, the newest rows winning.
             self._queued = _merge(self._queued, (list(rows), landing, frozenset(announce)))
-            if self._queued_state is not None and self._queued_state.busy_text:
-                # Rows after a queued busy: the load is done, so it isn't busy.
-                self._queued_state = replace(self._queued_state, busy_text="")
             return None
         return self._apply(list(rows), landing, frozenset(announce))
 
@@ -343,7 +346,7 @@ class AccessibleList:
             return
         if menumode.KNOWN:
             self.menus.menu_mode(menumode.in_menu_mode())  # a missed event, caught
-        release = self.menus.tick()
+        release = self._dialog_release() or self.menus.tick()
         if release is not None:
             self._release(release)
         if not self.menus.holding:
@@ -364,6 +367,8 @@ class AccessibleList:
             self._apply(*queued, write=release.write_held)
         elif self.held is not None and release.write_held:
             self._apply(self._wanted, Landing(), frozenset(), write=True)
+        if self.held is not None:
+            self._settle()  # moved off a held row while the menu held it
 
     def popup_menu(self, menu: wx.Menu) -> None:
         """A context menu over the list, with updates held while it's open.
@@ -397,18 +402,28 @@ class AccessibleList:
         if self.held is not None:
             wx.CallAfter(self._settle)  # once the list has finished moving
 
-    def _focus_left_for_dialog(self) -> None:
-        """The focus went to another window while a menu held the list: a
-        dialog a menu command opened. The hold ends, so the list is written
-        under the dialog, not after it with its focus back."""
+    def _dialog_release(self) -> Optional[Release]:
+        """The focus is outside this list's window while a menu holds it: a
+        dialog a menu command opened (a wx one, or a native message box or
+        file dialog, where wx sees no focus at all), another app (Alt+Tab), or
+        a non-wx child. The hold ends, so the list is written under the dialog,
+        not after it with its focus back. Focus doesn't move while the menu
+        bar or a popup menu is up, so this can't end a real menu early."""
+        if not self.menus.holding or menumode.in_menu_mode():
+            return None
         focus = wx.Window.FindFocus()
         top = focus.GetTopLevelParent() if focus is not None else None
-        # None too: a native dialog (a message box, a file dialog) isn't a wx
-        # window, and focus in it is None to wx (review of d4383249).
-        if top is not self._top:
-            release = self.menus.dialog_took_focus()
-            if release is not None:
-                self._release(release)
+        if top is self._top:
+            return None
+        return self.menus.dialog_took_focus()
+
+    def _focus_left_for_dialog(self) -> None:
+        """After the list lost the focus: the same check, at once for a wx
+        dialog (its loop runs wx.CallAfter); the tick does it under a native
+        one, whose loop runs only timers."""
+        release = self._dialog_release()
+        if release is not None:
+            self._release(release)
 
     def _settle(self) -> None:
         """Write the held row once you've left it (through ``update``, so a
