@@ -3937,29 +3937,39 @@ def test_the_list_name_is_new_before_its_rows_change(frame, monkeypatch):
     """Every path changes the name first: a screen reader told of a new row
     or of focus reads the name as it is then (#548, bld02 and bld03)."""
     seen = _names_when_rows_change(frame, monkeypatch)
+    assert frame.session_list.GetName() == "Session list"
     show_view(frame, "needs")
-    assert seen[-1] == frame.session_list.GetName() == "Session list, needs you, 1 of 3"
-    frame.refresh_sessions(force=True, resort=True)
-    settle(frame)
-    assert seen[-1] == "Session list, needs you, 1 of 3"
+    assert seen == ["Session list, needs you, 1 of 3"]
 
 
 def test_find_changes_the_list_and_its_name_before_its_dialog_closes(frame, env, monkeypatch):
+    """With the real Find dialog: what's typed is applied on OK, while the
+    dialog is still up (wx's own OK handler, which copies the box into
+    GetValue's answer, runs after ours)."""
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
-    when_ok = []
+    seen = _names_when_rows_change(frame, monkeypatch)
+    open_now = []
 
-    def ask(title, prompt, value, on_ok=None):
-        on_ok("quiet")  # OK, with the dialog still up
-        when_ok.append(frame.session_list.GetName())
-        return "quiet"
-    monkeypatch.setattr(frame, "_ask_text", ask)
+    def show(dialog):
+        box = next(c for c in dialog.GetChildren() if isinstance(c, wx.TextCtrl))
+        box.SetValue("quiet")  # typed, not what it opened with
+        open_now.append(True)
+        click = wx.CommandEvent(wx.wxEVT_BUTTON, wx.ID_OK)
+        click.SetEventObject(dialog.FindWindow(wx.ID_OK))
+        dialog.GetEventHandler().ProcessEvent(click)
+        open_now.append(False)
+        return wx.ID_OK
+    monkeypatch.setattr(wx.TextEntryDialog, "ShowModal", show)
+    monkeypatch.setattr(wx.TextEntryDialog, "EndModal", lambda dialog, code: None)
     frame.on_find()
-    assert when_ok == ['Session list, matching "quiet", 1 of 3']
+    # Written once, with the new name, while the dialog was open.
+    assert seen == ['Session list, matching "quiet", 1 of 3']
+    assert open_now == [True, False]
     assert _titles(frame) == ["Quiet one"]
     assert env["feedback"][-1].startswith("1 session matching")
 
 
-def test_delete_changes_the_list_name_before_the_next_row_is_selected(frame, env, monkeypatch):
+def test_hide_changes_the_list_name_before_the_next_row_is_selected(frame, env, monkeypatch):
     select(frame, "Hub probe")
     names = []
     delete = frame.session_list.Delete
@@ -3967,6 +3977,24 @@ def test_delete_changes_the_list_name_before_the_next_row_is_selected(frame, env
                         lambda index: (names.append(frame.session_list.GetName()),
                                        delete(index))[1])
     frame.on_hide()
+    assert names == ["Session list, 2 of 3, 1 archived or hidden not shown"]
+
+
+def test_delete_permanently_changes_the_list_name_first_without_the_chat(frame, env,
+                                                                        monkeypatch):
+    add_desktop(env, "local_z", "cli-z", "Old work", isArchived=True)
+    add_transcript(env, "C:\\G\\Scratch", "own-1", [user_text("hi")])
+    frame.refresh_sessions(force=True, resort=True)
+    settle(frame)
+    assert frame.session_list.GetName() == "Session list, 3 of 4, 1 archived or hidden not shown"
+    select(frame, "Hub probe")
+    names = []
+    delete = frame.session_list.Delete
+    monkeypatch.setattr(frame.session_list, "Delete",
+                        lambda index: (names.append(frame.session_list.GetName()),
+                                       delete(index))[1])
+    frame.on_delete_permanently()  # MessageBox stub answers Yes
+    # Gone for good: no longer counted, not counted as hidden either.
     assert names == ["Session list, 2 of 3, 1 archived or hidden not shown"]
 
 
@@ -3982,6 +4010,23 @@ def test_the_saved_filter_is_in_the_list_name_before_the_first_read(env):
     try:
         assert window._first_snapshot  # nothing read yet
         assert window.session_list.GetName() == "Session list, needs you"
+    finally:
+        fake_env.close_frame(window)
+
+
+def test_before_the_first_read_a_desktop_group_filter_isnt_called_nothing_ticked(env):
+    """Only a desktop app group is ticked, and the desktop app's groups
+    aren't known before the first read: Group isn't named until then, rather
+    than as "nothing ticked under Group"."""
+    from thechatplace.ui.main_frame import MainFrame
+    settings = speech.SpeechSettings()
+    settings.session_filter = sf.DEFAULT.with_cleared(sf.GROUP, {sf.UNGROUPED}).to_json()
+    settings.save()
+    window = MainFrame(store=OwnSessionStore(env["tmp"] / "own.json"),
+                       check_updates_at_start=False)
+    try:
+        assert window._first_snapshot
+        assert window.session_list.GetName() == "Session list"
     finally:
         fake_env.close_frame(window)
 

@@ -1891,7 +1891,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                             self._pending, self._denials):
             per_session.pop(info.cli_session_id, None)
         self._aside_histories.pop((info.provider, info.cli_session_id), None)
-        self._leave_list(info, refocus=was_loaded)
+        self._leave_list(info, refocus=was_loaded, deleted=True)
         if failed is not None:
             wx.MessageBox(f"{info.title} is gone from The Chat Place, but its files "
                           f"couldn't all be deleted ({path}): {failed}", APP_NAME,
@@ -1928,7 +1928,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             except OSError:
                 pass   # a key nothing has any more; harmless
         was_loaded = self._open is not None and self._open.key == info.key
-        self._leave_list(info, refocus=was_loaded)
+        self._leave_list(info, refocus=was_loaded, deleted=True)
         self._feedback(f"Deleted {info.title}.")
 
     def _delete_imported(self, info: SessionInfo):
@@ -1951,24 +1951,30 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self.titles.remove(info.key)
         self.tool_activity.discard(info.key)
         was_loaded = self._open is not None and self._open.key == info.key
-        self._leave_list(info, refocus=was_loaded)
+        self._leave_list(info, refocus=was_loaded, deleted=True)
         self._feedback(f"Deleted {info.title}." if removed else f"{info.title} was already gone.")
 
-    def _leave_list(self, info: SessionInfo, refocus: bool = False):
+    def _rename_before_removing(self, key: str, deleted: bool = False) -> None:
+        """The list's name as it will be once row ``key`` is gone, set before
+        the row goes and the selection moves (see _update_session_list): JAWS
+        read the count from before (bld03). Every removal of one row goes
+        through here. A hidden chat still counts, among those not shown; one
+        ``deleted`` for good doesn't."""
+        left = sum(1 for k in self._list_keys if k not in (EXPRESS_KEY, key))
+        self._update_list_label(left, without=key if deleted else None)
+
+    def _leave_list(self, info: SessionInfo, refocus: bool = False, deleted: bool = False):
         """``info`` leaves the list: the neighbour moves into its row, and if
         it was loaded, nothing is. Focus comes to the list only once the row
-        is gone, so a screen reader reads the neighbour, not the departed one."""
+        is gone, so a screen reader reads the neighbour, not the departed one.
+        ``deleted``: gone for good, not hidden."""
         self._express_left(info.key)  # Go to Express won't go back to it (#824)
         if self._open is not None and self._open.key == info.key:
             self.unload_session()
             refocus = True
         index = self._list_keys.index(info.key) if info.key in self._list_keys else -1
         if index >= 0:
-            # The name first, as the list will be (see _update_session_list):
-            # JAWS read the count from before the delete (bld03). A hidden one
-            # still counts, among those not shown; one deleted for good doesn't.
-            left = sum(1 for key in self._list_keys if key not in (EXPRESS_KEY, info.key))
-            self._update_list_label(left, without=None if info.key in self.hidden else info.key)
+            self._rename_before_removing(info.key, deleted=deleted)
             selected = self.session_list.GetSelection()
             self.session_list.Delete(index)
             del self._list_keys[index]
@@ -7977,7 +7983,15 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if without is not None:
             context.sessions = [s for s in context.sessions if s.key != without]
         if self._first_snapshot and not context.sessions:
-            rest = sf.describe(self._current_filter(), context)
+            # Before the first read, the desktop app's groups and the AIs and
+            # types only chats name aren't known: a list with nothing known
+            # ticked may have its ticked item among them, so it isn't named
+            # ("nothing ticked under Group" would be wrong) until then.
+            flt = self._current_filter()
+            for category in sf.CATEGORIES:
+                if not sf.ticked(category, flt, context):
+                    flt = flt.with_cleared(category.id, ())
+            rest = sf.describe(flt, context)
         else:
             rest = sf.summary(self._current_filter(), context, shown,
                               matching=self._session_search)
@@ -8077,7 +8091,15 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         dialog = wx.TextEntryDialog(self, prompt, title, value)
         if on_ok is not None:
             def ok(event):
-                on_ok(" ".join(dialog.GetValue().split()))
+                # From the box itself: wx's own OK handler, which copies the
+                # box into GetValue's answer, hasn't run yet when this does.
+                box = next((c for c in dialog.GetChildren() if isinstance(c, wx.TextCtrl)), None)
+                if box is not None:
+                    typed = box.GetValue()
+                else:
+                    dialog.TransferDataFromWindow()
+                    typed = dialog.GetValue()
+                on_ok(" ".join(typed.split()))
                 event.Skip()
             dialog.Bind(wx.EVT_BUTTON, ok, id=wx.ID_OK)
         try:
