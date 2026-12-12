@@ -23,8 +23,8 @@ from ..speech import (ANNOUNCE_LABELS, ANNOUNCE_LEVELS, API_NOTICE_LABELS, API_N
                       EXPRESS_COUNT_MAX, EXPRESS_COUNT_MIN,
                       NOTIFY_LABELS, NOTIFY_LEVELS, RATE_PRESET_LABELS, SpeechSettings)
 from ..prompts import MAX_NAME as PROMPT_NAME_MAX
-from ..ui_text import (CODEX_DEFAULT, choose_access_key, codex_effort_label, key_name, your_key,
-                       mark_access_key,
+from ..ui_text import (CODEX_DEFAULT, MUSE_UNRESTRICTED_REACH, choose_access_key,
+                       codex_effort_label, key_name, your_key, mark_access_key,
                        shortcuts_text)
 from . import gtk_a11y, mac_a11y, paste
 from .sizes import SCREEN_MARGIN, dialog_size, dip, dip_width, screen_area
@@ -378,7 +378,8 @@ def muse_note() -> str:
             f"even while you read another chat. Press {key_name(your_key('Ctrl+Shift+A'))} to "
             "allow it once, deny it or answer its question, or Stop cancels the turn. In "
             "Auto-review an AI reviewer may approve instead, and in Unrestricted nothing asks "
-            "you: either is confirmed when you press Start. Change Model, Change Effort and "
+            "you and commands " + MUSE_UNRESTRICTED_REACH + ": either is confirmed when you "
+            "press Start. Change Model, Change Effort and "
             "Change Permission Mode, in Chat, Chat Settings, change them later. The Chat Place "
             "never sends to a Muse Code chat it didn't start.")
 

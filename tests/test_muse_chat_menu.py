@@ -438,17 +438,47 @@ def test_a_mode_without_your_review_warns_first_and_no_keeps_it(world, monkeypat
     assert world.execution.session["permissionState"]["profileId"] == profile
 
 
-def test_the_unrestricted_warning_says_commands_run_as_you():
+REACH = ("can use anything your account can, including the sign-ins and passwords your "
+         "computer has saved")
+
+
+def test_the_unrestricted_warning_says_what_its_commands_can_reach():
     """Checked by hand on Windows (2026-12-10): an Unrestricted chat's commands
-    run as your own account, outside Muse Code's sandbox, and reach every
-    sign-in your Credential Manager holds. The warning says so, in words that
-    fit a Mac's keychain too."""
+    run outside Muse Code's sandbox and reach every sign-in your Credential
+    Manager holds. The warning says what they can reach, in words true on every
+    platform: not "run as you", which is only a difference on Windows, where
+    sandboxed commands run as a separate account."""
     from thechatplace.ui_text import MUSE_MODE_WARNINGS
     warning = MUSE_MODE_WARNINGS[":unrestricted"].format(title="the new chat")
-    assert "run as you" in warning
-    assert "sign-ins and passwords your computer has saved" in warning
+    assert "They " + REACH + "." in warning
+    assert "run as you" not in warning
     assert "Windows" not in warning and "Credential Manager" not in warning
     assert warning.endswith("Use Unrestricted?")
+
+
+def test_chat_permissions_says_what_an_unrestricted_chat_can_reach(world):
+    """The screen that explains a chat's permissions says what the warning said."""
+    from thechatplace.ui.permission_hosts import MusePermissions
+    put_in_case(world, "idle")
+    world.frame.store.update(world.owned.cli_session_id, provider="muse",
+                             provider_options={"muse_profile": ":unrestricted"})
+    record = world.frame.store.get(world.owned.cli_session_id, provider="muse")
+    host = MusePermissions(world.frame, world.owned, record)
+    assert host.mode_text() == "Muse Code: Unrestricted"
+    assert REACH in host.note()
+
+
+def test_new_session_says_what_an_unrestricted_chat_can_reach():
+    from thechatplace.ui.dialogs import muse_note
+    assert REACH in muse_note()
+
+
+@pytest.mark.parametrize("path", ["README.md", "thechatplace/assets/user-guide.md"])
+def test_the_guide_says_what_an_unrestricted_chat_can_reach(path):
+    """The same words as the warning, so the guide can't drift from it."""
+    from pathlib import Path
+    text = (Path(__file__).resolve().parents[1] / path).read_text(encoding="utf-8")
+    assert REACH in " ".join(text.split())
 
 
 def test_chat_permissions_names_the_chats_profile_and_can_change_it(world):

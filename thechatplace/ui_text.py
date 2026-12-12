@@ -109,19 +109,23 @@ def codex_saved_rules_text(count):
     return "Saved command rules have not been checked. " + CODEX_SAVED_RULES_NOTE
 
 
+#: What an Unrestricted Muse Code chat's commands can reach, said by its
+#: warning, Chat Permissions and New Session alike. Checked by hand on
+#: Windows (2026-12-10): they run outside Muse Code's sandbox, as you, and
+#: reach every Credential Manager entry. Not checked on a Mac or Linux, so it
+#: says what they can reach, not "run as you" (only on Windows do sandboxed
+#: commands run as a separate account).
+MUSE_UNRESTRICTED_REACH = ("can use anything your account can, including the sign-ins and "
+                           "passwords your computer has saved")
+
 #: What a Muse Code profile without your review means, asked before a chat
 #: is started on it (New Session) or changed to it (Change Permission Mode).
-#: Unrestricted's commands run as your own account, outside Muse Code's
-#: sandbox, and reach your saved sign-ins (checked by hand on Windows,
-#: 2026-12-10: every Credential Manager entry); a Mac's keychain is the same.
 MUSE_MODE_WARNINGS = {
     ":auto-review": ("With Auto-review, an AI reviewer, and any trusted permission hooks, may "
                      "approve restricted actions in {title} without asking you. Use Auto-review?"),
     ":unrestricted": ("With Unrestricted, nothing asks you: {title} runs with no file sandbox and "
                       "no approval prompts, and its commands get direct network access. "
-                      "Its commands also run as you, so they can use anything your account "
-                      "can, including the sign-ins and passwords your computer has saved. "
-                      "Use Unrestricted?"),
+                      "They " + MUSE_UNRESTRICTED_REACH + ". Use Unrestricted?"),
 }
 
 

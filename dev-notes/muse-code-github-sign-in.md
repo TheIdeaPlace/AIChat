@@ -97,10 +97,14 @@ Unrestricted approves everything anyway):
 | git with OpenSSL | works | works |
 | Credential Manager entries visible | all 40 of the user's | 0 |
 
-So in Unrestricted chats the GitHub sign-in option isn't needed (the user's own
-`gh` and Git Credential Manager sign-ins already work there), and a command can
-reach every saved credential the user has, not only GitHub's. That's Muse
-Code's design; the app asks before a chat switches to Unrestricted.
+So in Unrestricted chats the GitHub sign-in option isn't needed: the user's own
+`gh` and Git Credential Manager sign-ins already work there. With it on,
+though, Unrestricted chats get it too (all the app's Muse chats share one
+process and one environment): `gh` uses the passed token, and the github.com
+helper replaces Git Credential Manager there, so git uses that token instead of
+the user's own sign-in. A command in an Unrestricted chat can reach every saved
+credential the user has, not only GitHub's. That's Muse Code's design; the app
+asks before a chat switches to Unrestricted, and the question says so.
 
 ## Later
 

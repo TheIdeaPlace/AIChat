@@ -92,7 +92,7 @@ A chat starts on the permissions chosen in New Session. Chat, Chat Settings, Cha
 Mode (Ctrl+Shift+O) switches it between Read only, Ask me, Auto-review and Unrestricted,
 and asks you first, with No as the default, before the two that don't ask you: with
 Auto-review an AI reviewer may approve restricted actions, and Unrestricted has no file
-sandbox and no approval prompts. In Unrestricted, commands also run as you, so they can use
+sandbox and no approval prompts. In Unrestricted, commands can use
 anything your account can, including the sign-ins and passwords your computer has saved.
 Chat, Retry from Here (Ctrl+Shift+Z), also on the messages list's menu, makes a new
 chat of the history before one of your messages and opens it with that message in the
@@ -3988,7 +3988,9 @@ your GitHub CLI sign-in (<code>gh auth login</code>), or else Git Credential Man
 those chats, so <code>gh</code> and <code>git</code> work on GitHub as you. Git gets it only for github.com, never for
 another site, and Muse Code's history and sign-in checks never get it. The Chat Place never
 changes your Credential Manager. A <code>GH_TOKEN</code> or <code>GITHUB_TOKEN</code> you've set yourself is used
-instead. If no sign-in can be found, Settings says so when you turn it on.</p>
+instead. If no sign-in can be found, Settings says so when you turn it on. A chat on Unrestricted
+runs outside the sandbox and can already use your own sign-in, so it doesn't need this; with it on,
+though, <code>gh</code> and <code>git</code> there use the sign-in this passes instead of your own Git Credential Manager.</p>
 <p>Know what you're allowing. Anything that can use your sign-in can read it, so the AI in a Muse
 Code chat can. Muse Code hides a token it sees in a command's output, but not one a command
 disguises. Only turn this on for work you'd trust the AI to do as you on GitHub. To give it

@@ -2011,7 +2011,7 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   Mode (Ctrl+Shift+O) switches it between Read only, Ask me, Auto-review and Unrestricted,
   and asks you first, with No as the default, before the two that don't ask you: with
   Auto-review an AI reviewer may approve restricted actions, and Unrestricted has no file
-  sandbox and no approval prompts. In Unrestricted, commands also run as you, so they can use
+  sandbox and no approval prompts. In Unrestricted, commands can use
   anything your account can, including the sign-ins and passwords your computer has saved.
   Chat, Retry from Here (Ctrl+Shift+Z), also on the messages list's menu, makes a new
   chat of the history before one of your messages and opens it with that message in the
@@ -2079,7 +2079,9 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   never for another site. It never changes your Credential Manager, and it never sends
   your sign-in to Muse Code's history or sign-in checks. A `GH_TOKEN` or `GITHUB_TOKEN` you've
   set yourself is used instead. If no sign-in can be found, Settings says so when you turn it
-  on. Know what you're allowing: anything that can use your sign-in can read it,
+  on. A chat on Unrestricted runs outside the sandbox and can already use your own sign-in, so
+  it doesn't need this; with it on, though, `gh` and `git` there use the sign-in this passes
+  instead of your own Git Credential Manager. Know what you're allowing: anything that can use your sign-in can read it,
   so the AI in a Muse Code chat can. Muse Code hides a token it sees in a command's output,
   but not one a command disguises, so only turn this on for work you'd trust the AI to do
   as you on GitHub. To give it less, sign `gh` in with a fine-grained token limited to the

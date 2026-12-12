@@ -10,7 +10,7 @@ from __future__ import annotations
 from .. import chat_permissions, claude_settings, codex_saved_rules
 from ..claude_cli import PERMISSION_MODES, normalize_permission_mode
 from ..sessions import NEEDS_YOU, WORKING
-from ..ui_text import key_name, your_key
+from ..ui_text import MUSE_UNRESTRICTED_REACH, key_name, your_key
 
 #: Codex's sandbox choices, also used by agent-conversation templates.
 CODEX_MODES = [(('read-only', 'on-request'), 'Read-only; asks before allowing changes'),
@@ -94,7 +94,8 @@ class MusePermissions:
         who = {":read-only": "It only reads files, and asks you about anything restricted.",
                ":ask-me": "It asks you before restricted actions.",
                ":auto-review": "An AI reviewer may approve restricted actions without asking you.",
-               ":unrestricted": "Nothing asks you: it has no file sandbox and no approval prompts."}
+               ":unrestricted": ("Nothing asks you: it has no file sandbox and no approval prompts, "
+                                 "and its commands " + MUSE_UNRESTRICTED_REACH + ".")}
         return (f"{who[self._profile()]} Requests are announced even while you read another chat: "
                 f"press {key_name(your_key('Ctrl+Shift+A'))} to review a permission or answer a "
                 "question, or Stop to cancel the turn. The Chat Place keeps no always-allow rules here.")

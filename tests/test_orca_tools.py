@@ -412,3 +412,6 @@ def test_muse_mode_warning_steps_follow_the_apps_own_warning_text():
         # (CI on #701), so the step checks the warning's own words.
         assert all(word in warning or word == "No" for word in step.expect)
         assert trigger in orca_speech.TRIGGERS
+    # The warning's last sentence before the question is what Unrestricted
+    # gives a chat: Orca must be heard reading that far, not just the start.
+    assert "your computer has saved" in steps["muse-mode-unrestricted"].expect
