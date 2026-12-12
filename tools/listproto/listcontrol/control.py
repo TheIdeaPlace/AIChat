@@ -175,9 +175,10 @@ class AccessibleList:
         """The list's label, description, empty and busy texts. Starting to
         be busy empties the list. Held while a menu is over the list, as rows are."""
         if self._holding():
+            starts_busy = bool(state.busy_text) and not self._latest_state().busy_text
             self._queued_state = state
-            if state.busy_text:
-                self._queued = None  # a reload: rows that waited are older than it
+            if starts_busy:
+                self._queued = None  # a new reload: rows that waited are older than it
             return
         self._set_state_now(state)
 
@@ -346,7 +347,9 @@ class AccessibleList:
             return
         if menumode.KNOWN:
             self.menus.menu_mode(menumode.in_menu_mode())  # a missed event, caught
-        release = self._dialog_release() or self.menus.tick()
+        # The focus check at the tick is for native dialogs on Windows; off
+        # Windows a popup menu may leave wx with no focus while it's up.
+        release = (self._dialog_release() if menumode.KNOWN else None) or self.menus.tick()
         if release is not None:
             self._release(release)
         if not self.menus.holding:
