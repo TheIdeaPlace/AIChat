@@ -482,6 +482,38 @@ Decided after bld02's acceptance test (2026-12-11), made for bld03:
 3. **A held row written after a command moved rows** is written by its key, at its new place.
 4. **A re-sort that leaves your row where it was stays silent**, as now.
 
+### The menu hold, redesigned (after the third local fix)
+
+Three rounds of local fixes to when a held row is written after a menu (114fa2c8, 74650ebe,
+822b6c26) each found a new ordering case: the menu bar, F10 with no drop-down, a wx.CallAfter running
+before the menu's command, menu shortcut keys that Windows announces as menus. By the project's rule,
+the review stopped the patching. The hold is now one state machine (`listcontrol/hold.py`, tested
+without a window in `tests/test_hold.py`):
+
+- **Idle**, or **Menu** (updates wait, merged into one). It enters Menu on wx's menu-open (a drop-down,
+  a context menu, or a menu item's shortcut key) or when Windows' menu mode starts (EVENT_SYSTEM_MENUSTART,
+  hooked out of context in `listcontrol/menumode.py`, so a quick F10 then Escape isn't missed).
+- It leaves Menu at the list's next timer tick once every menu and menu mode has ended (Windows delivers
+  WM_TIMER only when no other message waits, so after the menu's command; the command's own update came
+  while still in Menu and is merged, so the list is written once), when a dialog takes the focus (written
+  under it), when a context menu returns (wx has run its command by then), or at the 60-second failsafe.
+- Leaving writes what waited, and the held row too, but only after a real menu (menu mode or a context
+  menu): a menu shortcut key alone doesn't end a hold.
+
+### Step 14 under JAWS (a chat goes while a context menu is open)
+
+Traced in the VM with the WinEvents a screen reader sees (`tools/listproto/vm/trace.ps1`):
+
+- **Windows' own list box** removes the row while the menu is open: focus moves to another row then, and
+  nothing is fired when the menu ends. JAWS reads the new row as the menu ends.
+- **Backing 2** held the removal until after the menu (#826, so a command acts on the row you heard): the
+  menu ended, JAWS re-read the focused row, which was still the chat that went, and then the change came
+  about 50 ms later and was read again. The cause is ours: the hold. The release now happens the moment
+  PopupMenu returns, a few milliseconds after the menu ends, which narrows the race but may not close it.
+  Keeping #826's hold means JAWS may still read the old row first now and then; dropping the hold for
+  context menus would match Windows' list box but loses #826's protection. A question for the owner if
+  bld03 still shows it.
+
 ## Recommendation (as made before the decision)
 
 **Recommended: the list box with rows as objects** (`listbox-rows`): wx.ListBox everywhere, with
