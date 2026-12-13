@@ -338,14 +338,25 @@ STEPS = [
     Step("Claude asks a question", [], trigger="question", expect=["needs you"]),
     # Orca reads the Question box's first line as it lands there.
     Step("answer it", ["ctrl+shift+a"], expect=["Question", "Here's the draft"]),
-    Step("Tab to the choices", ["Tab"], expect=["Keep it as is"],
+    # None of the choices starts chosen (#429): GTK chose the first.
+    Step("Tab to the choices", ["Tab"], expect=["Keep it as is", "not selected"],
          refuse=["your own answer"]),
     # The own answer is a multi-line box now (Enter starts a new line): Tab
     # still reaches it, and leaves it for the Preview box.
     Step("Tab to its own answer", ["Tab"], expect=["your own answer"]),
     Step("Tab out of the answer box", ["Tab"], expect=["Preview", "The Chat Place now runs on Linux"]),
+    # Send Answers with nothing chosen sends nothing (#429): it asks for a
+    # choice and goes back to the first, still unchosen. The probe answers
+    # message boxes at once, so the question itself isn't heard here.
+    Step("Tab to Send Answers", ["Tab"], expect=["Send Answers", "push button"]),
+    Step("Send Answers with nothing chosen, back on the first choice", ["space"],
+         expect=["Keep it as is", "not selected"],
+         refuse=["Answer sent", "Messages in Visual probe"]),
+    # Down chooses the next choice, never the hidden radio button that holds
+    # "nothing chosen" (#429). (GTK's Up from the first choice chooses it.)
+    Step("Down to the next choice", ["Down"], expect=["Shorter"], refuse=["not answered"]),
     # Escape from inside it still answers later.
-    Step("Shift+Tab back to its own answer", ["shift+Tab"], expect=["your own answer"]),
+    Step("Tab back to its own answer", ["Tab"], expect=["your own answer"]),
     Step("answer later, back in the messages", ["Escape"], expect=["Messages in Visual probe"]),
     # Back to it, to answer in your own words over two lines (#591):
     # Enter starts a new line and the dialog stays open (Up reads the first

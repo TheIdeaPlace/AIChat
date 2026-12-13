@@ -2730,7 +2730,8 @@ What each provider offers:
   own answer. When a choice comes with a preview, the Preview box after the questions shows the
   preview of the choice you're on. Send Answers, or Don't Answer. A question with one answer is a
   single Tab stop, on your choice, or on its first choice until you've made one (the arrow keys
-  move between choices); in a question with several answers, each choice is a stop.
+  move between choices); in a question with several answers, each choice is a stop. No choice
+  is made for you: Send Answers with a question unanswered names it and goes back to it.
 - **Claude, a plan:** read it (Read Formatted shows it as a page, by heading), then **Approve**,
   choosing how Claude carries on; **Approve, Don't Start** (Alt+D), when the plan is right but
   you'll build it another day, so Claude stays in plan mode, makes no changes and stops; or

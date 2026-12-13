@@ -6345,8 +6345,10 @@ def _boxes_and_their_controls(parent, sizer):
         later = [handles.index((b.GetHandle(), b.GetId())) for b in boxes
                  if handles.index((b.GetHandle(), b.GetId())) > start]
         end = min(later) if later else len(handles)
+        # Shown ones only: on Linux a hidden radio button holds a question's
+        # "none chosen" (#429), outside the box.
         controls = [c for c in list(parent.GetChildren())[start + 1:end]
-                    if isinstance(c, (wx.RadioButton, wx.CheckBox, wx.TextCtrl))]
+                    if isinstance(c, (wx.RadioButton, wx.CheckBox, wx.TextCtrl)) and c.IsShown()]
         groups.append((box, controls))
     return groups
 
@@ -6373,6 +6375,41 @@ def test_each_question_is_a_group_box_its_options_follow(frame):
         first.SetValue(True)
         fourth.SetValue(True)
         assert first.GetValue() and fourth.GetValue()
+    finally:
+        dialog.Destroy()
+
+
+def test_no_choice_starts_chosen_and_send_asks_for_one(frame, monkeypatch):
+    """GTK can't leave a group of radio buttons with none chosen: each
+    question's first choice came up chosen on Linux, and Send Answers sent it
+    though it was never chosen (#429). A hidden radio button holds "none
+    chosen" there; Windows and the Mac need none."""
+    from thechatplace.ui.dialogs import QuestionDialog
+    dialog = QuestionDialog(frame, "Probe", _Questions())
+    try:
+        singles = [controls for kind, controls, _t in dialog._controls if kind == "single"]
+        assert not any(c.GetValue() for controls in singles for c in controls)
+        if wx.Platform == "__WXGTK__":
+            # One per question with radio buttons, chosen, hidden, and in no
+            # question's controls (so never an answer or a Tab stop).
+            assert len(dialog._unanswered) == len(singles)
+            assert all(r.GetValue() and not r.IsShown() for r in dialog._unanswered)
+            assert not set(dialog._unanswered) & {c for cs in singles for c in cs}
+            assert not set(dialog._unanswered) & set(dialog.tab_stops())
+        else:
+            assert dialog._unanswered == []
+        assert set(dialog.answers().values()) == {""}
+        asked = []
+        monkeypatch.setattr(wx, "MessageBox", lambda text, *a, **k: asked.append(text))
+        ended = []
+        monkeypatch.setattr(dialog, "EndModal", ended.append)
+        dialog._on_send(None)
+        assert asked == ["Choose an answer for: First?"] and ended == []
+        (_k1, first, _t1), _two, _three, (_k4, fourth, _t4) = dialog._controls
+        first[1].SetValue(True)
+        assert not any(r.GetValue() for r in dialog._unanswered[:1])
+        assert dialog.answers()["First?"] == "Blue"
+        assert not fourth[0].GetValue()  # another question's stays unchosen
     finally:
         dialog.Destroy()
 

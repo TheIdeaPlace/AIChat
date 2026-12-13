@@ -4077,6 +4077,7 @@ class QuestionDialog(wx.Dialog):
         self._answer_boxes = []  # the multi-line Other boxes (answer_box_key)
         self._one_line_boxes = []  # the secret ones (shift_enter_in_one_line_box)
         self._previews = {}  # option control -> its preview
+        self._unanswered = []  # GTK's hidden "none chosen" radio buttons (#429)
         self.preview_text = None
         outer = wx.BoxSizer(wx.VERTICAL)
         said = str(getattr(request, "said", "") or "") if said is None else str(said or "")
@@ -4154,6 +4155,20 @@ class QuestionDialog(wx.Dialog):
                 box.Add(other_text, 0, wx.EXPAND | wx.ALL, 4)
                 other_text.Bind(wx.EVT_TEXT, lambda e, o=other: o.SetValue(True)
                                 if e.GetString().strip() else None)
+                if not multi and any(c.GetValue() for c in controls):
+                    # GTK can't leave a group of radio buttons with none
+                    # chosen: the first came up chosen, Orca said so, and
+                    # Send Answers sent it unchosen (#429). As wx does for
+                    # wxRB_SINGLE, a hidden button in the group is chosen
+                    # instead. GTK passes over a hidden one, for the arrow
+                    # keys and for Tab into the group, and it isn't one of
+                    # ``controls``, so it's never an answer or a Tab stop.
+                    # Windows and the Mac start with none chosen and never
+                    # get one.
+                    unanswered = wx.RadioButton(parent_window, label=f"{header}: not answered")
+                    unanswered.SetValue(True)
+                    unanswered.Hide()
+                    self._unanswered.append(unanswered)
                 if not allow_other:
                     controls.remove(other)
                     other.Hide()
