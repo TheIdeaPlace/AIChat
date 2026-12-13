@@ -42,7 +42,9 @@ def test_lab(app, monkeypatch, when):
         frame = kept._frame()
         try:
             seen, result = kept._dialog_under_another(
-                frame, lambda first, loop: dialogs._end_modal_on_top(first, wx.ID_OK, loop), when)
+                frame, (lambda first, loop: dialogs._end_modal(first, wx.ID_OK))
+                if os.environ["TCP_LAB_VARIANT"] == "old" else
+                (lambda first, loop: dialogs._end_modal_on_top(first, wx.ID_OK, loop)), when)
         finally:
             frame.Destroy()
             watchdog.cancel()

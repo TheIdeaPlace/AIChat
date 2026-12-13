@@ -75,3 +75,12 @@ jobs:
           tail -3 out.txt
           echo "WHOLE FILE ok=$ok bad=$bad"
           test $bad -eq 0
+      - name: As the old guard did at the closing moment (ending the first at once) - expected to stick on macOS
+        if: always() && runner.os == 'macOS'
+        shell: bash
+        env:
+          TCP_LAB_RUNS: 5
+          TCP_LAB_VARIANT: old
+        run: |
+          python -m pytest -q -s -p no:cacheprovider tests/test_mac_modal_lab.py -k closing 2>&1 | tail -30 || true
+          echo "OLD exit=${PIPESTATUS[0]}"
