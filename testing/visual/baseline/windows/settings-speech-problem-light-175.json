@@ -481,13 +481,13 @@
    "name": "Recent folders New Session offers",
    "label": "",
    "rect": [
-    339,
-    818,
-    84,
+    341,
+    820,
+    88,
     38
    ],
    "best": [
-    84,
+    88,
     38
    ],
    "depth": 1,
@@ -500,7 +500,7 @@
    "name": "button",
    "label": "C&lear Recent Folders",
    "rect": [
-    431,
+    435,
     818,
     225,
     42
@@ -557,13 +557,13 @@
    "name": "Chats Express shows at most",
    "label": "",
    "rect": [
-    736,
-    870,
-    73,
+    738,
+    872,
+    77,
     38
    ],
    "best": [
-    73,
+    77,
     38
    ],
    "depth": 1,
@@ -595,13 +595,13 @@
    "name": "Claude chats kept open at once",
    "label": "",
    "rect": [
-    317,
-    918,
-    73,
+    319,
+    920,
+    77,
     38
    ],
    "best": [
-    73,
+    77,
     38
    ],
    "depth": 1,
@@ -614,7 +614,7 @@
    "name": "staticText",
    "label": "Hours a Remote Control chat stays online:",
    "rect": [
-    406,
+    410,
     921,
     391,
     31
@@ -633,13 +633,13 @@
    "name": "Hours a Remote Control chat stays online",
    "label": "",
    "rect": [
-    805,
-    918,
-    73,
+    811,
+    920,
+    77,
     38
    ],
    "best": [
-    73,
+    77,
     38
    ],
    "depth": 1,
