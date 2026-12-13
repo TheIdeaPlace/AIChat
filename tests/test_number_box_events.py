@@ -1,0 +1,251 @@
+"""What Windows tells a screen reader as Tab and Shift+Tab move into and out
+of the app's number boxes, with real key presses, against a dialog of
+Windows' own controls built the same way (native_dialog): the app's boxes
+send nothing Windows' own don't. JAWS said a lone "0" after an event only
+the app's sent (#118). These build windows and post keys: run them in the VM
+or CI only."""
+import ctypes
+import os
+from collections import Counter
+
+import pytest
+
+wx = pytest.importorskip("wx")
+
+import win_events  # noqa: E402
+from markers import msaa  # noqa: E402
+from test_ui_hidden import env, frame  # noqa: F401,E402
+from test_ui_shift_enter import shown  # noqa: E402
+from thechatplace import speech  # noqa: E402
+
+UDM_GETBUDDY = 0x046A
+
+
+def _user32():
+    from ctypes import wintypes
+    user32 = ctypes.WinDLL("user32")
+    user32.GetFocus.restype = wintypes.HWND
+    user32.GetForegroundWindow.restype = wintypes.HWND
+    user32.SendMessageW.restype = ctypes.c_ssize_t
+    user32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM,
+                                    wintypes.LPARAM]
+    return user32
+
+
+def kind_of(control) -> str:
+    for cls, kind in ((wx.SpinCtrl, "box"), (wx.CheckBox, "check"), (wx.Button, "button"),
+                      (wx.Choice, "choice")):
+        if isinstance(control, cls):
+            return kind
+    raise AssertionError(f"No native control to compare {control!r} with")
+
+
+def buddy(spin) -> int:
+    """A wx.SpinCtrl's window is the up-down; the edit box is its buddy."""
+    return _user32().SendMessageW(spin.GetHandle(), UDM_GETBUDDY, 0, 0)
+
+
+def focus_handle(control) -> int:
+    """The window Windows gives the focus to for a control."""
+    return buddy(control) if isinstance(control, wx.SpinCtrl) else control.GetHandle()
+
+
+def moves(count: int) -> list:
+    """Tab from the first control to the last, then Shift+Tab back: every
+    box is entered and left both ways."""
+    return ([("Tab", at, at + 1) for at in range(count - 1)]
+            + [("Shift+Tab", at, at - 1) for at in range(count - 1, 0, -1)])
+
+
+def press(key: str) -> None:
+    wx.UIActionSimulator().Char(wx.WXK_TAB, wx.MOD_SHIFT if key == "Shift+Tab" else wx.MOD_NONE)
+
+
+def told(heard, parts) -> list:
+    """A move's events as (which window, object, child id, event). ``parts``
+    names the handles of the boxes it left and reached; any other window is
+    named by its class and text, to be read in a failure."""
+    def named(hwnd):
+        text = ctypes.create_unicode_buffer(64)
+        ctypes.WinDLL("user32").GetClassNameW(ctypes.c_void_p(hwnd), text, 64)
+        return f"{text.value} {window_title(hwnd)[:30]!r}"
+    return [(parts.get(hwnd) or named(hwnd), part, child, event)
+            for hwnd, part, child, event in heard]
+
+
+def of_boxes(events) -> Counter:
+    """The events about a number box's own windows."""
+    return Counter(event for event in events if event[0].startswith(("left ", "reached ")))
+
+
+def walk_app(dialog, controls, watcher) -> list:
+    """Each move's events in the app's dialog, shown as the app shows it and
+    walked from timers, so the keys go through its own event loop. Fails if
+    the dialog isn't in front or a key doesn't land where a person's would."""
+    user32, plan, steps, seen = _user32(), moves(len(controls)), [], {}
+
+    def finish():
+        if dialog.IsModal():
+            dialog.EndModal(wx.ID_CANCEL)
+
+    def begin(tries=20):
+        if user32.GetForegroundWindow() != dialog.GetHandle():
+            if not tries:
+                seen["behind"] = window_title(user32.GetForegroundWindow())
+                return finish()
+            dialog.Raise()
+            wx.CallLater(150, begin, tries - 1)
+            return
+        controls[0].SetFocus()
+        wx.CallLater(300, next_move)
+
+    def next_move():
+        watcher.take()
+        if seen.get("over") or not plan:
+            return finish()
+        press(plan[0][0])
+        arrive(200)
+
+    def arrive(tries):
+        if seen.get("over"):
+            return
+        key, src, dst = plan[0]
+        if user32.GetFocus() != focus_handle(controls[dst]):
+            if not tries:
+                seen["stuck"] = (f"{key} from {controls[src].GetName()!r} didn't reach "
+                                 f"{controls[dst].GetName()!r}: focus is on "
+                                 f"{wx.Window.FindFocus()!r}")
+                return finish()
+            wx.CallLater(25, arrive, tries - 1)
+            return
+        wx.CallLater(300, collect)  # whatever follows the focus change, too
+
+    def collect():
+        key, src, dst = plan.pop(0)
+        parts = {}
+        for control, where in ((controls[src], "left"), (controls[dst], "reached")):
+            if isinstance(control, wx.SpinCtrl):
+                parts[buddy(control)] = f"{where} edit box"
+                parts[control.GetHandle()] = f"{where} up-down"
+        steps.append((key, kind_of(controls[src]), kind_of(controls[dst]),
+                      told(watcher.take(), parts)))
+        next_move()
+
+    wx.CallLater(300, begin)
+    guard = wx.CallLater(90000, finish)
+    try:
+        dialog.ShowModal()
+    finally:
+        seen["over"] = True
+        guard.Stop()
+    if "behind" in seen:
+        _not_in_front(seen["behind"])
+    assert "stuck" not in seen, seen["stuck"]
+    assert not plan
+    return steps
+
+
+def walk_native(kinds, numbers, watcher) -> list:
+    """The same moves in a dialog of Windows' own controls."""
+    from native_dialog import NativeDialog, class_module
+    dialog = NativeDialog(kinds, numbers)
+    try:
+        if not dialog.to_front():
+            _not_in_front(window_title(_user32().GetForegroundWindow()))
+        stops, steps = dialog.stops, []
+        for stop in stops:
+            if dialog.updown(stop):
+                # The same make of control as the app's (comctl32 version 6).
+                assert class_module(stop) == class_module(dialog.updown(stop)) == "comctl32.dll"
+        dialog.focus(stops[0])
+        dialog.run(0.3)
+        for key, src, dst in moves(len(stops)):
+            watcher.take()
+            press(key)
+            assert dialog.run(5, lambda: dialog.focused() == stops[dst]), (key, src, dst)
+            dialog.run(0.3)
+            parts = {}
+            for stop, where in ((stops[src], "left"), (stops[dst], "reached")):
+                if dialog.updown(stop):
+                    parts[stop] = f"{where} edit box"
+                    parts[dialog.updown(stop)] = f"{where} up-down"
+            steps.append((key, kinds[src], kinds[dst], told(watcher.take(), parts)))
+        return steps
+    finally:
+        dialog.close()
+
+
+def window_title(hwnd) -> str:
+    text = ctypes.create_unicode_buffer(256)
+    ctypes.WinDLL("user32").GetWindowTextW(ctypes.c_void_p(hwnd), text, 256)
+    return text.value
+
+
+def _not_in_front(in_front: str):
+    """No focus, so no keys: a failure where the test must run (CI), a skip
+    on a desk where something else has the screen."""
+    why = f"the dialog couldn't come to the front ({in_front!r} is there)"
+    if os.environ.get("CI"):
+        pytest.fail(f"{why}, so nothing was measured")
+    pytest.skip(why)
+
+
+def settings(frame):
+    from thechatplace.ui.dialogs import SettingsDialog
+    dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options(),
+                            clear_recent=lambda: None)
+    return dialog, [dialog.marks_choice, dialog.recent_limit, dialog.clear_recent_btn,
+                    dialog.express, dialog.express_count, dialog.wait_limit,
+                    dialog.online_hours, dialog.remote_control]
+
+
+def backup_schedule(frame):
+    from thechatplace import backup
+    from thechatplace.ui.dialogs import BackupScheduleDialog
+    dialog = BackupScheduleDialog(frame, backup.Schedule("daily", "C:\\Backups", 5))
+    return dialog, [dialog.browse, dialog.keep, dialog.encrypt]
+
+
+def agent_conversation(frame):
+    from thechatplace.ui.dialogs import AgentConversationDialog
+    dialog = AgentConversationDialog(frame, [], ["claude", "codex"], folders=["C:\\G"],
+                                     auto_allowed=True)
+    dialog.mode.SetSelection(1)  # Automatic: the turn limit is on
+    dialog._sync()
+    return dialog, [dialog.mode, dialog.limit, dialog.first]
+
+
+@msaa
+@pytest.mark.parametrize("make", [settings, backup_schedule, agent_conversation],
+                         ids=["settings", "backup-schedule", "agent-conversation"])
+def test_a_number_box_tells_a_screen_reader_no_more_than_windows_own(frame, make):
+    """Every one of the app's six number boxes, entered and left with Tab and
+    with Shift+Tab, from and to another number box, a check box, a button and
+    a choice list as its dialog has them. Any event about the box that a
+    native box didn't send for the same move fails: a value change with no
+    change of number was read as a lone "0"."""
+    from native_dialog import class_module
+    shown(frame)
+    dialog, controls = make(frame)
+    try:
+        for control in controls:
+            assert control.IsEnabled() and control.IsShown(), control.GetName()
+        boxes = [c for c in controls if isinstance(c, wx.SpinCtrl)]
+        assert boxes
+        for box in boxes:
+            assert class_module(buddy(box)) == class_module(box.GetHandle()) == "comctl32.dll"
+        kinds = [kind_of(control) for control in controls]
+        numbers = [box.GetValue() for box in boxes]
+        with win_events.Watcher() as watcher:
+            app = walk_app(dialog, controls, watcher)
+            native = walk_native(kinds, numbers, watcher)
+        assert numbers == [box.GetValue() for box in boxes]  # nothing changed a number
+    finally:
+        dialog.Destroy()
+    extra = []
+    for (key, src, dst, ours), (_key, _src, _dst, theirs) in zip(app, native, strict=True):
+        print(f"{key} from a {src} to a {dst}:\n  app:    {ours}\n  native: {theirs}")
+        more = of_boxes(ours) - of_boxes(theirs)
+        if more:
+            extra.append(f"{key} from a {src} to a {dst}: {sorted(more.elements())}")
+    assert not extra, "Events a native number box doesn't send:\n" + "\n".join(extra)
