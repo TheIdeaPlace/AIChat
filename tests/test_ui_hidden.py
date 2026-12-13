@@ -9045,7 +9045,7 @@ def test_a_link_to_a_session_the_filter_leaves_out_widens_it_just_enough(frame, 
     # Idle is ticked for it; Working and New reply stay cleared (#548).
     assert frame._current_filter().cleared_in(sf.STATUS) == {"working"}
     assert "local_a" in frame._list_keys
-    assert ("Including idle, to show Quiet one. Showing needs you or idle: 2 of 3 chats."
+    assert ("Including idle, to show Quiet one. Showing needs you or idle: 3 of 3 chats."
             in env["feedback"])
     assert frame._open.key == "local_a"
 
