@@ -640,17 +640,20 @@ not a bill.
   opinion, Debate, and Plan and do are ready-made.
 - **Seeing what every chat is doing:** turn on **Express** with View, Express (Alt+V, X). A row at the
   top of the session list says how many chats need you and how many are working; Enter on it lists
-  them, chats that need you first, each with what it's doing and its newest line. Enter opens one, R
-  replies to it in a box named for it, and Escape goes back. View, Sort Express (Alt+V, P) sorts it
-  the same as the session list, or by name, instead. Once it's on, **Ctrl+4** (View, Go to Express)
+  them, in the session list's order, each with what it's doing and its newest line. Enter opens one, R
+  replies to it in a box named for it, and Escape goes back. View, Sort Express (Alt+V, P) gives it
+  an order of its own instead, newest first, say. Once it's on, **Ctrl+4** (View, Go to Express)
   goes to Express from anywhere in the window, and pressed again there goes back to where you were:
   the same chat, on the same message or in the reply box. See "Express" in the README for the rest.
 - **Checking in when you're away:** Session, Remote Control lets you follow a chat started here on
   claude.ai or your phone. It copies the conversation to claude.ai, where it stays. See "Remote
   Control".
 
-Work that runs by itself on a schedule isn't something The Chat Place does yet, even if a command for
-it is in Claude Code's list. The Claude desktop app has scheduled tasks.
+When Claude sets a check for later in a Claude chat on your subscription ("I'll look at the pull
+request again at 2:00 PM", or a `/loop`) or a watch, the chat stays open for it while The Chat
+Place is open, and Claude's answer is announced when the check runs. See "Replying" for what you
+hear, and when a check can't be kept. Scheduling your own prompts, and checks that run while The
+Chat Place is closed, aren't something it does yet; the Claude desktop app has scheduled tasks.
 
 ## Getting more out of Codex
 
@@ -2055,7 +2058,16 @@ Press **Ctrl+N** (File, New Session). It works from anywhere in the window. Then
       because every Fable message would be charged to usage credits. See "Fable and usage
       credits". If a turn would run on a Fable you didn't choose, The Chat Place stops it before
       anything is sent, and says why.
-    - Codex: **Codex's default** (your Codex settings), or one of the models Codex offers. A chat
+      Opus, Sonnet, Haiku and Fable are family names, not fixed models: each always means the
+      newest model of its family, so the model behind it changes when a new one comes out. Once
+      The Chat Place has asked Claude Code for its list (in the background, sending nothing),
+      each name says which model it is currently, such as "Opus (currently Opus 5.5)"; Default
+      says which model your Claude Code setting currently gives. A chat on Opus moves to the next
+      Opus when Claude Code does. To stay on one model, choose a pinned version, such as Opus
+      4.8, in About models (below): it stays the same when newer ones come out.
+    - Codex: **Codex's default** (your Codex settings), or one of the models Codex offers. Unlike
+      Claude's family names, each Codex model in the list is one exact model, such as GPT-6.2 Sol,
+      so it has no "currently": a newer model appears as an entry of its own. A chat
       on Codex's default uses whatever that is at each turn, so it moves with it if it changes. The
       list loads in the background; if it can't be loaded, Codex's default is still there.
       For which model suits which task, see [Choosing a model in Codex](https://github.com/TheIdeaPlace/AIChat/blob/main/docs/codex-model-guide.md).
@@ -2063,9 +2075,13 @@ Press **Ctrl+N** (File, New Session). It works from anywhere in the window. Then
       requests; before your first, only its configured model. Change Model (Chat, Chat Settings)
       changes it later.
 - **Effort:** how hard the AI thinks.
-    - Claude: Default (your Claude Code setting), Low, Medium, High, Extra high or Max. Models that
-      don't support effort levels ignore it. Change Effort (Chat, Chat Settings) changes it later,
-      from the next turn.
+    - Claude: Default (your Claude Code setting), Low, Medium, High, Extra high or Max; once
+      Claude Code's list is read, only the levels the chosen model takes, or "Not offered for
+      this model". When you choose another model, Effort keeps its level if the new model takes
+      it; if not, Effort goes back to Default and you hear why ("Effort changed to Not offered
+      for this model: Haiku 4.5 doesn't offer Max."). It doesn't go back to your earlier level
+      when you return to a model that takes it: choose it again. Change Effort (Chat, Chat
+      Settings) changes it later, from the next turn.
     - Codex: **Codex's default**, or one of the efforts the chosen model supports. Change Effort
       (Chat, Chat Settings) changes it later, from the next turn.
     - Copilot: Copilot's own setting.
@@ -2079,6 +2095,14 @@ Press **Ctrl+N** (File, New Session). It works from anywhere in the window. Then
     - Copilot: agent mode or plan mode. See "Copilot plan mode".
 - **Chat Options** (Alt+H), for Claude and Codex: instructions for this chat and more folders the
   AI may work in, and for Claude an agent to run the chat as (Run as agent) and an output style. See "Chat options" below.
+- **About models** (Alt+L), after Model: the chosen provider's models, with what each is for,
+  its version, the effort levels it takes and, on API credits, its price. Arrow through the
+  list; the details are in a read-only box below it. **Use selected model** chooses the model
+  you're on; **Close** or Escape leaves Model as it was. For Claude it also lists Claude Code's
+  older, pinned versions, such as Opus 4.8, which stay the same when newer ones come out;
+  choosing one adds it to Model. **Refresh model list** asks again without sending anything.
+  Copilot lists its models only when a chat starts, so before your first Copilot chat only its
+  configured model is there.
 - **About permissions:** a note on what the choices mean for the chosen provider.
 - **First message:** what you'd like the AI to do.
 
@@ -2319,6 +2343,44 @@ running ("Still running in the background: Windows build"), but the turn stays o
 finishes, Claude carries on by itself, and its next answer is announced as usual. While Claude is
 waiting, what you send goes to it at once instead of being queued. Stop ends the turn and the
 background work with it.
+
+Claude can also set a check for later: "I'll look at the pull request again at 2:00 PM", a `/loop`,
+or a watch on a command's output. In a Claude chat on your subscription, the chat stays open for it
+while The Chat Place is open. You hear the reply and what's next ("Scheduled check at 2:00 PM", or
+"Scheduled check at 1:30 PM, and every 30 minutes after that"). The chat's row stays working,
+with "next check at 2:00 PM" (or "watching: Watch PR 749") as its detail, and Turn Status
+(Ctrl+Shift+T) and Properties (Alt+Enter) say each check that's waiting. At that time Claude
+starts by itself, the row says it's working, and its answer is announced like any reply, with
+"scheduled check" before it: "PR 749, scheduled check: The checks passed." The finished sound
+plays, and a notification appears if The Chat Place isn't in front. If the check needs your
+permission, it asks as any turn does and waits for you, however long that takes; nothing is
+answered for you. Once nothing more is waiting, the chat closes as usual. What you send meanwhile
+goes to Claude at once, and the checks stay set.
+
+Each check is held to the same rules as a message you send: the same sign-in, never an API key in
+your environment, and never usage credits unless you said yes for that message, as Send asks. If
+one of those is wrong when a check starts, it's stopped and you hear why.
+
+A check isn't kept, and you hear which ones won't run when Claude's reply ends, when:
+- the chat is on API credits: "This chat ends when Claude's reply does, so the check Claude set
+  for 2:00 PM won't run";
+- as many chats as Settings allows are already waiting for checks (3 at first; see "Settings");
+- it's more than 7 days away: "That's more than 7 days away, too long to keep the chat open, so
+  the check Claude set for 2:00 PM on Thursday, December 10 won't run."
+
+A repeating one is said by how often ("the repeating check Claude set to run every 30 minutes"),
+and a watch by what it watches ("the watch Claude started (Watch PR 749) stops"). Stop ends the
+chat's checks too, and says so first: "Stopping ends the check Claude set for 2:00 PM too." There's
+no stopping one check alone; ask Claude to cancel it. Taking a folder away from a waiting chat in
+Chat Options stops it at once, and its checks with it, so the folder can't be reached; you hear
+"stopped for its new chat options" and which checks won't run. Taken away while Claude is still
+answering, the chat ends with that answer instead of waiting. Other changes to its settings count
+once its checks end, or after Stop. Hide, Delete and Put Files Back don't work on a waiting chat:
+they say "That chat is waiting for a check Claude set. Stop ends it." Quitting asks first, as it does when work is
+running: "1 chat is waiting for checks Claude set, which won't run if you quit. Quit anyway?", with No as the
+default. The line saying which checks won't run stays after that reply, with the date, in the
+messages list, in the full message and in exports, so it's there when you come back to the chat;
+Copy Message leaves it out. Checks only run while The Chat Place is open.
 
 To end just one piece of background work and keep the turn, choose
 **Chat, Stop Background Task**, just below Stop Running Turn. It's available while the loaded Claude chat has background work running. It lists each
@@ -3126,6 +3188,18 @@ first, it starts with the provider's name or "You". Either way, typing a letter 
 longer jumps to a title starting with it. **Ctrl+F** still finds a chat by its title or folder,
 whichever columns you show.
 
+### Choosing what each message says
+
+**View, Message List Columns** (Alt+V, U) does the same for the messages list, with the same
+dialog and keys. Its columns are **Who** (You, the provider's name, or a tool), **Message**,
+**Cost** (what a reply on API credits cost) and **Time** (when it was sent: "3:42 PM" today,
+"Dec 2, 3:42 PM" before). Who, Message and Cost are read at first, which is how each message has
+always read; Time is read once you add it. Remove Who to hear only the messages, or move Cost to
+the top to hear each reply's cost first. Message can be moved but not removed. In a Codex chat a
+message's time is when its turn started, the only time Codex gives, so a prompt and its reply
+show the same time. Your choice is remembered, and a subagent's conversation and Find (F3) read
+messages the same way.
+
 ### Groups
 
 A group collects related chats, such as everything for one project or everything you're
@@ -3251,6 +3325,15 @@ setting moves straight to it.
 - **Clear Recent Folders** (Alt+L) asks first, with No as the default, and then clears the list
   at once: Cancel in Settings doesn't bring it back. A folder comes back when a chat works in it
   again.
+- **Claude chats kept open at once** (no access key; Tab to it): how many Claude chats can stay
+  open waiting for a check Claude set, or online for Remote Control, 3 at first, up to 20; 0 keeps
+  none open. Each one keeps its own copy of Claude Code running, about 250 MB of memory. A chat
+  past the limit ends with its reply: you hear which checks won't run, and a Remote Control chat
+  goes offline. A chat with a check Claude set takes the place of one that's only online, which
+  goes offline. It counts for the next chat that asks. See "Replying" and "Remote Control".
+- **Hours a Remote Control chat stays online** (no access key; on the same row, Tab to it next):
+  how long a chat stays online after each turn, 3 at first, 0 to 24. 0 keeps none online after a
+  turn. A change counts at once, for chats already online too. See "Remote Control".
 - **Turn on Remote Control for The Chat Place's sessions** (Alt+U): Claude chats started here
   only, and off at first. It counts from each chat's next turn. Session, Remote Control can set one
   chat on or off instead (see "Remote Control").
@@ -3567,7 +3650,11 @@ one computer opens the chat only on that computer.
 Remote Control is for Claude chats started here. It lets you keep an eye on one when you're away
 from your computer, on claude.ai or in the Claude app on your phone. Turn it on with Session, Remote
 Control, or from the chat's menu. Its line in the session list then says "Remote Control", and
-Session, Remote Control copies the chat's claude.ai address.
+Session, Remote Control copies the chat's claude.ai address. On claude.ai and in the Claude app,
+the chat's name ends in "(The Chat Place)", such as "PR 118 (The Chat Place)", so you can tell it
+from a Claude desktop app chat there. Its title here doesn't change. A chat that was already on
+Remote Control before 0.6.7 keeps the name it had there: claude.ai names a chat the first time it
+goes on Remote Control.
 
 **What you can do today:**
 
@@ -3577,11 +3664,29 @@ Session, Remote Control copies the chat's claude.ai address.
   instead of at your computer, and it can ask again later in the same answer, as often as it
   needs. Whichever place you answer first counts, and the other one stops waiting.
 - Type to Claude there while it's working.
+- Start a new message from your phone or claude.ai after Claude has answered. The chat stays
+  online for 3 hours after each turn. Claude answers your message here, and The Chat Place
+  announces the reply: "PR 118 replied over Remote Control." The chat's line in the session list
+  says until when it's online ("Remote Control, online until 9:30 PM"), and so do Turn Status
+  (Ctrl+Shift+T) and Properties (Alt+Enter). Each turn starts the 3 hours again.
+
+**When it goes offline:**
+
+- When its time is up. Settings, "Hours a Remote Control chat stays online", sets how long
+  (0 to 24 hours; 0 keeps none online after a turn).
+- When you turn Remote Control off for it, in Session, Remote Control or in Settings.
+- When you press Stop on it, quit The Chat Place, or install an update. Being online doesn't
+  hold up quitting; nothing asks first.
+- When the computer sleeps or The Chat Place isn't open. Keep both going while you're away.
+- When too many chats are kept open already. Settings, "Claude chats kept open at once", sets
+  how many (3 at first). A chat over the limit goes offline after its turn, as before. A chat
+  with a check Claude set takes the place of one that's only online, which goes offline.
+
+Once it's offline, the chat shows as offline on claude.ai until you send your next message from
+The Chat Place. Anything Claude started in it, such as a server, ends when it goes offline.
 
 **What you can't do yet:**
 
-- Start a new message from your phone. Once Claude finishes answering, the chat shows as
-  offline on claude.ai until you send your next message from The Chat Place.
 - See the chat from another computer's copy of The Chat Place. The chat lives on the
   computer that started it; claude.ai is how you reach it from elsewhere.
 - Read a chat on another computer from here. Its conversation is only on claude.ai and in
@@ -3589,7 +3694,10 @@ Session, Remote Control copies the chat's claude.ai address.
 
 **Good to know:** turning Remote Control on copies the conversation to claude.ai, and it stays
 there even if you turn Remote Control off or delete the chat here (you can archive it on
-claude.ai). While Claude is working, anyone signed in to your Claude account can type into it.
+claude.ai). While the chat is online, anyone signed in to your Claude account can type into it.
+A message from there is checked as one you send here is, and it never runs on an API key. It
+never goes on usage credits either: if your plan's allowance has run out, The Chat Place ends that
+turn and says why, since there's nobody here to say yes.
 Settings can turn Remote Control on for all Claude chats started here; then a chat's line
 says so once it has connected.
 
@@ -3606,11 +3714,12 @@ Remote Control), and the other computer has to be awake.
 
 - **A message from another chat shows as "From"** and that chat's name, not as something you
   typed, and it's announced. One that arrives while Claude is working shows up when it does.
-- **A chat started here only takes messages while Claude is working in it.** Between turns it
-  shows as offline, and a message sent to it then may not reach it. An answer to a message
-  your chat sent reaches your chat only if it arrives while Claude is still working there;
-  once that turn has ended, the other chat's answer is turned away. A chat in the Claude
-  desktop app or a terminal keeps running between turns instead.
+- **A chat that's offline can't take a message.** A chat started here is running while Claude
+  is working in it. After its turn it stays online only if Remote Control is on for it, for
+  3 hours at first (see Remote Control, above). Without Remote Control it's offline as soon
+  as its turn ends. A message sent to a chat that's offline may not reach it, and an answer
+  to a message your chat sent is turned away if your chat has gone offline by then. A chat in
+  the Claude desktop app or a terminal keeps running between turns instead.
 - **Other chats find yours by its name.** A chat started here keeps the same name every turn,
   so rename it (F2) to something easy to ask for.
 - **A message from another chat isn't you.** Claude treats it as information, not as your

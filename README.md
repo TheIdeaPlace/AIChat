@@ -153,15 +153,15 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   the end of the chat and the session list's Last message column: yours or the AI's, whichever
   came last. The status bar says "Express, 7 chats". The reply box's place says "Press R to
   reply to the chat you're on."
-- **Sort Express.** **View, Sort Express** (Alt+V, P) puts Express's rows in its own order, apart
-  from the session list's: **Needs You First** (then working, then the rest, newest first in
-  each; the order at first), **Same as the Session List**, or **By Name**. The order doesn't
-  change which chats are in Express: they're the ones with the newest activity, and the one
-  you're on.
+- **Sort Express.** **View, Sort Express** (Alt+V, P) sorts Express **Same as the Session List**
+  at first, so it follows the order chosen in View, Sort Sessions. It can have its own order
+  instead, any of the session list's: **By Status** (needs you, then working, then the rest),
+  **Newest First**, **Oldest First**, **By Title** or **By Folder**. The order doesn't change
+  which chats are in Express: they're the ones with the newest activity, and the one you're on.
 - **In Express**, Up, Down, Home and End move between the chats. **Enter** opens that chat, as
   Enter on it in the session list does. **Shift+Enter** reads its whole latest reply (the row
-  shows only the start of it; with Settings reading whole messages in the list, a screen reader
-  hears more). **Ctrl+C** copies that reply. **Alt+Enter** shows the chat's Properties. **Escape**
+  has only the start of it; with Settings reading whole messages in the list, the row has more
+  of it, about the first 1,000 characters). **Ctrl+C** copies that reply. **Alt+Enter** shows the chat's Properties. **Escape**
   goes back to the session list, on the Express row; Express stays in the messages until you open
   a chat, and Enter on its row comes back to it, in order again.
 - **Go to Express.** **View, Go to Express** (Ctrl+4, Cmd+4 on a Mac) opens Express from anywhere
@@ -217,6 +217,14 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   **whole message** as words on one line (headings and list items as sentences, and each code block
   as what it is: "Code block, Python, 14 lines"; marks such as stars,
   underscores, pipes and backticks stay in a tool row's command).
+  **View, Message List Columns** (Alt+V, U) chooses what each row says and in what order, as
+  Session List Columns does for sessions. The columns are **Who** (You, the provider's name, or
+  a tool), **Message**, **Cost** (on a chat on API credits, what each reply cost) and **Time**
+  (when it was sent: "3:42 PM" today, "Dec 2, 3:42 PM" before; in a Codex chat, when the
+  turn started, as that's the time Codex gives). Who, Message and Cost are shown
+  at first; Time isn't until you add it. Take Who away to hear only the messages, or move Cost
+  to the top to hear each reply's cost first. Message can be moved but not removed. The choice
+  is remembered, and it's used in a subagent's conversation and by Find (F3) too.
   On screen it's cut off at the list's edge, and a
   row shows at most 40,000 characters; its accessible name is whole. Settings,
   Reading messages turns that off, for just the first line, without its markdown marks. While a
@@ -468,6 +476,28 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   effort and mode when they aren't the defaults ("on Opus at high effort, plan mode"). For desktop app and terminal sessions these are set
   in Claude or the terminal, and the items say so. If that first message never reaches Claude (Claude Code not signed in, say), it goes
   back into the reply box and Send starts the session again.
+- **Which version each model is.** New Session asks Claude Code for its model list in the
+  background, which sends nothing and costs nothing. Opus, Sonnet, Haiku and Fable are family
+  names, each always the newest model of its family, so once it has the list each says which model
+  it is currently ("Opus (currently Opus 5.5)"); a chat on Opus moves to the next Opus when Claude
+  Code does. Codex's and Copilot's lists are exact models, so theirs have no "currently". Effort
+  offers only the levels the chosen model
+  takes; a model with no effort setting says "Not offered for this model". Choosing another model
+  keeps the level if the new model takes it; otherwise Effort goes back to Default, says so ("Effort
+  changed to …"), and stays on Default if you then return to a model that takes your earlier
+  level. If Claude Code can't
+  be asked, the choices are as above. An API-credits chat's list is asked for with its API key.
+- **About models** (Alt+L, after Model in New Session, Continue Here and Codex's and Copilot's
+  versions of them) lists the chosen provider's models, with what each is for, its version, the
+  effort levels it takes and, on API credits, its price. Arrow through the list; the details
+  are in a read-only box below it. **Use selected model** chooses the model you're on;
+  **Close** or Escape leaves Model as it was. For Claude the list also has Claude Code's older,
+  pinned versions (Opus 4.8, say), which stay the same when newer ones come out; choosing one adds
+  it to Model. Fable's pinned versions follow the same plan rule as Fable. **Refresh model list**
+  asks again without sending anything: Claude Code, a fresh Codex connection, or the models
+  Copilot offered your latest Copilot chat (Copilot lists its models only when a chat starts).
+  List status says where the list came from and when. A failed refresh keeps the list there
+  was; if the model you chose is no longer offered, Start asks you to choose another.
 - **Where a new session works.** The Folder box starts at the folder used most recently,
   and its list (Up and Down Arrow on Windows, or open it with Alt+Down Arrow) is every folder
   your sessions have used, The Chat Place's and the desktop app's, newest first: a worktree
@@ -477,7 +507,10 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   or not, takes it off the list, and the next folder takes its place; a folder you've taken off
   comes back once a session works in it again. Delete still edits a folder you're typing.
   Settings (Ctrl+Comma) sets how many recent folders the list offers (20 at first; 0 for none)
-  and has Clear Recent Folders (Alt+L), which asks first and then takes them all off.
+  and has Clear Recent Folders (Alt+L), which asks first and then takes them all off. Just below,
+  it sets how many Claude chats can stay open at once for checks Claude sets for later or to stay
+  online for Remote Control (3 at first, up to 20; 0 for none; #749, #118), and how many hours a
+  Remote Control chat stays online after each turn (3 at first; #118), on the same row.
   Browse (Alt+B) still opens a folder dialog. **From GitHub** (Alt+G) lists your
   repositories with `gh repo list` (the GitHub CLI's own sign-in; The Chat Place keeps no token)
   and says how many there are, or in the list why it couldn't get them. Type to filter, or type
@@ -708,7 +741,8 @@ question, cost setting and API-credit labels also apply to Codex:
   API credits" for Codex) in its Charged to column, and its Cost column says what it has spent.
   Each reply in it ends with what that reply cost, in the words that were said: "Cost: 19
   cents", "Cost: an estimated 3 cents" for Codex, or "Cost: unknown, 12,400 tokens" for a model
-  with no known price. It's at the end of the reply's line in the messages list and the last line
+  with no known price. It's at the end of the reply's line in the messages list (or the start,
+  with View, Message List Columns) and the last line
   of the full message (Enter) and its formatted page, whether or not Settings has the cost said.
   It's kept with the chat in The Chat Place's own store (the newest 500 replies), never in Claude
   Code's or Codex's files, so it survives a restart (#692). Copy leaves out the cost line;
@@ -1849,10 +1883,27 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   **Session, Remote Control** turns it on or off for one session (or back to the Settings
   default). It's never on in a chat on API credits, whatever Settings says; there Session,
   Remote Control says it isn't available. A session on Remote Control can be reached from
-  claude.ai and your other devices
-  while one of its turns is running: each turn is its own Claude Code process, so between turns
-  it shows as offline. The same Remote Control session is joined every turn, and Session, Remote
-  Control copies its claude.ai address. Turning it on copies the conversation to claude.ai,
+  claude.ai and your other devices while a turn runs, and for a while after it (#118): its
+  Claude Code process is kept open, idle, for the hours Settings says ("Hours a Remote Control
+  chat stays online", 3 at first, 0 to 24; 0 keeps none online), counted again from the end of
+  every turn. A change to the hours counts at once for a chat already online. A message sent to it from claude.ai or the Claude app meanwhile
+  runs here as a turn of its own, checked as one you send is (never on an API key, never on
+  usage credits), and its reply is announced as "<chat> replied over Remote Control". While it's
+  online its row is idle and says "Remote Control, online until 9:30 PM", and Turn Status and
+  Properties say so too. A chat kept online takes one of the places Settings allows for chats
+  kept open ("Claude chats kept open at once", 3 at first); with none free, it goes offline
+  after its turn as before, and a chat with a check Claude set takes the place of one that's only
+  online, which goes offline. Turning Remote Control off for it, in Session, Remote Control or
+  Settings, takes it offline at once, and so does Stop; quitting or installing an update takes every chat offline without asking. Anything
+  Claude started in the chat (a dev server, say) ends when it goes offline, as the process's
+  job ends it. The computer has to stay awake, with The Chat Place open. After that, it shows as
+  offline until its next turn. The same Remote Control session is joined every turn, and
+  Session, Remote Control copies its claude.ai address. Its name there is the chat's title with
+  " (The Chat Place)" added (`claude_cli.remote_control_name`), so a list of Remote Control
+  sessions can tell it from a desktop app session: Claude Code reports both with the same origin
+  and has no tag for it. claude.ai takes the name when the Remote Control session is made and
+  keeps it when it's joined again (checked with Claude Code 2.1.331), so a chat already on Remote
+  Control before 0.6.7 keeps its old name there. Turning it on copies the conversation to claude.ai,
   where it stays (turning Remote Control off, or deleting the session, doesn't remove it;
   archive it on claude.ai). While a turn runs, anyone signed in to your account on claude.ai
   can type into it or answer its questions; a question answered there is cleared here.
@@ -1868,11 +1919,14 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   Remote Control on. A message from another session shows in the messages list as **From** and the
   session's name ("From Mac Hub: ..."), not as something you typed, and it's announced in
   any open session. Other sessions reach a Chat Place session by its title, which stays the
-  same every turn, so rename it to something they can find. A Chat Place session only takes
-  messages during one of its turns: between turns it's offline, and a message sent to it then
-  may not reach it. An answer to a message it sent arrives only while that turn is still
-  running; after it ends, the answer is turned away. A chat on another computer can't be read
-  from here; only what its Claude sends back.
+  same every turn, so rename it to something they can find. A Chat Place session's Claude Code
+  process is there to take a message during one of its turns, and after a turn only while
+  Remote Control keeps it online (above; 3 hours at first). Once it's offline, a message sent
+  to it may not reach it, and an answer to a message it sent is turned away (`ENOINBOX`, seen
+  when the process had ended with its turn). Whether another session's message starts a turn
+  in a chat that's only online hasn't been tested: #118's tests cover messages from claude.ai
+  and the Claude app. A chat on another computer can't be read from here; only what its Claude
+  sends back.
 
 ### What AI knows about you
 
@@ -2145,8 +2199,9 @@ kept in `keys.json`. The user guide's "Changing keyboard shortcuts" has the deta
 | Anywhere | Ctrl+Shift+U | Usage and context: a list of how full the context is, and each plan limit |
 | Anywhere | Alt+V, H | Show Sessions: choose which sessions are listed |
 | Anywhere | Alt+V, C | Session List Columns: choose what each session's line says, and in what order |
+| Anywhere | Alt+V, U | Message List Columns: choose what each message's line says (who sent it, the message, its cost, its time), and in what order |
 | Anywhere | Alt+V, X | Express on or off: one row at the top of the session list with what every chat is doing |
-| Anywhere | Alt+V, P | Sort Express: needs you first, the same as the session list, or by name |
+| Anywhere | Alt+V, P | Sort Express: the same as the session list, or any order the session list has |
 | Express | Enter, Shift+Enter, R | Open that chat; read its whole latest reply; reply to it in a box named for it |
 | Express | Ctrl+C, Escape | Copy the chat's latest reply; back to the session list, on the Express row |
 | Anywhere | Ctrl+Shift+N | Continue the selected (or loaded) chat from the desktop app, a terminal or another app here, as a copy |
@@ -2408,6 +2463,58 @@ queued unless you steer it (Ctrl+Alt+Enter). The answer to a steered message goe
 may not be read out until later.)
 Something meant to run indefinitely, such as a development server, would keep the turn open until
 you press Stop, so ask Claude to start long-running servers in a terminal of your own.
+Claude's timers and watches are different again (#749): a `CronCreate` ("check again at 2 PM"),
+`ScheduleWakeup` (`/loop`) or `Monitor` isn't a running task, so #161 can't see it. (In Claude
+Code 2.1.331 a Monitor's task is listed as `local_bash`, not ambient, so it does keep the turn open
+as background work; one listed as *ambient* is kept only while it's listed.) The runner records
+each top-level call once its result comes back without an error (`CronDelete` removes a job by the
+id CronCreate's result named; a ScheduleWakeup replaces the last one, and `stop` ends it, its time
+read from the result's "(in 97s)", as Claude Code rounds the delay up to a whole minute; a Monitor
+that leaves the background list has ended; a turn Claude Code starts for a timer, `command_lifecycle`
+with a `wakeup_source` of `schedule_wakeup` for a CronCreate or `loop_wakeup` for a ScheduleWakeup,
+means the one due by then ran) as `pending_waits`, with a `waits` event after each change.
+**Keeping the process open (Part 2).** A Claude turn on the subscription that's answered and idle,
+with no background work but with waits due within 7 days (`scheduled_waits.MAX_HOLD_DAYS`; a
+watch only while it's listed; a repeating timer until Claude Code's 30-day expiry), isn't closed:
+`_end_or_wait` says "scheduled", and the turn waits, "waiting for a scheduled check", for as long as
+something holds it, up to Settings' limit on chats kept open at once (3 at first,
+`SpeechSettings.wait_limit`, shared through `scheduled_waits.WaitSlots`). The reply is said then,
+with what's next ("Scheduled check at 2:00 PM"), and the row's detail is "answered, next check at
+2:00 PM" (or "watching: …"); Turn Status and Properties say each wait. When Claude Code starts a
+turn by itself, `command_lifecycle` `started` becomes a `woke` event: the row says it's working,
+and its answer is said as "Title, scheduled check: …", with the finished sound and a notification.
+That turn's own `system/init` gets every check a sent turn's does (`source_problem` on
+`apiKeySource`, Fable), and usage credits are checked against the last rate-limit report and never
+allowed for it (a yes was for one message); a problem ends the process and says why, and nothing
+goes back to the reply box. A permission it asks for waits for you, however long. Each answer
+Claude gives by itself while a turn is kept open (a check's, a watch's news, a background agent's
+follow-up) is said as it comes, not only the last. What you send meanwhile goes straight in, as
+with background work. Once nothing holds it, the process closes as before; one-time waits whose
+time passed 10 minutes ago with no wake stop holding it, checked by a timer. API-credit chats
+never keep waits: a process has one reservation and one `--max-budget-usd`, so a wake couldn't
+be given a fresh, checked budget. Stop ends the process and every wait, saying first "Stopping
+ends the check Claude set for 2:00 PM too."; quitting adds "1 chat is waiting for checks Claude
+set, which won't run if you quit." to the "Work is running" question (its answers and default
+unchanged), and Help, Check for Updates says the same in its question instead of waiting for them.
+A one-time check found past its time with no wake gets one more 10-minute grace, from then,
+before the chat stops waiting, as Claude Code fires a timer late after the computer sleeps.
+Settings changes that count "from the next turn" say that a chat kept open keeps its old settings
+for its checks, and what's sent before they end, until Stop.
+**Saying what won't happen.** When a wait can't be kept (an API-credit chat, the limit reached),
+the window says, once per turn, after however the turn ended: "This chat ends when Claude's reply
+does, so the check Claude set for 2:00 PM won't run." One more than 7 days away is said with the
+reply instead ("That's more than 7 days away, too long to keep the chat open, so …"), and a chat
+that was kept open and then ended (Stop, quitting, Claude Code exiting, a check that never came)
+says "This chat stopped waiting, so …". A one-time timer's time is worked out from its cron
+expression in local time, or from the wakeup's result; one whose time passed with no wake seen may
+never have fired, so it's still named. A repeating one is named in plain words ("the repeating
+check Claude set to run every 30 minutes"), never as cron text, and a watch by its description
+("the watch Claude started (Watch PR 749) stops"). The notification gives the reply's first
+sentence and then the line, so a long reply can't push it out. The line is kept after that reply,
+with the date even for a time today (by its message id, in The Chat Place's own store as
+`reply_notes`, never in the transcript), so the messages list, the full message, Find and exports
+show it later; Copy Message leaves it out. If the turn waited for background work, the line comes
+when the turn ends, with the chat's name.
 **Chat, Stop Background Task** (just below Stop Running Turn) ends one of them and keeps the turn: it's available while the
 loaded Claude chat has background work, lists each piece with how long it has run ("Windows
 build, running 3 minutes"), asks Yes or No (No first) naming the one chosen, and says "Stopped

@@ -727,3 +727,23 @@ def test_closing_a_conversation_stops_its_timer_first(frame, env):
     timer = dialog.timer
     dialog.Destroy()
     assert not timer.IsRunning()
+
+
+def test_a_subagents_conversation_reads_the_chosen_message_columns(frame, env, monkeypatch):
+    # View, Message List Columns (#845) applies in a subagent's conversation too.
+    _session_with_subagent(frame, env)
+    frame.speech.message_fields = ["message"]
+    opened = {}
+
+    def show_chat(dialog):
+        opened["rows"] = list(dialog.list.GetStrings())
+        return wx.ID_CANCEL
+    monkeypatch.setattr(frame, "_show_subagent_chat", show_chat)
+
+    def act(page):
+        page.activate()
+        assert pump(lambda: opened)
+    _lists_dialog(frame, monkeypatch, act)
+    frame.on_subagents()
+    assert opened["rows"] == ["Review the branch against main.",
+                              "Two problems found. Details follow."]

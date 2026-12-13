@@ -176,6 +176,11 @@ def _default_fields() -> List[str]:
     return list(DEFAULT_FIELDS)
 
 
+def _default_message_fields() -> List[str]:
+    from .message_columns import DEFAULT_MESSAGE_FIELDS
+    return list(DEFAULT_MESSAGE_FIELDS)
+
+
 def _default_express_fields() -> List[str]:
     from .sessions import DEFAULT_EXPRESS_FIELDS
     return list(DEFAULT_EXPRESS_FIELDS)
@@ -235,6 +240,9 @@ class SpeechSettings:
     #: The session list's columns, in the order each row reads them (View,
     #: Session List Columns, #134): ids from ``sessions.FIELD_IDS``.
     session_fields: List[str] = field(default_factory=_default_fields)
+    #: The messages list's columns, in the order each row reads them (View,
+    #: Message List Columns): ids from ``message_columns.MESSAGE_FIELD_IDS``.
+    message_fields: List[str] = field(default_factory=_default_message_fields)
     #: One-time Provider-column upgrade (#184). Save this even if the user
     #: removes Provider, so later starts respect that choice.
     provider_column_added: bool = True
@@ -250,6 +258,16 @@ class SpeechSettings:
     last_run_version: str = ""
     #: How many recent folders New Session offers (#215); 0 offers none.
     recent_folder_limit: int = 20
+    #: How many Claude chats may stay open at once for the checks Claude set
+    #: for later (#749), or to stay online for Remote Control (#118): the
+    #: rest end with the reply, saying which checks won't run. 0 keeps none
+    #: open. Default in ``scheduled_waits.DEFAULT_WAIT_LIMIT``.
+    wait_limit: int = 3
+    #: How many hours a chat on Remote Control stays online after each turn
+    #: (#118), so a message sent from claude.ai or the Claude app starts a
+    #: turn. 0 keeps none online between turns. Default in
+    #: ``scheduled_waits.DEFAULT_ONLINE_HOURS``.
+    online_hours: int = 3
     #: Claude connected tools that new chats start without and that are never
     #: warned about (Connected Tools, Turn Off for New Chats). The server names.
     mcp_off_for_new_chats: List[str] = field(default_factory=list)
@@ -302,8 +320,8 @@ class SpeechSettings:
     express_count: int = EXPRESS_COUNT_DEFAULT
     #: Express's own columns, ids from ``sessions.EXPRESS_FIELD_IDS``.
     express_fields: List[str] = field(default_factory=_default_express_fields)
-    #: View, Sort Express: one of ``express.ORDER_VALUES``, needs you first
-    #: unless chosen.
+    #: View, Sort Express: one of ``express.ORDER_VALUES``, the same as the
+    #: session list unless chosen (#848).
     express_order: str = field(default_factory=_default_express_order)
 
     def includes_codex(self) -> bool:
@@ -404,6 +422,16 @@ class SpeechSettings:
         limit = raw.get("recent_folder_limit", RECENT_LIMIT)
         settings.recent_folder_limit = limit if isinstance(limit, int) \
             and not isinstance(limit, bool) and 0 <= limit <= RECENT_MAX else RECENT_LIMIT
+        from .scheduled_waits import DEFAULT_WAIT_LIMIT, MAX_WAIT_LIMIT
+        waits = raw.get("wait_limit", DEFAULT_WAIT_LIMIT)
+        settings.wait_limit = waits if isinstance(waits, int) \
+            and not isinstance(waits, bool) and 0 <= waits <= MAX_WAIT_LIMIT \
+            else DEFAULT_WAIT_LIMIT
+        from .scheduled_waits import DEFAULT_ONLINE_HOURS, MAX_ONLINE_HOURS
+        hours = raw.get("online_hours", DEFAULT_ONLINE_HOURS)
+        settings.online_hours = hours if isinstance(hours, int) \
+            and not isinstance(hours, bool) and 0 <= hours <= MAX_ONLINE_HOURS \
+            else DEFAULT_ONLINE_HOURS
         from .claude_mcp import is_safe_server_name
         names = raw.get("mcp_off_for_new_chats")
         settings.mcp_off_for_new_chats = list(dict.fromkeys(
@@ -447,6 +475,8 @@ class SpeechSettings:
         from .sessions import clean_express_fields, upgrade_express_fields
         settings.express_fields = upgrade_express_fields(
             clean_express_fields(raw.get("express_fields")), "express_order" not in raw)
+        from .message_columns import clean_message_fields
+        settings.message_fields = clean_message_fields(raw.get("message_fields"))
         from .express import clean_order
         settings.express_order = clean_order(raw.get("express_order"))
         return settings

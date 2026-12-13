@@ -196,7 +196,8 @@ class SubagentsHost:
             read_message=self._read_whole_message, copy=self._copy_text,
             feedback=self._feedback, latest=lambda: self._latest_subagent(sub.agent_id),
             show_activity=self._show_activity,
-            whole_in_list=self.speech.full_messages_in_list, words=words)
+            whole_in_list=self.speech.full_messages_in_list, words=words,
+            fields=self.speech.message_fields)
         self._subagent_open_id = sub.agent_id
         try:
             self._show_subagent_chat(dialog)

@@ -1293,6 +1293,95 @@ def d_new_session(frame, env):
     return frame.on_new_session
 
 
+def _claude_probe_catalog():
+    """A synthetic Claude Code model list, shaped like initialize's (#843)."""
+    from thechatplace.claude_cli import ClaudeModel
+    every = ("low", "medium", "high", "xhigh", "max")
+    return (ClaudeModel("", "Default (recommended)", "Opus 5.5 · Best for everyday, complex tasks",
+                        "claude-opus-5-5", every, True),
+            ClaudeModel("opus", "Opus 5.5", "For complex work and everyday tasks",
+                        "claude-opus-5-5", every, True),
+            ClaudeModel("sonnet", "Sonnet 5.5", "Most efficient for simpler tasks",
+                        "claude-sonnet-5-5", every),
+            ClaudeModel("haiku", "Haiku 5.5", "Fastest for quick answers", "claude-haiku-5-5", every),
+            ClaudeModel("claude-opus-4-8", "Opus 4.8", "Best for everyday, complex tasks",
+                        "claude-opus-4-8", every, True, True),
+            ClaudeModel("claude-haiku-4-5-20251001", "Haiku 4.5", "Fastest for quick answers",
+                        "claude-haiku-4-5-20251001", (), False, True))
+
+
+def d_model_details(frame, env):
+    """About models for Claude, from New Session with Claude Code's list read."""
+    from thechatplace.ui.dialogs import ModelDetailsDialog, NewSessionDialog
+    owner = NewSessionDialog(frame, str(env["folders"]["Scratch"]))
+    owner._claude_catalogs["subscription"] = _claude_probe_catalog()
+    owner._claude_status["subscription"] = ("Claude Code's own list, read at 2:41 PM. The "
+                                            "versions and effort levels are what Claude Code reported.")
+    owner._on_provider()
+    choices, status = owner._model_info_choices(), owner._model_info_status()
+    owner.Destroy()
+    return lambda: frame._modal(ModelDetailsDialog(frame, "Claude", choices, "sonnet", status,
+        lambda done: done(choices, status), frame._feedback))
+
+
+def d_new_session_claude_versions(frame, env):
+    """New Session once Claude Code's list is read: each model with its
+    version, and Effort as the chosen model takes it (#843)."""
+    from thechatplace.ui.dialogs import NewSessionDialog
+    dialog = NewSessionDialog(frame, str(env["folders"]["Scratch"]))
+    dialog._claude_catalogs["subscription"] = _claude_probe_catalog()
+    dialog._on_provider()
+    dialog._choose_model("claude-haiku-4-5-20251001")
+    return lambda: frame._modal(dialog)
+
+
+def d_model_details_codex(frame, env):
+    from thechatplace.model_details import describe_models
+    from thechatplace.providers.codex_models import CodexModel
+    from thechatplace.ui.dialogs import ModelDetailsDialog
+    choices = describe_models("codex", "subscription", (
+        CodexModel("probe-fast", "Synthetic fast model", ("low", "high"), "low", False,
+                   "For small tasks that need a quick response.", ("text",)),
+        CodexModel("probe-deep", "Synthetic reasoning model", ("medium", "high"), "medium", True,
+                   "For difficult analysis across several files.", ("text", "image"))))
+    status = "Synthetic provider catalog fetched for the visual probe."
+    return lambda: frame._modal(ModelDetailsDialog(frame, "Codex", choices, "probe-fast", status,
+        lambda done: done(choices, status), frame._feedback))
+
+
+def d_model_details_copilot(frame, env):
+    from thechatplace.model_details import describe_models
+    from thechatplace.ui.dialogs import ModelDetailsDialog
+    choices = describe_models("copilot", "subscription", (("", "Copilot's configured model"),
+        ("probe", "Synthetic Copilot model (1x)")))
+    status = ("The models Copilot offered its latest chat here. Refresh reads that list "
+              "again; it doesn't start a chat.")
+    return lambda: frame._modal(ModelDetailsDialog(frame, "Copilot", choices, "probe", status,
+        lambda done: done(choices, status), frame._feedback))
+
+
+def d_model_details_copilot_empty(frame, env):
+    from thechatplace.ui.dialogs import ModelDetailsDialog, NewSessionDialog
+    owner = NewSessionDialog(frame, str(env["folders"]["Scratch"]),
+                             providers=("copilot",), provider="copilot")
+    choices, status = owner._model_info_choices(), owner._model_info_status()
+    owner.Destroy()
+    return lambda: frame._modal(ModelDetailsDialog(frame, "Copilot", choices, "", status,
+        lambda done: done(choices, status), frame._feedback))
+
+
+def d_model_details_api(frame, env):
+    from thechatplace.model_details import describe_models
+    from thechatplace.providers.codex_models import CodexModel
+    from thechatplace.ui.dialogs import ModelDetailsDialog
+    choices = describe_models("codex", "api", (
+        CodexModel("gpt-5-nano", "GPT-5 nano", ("low", "medium", "high"), "low", True, catalog_source="dated"),
+        CodexModel("probe-unpriced", "Synthetic unpriced model", (), "", False)))
+    status = "Dated API choices. Live choices may be unavailable; refresh does not update the dated price table."
+    return lambda: frame._modal(ModelDetailsDialog(frame, "Codex, API credits", choices, "gpt-5-nano", status,
+        lambda done: done(choices, status), frame._feedback))
+
+
 def d_new_session_worktree(frame, env):
     """New Session with A new worktree and a new branch, so Start from is on
     (#561). The repository is described rather than made, as the test VM has
@@ -1403,6 +1492,7 @@ def d_new_session_unpriced(frame, env):
     dialog._api_models = (CodexModel('future-model', 'Future model', ('low',), 'low', False),)
     dialog.charge.SetSelection(1)
     dialog._on_charge()
+    dialog._choose_model("future-model")
     return lambda: frame._modal(dialog)
 
 
@@ -1647,7 +1737,7 @@ def d_codex_models(frame, env):
         dialog._set_codex_models((CodexModel('synthetic', 'Synthetic Codex model',
             ('low', 'medium', 'high', 'xhigh'), 'medium', True),), False)
         dialog.model.SetSelection(1)
-        dialog._on_codex_model()
+        dialog._on_model()
         dialog.effort_choice.SetSelection(4)
         frame._modal(dialog)
     return show
@@ -2399,6 +2489,12 @@ def d_session_columns(frame, env):
     return frame.on_session_columns
 
 
+def d_message_columns(frame, env):
+    """View, Message List Columns, with no chat open: its preview is a
+    made-up reply with a cost."""
+    return frame.on_message_columns
+
+
 def d_prompts(frame, env):
     frame.prompts.add("Review", "Review this change for bugs, then for accessibility.")
     frame.prompts.add("Release notes", "Draft release notes for what changed since the last tag.")
@@ -2663,6 +2759,11 @@ def d_rename(frame, env):
 #: name -> (kind, function, what it shows). Order is the order photographed:
 #: main-window states first, then dialogs.
 SURFACES = {
+    "about-models": ("dialog", d_model_details, "New Session, About models, Claude"),
+    "about-models-codex": ("dialog", d_model_details_codex, "About models, Codex provider descriptions"),
+    "about-models-copilot-empty": ("dialog", d_model_details_copilot_empty, "About models before Copilot has saved choices"),
+    "about-models-copilot": ("dialog", d_model_details_copilot, "About models, cached Copilot choices"),
+    "about-models-api": ("dialog", d_model_details_api, "About models, dated API prices"),
     'main-openai-unpriced': ('window', s_main_openai_unpriced, 'Status bar with priced spending, unpriced tokens and an allowance'),
     "main-compacted": ("window", s_main_compacted,
                        "Compaction and command output remain visible with tool activity off."),
@@ -2745,6 +2846,9 @@ SURFACES = {
     "new-session-fable-plan": ("dialog", d_new_session_fable_plan,
                                "New Session on a Max plan, with Fable chosen and its note "
                                "(#722)"),
+    "new-session-claude-versions": ("dialog", d_new_session_claude_versions,
+                                    "New Session with Claude Code's model list read: versions, "
+                                    "a pinned Haiku 4.5 and its Effort (#843)"),
     'new-session-openai': ('dialog', d_new_session_openai, 'Codex New Session charged to OpenAI API credits'),
     'new-session-unpriced': ('dialog', d_new_session_unpriced, 'New Session offers a model with price unknown'),
     'openai-unpriced-confirm': ('dialog', d_openai_unpriced, 'Mandatory price-unknown warning, Cancel default'),
@@ -2859,6 +2963,7 @@ SURFACES = {
     "about-you": ("dialog", d_about_you, "Tools, What AI Knows About You: Claude"),
     "about-you-codex": ("dialog", d_about_you_codex, "What AI Knows About You: Codex"),
     "session-columns": ("dialog", d_session_columns, "View, Session List Columns"),
+    "message-columns": ("dialog", d_message_columns, "View, Message List Columns"),
     "prompts": ("dialog", d_prompts, "Chat, Prompts"),
     "keyboard-shortcuts": ("dialog", d_keyboard_shortcuts,
                            "Tools, Customize Keyboard Shortcuts: one key changed, one removed"),
@@ -2913,6 +3018,11 @@ NOT_PHOTOGRAPHED = {
 #: Which of our dialog classes each dialog surface shows. "rename" shows
 #: wx's own TextEntryDialog.
 DIALOG_CLASSES = {
+    "about-models": "ModelDetailsDialog",
+    "about-models-codex": "ModelDetailsDialog",
+    "about-models-copilot": "ModelDetailsDialog",
+    "about-models-copilot-empty": "ModelDetailsDialog",
+    "about-models-api": "ModelDetailsDialog",
     "shortcuts-page": "FormattedMessageDialog",
     "shortcuts-plain": "ShortcutsDialog",
     "user-guide": "FormattedMessageDialog",
@@ -2931,6 +3041,7 @@ DIALOG_CLASSES = {
     "new-session": "NewSessionDialog",
     "new-session-api-credits": "NewSessionDialog",
     "new-session-fable-plan": "NewSessionDialog",
+    "new-session-claude-versions": "NewSessionDialog",
     'new-session-openai': 'NewSessionDialog',
     'new-session-unpriced': 'NewSessionDialog',
     'openai-unpriced-confirm': 'UnpricedApiDialog',
@@ -3016,6 +3127,7 @@ DIALOG_CLASSES = {
     "about-you": "AboutYouDialog",
     "about-you-codex": "AboutYouDialog",
     "session-columns": "SessionColumnsDialog",
+    "message-columns": "SessionColumnsDialog",
     "prompts": "PromptsDialog",
     "keyboard-shortcuts": "KeyboardShortcutsDialog",
     "key-capture": "KeyCaptureDialog",

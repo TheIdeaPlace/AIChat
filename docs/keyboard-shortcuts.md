@@ -33,6 +33,7 @@ This guide uses Windows key names. On a Mac, use Command (Cmd) for Ctrl, Option 
 | Alt+V, O | Sort Sessions: by status, newest first, oldest first, by title or by folder; the choice is remembered |
 | Alt+V, H | Show Sessions: all, needs you or working, needs you, working, with a new reply, idle, desktop app, Cowork, The Chat Place, terminal, Remote Control, ungrouped (in no group), Claude chats, Codex chats, GitHub Copilot chats, archived, hidden, or one of your groups |
 | Alt+V, C | Session List Columns: choose what each session's line says and in what order, such as status first; in the dialog, Enter adds, Delete removes, and Alt+Up, Alt+Down, Alt+Home and Alt+End move |
+| Alt+V, U | Message List Columns: choose what each message's line says (who sent it, the message, its cost, its time) and in what order |
 | Ctrl+E | Export the selected (or loaded) session as Markdown, a web page or plain text |
 | F2 | Rename the selected session (a desktop app or terminal session's new name shows only in The Chat Place) |
 | Applications key / Shift+F10 | The session's menu: load, provider-specific actions, copy its link, rename, Remote Control, groups, export, hide or delete |
@@ -48,7 +49,7 @@ This guide uses Windows key names. On a Mac, use Command (Cmd) for Ctrl, Option 
 | Keys | What it does |
 | --- | --- |
 | Alt+V, X | Express on or off: one row at the top of the session list that lists what each chat the list is showing is doing, for the chats with the newest activity (Settings sets how many) |
-| Alt+V, P | Sort Express: needs you first, the same as the session list, or by name |
+| Alt+V, P | Sort Express: the same as the session list, or any order the session list has |
 | Ctrl+4 | Go to Express from anywhere in the window; in Express, back to where you were |
 | Enter on the Express row | Open Express in the messages, on its first chat |
 | Up, Down, Home and End in Express | Move between the chats, each read with what it's doing and its newest line |

@@ -23,6 +23,7 @@ from ..ui_text import key_name
 from .a11y import (refresh_list_item, set_accessible_name, set_list_items_accessible,
                    set_voiceover_menu)
 from .dialogs import press_focused_button_on_a_mac
+from ..message_columns import DEFAULT_MESSAGE_FIELDS
 from .message_rows import MessageRows, prepare_words
 from .sizes import dialog_size
 
@@ -47,7 +48,7 @@ class SubagentChatDialog(wx.Dialog):
                  copy: Callable[[str], bool], feedback: Callable[[str], None],
                  latest: Optional[Callable[[], Optional[Subagent]]] = None,
                  show_activity: bool = False, whole_in_list: bool = True,
-                 words: Optional[dict] = None):
+                 words: Optional[dict] = None, fields: Optional[List[str]] = None):
         super().__init__(parent, title=f"Subagent {subagent.name}, in {chat_title}",
                          size=dialog_size(parent, 760, 560),
                          style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
@@ -67,7 +68,10 @@ class SubagentChatDialog(wx.Dialog):
         set_accessible_name(self.list, self._list_name())
         set_list_items_accessible(self.list, self.list.GetName, self._item_text,
                                   empty_text="No messages")
-        self._rows = MessageRows(self.list, lambda: self._whole_in_list, self._fill)
+        # The main window's messages list's columns (View, Message List Columns).
+        shown_fields = list(fields) if fields else list(DEFAULT_MESSAGE_FIELDS)
+        self._rows = MessageRows(self.list, lambda: self._whole_in_list, self._fill,
+                                 lambda: shown_fields)
         self._rows.known.update(words or {})
         sizer.Add(self.list, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
         row = wx.BoxSizer(wx.HORIZONTAL)

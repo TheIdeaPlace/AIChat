@@ -21,6 +21,7 @@ from typing import Callable, Iterable, List, Optional, Sequence
 from theideaplace_appkit.difftext import DEFAULT as DEFAULT_MARKS
 
 from . import tasklist
+from .announce import first_spoken_line
 from .tasklist import TaskStep
 from .changes import FileEdit, by_file, file_text
 from .codeblocks import find_code_blocks
@@ -193,6 +194,13 @@ def _tool_id(message: ChatMessage) -> str:
     return message.key.rsplit(":", 1)[-1] if ":" in message.key else ""
 
 
+def _first_words(text: str, limit: int = 100) -> str:
+    """A question's or an answer's first line in words, without its markdown
+    marks, as a chat's messages read (#816); the line itself if that leaves
+    nothing."""
+    return first_spoken_line(text, limit) or _first_line(text, limit)
+
+
 def decision_items(messages: Sequence[ChatMessage], turn: Optional[int]) -> List[ListItem]:
     answers = {_tool_id(m): m for m in messages if m.kind == ANSWER and _tool_id(m)}
     items: List[ListItem] = []
@@ -200,9 +208,9 @@ def decision_items(messages: Sequence[ChatMessage], turn: Optional[int]) -> List
         if message.kind != QUESTION or (turn is not None and message.turn != turn):
             continue
         answer = answers.get(_tool_id(message))
-        question = _first_line(message.text)
+        question = _first_words(message.text)
         if answer is not None:
-            said = _first_line(answer.text, 200)
+            said = _first_words(answer.text, 200)
             # An answer reads "Which colour? — Red"; the row has the question.
             if said.startswith(f"{question} — "):
                 said = said[len(question) + 3:]

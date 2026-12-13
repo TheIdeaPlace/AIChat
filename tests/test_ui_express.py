@@ -12,7 +12,7 @@ from fake_env import add_transcript, pump, status_field  # noqa: E402
 from records import assistant_block, text_block, user_text  # noqa: E402
 from thechatplace import express as express_text  # noqa: E402
 from thechatplace.express import EXPRESS_KEY  # noqa: E402
-from thechatplace.sessions import SORT_VALUES  # noqa: E402
+from thechatplace.sessions import SORT_VALUES, sort_sessions  # noqa: E402
 from thechatplace.ui import express as express_ui  # noqa: E402
 from thechatplace.ui.dialogs import ExpressReplyDialog  # noqa: E402
 
@@ -116,7 +116,8 @@ def test_enter_opens_the_list_on_its_first_chat(frame, env):
     turn_on(frame)
     open_express(frame)
     assert frame.chat_list.GetCount() == 3 and frame.chat_list.GetSelection() == 0
-    # Needs you first, then working, then the rest, unless Sort Express says.
+    # In the session list's order (#848), here by status: needs you first,
+    # then working, then the rest.
     rows = [frame._express_rows[k] for k in frame._express_keys]
     assert [r.key for r in rows] == [r.key for r in sort_sessions(rows, SORT_STATUS)]
     quiet = frame._express_rows[next(k for k in frame._express_keys
@@ -160,22 +161,82 @@ def test_sort_express_reorders_on_the_same_chat_and_is_kept(frame, env):
     frame.chat_list.SetFocus()
     row_of(frame, "Quiet one")
     items = frame.express_sort_items
-    assert items[express_text.ORDER_NEEDS_YOU].IsChecked()
+    # Every order Sort Sessions has, after the session list's own (#848),
+    # which it starts on.
+    assert list(items) == express_text.ORDER_VALUES
+    assert items[express_text.ORDER_LIST].IsChecked()
     env["feedback"].clear()
-    frame.on_sort_express(express_text.ORDER_NAME)
+    frame.on_sort_express("title")
     titles = [frame._express_rows[k].title for k in frame._express_keys]
     assert titles == sorted(titles, key=str.casefold)
     assert frame._express_rows[frame._express_keys[frame.chat_list.GetSelection()]].title == "Quiet one"
-    assert items[express_text.ORDER_NAME].IsChecked()
-    assert env["feedback"][-1] == "Express sorted by name."
-    assert frame.speech.express_order == express_text.ORDER_NAME
-    frame.on_sort_express(express_text.ORDER_NAME)
-    assert env["feedback"][-1] == "Express is already sorted by name."
-    # The session list's own order is untouched by it.
+    assert items["title"].IsChecked()
+    assert env["feedback"][-1] == "Express sorted by title."
+    assert frame.speech.express_order == "title"
+    frame.on_sort_express("title")
+    assert env["feedback"][-1] == "Express is already sorted by title."
+    # Newest first in Express, whatever the session list's order; the
+    # session list's own order is untouched by it.
     before = list(frame._list_keys)
+    frame.on_sort_express("newest")
+    times = [frame._express_rows[k].last_activity_ms for k in frame._express_keys]
+    assert times == sorted(times, reverse=True)
+    assert env["feedback"][-1] == "Express sorted newest first."
     frame.on_sort_express(express_text.ORDER_LIST)
     settle(frame)
     assert frame._list_keys == before
+    # Back in the session list's order.
+    rows = [frame._express_rows[k] for k in frame._express_keys]
+    assert [r.key for r in rows] == [r.key for r in sort_sessions(rows, frame.speech.session_order)]
+
+
+def test_a_resort_sets_every_row_then_selects_yours_once(frame, env, monkeypatch):
+    """#853: rewriting the rows one at a time with yours selected left JAWS
+    reading the chat that used to be on your new row. As a native list
+    re-sorted in place, and the messages list for its columns (#846): every
+    row set at once, then yours selected on its new row, once."""
+    from thechatplace.platform_paths import list_box_caret
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    frame.chat_list.SetFocus()
+    frame.on_sort_express("newest")
+    row_of(frame, "Quiet one")
+    quiet = frame._express_keys[frame.chat_list.GetSelection()]
+    before = list(frame._express_keys)
+    calls = []
+    listbox = frame.chat_list
+    for name in ("Set", "SetString", "SetSelection"):
+        real = getattr(listbox, name)
+        monkeypatch.setattr(listbox, name,
+                            lambda *a, _n=name, _r=real: (calls.append(_n), _r(*a))[1])
+    frame.on_sort_express("oldest")
+    assert frame._express_keys != before and set(frame._express_keys) == set(before)
+    mine = frame._express_keys.index(quiet)
+    assert calls == ["Set", "SetSelection"]
+    assert listbox.GetSelection() == mine
+    assert list_box_caret(listbox.GetHandle()) in (None, mine)
+
+
+def test_sort_sessions_resorts_an_express_that_follows_it(frame, env):
+    """With Sort Express on Same as the Session List (#848), choosing another
+    order in Sort Sessions puts Express in it at once, on the same chat, even
+    with you in Express's list, where a refresh holds the order still. An
+    Express with an order of its own stays as it is."""
+    from thechatplace.sessions import SORT_OLDEST
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    frame.chat_list.SetFocus()
+    row_of(frame, "Quiet one")
+    frame.on_sort(SORT_OLDEST)
+    times = [frame._express_rows[k].last_activity_ms for k in frame._express_keys]
+    assert times == sorted(times)
+    assert frame._express_rows[frame._express_keys[frame.chat_list.GetSelection()]].title == "Quiet one"
+    frame.on_sort_express("title")
+    by_title = list(frame._express_keys)
+    frame.on_sort("newest")
+    assert frame._express_keys == by_title
 
 
 def _set_chat(frame, title, **changes):
@@ -232,7 +293,7 @@ def test_sorting_keeps_you_on_a_chat_no_longer_one_of_the_newest(frame, env):
     frame.speech.express_count = 1
     frame._express_fill(frozen=True)  # kept, frozen, though not the newest one
     assert on.key in frame._express_keys
-    frame.on_sort_express(express_text.ORDER_NAME)
+    frame.on_sort_express("title")
     assert on.key in frame._express_keys
     assert frame._express_keys[frame.chat_list.GetSelection()] == on.key
 
@@ -503,15 +564,25 @@ def test_turning_it_off_while_open_empties_the_messages(frame, env):
     assert EXPRESS_KEY not in frame._list_keys
 
 
-def test_screen_readers_read_more_of_the_reply_than_the_row_shows(frame, env):
+def test_a_rows_text_is_as_much_of_the_reply_as_a_screen_reader_reads(frame, env):
+    """#816: the row says what its name does, as a message's row does (#799),
+    not a line cut short with more of the reply in its name."""
     long = " ".join(["word"] * 300)
     add_transcript(env, "C:\\G\\Scratch", "own-1", [assistant_block(text_block(long), "o1")])
     turn_on(frame)
     open_express(frame)
     index = row_of(frame, "Hub probe")
-    shown = frame.chat_list.GetString(index)
-    read = frame._message_item_text(index)
-    assert len(read) > len(shown) and long[:900] in read
+    assert long[:900] in frame.chat_list.GetString(index)
+    assert frame._message_item_text(index) is None  # the row's own text
+    # Settings reading first lines only: every row cut short at once, the one
+    # you're on too, which would otherwise be held as it was.
+    import copy
+    before = frame.speech
+    frame.speech = copy.copy(before)
+    frame.speech.full_messages_in_list = False
+    frame._express_settings_changed(before)
+    assert long[:900] not in frame.chat_list.GetString(index)
+    assert frame.chat_list.GetSelection() == index
 
 
 def test_shift_enter_reads_the_whole_reply(frame, env, monkeypatch):

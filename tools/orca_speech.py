@@ -133,6 +133,25 @@ STEPS = [
     Step("open it", ["Return"], expect=["Messages in Visual probe", "What changed."],
          refuse=["# What changed"],
          expect_dbus=["Loaded Visual probe"]),
+    # Message List Columns (#845): Who taken off, the row you're on read again
+    # without it, then the default put back. Back on the same message after each.
+    # From Shown, Shift+Tab goes Add, Available, then OK (#860: Tab in reading
+    # order; GTK puts OK last).
+    Step("Message List Columns", ["alt+v", "u"], expect=["Message List Columns", "Who"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("Delete, Who off", ["Delete"], expect=["Who removed"]),
+    Step("Shift+Tab round to OK, columns", ["shift+Tab"] * 3,
+         expect=["OK push button"], refuse=["Cancel push button"]),
+    Step("OK, the message without who", ["Return"],
+         expect=["What changed", "Message list columns saved"],
+         refuse=["Claude: What changed", "Claude What changed"]),
+    Step("Message List Columns, to put it back", ["alt+v", "u"],
+         expect=["Message List Columns"]),
+    Step("Alt+E, Reset to Default, columns", ["alt+e"], expect=["Columns reset to the default"]),
+    Step("Shift+Tab round to OK, columns again", ["shift+Tab"] * 3,
+         expect=["OK push button"], refuse=["Cancel push button"]),
+    Step("OK, the message with who again", ["Return"],
+         expect=["Claude", "What changed", "Message list columns saved"]),
     Step("previous message", ["Up"], expect=["Make the uploader flush before it signals"]),
     # Prompt suggestions (#474): the reply came with one, put in the empty
     # message box and selected. Tab there reads it. Then the box is emptied
@@ -158,6 +177,17 @@ STEPS = [
     Step("settings", ["ctrl+comma"], expect=["Settings", "Announcements", "Full"],
          refuse=["unlabeled", "unlabelled"]),
     Step("settings, tab", ["Tab"], expect=["Announce when any listed session", "check box"]),
+    # The limit on chats kept open for Claude's checks or Remote Control
+    # (#749, #118) has no access key: it's four Tabs past Recent folders,
+    # after Clear Recent Folders and Express's check box and count. How long
+    # a Remote Control chat stays online (#118) is the next.
+    Step("settings, recent folders", ["alt+f"], expect=["Recent folders New Session offers"]),
+    Step("settings, chats kept open at once", ["Tab", "Tab", "Tab", "Tab"],
+         expect=["Claude chats kept open at once"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("settings, hours online for Remote Control", ["Tab"],
+         expect=["Hours a Remote Control chat stays online"],
+         refuse=["unlabeled", "unlabelled"]),
     Step("settings, history retention", ["alt+y"],
          expect=["History retention and kept copies"]),
     # Its access key may also toggle it (GTK clicks a check box's mnemonic);
@@ -573,6 +603,18 @@ STEPS = [
     Step("About permissions", ["alt+p"], expect=["About permissions"]),
     Step("Enter there says where to go", ["Return"],
          expect_dbus=["Tab to First message, or on to Start"], refuse=["Sent to"]),
+    Step("Model choice", ["alt+d"], expect=["Model"]),
+    Step("About models button", ["Tab"], expect=["About models", "push button"]),
+    Step("About models opens", ["space"], expect=["About models", "Models"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("Next model", ["Down"], expect=["Opus"]),
+    Step("Model details", ["Tab"], expect=["Model details", "Opus"]),
+    Step("Read the model's identifier", ["ctrl+Home", "Down"], expect=["Identifier: opus"]),
+    Step("Model list status", ["Tab"], expect=["List status", "Claude Code"]),
+    Step("Use model button", ["Tab"], expect=["Use selected model", "push button"]),
+    Step("Refresh model list button", ["Tab"], expect=["Refresh model list", "push button"]),
+    Step("Refresh asks Claude Code again", ["space"], expect_dbus=["Reading the model list again"]),
+    Step("Close models", ["Escape"], expect=["About models", "push button"]),
     Step("New Session closed", ["Escape"], expect=["Fix the flaky upload test"]),
     # A branch checked out in another worktree is listed, saying so (#587).
     Step("New Session, a branch in use in another worktree", [], trigger="branch-in-use",
@@ -583,7 +625,7 @@ STEPS = [
     Step("New Session closed again", ["Escape"], expect=["Fix the flaky upload test"]),
     # Express (#737), turned on as View, Express does: the session list's
     # first row. Enter opens it on its first chat, Down reads the next, View,
-    # Sort Express sorts it by name (a radio submenu), R opens a reply box
+    # Sort Express sorts it by folder (a radio submenu), R opens a reply box
     # named for that chat, Escape closes it, and Escape again goes back to
     # the Express row. Then it's off again.
     Step("Express on, back to the session list", ["ctrl+1"], trigger="express-on",
@@ -596,17 +638,17 @@ STEPS = [
     Step("Tab, the note on replying", ["Tab"], expect=["About replying", "Press R"],
          refuse=["unlabeled", "unlabelled"]),
     Step("Shift+Tab, back to the chat", ["shift+Tab"], expect=["active"]),
-    Step("View, Sort Express", ["alt+v", "p"], expect=["Needs You First"],
+    Step("View, Sort Express", ["alt+v", "p"], expect=["Same as the Session List"],
          refuse=["unlabeled", "unlabelled"]),
-    Step("By Name, the last order", ["End"], expect=["By Name"]),
-    Step("choosing it sorts Express", ["Return"], expect_dbus=["Express sorted by name"]),
+    Step("By Folder, the last order", ["End"], expect=["By Folder"]),
+    Step("choosing it sorts Express", ["Return"], expect_dbus=["Express sorted by folder"]),
     Step("R, the reply box for that chat", ["r"], expect=["Reply to", "Ctrl+Enter sends"],
          refuse=["unlabeled", "unlabelled"]),
     # Enter starts a new line, as in the reply box: Up is back on the first.
     Step("Enter in it starts a new line", ["z", "e", "b", "r", "a", "Return", "o", "x", "Up"],
          expect=["zebra"], refuse=["Type a message first", "Messages in Express", "working"]),
     Step("reply box closed, back in Express", ["Escape"], expect=["Express"]),
-    # R on a desktop app chat (first by name): why it can't be replied to,
+    # R on a desktop app chat (first by folder): why it can't be replied to,
     # Cancel focused, and Escape closes it (bld02).
     Step("Home, the desktop app chat", ["Home"], expect=["Fix the flaky upload test"]),
     Step("R, can't be replied to here", ["r"], expect=["Cancel"],
@@ -624,14 +666,14 @@ STEPS = [
     Step("Express Columns again", ["alt+v", "c"], expect=["Express Columns"]),
     Step("End and Delete, Last activity off", ["End", "Delete"],
          expect=["Last activity removed"]),
-    Step("Shift+Tab round to OK", ["shift+Tab", "shift+Tab"], expect=["OK push button"]),
+    Step("Shift+Tab round to OK", ["shift+Tab"] * 3, expect=["OK push button"]),
     Step("OK, the row without its age", ["Return"],
          expect=["Fix the flaky upload test", "Express columns saved"],
          refuse=["active", "Last activity"]),
     Step("Express Columns, to put it back", ["alt+v", "c"], expect=["Express Columns"]),
     Step("Alt+E, Reset to Default", ["alt+e"],
          expect=["Columns reset to the default"]),
-    Step("Shift+Tab round to OK again", ["shift+Tab", "shift+Tab"], expect=["OK push button"]),
+    Step("Shift+Tab round to OK again", ["shift+Tab"] * 3, expect=["OK push button"]),
     Step("OK, the row with its age", ["Return"],
          expect=["Fix the flaky upload test", "active", "Express columns saved"]),
     Step("Escape, back on the Express row", ["Escape"], expect=["Express", "chats"]),
@@ -644,7 +686,7 @@ STEPS = [
     # The button itself: on GTK, Enter in Shown columns also removes the column.
     # GTK puts OK last, after Cancel, and only OK says "unchanged", so this
     # can't pass on Cancel.
-    Step("Shift+Tab round to OK", ["shift+Tab", "shift+Tab"],
+    Step("Shift+Tab round to OK", ["shift+Tab"] * 3,
          expect=["OK push button"], refuse=["Cancel push button"]),
     Step("OK, back on the Express row", ["Return"],
          expect=["Express", "chats", "Express columns unchanged"],

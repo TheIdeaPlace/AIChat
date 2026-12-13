@@ -3,11 +3,11 @@
  "class": "NewSessionDialog",
  "size": [
   680,
-  651
+  682
  ],
  "client": [
   664,
-  612
+  643
  ],
  "dpi": [
   96,
@@ -325,12 +325,31 @@
    "value": "Copilot's configured model"
   },
   {
+   "class": "Button",
+   "name": "button",
+   "label": "About mode&ls...",
+   "rect": [
+    241,
+    258,
+    105,
+    23
+   ],
+   "best": [
+    105,
+    23
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
    "class": "StaticText",
    "name": "staticText",
    "label": "Effort:",
    "rect": [
     10,
-    261,
+    292,
     33,
     16
    ],
@@ -349,7 +368,7 @@
    "label": "",
    "rect": [
     241,
-    258,
+    289,
     413,
     23
    ],
@@ -369,7 +388,7 @@
    "label": "Permission m&ode:",
    "rect": [
     10,
-    292,
+    323,
     96,
     16
    ],
@@ -388,7 +407,7 @@
    "label": "",
    "rect": [
     241,
-    289,
+    320,
     413,
     23
    ],
@@ -408,7 +427,7 @@
    "label": "About &permissions:",
    "rect": [
     10,
-    322,
+    353,
     103,
     16
    ],
@@ -427,7 +446,7 @@
    "label": "The permission mode decides what Claude may do without asking. When Claude asks for permission, asks you a question or has a plan for you to approve, the turn waits: The Chat Place announces it, the session shows as needing you, and Ctrl+Shift+A answers. Effort is how hard Claude thinks; models that don't support effort levels ignore it. Change Permission Mode and Change Effort, in Chat, Chat Settings, change them later.",
    "rect": [
     12,
-    340,
+    371,
     644,
     117
    ],
@@ -447,7 +466,7 @@
    "label": "First &message:",
    "rect": [
     10,
-    465,
+    496,
     75,
     16
    ],
@@ -466,7 +485,7 @@
    "label": "",
    "rect": [
     12,
-    493,
+    524,
     644,
     72
    ],
@@ -486,7 +505,7 @@
    "label": "&Start",
    "rect": [
     494,
-    581,
+    612,
     75,
     23
    ],
@@ -505,7 +524,7 @@
    "label": "Cancel",
    "rect": [
     577,
-    581,
+    612,
     75,
     23
    ],

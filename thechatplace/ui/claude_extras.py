@@ -21,6 +21,13 @@ from ..speech import speaker
 from .dialogs import AskAsideDialog, ChatOptionsDialog
 
 
+#: Seconds a kept Claude model list counts as just read (#843): New Session
+#: opened again within it doesn't start another ``claude -p`` to ask. The
+#: list is kept per billing route, not per folder: Claude Code's models
+#: depend on the sign-in, and a folder's own settings rarely limit them.
+KEPT_MODELS_FRESH = 60
+
+
 def _folder_key(folder: str) -> str:
     from .. import workplaces
     return workplaces.folder_key(folder or "")
@@ -68,6 +75,65 @@ class ClaudeExtras:
         choices = choices_from_init(init_body)
         if choices is not None and cwd:
             self._chat_choices_cache()[_folder_key(cwd)] = choices
+
+    # -- the models Claude Code offers (#843)
+
+    def _claude_models_cache(self) -> dict:
+        """billing route: (ClaudeModel tuple, time.time() it was read)."""
+        cache = getattr(self, "_claude_model_lists", None)
+        if cache is None:
+            cache = self._claude_model_lists = {}
+        return cache
+
+    def _remember_claude_models(self, billing: str, init_body) -> None:
+        """Keep the models a turn's ``initialize`` answer lists, for New
+        Session's Model and About models, without asking Claude Code again."""
+        from ..billing import normalize_route
+        from ..claude_cli import claude_models_from_init
+        models = claude_models_from_init(init_body)
+        if models:
+            self._claude_models_cache()[normalize_route(billing)] = (models, time.time())
+
+    def _load_claude_models(self, billing: str, folder: str, done, use_kept: bool = True) -> None:
+        """``done(models, read_at, error)`` on the UI thread: the kept list
+        at once if there is one (and ``use_kept``), then always the list
+        asked for in the background (no turn, no cost). A failed read leaves
+        the kept list standing and says so with ``error`` True."""
+        from ..billing import normalize_route
+        from ..claude_cli import fetch_claude_models
+        billing = normalize_route(billing)
+        cache = self._claude_models_cache()
+        known = cache.get(billing)
+        if known is not None and use_kept:
+            wx.CallAfter(done, known[0], known[1], False)
+            if time.time() - known[1] < KEPT_MODELS_FRESH:
+                return  # read moments ago: no other claude -p on the pool for it
+        lookup = platform_paths.find_claude()
+        folder = folder if folder and os.path.isdir(folder) else os.path.expanduser("~")
+        if not lookup.path:
+            wx.CallAfter(done, known[0] if known else None, known[1] if known else 0, True)
+            return
+
+        def work():
+            try:
+                models = fetch_claude_models(lookup.path, folder, billing)
+            except Exception:  # noqa: BLE001 - an answer it can't read is no answer
+                models = None
+            wx.CallAfter(finished, models, time.time())
+
+        def finished(models, read_at):
+            if self._gone():
+                return
+            if models:
+                cache[billing] = (models, read_at)
+                done(models, read_at, False)
+            else:
+                kept = cache.get(billing)
+                done(kept[0] if kept else None, kept[1] if kept else 0, True)
+        try:
+            self._pool.submit(work)
+        except RuntimeError:  # the pool is shut down: the window is closing
+            pass
 
     def _load_chat_choices(self, folder: str, done) -> None:
         """``done(choices)`` on the UI thread with the folder's agents and
@@ -180,8 +246,42 @@ class ClaudeExtras:
         if not self._store_write(self.store.update, own.cli_session_id, **changes):
             return
         said = change.said(info.title)
-        if own.cli_session_id in self._runners:
-            said = said[:-1] + "; the turn running now carries on as it started."
+        runner = self._runners.get(own.cli_session_id)
+        if change.removed_dirs and runner is not None:
+            # First, before reading whether it's held: the turn's thread may
+            # be about to hold it, and mustn't once the folder's gone (#749).
+            runner.no_hold_for_waits = True
+        if change.removed_dirs and runner is not None and (
+                getattr(runner, "waiting_for_waits", False)
+                or getattr(runner, "held_for_waits", False)):
+            # A folder taken away counts at once (#749): a chat kept open
+            # for Claude's checks would keep reaching it for days, so its
+            # process ends, and the checks with it. The turn's end says
+            # which won't run, as for any chat that stops waiting.
+            working = not getattr(runner, "waiting_for_waits", False)
+            # Said as a stop for the new options, not a failure, and after
+            # this, not over it (the turn's end, in main_frame).
+            self._options_stopped.add(own.cli_session_id)
+            runner.cancel()
+            said = (said[:-1] + "; it was open for checks Claude set, so it's stopped now, "
+                    "and they end with it"
+                    + (", and so does the answer Claude was writing." if working else "."))
+            queued = self._take_queued(own.cli_session_id)
+            if queued:
+                # Given back as Stop gives it back, not as a failure's.
+                self._rebuild_chat_list()
+                self._give_back(own.cli_session_id, queued, True)
+                self._update_send_state()
+                said += " Your queued message is back in the message box."
+        elif runner is not None and change.removed_dirs:
+            # Not kept open yet: it mustn't start to be, with the folder
+            # still reachable (#749). It ends with its reply, which says
+            # which checks won't run (no_hold_for_waits, set above).
+            said = (said[:-1] + "; the turn running now carries on as it started, then ends, "
+                    "even if Claude sets a check for later.")
+        elif runner is not None:
+            # A chat kept open for Claude's checks says so (#749).
+            said = said[:-1] + self._running_turn_note(own) + "."
         self._feedback(said)
         self._update_heading()
 
