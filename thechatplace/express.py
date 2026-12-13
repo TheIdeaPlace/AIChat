@@ -127,7 +127,8 @@ def summary(rows: Sequence[SessionInfo]) -> str:
 
 
 def heading(count: int) -> str:
-    """What the list's label and the status bar say: "Express, 7 chats"."""
+    """What the status bar and "Back in Express, 7 chats." say: "Express, 7
+    chats". The list itself is named "Messages in Express" (#870)."""
     return f"Express, {_chats(count)}"
 
 

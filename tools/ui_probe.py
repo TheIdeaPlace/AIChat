@@ -820,11 +820,12 @@ def s_main_codex(frame, env, *, file_changes=False):
 
 
 def s_main_codex_filter(frame, env):
-    from thechatplace.sessions import FIELD_PROVIDER, VIEW_CODEX
+    from thechatplace.sessions import FIELD_PROVIDER
+    from thechatplace import session_filter as sf
 
     s_main_codex(frame, env)
     frame.speech.session_fields = ["title", FIELD_PROVIDER, "folder", "status"]
-    frame._apply_view(VIEW_CODEX)
+    frame._apply_filter(sf.from_old_view("provider:codex", frame._filter_context()))
 
 
 def s_main_codex_owned(frame, env):
@@ -859,13 +860,14 @@ def s_main_codex_owned(frame, env):
 
 
 def s_main_codex_last_message(frame, env):
-    from thechatplace.sessions import FIELD_LAST_MESSAGE, FIELD_PROVIDER, VIEW_CODEX
+    from thechatplace.sessions import FIELD_LAST_MESSAGE, FIELD_PROVIDER
+    from thechatplace import session_filter as sf
 
     s_main_codex(frame, env)
     frame.speech.session_fields = ["title", FIELD_PROVIDER, FIELD_LAST_MESSAGE]
     frame.sessions._providers["codex"].fill_last_messages(
         s for s in frame._snapshot.sessions if s.provider == "codex")
-    frame._apply_view(VIEW_CODEX)
+    frame._apply_filter(sf.from_old_view("provider:codex", frame._filter_context()))
 
 
 def s_main_codex_interrupted(frame, env):
@@ -1058,11 +1060,12 @@ def s_main_copilot_auto(frame, env):
 
 
 def s_main_copilot_filter(frame, env):
-    from thechatplace.sessions import FIELD_PROVIDER, VIEW_COPILOT
+    from thechatplace.sessions import FIELD_PROVIDER
+    from thechatplace import session_filter as sf
 
     s_main_copilot(frame, env)
     frame.speech.session_fields = ["title", FIELD_PROVIDER, "folder", "status"]
-    frame._apply_view(VIEW_COPILOT)
+    frame._apply_filter(sf.from_old_view("provider:copilot", frame._filter_context()))
 
 
 def s_main_activity(frame, env):
@@ -2101,6 +2104,18 @@ def d_manage_groups(frame, env):
     return frame.on_manage_groups
 
 
+def d_filter_sessions(frame, env):
+    """View, Show Sessions, Filter Sessions (#548), with two groups and a
+    filter that narrows two categories, so cleared rows show beside ticked
+    ones."""
+    from thechatplace import session_filter as sf
+    frame.groups.create("Releases")
+    frame.groups.create("Website")
+    frame._set_filter(sf.DEFAULT.with_cleared(sf.AI, {"copilot"}).with_cleared(
+        sf.STATUS, {"idle"}))
+    return frame.on_filter_sessions
+
+
 def d_command_picker(frame, env):
     import fake_env
     from thechatplace.ui.main_frame import _folder_key
@@ -2925,6 +2940,7 @@ SURFACES = {
                          "Claude asks about text it wrote just before, with an option's preview"),
     "plan": ("dialog", d_plan, "Claude's plan to approve"),
     "manage-groups": ("dialog", d_manage_groups, "Session, Manage Groups"),
+    "filter-sessions": ("dialog", d_filter_sessions, "View, Show Sessions, Filter Sessions"),
     "command-picker": ("dialog", d_command_picker, "Insert Command or Skill"),
     "bug-report": ("dialog", d_bug_report, "Help, Report a Bug"),
     "code-blocks": ("dialog", d_code_blocks, "Tools, Lists: a message's code blocks"),
@@ -3096,6 +3112,7 @@ DIALOG_CLASSES = {
     "question-preview": "QuestionDialog",
     "plan": "PlanDialog",
     "manage-groups": "ManageGroupsDialog",
+    "filter-sessions": "SessionFilterDialog",
     "command-picker": "CommandPickerDialog",
     "bug-report": "BugReportDialog",
     "code-blocks": "ListsDialog",
