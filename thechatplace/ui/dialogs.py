@@ -14,6 +14,7 @@ import wx
 from theideaplace_appkit import difftext
 
 from .. import chat_permissions, claude_settings, lists, workplaces, platform_paths
+from .. import scheduled_waits
 from ..claude_cli import (DEFAULT_PERMISSION_MODE, EFFORT_LABELS, EFFORT_NOTE, EFFORTS, MODELS,
                           PERMISSION_MODES, fable_in_plan, is_pinned_model, model_offered,
                           model_spoken, models_for)
@@ -43,6 +44,14 @@ CHROME_SETTING_LABEL = ("Let Claude use Chrome in Claude chats on your subscript
 #: same reason as the Chrome one: every letter in it is taken.
 SUGGESTIONS_SETTING_LABEL = ("Suggest what to send next after each reply in Claude chats on "
                              "your subscription (from the next turn)")
+#: Settings' limit on Claude chats kept open for Claude's checks for later
+#: (#749). No access key, as with the two above: the letters left (j, q, z)
+#: aren't in it, so it's reached with Tab.
+#: Open for checks Claude sets or for Remote Control (#118); the guide says so.
+WAIT_LIMIT_LABEL = "Claude chats kept open at once:"
+#: Settings' label for how long a Remote Control chat stays online after each
+#: turn (#118). Beside the limit, on its row: Settings mustn't scroll at 100%.
+ONLINE_HOURS_LABEL = "Hours a Remote Control chat stays online:"
 #: Added to it when Claude Code's own flag says it isn't offering them to
 #: this account (platform_paths.claude_offers_prompt_suggestions, #709).
 SUGGESTIONS_NOT_OFFERED = (". Claude Code isn't offering suggestions to your account yet, so "
@@ -228,7 +237,8 @@ FABLE_PLAN_NOTE = ("Fable uses your plan's Fable allowance. If a turn would go p
                    "Claude Code says so, and asks each time you send whether to use them.")
 
 
-def single_choice_dialog(parent, prompt: str, title: str, choices) -> wx.SingleChoiceDialog:
+def single_choice_dialog(parent, prompt: str, title: str, choices,
+                         list_name: str = "") -> wx.SingleChoiceDialog:
     """wx's own single-choice list, which screen readers handle well. On
     Linux its list has no name of its own (Windows takes the label before
     it), and Orca reached "a table with no name" (#230, found by the Orca
@@ -237,10 +247,18 @@ def single_choice_dialog(parent, prompt: str, title: str, choices) -> wx.SingleC
     accessible too (#647), which reads its row once; its name stays
     Windows' own, from the label before it."""
     dialog = wx.SingleChoiceDialog(parent, prompt, title, choices)
-    if gtk_a11y.IS_LINUX or wx.Platform == "__WXMSW__":
+    if gtk_a11y.IS_LINUX or wx.Platform == "__WXMSW__" or list_name:
         for child in dialog.GetChildren():
             if isinstance(child, wx.ListBox):
-                set_accessible_name(child, title)
+                set_accessible_name(child, list_name or title)
+                if list_name and wx.Platform == "__WXMSW__":
+                    # A prompt that explains, rather than labels (#118
+                    # acceptance): on Windows the list would take all of it
+                    # as its name, and the dialog says it again as its text.
+                    # The list is named for what it is; the prompt stays the
+                    # dialog's text, said once.
+                    set_list_items_accessible(child, lambda name=list_name: name,
+                                              lambda index, box=child: box.GetString(index))
     return dialog
 
 
@@ -2265,6 +2283,29 @@ class SettingsDialog(wx.Dialog):
         express_row.Add(self.express_count, 0)
         outer.Add(express_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
 
+        # #749: how many Claude chats may stay open at once for the checks
+        # Claude sets for later. Its label is its name on Windows; set
+        # again for the Mac's text box and stepper.
+        waits_row = wx.BoxSizer(wx.HORIZONTAL)
+        waits_row.Add(wx.StaticText(body, label=WAIT_LIMIT_LABEL), 0,
+                      wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
+        self.wait_limit = wx.SpinCtrl(body, min=0, max=scheduled_waits.MAX_WAIT_LIMIT,
+                                      initial=speech.wait_limit)
+        set_accessible_name(self.wait_limit, WAIT_LIMIT_LABEL.replace("&", "").rstrip(":"))
+        waits_row.Add(self.wait_limit, 0, wx.RIGHT, 16)
+        # #118: how long a chat on Remote Control stays online after each
+        # turn, so a message from claude.ai or the Claude app starts one.
+        # 0 keeps none online between turns. On the limit's row, as Express's
+        # two are on one: a row of its own made Settings scroll at 100%.
+        # Named as the limit's box is.
+        waits_row.Add(wx.StaticText(body, label=ONLINE_HOURS_LABEL), 0,
+                      wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
+        self.online_hours = wx.SpinCtrl(body, min=0, max=scheduled_waits.MAX_ONLINE_HOURS,
+                                        initial=speech.online_hours)
+        set_accessible_name(self.online_hours, ONLINE_HOURS_LABEL.replace("&", "").rstrip(":"))
+        waits_row.Add(self.online_hours, 0)
+        outer.Add(waits_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+
         # The label wraps onto several lines: as one it ran past the dialog's
         # edge (#176). A check box's label is its spoken name, so screen
         # readers hear the same sentence as before.
@@ -2363,7 +2404,11 @@ class SettingsDialog(wx.Dialog):
         outer.Add(wx.StaticText(body, label="Histor&y retention and kept copies:"),
                   0, wx.LEFT | wx.RIGHT | wx.TOP, 10)
         self.retention = wx.TextCtrl(body, value=describe_retention(),
-                                    size=(-1, self.FromDIP(110)),
+                                    # 58, not 110: the room the limit on
+                                    # chats kept open for Claude's checks
+                                    # takes (#749), so Settings doesn't
+                                    # start to scroll. The box scrolls.
+                                    size=(-1, self.FromDIP(58)),
                                     style=wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_RICH2)
         set_accessible_name(self.retention, "History retention and kept copies")
         self.retention.SetInsertionPoint(0)
@@ -2512,6 +2557,9 @@ class SettingsDialog(wx.Dialog):
                                    express_enabled=self.express.GetValue(),
                                    express_count=min(max(self.express_count.GetValue(),
                                                          EXPRESS_COUNT_MIN), EXPRESS_COUNT_MAX),
+                                   wait_limit=self.wait_limit.GetValue(),
+                                   online_hours=min(max(self.online_hours.GetValue(), 0),
+                                                    scheduled_waits.MAX_ONLINE_HOURS),
                                    # API credits (#658)
                                    api_send_notice=(
                                        API_NOTICES[max(self.api_notice.GetSelection(), 0)]

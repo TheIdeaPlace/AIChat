@@ -177,6 +177,17 @@ STEPS = [
     Step("settings", ["ctrl+comma"], expect=["Settings", "Announcements", "Full"],
          refuse=["unlabeled", "unlabelled"]),
     Step("settings, tab", ["Tab"], expect=["Announce when any listed session", "check box"]),
+    # The limit on chats kept open for Claude's checks or Remote Control
+    # (#749, #118) has no access key: it's four Tabs past Recent folders,
+    # after Clear Recent Folders and Express's check box and count. How long
+    # a Remote Control chat stays online (#118) is the next.
+    Step("settings, recent folders", ["alt+f"], expect=["Recent folders New Session offers"]),
+    Step("settings, chats kept open at once", ["Tab", "Tab", "Tab", "Tab"],
+         expect=["Claude chats kept open at once"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("settings, hours online for Remote Control", ["Tab"],
+         expect=["Hours a Remote Control chat stays online"],
+         refuse=["unlabeled", "unlabelled"]),
     Step("settings, history retention", ["alt+y"],
          expect=["History retention and kept copies"]),
     # Its access key may also toggle it (GTK clicks a check box's mnemonic);
