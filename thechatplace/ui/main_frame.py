@@ -6190,12 +6190,23 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 raise ValueError("An attached file is no longer there. Attach it again.") from None
 
         def built(message, error):
+            # Readying ends whatever happens, a send that fails to start
+            # included: else every later send to the chat is refused as
+            # still readying (#701).
+            try:
+                ready(message, error)
+            finally:
+                self._end_readying(info.key, state)
+
+        def ready(message, error):
             # The chat as it is now: its settings may have changed meanwhile.
             current = self.store.get(info.cli_session_id, provider="muse")
-            if current is None or state["stopped"] or error:
-                self._end_readying(info.key, state)
-            if current is None or state["stopped"]:
-                return  # deleted meanwhile, or stopped (given back already)
+            if state["stopped"]:
+                return  # stopped: given back already
+            if current is None:
+                # Gone meanwhile: there's no reply box to give it back to.
+                self._feedback("Your message with images wasn't sent, as its chat is gone.")
+                return
             if error:
                 self._restore_codex_text(info.key, (typed,))
                 note = self._give_back_attachments(self._attachment_key(info), attached)
@@ -6205,7 +6216,6 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             # Sent before readying ends, so what was held back for it waits
             # for the send itself, not just the gap between (#701).
             self._send_codex_owned(current, message, attached=attached, typed=typed, readied=True)
-            self._end_readying(info.key, state)
         # A refusal (too large, too many) is said in its own words; on a
         # worker of its own, as the shared three serve the session list,
         # chat loading and polls (#701).
@@ -6269,7 +6279,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 # together, the images will go smaller (#701).
                 from ..providers.muse_input import too_large_note
                 from . import image_shrink
-                note = too_large_note(current, self.reply_text.GetValue(), image_shrink.can_shrink)
+                # Each file's kind and size read once, as it's attached, not
+                # again for every file already there (#701).
+                facts = getattr(self, "_attachment_facts", {})
+                self._attachment_facts = {p: facts[p] for p in current if p in facts}
+                note = too_large_note(current, self.reply_text.GetValue(), image_shrink.can_shrink,
+                                      known=self._attachment_facts)
             self._feedback(f"Attached {names}. {attachments.describe(current)}.{note}")
 
     def _clear_attachments(self, session_id: str):

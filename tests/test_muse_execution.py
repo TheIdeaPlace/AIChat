@@ -1586,3 +1586,40 @@ def test_the_cause_of_an_unconfirmed_send_reaches_the_error_log(owned, monkeypat
     monkeypatch.setattr(codex_diagnostics, "_write", lines.append)
     codex_diagnostics.record_failure(error.value)
     assert lines and "KeyError" in lines[0] and "PRIVATE" not in lines[0]
+
+
+# -- the attachment review, eighth round (#701) ---------------------------------------------
+
+def test_a_muse_code_build_not_checked_refuses_the_send_in_its_own_words(owned):
+    """Muse Code updated itself before the message went: nothing was sent,
+    and it says why (#701)."""
+    from thechatplace.providers.muse_connection import MuseSendUncertain, MuseUnsupportedBuild
+    own = record(owned)
+    forward = owned.execution.request
+
+    def updated(method, params, *, limit=None):
+        if method == "turn/start":
+            raise MuseUnsupportedBuild("9.9.9")
+        return forward(method, params)
+    owned.execution.request = updated
+    with pytest.raises(MuseHistoryError) as error:
+        owned.send(own, "Synthetic question")
+    assert not isinstance(error.value, MuseSendUncertain) and "9.9.9" in str(error.value)
+    assert own.provider_options["muse_command"]["state"] == "rejected"
+
+
+def test_a_steer_too_large_says_to_shorten_it_not_attach_it(owned):
+    """A steer is text only: it can't be attached as a file (#701)."""
+    from thechatplace.providers.muse_connection import MuseRequestTooLarge
+    own = record(owned)
+    owned.send(own, "Synthetic question")
+    forward = owned.execution.request
+
+    def too_large(method, params, *, limit=None):
+        if method == "turn/steer":
+            raise MuseRequestTooLarge()
+        return forward(method, params)
+    owned.execution.request = too_large
+    with pytest.raises(MuseHistoryError) as error:
+        owned.steer(own, "x")
+    assert "Shorten it" in str(error.value) and "attach" not in str(error.value).lower()

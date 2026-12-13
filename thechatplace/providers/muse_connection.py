@@ -242,10 +242,11 @@ class HistoryConnection:
 
     def request(self, method, params, *, limit=None):
         """``limit``: how long this request may take, instead of its usual."""
+        # Refused before anything's written: not sent, in its own words (#701).
         if method not in self.METHODS or not isinstance(params, dict):
-            raise MuseHistoryError("This is a read-only Muse Code history connection.")
+            raise MuseRequestNotSent("This is a read-only Muse Code history connection.")
         if not self._initialized:
-            raise MuseHistoryError("Muse Code history isn't initialized.")
+            raise MuseRequestNotSent("Muse Code history isn't initialized.")
         return self._request(method, params, limit)
 
     def _limit(self, method, params) -> float:
@@ -559,7 +560,7 @@ class ExecutionConnection(HistoryConnection):
 
     def request(self, method, params, *, limit=None):
         if method not in self.METHODS or not isinstance(params, dict):
-            raise MuseHistoryError("This Muse Code execution connection cannot perform that action.")
+            raise MuseRequestNotSent("This Muse Code execution connection cannot perform that action.")
         return super().request(method, params, limit=limit)
 
 
@@ -581,13 +582,21 @@ class ManagedMuseConnection:
 
     def request(self, method, params, *, limit=None):
         if method not in self.METHODS or not isinstance(params, dict):
-            raise MuseHistoryError("This is a read-only Muse Code history connection.")
+            raise MuseRequestNotSent("This is a read-only Muse Code history connection.")
         with self._condition:
             while self._rotating and not self._closed:
                 self._condition.wait()
             self._active += 1
         try:
-            return self._get().request(method, params, limit=limit)
+            try:
+                connection = self._get()
+            except MuseUnsupportedBuild:
+                raise  # its own kind, said as such; nothing was sent either
+            except MuseHistoryError as error:
+                # No host, so nothing was written: a refusal, not a send that
+                # may have gone (#701), in the host's own words.
+                raise MuseRequestNotSent(str(error)) from None
+            return connection.request(method, params, limit=limit)
         finally:
             with self._condition:
                 self._active -= 1

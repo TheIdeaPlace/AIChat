@@ -94,16 +94,22 @@ def _inline(kind, size, budget, shrinking, can_shrink=None) -> bool:
     return bool(kind) and (size <= budget or (shrinking and _can(kind, can_shrink)))
 
 
-def _over(paths, text, can_shrink=None):
+def _over(paths, text, can_shrink=None, known=None):
     """(the images that would go in the message, together, the budget, and
-    whether any of them can be made smaller)."""
+    whether any of them can be made smaller). ``known``: each path's kind
+    and size, kept by the caller so a file is read once (#701)."""
     budget, total, shrinkable = _budget(text), 0, False
+    known = {} if known is None else known
     for supplied in paths:
-        try:
-            kind = _image_kind(str(supplied))
-            size = encoded_length(os.path.getsize(supplied))
-        except OSError:
-            continue
+        if supplied in known:
+            kind, size = known[supplied]
+        else:
+            try:
+                kind = _image_kind(str(supplied))
+                size = encoded_length(os.path.getsize(supplied))
+            except OSError:
+                continue
+            known[supplied] = (kind, size)
         if _inline(kind, size, budget, True, can_shrink):
             total += size
             shrinkable = shrinkable or _can(kind, can_shrink)
@@ -117,11 +123,11 @@ def will_shrink(paths, text: str = "", can_shrink=None) -> bool:
     return total > budget and shrinkable
 
 
-def too_large_note(paths, text: str = "", can_shrink=None) -> str:
+def too_large_note(paths, text: str = "", can_shrink=None, known=None) -> str:
     """Said when the images that would go in a Muse Code message (not those
     too large that go for Muse to read), with ``text``, are over its limit,
     so you know before you send; "" when they fit."""
-    total, budget, shrinkable = _over(paths, text, can_shrink)
+    total, budget, shrinkable = _over(paths, text, can_shrink, known)
     if total <= budget:
         return ""
     then = ("so the largest will be sent smaller if they can be." if shrinkable else

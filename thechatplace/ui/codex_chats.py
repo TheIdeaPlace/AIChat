@@ -250,8 +250,7 @@ class CodexChats(SoundHost, CodexExtras):
         message, so neither talks over the other."""
         if not paths or not hasattr(self, '_attachments'):
             return ""
-        from .. import attachments
-        MAX_ATTACHMENTS = attachments.MAX_ATTACHMENTS  # every provider's
+        from ..attachments import MAX_ATTACHMENTS  # every provider's
         since = [p for p in self._attachments.get(key, []) if p not in paths]
         back = list(dict.fromkeys(paths))
         kept = (back + since)[:MAX_ATTACHMENTS]
@@ -265,6 +264,22 @@ class CodexChats(SoundHost, CodexExtras):
         names = ", ".join(os.path.basename(p) for p in left_out)
         return (f" Not attached, as a message takes {MAX_ATTACHMENTS}: {names}. "
                 "Attach them again after this one goes.")
+
+    def _give_back_skills(self, key, text) -> None:
+        """A refused Codex send's picked skills ($review), picked again, so
+        sending it once more uses the skill, not just its name (#701). The
+        window let go of them as the message went."""
+        parts = getattr(text, 'parts', None)
+        if parts is None:
+            parts = [dict(part) for part in getattr(text, '_parts', ())]
+        skills = {part['name']: part['path'] for part in parts
+                  if part.get('type') == 'skill' and part.get('name') and part.get('path')}
+        if not skills:
+            return
+        chosen = getattr(self, '_codex_skills', None)
+        if chosen is None:
+            chosen = self._codex_skills = {}
+        chosen.setdefault(key, {}).update(skills)
 
     @staticmethod
     def _shrunk_note(text) -> str:
@@ -1588,6 +1603,7 @@ class CodexChats(SoundHost, CodexExtras):
             if restore:
                 self._restore_codex_text(key, (typed,))
                 note = self._give_back_attachments(key, attached)
+                self._give_back_skills(key, text)
             self._feedback(problem + note)
             if on_result is not None:
                 on_result(problem, True)
@@ -1602,6 +1618,7 @@ class CodexChats(SoundHost, CodexExtras):
                 if restore:
                     self._restore_codex_text(key, (typed,))
                     note = self._give_back_attachments(key, attached)
+                    self._give_back_skills(key, text)
                 self._feedback((problem or "Not sent. Your message is in the reply box.") + note)
                 if on_result is not None:
                     on_result(problem or 'No message was sent.', True)
@@ -1637,6 +1654,7 @@ class CodexChats(SoundHost, CodexExtras):
                             if attached else "")
                 else:
                     note = self._give_back_attachments(key, attached)
+                    self._give_back_skills(key, text)
                 self._feedback((queued or f'{provider_name(record.provider)} could not confirm this send. Check the chat history before sending again.') + note)
             elif record.provider == 'codex-api' and not queued:
                 self._sound(sound_events.SENT, key)
@@ -1825,6 +1843,8 @@ class CodexChats(SoundHost, CodexExtras):
                 readied_note = " Your message with images wasn't sent: it's back in the reply box."
         record = self.store.get(info.cli_session_id, provider=info.provider)
         if record is None:
+            if readied_note:
+                self._feedback(readied_note.strip())  # given back quietly (#701)
             return
         self._sound_note_stop(info.key)
         name = provider_name(record.provider)

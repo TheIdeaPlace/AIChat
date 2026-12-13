@@ -849,15 +849,19 @@ class CodexChatRuntime:
         proof, executor = self._context(record)
         native_id = proof.native_id
         with self._lock:
+            # _context's checks again, now under the lock: still refusals
+            # before anything is written, so the window gives back what was
+            # attached (#701).
             if self._stop.is_set():
-                raise CodexRpcError('Codex chats are closing')
+                raise CodexNotSent('Codex chats are closing, so nothing was sent.')
             if self._problems.get(native_id):
-                raise CodexRpcError(self._problems[native_id])
+                raise CodexRuntimeProblem(self._problems[native_id])
             if native_id in self._stopping:
-                raise CodexRpcError('This Codex turn is still stopping')
+                raise CodexNotSent('This Codex turn is still stopping, so nothing was sent. '
+                                   'Send it again in a moment.')
             if (native_id in self._reopening or self._proofs.get(native_id) is not proof
                     or self._executor is not executor):
-                raise CodexRpcError('Reopen this Codex chat before sending')
+                raise CodexNotSent('Reopen this Codex chat before sending. Nothing was sent.')
             active = executor.snapshot(proof).status == 'inProgress' or native_id in self._sending
             if active:
                 queue = self._queues.setdefault(native_id, [])

@@ -1332,3 +1332,83 @@ def test_a_codex_send_refused_before_it_was_written_gives_back_its_attachments()
     w.sessions = SimpleNamespace(owned_action=not_sent)
     w._send_codex_owned(w.record, 'What is this?', attached=['/workspace/shot.png'], typed='What is this?')
     assert w._attachments[w._open.key] == ['/workspace/shot.png']
+
+
+# -- the attachment review, eighth round (#701) ---------------------------------------------
+
+def test_a_send_that_fails_to_start_still_ends_the_readying(world, tmp_path, monkeypatch):
+    """Readying always ends: else every later send to the chat was refused
+    as still getting the images ready (#701)."""
+    queued, _sent = _building(world, tmp_path, monkeypatch)
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("synthetic")
+    monkeypatch.setattr(world.frame, "_send_codex_owned", broken)
+    action, done = queued.pop()
+    with pytest.raises(RuntimeError):
+        done(action(), False)
+    assert world.owned.key not in world.frame._codex_readying
+    assert not world.frame._codex_send_pending.get(world.owned.key)
+
+
+def test_a_chat_gone_while_its_images_were_readied_says_nothing_went(world, tmp_path, monkeypatch):
+    queued, _sent = _building(world, tmp_path, monkeypatch)
+    world.said.clear()
+    monkeypatch.setattr(world.frame.store, "get", lambda *a, **k: None)
+    action, done = queued.pop()
+    done(action(), False)
+    assert any("wasn't sent" in text for text in world.said)
+
+
+def test_stop_says_the_readied_message_came_back_even_when_the_chat_cant_be_found(
+        world, tmp_path, monkeypatch):
+    queued, _sent = _building(world, tmp_path, monkeypatch)
+    world.frame._muse_runtime[world.owned.cli_session_id] = {"state": "running", "pending": (), "notice": ""}
+    monkeypatch.setattr(world.frame.store, "get", lambda *a, **k: None)
+    world.said.clear()
+    world.frame._open = world.owned
+    world.frame.on_stop()
+    assert any("wasn't sent" in text for text in world.said)
+
+
+def test_a_refused_codex_send_gives_back_its_skills(tmp_path):
+    """The $review picked for it comes back too, so sending again uses the
+    skill, not the word (#701)."""
+    from test_codex_ui import Window
+    from types import SimpleNamespace
+    from thechatplace.providers.codex_input import build_input
+    from thechatplace.providers.codex_rpc import CodexNotSent
+    skill = tmp_path / "SKILL.md"
+    skill.write_text("synthetic", encoding="utf-8")
+    w = Window()
+    w._attachments = {}
+    w._codex_skills = {}
+
+    def run(action, done, **kw):
+        try:
+            done(action(), False)
+        except Exception as error:  # noqa: BLE001 - the worker's way
+            done(str(error), True)
+
+    def not_sent(*args, **kwargs):
+        raise CodexNotSent("Reopen this Codex chat before sending. Nothing was sent.")
+    w._codex_work = run
+    w.sessions = SimpleNamespace(owned_action=not_sent)
+    message = build_input("Use $review", skills=[("review", str(skill))])
+    w._send_codex_owned(w.record, message, typed="Use $review")
+    assert w._codex_skills[w._open.key] == {"review": str(skill.resolve())}
+
+
+def test_attaching_again_doesnt_read_the_files_already_attached(world, tmp_path, monkeypatch):
+    """Each file's kind and size are read once, when it's attached, not
+    again on the window's thread each time another is (#701)."""
+    from test_muse_input import png
+    from thechatplace.providers import muse_input
+    put_in_case(world, "idle")
+    first = png(tmp_path / "Screenshot (12).png")
+    _attach(world, monkeypatch, [first])
+    read = []
+    real = muse_input.sniffed_type
+    monkeypatch.setattr(muse_input, "sniffed_type", lambda path: read.append(path) or real(path))
+    _attach(world, monkeypatch, [png(tmp_path / "Screenshot (13).png")])
+    assert str(first) not in read

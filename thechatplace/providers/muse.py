@@ -27,7 +27,7 @@ from .base import Snapshot, SessionCapabilities
 from . import muse_changes, muse_rawlog, muse_subagents, muse_usage
 from .muse_connection import (ExecutionConnection, HistoryConnection, ManagedMuseConnection, MuseHistoryError,
                               MuseRequestError, MuseRequestNotSent, MuseRequestTooLarge,
-                              MuseSendUncertain)
+                              MuseSendUncertain, MuseUnsupportedBuild)
 
 
 def _text(value):
@@ -771,11 +771,16 @@ def _failure_kind(result: dict) -> str:
     return kind if isinstance(kind, str) and re.fullmatch(r"[A-Za-z]{1,40}", kind) else ""
 
 
-def _not_sent(error, images=False) -> str:
+def _not_sent(error, images=False, steer=False) -> str:
     """What a send or steer that never left the app says: too large, with
-    what to shorten, or Muse Code not reachable (#701). The connection's own
-    words are for reads ("Check its installation"), not for a message."""
+    what to shorten, an update Muse Code made itself, or Muse Code not
+    reachable (#701). The connection's own words are for reads ("Check its
+    installation"), not for a message."""
+    if isinstance(error, MuseUnsupportedBuild):
+        return str(error)
     if isinstance(error, MuseRequestTooLarge):
+        if steer:  # text only: nothing can be attached to a steer
+            return "This message is too large for Muse Code to take. Shorten it."
         if images:
             return "This message is too large for Muse Code to take. Attach fewer or smaller images."
         return "This message is too large for Muse Code to take. Shorten it, or attach the text as a file."
@@ -1124,9 +1129,9 @@ class MuseOwnedChats:
             try:
                 result = self.execution.request("turn/start", {
                     "sessionId": record.cli_session_id, "commandId": key, "input": parts})
-            except MuseRequestNotSent as error:
-                # Never left the app, too large included: a refusal, not an
-                # unknown (#701).
+            except (MuseRequestNotSent, MuseUnsupportedBuild) as error:
+                # Never left the app, too large included, or Muse Code updated
+                # itself first: a refusal, not an unknown (#701).
                 self._rejected(record, command)
                 raise MuseHistoryError(_not_sent(error, images=len(parts) > 1)) from None
             except MuseRequestError as error:
@@ -1189,10 +1194,10 @@ class MuseOwnedChats:
                 result = self.execution.request("turn/steer", {
                     "sessionId": record.cli_session_id, "commandId": ident,
                     "expectedTurnId": turn, "input": [{"type": "text", "text": text}]})
-            except MuseRequestNotSent as error:
+            except (MuseRequestNotSent, MuseUnsupportedBuild) as error:
                 # Refused before it was written: nothing went (#701).
                 self._remember(record, {**command, "steers": steers})
-                raise MuseHistoryError(_not_sent(error)) from None
+                raise MuseHistoryError(_not_sent(error, steer=True)) from None
             except MuseRequestError as error:
                 # Refused, so nothing went: forget the steer.
                 self._remember(record, {**command, "steers": steers})

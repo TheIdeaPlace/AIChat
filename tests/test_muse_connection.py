@@ -971,3 +971,29 @@ def test_a_closed_connection_says_its_own_reason_to_a_read(host):
         connection.request("session/read", {})
     assert "Check its installation" in str(error.value) and "nothing was sent" not in str(error.value)
     connection.close()
+
+
+# -- the attachment review, eighth round (#701) ---------------------------------------------
+
+def test_a_host_that_cant_start_is_not_sent_in_its_own_words():
+    """Nothing was written when the host couldn't start: a refusal, in the
+    connection's own words (#701)."""
+    from thechatplace.providers.muse_connection import MuseRequestNotSent
+
+    def broken(exe):
+        raise OSError("no host")
+    managed = ManagedMuseExecution("fake", factory=broken)
+    with pytest.raises(MuseRequestNotSent) as error:
+        managed.request("session/read", {})
+    assert "Check its installation" in str(error.value)
+    managed.close()
+    with pytest.raises(MuseRequestNotSent):
+        managed.request("session/read", {})
+
+
+def test_a_connection_not_yet_started_refuses_as_not_sent(host):
+    from thechatplace.providers.muse_connection import MuseRequestNotSent
+    connection = ExecutionConnection("fake", initialize=False, start=lambda exe: host)
+    with pytest.raises(MuseRequestNotSent):
+        connection.request("session/read", {})
+    connection.close()

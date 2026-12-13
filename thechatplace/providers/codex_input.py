@@ -56,8 +56,6 @@ class LongCodexInput(str):
         return value
 
 
-
-
 def build_input(text, paths=(), *, skills=(), allow_long=False):
     """Assemble a message's text, attachment lines and native parts.
 
