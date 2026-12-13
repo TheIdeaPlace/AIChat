@@ -465,30 +465,34 @@ def _ax_press(element):
     fake_env.pump(lambda: False, timeout=0.3)
 
 
-def test_filter_sessions_checked_lists_read_and_change_with_voiceover(active):
-    """Every list named, each row's checked state exposed, and both Space and
-    VoiceOver's own VO+Space (AXPress) changing it, read back through the AX
-    API as VoiceOver reads it, and seen by the dialog's count (#548): the Mac
-    holds a release when a headline feature can't be used with VoiceOver.
-    Every list is reached in the surface walk (ui_probe's filter-sessions);
-    this one is the AI list. On failure, what the row does expose is in the
-    message."""
+def _filter_dialog():
+    """Filter Sessions over one chat, Copilot cleared, shown and active, with
+    the AI list focused; (owner, dialog, AI list control)."""
     from thechatplace import session_filter as sf
     from thechatplace.sessions import DESKTOP, SessionInfo
-    from thechatplace.ui import mac_a11y
     from thechatplace.ui.filter_dialog import SessionFilterDialog
     chats = [SessionInfo(source=DESKTOP, key="a", title="a", cwd="/r", cli_session_id="a")]
     owner = wx.Frame(None)
-    flt = sf.DEFAULT.with_cleared(sf.AI, {"copilot"})
-    dialog = SessionFilterDialog(owner, flt, sf.Context(chats, []))
+    dialog = SessionFilterDialog(owner, sf.DEFAULT.with_cleared(sf.AI, {"copilot"}),
+                                 sf.Context(chats, []))
+    _activate(dialog)
+    fake_env.pump(lambda: False, timeout=0.3)
+    ai = dialog.lists[sf.AI].control
+    ai.SetFocus()
+    return owner, dialog, ai
+
+
+def test_filter_sessions_checked_lists_are_named_and_their_rows_checked_for_voiceover(active):
+    """Every list named, and each row's checked state exposed, read through the
+    AX API as VoiceOver reads it (#548). Every list is also reached in the
+    surface walk (ui_probe's filter-sessions)."""
+    from thechatplace import session_filter as sf
+    from thechatplace.ui import mac_a11y
+    owner, dialog, ai = _filter_dialog()
     try:
-        _activate(dialog)
-        fake_env.pump(lambda: False, timeout=0.3)
         for category in sf.CATEGORIES:
             control = dialog.lists[category.id].control
             assert mac_a11y.get_label(control) == category.name, category.name
-        ai = dialog.lists[sf.AI].control
-        ai.SetFocus()
         element = _landed(None)
         assert element and element["role"] not in _NOWHERE, element
         assert element["name"] == "AI" or element["role"] in ("AXRow", "AXCell", "AXCheckBox"), (
@@ -496,22 +500,42 @@ def test_filter_sessions_checked_lists_read_and_change_with_voiceover(active):
         rows = [_row_check(ai, i) for i in range(3)]
         assert [(check, text) for check, text, _e, _dump in rows] == [
             (1, "Claude"), (1, "Codex"), (0, "GitHub Copilot")], [r[3] for r in rows]
-        count_before = dialog.count.GetValue()
-        # Space on Claude, the selected row, as the keyboard sends it.
-        _press_space(ai)
-        after, _text, _e, dump = _row_check(ai, 0)
-        assert dialog.lists[sf.AI].is_checked(0) is False, ("Space didn't change the check", dump)
-        assert after == 0, ("VoiceOver doesn't see Space's change", dump)
-        assert dialog.count.GetValue() != count_before, "the dialog didn't see Space's change"
-        # VO+Space on GitHub Copilot's check box.
+    finally:
+        dialog.Destroy()
+        owner.Destroy()
+
+
+def test_filter_sessions_vo_space_ticks_a_row(active):
+    """VO+Space, VoiceOver's own way to tick a check box (AXPress on the row's
+    check box), ticks it, VoiceOver sees it, and the dialog's count does too."""
+    from thechatplace import session_filter as sf
+    owner, dialog, ai = _filter_dialog()
+    try:
         _check, _text, copilot_box, dump = _row_check(ai, 2)
         assert copilot_box is not None, ("no check box for VO+Space", dump)
         count_before = dialog.count.GetValue()
         _ax_press(copilot_box)
         after, _text, _e, dump = _row_check(ai, 2)
-        assert after == 1 and dialog.lists[sf.AI].is_checked(2), (
-            "VO+Space didn't tick the row", dump)
-        assert dialog.count.GetValue() != count_before, "the dialog didn't see VO+Space's change"
+        assert after == 1, ("VoiceOver doesn't see VO+Space's change", dump)
+        assert dialog.lists[sf.AI].is_checked(2), ("wx didn't see VO+Space's change", dump)
+        assert dialog.count.GetValue() != count_before, "the dialog's count didn't follow VO+Space"
+    finally:
+        dialog.Destroy()
+        owner.Destroy()
+
+
+def test_filter_sessions_space_ticks_a_row(active):
+    """Space on the selected row, as the keyboard sends it, ticks or clears it,
+    as it does on Windows and Linux (#548)."""
+    from thechatplace import session_filter as sf
+    owner, dialog, ai = _filter_dialog()
+    try:
+        count_before = dialog.count.GetValue()
+        _press_space(ai)
+        after, _text, _e, dump = _row_check(ai, 0)
+        assert dialog.lists[sf.AI].is_checked(0) is False, ("Space didn't change the check", dump)
+        assert after == 0, ("VoiceOver doesn't see Space's change", dump)
+        assert dialog.count.GetValue() != count_before, "the dialog didn't see Space's change"
     finally:
         dialog.Destroy()
         owner.Destroy()
