@@ -231,7 +231,7 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   reply is being written, the row you're on is left as it is until you leave it, unless its first
   line changes. The list's name is only "Messages in" and the chat's title, so it never changes
   while you're there. The session's state, its model and whether it's read-only are the list's
-  description, which a screen reader reads after the name. **Enter** (or the context menu's Read Full
+  description, which a screen reader can read. **Enter** (or the context menu's Read Full
   Message, with the Applications key, Shift+F10, VO+Shift+M or a right-click) shows the whole
   message as a formatted page. It starts with who wrote it as heading 1, and your screen reader's
   browse mode moves by heading (H), table (T, then its cell commands), list (L) and code block
@@ -446,8 +446,8 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   the model (Alt+D), the effort (Alt+E), a permission mode (auto by default; accept edits, manual
   and plan are offered) and the first message. The models are Default (your Claude Code setting), Opus,
   Sonnet and Haiku, each the latest of its family. The model is kept with the session and
-  passed to every turn. Arriving in the messages, you hear it in the list's description
-  ("Messages in Build", then "idle, on Opus"). **Fable** is offered too when Claude Code is signed in to a Max or Ultra plan,
+  passed to every turn. It's in the messages list's description, which a screen reader can read
+  (the list is "Messages in Build"; its description, "idle, on Opus"). **Fable** is offered too when Claude Code is signed in to a Max or Ultra plan,
   whose limits include a Fable allowance (The Chat Place checks the plan at start-up and with
   Tools, Sign In, Claude Code). On Pro, or a plan it doesn't recognize, Fable isn't offered,
   because every Fable message would be charged to usage credits. Past the allowance, with usage
@@ -578,8 +578,9 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   and press Ctrl+Enter or **Ask**; you hear "Asking Claude." The answer appears in the
   **Answer** box (Alt+W), read by line, in words without markdown marks (a code block says what
   it is, with its code on the lines after), focus moves there, and it's read out in the words a reply's
-  announcement uses (no list dashes or markdown marks, and a code block says what it is), by your
-  announcement level. Ask again as often as you like: **Questions and answers** (Alt+N)
+  announcement uses, by your announcement level: no list dashes or markdown marks, and when the
+  whole answer is read a code block says what it is. With only the first sentence read, a code
+  block is "Code block omitted". Ask again as often as you like: **Questions and answers** (Alt+N)
   lists each one, newest last; arrowing shows each in the Answer box and Enter goes there. Each
   new question is sent with the newest 20 earlier answers, a long one shortened, so follow-ups
   work, and a chat's newest 50 questions stay listed until you quit the app (in memory only) or
