@@ -252,23 +252,12 @@ def _dialog_under_another(frame, end):
 
 
 @kept_page_platform
-def test_wx_leaves_a_dialog_ended_under_another_hidden_and_still_running(app):
-    """Why _end_modal_on_top exists (#870's review): what wx itself does
-    with EndModal on a dialog that has another open over it. If this
-    fails, wx has changed, and the wait may no longer be needed."""
-    frame = _frame()
-    try:
-        seen, result = _dialog_under_another(frame, lambda first: first.EndModal(wx.ID_OK))
-        assert seen.get("stuck") and result is None, seen
-    finally:
-        frame.Destroy()
-
-
-@kept_page_platform
 def test_a_dialog_finished_under_another_closes_when_that_one_does(app, monkeypatch):
     """New Session's worktree made while More Options is open over it, a
     clone or a sound download done under a dialog that arrived meanwhile:
-    it waits, and closes with its result once it's on top again."""
+    it waits, and closes with its result once it's on top again. (With
+    wx's own EndModal in its place, ShowModal never came back at all: the
+    Windows job of CI run 49090243459 sat in it until the run was stopped.)"""
     monkeypatch.setattr(dialogs, "END_MODAL_AGAIN_MS", 20)
     frame = _frame()
     try:
