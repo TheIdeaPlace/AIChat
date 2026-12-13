@@ -338,6 +338,7 @@ def test_off_linux_nothing_is_touched():
     assert gtk_a11y.focus_web_view(object()) is False
     assert gtk_a11y.focus_inside(object()) is False
     assert gtk_a11y.label_target_is_inner(object(), object()) is None
+    assert gtk_a11y.combo_buttons(object()) == []
 
 
 # -- ATK itself (Linux) --------------------------------------------------------------------
@@ -430,6 +431,87 @@ def test_a_lists_access_key_goes_to_the_list_not_its_scroll_pane(app):
         label.SetLabel("&Messages in Visual probe:")
         idle()
         assert gtk_a11y.label_target_is_inner(label, listbox) is True
+    finally:
+        frame.Destroy()
+
+
+def _button_names(choice) -> list:
+    """The names of the toggle buttons inside ``choice``'s GtkComboBox."""
+    return [gtk_a11y._widget_name(button)
+            for button in gtk_a11y._combo_buttons(gtk_a11y._target(choice))]
+
+
+def _show(window, choice) -> None:
+    """Show ``window`` and wait until ``choice`` is mapped. With a window
+    manager running (the Orca job's openbox), wxGTK shows a frame only once
+    the window manager has said how big its borders are, so not within Show."""
+    import time
+    import wx
+    window.Show()
+    mapped = gtk_a11y._load()[0].gtk_widget_get_mapped
+    end = time.monotonic() + 10
+    while not mapped(gtk_a11y._target(choice)) and time.monotonic() < end:
+        wx.GetApp().ProcessPendingEvents()
+        wx.YieldIfNeeded()
+        time.sleep(0.01)
+    assert mapped(gtk_a11y._target(choice))
+
+
+@atk
+def test_a_choice_boxs_inner_button_has_its_name(app):
+    """Focus on a choice box is on GTK's toggle button inside it, which Orca
+    read as just "toggle button not pressed" now and then (#454)."""
+    import wx
+    from thechatplace.ui.a11y import set_accessible_name
+    frame = wx.Frame(None)
+    try:
+        choice = wx.Choice(frame, choices=["Off", "Every day"])
+        set_accessible_name(choice, "Back up automatically")
+        assert gtk_a11y.get_label(choice) == "Back up automatically"
+        assert _button_names(choice) == ["Back up automatically"]
+        set_accessible_name(choice, "Back up")  # named again: the button too
+        assert _button_names(choice) == ["Back up"]
+        _show(frame, choice)
+        assert gtk_a11y.combo_buttons(frame) == [{"combo": "Back up", "name": "Back up"}]
+    finally:
+        frame.Destroy()
+
+
+@atk
+def test_a_choice_boxs_button_without_a_name_is_named_when_shown(app):
+    """A GTK that makes the button late, or makes a new one, leaves it
+    without the name: it gets it when the choice box is shown (#454)."""
+    import wx
+    from thechatplace.ui.a11y import set_accessible_name
+    frame = wx.Frame(None)
+    try:
+        choice = wx.Choice(frame, choices=["Off", "Every day"])
+        set_accessible_name(choice, "Back up automatically")
+        for button in gtk_a11y._combo_buttons(gtk_a11y._target(choice)):
+            gtk_a11y._set_widget_name(button, "")
+        assert _button_names(choice) == [""]
+        _show(frame, choice)
+        assert _button_names(choice) == ["Back up automatically"]
+        for button in gtk_a11y._combo_buttons(gtk_a11y._target(choice)):
+            gtk_a11y._set_widget_name(button, "")
+        choice.Hide()
+        _show(choice, choice)
+        assert _button_names(choice) == ["Back up automatically"]
+    finally:
+        frame.Destroy()
+
+
+@atk
+def test_the_orca_audit_finds_a_choice_boxs_unnamed_button(app):
+    """What tools/orca_names.py fails on (#454): a choice box not named
+    through set_accessible_name, whose button has no name."""
+    import wx
+    frame = wx.Frame(None)
+    try:
+        choice = wx.Choice(frame, choices=["Off"])
+        _show(frame, choice)
+        found = gtk_a11y.combo_buttons(frame)
+        assert len(found) == 1 and found[0]["name"] == ""
     finally:
         frame.Destroy()
 

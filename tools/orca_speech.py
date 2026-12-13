@@ -490,11 +490,11 @@ STEPS = [
          expect=["Messages in Visual probe"]),
     # Backup Schedule (#437) and Restore from Backup (#436), in File, Backup,
     # and Export Chats (#461), each by its access key (#575).
-    # Lands on the schedule's choice box, which Orca reads with or without
-    # its name depending on timing (#454): until that's fixed, only that the
-    # menu reached Backup Schedule is checked.
+    # Lands on the schedule's choice box. Focus is on the toggle button GTK
+    # keeps inside it, which Orca read without a name on 2 of 5 runs until
+    # the button was named too (#454).
     Step("Backup Schedule", ["alt+f", "b", "s"],
-         expect=["Backup Schedule"]),
+         expect=["Back up automatically"]),
     Step("Backup Schedule closed, back in the messages", ["Escape"],
          expect=["Messages in Visual probe"]),
     # GTK's file picker is announced by its file list, not its title, and

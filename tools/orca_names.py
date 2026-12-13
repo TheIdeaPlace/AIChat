@@ -4,7 +4,9 @@ Reads a visual probe run made with the Orca audit on
 (``TCP_PROBE_ORCA=1 tools/ui_probe.py --out DIR``, in
 ``tools/linux_a11y_session.sh``) and fails if any surface has a control Orca
 would read without a name, or if the audit didn't run at all, so a broken
-setup can't pass as a clean one (#230).
+setup can't pass as a clean one (#230). That includes the toggle button
+inside each choice box, where focus lands, which the probe finds through GTK
+because AT-SPI's tree doesn't lead to it (#454).
 
     python tools/orca_names.py DIR          check a run made already
     python tools/orca_names.py --run DIR    make the run, then check it (what CI does)
@@ -49,6 +51,10 @@ def check(folder: Path) -> tuple[list[str], list[str], int]:
         seen += len(orca.get("controls", []))
         unnamed += [f"{path.stem}: a {c.get('role', 'control')} with no name"
                     for c in orca.get("unnamed", [])]
+        # Focus on a choice box lands on the toggle button inside it, which
+        # Orca read without a name now and then (#454).
+        unnamed += [f"{path.stem}: the toggle button in combo box {c.get('combo')!r} "
+                    "with no name" for c in orca.get("combo_buttons", []) if not c.get("name")]
     return unnamed, missing, seen
 
 

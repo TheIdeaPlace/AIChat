@@ -90,6 +90,14 @@ def _load():
             gtk.gtk_widget_set_can_focus.argtypes = [vp, b]
             gtk.gtk_label_get_mnemonic_widget.restype = vp
             gtk.gtk_label_get_mnemonic_widget.argtypes = [vp]
+            gtk.gtk_combo_box_get_type.restype = ctypes.c_size_t
+            gtk.gtk_toggle_button_get_type.restype = ctypes.c_size_t
+            gtk.gtk_container_forall.argtypes = [vp, vp, vp]
+            gtk.gtk_widget_get_mapped.restype = b
+            gtk.gtk_widget_get_mapped.argtypes = [vp]
+            gobject.g_object_get_data.restype = vp
+            gobject.g_object_get_data.argtypes = [vp, cp]
+            gobject.g_object_set_data.argtypes = [vp, cp, vp]
             glib.g_list_free.argtypes = [vp]
             gobject.g_type_check_instance_is_a.restype = b
             gobject.g_type_check_instance_is_a.argtypes = [vp, ctypes.c_size_t]
@@ -179,9 +187,125 @@ def set_label(window, label: str) -> bool:
         atk = _load()[1]
         if (atk.atk_object_get_name(accessible) or b"").decode("utf-8", "replace") != label:
             atk.atk_object_set_name(accessible, label.encode("utf-8"))
+        _name_combo_buttons(_target(window), label)
         return True
     except Exception:  # noqa: BLE001 - never break the window over a name
         return False
+
+
+# -- A choice box's inner button (#454) ------------------------------------------------------
+#
+# A wx.Choice is a GtkComboBox, and focus on it goes to the GtkToggleButton
+# GTK keeps inside it, which has no name of its own. Orca 46 finds the combo
+# box above the button and reads that, with its name, but not every time: on
+# 2 of 5 CI runs it read just "toggle button not pressed". So the button gets
+# the combo box's name too. It's one of GTK's internal children, which
+# gtk_container_get_children leaves out, so it's found with
+# gtk_container_forall. A GTK that makes the button late (older GTK 3 made it
+# when the style was applied) or makes a new one has it named when the combo
+# box is next shown ("map"), from the combo box's own name then.
+
+_FORALL = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_void_p)
+_MAP_HANDLER = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_void_p)
+#: Data set on a combo box whose "map" is already watched.
+_WATCHED = b"tcp-454-button-named-on-map"
+
+
+def _inside(widget, limit: int = 4) -> list:
+    """Every widget inside ``widget``, GTK's internal ones included, to
+    ``limit`` levels down."""
+    gtk, _atk, gobject, _glib = _load()
+    if limit <= 0 or not gobject.g_type_check_instance_is_a(widget, gtk.gtk_container_get_type()):
+        return []
+    children = []
+    callback = _FORALL(lambda child, _data: children.append(child))
+    gtk.gtk_container_forall(widget, ctypes.cast(callback, ctypes.c_void_p), None)
+    found = []
+    for child in children:
+        child = ctypes.c_void_p(child)
+        found.append(child)
+        found += _inside(child, limit - 1)
+    return found
+
+
+def _is_combo(widget) -> bool:
+    gtk, _atk, gobject, _glib = _load()
+    return widget is not None and bool(
+        gobject.g_type_check_instance_is_a(widget, gtk.gtk_combo_box_get_type()))
+
+
+def _combo_buttons(widget) -> list:
+    """The toggle buttons inside ``widget`` if it's a GtkComboBox, else []."""
+    if not _is_combo(widget):
+        return []
+    gtk, _atk, gobject, _glib = _load()
+    kind = gtk.gtk_toggle_button_get_type()
+    return [w for w in _inside(widget) if gobject.g_type_check_instance_is_a(w, kind)]
+
+
+def _widget_name(widget) -> str:
+    gtk, atk, _gobject, _glib = _load()
+    accessible = gtk.gtk_widget_get_accessible(widget)
+    name = atk.atk_object_get_name(ctypes.c_void_p(accessible)) if accessible else None
+    return (name or b"").decode("utf-8", "replace")
+
+
+def _set_widget_name(widget, label: str) -> None:
+    gtk, atk, _gobject, _glib = _load()
+    accessible = gtk.gtk_widget_get_accessible(widget)
+    if accessible and _widget_name(widget) != label:
+        atk.atk_object_set_name(ctypes.c_void_p(accessible), label.encode("utf-8"))
+
+
+def _on_combo_map(widget, _data):
+    try:
+        widget = ctypes.c_void_p(widget)
+        name = _widget_name(widget)
+        if name:
+            for button in _combo_buttons(widget):
+                _set_widget_name(button, name)
+    except Exception:  # noqa: BLE001 - never break showing a window over a name
+        pass
+
+
+#: One handler for every combo box, alive for the app's life as GTK holds it.
+_COMBO_MAP = _MAP_HANDLER(_on_combo_map)
+
+
+def _name_combo_buttons(widget, label: str) -> None:
+    """Name the toggle buttons inside ``widget``, if it's a combo box, now
+    and each time it's shown."""
+    if not _is_combo(widget):
+        return
+    for button in _combo_buttons(widget):
+        _set_widget_name(button, label)
+    gobject = _load()[2]
+    if not gobject.g_object_get_data(widget, _WATCHED):
+        gobject.g_signal_connect_data(widget, b"map", ctypes.cast(_COMBO_MAP, ctypes.c_void_p),
+                                      None, None, 0)
+        gobject.g_object_set_data(widget, _WATCHED, ctypes.c_void_p(1))
+
+
+def combo_buttons(window) -> list[dict]:
+    """Each toggle button inside a combo box shown in ``window`` (a top-level
+    window), as ``{"combo": the combo box's name, "name": the button's}``,
+    the names Orca gets. For the visual probe's Orca audit (tools/orca_names.py,
+    #454): AT-SPI's tree doesn't lead to the button, only focus does. []
+    off Linux."""
+    if not IS_LINUX:
+        return []
+    try:
+        libs = _load()
+        top = _widget(window) if libs else None
+        if top is None:
+            return []
+        mapped = libs[0].gtk_widget_get_mapped
+        return [{"combo": _widget_name(widget), "name": _widget_name(button)}
+                for widget in [top] + _inside(top, limit=40)
+                if _is_combo(widget) and mapped(widget)
+                for button in _combo_buttons(widget)]
+    except Exception:  # noqa: BLE001
+        return []
 
 
 def set_description(window, text: str) -> bool:

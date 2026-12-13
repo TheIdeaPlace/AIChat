@@ -3330,12 +3330,18 @@ def _save(window, out: Path, stem: str) -> dict:
     info = describe(window)
     info["capture"] = method
     if IS_LINUX and os.environ.get("TCP_PROBE_ORCA") == "1":
+        from thechatplace.ui import gtk_a11y
         info["orca"] = _orca_audit(window, out, stem)
+        # A choice box's inner button, where focus lands, which AT-SPI's
+        # tree doesn't lead to (#454).
+        info["orca"]["combo_buttons"] = gtk_a11y.combo_buttons(window)
     (out / f"{stem}.json").write_text(json.dumps(info, indent=1, ensure_ascii=False),
                                       encoding="utf-8")
     problems = [f"{c['class']} {c['label'] or c['name']!r}: {p}"
                 for c in info["controls"] for p in c["problems"]]
     problems += [f"Orca: a {c['role']} with no name" for c in info.get("orca", {}).get("unnamed", [])]
+    problems += [f"Orca: the toggle button in combo box {c['combo']!r} with no name"
+                 for c in info.get("orca", {}).get("combo_buttons", []) if not c["name"]]
     return {"png": png.name, "json": f"{stem}.json", "title": info["title"],
             "class": info["class"], "size": info["size"], "capture": method,
             "problems": problems}

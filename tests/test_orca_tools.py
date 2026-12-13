@@ -392,6 +392,19 @@ def test_a_probe_that_stops_without_crashing_fails(tmp_path):
     assert problems == ["the probe stopped (exit 124) before a"]
 
 
+def test_a_choice_boxs_button_without_a_name_fails(tmp_path):
+    """Focus on a choice box lands on the toggle button inside it (#454)."""
+    orca = {"controls": [{"role": "combo box", "name": "Back up automatically"}],
+            "unnamed": [],
+            "combo_buttons": [{"combo": "Back up automatically",
+                               "name": "Back up automatically"},
+                              {"combo": "Off", "name": ""}]}
+    (tmp_path / "a-linux-light.json").write_text(json.dumps({"orca": orca}), encoding="utf-8")
+    unnamed, missing, seen = orca_names.check(tmp_path)
+    assert unnamed == ["a-linux-light: the toggle button in combo box 'Off' with no name"]
+    assert (missing, seen) == ([], 1)
+
+
 def test_a_surface_the_probe_couldnt_show_fails(tmp_path):
     def probe(folder, names):
         return 1, {"a": {"error": "Traceback\nno dialog appeared"}}
