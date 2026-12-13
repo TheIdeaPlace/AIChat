@@ -119,9 +119,6 @@ class CodexChats(SoundHost, CodexExtras):
             codex_long_messages.forget_chat(info.cli_session_id)
             self._aside_histories.pop(('codex', info.cli_session_id), None)
             self._attachments.pop(self._attachment_key(info), None)
-            forget_facts = getattr(self, '_forget_attachment_facts', None)
-            if forget_facts is not None:
-                forget_facts(self._attachment_key(info))
             self._leave_list(info)
             self._feedback(f'{info.title} was already gone.' if gone
                            else f'Deleted {info.title} permanently.')
@@ -253,9 +250,15 @@ class CodexChats(SoundHost, CodexExtras):
         """True, and said, when ``key`` is still readying (_is_readying)."""
         if not self._is_readying(key):
             return False
-        self._sound(sound_events.NOT_SENT, key)
-        self._feedback(READYING_REFUSAL)
+        self._say_readying_refusal(key)
         return True
+
+    def _say_readying_refusal(self, key, note="", say=True) -> None:
+        """The one way a send refused for readying is told: the not-sent
+        sound, and (``say``) the refusal with ``note`` (#701)."""
+        self._sound(sound_events.NOT_SENT, key)
+        if say:
+            self._feedback(READYING_REFUSAL + note)
 
     def _give_back_refused(self, key, typed, attached=(), text=None) -> str:
         """A refused send, given back: what you typed to the reply box, its
@@ -1626,12 +1629,10 @@ class CodexChats(SoundHost, CodexExtras):
             if refused is not None:
                 refused(problem)
                 return False
-            self._sound(sound_events.NOT_SENT, key)
-            if restore:
-                self._feedback(problem + self._give_back_refused(key, typed, attached, text))
-            elif on_result is None:
-                self._feedback(problem)
-            # else the caller (an agent conversation) says it, once (#701)
+            # The caller (an agent conversation) says it, once, if it can (#701).
+            self._say_readying_refusal(
+                key, self._give_back_refused(key, typed, attached, text) if restore else "",
+                say=restore or on_result is None)
             if on_result is not None:
                 on_result(problem, True)
             return False

@@ -1644,13 +1644,16 @@ def test_attachments_given_back_arent_read_again_on_send(world, tmp_path, monkey
     assert str(first) not in read
 
 
-def test_a_deleted_chats_remembered_files_are_let_go(world, tmp_path, monkeypatch):
+def test_remembered_files_go_once_their_chat_has_none_attached(world, tmp_path, monkeypatch):
+    """A chat with nothing attached keeps nothing remembered once you attach
+    elsewhere; Muse Code chats aren't deleted here, so this is how (#701)."""
     from test_muse_input import png
     put_in_case(world, "idle")
     _attach(world, monkeypatch, [png(tmp_path / "Screenshot (12).png")])
     key = world.frame._attachment_key(world.owned)
     assert key in world.frame._attachment_facts
-    world.frame._forget_attachment_facts(key)
+    world.frame._clear_attachments(key)
+    world.frame._add_attachments("muse:another", [str(png(tmp_path / "Other.png"))])
     assert key not in world.frame._attachment_facts
 
 
@@ -1676,3 +1679,53 @@ def test_no_attachments_given_means_none_come_back():
     message = MuseInput("What is this?", attached=["/workspace/shot.png"])
     w._send_codex_owned(w.record, message, attached=[], typed="What is this?")
     assert not w._attachments.get(w._open.key)
+
+
+# -- the attachment review, thirteenth round (#701) -----------------------------------------
+
+def test_images_the_worker_cant_take_while_closing_are_left_quietly(world, tmp_path, monkeypatch):
+    """Closing has begun: nothing is said into a window going away, and no
+    held updates are replayed (#701)."""
+    from test_muse_input import png
+    put_in_case(world, "idle")
+    _attach(world, monkeypatch, [png(tmp_path / "Screenshot (12).png")])
+
+    def refuse(*args, **kwargs):
+        raise RuntimeError("cannot schedule new futures after shutdown")
+    monkeypatch.setattr(world.frame, "_codex_work", refuse)
+    delivered = []
+    monkeypatch.setattr(world.frame, "_deliver_held", lambda *a: delivered.append(a))
+    world.frame._image_stop.set()
+    try:
+        world.said.clear()
+        world.frame.reply_text.SetValue("What is this?")
+        world.frame.on_send()
+    finally:
+        world.frame._image_stop.clear()
+    assert world.said == [] and delivered == []
+    assert world.owned.key not in world.frame._codex_readying
+
+
+def test_images_the_worker_cant_take_are_logged_and_said_once(world, tmp_path, monkeypatch):
+    """Not closing: the error reaches the log, and "Making the images
+    smaller" isn't said just before "Couldn't get them ready" (#701)."""
+    from test_muse_input import png
+    from thechatplace import codex_diagnostics
+    put_in_case(world, "idle")
+    big = png(tmp_path / "Screenshot (12).png", size=64)
+    _attach(world, monkeypatch, [big])
+    from thechatplace.providers import muse_input
+    # Over the limit, and one that can be made smaller: it would be said.
+    monkeypatch.setattr(muse_input, "MUSE_INPUT_LIMIT", muse_input.MESSAGE_ROOM + 100)
+    assert muse_input.will_shrink([str(big)], "What is this?", lambda kind: True)
+    logged = []
+    monkeypatch.setattr(codex_diagnostics, "record_failure", logged.append)
+
+    def refuse(*args, **kwargs):
+        raise RuntimeError("synthetic")
+    monkeypatch.setattr(world.frame, "_codex_work", refuse)
+    world.said.clear()
+    world.frame.reply_text.SetValue("What is this?")
+    world.frame.on_send()
+    assert logged
+    assert not any("Making the images smaller" in text for text in world.said), world.said

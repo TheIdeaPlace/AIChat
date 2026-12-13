@@ -6180,10 +6180,16 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         from ..providers import muse_input
         from . import image_shrink
         # What attaching read, not read again on the window's thread (#701).
-        if muse_input.will_shrink(attached, typed, image_shrink.can_shrink,  # not when none can be
-                                  known=getattr(self, "_attachment_facts", {}).get(
-                                      self._attachment_key(info))):
-            self._feedback("Making the images smaller to fit what Muse Code takes in one message.")
+        shrinking = muse_input.will_shrink(attached, typed, image_shrink.can_shrink,  # not when none can be
+                                           known=getattr(self, "_attachment_facts", {}).get(
+                                               self._attachment_key(info)))
+
+        def refuse_back(message=None):
+            # As every refusal is: the sound, and all of it given back (#701).
+            self._sound(sound_events.NOT_SENT, info.key)
+            note = self._give_back_refused(info.key, typed, attached)
+            self._feedback((message or "Couldn't get the images ready. "
+                                       "Your message is back in the reply box.") + note)
         # A send on its way, as far as the rest of the window knows: the Send
         # button, agent conversations, Rewind and every send path (#701).
         state = self._start_readying(info.key, typed, attached)
@@ -6217,11 +6223,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 self._feedback("Your message with images wasn't sent, as its chat is gone.")
                 return
             if error:
-                # As every refusal is: the sound, and all of it given back.
-                self._sound(sound_events.NOT_SENT, info.key)
-                note = self._give_back_refused(info.key, typed, attached)
-                self._feedback((message or "Couldn't get the images ready. "
-                                           "Your message is back in the reply box.") + note)
+                refuse_back(message)
                 return
             # Sent before readying ends, so what was held back for it waits
             # for the send itself, not just the gap between (#701).
@@ -6233,14 +6235,21 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # chat loading and polls (#701).
         try:
             job = self._codex_work(build, built, plain=(muse_input.MuseInputRefused,), pool=self._image_pool)
-        except RuntimeError:
-            # The worker wouldn't take it (closing has begun): not left
-            # readying for ever, and nothing lost (#701).
+        except RuntimeError as error:
+            if self._image_stop.is_set():
+                # Closing has begun: nothing said into a window going away,
+                # nor held updates replayed (#701).
+                state["ended"] = True
+                self._codex_readying.pop(info.key, None)
+                return
+            # Not left readying for ever, nothing lost, and logged (#701).
+            from .. import codex_diagnostics
+            codex_diagnostics.record_failure(error)
             self._end_readying(info.key, state)
-            self._sound(sound_events.NOT_SENT, info.key)
-            self._feedback("Couldn't get the images ready. Your message is back in the reply box."
-                           + self._give_back_refused(info.key, typed, attached))
+            refuse_back()
             return
+        if shrinking:  # said once it's on its way, not before a refusal
+            self._feedback("Making the images smaller to fit what Muse Code takes in one message.")
         if job is not None:  # waited for, a moment, at close
             self._image_futures.add(job)
             job.add_done_callback(self._image_futures.discard)
@@ -6315,14 +6324,14 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 if every is None:
                     every = self._attachment_facts = {}
                 facts = every.get(session_id, {})
+                # A chat with nothing attached keeps nothing: Muse Code chats
+                # aren't deleted here, so this is how theirs go (#701).
+                for other in [k for k in every if k != session_id and not self._attachments.get(k)]:
+                    del every[other]
                 facts = every[session_id] = {p: facts[p] for p in current if p in facts}
                 note = too_large_note(current, self.reply_text.GetValue(), image_shrink.can_shrink,
                                       known=facts)
             self._feedback(f"Attached {names}. {attachments.describe(current)}.{note}")
-
-    def _forget_attachment_facts(self, session_id: str) -> None:
-        """A deleted chat's remembered file kinds and sizes go with it (#701)."""
-        getattr(self, "_attachment_facts", {}).pop(session_id, None)
 
     def _clear_attachments(self, session_id: str):
         self._attachments.pop(session_id, None)
