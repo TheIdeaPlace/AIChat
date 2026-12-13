@@ -471,7 +471,10 @@ def _filter_dialog():
     from thechatplace import session_filter as sf
     from thechatplace.sessions import DESKTOP, SessionInfo
     from thechatplace.ui.filter_dialog import SessionFilterDialog
-    chats = [SessionInfo(source=DESKTOP, key="a", title="a", cwd="/r", cli_session_id="a")]
+    # A Claude chat and a Copilot one, so ticking or clearing either AI changes the count.
+    chats = [SessionInfo(source=DESKTOP, key="a", title="a", cwd="/r", cli_session_id="a"),
+             SessionInfo(source="command_line", key="c", title="c", cwd="/r",
+                         cli_session_id="c", provider="copilot")]
     owner = wx.Frame(None)
     dialog = SessionFilterDialog(owner, sf.DEFAULT.with_cleared(sf.AI, {"copilot"}),
                                  sf.Context(chats, []))
