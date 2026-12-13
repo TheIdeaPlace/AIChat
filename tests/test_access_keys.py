@@ -184,25 +184,26 @@ def test_an_access_key_from_the_status_bar_goes_to_the_windows_dialog_manager(
     """0.6.7 bld04's acceptance test (#870): after Go to Status Bar, Alt+L,
     Alt+M and Alt+Y did nothing. The status bar is the window's own child,
     outside the panel whose dialog manager knows the labels, so the key is
-    given to that as the panel's own."""
+    given to that as if it came from the session list, which is in it."""
     root = frame.session_view.GetHandle()
+    inside = frame.session_list.GetHandle()
     parts = frame.status_parts.shown()
     assert frame.status_text in parts and frame.status_session in parts
     for part in (frame.status_text, frame.status_session):
         for char in ("L", "M"):
             assert _hook(frame, monkeypatch, part, char)
-            assert asked[-1] == (root, root, char)
+            assert asked[-1] == (root, inside, char)
     assert len(asked) == 4
     # A button in the status bar, as its text parts.
     button = frame.status_parts.get("needs_you")
     button.SetLabel("1 session needs you")
     button.Show()
     assert _hook(frame, monkeypatch, button, "L")
-    assert asked[-1] == (root, root, "L")
+    assert asked[-1] == (root, inside, "L")
     # A button's own key in the panel is one too (New, Refresh).
     key = _access_key_of(frame.refresh_btn)
     assert key and _hook(frame, monkeypatch, frame.status_text, key.upper())
-    assert asked[-1] == (root, root, key.upper())
+    assert asked[-1] == (root, inside, key.upper())
 
 
 def test_a_key_no_label_has_goes_on_to_the_menus_from_the_status_bar(frame, monkeypatch, asked):
@@ -234,16 +235,19 @@ def _access_key_of(control):
 @windows_dialogs
 def test_windows_dialog_manager_finds_a_label_from_outside_the_panel(env):
     """The real call, for the status bar (#870): with focus on a control that
-    isn't in the panel at all, the key given as the panel's own reaches the
-    list whose label has it, and presses a button that has it."""
+    isn't in the panel at all, the key given as coming from a list in the
+    panel reaches the list whose label has it (that same list, as Alt+L from
+    the status bar, or another), and presses a button that has it."""
     frame = wx.Frame(None, title="Status bar access keys probe")
     try:
         root = wx.Panel(frame)
         label = wx.StaticText(root, label="&Zed list:")
         listing = wx.ListBox(root, choices=["One", "Two"])
+        second_label = wx.StaticText(root, label="&Messages:")
+        second = wx.ListBox(root, choices=["Three"])
         button = wx.Button(root, label="&Go")
         sizer = wx.BoxSizer(wx.VERTICAL)
-        for window in (label, listing, button):
+        for window in (label, listing, second_label, second, button):
             sizer.Add(window, 1, wx.EXPAND)
         root.SetSizer(sizer)
         bar = frame.CreateStatusBar(1)
@@ -252,13 +256,19 @@ def test_windows_dialog_manager_finds_a_label_from_outside_the_panel(env):
         frame.Raise()
         outside.SetFocus()
         assert pump(lambda: wx.Window.FindFocus() is outside)
-        assert platform_paths.press_access_key(root.GetHandle(), root.GetHandle(), "Z", ALT_FLAG)
+        inside = listing.GetHandle()
+        # The key of the label before the list it's given as coming from.
+        assert platform_paths.press_access_key(root.GetHandle(), inside, "Z", ALT_FLAG)
         assert pump(lambda: wx.Window.FindFocus() is listing)
+        outside.SetFocus()
+        assert pump(lambda: wx.Window.FindFocus() is outside)
+        assert platform_paths.press_access_key(root.GetHandle(), inside, "M", ALT_FLAG)
+        assert pump(lambda: wx.Window.FindFocus() is second)
         outside.SetFocus()
         assert pump(lambda: wx.Window.FindFocus() is outside)
         pressed = []
         button.Bind(wx.EVT_BUTTON, lambda e: pressed.append(1))
-        assert platform_paths.press_access_key(root.GetHandle(), root.GetHandle(), "G", ALT_FLAG)
+        assert platform_paths.press_access_key(root.GetHandle(), inside, "G", ALT_FLAG)
         assert pump(lambda: pressed == [1])
     finally:
         frame.Destroy()

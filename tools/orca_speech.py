@@ -338,9 +338,11 @@ STEPS = [
          refuse=["Messages in Visual probe", "Answer sent"]),
     Step("Up reads the first line: still in the box", ["Up"], expect=["zebra"],
          refuse=["Messages in Visual probe"]),
-    # The messages say Claude is working again, not that it still needs you
-    # (#596): in the list's description, after its name (#870).
-    Step("Ctrl+Enter sends the answer", ["ctrl+Return"], expect=["Messages in Visual probe", "working"],
+    # Back in the messages. Whether Claude is working again or still needs
+    # you (#596) is the list's description now (#870), which Orca doesn't
+    # say as focus lands on a row: tests/test_ui_hidden.py checks what the
+    # description is, through ATK and for the Answer dialog.
+    Step("Ctrl+Enter sends the answer", ["ctrl+Return"], expect=["Messages in Visual probe"],
          refuse=["needs you"], expect_dbus=["Answer sent"]),
     # Claude's plan: Answer opens on the Plan box, and Enter there presses
     # Keep Planning, the default button, even after a round of the buttons
@@ -778,9 +780,9 @@ STEPS = [
     Step("answer Copilot", ["ctrl+shift+a"], expect=["Copilot needs permission", "Request"]),
     Step("Tab to Allow for This Chat", ["Tab"],
          expect=["Allow for this chat", "exactly this command: npm test"]),
-    # Copilot carries on: working, not still needing you (#596).
+    # Copilot carries on (#596); its state is the list's description (#870).
     Step("Alt+C allows it for this chat", ["alt+c"],
-         expect=[f"Messages in {COPILOT_TITLE}", "working"], refuse=["needs you"],
+         expect=[f"Messages in {COPILOT_TITLE}"], refuse=["needs you"],
          expect_dbus=["Approval kept for this chat and answer sent to Copilot"]),
     # Chat Permissions lists npm run lint, kept before, then npm test.
     Step("Copilot's Chat Permissions", ["ctrl+shift+h"],

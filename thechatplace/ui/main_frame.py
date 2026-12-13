@@ -10354,8 +10354,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         the panel at all (it's the window's own child), so no dialog manager
         was asked, and Alt+L, Alt+M and Alt+Y did nothing after Go to Status
         Bar. There the panel's is asked only for a key one of its labels or
-        buttons has, as if the panel itself had the key; any other goes on
-        to the menus as before.
+        buttons has, as if the key came from the session list (the dialog
+        manager takes a key only from a control inside the panel, and looks
+        for the label from there, all the way round); any other goes on to
+        the menus as before.
         The reply area is a panel of its own (one for chats started
         here, one for the rest), and wx gave the key to that panel's dialog
         manager, which knows only the panel's labels; a letter it didn't have
@@ -10396,12 +10398,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # _on_reply_area_char, which then lets it go on.
         panel = self.session_view
         if in_status_bar:
-            # The dialog manager takes a key only from a window inside the
-            # panel, or the panel itself. With no label for it, it would give
-            # the character to that window, not the status bar: left to wx.
+            # The dialog manager takes a key only from a control inside the
+            # panel (given as the panel's own, it found nothing: Windows' CI
+            # run on #870). With no label for it, it would give the character
+            # to that control, not the status bar: left to wx.
             if not self._panel_has_access_key(chr(char)):
                 return False
-            source = panel
+            source = self.session_list
         else:
             source = focus
         self._passing_access_key = True
