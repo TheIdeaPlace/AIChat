@@ -668,6 +668,27 @@ def d_agent_hand_off(frame, env):
     return frame.on_send_reply_to
 
 
+def d_agent_members_own(frame, env):
+    import fake_env
+    conversation = _agents_world(frame, env)
+    frame.open_session(frame._agent_member_info(conversation.members[0]))
+    fake_env.pump(lambda: frame._chat_loaded)
+    frame.reply_text.SetFocus()
+    return frame.on_agent_members
+
+
+def d_agent_model(frame, env):
+    s_main_agents(frame, env)
+    frame.reply_text.SetFocus()
+    return frame.on_change_model
+
+
+def d_agent_effort(frame, env):
+    s_main_agents(frame, env)
+    frame.reply_text.SetFocus()
+    return frame.on_change_effort
+
+
 def s_main_compacted(frame, env):
     from thechatplace.transcript import COMPACTION, COMMAND_OUTPUT, ChatMessage
     s_main_own(frame, env)
@@ -2774,6 +2795,9 @@ def d_rename(frame, env):
 #: name -> (kind, function, what it shows). Order is the order photographed:
 #: main-window states first, then dialogs.
 SURFACES = {
+    "agent-members-own": ("dialog", d_agent_members_own, "Members from a member's own chat"),
+    "agent-model": ("dialog", d_agent_model, "Choose an agent's model"),
+    "agent-effort": ("dialog", d_agent_effort, "Choose an agent's effort"),
     "about-models": ("dialog", d_model_details, "New Session, About models, Claude"),
     "about-models-codex": ("dialog", d_model_details_codex, "About models, Codex provider descriptions"),
     "about-models-copilot-empty": ("dialog", d_model_details_copilot_empty, "About models before Copilot has saved choices"),
@@ -3034,6 +3058,9 @@ NOT_PHOTOGRAPHED = {
 #: Which of our dialog classes each dialog surface shows. "rename" shows
 #: wx's own TextEntryDialog.
 DIALOG_CLASSES = {
+    "agent-members-own": "SingleChoiceDialog",
+    "agent-model": "SingleChoiceDialog",
+    "agent-effort": "SingleChoiceDialog",
     "about-models": "ModelDetailsDialog",
     "about-models-codex": "ModelDetailsDialog",
     "about-models-copilot": "ModelDetailsDialog",

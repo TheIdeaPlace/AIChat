@@ -2607,6 +2607,20 @@ The conversation is one row in the session list, with Provider "Claude + Codex" 
 conversation". Its chats leave the list while they're in it;
 **Session, Agent Conversation Members** goes to any of them.
 
+**Session, Agent Conversation Members** opens a member's own chat and announces
+whose chat it is and which conversation it belongs to. In that chat, the same
+command offers **The whole conversation** first, selected so Enter goes back.
+The member you're in is marked "(you're here)". Properties (Alt+Enter) and Turn
+Status (Ctrl+Shift+T) also say which conversation it belongs to.
+
+**Chat, Chat Settings, Change Model** and **Change Effort** ask which agent to
+change, showing each member's name, chat title and current setting. With only one
+eligible agent, they go straight to its settings. Copilot offers model only.
+Both commands also work in a member's own chat. Each provider keeps its usual
+behavior for a running turn, and the message says when the change takes effect.
+Properties on the whole conversation lists each member's model and effort.
+
+
 **Reading it:** the messages list has every agent's messages in order. Each starts with who said
 it: "Claude: …", "Codex: …", "You, to Codex: …". The relay's own lines start with "Relay", such as
 "Relay: Claude's reply passed to Codex." If you changed a reply before handing it on, that line

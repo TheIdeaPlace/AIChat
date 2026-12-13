@@ -1585,6 +1585,19 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   replies go across, who answers first, and write the opening message. The conversation is
   one row in the session list (Provider "Claude + Codex", Kind "agent conversation"); its
   member chats leave the list, and Session, Agent Conversation Members goes to any of them.
+
+  **Session, Agent Conversation Members** opens a member's own chat and announces
+  whose chat it is and which conversation it belongs to. In that chat, the same
+  command offers **The whole conversation** first, selected so Enter goes back.
+  The member you're in is marked "(you're here)". Properties (Alt+Enter) and Turn
+  Status (Ctrl+Shift+T) also say which conversation it belongs to.
+
+  **Chat, Chat Settings, Change Model** and **Change Effort** ask which agent to
+  change, showing each member's name, chat title and current setting. With only one
+  eligible agent, they go straight to its settings. Copilot offers model only.
+  Both commands also work in a member's own chat. Each provider keeps its usual
+  behavior for a running turn, and the message says when the change takes effect.
+  Properties on the whole conversation lists each member's model and effort.
   Loaded, its messages list has every agent's messages in order, each starting with who said
   it ("Codex: ...", "You, to Claude: ...") and the relay's own lines ("Relay: Claude's reply
   passed to Codex.", with what went if you changed it on the way, and why the relay

@@ -52,6 +52,75 @@ class AgentChats:
         record = self.store.get(member.native_id, provider=member.provider)
         return record.to_info() if record is not None else None
 
+    def _agent_membership(self, info):
+        if info is not None:
+            conversation = self.agents.containing(*info.identity)
+            if conversation is not None:
+                return conversation, next(m for m in conversation.members if m.identity == info.identity)
+        return None
+
+    def _agent_own_chat_sentence(self, info):
+        membership = self._agent_membership(info)
+        if membership is None:
+            return ""
+        conversation, member = membership
+        return f"{member.name}'s own chat, in {conversation.title}."
+
+    def _agent_setting(self, member, what):
+        record = self.store.get(member.native_id, provider=member.provider)
+        if record is None:
+            return "not known"
+        state = self._codex_states.get(member.key)
+        if member.provider == "claude":
+            value = record.model if what == "model" else record.effort
+            return (self._model_said(value) if what == "model" else value) if value else "not known"
+        value = (record.provider_options.get(what) or getattr(state, what, ""))
+        if not value:
+            return "not known"
+        if what == "model":
+            models = getattr(state, "models", ()) or ()
+            if member.provider == "copilot":
+                return dict(models).get(value, value)
+            return next((m.label for m in models if m.model == value), value)
+        return value
+
+    def _agent_setting_target(self, info, what):
+        """Keep the chosen member fixed even if a hand-off arrives in a dialog (#885)."""
+        if info is None:
+            self._feedback("No session selected.")
+            return None
+        conversation = self._agent_conversation(info) if info is not None else None
+        if conversation is None:
+            return info
+        members = [m for m in conversation.members
+                   if m.provider in (("claude", "codex", "codex-api", "copilot")
+                                     if what == "model" else ("claude", "codex", "codex-api"))]
+        if not members:
+            self._feedback(f"No agent in {conversation.title} has an {what} setting.")
+            return None
+        if len(members) == 1:
+            member = members[0]
+        else:
+            choices = []
+            for member in members:
+                chat = self._agent_member_info(member)
+                title = chat.title if chat is not None else "its chat is gone"
+                setting = self._agent_setting(member, what)
+                if what == "model" and member.provider != "copilot":
+                    effort = self._agent_setting(member, "effort")
+                    if effort != "not known":
+                        setting += f", {effort}"
+                choices.append(f"{member.name}: {title}, now {setting}")
+            index = self._choose(f"Change {what.title()}: {conversation.title}",
+                                 f"{what.title()} for which agent?", choices)
+            if index is None:
+                return None
+            member = members[index]
+        target = self._agent_member_info(member)
+        if target is None:
+            self._feedback("That chat is gone.")
+        return target
+
     def _agent_quiet(self, provider, native_id) -> bool:
         """A member's turn that the conversation started: the conversation
         announces its reply, by the conversation's name, not the member chat."""
@@ -1210,22 +1279,35 @@ class AgentChats:
         going to one of their chats (they aren't in the list on their own)."""
         selected = self._selected_session()
         conversation = self._agent_conversation(selected) if selected is not None else None
+        membership = self._agent_membership(selected)
+        if conversation is None and membership is not None:
+            conversation = membership[0]
         if conversation is None:
             conversation = self._agent_conversation()
         if conversation is None:
             self._feedback("Load an agent conversation first.")
             return
-        choices = []
+        in_member = membership is not None and membership[0].key == conversation.key
+        choices = [f"The whole conversation: {conversation.title}"] if in_member else []
         for member in conversation.members:
             info = self._agent_member_info(member)
             where = info.title if info is not None else "its chat is gone"
+            if in_member and member.identity == selected.identity:
+                where += " (you're here)"
             role = f", role: {member.role}" if member.role else ""
             choices.append(f"{member.name}: {where}{role}")
         index = self._choose(f"Members: {conversation.title}",
+                             "Go to the whole conversation, or another member's own chat?"
+                             if in_member else
                              "Go to which member's own chat? (Its messages are also in the "
-                             "conversation.)", choices)
+                             "conversation.)", choices, selection=0)
         if index is None:
             return
+        if in_member:
+            if index == 0:
+                self._agent_open(conversation)
+                return
+            index -= 1
         info = self._agent_member_info(conversation.members[index])
         if info is None:
             self._feedback("That chat is gone.")
@@ -1486,6 +1568,10 @@ class AgentChats:
             member_info = self._agent_member_info(member)
             where = member_info.title if member_info is not None else "chat gone"
             lines.append(f"{member.name}: {where}" + (f"; role: {member.role}" if member.role else ""))
+            setting = self._agent_setting(member, "model")
+            if member.provider != "copilot":
+                setting += f", effort {self._agent_setting(member, 'effort')}"
+            lines.append(f"{member.name}: {setting}")
         if conversation.paused and conversation.stop_reason:
             lines.append(f"Relay: {conversation.stop_reason}")
         lines.append("Started: " + time.strftime("%Y-%m-%d %H:%M",

@@ -2637,6 +2637,17 @@ It's Send Reply to Another Chat done for you, turn after turn.</p>
 <p>The conversation is one row in the session list, with Provider "Claude + Codex" and Kind "agent
 conversation". Its chats leave the list while they're in it;
 <strong>Session, Agent Conversation Members</strong> goes to any of them.</p>
+<p><strong>Session, Agent Conversation Members</strong> opens a member's own chat and announces
+whose chat it is and which conversation it belongs to. In that chat, the same
+command offers <strong>The whole conversation</strong> first, selected so Enter goes back.
+The member you're in is marked "(you're here)". Properties (Alt+Enter) and Turn
+Status (Ctrl+Shift+T) also say which conversation it belongs to.</p>
+<p><strong>Chat, Chat Settings, Change Model</strong> and <strong>Change Effort</strong> ask which agent to
+change, showing each member's name, chat title and current setting. With only one
+eligible agent, they go straight to its settings. Copilot offers model only.
+Both commands also work in a member's own chat. Each provider keeps its usual
+behavior for a running turn, and the message says when the change takes effect.
+Properties on the whole conversation lists each member's model and effort.</p>
 <p><strong>Reading it:</strong> the messages list has every agent's messages in order. Each starts with who said
 it: "Claude: …", "Codex: …", "You, to Codex: …". The relay's own lines start with "Relay", such as
 "Relay: Claude's reply passed to Codex." If you changed a reply before handing it on, that line

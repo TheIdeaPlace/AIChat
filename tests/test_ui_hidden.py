@@ -19913,3 +19913,267 @@ def test_message_list_columns_preview_names_the_selected_chats_provider(frame, e
     from thechatplace.ui import main_frame as mf
     assert mf._sample_message("codex").label == "Codex"
     assert mf._sample_message("").label == "Claude"
+
+
+# -- finding and changing agent members (#885) -----------------------------------------
+
+
+def test_agent_members_announce_location_and_offer_whole_conversation(frame, env, monkeypatch):
+    conversation = _agent_conversation(frame, env)
+    asked = []
+
+    def choose(title, prompt, choices, selection=None, **_):
+        asked.append((title, prompt, choices, selection))
+        return 0
+
+    monkeypatch.setattr(frame, "_choose", choose)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+    frame.on_agent_members()
+    assert pump(lambda: frame._chat_loaded and frame._open.cli_session_id == "own-2")
+    sentence = "Claude 1's own chat, in Fix 247."
+    assert any(text.startswith(sentence) for text in env["feedback"])
+    assert asked[0][2] == ["Claude 1: Builder, role: Build", "Claude 2: Hub probe, role: Review"]
+    frame.on_turn_status()
+    assert env["feedback"][-1].startswith(sentence + " ")
+    shown = []
+    monkeypatch.setattr(frame, "_show_properties", lambda title, lines, *a, **k: shown.extend(lines))
+    frame.on_properties()
+    assert pump(lambda: "Agent conversation: Fix 247, as Claude 1." in shown)
+    frame.on_agent_members()
+    assert asked[-1] == (
+        "Members: Fix 247", "Go to the whole conversation, or another member's own chat?",
+        ["The whole conversation: Fix 247", "Claude 1: Builder (you're here), role: Build",
+         "Claude 2: Hub probe, role: Review"], 0)
+    assert pump(lambda: frame._chat_loaded and frame._open.key == conversation.key)
+    assert frame._list_keys[frame.session_list.GetSelection()] == conversation.key
+
+
+@pytest.mark.parametrize("place", ["session_list", "chat_list", "reply_text"])
+@pytest.mark.parametrize("what", ["model", "effort"])
+def test_agent_setting_question_changes_chosen_claude(frame, env, monkeypatch, place, what):
+    conversation = _agent_conversation(frame, env)
+    frame.store.update("own-2", model="sonnet", effort="high")
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: getattr(frame, place)))
+    asked = []
+
+    def choose(title, prompt, choices, **_):
+        asked.append((title, prompt, choices))
+        if prompt.endswith("for which agent?"):
+            # A hand-off advances during the question. It must not change the target.
+            conversation.next_index = 1
+            frame.agents.put(conversation)
+            return 0
+        return next(i for i, label in enumerate(choices)
+                    if label.split(" (")[0] == ("Haiku" if what == "model" else "Low"))
+
+    monkeypatch.setattr(frame, "_choose", choose)
+    getattr(frame, "on_change_" + what)()
+    assert asked[0][0:2] == (f"Change {what.title()}: Fix 247", f"{what.title()} for which agent?")
+    assert asked[0][2] == [
+        "Claude 1: Builder, now " + ("Sonnet, high" if what == "model" else "high"),
+        "Claude 2: Hub probe, now not known"]
+    assert getattr(frame.store.get("own-2"), what) == ("haiku" if what == "model" else "low")
+    assert getattr(frame.store.get("own-1"), what) == ""
+    assert "Builder" in env["feedback"][-1]
+    assert frame._open.key == conversation.key
+
+
+@pytest.mark.parametrize("what", ["model", "effort"])
+@pytest.mark.parametrize("cancel_at", [0, 1])
+def test_agent_setting_cancel_at_either_question(frame, env, monkeypatch, what, cancel_at):
+    _agent_conversation(frame, env)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+    asked = []
+
+    def choose(*a, **k):
+        asked.append(a)
+        return None if len(asked) == cancel_at + 1 else 0
+
+    monkeypatch.setattr(frame, "_choose", choose)
+    getattr(frame, "on_change_" + what)()
+    assert len(asked) == cancel_at + 1
+    assert getattr(frame.store.get("own-2"), what) == ""
+    assert getattr(frame.store.get("own-1"), what) == ""
+
+
+@pytest.mark.parametrize("what", ["model", "effort"])
+def test_agent_setting_missing_chat(frame, env, monkeypatch, what):
+    _agent_conversation(frame, env)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+
+    def choose(*a, **k):
+        frame.store.remove("own-2")
+        return 0
+
+    monkeypatch.setattr(frame, "_choose", choose)
+    getattr(frame, "on_change_" + what)()
+    assert env["feedback"][-1] == "That chat is gone."
+
+
+@pytest.mark.parametrize("accepted", [True, False])
+def test_agent_change_model_reaches_running_member(frame, env, fake_runner, monkeypatch, accepted):
+    _agent_conversation(frame, env)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+    frame.reply_text.SetValue("Check the synthetic change.")
+    frame.on_send()
+    runner = fake_runner.instances[-1]
+    runner.live, runner.live_ok = True, accepted
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, **k:
+                        0 if prompt.endswith("for which agent?") else
+                        next(i for i, c in enumerate(choices) if c.split(" (")[0] == "Sonnet"))
+    frame.on_change_model()
+    assert runner.controls == [("set_model", "sonnet")]
+    expected = ("Builder now uses Sonnet, now and for later turns." if accepted else
+                "Builder now uses Sonnet, from its next turn; the turn running now carries on as it started.")
+    assert pump(lambda: env["feedback"][-1] == expected)
+
+
+@pytest.mark.parametrize("what", ["model", "effort"])
+def test_settings_work_in_members_own_chat(frame, env, monkeypatch, what):
+    _agent_conversation(frame, env)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+    monkeypatch.setattr(frame, "_choose", lambda *a, **k: 0)
+    frame.on_agent_members()
+    assert pump(lambda: frame._chat_loaded and frame._open.cli_session_id == "own-2")
+    calls = []
+
+    def change(title, prompt, choices, now, **k):
+        calls.append(prompt)
+        return "sonnet" if what == "model" else "high"
+
+    monkeypatch.setattr(frame, "_change_setting", change)
+    getattr(frame, "on_change_" + what)()
+    assert len(calls) == 1 and "Builder" in calls[0]
+    assert getattr(frame.store.get("own-2"), what) == ("sonnet" if what == "model" else "high")
+
+
+def _agent_three_providers(frame, env):
+    from thechatplace import agents
+    conversation = _agent_conversation(frame, env)
+    frame.store.add(OwnSession("cx-885", "Synthetic review", "C:/w", provider="codex",
+                               provider_options={"model": "gpt-test", "effort": "high"}))
+    frame.store.add(OwnSession("cp-885", "Synthetic check", "C:/w", provider="copilot"))
+    conversation.members = [conversation.members[0], agents.Member("codex", "cx-885", "Codex"),
+                            agents.Member("copilot", "cp-885", "Copilot")]
+    frame.agents.put(conversation)
+    return conversation
+
+
+def test_agent_setting_three_providers_and_properties(frame, env, monkeypatch):
+    conversation = _agent_three_providers(frame, env)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+    asked, reached = [], []
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, **k:
+                        asked.append((prompt, choices)) or 1)
+    monkeypatch.setattr(frame, "_change_codex_settings", lambda info, what: reached.append((info, what)))
+    frame.on_change_model()
+    frame.on_change_effort()
+    assert len(asked[0][1]) == 3 and len(asked[1][1]) == 2
+    assert asked[0][1][1] == "Codex: Synthetic review, now gpt-test, high"
+    assert asked[1][1][1] == "Codex: Synthetic review, now high"
+    assert [(info.key, what) for info, what in reached] == [("codex:cx-885", "model"), ("codex:cx-885", "effort")]
+    rows = frame._agent_properties(frame._open)
+    assert "Claude 1: not known, effort not known" in rows
+    assert "Codex: gpt-test, effort high" in rows
+    assert "Copilot: not known" in rows
+    # Only one agent has effort now; its question is skipped.
+    conversation.members = conversation.members[1:]
+    frame.agents.put(conversation)
+    frame.on_change_effort()
+    assert len(asked) == 2
+    assert reached[-1][0].key == "codex:cx-885"
+    conversation.members = conversation.members[1:]
+    frame.agents.put(conversation)
+    frame.on_change_effort()
+    assert env["feedback"][-1] == "No agent in Fix 247 has an effort setting."
+
+
+@pytest.mark.parametrize("unavailable", [False, True])
+def test_copilot_model_from_conversation_prepares_without_leaving(frame, env, monkeypatch, unavailable):
+    from thechatplace.providers.copilot_runtime import CopilotChatState
+    conversation = _agent_three_providers(frame, env)
+    conversation.members = conversation.members[2:]
+    frame.agents.put(conversation)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+    monkeypatch.setattr(frame, "_can_edit", lambda info: not unavailable)
+    calls = []
+
+    def action(what, record, *args):
+        calls.append((what, record.cli_session_id, args))
+        if what == "prepare":
+            # A runtime update arrives before prepare completes, as the real runtime does.
+            wx.CallAfter(frame._codex_states.__setitem__, "copilot:cp-885", CopilotChatState(
+                "cp-885", "idle", model="auto", models=(("auto", "Auto"), ("test", "Test model"))))
+
+    monkeypatch.setattr(frame.sessions, "owned_action", action)
+    monkeypatch.setattr(frame, "_change_setting", lambda *a, **k: "test")
+    frame.on_change_model()
+    if unavailable:
+        assert "Copilot isn't available here now" in env["feedback"][-1]
+        assert calls == []
+    else:
+        assert pump(lambda: len(calls) == 2 and "now uses Test model" in env["feedback"][-1])
+        assert calls == [("prepare", "cp-885", ()), ("set_model", "cp-885", ("test",))]
+    assert frame._open.key == conversation.key
+    frame._codex_states.clear()
+
+
+@pytest.mark.parametrize("provider", ["claude", "codex", "copilot"])
+def test_empty_member_chat_announces_location(frame, env, monkeypatch, provider):
+    from thechatplace import agents
+    _agent_conversation(frame, env)
+    conversation = frame.agents.all()[0]
+    record = OwnSession("empty-885", "Empty synthetic chat", "C:/w", provider=provider)
+    frame.store.add(record)
+    conversation.members.append(agents.Member(provider, record.cli_session_id, "Empty agent"))
+    frame.agents.put(conversation)
+    info = record.to_info()
+    # Exercise the actual missing-transcript load path without starting a provider.
+    frame._open = info
+    frame._chat_loaded = False
+    frame._announce_load = True
+    frame._show_missing_transcript(info)
+    assert env["feedback"][-1].startswith("Empty agent's own chat, in Fix 247. Loaded Empty synthetic chat.")
+    monkeypatch.setattr(frame, "_can_edit", lambda info: True)
+    frame.on_turn_status()
+    assert env["feedback"][-1].startswith("Empty agent's own chat, in Fix 247.")
+
+
+def test_members_native_dialog_selects_whole_conversation(frame, env, monkeypatch):
+    conversation = _agent_conversation(frame, env)
+    frame.open_session(frame._agent_member_info(conversation.members[0]))
+    assert pump(lambda: frame._chat_loaded)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+    seen = []
+
+    def modal(dialog):
+        seen.append((dialog.GetSelection(), dialog.GetStringSelection()))
+        return wx.ID_OK
+
+    monkeypatch.setattr(wx.SingleChoiceDialog, "ShowModal", modal)
+    frame.on_agent_members()
+    assert seen == [(0, "The whole conversation: Fix 247")]
+    assert frame._open.key == conversation.key
+
+
+def test_model_target_survives_automatic_handoff(frame, env, fake_runner, monkeypatch):
+    _agent_conversation(frame, env, mode="auto")
+    frame.speech.agent_auto_mode = True
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+    frame.reply_text.SetValue("Check this synthetic change.")
+    frame.on_send()
+    asked = []
+
+    def choose(title, prompt, choices, **_):
+        asked.append(prompt)
+        if prompt == "Model for which agent?":
+            _finish(frame, "own-2", "Synthetic review is ready.")
+            assert frame._runners.get("own-1") is not None
+            return 0
+        return next(i for i, c in enumerate(choices) if c.split(" (")[0] == "Sonnet")
+
+    monkeypatch.setattr(frame, "_choose", choose)
+    frame.on_change_model()
+    assert len(asked) == 2
+    assert frame.store.get("own-2").model == "sonnet"
+    assert frame.store.get("own-1").model == ""
