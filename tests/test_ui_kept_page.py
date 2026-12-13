@@ -4,6 +4,8 @@ wx's ShowModal ended at once each time the kept page was shown again, so
 run_kept runs a loop of its own. These drive it for real, with the web view
 left out (CI's machines can't draw WebView2 pages).
 """
+import contextlib
+import faulthandler
 import sys
 
 import pytest
@@ -213,91 +215,171 @@ def test_destroyed_under_another_dialog_its_loop_still_ends(app):
         frame.Destroy()
 
 
-def _dialog_under_another(frame, end):
+@contextlib.contextmanager
+def _or_fail_soon(capfd, seconds=30):
+    """A ShowModal that never returns ends the run in ``seconds``, with every
+    thread's stack on the real stderr, rather than sitting until the job's
+    time limit (how main went red, #894). The run's own hang reporter
+    (conftest, 300 seconds) is a thread's timer, not this one of
+    faulthandler's, which is used otherwise only after the last test."""
+    with capfd.disabled():
+        faulthandler.dump_traceback_later(seconds, exit=True, file=sys.stderr)
+        try:
+            yield
+        finally:
+            faulthandler.cancel_dump_traceback_later()
+
+
+def _dialog_under_another(frame, finish, when, capfd, after=None):
     """Show a wx dialog modally, open another over it (from CallAfter), and
-    call ``end(first)`` while the second one's loop is running, as work
-    finishing in the background does. What happened, and ShowModal's result
-    (None if the first had to be ended by the safety net)."""
+    call ``finish(first, loop)``, as work finishing in the background does:
+    ``loop`` is the first dialog's own event loop (``running_loop`` taken in
+    it before the second opened). ``when``: "open", while the second is
+    open, or "closing", just after the second was ended, in the same
+    handler, when it's hidden (and on a Mac no longer modal: Windows still
+    calls it modal) but its ShowModal hasn't returned. ``after(first)``:
+    called once the second's ShowModal has returned, with the first on top
+    again. What happened, and the first's ShowModal's result."""
     first = wx.Dialog(frame, title="First")
     over = wx.Dialog(frame, title="Over it")
     seen = {}
 
-    def ending():
-        try:
-            end(first)
-        except Exception as exc:  # noqa: BLE001 - wx's assertion
-            seen["raised"] = type(exc).__name__
-        seen["first_still_shown"] = first.IsShown()
-        wx.CallLater(50, lambda: over.EndModal(wx.ID_OK))
+    def finishing():
+        seen["over_shown"] = over.IsShown()
+        seen["loop_is_firsts"] = dialogs.running_loop() == seen["loop"]
+        finish(first, seen["loop"])
+        seen["first_modal_after_finish"] = first.IsModal()
+
+    def while_open():
+        if when == "open":
+            finishing()
+        wx.CallLater(50, closing)
+
+    def closing():
+        over.EndModal(wx.ID_OK)
+        if when == "closing":
+            finishing()
 
     def open_over():
-        wx.CallLater(50, ending)
+        seen["loop"] = dialogs.running_loop()
+        wx.CallLater(50, while_open)
         over.ShowModal()
-
-    def net():
-        # The first one's loop still running long after the second closed.
-        if first.IsModal():
-            seen["stuck"] = True
-            first.Show()  # wx only ends a dialog that's showing
-            first.EndModal(wx.ID_CANCEL)
+        seen["first_modal_as_over_returned"] = first.IsModal()
+        seen["loop_back"] = dialogs.running_loop() == seen["loop"]
+        if after is not None:
+            after(first)
 
     wx.CallAfter(open_over)
-    wx.CallLater(3000, net)
     try:
-        result = first.ShowModal()
+        with _or_fail_soon(capfd):
+            result = first.ShowModal()
+            seen["modal_as_it_returned"] = first.IsModal()
+            if after is not None:
+                # Long enough for a look again that was still to come.
+                loop = wx.GUIEventLoop()
+                wx.CallLater(150, loop.Exit)
+                loop.Run()
     finally:
         over.Destroy()
         first.Destroy()
-    return seen, (None if seen.get("stuck") else result)
+    return seen, result
 
 
-def test_a_dialog_finished_under_another_closes_when_that_one_does(app, monkeypatch):
+@pytest.mark.parametrize("when", ["open", "closing"])
+def test_a_dialog_finished_under_another_closes_when_that_one_has(app, monkeypatch, capfd,
+                                                                 when):
     """New Session's worktree made while More Options is open over it, a
     clone or a sound download done under a dialog that arrived meanwhile:
-    it waits, and closes with its result once it's on top again. (With
-    wx's own EndModal in its place, ShowModal never came back at all: the
-    Windows job of CI run 49090243459 sat in it until the run was stopped.)"""
+    it waits, and closes with its result once its own event loop is the
+    running one again (#870).
+
+    "closing" is the moment that hung on a Mac about one time in four
+    (#894): the dialog over it has just been ended, so it's hidden and no
+    longer modal, but its ShowModal hasn't returned and its loop is still
+    the running one. Going by what that dialog looked like, the one under
+    it was ended then, which wx refuses, leaving it hidden with its loop
+    running for ever. Here the finish is called in that very moment, every
+    time, on every system."""
     monkeypatch.setattr(dialogs, "END_MODAL_AGAIN_MS", 20)
     frame = _frame()
     try:
         seen, result = _dialog_under_another(
-            frame, lambda first: dialogs._end_modal_on_top(first, wx.ID_OK))
-        assert seen == {"first_still_shown": True}, seen
+            frame, lambda first, loop: dialogs._end_modal_on_top(first, wx.ID_OK, loop), when,
+            capfd)
+        assert seen["loop"] is not None
+        # As it finished another loop was running, so it wasn't ended: not
+        # then, and not before the dialog over it had returned.
+        assert seen["loop_is_firsts"] is False
+        assert seen["over_shown"] is (when == "open")
+        assert seen["first_modal_after_finish"] is True
+        assert seen["first_modal_as_over_returned"] is True
+        assert seen["loop_back"] is True
         assert result == wx.ID_OK
         assert frame.IsEnabled()
     finally:
         frame.Destroy()
 
 
-def test_which_dialogs_count_as_open_over_one(app, monkeypatch):
-    """Only a modal one showing that the dialog wasn't opened from."""
+def test_a_dialog_cancelled_while_it_waited_is_not_ended_again(app, monkeypatch, capfd):
+    """#894's review: the worktree is made under More Options, so New
+    Session waits; More Options closes and you press Cancel before the next
+    look. That look must leave it alone: ended again with OK, the session
+    would start after Cancel."""
+    monkeypatch.setattr(dialogs, "END_MODAL_AGAIN_MS", 60)
+    ended = []
+    real = dialogs._end_modal
+    monkeypatch.setattr(dialogs, "_end_modal",
+                        lambda dialog, code: (ended.append(code), real(dialog, code))[1])
     frame = _frame()
-    below = wx.Dialog(frame, title="Below")
-    dialog = wx.Dialog(below, title="This one")
-    child = wx.Dialog(dialog, title="Opened from it")
-    other = wx.Dialog(frame, title="Arrived by itself")
     try:
-        assert not dialogs._modal_above(dialog)  # none of them is open
-        modal = set()
-        monkeypatch.setattr(wx.Dialog, "IsModal", lambda self: self in modal)
-        monkeypatch.setattr(wx.Dialog, "IsShown", lambda self: self in modal)
-        modal.update({below, dialog})
-        assert not dialogs._modal_above(dialog)  # the one it was opened from is under it
-        assert dialogs._modal_above(below)
-        modal.add(child)
-        assert dialogs._modal_above(dialog)
-        modal.discard(child)
-        modal.add(other)
-        assert dialogs._modal_above(dialog)
-        # Not modal, so nothing is ended at all yet: straight to _end_modal.
-        modal.clear()
-        ended = []
-        monkeypatch.setattr(dialogs, "_end_modal", lambda d, code: ended.append((d, code)))
-        dialogs._end_modal_on_top(dialog, wx.ID_OK)
-        assert ended == [(dialog, wx.ID_OK)]
+        seen, result = _dialog_under_another(
+            frame, lambda first, loop: dialogs._end_modal_on_top(first, wx.ID_OK, loop), "closing",
+            capfd, after=lambda first: first.EndModal(wx.ID_CANCEL))
+        assert result == wx.ID_CANCEL
+        assert seen["first_modal_after_finish"] is True  # it did wait
+        assert seen["modal_as_it_returned"] is False
+        assert ended == []  # the look again, after Cancel, did nothing
     finally:
-        for window in (other, child, dialog, below, frame):
-            window.Destroy()
+        frame.Destroy()
+    # The first call still ends one that was never shown, as a test's is.
+    frame = _frame()
+    hidden = wx.Dialog(frame, title="Never shown")
+    try:
+        dialogs._end_modal_on_top(hidden, wx.ID_OK, 12345)
+        assert ended == [wx.ID_OK] and hidden.GetReturnCode() == wx.ID_OK
+        dialogs._end_modal_on_top(hidden, wx.ID_CANCEL, 12345, retry=True)
+        assert ended == [wx.ID_OK]
+    finally:
+        hidden.Destroy()
+        frame.Destroy()
+
+
+def test_a_dialog_finished_with_nothing_over_it_closes_at_once(app):
+    frame = _frame()
+    first = wx.Dialog(frame, title="First")
+    try:
+        seen = {}
+
+        def finish():
+            dialogs._end_modal_on_top(first, wx.ID_OK, dialogs.running_loop())
+            seen["shown_after"] = first.IsShown()  # ended in the call, not later
+
+        wx.CallAfter(finish)
+        assert first.ShowModal() == wx.ID_OK
+        assert seen == {"shown_after": False}
+        # Never shown (a test's dialog), or with no loop noted: ended as before.
+        ended = []
+        real = dialogs._end_modal
+        dialogs._end_modal = lambda dialog, code: ended.append(code)
+        try:
+            dialogs._end_modal_on_top(first, wx.ID_CANCEL, None)
+            dialogs._end_modal_on_top(first, wx.ID_CANCEL, 12345)
+        finally:
+            dialogs._end_modal = real
+        assert ended == [wx.ID_CANCEL, wx.ID_CANCEL]
+    finally:
+        first.Destroy()
+        frame.Destroy()
 
 
 @windows_layout
