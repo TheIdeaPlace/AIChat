@@ -298,6 +298,45 @@ def _end_modal(dialog: wx.Dialog, code: int) -> None:
         dialog.Hide()
 
 
+def _modal_above(dialog: wx.Dialog) -> bool:
+    """Whether another of the app's modal dialogs is open over ``dialog``:
+    any other one showing that ``dialog`` wasn't opened from (those are
+    under it). A native message box or file chooser isn't one: it runs no
+    loop of wx's."""
+    under = set()
+    window = dialog.GetParent()
+    while window is not None:
+        top = wx.GetTopLevelParent(window)
+        under.add(top)
+        window = top.GetParent() if top is not None else None
+    for other in wx.GetTopLevelWindows():
+        if (other is not dialog and other not in under and isinstance(other, wx.Dialog)
+                and other and not other.IsBeingDeleted() and other.IsShown() and other.IsModal()):
+            return True
+    return False
+
+
+#: How often a dialog that finished under another looks again (_end_modal_on_top).
+END_MODAL_AGAIN_MS = 200
+
+
+def _end_modal_on_top(dialog: wx.Dialog, code: int) -> None:
+    """End ``dialog`` from work that finished in the background (a worktree
+    made, a clone or a download done), once no other dialog is open over
+    it. wx ends a modal dialog by telling its loop to exit, and refuses
+    that (an assertion) for a loop that isn't the one running: ended under
+    another dialog (More Options opened while the worktree was made, or a
+    dialog that arrived by itself, such as Report a Bug's), it was hidden
+    with its loop still running and every window it had disabled left that
+    way (#870's review). So it waits, and closes as that dialog does."""
+    if not dialog or dialog.IsBeingDeleted():
+        return
+    if dialog.IsModal() and _modal_above(dialog):
+        wx.CallLater(END_MODAL_AGAIN_MS, _end_modal_on_top, dialog, code)
+        return
+    _end_modal(dialog, code)
+
+
 #: The two places a new session can work in (#154).
 WORK_IN_FOLDER, WORK_IN_WORKTREE = 0, 1
 #: New Session's Start from (#561), before the folder's repository is read.
@@ -1299,7 +1338,8 @@ class NewSessionDialog(wx.Dialog):
             return
         self._worktree = str(made.folder)
         self.worktree_said = made.said()
-        _end_modal(self, wx.ID_OK)
+        # Not under More Options or From GitHub, which stay usable meanwhile.
+        _end_modal_on_top(self, wx.ID_OK)
 
     def values(self):
         folder = self._worktree or os.path.abspath(self.folder.GetValue().strip())
@@ -2073,7 +2113,7 @@ class GitHubRepoDialog(wx.Dialog):
         if folder is not None:
             self._feedback(f"Cloned {repo}.")
             self.folder = folder
-            _end_modal(self, wx.ID_OK)
+            _end_modal_on_top(self, wx.ID_OK)
             return
         self.status.SetLabel(error or "Cancelled.")
         if error:
@@ -2975,6 +3015,13 @@ class FormattedMessageDialog(wx.Dialog):
     # its own: the rest of The Chat Place disabled while it's open, as a modal
     # dialog's would be, and Escape, Close, Alt+F4 and Read as Plain Text all
     # ending it through EndModal below.
+    #
+    # The loop is told to end with ScheduleExit, never Exit: wx refuses Exit
+    # (an assertion) on a loop that isn't the one running, and another may be
+    # running above this one, a dialog of ours opened over the page (a
+    # permission request, from CallAfter). The watchdog giving up a dead page
+    # then left it open, with every other window disabled. Told this way, the
+    # page closes as soon as the dialog over it does (#870's review).
 
     def run_kept(self, came_from=None) -> int:
         """Show the page and wait until it's closed; the result, as ShowModal's.
@@ -3016,7 +3063,7 @@ class FormattedMessageDialog(wx.Dialog):
     def _on_destroy_kept(self, event):
         event.Skip()
         if event.GetEventObject() is self and self._own_loop is not None:
-            self._own_loop.Exit()
+            self._own_loop.ScheduleExit()
 
     def IsModal(self):
         if getattr(self, "_own_loop", None) is not None:
@@ -3027,7 +3074,7 @@ class FormattedMessageDialog(wx.Dialog):
         loop = getattr(self, "_own_loop", None)
         if loop is not None:
             self._own_result = retCode
-            loop.Exit()
+            loop.ScheduleExit()
             return
         if super().IsModal():
             super().EndModal(retCode)
@@ -3162,7 +3209,7 @@ class FormattedMessageDialog(wx.Dialog):
         # parent instead, EVT_WINDOW_DESTROY ends it (_on_destroy_kept).
         loop = getattr(self, "_own_loop", None)
         if loop is not None:
-            loop.Exit()
+            loop.ScheduleExit()
         return super().Destroy()
 
     def _on_loaded(self, _event):

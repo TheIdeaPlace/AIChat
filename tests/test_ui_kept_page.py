@@ -213,6 +213,105 @@ def test_destroyed_under_another_dialog_its_loop_still_ends(app):
         frame.Destroy()
 
 
+def _dialog_under_another(frame, end):
+    """Show a wx dialog modally, open another over it (from CallAfter), and
+    call ``end(first)`` while the second one's loop is running, as work
+    finishing in the background does. What happened, and ShowModal's result
+    (None if the first had to be ended by the safety net)."""
+    first = wx.Dialog(frame, title="First")
+    over = wx.Dialog(frame, title="Over it")
+    seen = {}
+
+    def ending():
+        try:
+            end(first)
+        except Exception as exc:  # noqa: BLE001 - wx's assertion
+            seen["raised"] = type(exc).__name__
+        seen["first_still_shown"] = first.IsShown()
+        wx.CallLater(50, lambda: over.EndModal(wx.ID_OK))
+
+    def open_over():
+        wx.CallLater(50, ending)
+        over.ShowModal()
+
+    def net():
+        # The first one's loop still running long after the second closed.
+        if first.IsModal():
+            seen["stuck"] = True
+            first.Show()  # wx only ends a dialog that's showing
+            first.EndModal(wx.ID_CANCEL)
+
+    wx.CallAfter(open_over)
+    wx.CallLater(3000, net)
+    try:
+        result = first.ShowModal()
+    finally:
+        over.Destroy()
+        first.Destroy()
+    return seen, (None if seen.get("stuck") else result)
+
+
+@kept_page_platform
+def test_wx_leaves_a_dialog_ended_under_another_hidden_and_still_running(app):
+    """Why _end_modal_on_top exists (#870's review): what wx itself does
+    with EndModal on a dialog that has another open over it. If this
+    fails, wx has changed, and the wait may no longer be needed."""
+    frame = _frame()
+    try:
+        seen, result = _dialog_under_another(frame, lambda first: first.EndModal(wx.ID_OK))
+        assert seen.get("stuck") and result is None, seen
+    finally:
+        frame.Destroy()
+
+
+@kept_page_platform
+def test_a_dialog_finished_under_another_closes_when_that_one_does(app, monkeypatch):
+    """New Session's worktree made while More Options is open over it, a
+    clone or a sound download done under a dialog that arrived meanwhile:
+    it waits, and closes with its result once it's on top again."""
+    monkeypatch.setattr(dialogs, "END_MODAL_AGAIN_MS", 20)
+    frame = _frame()
+    try:
+        seen, result = _dialog_under_another(
+            frame, lambda first: dialogs._end_modal_on_top(first, wx.ID_OK))
+        assert seen == {"first_still_shown": True}, seen
+        assert result == wx.ID_OK
+        assert frame.IsEnabled()
+    finally:
+        frame.Destroy()
+
+
+def test_which_dialogs_count_as_open_over_one(app, monkeypatch):
+    """Only a modal one showing that the dialog wasn't opened from."""
+    frame = _frame()
+    below = wx.Dialog(frame, title="Below")
+    dialog = wx.Dialog(below, title="This one")
+    child = wx.Dialog(dialog, title="Opened from it")
+    other = wx.Dialog(frame, title="Arrived by itself")
+    try:
+        assert not dialogs._modal_above(dialog)  # none of them is open
+        modal = set()
+        monkeypatch.setattr(wx.Dialog, "IsModal", lambda self: self in modal)
+        monkeypatch.setattr(wx.Dialog, "IsShown", lambda self: self in modal)
+        modal.update({below, dialog})
+        assert not dialogs._modal_above(dialog)  # the one it was opened from is under it
+        assert dialogs._modal_above(below)
+        modal.add(child)
+        assert dialogs._modal_above(dialog)
+        modal.discard(child)
+        modal.add(other)
+        assert dialogs._modal_above(dialog)
+        # Not modal, so nothing is ended at all yet: straight to _end_modal.
+        modal.clear()
+        ended = []
+        monkeypatch.setattr(dialogs, "_end_modal", lambda d, code: ended.append((d, code)))
+        dialogs._end_modal_on_top(dialog, wx.ID_OK)
+        assert ended == [(dialog, wx.ID_OK)]
+    finally:
+        for window in (other, child, dialog, below, frame):
+            window.Destroy()
+
+
 @windows_layout
 def test_focus_goes_back_where_it_was(app):
     frame = _frame()
