@@ -830,3 +830,67 @@ def test_other_messages_go_to_muse_as_they_are(frame, monkeypatch):
     assert not frame._handle_muse_command(record.to_info(), "/compactify this")
     assert not frame._handle_muse_command(record.to_info(), "Please /compact later")
     assert calls == []
+
+
+
+@pytest.mark.parametrize("found, enabled, shown", [
+    (False, False, False), (True, False, True), (False, True, True)])
+def test_the_muse_code_preview_setting_shows_once_muse_code_is_found(
+        frame, monkeypatch, found, enabled, shown):
+    """In Settings once Muse Code is installed, or while it's on so it can be
+    turned off; elsewhere Settings keeps its height (#701)."""
+    from thechatplace import platform_paths, speech
+    from thechatplace.ui.dialogs import SettingsDialog
+    monkeypatch.setattr(platform_paths, "find_muse",
+                        lambda *a, **k: platform_paths.MuseLookup("muse.exe" if found else None))
+    settings = speech.SpeechSettings(muse_enabled=enabled)
+    dialog = SettingsDialog(frame, settings, speech.default_options())
+    try:
+        assert (dialog.muse_enabled is not None) == shown
+        assert dialog.get_settings().muse_enabled == enabled
+        if shown:
+            assert "preview" in dialog.muse_enabled.GetLabel()
+            dialog.muse_enabled.SetValue(not enabled)
+            assert dialog.get_settings().muse_enabled == (not enabled)
+    finally:
+        dialog.Destroy()
+
+
+def test_turning_the_preview_on_says_to_restart(frame, monkeypatch):
+    """It counts from the next start, as Copilot's does (#701)."""
+    from thechatplace import speech
+    from thechatplace.ui import dialogs
+
+    class Chosen:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def ShowModal(self):
+            return wx.ID_OK
+
+        def get_settings(self):
+            return speech.SpeechSettings(muse_enabled=True)
+
+        def Destroy(self):
+            pass
+    monkeypatch.setattr(dialogs, "SettingsDialog", Chosen)
+    from thechatplace.ui import main_frame
+    monkeypatch.setattr(main_frame, "SettingsDialog", Chosen)
+    said = []
+    monkeypatch.setattr(frame, "_feedback", lambda text, *a, **k: said.append(text))
+    frame.speech = speech.SpeechSettings(muse_enabled=False)
+    frame.on_settings()
+    assert any("Restart The Chat Place to change which chats are listed" in text for text in said)
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_the_sign_in_check_says_how_to_turn_the_preview_on(frame, monkeypatch, enabled):
+    """Signed in, with the preview off: the next step is Settings (#701)."""
+    from thechatplace import muse_signin, speech
+    shown = []
+    monkeypatch.setattr(wx, "MessageBox", lambda *args: shown.append(args) or wx.OK)
+    monkeypatch.setattr(frame, "_restore_muse_focus", lambda: None)
+    frame.speech = speech.SpeechSettings(muse_enabled=enabled)
+    frame._on_muse_sign_in_result(muse_signin.SignIn(
+        True, signed_in=True, account_state="accountLogin", credential_required=True))
+    assert ("Include Muse Code chats" in shown[0][0]) is (not enabled)

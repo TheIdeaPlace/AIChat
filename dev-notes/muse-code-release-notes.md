@@ -10,6 +10,13 @@ the others it brought (Codex attachments, pasted console output, inline code).
 
 ## Added
 
+- **Muse Code chats, a preview.** Turn on Tools, Settings, **Include Muse Code chats
+  (preview; restart required)** (Alt+N), save and restart, and Muse Code's chats are listed
+  here, and chats of your own run here. It's off at first, and shown once Muse Code is
+  installed; with it off, nothing of Muse Code's is looked for, started or read. Tools, Sign
+  In, Muse Code still checks the installation and sign-in, and says how to turn it on. Muse
+  Code support is contributed and maintained by Doug Lawlor. (#701)
+
 - **Console output you paste becomes a code block.** Paste (Ctrl+V) text copied from a
   console window, such as a command and its error, into the reply box or New Session's First
   message, and it goes in as a code block with the console's padding spaces trimmed, so it

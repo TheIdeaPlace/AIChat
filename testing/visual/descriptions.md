@@ -412,6 +412,10 @@ separate OK and Cancel buttons below the body. No new visual defect was found.
 
 ## settings-muse: Settings with Muse Code installed (Windows)
 
+Out of date since 2026-12-13: an "Include Muse Code chats (preview; restart required)"
+check box (Alt+N) now comes before the two below, and hasn't been captured yet. The probe
+needs running on this surface in the test VM, and this description rewriting from it.
+
 No baseline yet: described from a capture on Doug's PC (Windows 11, 850 by 1020,
 light), 2026-12-09, to be retaken in the test VM. The same layout as Settings,
 which already scrolls at that size. Two check boxes sit between the Codex and

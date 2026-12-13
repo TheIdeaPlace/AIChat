@@ -1398,17 +1398,19 @@ def d_settings_copilot(frame, env):
 
 
 def d_settings_muse(frame, env):
-    """Settings on Windows with Muse Code installed: its two git check boxes
-    (OpenSSL, GitHub sign-in) show. Put back afterwards."""
+    """Settings on Windows with Muse Code installed: its preview check box
+    (#701) and its two git check boxes (OpenSSL, GitHub sign-in) show. Put
+    back afterwards."""
     from thechatplace import platform_paths
 
     def show():
-        original = platform_paths.offers_muse_git_options
+        original = platform_paths.offers_muse_git_options, platform_paths.find_muse
         platform_paths.offers_muse_git_options = lambda: True
+        platform_paths.find_muse = lambda *a, **k: platform_paths.MuseLookup("muse.exe")
         try:
             d_settings(frame, env)()
         finally:
-            platform_paths.offers_muse_git_options = original
+            platform_paths.offers_muse_git_options, platform_paths.find_muse = original
     return show
 
 
@@ -3058,7 +3060,7 @@ SURFACES = {
     "settings-copilot": ("dialog", d_settings_copilot,
                          "Settings once Copilot CLI has a session: its check box shows"),
     "settings-muse": ("dialog", d_settings_muse,
-                      "Settings with Muse Code installed (Windows): its two git check boxes"),
+                      "Settings with Muse Code installed (Windows): its preview and two git check boxes"),
     "settings-speech-problem": ("dialog", d_settings_speech_problem,
                                 "Settings after an announcement wasn't spoken: the reason box"),
     "new-session": ("dialog", d_new_session, "File, New Session"),

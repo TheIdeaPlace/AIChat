@@ -226,6 +226,7 @@ def test_muse_registration_is_lazy_and_does_not_start_a_host(frame, monkeypatch)
     monkeypatch.setattr(platform_paths, "find_muse",
                         lambda: platform_paths.MuseLookup("muse.exe"))
     monkeypatch.setattr(muse, "MuseProvider", ProbeProvider)
+    _preview(monkeypatch, True)
     from thechatplace.ui.main_frame import MainFrame
     window = MainFrame(check_updates_at_start=False)
     try:
@@ -238,6 +239,33 @@ def test_muse_registration_is_lazy_and_does_not_start_a_host(frame, monkeypatch)
 
 def test_muse_is_not_registered_when_executable_is_absent(frame):
     assert "muse" not in frame.sessions._providers
+
+
+def _preview(monkeypatch, on):
+    """Settings with Muse Code's preview on or off (#701)."""
+    import json
+    from thechatplace import speech
+    speech.DEFAULT_SETTINGS_PATH.write_text(json.dumps({"muse_enabled": on}), encoding="utf-8")
+
+
+def test_muse_is_not_registered_while_its_preview_is_off(frame, monkeypatch):
+    """Installed, but off until turned on in Settings, as Copilot's preview
+    is: nothing of Muse Code's is started or read (#701)."""
+    from thechatplace import platform_paths
+    from thechatplace.providers import muse
+    made = []
+    monkeypatch.setattr(platform_paths, "find_muse",
+                        lambda: platform_paths.MuseLookup("muse.exe"))
+    monkeypatch.setattr(muse, "MuseProvider", lambda **kw: made.append(kw))
+    _preview(monkeypatch, False)
+    from thechatplace.ui.main_frame import MainFrame
+    window = MainFrame(check_updates_at_start=False)
+    try:
+        assert not made and "muse" not in window.sessions._providers
+    finally:
+        window.stop_timers()
+        window._pool.shutdown(wait=True)
+        window.Destroy()
 
 
 @pytest.mark.parametrize("key", [wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER])

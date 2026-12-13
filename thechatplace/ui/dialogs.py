@@ -44,6 +44,9 @@ CHROME_SETTING_LABEL = ("Let Claude use Chrome in Claude chats on your subscript
 #: on Windows, the only place it's shown (GTK's OK button has O). It says
 #: plainly that the AI can read the token: Muse Code hides it in output, but
 #: not if a command encodes it.
+#: Settings' choice for Muse Code's preview (#701). Its access key, N, was
+#: free in Settings.
+MUSE_PREVIEW_SETTING_LABEL = "I&nclude Muse Code chats (preview; restart required)"
 MUSE_GITHUB_SETTING_LABEL = ("Let Muse Code chats use my GitHub sign-in from this c&omputer, "
                              "for git and gh (the AI can read it; from the next restart)")
 #: Settings' OpenSSL choice for Muse Code chats' git. Its access key, C, is
@@ -2642,6 +2645,18 @@ class SettingsDialog(wx.Dialog):
             self.copilot_enabled.SetValue(speech.copilot_enabled)
             outer.Add(self.copilot_enabled, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
 
+        # Muse Code's preview (#701): off until turned on, as Copilot's was,
+        # and shown only once Muse Code is installed (or while on, so it can
+        # be turned off), so Settings keeps its height for everyone else.
+        self._muse_choice = speech.muse_enabled
+        self.muse_enabled = None
+        if speech.muse_enabled or platform_paths.find_muse().path:
+            self.muse_enabled = wx.CheckBox(body, label=_wrapped(
+                self, MUSE_PREVIEW_SETTING_LABEL,
+                self.GetClientSize().width - 20 - _check_box_glyph(self)))
+            self.muse_enabled.SetValue(speech.muse_enabled)
+            outer.Add(self.muse_enabled, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+
         # Muse Code chats run commands as a sandbox account with no Windows
         # profile, where git's Windows TLS fails; OpenSSL works. On unless
         # turned off, for someone whose organisation's certificates are only in
@@ -2803,7 +2818,8 @@ class SettingsDialog(wx.Dialog):
                         - wx.SystemSettings.GetMetric(wx.SYS_VSCROLL_X, self))
             for box in (self.remote_control, self.task_list, self.chrome, self.suggestions,
                         self.codex_enabled,
-                        self.copilot_enabled, self.muse_git_openssl, self.muse_github_sign_in,
+                        self.copilot_enabled, self.muse_enabled, self.muse_git_openssl,
+                        self.muse_github_sign_in,
                         self.agent_auto):
                 if box is None:
                     continue
@@ -2847,6 +2863,9 @@ class SettingsDialog(wx.Dialog):
                                    copilot_enabled=(self.copilot_enabled.GetValue()
                                                     if self.copilot_enabled is not None
                                                     else self._copilot_choice),
+                                   muse_enabled=(self.muse_enabled.GetValue()
+                                                 if self.muse_enabled is not None
+                                                 else self._muse_choice),
                                    muse_git_openssl=(
                                        self.muse_git_openssl.GetValue()
                                        if self.muse_git_openssl is not None

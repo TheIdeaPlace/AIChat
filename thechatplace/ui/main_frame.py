@@ -195,6 +195,9 @@ def _dollars(amount: float) -> str:
 # Scheduled backups (#437): how often to look whether one is due, and how
 # long after starting to look first (after the first list and sign-in checks).
 BACKUP_CHECK_MS = 10 * 60 * 1000
+#: Said where Muse Code would be, while its preview is off (#701).
+MUSE_PREVIEW_OFF = ("Muse Code's chats are a preview, off until you turn it on: Tools, Settings, "
+                    "Include Muse Code chats (Alt+N), then restart The Chat Place.")
 #: How long closing waits for the image worker's current file (#701): long
 #: enough for one screenshot, not for a slow network share.
 IMAGE_CLOSE_WAIT = 2.0
@@ -420,7 +423,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 # opened; only chats this app owns can be sent to (#352).
                 providers.append(CopilotProvider(execution=True,
                     on_update=lambda state: wx.CallAfter(self._on_owned_update, "copilot", state)))
-            muse_exe = platform_paths.find_muse().path
+            # A preview, off until turned on in Settings, as Copilot's is:
+            # off, nothing of Muse Code's is looked for, started or read (#701).
+            muse_exe = platform_paths.find_muse().path if self.speech.muse_enabled else None
             if muse_exe:
                 from ..providers.muse import MuseProvider
                 from ..providers.muse_connection import ManagedMuseExecution
@@ -2373,6 +2378,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
     def _muse_empty_view_message(self) -> str:
         """Explain an empty filter without mistaking failed discovery for no chats."""
         if not self.sessions.has_provider("muse"):
+            if not self.speech.muse_enabled:
+                return MUSE_PREVIEW_OFF
             return ("Muse Code wasn't found when this app started. Choose Tools, Sign In, "
                     "Muse Code to check installation, then restart The Chat Place.")
         if self._first_snapshot or "muse" in self._snapshot.pending_providers:
@@ -9983,7 +9990,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         return note
 
     def on_settings(self, _event=None):
-        previous_providers = (self.speech.includes_codex(), self.speech.copilot_enabled)
+        previous_providers = (self.speech.includes_codex(), self.speech.copilot_enabled,
+                              self.speech.muse_enabled)
         before = self.speech
         options = self._speech_options or default_options()
         dialog = SettingsDialog(self, self.speech, options,
@@ -10012,7 +10020,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                           wx.OK | wx.ICON_WARNING, self)
         self._feedback("Settings saved." + (
             " Restart The Chat Place to change which chats are listed."
-            if previous_providers != (self.speech.includes_codex(), self.speech.copilot_enabled)
+            if previous_providers != (self.speech.includes_codex(), self.speech.copilot_enabled,
+                                      self.speech.muse_enabled)
             else "") + self._muse_git_settings_note(before))
         self._express_settings_changed(before)  # Express on, off, or its count (#737)
         if (before.full_messages_in_list != self.speech.full_messages_in_list
@@ -10866,6 +10875,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return
         self._muse_signin_busy = False
         text = muse_signin.describe(status)
+        if not (status.missing or status.unusable) and not self.speech.muse_enabled:
+            text += "\n\n" + MUSE_PREVIEW_OFF  # the next step, once it's here (#701)
         if status.missing or status.unusable:
             guidance = status.install_help or platform_paths.muse_install_help()
             if guidance and guidance not in text:

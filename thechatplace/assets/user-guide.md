@@ -26,6 +26,11 @@ OpenAI products; GitHub Copilot is a product of GitHub, a Microsoft company.
 
 ## Before you start
 
+Muse Code is a preview, off at first, contributed and maintained by Doug Lawlor. Turn on
+**Include Muse Code chats (preview; restart required)** in Settings (Alt+N), save and restart: then its chats are
+listed and read, and chats of your own run here. The option appears once Muse Code is
+installed. With it off, nothing else of Muse Code's is looked for, started or read.
+
 Tools, **Sign In**, **Muse Code** provides setup assistance for Muse Code. It checks
 installation and sign-in, shows status, errors and installation instructions in
 standard OK dialogs, and helps you sign in and check again. You run the installer yourself.
@@ -34,7 +39,7 @@ device code, then choose **Open Browser** to sign in. **Cancel** stops waiting;
 the app checks your status again afterward. An older Muse build may need an
 update before the app can check its account. If Muse reports a stored API key,
 manage it in Muse Code first: it takes precedence over browser sign-in.
-With Muse Code installed, its stored conversations appear automatically in the
+With Muse Code installed and its preview on, its stored conversations appear automatically in the
 session list. **Filter Sessions** (Ctrl+Shift+V) with only Muse Code ticked under AI
 shows only those chats.
 Press Enter to open one, then read, copy, find or export its messages using the
@@ -3554,6 +3559,9 @@ setting moves straight to it.
 - **Include GitHub Copilot CLI chats (preview; restart required)** (Alt+I): shown only once
   Copilot CLI is installed or has saved a session on your computer. Off at first. Restart for a
   change to count.
+- **Include Muse Code chats (preview; restart required)** (Alt+N): shown only once Muse Code is installed. Off
+  at first. Restart for a change to count. Muse Code support is contributed and maintained by
+  Doug Lawlor.
 - **Use Git's OpenSSL connection in Muse Code chats (needed in Muse Code's sandbox; turn off only if your organisation's certificates are in Windows alone; from the next restart)** (Alt+C):
   Windows only, shown once Muse Code is installed. On at first. Restart for a change to count.
   See Troubleshooting, Muse Code.

@@ -28,8 +28,10 @@ identifies the AI; Kind identifies where a session started. Support for other pr
 Ollama, is planned. Provider-specific features name their provider and are available where that
 provider supports them.
 
-Muse Code conversations can also be listed and read. Reply to those chats in
-Muse Code; running Muse chats here is planned for a later milestone.
+Muse Code chats are a preview, off until you turn on **Include Muse Code chats (preview; restart required)** in
+Settings (Alt+N) and restart. Then Muse Code's conversations are listed and read, and Muse
+Code chats of your own run here. Muse Code support is contributed and maintained by Doug
+Lawlor.
 
 For Claude chats, replies use your existing Claude subscription, signed in to Claude Code, and never use an API
 key, unless you make a chat on API credits (see [Chats on API credits](#chats-on-api-credits)). Its own sessions' turns are Claude Code turns in headless mode (`claude -p`). Anthropic's
@@ -2009,7 +2011,13 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   it explains that it could not check and asks you to update Muse Code and retry.
   Stored API keys take precedence over browser sign-in and must be managed in
   Muse Code itself.
-- **Muse Code history.** With Muse Code installed, its stored conversations appear
+- **Muse Code is a preview, off at first.** Turn on **Include Muse Code chats (preview; restart required)** in
+  Settings (Alt+N), save and restart. The option appears once Muse Code is installed (or while
+  it's on, so it can be turned off); with it off, The Chat Place looks for nothing else of Muse
+  Code's, and starts and reads none of it. Tools, Sign In, Muse Code still checks the
+  installation and sign-in, and says how to turn the preview on. Muse Code support is
+  contributed and maintained by Doug Lawlor.
+- **Muse Code history.** With Muse Code installed and its preview on, its stored conversations appear
   automatically in the session list. **Filter Sessions** (Ctrl+Shift+V) with only Muse Code
   ticked under AI lists only those conversations. Open one with Enter and read, copy, find or export its
   messages using the existing conversation controls. Conversations Muse Code

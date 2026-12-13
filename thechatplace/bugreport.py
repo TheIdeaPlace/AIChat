@@ -317,6 +317,9 @@ def environment(speech, counts: Dict[str, Dict[str, int]],
     if api_key is None:
         api_key = claude_api_key_set()
     facts.append(("Claude API key", "set" if api_key else "not set"))
+    # Whether Muse Code's preview is on, so "preview off" reads apart from
+    # "not installed" (#464, #701).
+    facts.append(("Muse Code", "preview on" if speech.muse_enabled else "preview off"))
     # Muse Code chats' git options (Windows only, where they do anything):
     # whether each is on, and whether a sign-in can be found, never the token.
     # They explain git failing in a chat.
