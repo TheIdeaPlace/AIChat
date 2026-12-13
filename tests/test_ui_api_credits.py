@@ -878,7 +878,8 @@ def test_an_aside_says_sent_when_written_and_its_cost_from_its_window(frame, env
         assert (SENT_PAID, "aside:api-1") in env["about"]
         runner.on_event(AsideEvent("done", "ZEPHYR-42", cost_usd=0.03, sent=True))
         assert pump(lambda: not dialog.asking)
-        assert env["spoken"][-1] == "Answer, 3 cents. ZEPHYR-42"
+        # In a reply announcement's words, which end a sentence (#870).
+        assert env["spoken"][-1] == "Answer, 3 cents. ZEPHYR-42."
         assert (env["spoken"][-1], dialog) in windows
         # With its cost, the answer settles the notice, and the aside's end forgets it.
         assert (env["spoken"][-1], "aside:api-1") in env["about"]

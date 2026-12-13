@@ -322,7 +322,7 @@ def test_a_missing_original_isnt_searched_for_on_every_refresh(tmp_path, monkeyp
 
 
 def test_kept_rows_stay_in_their_original_view(tmp_path, monkeypatch):
-    from thechatplace.sessions import VIEW_OWN, VIEW_TERMINAL, in_view
+    from old_views import VIEW_OWN, VIEW_TERMINAL, in_view
     info, path = session(tmp_path, monkeypatch, OWN)
     keep_session(info)
     assert history_keeper.keeper().wait_idle()

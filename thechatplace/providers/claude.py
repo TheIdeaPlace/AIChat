@@ -23,7 +23,7 @@ class ClaudeProvider:
 
     def __init__(self, own, running_own_ids, *, desktop_dir, live_dir, alive,
                  waiting, started, background, projects_dir, terminal_facts,
-                 load_live_status):
+                 load_live_status, online=None):
         self.own = [item for item in own if getattr(item, "provider", "claude") == "claude"]
         self.running_own_ids = set(running_own_ids)
         self.desktop_dir = desktop_dir
@@ -32,6 +32,9 @@ class ClaudeProvider:
         self.waiting = waiting
         self.started = started
         self.background = background
+        #: Own sessions kept open only to stay online for Remote Control
+        #: (#118), each with its row's detail.
+        self.online = online or {}
         self.projects_dir = projects_dir
         self.terminal_facts = terminal_facts
         self.load_live_status = load_live_status
@@ -42,8 +45,8 @@ class ClaudeProvider:
         alive, started = self.alive, self.started
         waiting, background = self.waiting, self.background
         live = self.load_live_status(live_dir, alive=alive, started=started)
-        # Archived ones too, flagged: the list shows them only in its Archived view
-        # (#32) or a group they're in.
+        # Archived ones too, flagged: the list shows them only when its filter's
+        # Show includes Archived (#32, #548).
         desktop: DesktopLoadResult = load_desktop_sessions(desktop_dir, live,
                                                            include_archived=True,
                                                            alive=alive, started=started)
@@ -55,9 +58,17 @@ class ClaudeProvider:
             if item.cli_session_id in running_own_ids and waiting.get(item.cli_session_id):
                 info.state, info.detail = NEEDS_YOU, waiting[item.cli_session_id]
             elif item.cli_session_id in running_own_ids:
-                info.state, info.detail = WORKING, (
-                    "answered, background work running"
-                    if item.cli_session_id in (background or ()) else "")
+                # ``background`` may give each its own detail: a chat kept
+                # open for Claude's waits says the next one (#749).
+                detail = ""
+                if item.cli_session_id in (background or ()):
+                    detail = (background.get(item.cli_session_id) if isinstance(background, dict)
+                              else "") or "answered, background work running"
+                info.state, info.detail = WORKING, detail
+            elif self.online.get(item.cli_session_id):
+                # Idle, but its process is kept so a message from claude.ai or
+                # the Claude app starts a turn (#118): the row says until when.
+                info.detail = self.online[item.cli_session_id]
             elif (live.get(item.cli_session_id) is not None
                   and live[item.cli_session_id].status == "busy"):
                 # Someone resumed it elsewhere (a terminal); it is busy there.
