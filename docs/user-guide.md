@@ -3714,14 +3714,16 @@ Remote Control), and the other computer has to be awake.
 
 - **A message from another chat shows as "From"** and that chat's name, not as something you
   typed, and it's announced. One that arrives while Claude is working shows up when it does.
-- **A chat that's offline can't take a message.** A chat started here is running while Claude
-  is working in it. After its turn it stays online only if Remote Control is on for it, for
-  3 hours at first (see Remote Control, above). Without Remote Control it's offline as soon
-  as its turn ends. A message sent to a chat that's offline may not reach it, and an answer
-  to a message your chat sent is turned away if your chat has gone offline by then. A chat in
-  the Claude desktop app or a terminal keeps running between turns instead.
+- **A message may not reach a chat that's offline.** A chat started here is running while
+  Claude is working in it. After its turn it stays online with Remote Control on, for 3 hours
+  at first, unless too many chats are kept open (see Remote Control, above). An answer to a
+  message your chat sent is turned away if your chat has gone offline by then. Whether a
+  message from another chat reaches one that's only online between turns hasn't been
+  confirmed yet. A chat in the Claude desktop app or a terminal keeps running between turns
+  instead.
 - **Other chats find yours by its name.** A chat started here keeps the same name every turn,
-  so rename it (F2) to something easy to ask for.
+  so rename it (F2) to something easy to ask for. On Remote Control its name has
+  "(The Chat Place)" after its title, and it keeps the name it first had there.
 - **A message from another chat isn't you.** Claude treats it as information, not as your
   say-so, so it still asks you before anything that needs your permission.
 

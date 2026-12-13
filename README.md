@@ -1919,14 +1919,14 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   Remote Control on. A message from another session shows in the messages list as **From** and the
   session's name ("From Mac Hub: ..."), not as something you typed, and it's announced in
   any open session. Other sessions reach a Chat Place session by its title, which stays the
-  same every turn, so rename it to something they can find. A Chat Place session's Claude Code
-  process is there to take a message during one of its turns, and after a turn only while
-  Remote Control keeps it online (above; 3 hours at first). Once it's offline, a message sent
-  to it may not reach it, and an answer to a message it sent is turned away (`ENOINBOX`, seen
-  when the process had ended with its turn). Whether another session's message starts a turn
-  in a chat that's only online hasn't been tested: #118's tests cover messages from claude.ai
-  and the Claude app. A chat on another computer can't be read from here; only what its Claude
-  sends back.
+  same every turn, so rename it to something they can find. On Remote Control its name has
+  "(The Chat Place)" after its title, and it keeps the name it first had there. A Chat Place
+  session can take a message during one of its turns. After a turn it stays online with
+  Remote Control on (above; 3 hours at first), unless too many chats are kept open. Once it's
+  offline, a message sent to it may not reach it, and an answer to a message it sent is turned
+  away. Whether a message from another session reaches one that's only online between turns
+  hasn't been confirmed yet. A chat on another computer can't be read from here; only what its
+  Claude sends back.
 
 ### What AI knows about you
 

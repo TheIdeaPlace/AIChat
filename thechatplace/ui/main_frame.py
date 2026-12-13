@@ -164,8 +164,8 @@ PLAN_HELD_SAID = "Plan approved. Claude won't start on it."
 #: An API chat with no key kept (#658): the message stays in the reply box.
 NO_API_KEY = ("This chat is charged to API credits, but there's no Claude API key. Add one "
               "with Tools, API Keys.")
-#: Remote Control in a chat on API
-#: credits (#658): it's a claude.ai feature, so it's never turned on there.
+#: Remote Control in a chat on API credits (#658): it's a claude.ai feature,
+#: so it's never turned on there.
 REMOTE_NOT_ON_API = ("Remote Control isn't available in chats on API credits, so {title} "
                      "can't be reached from claude.ai or your other devices. It works in chats "
                      "on your Claude subscription.")
