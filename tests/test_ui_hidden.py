@@ -9611,13 +9611,24 @@ def test_new_session_offers_recent_folders(frame, env, fake_runner, monkeypatch)
 
 def test_recent_folders_are_offered_unchecked_if_checking_is_slow(frame, env, fake_runner,
                                                                    monkeypatch):
+    """The check of which folders still exist hangs (a network drive that's
+    gone): New Session opens without waiting for it to end. By what
+    happened, not by the clock (#296): the check is held until the dialog
+    has been shown, and the dialog must be shown while it's still held. A
+    time limit here (2.5 seconds, for a wait of 1.5 and then building the
+    dialog) failed on a busy PC and a slow CI machine."""
     from thechatplace import workplaces
     from thechatplace.ui import main_frame
     real = workplaces.recent_folders
+    gate, checking, checked = threading.Event(), threading.Event(), threading.Event()
 
     def slow(sessions, exists=None, **kwargs):
         if exists is None:
-            time.sleep(3)  # a network drive that's gone
+            checking.set()
+            try:
+                gate.wait(30)  # a network drive that's gone
+            finally:
+                checked.set()
             return []
         return real(sessions, exists=exists, **kwargs)
     monkeypatch.setattr(workplaces, "recent_folders", slow)
@@ -9627,11 +9638,17 @@ def test_recent_folders_are_offered_unchecked_if_checking_is_slow(frame, env, fa
         def ShowModal(self):
             seen["choices"] = list(self.folder.GetStrings())
             seen["value"] = self.folder.GetValue()
+            seen["still_checking"] = checking.is_set() and not checked.is_set()
             return wx.ID_CANCEL
     monkeypatch.setattr(main_frame, "NewSessionDialog", Fills)
-    started = time.monotonic()
-    frame.on_new_session()
-    assert time.monotonic() - started < 2.5
+    try:
+        frame.on_new_session()
+    finally:
+        # The pool's thread ends before the test does.
+        gate.set()
+        if checking.is_set():
+            assert checked.wait(30)
+    assert seen["still_checking"] is True  # shown without waiting for the check
     assert "C:\\G\\Scratch" in seen["choices"]  # not checked, so offered
     # ...but not started at, as it may be gone: the projects folder is there.
     assert seen["value"] == str(platform_paths.default_projects_root())
