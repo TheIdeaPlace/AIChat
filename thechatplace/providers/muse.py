@@ -26,8 +26,8 @@ from ..ui_text import last_message_line
 from .base import Snapshot, SessionCapabilities
 from . import muse_changes, muse_rawlog, muse_subagents, muse_usage
 from .muse_connection import (ExecutionConnection, HistoryConnection, ManagedMuseConnection, MuseHistoryError,
-                              MuseRequestError, MuseRequestNotSent, MuseRequestTooLarge,
-                              MuseSendUncertain, MuseUnsupportedBuild)
+                              MuseRequestError, MuseRequestMisrouted, MuseRequestNotSent,
+                              MuseRequestTooLarge, MuseSendUncertain, MuseUnsupportedBuild)
 
 
 def _text(value):
@@ -771,13 +771,23 @@ def _failure_kind(result: dict) -> str:
     return kind if isinstance(kind, str) and re.fullmatch(r"[A-Za-z]{1,40}", kind) else ""
 
 
+class MuseSent(str):
+    """A send's command id; ``unsaved`` when Muse Code took it but The Chat
+    Place couldn't save that, so the window can say so (#701)."""
+
+    def __new__(cls, key, *, unsaved=False):
+        value = super().__new__(cls, key)
+        value.unsaved = unsaved
+        return value
+
+
 def _not_sent(error, images=False, steer=False) -> str:
     """What a send or steer that never left the app says: too large, with
     what to shorten, an update Muse Code made itself, or Muse Code not
     reachable (#701). The connection's own words are for reads ("Check its
     installation"), not for a message."""
-    if isinstance(error, MuseUnsupportedBuild):
-        return str(error)
+    if isinstance(error, (MuseUnsupportedBuild, MuseRequestMisrouted)):
+        return str(error)  # trying again can't help: its own words
     if isinstance(error, MuseRequestTooLarge):
         if steer:  # text only: nothing can be attached to a steer
             return "This message is too large for Muse Code to take. Shorten it."
@@ -1158,9 +1168,9 @@ class MuseOwnedChats:
             self._in_flight[record.cli_session_id] = command
             # Muse Code confirmed it: a send, even if it can't be saved now.
             # Kept here, it's saved with the turn's next change; said as
-            # uncertain, its text came back to be sent twice (#701).
-            self._keep(record, command)
-            return key
+            # uncertain, its text came back to be sent twice. Not saved,
+            # the window says so, as the app closing first loses it (#701).
+            return MuseSent(key, unsaved=not self._keep(record, command))
 
     def _keep(self, record, command):
         """Save ``command``; a save failing keeps it here all the same, so
@@ -1169,6 +1179,8 @@ class MuseOwnedChats:
             self._remember(record, command)
         except MuseSaveError:
             record.provider_options["muse_command"] = dict(command)
+            return False
+        return True
 
     def _rejected(self, record, command):
         """A send Muse Code never took: forgotten, so nothing is left
@@ -1206,12 +1218,13 @@ class MuseOwnedChats:
                     "sessionId": record.cli_session_id, "commandId": ident,
                     "expectedTurnId": turn, "input": [{"type": "text", "text": text}]})
             except (MuseRequestNotSent, MuseUnsupportedBuild) as error:
-                # Refused before it was written: nothing went (#701).
-                self._remember(record, {**command, "steers": steers})
+                # Refused before it was written: nothing went (#701). Kept
+                # even if it can't be saved, so the reason is still said.
+                self._keep(record, {**command, "steers": steers})
                 raise MuseHistoryError(_not_sent(error, steer=True)) from None
             except MuseRequestError as error:
                 # Refused, so nothing went: forget the steer.
-                self._remember(record, {**command, "steers": steers})
+                self._keep(record, {**command, "steers": steers})
                 if error.code == -32030:
                     raise MuseHistoryError("That turn has already ended, so Muse Code didn't take "
                                            "the message. Send it as a new message.") from None

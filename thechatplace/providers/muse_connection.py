@@ -83,6 +83,12 @@ class MuseRequestNotSent(MuseHistoryError):
         super().__init__(message)
 
 
+class MuseRequestMisrouted(MuseRequestNotSent):
+    """A request this connection can never make (a method it doesn't take):
+    the app's own mistake, nothing written. Said in its own words, as trying
+    again can't help (#701)."""
+
+
 class MuseRequestTooLarge(MuseRequestNotSent):
     """A request too large to write: refused before anything reached Muse
     Code, so the host is kept and the caller knows nothing went (#701)."""
@@ -244,7 +250,7 @@ class HistoryConnection:
         """``limit``: how long this request may take, instead of its usual."""
         # Refused before anything's written: not sent, in its own words (#701).
         if method not in self.METHODS or not isinstance(params, dict):
-            raise MuseRequestNotSent("This is a read-only Muse Code history connection.")
+            raise MuseRequestMisrouted("This is a read-only Muse Code history connection.")
         if not self._initialized:
             raise MuseRequestNotSent("Muse Code history isn't initialized.")
         return self._request(method, params, limit)
@@ -560,7 +566,7 @@ class ExecutionConnection(HistoryConnection):
 
     def request(self, method, params, *, limit=None):
         if method not in self.METHODS or not isinstance(params, dict):
-            raise MuseRequestNotSent("This Muse Code execution connection cannot perform that action.")
+            raise MuseRequestMisrouted("This Muse Code execution connection cannot perform that action.")
         return super().request(method, params, limit=limit)
 
 
@@ -582,7 +588,7 @@ class ManagedMuseConnection:
 
     def request(self, method, params, *, limit=None):
         if method not in self.METHODS or not isinstance(params, dict):
-            raise MuseRequestNotSent("This is a read-only Muse Code history connection.")
+            raise MuseRequestMisrouted("This is a read-only Muse Code history connection.")
         with self._condition:
             while self._rotating and not self._closed:
                 self._condition.wait()

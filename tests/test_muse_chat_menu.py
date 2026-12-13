@@ -1243,12 +1243,16 @@ def test_a_shrinker_stops_when_the_app_closes(tmp_path, app):
     assert shrink(str(path), 0.5) is None
 
 
-def test_closing_waits_for_the_image_worker_after_telling_it_to_stop(world, monkeypatch):
+def test_closing_tells_the_image_worker_to_stop_and_drops_what_waits(world, monkeypatch):
+    """Told to stop, its queued jobs dropped; waited for only a moment (the
+    eleventh round's test below), not for a slow file (#701)."""
     calls = []
+    real = world.frame._image_pool.shutdown
     monkeypatch.setattr(world.frame._image_pool, "shutdown",
                         lambda wait=True, cancel_futures=False: calls.append((wait, cancel_futures)))
     world.frame._stop_image_work()
-    assert world.frame._image_stop.is_set() and calls == [(True, True)]
+    assert world.frame._image_stop.is_set() and calls == [(False, True)]
+    real(wait=True)
 
 
 # -- the attachment review, seventh round (#701): tests written before the fixes -----------
@@ -1497,3 +1501,76 @@ def test_a_muse_message_carries_what_comes_back_itself(world, tmp_path, monkeypa
     action, done = queued.pop()
     done(action(), False)
     assert calls and "typed" not in calls[0] and "attached" not in calls[0]
+
+
+# -- the attachment review, eleventh round (#701) -------------------------------------------
+
+def test_a_message_refused_while_readied_plays_the_not_sent_sound(world, tmp_path, monkeypatch):
+    from thechatplace import sound_events
+    from thechatplace.providers import muse_input
+    queued, _sent = _building(world, tmp_path, monkeypatch)
+    played = []
+    monkeypatch.setattr(world.frame, "_sound", lambda event, *a, **k: played.append(event))
+    action, done = queued.pop()
+    done("These images are too large for one Muse Code message.", True)
+    assert sound_events.NOT_SENT in played
+
+
+def test_a_muse_send_not_saved_says_to_check_the_chat_if_closed(world, monkeypatch):
+    from thechatplace.providers.muse import MuseSent
+    put_in_case(world, "idle")
+    monkeypatch.setattr(world.frame, "_codex_work", lambda action, done, **kw: _run_as_worker(action, done))
+    real = world.frame.sessions.owned_action
+    monkeypatch.setattr(world.frame.sessions, "owned_action",
+                        lambda action, record, *a, **k: MuseSent("k", unsaved=True) if action == "send"
+                        else real(action, record, *a, **k))
+    world.said.clear()
+    world.frame.reply_text.SetValue("Synthetic question")
+    world.frame.on_send()
+    assert any("couldn't save" in text for text in world.said), world.said
+    assert world.frame.reply_text.GetValue() == ""
+
+
+def test_closing_waits_only_a_moment_for_image_work(world, monkeypatch):
+    """A slow file on a network share doesn't hold the window open (#701)."""
+    import time
+    from concurrent.futures import Future
+    from thechatplace.ui import main_frame
+    calls = []
+    real = world.frame._image_pool
+
+    class Pool:
+        def shutdown(self, **kw):
+            calls.append(kw)
+    monkeypatch.setattr(main_frame, "IMAGE_CLOSE_WAIT", 0.05)
+    world.frame._image_pool = Pool()
+    world.frame._image_futures = {Future()}  # never finishes
+    started = time.monotonic()
+    world.frame._stop_image_work()
+    assert time.monotonic() - started < 2
+    assert calls and calls[0].get("wait") is False
+    real.shutdown(wait=True)
+
+
+def test_another_chats_attachments_keep_their_facts(world, tmp_path, monkeypatch):
+    """Attaching in one chat doesn't make another's files be read again on
+    Send (#701)."""
+    from test_muse_input import png
+    from thechatplace.providers import muse_input
+    put_in_case(world, "idle")
+    first = png(tmp_path / "Screenshot (12).png")
+    _attach(world, monkeypatch, [first])
+    world.frame._add_attachments("muse:another", [str(png(tmp_path / "Other.png"))])
+    read = []
+    real = muse_input.sniffed_type
+    monkeypatch.setattr(muse_input, "sniffed_type", lambda path: read.append(path) or real(path))
+    monkeypatch.setattr(world.frame, "_codex_work", lambda action, done, **kw: None)
+    world.frame.reply_text.SetValue("What is this?")
+    world.frame.on_send()
+    assert str(first) not in read
+
+
+def test_the_status_asks_the_one_readying_check(world, monkeypatch):
+    put_in_case(world, "idle")
+    monkeypatch.setattr(world.frame, "_is_readying", lambda key: True)
+    assert "images" in world.frame._muse_state_text(world.owned)

@@ -1685,3 +1685,59 @@ def test_a_turn_started_but_not_saved_is_sent_not_uncertain(owned):
     owned.send(own, "Synthetic question")
     assert owned.in_flight(NATIVE_ID)
     assert own.provider_options["muse_command"]["state"] == "running"
+
+
+# -- the attachment review, eleventh round (#701) -------------------------------------------
+
+def test_a_steer_not_sent_says_so_even_when_it_cant_be_saved(owned):
+    """The reason is said, and the steer that never went doesn't count
+    towards the turn's 16 (#701)."""
+    from thechatplace.providers.muse_connection import MuseRequestNotSent
+    own = record(owned)
+    owned.send(own, "Synthetic question")
+    failing = []
+
+    def save(record):
+        if failing:
+            raise OSError("disk full")
+    owned.set_persistence(save)
+    forward = owned.execution.request
+
+    def unreachable(method, params, *, limit=None):
+        if method == "turn/steer":
+            failing.append(True)
+            raise MuseRequestNotSent()
+        return forward(method, params)
+    owned.execution.request = unreachable
+    with pytest.raises(MuseHistoryError) as error:
+        owned.steer(own, "And this")
+    assert "nothing was sent" in str(error.value)
+    assert not own.provider_options["muse_command"].get("steers")
+
+
+def test_a_turn_started_but_not_saved_says_so(owned):
+    """A send, and the window is told its state wasn't saved (#701)."""
+    own = record(owned)
+
+    def save(record):
+        if record.provider_options.get("muse_command", {}).get("state") == "running":
+            raise OSError("disk full")
+    owned.set_persistence(save)
+    sent = owned.send(own, "Synthetic question")
+    assert getattr(sent, "unsaved", False) is True
+
+
+def test_a_wiring_mistake_keeps_its_own_words(owned):
+    """Not "wasn't reachable, try again": trying again can't help (#701)."""
+    from thechatplace.providers.muse_connection import MuseRequestMisrouted
+    own = record(owned)
+    forward = owned.execution.request
+
+    def wrong(method, params, *, limit=None):
+        if method == "turn/start":
+            raise MuseRequestMisrouted("This is a read-only Muse Code history connection.")
+        return forward(method, params)
+    owned.execution.request = wrong
+    with pytest.raises(MuseHistoryError) as error:
+        owned.send(own, "Synthetic question")
+    assert "read-only" in str(error.value) and "reachable" not in str(error.value)

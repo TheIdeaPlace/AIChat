@@ -997,3 +997,12 @@ def test_a_connection_not_yet_started_refuses_as_not_sent(host):
     with pytest.raises(MuseRequestNotSent):
         connection.request("session/read", {})
     connection.close()
+
+
+
+def test_a_request_the_connection_cant_make_is_misrouted_not_unreachable(host):
+    from thechatplace.providers.muse_connection import MuseRequestMisrouted
+    connection = ExecutionConnection("fake", initialize=False, start=lambda exe: host)
+    with pytest.raises(MuseRequestMisrouted):
+        connection.request("not/a/method", {})
+    connection.close()

@@ -193,6 +193,9 @@ def _dollars(amount: float) -> str:
 # Scheduled backups (#437): how often to look whether one is due, and how
 # long after starting to look first (after the first list and sign-in checks).
 BACKUP_CHECK_MS = 10 * 60 * 1000
+#: How long closing waits for the image worker's current file (#701): long
+#: enough for one screenshot, not for a slow network share.
+IMAGE_CLOSE_WAIT = 2.0
 BACKUP_STARTUP_DELAY_MS = 2 * 60 * 1000
 LIST_REFRESH_MS = 5000
 #: How often the window looks for a link another copy handed it (#144).
@@ -466,6 +469,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._image_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="images")
         #: Set as the app closes: image work stops, rather than run on in wx.
         self._image_stop = threading.Event()
+        self._image_futures = set()  # the image worker's jobs (#701)
         self._snapshot = Snapshot()
         self._snapshot_busy = False
         self._previous_states: Dict[str, str] = {}
@@ -5641,7 +5645,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         """What a Muse chat started here is doing, from Muse's own state as
         last read: the turn-status line and Turn Status both say this."""
         update = self._muse_runtime.get(info.cli_session_id, {})
-        if info.key in self._codex_readying:
+        if self._is_readying(info.key):
             return "Getting the images ready to send."
         labels = {
             "waiting": f"Muse Code is waiting for you. {key_name(your_key('Ctrl+Shift+A'))} answers.",
@@ -6177,7 +6181,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         from . import image_shrink
         # What attaching read, not read again on the window's thread (#701).
         if muse_input.will_shrink(attached, typed, image_shrink.can_shrink,  # not when none can be
-                                  known=getattr(self, "_attachment_facts", None)):
+                                  known=getattr(self, "_attachment_facts", {}).get(
+                                      self._attachment_key(info))):
             self._feedback("Making the images smaller to fit what Muse Code takes in one message.")
         # A send on its way, as far as the rest of the window knows: the Send
         # button, agent conversations, Rewind and every send path (#701).
@@ -6208,11 +6213,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 return  # stopped: given back already
             if current is None:
                 # Gone meanwhile: there's no reply box to give it back to.
+                self._sound(sound_events.NOT_SENT, info.key)
                 self._feedback("Your message with images wasn't sent, as its chat is gone.")
                 return
             if error:
-                self._restore_codex_text(info.key, (typed,))
-                note = self._give_back_attachments(self._attachment_key(info), attached)
+                # As every refusal is: the sound, and all of it given back.
+                self._sound(sound_events.NOT_SENT, info.key)
+                note = self._give_back_refused(info.key, typed, attached)
                 self._feedback((message or "Couldn't get the images ready. "
                                            "Your message is back in the reply box.") + note)
                 return
@@ -6224,7 +6231,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # A refusal (too large, too many) is said in its own words; on a
         # worker of its own, as the shared three serve the session list,
         # chat loading and polls (#701).
-        self._codex_work(build, built, plain=(muse_input.MuseInputRefused,), pool=self._image_pool)
+        job = self._codex_work(build, built, plain=(muse_input.MuseInputRefused,), pool=self._image_pool)
+        if job is not None:  # waited for, a moment, at close
+            self._image_futures.add(job)
+            job.add_done_callback(self._image_futures.discard)
 
     def _start_readying(self, key, typed="", attached=()) -> dict:
         state = {"stopped": False, "typed": typed, "attached": list(attached),
@@ -6247,10 +6257,15 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._update_send_state()
 
     def _stop_image_work(self) -> None:
-        """At close: image work is told to stop, then waited for (one image
-        at most), so none goes on while wx is torn down (#701)."""
+        """At close: image work is told to stop, and waited for a moment
+        (one image at most, usually), not for as long as a slow file on a
+        network share takes: the window doesn't hang while it's read (#701)."""
+        from concurrent.futures import wait
         self._image_stop.set()
-        self._image_pool.shutdown(wait=True, cancel_futures=True)
+        self._image_pool.shutdown(wait=False, cancel_futures=True)
+        running = set(getattr(self, "_image_futures", ()))
+        if running:
+            wait(running, timeout=IMAGE_CLOSE_WAIT)
 
     def _stop_readying(self, key, quiet=False) -> bool:
         """Stop a Muse Code message whose images are still being readied:
@@ -6286,10 +6301,14 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 from . import image_shrink
                 # Each file's kind and size read once, as it's attached, not
                 # again for every file already there (#701).
-                facts = getattr(self, "_attachment_facts", {})
-                self._attachment_facts = {p: facts[p] for p in current if p in facts}
+                # Per chat: attaching in one doesn't lose another's (#701).
+                every = getattr(self, "_attachment_facts", None)
+                if every is None:
+                    every = self._attachment_facts = {}
+                facts = every.get(session_id, {})
+                facts = every[session_id] = {p: facts[p] for p in current if p in facts}
                 note = too_large_note(current, self.reply_text.GetValue(), image_shrink.can_shrink,
-                                      known=self._attachment_facts)
+                                      known=facts)
             self._feedback(f"Attached {names}. {attachments.describe(current)}.{note}")
 
     def _clear_attachments(self, session_id: str):
@@ -6804,8 +6823,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 if self.reply_text.GetValue().strip() == message:
                     self.reply_text.SetValue('')
                 return
-            from .codex_chats import _refuse_while_readying
-            if _refuse_while_readying(self, info.key):
+            if self._refuse_while_readying(info.key):
                 # Ahead of /compact too, which would otherwise go first (#701).
                 return
             if info.provider == "muse" and self._handle_muse_command(info, message):
@@ -7995,8 +8013,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         (_muse_runtime). Muse refuses a steer for a turn that has ended
         (expectedTurnId), so it never lands in the next one; refused or
         unconfirmed, the text comes back to the reply box, never resent."""
-        from .codex_chats import _refuse_while_readying
-        if _refuse_while_readying(self, info.key):
+        if self._refuse_while_readying(info.key):
             return  # it would go ahead of the message being readied (#701)
         state = self._muse_runtime.get(info.cli_session_id, {}).get("state", "idle")
         if state not in ("running", "waiting", "cancelling", "submitting"):

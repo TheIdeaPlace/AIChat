@@ -47,20 +47,10 @@ READYING_REFUSAL = ("Still getting the images ready for your last message to thi
                     "Send this once that one has gone.")
 
 
-def _readying(window, key) -> bool:
-    """Whether ``key``'s last message is still having its images readied:
-    anything sent now (a message, a steer, /compact) would go ahead of it,
-    and it would then be refused as the chat would be busy (#701). The one
-    check every way into the chat asks."""
-    return key in getattr(window, '_codex_readying', {})
-
-
-def _refuse_while_readying(window, key) -> bool:
-    """True, and said, when ``key`` is still readying (_readying)."""
-    if not _readying(window, key):
-        return False
-    window._feedback(READYING_REFUSAL)
-    return True
+#: Said after a Muse Code send it took that The Chat Place couldn't save:
+#: the app closing before the turn's next change loses that it went (#701).
+MUSE_UNSAVED = ("The Chat Place couldn't save this turn's state. If it closes before "
+                "the turn ends, check the chat when you open it again.")
 
 
 def muse_working(runtime) -> bool:
@@ -221,7 +211,7 @@ class CodexChats(SoundHost, CodexExtras):
         def finish(result, error):
             if not self._gone():
                 done(result, error)
-        (pool or self._pool).submit(work)
+        return (pool or self._pool).submit(work)
 
     def _turn_running(self, info) -> bool:
         """Whether a turn is running in ``info``'s chat, as its last update
@@ -248,6 +238,31 @@ class CodexChats(SoundHost, CodexExtras):
         """Chat updates held back while sends were on their way."""
         for state in self._codex_delayed_updates.pop(key, ()):
             self._on_owned_update(provider, state)
+
+    def _is_readying(self, key) -> bool:
+        """Whether ``key``'s last message is still having its images readied:
+        anything sent now (a message, a steer, /compact) would go ahead of it,
+        and it would then be refused as the chat would be busy (#701). The one
+        check every way into the chat asks, the status line too."""
+        return key in getattr(self, '_codex_readying', {})
+
+    def _refuse_while_readying(self, key) -> bool:
+        """True, and said, when ``key`` is still readying (_is_readying)."""
+        if not self._is_readying(key):
+            return False
+        self._feedback(READYING_REFUSAL)
+        return True
+
+    def _give_back_refused(self, key, typed, attached=(), text=None) -> str:
+        """A refused send, given back: what you typed to the reply box, its
+        attachments, and (Codex) the skills picked for it. The one way every
+        refusal does it, so none misses a part (#701). Returns the note for
+        attachments left out, said with the caller's own message."""
+        self._restore_codex_text(key, (typed,))
+        note = self._give_back_attachments(key, attached)
+        if text is not None:
+            self._give_back_skills(key, text)
+        return note
 
     def _give_back_attachments(self, key, paths) -> str:
         """A refused send's attachments, attached again, ahead of any you
@@ -1008,7 +1023,7 @@ class CodexChats(SoundHost, CodexExtras):
         its end is said. Not asked first, as Codex's /compact isn't: its tool
         calls from before are read from Muse Code's own log afterwards
         (muse_rawlog), so nothing listed here is lost."""
-        if _refuse_while_readying(self, info.key):
+        if self._refuse_while_readying(info.key):
             return  # however it's asked, it waits for that message (#701)
         record = self.store.get(info.cli_session_id, provider="muse")
         if record is None:
@@ -1599,7 +1614,7 @@ class CodexChats(SoundHost, CodexExtras):
         # window cleared as it went (#701).
         typed = getattr(text, 'typed', text) if typed is None else typed
         attached = attached or getattr(text, 'attached', ())
-        if not readied and _readying(self, key):
+        if not readied and self._is_readying(key):
             # From anywhere (the reply box, Express, an agent conversation, a
             # relay): none goes ahead of a message still being readied, which
             # would then be refused as the chat would be busy (#701).
@@ -1607,11 +1622,7 @@ class CodexChats(SoundHost, CodexExtras):
             if refused is not None:
                 refused(problem)
                 return False
-            note = ""
-            if restore:
-                self._restore_codex_text(key, (typed,))
-                note = self._give_back_attachments(key, attached)
-                self._give_back_skills(key, text)
+            note = self._give_back_refused(key, typed, attached, text) if restore else ""
             self._feedback(problem + note)
             if on_result is not None:
                 on_result(problem, True)
@@ -1622,11 +1633,7 @@ class CodexChats(SoundHost, CodexExtras):
                 refused(problem)
                 return False
             if problem is not None:
-                note = ""
-                if restore:
-                    self._restore_codex_text(key, (typed,))
-                    note = self._give_back_attachments(key, attached)
-                    self._give_back_skills(key, text)
+                note = self._give_back_refused(key, typed, attached, text) if restore else ""
                 self._feedback((problem or "Not sent. Your message is in the reply box.") + note)
                 if on_result is not None:
                     on_result(problem or 'No message was sent.', True)
@@ -1638,6 +1645,7 @@ class CodexChats(SoundHost, CodexExtras):
                     self.speech.announce, self.speech.announce_own, api=True), True, True)
         sendable, saved = text, None
         refused = []  # refused before anything went: its file can go (#625)
+        unsaved = []  # a Muse Code send that went, its state not saved (#701)
         self._codex_send_pending[key] = self._codex_send_pending.get(key, 0) + 1
         def done(queued, error):
             remaining = self._send_pending_done(key)
@@ -1650,7 +1658,6 @@ class CodexChats(SoundHost, CodexExtras):
                 # What you typed, and your attachments, back as they were: a
                 # Muse Code message's text names its images, and sent again
                 # without them it went with only their names (#701).
-                self._restore_codex_text(key, (typed,))
                 # Any provider's attachments, as the window cleared them as
                 # the message went; but not when it may have gone, as sent
                 # again they'd go twice (#701). Every provider alike: only a
@@ -1658,11 +1665,11 @@ class CodexChats(SoundHost, CodexExtras):
                 # come after the message went.
                 may_have_gone = not refused
                 if may_have_gone:
+                    self._give_back_refused(key, typed)
                     note = (" Your attachments weren't put back, as it may have gone."
                             if attached else "")
                 else:
-                    note = self._give_back_attachments(key, attached)
-                    self._give_back_skills(key, text)
+                    note = self._give_back_refused(key, typed, attached, text)
                 self._feedback((queued or f'{provider_name(record.provider)} could not confirm this send. Check the chat history before sending again.') + note)
             elif record.provider == 'codex-api' and not queued:
                 self._sound(sound_events.SENT, key)
@@ -1682,6 +1689,8 @@ class CodexChats(SoundHost, CodexExtras):
                 self._feedback(formatter(record.title, text, self.speech.announce,
                                          self.speech.announce_own)
                                + self._too_long_note(record, saved) + self._shrunk_note(text))
+            if unsaved and not error:
+                self._feedback(MUSE_UNSAVED)
             if record.provider == 'codex-api' and (error or queued):
                 self._api_read_back.pop(key, None)
                 if error:
@@ -1723,7 +1732,8 @@ class CodexChats(SoundHost, CodexExtras):
                 if record.provider == "muse":
                     # A plain success, not a queued one: Muse has no message
                     # queue, so the send either started its turn or failed.
-                    self.sessions.owned_action('send', record, sendable)
+                    if getattr(self.sessions.owned_action('send', record, sendable), 'unsaved', False):
+                        unsaved.append(True)
                     return False
                 return self.sessions.owned_action('send', record, sendable)
             except (CodexTurnRejected, CodexMessageTooLong, CodexNotSent, ValueError):
