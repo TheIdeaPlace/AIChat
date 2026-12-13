@@ -345,13 +345,16 @@ def _end_modal_on_top(dialog: wx.Dialog, code: int, loop, retry: bool = False) -
     it waits, and closes once its own is running again.
 
     ``retry``: this is a look again after waiting. A dialog that waits stays
-    showing, so one that isn't showing any more was ended another way
-    meanwhile (Cancel or Escape, once it was on top again) and is left as
-    it is: ended again here, New Session would start after Cancel. (The
-    first call still ends a dialog that was never shown, a test's.)"""
+    modal and showing, so one that isn't both any more was ended another
+    way meanwhile (Cancel or Escape, once it was on top again) and is left
+    as it is: ended again here, New Session would start after Cancel. Both
+    are asked because neither says it alone everywhere: a Mac's dialog can
+    still say it's showing after its ShowModal has returned (macOS CI on
+    #894), and Windows' still says it's modal until its ShowModal returns.
+    (The first call still ends a dialog that was never shown, a test's.)"""
     if not dialog or dialog.IsBeingDeleted():
         return
-    if retry and not dialog.IsShown():
+    if retry and not (dialog.IsModal() and dialog.IsShown()):
         return
     if dialog.IsModal() and loop is not None and running_loop() != loop:
         wx.CallLater(END_MODAL_AGAIN_MS, _end_modal_on_top, dialog, code, loop, True)

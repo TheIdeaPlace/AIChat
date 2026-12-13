@@ -273,7 +273,7 @@ def _dialog_under_another(frame, finish, when, capfd, after=None):
     try:
         with _or_fail_soon(capfd):
             result = first.ShowModal()
-            seen["shown_as_it_returned"] = first.IsShown()
+            seen["modal_as_it_returned"] = first.IsModal()
             if after is not None:
                 # Long enough for a look again that was still to come.
                 loop = wx.GUIEventLoop()
@@ -337,7 +337,7 @@ def test_a_dialog_cancelled_while_it_waited_is_not_ended_again(app, monkeypatch,
             capfd, after=lambda first: first.EndModal(wx.ID_CANCEL))
         assert result == wx.ID_CANCEL
         assert seen["first_modal_after_finish"] is True  # it did wait
-        assert seen["shown_as_it_returned"] is False
+        assert seen["modal_as_it_returned"] is False
         assert ended == []  # the look again, after Cancel, did nothing
     finally:
         frame.Destroy()
