@@ -8,7 +8,8 @@ column and no header), which JAWS and NVDA read as checked or not checked as
 they do anywhere in Windows. wx's own CheckListBox isn't used there: it's an
 owner-drawn list box, and nothing tells a screen reader that its rows can be
 checked. On a Mac and on Linux, wx's CheckListBox is the system's own table
-with a check box in each row, so it's used as it is.
+with a check box in each row, so it's used as it is, except that on a Mac
+it doesn't take Space: the dialog adds that key itself (``_on_key``).
 
 The count line under the lists follows the choices; OK (or Enter) keeps them,
 Cancel (or Escape) leaves the filter as it was, and Reset puts every list
@@ -21,6 +22,7 @@ from typing import Callable, Dict, List, Optional
 import wx
 
 from .. import session_filter as sf
+from . import mac_a11y
 from .a11y import set_accessible_name
 from .dialogs import _fit_width, press_focused_button_on_a_mac
 from .sizes import dialog_size, dip_width
@@ -111,8 +113,9 @@ class CheckedList:
         """Space on a Mac (#548): tick or clear the selected row, as a click
         on its box does, raising the same event, so the count and what
         VoiceOver reads (the row's check box, 1 or 0) follow. wx's
-        CheckListBox doesn't take Space on macOS; Windows' list view and
-        GTK's do it themselves. True if there was a row to toggle."""
+        CheckListBox doesn't take Space on macOS (CI's VoiceOver test);
+        Windows' list view takes it itself. True if there was a row to toggle;
+        False for Windows' list view, which this never has to do."""
         index = self.control.GetSelection() if isinstance(self.control, wx.CheckListBox) else -1
         if not 0 <= index < len(self.items):
             return False
@@ -237,6 +240,9 @@ class SessionFilterDialog(wx.Dialog):
             # Only the key: a row has to be tickable from the keyboard
             # without a screen reader, and on a Mac wx's list doesn't do it.
             checked = next((c for c in self.lists.values() if c.control is focus), None)
-            if checked is not None and checked.toggle_selected():
-                return
+            if checked is not None:
+                if mac_a11y.key_is_repeating():
+                    return  # held down: once per press, as a native box changes
+                if checked.toggle_selected():
+                    return
         event.Skip()

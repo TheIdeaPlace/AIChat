@@ -536,6 +536,12 @@ def test_filter_sessions_space_ticks_a_row(active):
         assert dialog.lists[sf.AI].is_checked(0) is False, ("Space didn't change the check", dump)
         assert after == 0, ("VoiceOver doesn't see Space's change", dump)
         assert dialog.count.GetValue() != count_before, "the dialog didn't see Space's change"
+        # And back: once per press, never twice.
+        _press_space(ai)
+        after, _text, _e, dump = _row_check(ai, 0)
+        assert dialog.lists[sf.AI].is_checked(0) is True and after == 1, (
+            "a second Space didn't tick it again", dump)
+        assert dialog.count.GetValue() == count_before
     finally:
         dialog.Destroy()
         owner.Destroy()

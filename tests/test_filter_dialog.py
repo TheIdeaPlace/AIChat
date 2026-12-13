@@ -125,9 +125,76 @@ def test_enter_in_a_list_keeps_the_choices(dialog, monkeypatch):
     dialog._on_key(_Key(wx.WXK_RETURN))
     assert ended == [wx.ID_OK]
     assert dialog.result.cleared_in(sf.AI) == {"claude", "copilot"}
-    other = _Key(wx.WXK_SPACE)
-    dialog._on_key(other)
-    assert other.skipped  # Space is the list's own: it ticks
+
+
+def test_space_in_a_list_is_the_lists_own_off_a_mac(dialog, monkeypatch):
+    """Windows' list view and GTK's take Space themselves: it's handed on."""
+    monkeypatch.setattr(wx, "Platform", "__WXMSW__")
+    monkeypatch.setattr(wx.Window, "FindFocus",
+                        staticmethod(lambda: dialog.lists[sf.AI].control))
+    space = _Key(wx.WXK_SPACE)
+    dialog._on_key(space)
+    assert space.skipped
+
+
+def _mac_list(app, monkeypatch, changes):
+    """A CheckedList as a Mac builds it (wx's CheckListBox), on any system."""
+    from thechatplace.ui.filter_dialog import CheckedList
+    monkeypatch.setattr(wx, "Platform", "__WXMAC__")
+    parent = wx.Frame(None)
+    items = sf.BY_ID[sf.AI].items(CONTEXT)
+    checked = CheckedList(parent, "AI", items, [True, True, False],
+                          lambda: changes.append(checked.cleared()))
+    return parent, checked
+
+
+def test_toggle_selected_flips_the_row_and_raises_a_clicks_event(app, monkeypatch):
+    changes = []
+    parent, checked = _mac_list(app, monkeypatch, changes)
+    try:
+        assert checked.toggle_selected() is True  # row 0, Claude, selected
+        assert checked.is_checked(0) is False
+        assert changes == [["claude", "copilot"]]  # the click's event, so the count follows
+        assert checked.toggle_selected() is True
+        assert checked.is_checked(0) is True and changes[-1] == ["copilot"]
+        checked.control.SetSelection(wx.NOT_FOUND)
+        assert checked.toggle_selected() is False and len(changes) == 2
+    finally:
+        parent.Destroy()
+
+
+def test_space_on_a_mac_ticks_the_focused_list_once_per_press(dialog, monkeypatch):
+    """The Mac branch of _on_key, with the list as a Mac builds it: Space
+    toggles, a held-down repeat doesn't, and Space with a modifier, or on a
+    button or the Count box, is handed on."""
+    from thechatplace.ui import filter_dialog, mac_a11y
+    changes = []
+    parent, checked = _mac_list(dialog, monkeypatch, changes)
+    try:
+        monkeypatch.setitem(dialog.lists, sf.AI, checked)
+        repeating = [False]
+        monkeypatch.setattr(mac_a11y, "key_is_repeating", lambda: repeating[0])
+        focus = [checked.control]
+        monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: focus[0]))
+        monkeypatch.setattr(filter_dialog, "press_focused_button_on_a_mac", lambda e: False)
+        space = _Key(wx.WXK_SPACE)
+        dialog._on_key(space)
+        assert not space.skipped and checked.is_checked(0) is False
+        repeating[0] = True
+        held = _Key(wx.WXK_SPACE)
+        dialog._on_key(held)
+        assert not held.skipped and checked.is_checked(0) is False  # not again
+        repeating[0] = False
+        shifted = _Key(wx.WXK_SPACE, modifiers=True)
+        dialog._on_key(shifted)
+        assert shifted.skipped and checked.is_checked(0) is False
+        for elsewhere in (dialog.reset_btn, dialog.count):
+            focus[0] = elsewhere
+            other = _Key(wx.WXK_SPACE)
+            dialog._on_key(other)
+            assert other.skipped, elsewhere  # a button is still pressed by Space
+    finally:
+        parent.Destroy()
 
 
 def test_ok_applies_the_filter_before_the_dialog_closes(app, monkeypatch):
