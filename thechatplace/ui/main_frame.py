@@ -116,7 +116,6 @@ from .sizes import dialog_size, dip
 from .typing_box import TypingBox
 from .a11y import (announce_list_emptied, delete_rows, refresh_list_item, select_row,
                    set_accessible_name, set_empty_list_text, set_list_description, set_list_state,
-                   access_key,
                    set_list_items_accessible, set_row_text, set_voiceover_menu)
 from .notify import Notifier
 from .statusbar import StatusParts
@@ -10510,7 +10509,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # Before anything else, and without taking the key: it goes on as usual.
         self._list_end_cue(event, key, focus)
         # From a reply area button or list (a text box passes it on as a
-        # character instead: _on_reply_area_char), or the status bar.
+        # character instead: _on_reply_area_char).
         # Alt+Y is Your message's key; in a chat with no reply box it found
         # nothing, and the letter went to the list's type-ahead (bld13).
         # Before the reply area's access keys: from Open in Claude or
@@ -10519,7 +10518,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 and not event.ShiftDown() and wx.Platform != "__WXMAC__"
                 and self._says_no_reply_box(focus, key)):
             return
-        if not isinstance(focus, wx.TextCtrl) and self._window_access_key(event, focus):
+        if not isinstance(focus, wx.TextCtrl) and self._access_key_from_reply_area(event, focus):
             return
         if (self._express_open and focus is self.chat_list
                 and self._express_key(event, key, ctrl)):
@@ -10761,29 +10760,19 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         """Alt and a character that reached a reply area text box as a
         character: the reply area's own dialog manager had no access key for
         it, and passed it on, as it does to a box that wants every key. Asked
-        again of the whole window's (``_window_access_key``); with
+        again of the whole window's (``_access_key_from_reply_area``); with
         none there either, it comes back here and goes on as before, to the
         menus."""
-        if self._passing_access_key or not self._window_access_key(
+        if self._passing_access_key or not self._access_key_from_reply_area(
                 event, event.GetEventObject()):
             event.Skip()
 
-    def _window_access_key(self, event: wx.KeyEvent, focus) -> bool:
-        """Alt and a letter (or number or mark) from a control that isn't
-        directly in the window's panel, the reply area or the status bar:
-        Windows' dialog manager for the whole window takes it, as it
+    def _access_key_from_reply_area(self, event: wx.KeyEvent, focus) -> bool:
+        """Alt and a letter (or number or mark) from a control in the reply
+        area: Windows' dialog manager for the whole window takes it, as it
         does from the lists, so Alt+L, Alt+M and the rest work from the reply
         box, Send, Stop, Commands and Attach Files too (bld12's acceptance
-        test), and from the status bar (0.6.7 bld04's, #870): a window's
-        access keys work from every control in it. The status bar isn't in
-        the panel at all (it's the window's own child), so no dialog manager
-        was asked, and Alt+L, Alt+M and Alt+Y did nothing after Go to Status
-        Bar. There the panel's is asked only for a key one of its labels or
-        buttons has, as if the key came from the session list (the dialog
-        manager takes a key only from a control inside the panel, and looks
-        for the label from there, all the way round); any other goes on to
-        the menus as before.
-        The reply area is a panel of its own (one for chats started
+        test). The reply area is a panel of its own (one for chats started
         here, one for the rest), and wx gave the key to that panel's dialog
         manager, which knows only the panel's labels; a letter it didn't have
         did nothing. What each key does is unchanged: the same labels, buttons
@@ -10808,9 +10797,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if (char == wx.WXK_NONE or char <= 32 or event.GetKeyCode() >= wx.WXK_START
                 or focus is None):
             return False
-        in_status_bar = self.status_parts.contains(focus)
-        if not in_status_bar and not any(self._is_within(focus, panel)
-                                         for panel in (self.own_reply, self.desktop_reply)):
+        if not any(self._is_within(focus, panel) for panel in (self.own_reply, self.desktop_reply)):
             return False
         # wx itself won't ask the dialog manager with focus on a panel, or on a
         # hidden or disabled control (or one in a hidden panel): it can loop
@@ -10821,39 +10808,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # With no access key for it anywhere, the dialog manager hands the
         # character straight back to the control, and so to
         # _on_reply_area_char, which then lets it go on.
-        panel = self.session_view
-        if in_status_bar:
-            # The dialog manager takes a key only from a control inside the
-            # panel (given as the panel's own, it found nothing: Windows' CI
-            # run on #870). With no label for it, it would give the character
-            # to that control, not the status bar: left to wx.
-            if not self._panel_has_access_key(chr(char)):
-                return False
-            source = self.session_list
-        else:
-            source = focus
         self._passing_access_key = True
         try:
-            return platform_paths.press_access_key(panel.GetHandle(), source.GetHandle(),
-                                                   chr(char), event.GetRawKeyFlags())
+            return platform_paths.press_access_key(self.session_view.GetHandle(),
+                                                   focus.GetHandle(), chr(char),
+                                                   event.GetRawKeyFlags())
         finally:
             self._passing_access_key = False
-
-    def _panel_has_access_key(self, char: str) -> bool:
-        """Whether a label, button or check box showing in the window's panel
-        has ``char`` as its access key ("M" in "&Messages in ...:")."""
-        def walk(parent):
-            for child in parent.GetChildren():
-                if child.IsTopLevel() or not child.IsShown():
-                    continue
-                if (isinstance(child, (wx.StaticText, wx.AnyButton, wx.CheckBox, wx.RadioButton))
-                        and child.IsEnabled()
-                        and access_key(child.GetLabel()).lower() == char.lower()):
-                    return True
-                if walk(child):
-                    return True
-            return False
-        return walk(self.session_view)
 
     @staticmethod
     def _is_within(window, panel) -> bool:
