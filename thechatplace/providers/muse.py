@@ -26,7 +26,8 @@ from ..ui_text import last_message_line
 from .base import Snapshot, SessionCapabilities
 from . import muse_changes, muse_rawlog, muse_subagents, muse_usage
 from .muse_connection import (ExecutionConnection, HistoryConnection, ManagedMuseConnection, MuseHistoryError,
-                              MuseRequestError, MuseRequestTooLarge, MuseSendUncertain)
+                              MuseRequestError, MuseRequestNotSent, MuseRequestTooLarge,
+                              MuseSendUncertain)
 
 
 def _text(value):
@@ -1122,6 +1123,12 @@ class MuseOwnedChats:
                                            "Attach fewer or smaller images.") from None
                 raise MuseHistoryError("This message is too large for Muse Code to take. "
                                        "Shorten it, or attach the text as a file.") from None
+            except MuseRequestNotSent as error:
+                # Never left the app: a refusal, not an unknown (#701).
+                command = {**command, "state": "rejected"}
+                self._in_flight.pop(record.cli_session_id, None)
+                self._remember(record, command)
+                raise MuseHistoryError(str(error)) from None
             except MuseRequestError as error:
                 command = {**command, "state": "rejected"}
                 self._in_flight.pop(record.cli_session_id, None)
@@ -1182,6 +1189,9 @@ class MuseOwnedChats:
                 self._remember(record, {**command, "steers": steers})
                 raise MuseHistoryError("This message is too large for Muse Code to take. "
                                        "Shorten it, or attach the text as a file.") from None
+            except MuseRequestNotSent as error:
+                self._remember(record, {**command, "steers": steers})
+                raise MuseHistoryError(str(error)) from None
             except MuseRequestError as error:
                 # Refused, so nothing went: forget the steer.
                 self._remember(record, {**command, "steers": steers})

@@ -950,3 +950,12 @@ def test_a_request_too_large_to_send_leaves_muse_code_running(host):
             connection.request("turn/start", {"input": [{"type": "text", "text": "x" * 4096}]})
         assert not connection.closed and not host.closed
         assert connection.request("session/read", {}) == {}
+
+
+def test_a_request_on_a_closed_connection_says_it_wasnt_sent(host):
+    from thechatplace.providers.muse_connection import MuseRequestNotSent, MuseRequestTooLarge
+    connection = ExecutionConnection("fake", start=lambda exe: host)
+    connection.close()
+    with pytest.raises(MuseRequestNotSent):
+        connection.request("session/read", {})
+    assert issubclass(MuseRequestTooLarge, MuseRequestNotSent)  # refused before it's written too

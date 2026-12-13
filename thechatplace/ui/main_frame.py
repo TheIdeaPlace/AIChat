@@ -464,6 +464,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         #: Readying a Muse Code message's images (#701): seconds of work, kept
         #: off the shared workers.
         self._image_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="images")
+        #: Set as the app closes: image work stops, rather than run on in wx.
+        self._image_stop = threading.Event()
         self._snapshot = Snapshot()
         self._snapshot_busy = False
         self._previous_states: Dict[str, str] = {}
@@ -6167,7 +6169,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
     def _attachment_key(info):
         return info.cli_session_id if info.provider == 'claude' else info.key
 
-    def _send_muse_with_attachments(self, info, record, typed, attached):
+    def _send_muse_with_attachments(self, info, typed, attached):
         """A Muse Code message with attachments: built on a worker, as making
         many screenshots smaller takes seconds (#701), then sent. Refused
         there, your text and attachments come back as they were."""
@@ -6175,7 +6177,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         from . import image_shrink
         if muse_input.will_shrink(attached, typed, image_shrink.can_shrink):  # not when none can be
             self._feedback("Making the images smaller to fit what Muse Code takes in one message.")
-        shrink = image_shrink.Shrinker()
+        shrink = image_shrink.Shrinker(stop=self._image_stop)
         # A send on its way, as far as the rest of the window knows: the Send
         # button, agent conversations, Rewind and every send path (#701).
         state = self._start_readying(info.key, typed, attached)
@@ -6212,12 +6214,22 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         return state
 
     def _end_readying(self, key, state) -> None:
+        """Once per readying: when its worker finishes, or Stop ends it first."""
+        if state.get("ended"):
+            return
+        state["ended"] = True
         if self._codex_readying.get(key) is state:
             del self._codex_readying[key]
         # As a send on its way ends (_send_pending_done, _deliver_held).
         if not self._send_pending_done(key):
             self._deliver_held(key, "muse")
         self._update_send_state()
+
+    def _stop_image_work(self) -> None:
+        """At close: image work is told to stop, then waited for (one image
+        at most), so none goes on while wx is torn down (#701)."""
+        self._image_stop.set()
+        self._image_pool.shutdown(wait=True, cancel_futures=True)
 
     def _stop_readying(self, key, quiet=False) -> bool:
         """Stop a Muse Code message whose images are still being readied:
@@ -6227,6 +6239,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if state is None or state["stopped"]:
             return state is not None
         state["stopped"] = True
+        # Ended now, not when the worker finishes: sending again isn't
+        # refused as still readying, nor the status left saying so (#701).
+        self._end_readying(key, state)
         self._restore_codex_text(key, (state["typed"],))
         note = self._give_back_attachments(key, state["attached"])
         if not quiet:
@@ -6772,8 +6787,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             if record is not None and info.key in self._codex_readying:
                 # One at a time: this would go first, and the other be
                 # refused as the chat would be busy (#701).
-                self._feedback("Still getting the images ready for your last message. "
-                               "Send this once that one has gone.")
+                from .codex_chats import READYING_REFUSAL
+                self._feedback(READYING_REFUSAL)
                 return
             if record is not None:
                 if self._files_going_back_in(getattr(record, 'cwd', '')):
@@ -6797,7 +6812,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                     self._clear_attachments(self._attachment_key(info))
                     getattr(self, '_codex_skills', {}).pop(info.key, None)
                 if info.provider == 'muse' and attached:
-                    self._send_muse_with_attachments(info, record, message, attached)
+                    self._send_muse_with_attachments(info, message, attached)
                     return
                 self._send_codex_owned(record, message, attached=attached, typed=typed)
             return
@@ -7957,8 +7972,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         unconfirmed, the text comes back to the reply box, never resent."""
         if info.key in self._codex_readying:
             # It would go ahead of the message being readied (#701).
-            self._feedback("Still getting the images ready for your last message. "
-                           "Send this once that one has gone.")
+            from .codex_chats import READYING_REFUSAL
+            self._feedback(READYING_REFUSAL)
             return
         state = self._muse_runtime.get(info.cli_session_id, {}).get("state", "idle")
         if state not in ("running", "waiting", "cancelling", "submitting"):
@@ -10930,7 +10945,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         speaker.window_announcer = None
         self._notifier.close()  # its icon would keep the app running
         self._pool.shutdown(wait=False, cancel_futures=True)
-        self._image_pool.shutdown(wait=False, cancel_futures=True)
+        self._stop_image_work()
         self._close_session_tools()
         self._close_providers()
         self._forget_long_messages()  # no turn of this run will read them now (#625)

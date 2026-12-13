@@ -32,9 +32,21 @@ def _flatten(image):
         image.InitAlpha()  # the mask becomes transparency
     if not image.HasAlpha():
         return image
+    compose = getattr(wx, "IMAGE_ALPHA_BLEND_COMPOSE", None)
+    if compose is None:
+        # wxPython 4.2 (a Linux distribution's) may not blend: what's mostly
+        # transparent goes white, the rest stays as it is.
+        image = image.Copy()
+        red, green, blue = image.FindFirstUnusedColour()[-3:]
+        if image.ConvertAlphaToMask(red, green, blue, 128):
+            image.Replace(red, green, blue, 255, 255, 255)
+            image.SetMask(False)
+        if image.HasAlpha():
+            image.ClearAlpha()
+        return image
     white = wx.Image(image.GetWidth(), image.GetHeight())
     white.SetRGB(wx.Rect(0, 0, image.GetWidth(), image.GetHeight()), 255, 255, 255)
-    white.Paste(image, 0, 0, wx.IMAGE_ALPHA_BLEND_COMPOSE)
+    white.Paste(image, 0, 0, compose)
     if white.HasAlpha():
         white.ClearAlpha()  # opaque now: blended onto white
     return white
@@ -54,16 +66,18 @@ def _load(path: str):
 
 class Shrinker:
     """Smaller copies for one message. It keeps decoded images up to
-    ``max_pixels`` (the least recently used go first), so within that each
-    image is decoded once however many sizes are tried, and twenty 4K
-    screenshots never sit in memory together (#701)."""
+    ``max_pixels`` (the least recently used go first), so twenty 4K
+    screenshots never sit in memory together. muse_input tries each image at
+    its own size, then takes the largest down size by size, so each is
+    decoded at most twice (#701)."""
 
     can_shrink = staticmethod(can_shrink)
 
-    def __init__(self, max_pixels: int = MAX_PIXELS):
+    def __init__(self, max_pixels: int = MAX_PIXELS, stop=None):
         from collections import OrderedDict
         self._images = OrderedDict()  # path -> its decoded image (or None)
         self._max_pixels = max_pixels
+        self._stop = stop  # set as the app closes: no more wx image work
 
     def forget(self, path: str) -> None:
         self._images.pop(path, None)
@@ -73,7 +87,9 @@ class Shrinker:
 
     def __call__(self, path: str, scale: float):
         """JPEG bytes of the image at ``path``, scaled by ``scale`` (1.0: its
-        own size), or None if it can't be read."""
+        own size), or None if it can't be read (or the app is closing)."""
+        if self._stop is not None and self._stop.is_set():
+            return None
         if path in self._images:
             self._images.move_to_end(path)
         else:

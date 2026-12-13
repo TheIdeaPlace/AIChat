@@ -1556,3 +1556,24 @@ def test_a_codex_api_send_refused_before_it_goes_gives_back_its_attachments():
     w.reply_text.SetValue('')
     w._send_codex_owned(w.record, 'What is this?', attached=['/workspace/shot.png'], typed='What is this?')
     assert w._attachments[w._open.key] == ['/workspace/shot.png']
+
+
+def test_a_codex_send_held_back_by_rewind_gives_back_its_attachments():
+    """Still putting files back: nothing went, so it's a refusal and the
+    attachments come back (#701)."""
+    w = Window()
+    w._attachments = {}
+    w._files_going_back_in = lambda folder: True
+    w._send_codex_owned(w.record, 'What is this?', attached=['/workspace/shot.png'], typed='What is this?')
+    assert w._attachments[w._open.key] == ['/workspace/shot.png']
+
+
+def test_a_codex_message_that_cant_be_prepared_gives_back_its_attachments(monkeypatch):
+    w = Window()
+    w._attachments = {}
+
+    def cant(record, text, steer=False):
+        raise ValueError("A file has gone.")
+    w._codex_sendable = cant
+    w._send_codex_owned(w.record, 'What is this?', attached=['/workspace/shot.png'], typed='What is this?')
+    assert w._attachments[w._open.key] == ['/workspace/shot.png']

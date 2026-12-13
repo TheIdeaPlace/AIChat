@@ -6,7 +6,7 @@ file, so recovery to an ordinary draft never silently loses a reference.
 """
 from pathlib import Path
 
-from ..attachments import media_type, sniffed_type
+from ..attachments import MAX_ATTACHMENTS, media_type, sniffed_type
 
 
 class CodexInput(str):
@@ -56,8 +56,6 @@ class LongCodexInput(str):
         return value
 
 
-#: As many attachments (and skills) as one Codex message takes.
-MAX_ATTACHMENTS = 20
 
 
 def build_input(text, paths=(), *, skills=(), allow_long=False):

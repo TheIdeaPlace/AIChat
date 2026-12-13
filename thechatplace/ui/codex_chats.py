@@ -40,6 +40,12 @@ MUSE_CONTROL_LINES = tuple("/" + name for name, _words in MUSE_CONTROLS)
 MUSE_COMPACT_POLLS = 120
 
 
+#: Said when a message would go ahead of one whose images are being readied,
+#: from the reply box, a steer, Express, an agent conversation or a relay.
+READYING_REFUSAL = ("Still getting the images ready for your last message to this chat. "
+                    "Send this once that one has gone.")
+
+
 def muse_working(runtime) -> bool:
     """Whether a Muse Code chat started here is at work, from its monitor's
     last state: a turn running, waiting for you, being sent or stopped, or
@@ -233,11 +239,8 @@ class CodexChats(SoundHost, CodexExtras):
         message, so neither talks over the other."""
         if not paths or not hasattr(self, '_attachments'):
             return ""
-        if key.startswith('muse:'):
-            from ..providers.muse_input import MAX_ATTACHMENTS
-        else:
-            from ..providers import codex_input
-            MAX_ATTACHMENTS = codex_input.MAX_ATTACHMENTS
+        from .. import attachments
+        MAX_ATTACHMENTS = attachments.MAX_ATTACHMENTS  # every provider's
         since = [p for p in self._attachments.get(key, []) if p not in paths]
         back = list(dict.fromkeys(paths))
         kept = (back + since)[:MAX_ATTACHMENTS]
@@ -1566,8 +1569,7 @@ class CodexChats(SoundHost, CodexExtras):
             # From anywhere (the reply box, Express, an agent conversation, a
             # relay): none goes ahead of a message still being readied, which
             # would then be refused as the chat would be busy (#701).
-            problem = ("Still getting the images ready for your last message to this chat. "
-                       "Send this once that one has gone.")
+            problem = READYING_REFUSAL
             if refused is not None:
                 refused(problem)
                 return False
@@ -1660,6 +1662,7 @@ class CodexChats(SoundHost, CodexExtras):
         # conversations and relays use this mixin on windows without rewinding.
         going_back = getattr(self, '_files_going_back_in', None)
         if going_back is not None and going_back(getattr(record, 'cwd', '')):
+            refused.append(True)  # nothing went: a refusal (#701)
             done('Still putting files back in this folder. Send again in a moment.', True)
             return
         from ..providers.codex_input import prepend_context
@@ -1674,6 +1677,7 @@ class CodexChats(SoundHost, CodexExtras):
             sendable, saved = self._codex_sendable(record, prepend_context(
                 text, record.api_context if record.provider == "codex-api" else ""))
         except (ValueError, OSError) as error:
+            refused.append(True)  # couldn't be prepared: nothing went (#701)
             done(str(error), True)
             return
 

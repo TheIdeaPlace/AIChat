@@ -1545,3 +1545,23 @@ def test_a_send_muse_code_couldnt_confirm_says_it_may_have_gone(owned):
 def test_the_provider_doesnt_import_what_it_doesnt_use():
     from thechatplace.providers import muse
     assert "muse_input" not in vars(muse)
+
+
+def test_a_send_that_couldnt_be_written_is_not_sent_not_unknown(owned):
+    """Muse Code's connection was closed, or its queue full: nothing left the
+    app, so it's a refusal, the chat isn't left unknown, and its images come
+    back (#701)."""
+    from thechatplace.providers.muse_connection import MuseRequestNotSent, MuseSendUncertain
+    own = record(owned)
+    forward = owned.execution.request
+
+    def closed(method, params, *, limit=None):
+        if method == "turn/start":
+            raise MuseRequestNotSent()
+        return forward(method, params)
+    owned.execution.request = closed
+    with pytest.raises(MuseHistoryError) as error:
+        owned.send(own, "Synthetic question")
+    assert not isinstance(error.value, MuseSendUncertain) and "nothing was sent" in str(error.value)
+    assert not owned.in_flight(NATIVE_ID)
+    assert own.provider_options["muse_command"]["state"] == "rejected"

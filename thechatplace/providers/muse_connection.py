@@ -73,7 +73,17 @@ class MuseRequestError(MuseHistoryError):
         self.code = code
 
 
-class MuseRequestTooLarge(MuseHistoryError):
+class MuseRequestNotSent(MuseHistoryError):
+    """A request that never left the app: the connection was closed or
+    broken, or couldn't take it. A refusal, so nothing is left unknown
+    (#701)."""
+
+    def __init__(self, message="Muse Code wasn't reachable just now, so nothing was sent. "
+                               "Try again."):
+        super().__init__(message)
+
+
+class MuseRequestTooLarge(MuseRequestNotSent):
     """A request too large to write: refused before anything reached Muse
     Code, so the host is kept and the caller knows nothing went (#701)."""
 
@@ -250,7 +260,7 @@ class HistoryConnection:
         # opening doesn't hold up another's Stop, poll or answer (#701).
         with self._lock:
             if self._closed or self._error:
-                raise MuseHistoryError(self._error or "Muse Code history is closed.")
+                raise MuseRequestNotSent()  # nothing written (#701)
             self._next_id += 1
             ident = self._next_id
             pending = _Pending()
@@ -307,8 +317,8 @@ class HistoryConnection:
             return pending.result
         except (queue.Full, ValueError, TypeError):
             self.close()
-            raise MuseHistoryError("Muse Code's history request couldn't be sent.") from None
-        except (MuseRequestError, MuseRequestTimeout, MuseRequestTooLarge):
+            raise MuseRequestNotSent() from None  # nothing written (#701)
+        except (MuseRequestError, MuseRequestTimeout, MuseRequestNotSent):
             raise
         except MuseHistoryError:
             self.close()

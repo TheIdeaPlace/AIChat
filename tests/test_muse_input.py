@@ -381,3 +381,25 @@ def test_an_image_the_window_cant_read_isnt_promised_smaller(tmp_path, monkeypat
     assert not asked and message.images == () and f'@"{webp.resolve()}"' in str(message)
     assert muse_input.too_large_note([str(webp)], can_shrink=Shrink.can_shrink) == ""
     assert not muse_input.will_shrink([str(webp)], can_shrink=Shrink.can_shrink)
+
+
+def test_beyond_the_first_try_each_image_is_made_smaller_in_turn(tmp_path, monkeypatch):
+    """Every image is tried once at its own size; after that, the largest is
+    taken down size by size before the next, so with the shrinker's memory
+    limit each is decoded at most twice, not once per size (#701)."""
+    from thechatplace.providers import muse_input
+    paths = [noisy_png(tmp_path / f"s{n}.png", 6000 - n * 100) for n in range(3)]
+    monkeypatch.setattr(muse_input, "MUSE_INPUT_LIMIT", muse_input.MESSAGE_ROOM + 1000)
+    calls = []
+    sizes = {1.0: 5000, 0.75: 4000, 0.5: 3000, 0.35: 2000}
+
+    def shrink(path, scale):
+        calls.append((os.path.basename(path), scale))
+        return _jpeg(sizes[scale])
+    build_input("x", [str(p) for p in paths], shrink=shrink)
+    first = calls[:3]
+    assert first == [("s0.png", 1.0), ("s1.png", 1.0), ("s2.png", 1.0)]
+    rest = [name for name, _scale in calls[3:]]
+    # grouped by image: once an image's turn is over, it isn't asked again
+    assert rest == sorted(rest, key=rest.index) and len(set(rest)) == len(
+        [n for i, n in enumerate(rest) if i == 0 or rest[i - 1] != n])

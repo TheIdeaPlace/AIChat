@@ -26,10 +26,8 @@ import json
 import os
 from pathlib import Path
 
-from ..attachments import encoded_length, media_type, sniffed_type
+from ..attachments import MAX_ATTACHMENTS, encoded_length, media_type, sniffed_type
 
-#: As many attachments as one message takes, as for Codex.
-MAX_ATTACHMENTS = 20
 #: The most Muse Code takes in one message: measured on installed 1.4.28
 #: (2026-12-12), a message over 10 MiB of images as sent (base64) was refused
 #: with inputTooLarge (limitBytes 10485760), from one image or several; two
@@ -199,26 +197,38 @@ def _fit(images, budget, shrink, can_shrink=None):
                          f"{_megabytes(MUSE_INPUT_LIMIT)} Muse Code takes in one message. "
                          "Send some of them in another message.")
     smaller, stuck = set(), {i for i, image in enumerate(images) if not _can(image["kind"], can_shrink)}
-    for scale in SHRINK_SCALES:
-        for index in sorted(range(len(images)), key=lambda i: -images[i]["size"]):
+
+    def tried(index, scale) -> None:
+        nonlocal total
+        image = images[index]
+        copy = shrink(str(image["path"]), scale)
+        if not copy:
+            stuck.add(index)  # the toolkit can't read it (now)
+            return
+        data = base64.b64encode(copy).decode("ascii")
+        if len(data) >= image["size"]:
+            return
+        total -= image["size"] - len(data)
+        # Named as the JPEG it now is (none if that won't fit); the text
+        # names it as you attached it.
+        image.update(kind="image/jpeg", size=len(data), data=data,
+                     ref=_client_ref(image["path"].stem + ".jpg"))
+        smaller.add(index)
+    # First every image at its own size (a JPEG copy is often enough), the
+    # largest first; then the largest taken down size by size before the
+    # next, so each is decoded at most twice, not once per size (#701).
+    for index in sorted(range(len(images)), key=lambda i: -images[i]["size"]):
+        if total <= budget:
+            return len(smaller), []
+        if index not in stuck:
+            tried(index, SHRINK_SCALES[0])
+    for index in sorted(range(len(images)), key=lambda i: -images[i]["size"]):
+        for scale in SHRINK_SCALES[1:]:
             if total <= budget:
                 return len(smaller), []
             if index in stuck:
-                continue
-            image = images[index]
-            copy = shrink(str(image["path"]), scale)
-            if not copy:
-                stuck.add(index)  # the toolkit can't read it (now)
-                continue
-            data = base64.b64encode(copy).decode("ascii")
-            if len(data) >= image["size"]:
-                continue
-            total -= image["size"] - len(data)
-            # Named as the JPEG it now is (none if that won't fit); the text
-            # names it as you attached it.
-            image.update(kind="image/jpeg", size=len(data), data=data,
-                         ref=_client_ref(image["path"].stem + ".jpg"))
-            smaller.add(index)
+                break
+            tried(index, scale)
     # Still too large: the largest go for Muse to read instead, as few as
     # need it (a small GIF that fits stays). The budget is at least nothing
     # (build_input), so with every one read instead it always fits.

@@ -672,7 +672,7 @@ def test_screenshots_too_large_together_are_sent_smaller_and_you_hear_so(world, 
     pictures = [png(tmp_path / f"Screenshot ({n}).png", size=40) for n in (12, 13, 14)]
     one = len(base64.b64encode(pictures[0].read_bytes()))
     monkeypatch.setattr(muse_input, "MUSE_INPUT_LIMIT", muse_input.MESSAGE_ROOM + 2 * one)
-    monkeypatch.setattr(image_shrink, "Shrinker", lambda: (lambda path, scale: b"\xff\xd8\xff" + b"j" * 20))
+    monkeypatch.setattr(image_shrink, "Shrinker", lambda **kw: (lambda path, scale: b"\xff\xd8\xff" + b"j" * 20))
     _attach(world, monkeypatch, pictures)
     assert any("smaller" in text for text in world.said)  # said when attached
     sent = []
@@ -742,7 +742,7 @@ def test_images_are_made_smaller_off_the_windows_thread_and_you_hear_so(world, t
     monkeypatch.setattr(muse_input, "MUSE_INPUT_LIMIT", muse_input.MESSAGE_ROOM + 2 * one)
     shrunk = []
     monkeypatch.setattr(image_shrink, "Shrinker",
-                        lambda: (lambda path, scale: shrunk.append(path) or b"\xff\xd8\xff" + b"j" * 20))
+                        lambda **kw: (lambda path, scale: shrunk.append(path) or b"\xff\xd8\xff" + b"j" * 20))
     _attach(world, monkeypatch, pictures)
     queued = []
     monkeypatch.setattr(world.frame, "_codex_work", lambda action, done, **kw: queued.append((action, done)))
@@ -913,8 +913,7 @@ def test_stop_while_images_are_readied_also_stops_the_running_turn(world, tmp_pa
     queued = []
     monkeypatch.setattr(world.frame, "_codex_work", lambda action, done, **kw: queued.append((action, done)))
     world.frame.reply_text.SetValue("What do these show?")
-    world.frame._send_muse_with_attachments(world.owned, world.frame.store.get(
-        world.owned.cli_session_id, provider="muse"), "What do these show?",
+    world.frame._send_muse_with_attachments(world.owned, "What do these show?",
         list(world.frame._attachments.get(world.frame._attachment_key(world.owned), [])) or
         [str(tmp_path / "Screenshot (12).png")])
     stops = []
@@ -1170,10 +1169,13 @@ def test_one_check_says_whether_a_muse_chat_is_at_work():
         assert codex_chats.muse_working(runtime) is working
 
 
-def test_a_codex_chat_gives_back_as_many_attachments_as_codex_takes(monkeypatch):
-    from thechatplace.providers import codex_input
+def test_a_codex_chat_gives_back_as_many_attachments_as_a_message_takes(monkeypatch):
+    """One limit for every provider's messages, in one place (#701)."""
+    from thechatplace import attachments
+    from thechatplace.providers import codex_input, muse_input
     from thechatplace.ui.codex_chats import CodexChats
-    monkeypatch.setattr(codex_input, "MAX_ATTACHMENTS", 2)
+    assert codex_input.MAX_ATTACHMENTS is attachments.MAX_ATTACHMENTS is muse_input.MAX_ATTACHMENTS
+    monkeypatch.setattr(attachments, "MAX_ATTACHMENTS", 2)
 
     class W(CodexChats):
         def __init__(self):
@@ -1181,3 +1183,68 @@ def test_a_codex_chat_gives_back_as_many_attachments_as_codex_takes(monkeypatch)
     w = W()
     w._give_back_attachments("codex:owned", ["/a.png", "/b.png", "/c.png"])
     assert w._attachments["codex:owned"] == ["/a.png", "/b.png"]
+
+
+# -- the attachment review, sixth round (#701): tests written before the fixes -------------
+
+def test_sending_again_after_stop_isnt_refused_as_still_readying(world, tmp_path, monkeypatch):
+    """Stop ends the readying at once: the chat isn't busy, and the status
+    doesn't say images are being got ready (#701)."""
+    queued, _sent = _building(world, tmp_path, monkeypatch)
+    world.frame._open = world.owned
+    world.frame.on_stop()
+    assert world.owned.key not in world.frame._codex_readying
+    assert not world.frame._codex_send_pending.get(world.owned.key)
+    assert "images" not in world.frame._muse_state_text(world.owned)
+    action, done = queued.pop()
+    done(action(), False)  # the worker finishing later changes nothing
+    assert not world.frame._codex_send_pending.get(world.owned.key)
+
+
+def test_the_readying_refusal_is_one_message(world, tmp_path, monkeypatch):
+    from thechatplace.ui.codex_chats import READYING_REFUSAL
+    queued, _sent = _building(world, tmp_path, monkeypatch)
+    world.said.clear()
+    world.frame.reply_text.SetValue("And another")
+    world.frame.on_send()
+    world.frame._muse_runtime[world.owned.cli_session_id] = {"state": "running", "pending": (), "notice": ""}
+    world.frame._steer_muse_owned(world.owned)
+    record = world.frame.store.get(world.owned.cli_session_id, provider="muse")
+    world.frame._send_codex_owned(record, "From Express", restore=False)
+    assert sum(READYING_REFUSAL in text for text in world.said) == 3, world.said
+
+
+def test_without_wxs_blend_a_transparent_image_still_comes_out_white(app, monkeypatch):
+    """wxPython 4.2 (Linux's) may not have the blend: what's mostly
+    transparent still goes on white, and nothing fails (#701)."""
+    from thechatplace.ui import image_shrink
+    monkeypatch.delattr(wx, "IMAGE_ALPHA_BLEND_COMPOSE", raising=False)
+    image = wx.Image(20, 20)
+    image.SetData(bytes(20 * 20 * 3))
+    image.InitAlpha()
+    for x in range(20):
+        for y in range(20):
+            image.SetAlpha(x, y, 0)
+    flat = image_shrink._flatten(image)
+    assert not flat.HasAlpha() and flat.GetRed(10, 10) == 255
+
+
+def test_a_shrinker_stops_when_the_app_closes(tmp_path, app):
+    """Closing mid-shrink: no more wx image work once told to stop (#701)."""
+    import threading
+    from thechatplace.ui.image_shrink import Shrinker
+    path = tmp_path / "Screenshot (1).png"
+    assert wx.Image(64, 48).SaveFile(str(path), wx.BITMAP_TYPE_PNG)
+    stop = threading.Event()
+    shrink = Shrinker(stop=stop)
+    assert shrink(str(path), 1.0)
+    stop.set()
+    assert shrink(str(path), 0.5) is None
+
+
+def test_closing_waits_for_the_image_worker_after_telling_it_to_stop(world, monkeypatch):
+    calls = []
+    monkeypatch.setattr(world.frame._image_pool, "shutdown",
+                        lambda wait=True, cancel_futures=False: calls.append((wait, cancel_futures)))
+    world.frame._stop_image_work()
+    assert world.frame._image_stop.is_set() and calls == [(True, True)]
