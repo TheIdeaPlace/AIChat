@@ -241,7 +241,6 @@ EXPECTED = {
     "chat_options": owned(said("Muse Code doesn't offer chat options yet: it has no agent, "
                                "instructions or output style for its chats, and doesn't accept "
                                "more folders.")),
-    "other_machines": owned(said(NOT_YET)),
     # Muse Code has no API-key billing (#658 covers Claude and Codex only).
     "continue_on_api_credits": every(said("Muse Code chats can't use API credits")),
 }

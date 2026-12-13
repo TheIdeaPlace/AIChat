@@ -91,6 +91,22 @@ the packed app, never from `dist/`. An app without `UpdateMac` runs perfectly an
 again, so the build checks that Velopack inside the packed app finds its updater. An unsigned
 disk image's README.txt says how to open it (System Settings, Privacy & Security, Open Anyway).
 
+### Build internals
+
+- Linux build: after PyInstaller, `build_linux.sh` deletes every bundled library except Python's,
+  wxWidgets' and the image ones distributions name differently, so the app runs on the system's
+  GTK, accessibility bridge and WebKitGTK (what Orca reads). The build machine is then the oldest
+  Linux it runs on (Ubuntu 24.04 in CI). Never keep a library every distribution names alike
+  (OpenSSL broke Debian 13's libcurl). The AppImage needs FUSE 2 to run; the build smoke-tests it
+  with `APPIMAGE_EXTRACT_AND_RUN=1` and requires `"updater": "<version>"`.
+- Mac build (follows GHManage): sign inside-out with `sign.sh` (never `codesign --deep`), then
+  `vpk pack --signDisableDeep` adds `Contents/MacOS/UpdateMac` and signs it and the bundle; the
+  `.dmg` is made from the app in `TheChatPlace-osx-Portable.zip` (named "The Chat Place.app"),
+  never from `dist/`, and the build fails unless the packed app's smoke test reports
+  `"updater": "<version>"`. `TCP_SIGN_CODE=0|1` (default: sign if a certificate exists),
+  `TCP_NOTARIZE=1`. `TheChatPlace.entitlements` (vpk insists on the extension) includes Apple
+  Events, which VoiceOver speech (`osascript`) needs under the hardened runtime.
+
 ## Releasing
 
 The version lives in one place, `__version__` in `thechatplace/__init__.py`. It's always the
@@ -443,6 +459,7 @@ the combined figure, because each skips the others' tests.
 | `thechatplace/claude_cli.py` | `claude` commands, the `--resume` guard, the environment, stream-json events, running a turn |
 | `thechatplace/billing.py` | How a Claude chat is charged (#658): the subscription or API credits, the check of initialize's `account` before anything is sent, the key's `apiKeyHelper` settings, budgets, the key scrubber and the words for API failures |
 | `thechatplace/spend_ledger.py` | What API credits have cost (#658): `api-spend.jsonl` (reservations, settlements, resets, appended only) and `api-limits.json`, under one lock so two chats can't spend the same money |
+| `thechatplace/scheduled_waits.py` | Claude's timers, wakeups and watches (#749): `WaitBook` keeps them from the stream (`CronCreate`, `CronDelete`, `ScheduleWakeup`, `Monitor`), `next_cron_time` works out a 5-field cron's next local time, and `lost_sentence` says which won't run when the turn ends, kept after the reply in `OwnSession.reply_notes`. Part 2: `held_waits` (which keep a turn open, up to `MAX_HOLD_DAYS`), `WaitSlots` (Settings' limit on chats kept open), and the words for the row, Turn Status, Stop and quitting. No wx |
 | `thechatplace/reply_costs.py` | What chats on API credits cost where you read them (#692): each reply's "Cost: …" last line, kept by reply in `OwnSession.reply_costs`, and the Session list's Cost column from the ledgers, replayed only when they change |
 | `thechatplace/model_details.py` | Provider and billing-specific model explanations, dated task guidance, unknown metadata and effort tradeoffs for New Session (#843) |
 | `thechatplace/openai_billing.py`, `thechatplace/openai_prices.py` | OpenAI's named system secret and one dated table for estimated standard text-token costs (#661) |

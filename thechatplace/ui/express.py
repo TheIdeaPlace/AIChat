@@ -28,11 +28,11 @@ from .. import express
 from ..express import EXPRESS_KEY, ExpressRow
 from ..sessions import (EXPRESS_FIELD_IDS, EXPRESS_FIELDS, DEFAULT_EXPRESS_FIELDS,
                         FIELD_ACTIVITY, FIELD_LAST_MESSAGE, FIELD_LAST_REPLY,
-                        RUNTIME_PROVIDERS, VIEW_ACTIVE, VIEW_ALL, VIEW_IDLE, VIEW_NEEDS_YOU,
-                        VIEW_NEW_REPLY, VIEW_WORKING, WORKING,
+                        RUNTIME_PROVIDERS, WORKING,
                         SessionInfo,
                         clean_express_fields,
-                        field_short_name, in_view)
+                        field_short_name)
+from .. import session_filter as sf
 from ..transcript import ASSISTANT, ChatMessage
 from . import gtk_a11y, mac_a11y
 from .a11y import delete_rows, refresh_list_item, select_row, set_accessible_name, set_row_text
@@ -41,9 +41,6 @@ from .dialogs import ContinueHereQuestionDialog, ExpressReplyDialog, SessionColu
 #: Not a chat's open generation (they count up from 0): a chat Express got
 #: ready isn't taken for the open one's (``_prepare_codex_owned``).
 _EXPRESS_PREPARING = -1
-
-#: Views a chat leaves by itself, as its status changes (``_express_shown``).
-_STATUS_VIEWS = (VIEW_ACTIVE, VIEW_NEEDS_YOU, VIEW_WORKING, VIEW_NEW_REPLY, VIEW_IDLE)
 
 
 @dataclass
@@ -167,7 +164,6 @@ class ExpressView:
             # Express's rows go straight in below, so "No session loaded"
             # isn't read on the way from the chat's messages (#824).
             self.unload_session(show_nothing=False)
-            self._messages_label_key = self._pending_messages_label = None
         if not self._express_select_bound:
             self.chat_list.Bind(wx.EVT_LISTBOX, self._express_on_select)
             self._express_select_bound = True
@@ -225,12 +221,6 @@ class ExpressView:
         self._express_keys = []
         self._express_rows = {}
         self._express_steady = {}
-        # The messages list was Express's: the chat opening names it at once,
-        # never as a change of state held back while you're in the list, and
-        # Express's own held-back name never comes back after it. JAWS heard
-        # "Messages in Express" while a chat opened from it loaded (bld02).
-        self._messages_label_key = None
-        self._pending_messages_label = None
         if hide_note:
             self.express_note_panel.Hide()  # the chat opening lays the window out
         if show_nothing:
@@ -384,7 +374,8 @@ class ExpressView:
         if info.key in self.hidden and not place.chat.hidden:
             # Hiding a chat that's open closes it, so it isn't opened again.
             self._express_back_to_list()
-            self._feedback(f"{info.title} is hidden now. View, Show Sessions, Hidden lists it.")
+            self._feedback(f"{info.title} is hidden now. To list it, tick Hidden under Show in "
+                           "Filter Sessions.")
             return
         self.open_session(info, land=lambda load: self._express_land(place, load))
         if place.message is not None:
@@ -471,25 +462,27 @@ class ExpressView:
 
     def _express_shown(self, selected, let_go=False) -> List[SessionInfo]:
         """The chats the session list shows, and the one you're on if only
-        its status took it out of the view (in Needs You, it's been answered).
+        its status took it out of the filter (with only Needs you ticked,
+        it's been answered).
         It stays while you're in Express, in a dialog of ours or in another
         app, and on the window's other controls (the note on replying, the
         check box, the buttons, the status bar), which are steps away from
         the list and back. It goes at the next refresh once you've moved to
         another row, as soon as the focus is in the session list, and on F5
         or Refresh (``let_go``). Hidden, archived, deleted, moved out of the
-        group shown, or a view or filter you've changed: it goes at once."""
+        groups shown, or a filter or search you've changed: it goes at once."""
         sessions = list(self._snapshot.sessions)
         shown = self._in_current_view(sessions)
-        view = self.speech.session_view
-        same = (view, self._session_filter) == self._express_view
-        self._express_view = (view, self._session_filter)
+        flt = self._current_filter()
+        same = (flt, self._session_search) == self._express_view
+        self._express_view = (flt, self._session_search)
         self._express_kept = None
         if (selected is None or not same or any(s.key == selected for s in shown)
                 or let_go or wx.Window.FindFocus() is self.session_list):
             return shown
-        besides_status = VIEW_ALL if view in _STATUS_VIEWS else view
-        kept = [s for s in sessions if s.key == selected and in_view(s, besides_status)]
+        # Status is the one category a chat leaves by itself (#548).
+        besides_status = sf.without(flt, sf.STATUS)
+        kept = [s for s in sessions if s.key == selected and sf.matches(s, besides_status)]
         if kept:
             self._express_kept = selected
         return shown + kept
@@ -537,7 +530,11 @@ class ExpressView:
         fields = self.speech.express_fields
         now = int(time.time() * 1000)
         keys = [r.key for r in rows]
-        lines = [express.row_text(r, fields, now) for r in rows]
+        # Each row's text is what a screen reader reads for it (#816, as the
+        # messages list's is, #799): with Settings reading messages whole, as
+        # much of the latest reply as Express keeps, not the line cut short.
+        whole = self.speech.full_messages_in_list
+        lines = [express.row_text(r, fields, now, whole=whole) for r in rows]
         # The row you're on isn't rewritten for its age, nor, while its chat
         # works, for each new line on the way (a screen reader would read it
         # again at every step); it is when its status changes, as the
@@ -551,7 +548,10 @@ class ExpressView:
             r, working_steady if r.state == WORKING else steady_fields, now) for r in rows}
         held = set()
         # "Messages in", as a chat's list is named, so Alt+M still reaches it.
-        label = f"Messages in {express.heading(len(keys))}"
+        # The label only: how many chats is what a screen reader says for a
+        # list itself, and the status bar shows it; in the name it changed
+        # under you as chats came and went (#870).
+        label = "Messages in Express"
         if select_first:
             # Before the rows: coming from a chat's messages the focus is in
             # this list already, and the first row mustn't be read as one of
@@ -587,12 +587,7 @@ class ExpressView:
             steady[key] = self._express_steady[key]
         self._express_rows = rows_now
         self._express_steady = steady
-        if (self.chat_list.HasFocus() and not select_first
-                and self.messages_label.GetLabel() != self._messages_label_text(label)):
-            # Said on leaving, not over the row you're on (_update_messages_label).
-            self._pending_messages_label = label
-        else:
-            self._set_messages_label(label)
+        self._set_messages_label(label)
         if status:
             self._update_status_session()
         refresh_list_item(self.chat_list)  # Linux: the row's whole text, for Orca
@@ -613,7 +608,8 @@ class ExpressView:
         elif frozen and keys and self._express_keys and not select_first:
             # Vanished rows out, the rest rewritten where changed, new ones
             # added at the end (as the session list does). Out by delete_rows,
-            # so yours isn't read again when one goes from above it.
+            # so the caret stays on yours when one goes from above it, and
+            # select_row below reports its new place once (#822).
             delete_rows(self.chat_list, [i for i, key in enumerate(self._express_keys)
                                          if key not in keys])
             kept = [k for k in self._express_keys if k in keys]
@@ -628,19 +624,16 @@ class ExpressView:
                        else min(max(index, 0), len(keys) - 1))
         elif (keys and not select_first and set(keys) == set(self._express_keys)
                 and len(keys) == len(self._express_keys) and selected in keys):
-            # The same chats in another order (Sort Express): rewritten where
-            # they are, not reset, which would make the list read again. Your
-            # chat's new row first, then the selection moves to it, and only
-            # then the others: rewriting a selected row selects it again (wx
-            # on Windows), which would read another chat on your old row.
-            mine = keys.index(selected)
-            if self.chat_list.GetString(mine) != lines[mine]:
-                self._express_set_row(mine, lines[mine])
-            if self.chat_list.GetSelection() != mine:
-                self.chat_list.SetSelection(mine)
-            for i, line in enumerate(lines):
-                if i != mine and self.chat_list.GetString(i) != line:
-                    self._express_set_row(i, line)
+            # The same chats in another order (Sort Express, or the session
+            # list's sort it follows): every row set at once, then your chat
+            # selected on its new row, once, as a native list re-sorted in
+            # place does and as the messages list does for its columns
+            # (#846). Rewriting the rows one at a time with yours selected
+            # left JAWS reading the chat that used to be on your new row
+            # (#853); rewriting your old row while it was still selected
+            # would select it again (wx on Windows) and read another chat.
+            self.chat_list.Set(lines)
+            self.chat_list.SetSelection(keys.index(selected))
         else:
             self.chat_list.Set(lines or [express.EMPTY_LINE])
             if select_first or selected not in keys:
@@ -674,18 +667,6 @@ class ExpressView:
         """Row ``row`` rewritten as ``line``, the way every list is
         (``a11y.set_row_text``, which keeps Windows' caret on the selection)."""
         set_row_text(self.chat_list, row, line)
-
-    def _express_item_text(self, index: int) -> Optional[str]:
-        """What a screen reader reads for an Express row: the row with as
-        much of the AI's latest reply as Express keeps, when Settings reads
-        messages whole (in Last reply, and in Newest line when that's the
-        reply, ``express.whole_newest_line``); otherwise the row as shown."""
-        if not self.speech.full_messages_in_list or not 0 <= index < len(self._express_keys):
-            return None
-        info = self._express_rows.get(self._express_keys[index])
-        if info is None:
-            return None
-        return express.row_text(info, self.speech.express_fields, whole=True)
 
     def _express_selected(self) -> Optional[SessionInfo]:
         """The chat on the selected row, as the snapshot has it now. None when
@@ -779,7 +760,7 @@ class ExpressView:
                                   speaker=f"Latest reply in {info.title}")
             self._read_whole_message(message, cwd=info.cwd or "")
             if self._express_open:
-                self.chat_list.SetFocus()
+                self._express_focus_back(self.chat_list)
         self._express_whole_reply(info, show)
 
     def _express_whole_reply(self, info, then):
@@ -834,7 +815,9 @@ class ExpressView:
         finally:
             dialog.Destroy()
         if self._express_open:
-            self.chat_list.SetFocus()
+            # Not again if Windows has put it back as the dialog closed: a
+            # second SetFocus can read the row twice (#805).
+            self._express_focus_back(self.chat_list)
 
     def _express_cannot_reply(self, info):
         note = self._read_only_note(info)
@@ -844,7 +827,7 @@ class ExpressView:
             can_continue = False
         if not can_continue:
             wx.MessageBox(note, express.reply_title(info), wx.OK | wx.ICON_INFORMATION, self)
-            self.chat_list.SetFocus()
+            self._express_focus_back(self.chat_list)
             return
         # The app's own dialog: Escape closes it, and Cancel is the default
         # and focused on every platform (ContinueHereQuestionDialog, bld02).
@@ -858,7 +841,7 @@ class ExpressView:
         if answer == wx.ID_OK:
             self.on_continue_here(source=info)
         elif self._express_open:
-            self.chat_list.SetFocus()
+            self._express_focus_back(self.chat_list)
 
     def _express_send(self, key, text, where=None) -> bool:
         """Send ``text`` to the chat ``key`` through the reply box's own
@@ -988,6 +971,12 @@ class ExpressView:
         if (on, count) != (before.express_enabled, before.express_count):
             self._refresh_list_in_place()
             self._express_fill(frozen=False)
+        elif (self._express_open
+              and before.full_messages_in_list != self.speech.full_messages_in_list):
+            # A row's text is whole or cut short as this says (#816): every
+            # row written again, the one you're on too, as for its columns.
+            self._express_steady = {}
+            self._express_fill(frozen=True)
 
     def _fill_express_sort_menu(self, menu):
         """View, Sort Express: radio items, so a screen reader says which
@@ -1042,6 +1031,22 @@ class ExpressView:
         # the control you were on.
         came_from = wx.Window.FindFocus()
         sample = self._express_selected() or next(iter(self._express_rows.values()), None)
+        before = list(self.speech.express_fields)
+
+        def write(fields):
+            """The rows in the new columns. Every row is written, the one
+            you're on too, this once, even if only a column it's held for
+            changed (Last activity; a working chat's newest line): the columns
+            changed, not the clock. The fill keeps its new basis, so it's held
+            again from here. Done as OK is pressed, while the dialog still has
+            the focus, so the row you go back to is read once, as it is now:
+            written after, under the focus Windows had put back, JAWS read it
+            twice (#857)."""
+            if self._gone() or fields == self.speech.express_fields:
+                return
+            self.speech.express_fields = [f for f in fields if f in EXPRESS_FIELD_IDS]
+            self._express_steady = {}
+            self._express_fill(frozen=True)
         dialog = SessionColumnsDialog(
             self, self.speech.express_fields, sample, self._feedback,
             columns=EXPRESS_FIELDS, defaults=DEFAULT_EXPRESS_FIELDS,
@@ -1049,25 +1054,19 @@ class ExpressView:
             intro=("Each chat in Express is read as one line. Choose what it says, and in "
                    "what order."),
             preview_label="&Preview of the selected chat's line:",
-            line=lambda info, fields: express.row_text(info, fields))
+            # As the row reads it (#816): whole, when Settings reads whole messages.
+            line=lambda info, fields: express.row_text(
+                info, fields, whole=self.speech.full_messages_in_list),
+            on_ok=write)
         try:
             fields = dialog.fields() if dialog.ShowModal() == wx.ID_OK else None
         finally:
             dialog.Destroy()
         if self._gone():
             return
-        changed = fields is not None and fields != self.speech.express_fields
+        changed = fields is not None and fields != before
         if changed:
-            self.speech.express_fields = [f for f in fields if f in EXPRESS_FIELD_IDS]
-            # The row you're on is written too, this once, even if only a
-            # column it's held for changed (Last activity; a working chat's
-            # newest line): the columns changed, not the clock. The fill keeps
-            # its new basis, so it's held again from here. It's before
-            # _express_focus_back, so where the app puts the focus back itself
-            # the new row is what's read. On Windows wx has put it back by the
-            # time ShowModal returns, so there the row is written under it.
-            self._express_steady = {}
-            self._express_fill(frozen=True)
+            write(fields)  # if OK's press didn't (it did unless it was never pressed)
         self._express_focus_back(came_from)
         if fields is None:
             return

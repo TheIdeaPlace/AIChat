@@ -550,6 +550,42 @@ def scheme_sounds_dir(scheme_id: str) -> Path:
     return custom_sounds_dir() / scheme_id
 
 
+def spin_edit_lost_focus(spin_hwnd: int, new_focus_hwnd: int = 0) -> bool:
+    """Windows: tell a number box's edit box it has lost focus, through the edit
+    box's own window procedure (#118 acceptance). Used when wx's handler for
+    that is skipped (``a11y._spin_value_events_like_native``): without this the
+    edit box never hears it lost focus and goes on drawing its selection. A
+    wx.SpinCtrl's window is the up-down; its buddy is the edit box. The edit
+    box's own procedure is its class's, which wx subclassed. False if it
+    couldn't be done."""
+    if sys.platform != "win32" or not spin_hwnd:
+        return False
+    import ctypes
+    from ctypes import wintypes
+
+    udm_getbuddy, wm_killfocus, gclp_wndproc = 0x046A, 0x0008, -24
+    try:
+        user32 = ctypes.WinDLL("user32")
+        user32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM,
+                                        wintypes.LPARAM]
+        user32.SendMessageW.restype = ctypes.c_ssize_t
+        user32.GetClassLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int]
+        user32.GetClassLongPtrW.restype = ctypes.c_void_p
+        user32.CallWindowProcW.argtypes = [ctypes.c_void_p, wintypes.HWND, wintypes.UINT,
+                                           wintypes.WPARAM, wintypes.LPARAM]
+        user32.CallWindowProcW.restype = ctypes.c_ssize_t
+        buddy = user32.SendMessageW(spin_hwnd, udm_getbuddy, 0, 0)
+        if not buddy:
+            return False
+        procedure = user32.GetClassLongPtrW(buddy, gclp_wndproc)
+        if not procedure:
+            return False
+        user32.CallWindowProcW(procedure, buddy, wm_killfocus, new_focus_hwnd or 0, 0)
+        return True
+    except (OSError, AttributeError, ctypes.ArgumentError):
+        return False
+
+
 def show_silent_balloon(hwnd: int, title: str, text: str) -> bool:
     """Windows: a tray balloon that makes no sound of its own, on wx's icon in the window
     ``hwnd``, for someone who has chosen that in Tools, Sounds. wx's ShowBalloon can't ask for

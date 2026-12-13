@@ -333,7 +333,8 @@ def test_process_start_matches_for_this_process():
 
 
 def test_unavailable_state_has_explicit_order_and_never_counts_as_idle():
-    from thechatplace.sessions import STATUS_UNAVAILABLE, VIEW_IDLE, in_view, sort_sessions, SORT_STATUS
+    from thechatplace.sessions import STATUS_UNAVAILABLE, sort_sessions, SORT_STATUS
+    from old_views import VIEW_IDLE, in_view
     unknown = _info('unknown', STATUS_UNAVAILABLE, 100)
     idle = _info('idle', IDLE, 1)
     assert [s.key for s in sort_sessions([unknown, idle], SORT_STATUS)] == ['idle', 'unknown']

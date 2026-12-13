@@ -4,9 +4,12 @@ import pytest
 
 wx = pytest.importorskip("wx")
 import fake_env
+from old_views import in_view, show_view
 
-from thechatplace.sessions import (IDLE, STATUS_UNAVAILABLE, VIEW_MUSE, SessionInfo,
-                                    in_view, provider_label)
+VIEW_MUSE = "provider:muse"  # View, Show Sessions, Muse Code Chats, as a filter (#548)
+
+from thechatplace.sessions import (IDLE, STATUS_UNAVAILABLE, SessionInfo,
+                                    provider_label)
 
 
 @pytest.fixture
@@ -255,7 +258,7 @@ def test_discovered_muse_row_opens_with_enter_from_provider_filter(frame, monkey
     frame.sessions._discovery.PROVIDER_WAIT_SECONDS = 1
     snapshot = frame.sessions.collect(lambda: Snapshot(), SORT_STATUS)
     frame._apply_snapshot(snapshot, [], {}, False)
-    frame.on_view(VIEW_MUSE)
+    show_view(frame, VIEW_MUSE)
     assert frame.session_list.GetCount() == 1
     frame.session_list.SetSelection(0)
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
@@ -277,7 +280,7 @@ def test_discovered_muse_row_opens_with_enter_from_provider_filter(frame, monkey
                     "Its chats can be listed once an update of The Chat Place supports it: "
                     "Help, Check for Updates."),
     ("absent", "Muse Code wasn't found when this app started"),
-    ("filtered", "No Muse Code conversations match this view"),
+    ("filtered", "No Muse Code conversations match the filter"),
 ])
 def test_empty_muse_view_and_enter_explain_discovery_state(frame, monkeypatch, state, expected):
     from thechatplace.providers.base import Snapshot
@@ -298,14 +301,13 @@ def test_empty_muse_view_and_enter_explain_discovery_state(frame, monkeypatch, s
             "Muse Code 1.4.99 isn't compatible with this version of The Chat Place yet.")
     elif state == "filtered":
         snapshot.sessions.append(session_from_muse(_muse_wire_session()))
-        frame._session_filter = "no matching conversation"
+        frame._session_search = "no matching conversation"
     frame._apply_snapshot(snapshot, [], {}, False)
     feedback = []
     monkeypatch.setattr(frame, "_feedback", lambda text: feedback.append(text))
-    frame.on_view(VIEW_MUSE)
+    show_view(frame, VIEW_MUSE)
     assert frame.session_list.GetCount() == 0
     assert expected in frame.chat_list.GetString(0)
-    assert expected in feedback[-1]
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
     event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
     event.SetKeyCode(wx.WXK_RETURN)

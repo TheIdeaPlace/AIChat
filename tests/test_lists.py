@@ -79,6 +79,18 @@ def test_decisions_pair_a_question_with_its_answer():
     assert item.copy_what == "your answer"
 
 
+def test_a_decisions_row_is_in_words_not_markdown():
+    """#816: a question and its answer as a chat reads them, without stars
+    and backticks; the detail box keeps the text as written."""
+    from thechatplace.transcript import ANSWER, QUESTION as ASKED, ChatMessage
+    asked = "Pick **one**: `red` or blue?"
+    messages = [ChatMessage(ASKED, asked, key="r1:t1"),
+                ChatMessage(ANSWER, f"{asked} — **Red**", key="r2:t1")]
+    (item,) = lists.decision_items(messages, None)
+    assert item.row == "Pick one: red or blue? You answered: Red"
+    assert item.detail.startswith(asked)
+
+
 def test_an_unanswered_question_says_so():
     tr = parse_lines(lines(user_text("Go"),
                            assistant_block(tool_use_block("AskUserQuestion", QUESTION, "q"), "m")))
