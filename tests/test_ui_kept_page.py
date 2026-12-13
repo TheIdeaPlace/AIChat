@@ -251,7 +251,6 @@ def _dialog_under_another(frame, end):
     return seen, (None if seen.get("stuck") else result)
 
 
-@kept_page_platform
 def test_a_dialog_finished_under_another_closes_when_that_one_does(app, monkeypatch):
     """New Session's worktree made while More Options is open over it, a
     clone or a sound download done under a dialog that arrived meanwhile:

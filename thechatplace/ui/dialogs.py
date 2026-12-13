@@ -298,6 +298,21 @@ def _end_modal(dialog: wx.Dialog, code: int) -> None:
         dialog.Hide()
 
 
+# Ending a dialog from background work: the rule, and its limit (#870).
+#
+# wx can't say which modal dialog is on top, so "above" is inferred: any
+# other wx.Dialog that is showing and modal and isn't in the ended dialog's
+# parent chain (the windows it was opened from, which are under it).
+# - The limit: a modal dialog that is under the ended one but outside its
+#   parent chain would count as above it, and the ended dialog would wait
+#   for ever. Nothing waits like that today; a new caller must be checked.
+# - Native panels (file and folder choosers, message boxes) aren't counted:
+#   they run no loop of wx's, so ending a dialog under one is not refused.
+# - It's right for the three callers because of how each is parented. New
+#   Session is opened from the main window, by you, so nothing modal is
+#   under it but the window. From GitHub is opened from New Session, and the
+#   sound gallery from Sounds (itself from the main window), so the dialogs
+#   under them are in their parent chains.
 def _modal_above(dialog: wx.Dialog) -> bool:
     """Whether another of the app's modal dialogs is open over ``dialog``:
     any other one showing that ``dialog`` wasn't opened from (those are
