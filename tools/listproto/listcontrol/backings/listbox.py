@@ -159,6 +159,18 @@ class ListBoxBacking(Backing):
         if not plan.rows:
             self.fill([], None)
             return
+        if (plan.focus_moved_key and plan.focus is not None and plan.focus == before
+                and IS_WINDOWS and self.has_focus()):
+            # Your row went and the row now in its place has its child id: a
+            # focus report on it repeats the last one's child id, which NVDA
+            # ignores, keeping the row that went (its say-line read "blank").
+            # The list has the focus: said first, the row's report that
+            # follows is a new one. Before the delete: the list box reports
+            # focus on the row taking the place as it deletes yours (CI).
+            if GOES == "list":
+                notify(lb, wx.ACC_EVENT_OBJECT_FOCUS, 0)
+            elif GOES == "reorder":
+                notify(lb, wx.ACC_EVENT_OBJECT_REORDER, 0)
         if plan.removed:
             self._delete(plan.removed)
             going = set(plan.removed)
@@ -178,17 +190,6 @@ class ListBoxBacking(Backing):
                 self._set_row_text(i, plan.rows[i].text, renew=not announced)
                 if announced:
                     notify(lb, wx.ACC_EVENT_OBJECT_NAMECHANGE, i + 1)
-        if (plan.focus_moved_key and plan.focus is not None and plan.focus == before
-                and IS_WINDOWS and self.has_focus()):
-            # Your row went and the row now in its place has its child id: a
-            # focus report on it repeats the last one's child id, which NVDA
-            # ignores, keeping the row that went (its say-line read "blank").
-            # The list has the focus: said first, the row's report that
-            # follows is a new one.
-            if GOES == "list":
-                notify(lb, wx.ACC_EVENT_OBJECT_FOCUS, 0)
-            elif GOES == "reorder":
-                notify(lb, wx.ACC_EVENT_OBJECT_REORDER, 0)
         # Rewriting the selected row reselects it, which reports focus on it
         # at its place now: P5's report would be a second.
         fired = self._select_row(plan.focus) or rewrote_focus
