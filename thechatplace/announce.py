@@ -127,10 +127,12 @@ def reply_text(title: str, reply: str, level: str, cost: str = "",
             return f"{head}: {first_sentence(reply)} {len(reply.split())} words."
         return f"{head}: {reply.strip()}"
     head = f"{title} replied{cost_after(cost)}"
+    # Without its markdown marks (#859): speech drops them anyway, and the
+    # status bar shows this text, "You sent 2 lines", not "**2 lines**".
     if level == ANNOUNCE_SUMMARY:
         words = len(_words(reply).split())
-        return f"{head}: {first_sentence(reply)} {words} words."
-    return f"{head}. {_words(reply)}"
+        return f"{head}: {strip_for_speech(first_sentence(reply))} {words} words."
+    return f"{head}. {strip_for_speech(_words(reply))}"
 
 
 #: Before the answer to a check Claude set for later (#749).
