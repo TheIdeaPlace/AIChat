@@ -2278,7 +2278,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
     def _show_no_session(self):
         self.messages_label.SetLabel("&Messages:")
         set_accessible_name(self.chat_list, "Messages")
-        set_list_state(self.chat_list, "")
+        set_list_state(self.chat_list, "", new_context=True)
         self.chat_list.Set([self._no_session_line()])
         self.chat_list.SetSelection(0)
         self.session_heading.set_text("")
@@ -2940,10 +2940,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         """``label``: the list's label and name. ``state``: what it's
         showing just now, its description."""
         shown = self._messages_label_text(label)
-        if self.messages_label.GetLabel() != shown:
+        renamed = self.messages_label.GetLabel() != shown
+        if renamed:
             self.messages_label.SetLabel(shown)
             set_accessible_name(self.chat_list, label)
-        set_list_state(self.chat_list, state)
+        # Another chat, or Express: its state at once, even on Linux with
+        # you in the list (set_list_state).
+        set_list_state(self.chat_list, state, new_context=renamed)
 
     def _on_chat_timer(self, _event=None):
         self._sound_tick()

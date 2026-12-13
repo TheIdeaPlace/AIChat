@@ -17168,6 +17168,28 @@ def test_the_messages_lists_state_is_orcas_description_made_as_focus_arrives(fra
     frame.chat_list.GetEventHandler().ProcessEvent(arrived)
     assert gtk_a11y.get_description(frame.chat_list).startswith("idle")
     assert gtk_a11y.get_label(frame.chat_list) == f"Messages in {owned.title}"
+    # Never set to what it already is: ATK reports every set as a change.
+    sets = []
+    real = gtk_a11y.set_description
+    monkeypatch.setattr(gtk_a11y, "set_description",
+                        lambda window, text, **k: (sets.append(text), real(window, text, **k))[1])
+    frame._update_messages_label()
+    frame.chat_list.GetEventHandler().ProcessEvent(arrived)
+    assert sets == []
+    # Another chat in the list you're in (opened from Express, or Express
+    # itself with Ctrl+4: the focus never moves): its state at once, not the
+    # last chat's until you leave and come back (#870's review).
+    frame._open = dataclasses.replace(owned, key="own:other", title="Another chat",
+                                      state="working", detail="")
+    frame._update_messages_label()
+    assert gtk_a11y.get_label(frame.chat_list) == "Messages in Another chat"
+    assert gtk_a11y.get_description(frame.chat_list).startswith("working")
+    assert len(sets) == 1
+    frame._set_messages_label("Messages in Express")  # as Express names it
+    assert not gtk_a11y.get_description(frame.chat_list)
+    frame._show_no_session()
+    assert not gtk_a11y.get_description(frame.chat_list)
+    assert len(sets) == 2
 
 
 def test_a_runtime_chats_status_isnt_rewritten_on_every_tick(frame, monkeypatch):
