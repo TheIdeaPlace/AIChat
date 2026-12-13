@@ -64,7 +64,7 @@ def _alt(frame, focus, char, control=False, shift=False):
 def _taken_as_access_key(frame, focus, char, control=False):
     """Whether the reply area's access key handling takes Alt+``char`` (only
     that, so a key of another job, such as Alt+Enter's Properties, isn't run)."""
-    return frame._access_key_from_reply_area(_event(char, control), focus)
+    return frame._window_access_key(_event(char, control), focus)
 
 
 @pytest.fixture
@@ -177,6 +177,91 @@ def test_off_windows_access_keys_are_left_to_the_system(frame, monkeypatch, aske
     monkeypatch.setattr(wx, "Platform", "__WXGTK__")
     assert not _taken_as_access_key(frame, frame.reply_text, "L")
     assert asked == []
+
+
+def test_an_access_key_from_the_status_bar_goes_to_the_windows_dialog_manager(
+        frame, monkeypatch, asked):
+    """0.6.7 bld04's acceptance test (#870): after Go to Status Bar, Alt+L,
+    Alt+M and Alt+Y did nothing. The status bar is the window's own child,
+    outside the panel whose dialog manager knows the labels, so the key is
+    given to that as the panel's own."""
+    root = frame.session_view.GetHandle()
+    parts = frame.status_parts.shown()
+    assert frame.status_text in parts and frame.status_session in parts
+    for part in (frame.status_text, frame.status_session):
+        for char in ("L", "M"):
+            assert _hook(frame, monkeypatch, part, char)
+            assert asked[-1] == (root, root, char)
+    assert len(asked) == 4
+    # A button in the status bar, as its text parts.
+    button = frame.status_parts.get("needs_you")
+    button.SetLabel("1 session needs you")
+    button.Show()
+    assert _hook(frame, monkeypatch, button, "L")
+    assert asked[-1] == (root, root, "L")
+    # A button's own key in the panel is one too (New, Refresh).
+    key = _access_key_of(frame.refresh_btn)
+    assert key and _hook(frame, monkeypatch, frame.status_text, key.upper())
+    assert asked[-1] == (root, root, key.upper())
+
+
+def test_a_key_no_label_has_goes_on_to_the_menus_from_the_status_bar(frame, monkeypatch, asked):
+    """Alt+V (View) and the other menus, and a letter nothing has, are left
+    to wx as before: the dialog manager would give the character to the
+    panel, not the status bar. So is the key of a label that isn't showing."""
+    for char in ("V", "F", "Q", "7"):
+        assert not frame._panel_has_access_key(char)
+        assert not _hook(frame, monkeypatch, frame.status_text, char)
+    assert frame._panel_has_access_key("m") and frame._panel_has_access_key("M")
+    # Your message's Alt+Y, only while a reply box is showing.
+    frame.own_reply.Show()
+    assert _hook(frame, monkeypatch, frame.status_text, "Y")
+    frame.own_reply.Hide()
+    frame.desktop_reply.Hide()
+    count = len(asked)
+    assert not frame._panel_has_access_key("Y")
+    assert not _hook(frame, monkeypatch, frame.status_text, "Y")
+    assert len(asked) == count
+    # Arrows and Tab in the status bar are its own keys, Alt or not.
+    assert not _taken_as_access_key(frame, frame.status_text, wx.WXK_LEFT)
+
+
+def _access_key_of(control):
+    from thechatplace.ui.a11y import access_key
+    return access_key(control.GetLabel())
+
+
+@windows_dialogs
+def test_windows_dialog_manager_finds_a_label_from_outside_the_panel(env):
+    """The real call, for the status bar (#870): with focus on a control that
+    isn't in the panel at all, the key given as the panel's own reaches the
+    list whose label has it, and presses a button that has it."""
+    frame = wx.Frame(None, title="Status bar access keys probe")
+    try:
+        root = wx.Panel(frame)
+        label = wx.StaticText(root, label="&Zed list:")
+        listing = wx.ListBox(root, choices=["One", "Two"])
+        button = wx.Button(root, label="&Go")
+        sizer = wx.BoxSizer(wx.VERTICAL)
+        for window in (label, listing, button):
+            sizer.Add(window, 1, wx.EXPAND)
+        root.SetSizer(sizer)
+        bar = frame.CreateStatusBar(1)
+        outside = wx.Button(bar, label="Outside")
+        frame.Show()
+        frame.Raise()
+        outside.SetFocus()
+        assert pump(lambda: wx.Window.FindFocus() is outside)
+        assert platform_paths.press_access_key(root.GetHandle(), root.GetHandle(), "Z", ALT_FLAG)
+        assert pump(lambda: wx.Window.FindFocus() is listing)
+        outside.SetFocus()
+        assert pump(lambda: wx.Window.FindFocus() is outside)
+        pressed = []
+        button.Bind(wx.EVT_BUTTON, lambda e: pressed.append(1))
+        assert platform_paths.press_access_key(root.GetHandle(), root.GetHandle(), "G", ALT_FLAG)
+        assert pump(lambda: pressed == [1])
+    finally:
+        frame.Destroy()
 
 
 @windows_dialogs
