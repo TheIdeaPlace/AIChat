@@ -403,3 +403,28 @@ def test_beyond_the_first_try_each_image_is_made_smaller_in_turn(tmp_path, monke
     # grouped by image: once an image's turn is over, it isn't asked again
     assert rest == sorted(rest, key=rest.index) and len(set(rest)) == len(
         [n for i, n in enumerate(rest) if i == 0 or rest[i - 1] != n])
+
+
+
+def test_building_stops_between_images_once_told(tmp_path):
+    """Stopped (Stop, or the app closing): no more files read or encoded
+    (#701)."""
+    from thechatplace.providers import muse_input
+
+    class Stopped:
+        can_shrink = staticmethod(lambda kind: True)
+
+        def __call__(self, path, scale):
+            return None
+
+        def stopped(self):
+            return True
+    paths = [str(png(tmp_path / f"{n}.png")) for n in range(2)]
+    with pytest.raises(ValueError):
+        muse_input.build_input("What are these?", paths, shrink=Stopped())
+
+
+def test_sizes_are_worded_as_the_rest_of_the_app_words_them():
+    from thechatplace.providers import muse_input
+    assert "_megabytes" not in vars(muse_input)
+

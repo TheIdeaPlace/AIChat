@@ -1145,25 +1145,39 @@ class MuseOwnedChats:
                 # kept so the error log can name its kind (never its words).
                 command = {**command, "state": "unknown"}
                 self._in_flight[record.cli_session_id] = command
-                self._remember(record, command)
+                self._keep(record, command)
                 raise MuseSendUncertain() from error
             if (not isinstance(result, dict) or result.get("commandId") != key
                     or result.get("status") != "accepted" or not _identity(result.get("turnId"))
                     or result.get("disposition") != "started" or result.get("startedNewTurn") is not True):
                 command = {**command, "state": "unknown"}
                 self._in_flight[record.cli_session_id] = command
-                self._remember(record, command)
+                self._keep(record, command)
                 raise MuseSendUncertain()  # it went: what came of it isn't known
             command = {**command, "state": "running", "turn_id": result["turnId"]}
             self._in_flight[record.cli_session_id] = command
-            self._remember(record, command)
+            try:
+                self._remember(record, command)
+            except MuseSaveError as error:
+                # It went, so not a refusal (its images would go twice); the
+                # turn stays known here, and the chat says to check it (#701).
+                record.provider_options["muse_command"] = dict(command)
+                raise MuseSendUncertain() from error
             return key
+
+    def _keep(self, record, command):
+        """Save ``command``; a save failing keeps it here all the same, so
+        neither what went nor why it didn't is lost to a save error (#701)."""
+        try:
+            self._remember(record, command)
+        except MuseSaveError:
+            record.provider_options["muse_command"] = dict(command)
 
     def _rejected(self, record, command):
         """A send Muse Code never took: forgotten, so nothing is left
-        unknown (#701)."""
+        unknown (#701). Its reason is said even if this can't be saved."""
         self._in_flight.pop(record.cli_session_id, None)
-        self._remember(record, {**command, "state": "rejected"})
+        self._keep(record, {**command, "state": "rejected"})
 
     @_starts_turn
     def steer(self, record: OwnSession, text: str) -> str:

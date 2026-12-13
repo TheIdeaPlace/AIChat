@@ -822,7 +822,7 @@ def test_stop_while_the_images_are_got_ready_stops_the_message(world, tmp_path, 
     world.frame._open = world.owned
     world.frame.on_stop()
     action, done = queued.pop()
-    done(action(), False)
+    _run_as_worker(action, done)  # as the worker does: a stopped build raises
     assert not sent
     assert world.frame.reply_text.GetValue() == "What do these show?"
     assert world.frame._attachments.get(world.frame._attachment_key(world.owned))
@@ -1117,7 +1117,7 @@ def test_stop_during_readying_with_a_turn_running_says_it_once(world, tmp_path, 
     world.frame._open = world.owned
     world.frame.on_stop()
     action, done = queued.pop()
-    done(action(), False)  # the readying ends: nothing more said
+    _run_as_worker(action, done)  # the readying ends: nothing more said
     assert not any("Stopping before it's sent" in text for text in world.said), world.said
     assert len([t for t in world.said if "wasn't sent" in t]) == 1, world.said
     assert world.frame.reply_text.GetValue() == "What do these show?"
@@ -1197,7 +1197,7 @@ def test_sending_again_after_stop_isnt_refused_as_still_readying(world, tmp_path
     assert not world.frame._codex_send_pending.get(world.owned.key)
     assert "images" not in world.frame._muse_state_text(world.owned)
     action, done = queued.pop()
-    done(action(), False)  # the worker finishing later changes nothing
+    _run_as_worker(action, done)  # the worker finishing later changes nothing
     assert not world.frame._codex_send_pending.get(world.owned.key)
 
 
@@ -1412,3 +1412,62 @@ def test_attaching_again_doesnt_read_the_files_already_attached(world, tmp_path,
     monkeypatch.setattr(muse_input, "sniffed_type", lambda path: read.append(path) or real(path))
     _attach(world, monkeypatch, [png(tmp_path / "Screenshot (13).png")])
     assert str(first) not in read
+
+
+# -- the attachment review, ninth round (#701) ----------------------------------------------
+
+def test_a_muse_send_failing_in_a_way_not_known_keeps_its_attachments_back(world, tmp_path, monkeypatch):
+    """Only a known refusal gives the attachments back, as for Codex: any
+    other failure may have come after the message went (#701)."""
+    queued, _sent = _building(world, tmp_path, monkeypatch)
+    monkeypatch.setattr(world.frame, "_codex_work",
+                        lambda action, done, **kw: _run_as_worker(action, done))
+    real = world.frame.sessions.owned_action
+
+    def broken(action, record, *args, **kwargs):
+        if action == "send":
+            raise RuntimeError("synthetic")
+        return real(action, record, *args, **kwargs)
+    monkeypatch.setattr(world.frame.sessions, "owned_action", broken)
+    action, done = queued.pop()
+    done(action(), False)
+    assert not world.frame._attachments.get(world.frame._attachment_key(world.owned))
+
+
+def _run_as_worker(action, done):
+    try:
+        result = action()
+    except Exception as error:  # noqa: BLE001 - the worker's way
+        done(str(error), True)
+        return
+    done(result, False)
+
+
+def test_sending_doesnt_read_the_attached_files_again(world, tmp_path, monkeypatch):
+    """What attaching read is used: Send doesn't open each file again on the
+    window's thread (#701)."""
+    from test_muse_input import png
+    from thechatplace.providers import muse_input
+    put_in_case(world, "idle")
+    first = png(tmp_path / "Screenshot (12).png")
+    _attach(world, monkeypatch, [first])
+    read = []
+    real = muse_input.sniffed_type
+    monkeypatch.setattr(muse_input, "sniffed_type", lambda path: read.append(path) or real(path))
+    monkeypatch.setattr(world.frame, "_codex_work", lambda action, done, **kw: None)
+    world.frame.reply_text.SetValue("What is this?")
+    world.frame.on_send()
+    assert str(first) not in read
+
+
+def test_compact_from_anywhere_waits_for_a_message_being_readied(world, tmp_path, monkeypatch):
+    """The one check covers Muse Code's /compact however it's asked (#701)."""
+    from thechatplace.ui.codex_chats import READYING_REFUSAL
+    queued, _sent = _building(world, tmp_path, monkeypatch)
+    actions = []
+    real = world.frame.sessions.owned_action
+    monkeypatch.setattr(world.frame.sessions, "owned_action",
+                        lambda action, record, *a, **k: actions.append(action) or real(action, record, *a, **k))
+    world.said.clear()
+    world.frame._muse_compact(world.owned)
+    assert "compact" not in actions and any(READYING_REFUSAL in text for text in world.said)

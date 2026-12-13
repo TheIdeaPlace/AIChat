@@ -196,3 +196,21 @@ def test_a_muse_worker_failure_is_named_muse_not_codex(tmp_path, monkeypatch):
     codex_diagnostics.record_failure(MuseHistoryError("synthetic"))
     assert 'Muse worker failed: MuseHistoryError; details redacted.' in path.read_text(encoding='utf-8')
     assert 'Muse' in codex_diagnostics.recent_failures()
+
+
+
+def test_a_failure_with_a_cause_reaches_bug_reports(monkeypatch):
+    """The cause's kind is written, and read back for a report (#701)."""
+    from thechatplace import codex_diagnostics
+    from thechatplace.providers.muse_connection import MuseSendUncertain
+    lines = []
+    monkeypatch.setattr(codex_diagnostics, "_write", lines.append)
+    try:
+        try:
+            raise KeyError("PRIVATE")
+        except KeyError as cause:
+            raise MuseSendUncertain() from cause
+    except MuseSendUncertain as error:
+        codex_diagnostics.record_failure(error)
+    parsed = codex_diagnostics._parse(lines[0])
+    assert parsed is not None and "KeyError" in parsed[2] and "PRIVATE" not in parsed[2]

@@ -1623,3 +1623,60 @@ def test_a_steer_too_large_says_to_shorten_it_not_attach_it(owned):
     with pytest.raises(MuseHistoryError) as error:
         owned.steer(own, "x")
     assert "Shorten it" in str(error.value) and "attach" not in str(error.value).lower()
+
+
+# -- the attachment review, ninth round (#701) ----------------------------------------------
+
+def _saves_failing_after_the_write(owned):
+    """Saving works until the command is past submitting (#701)."""
+    def save(record):
+        if record.provider_options.get("muse_command", {}).get("state") not in ("submitting",):
+            raise OSError("disk full")
+    owned.set_persistence(save)
+
+
+def test_a_send_that_went_but_couldnt_be_saved_may_have_gone(owned):
+    """It reached Muse Code: a save failing after that isn't a refusal, so its
+    images aren't put back to go twice, and the turn is still known (#701)."""
+    from thechatplace.providers.muse_connection import MuseSendUncertain
+    own = record(owned)
+    _saves_failing_after_the_write(owned)
+    with pytest.raises(MuseSendUncertain):
+        owned.send(own, "Synthetic question")
+    assert owned.in_flight(NATIVE_ID)
+
+
+def test_a_send_lost_after_the_write_and_not_saved_may_have_gone(owned):
+    from thechatplace.providers.muse_connection import MuseSendUncertain
+    own = record(owned)
+    _saves_failing_after_the_write(owned)
+    forward = owned.execution.request
+
+    def lost(method, params, *, limit=None):
+        if method == "turn/start":
+            raise RuntimeError("the connection went")
+        return forward(method, params)
+    owned.execution.request = lost
+    with pytest.raises(MuseSendUncertain):
+        owned.send(own, "Synthetic question")
+    assert own.provider_options["muse_command"]["state"] == "unknown"
+
+
+def test_a_refusal_not_saved_still_says_why(owned):
+    """Too large, and the save failing too: the reason is still said, and
+    the chat isn't left as if the message were on its way (#701)."""
+    from thechatplace.providers.muse_connection import MuseRequestTooLarge
+    own = record(owned)
+    _saves_failing_after_the_write(owned)
+    forward = owned.execution.request
+
+    def too_large(method, params, *, limit=None):
+        if method == "turn/start":
+            raise MuseRequestTooLarge()
+        return forward(method, params)
+    owned.execution.request = too_large
+    with pytest.raises(MuseHistoryError) as error:
+        owned.send(own, "Synthetic question")
+    assert "too large" in str(error.value)
+    assert own.provider_options["muse_command"]["state"] == "rejected"
+    assert not owned.in_flight(NATIVE_ID)

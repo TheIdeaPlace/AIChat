@@ -26,6 +26,8 @@ import json
 import os
 from pathlib import Path
 
+# Sizes worded as the rest of the app words them (Properties, Attach, #701).
+from ..properties import describe_size
 from ..attachments import MAX_ATTACHMENTS, encoded_length, media_type, sniffed_type
 
 #: The most Muse Code takes in one message: measured on installed 1.4.28
@@ -71,10 +73,6 @@ def _client_ref(name: str):
     return {"name": name} if 0 < len(name.encode("utf-8")) <= 256 else None
 
 
-def _megabytes(size: int) -> str:
-    return f"{size / (1024 * 1024):.1f} MB"
-
-
 def _text_size(text: str) -> int:
     """``text`` as the request carries it: JSON, its non-ASCII escaped."""
     return len(json.dumps(text))
@@ -116,10 +114,10 @@ def _over(paths, text, can_shrink=None, known=None):
     return total, budget, shrinkable
 
 
-def will_shrink(paths, text: str = "", can_shrink=None) -> bool:
+def will_shrink(paths, text: str = "", can_shrink=None, known=None) -> bool:
     """Whether sending ``paths`` with ``text`` makes images smaller: over the
-    limit, with one that can be (#701)."""
-    total, budget, shrinkable = _over(paths, text, can_shrink)
+    limit, with one that can be (#701). ``known``: as for _over."""
+    total, budget, shrinkable = _over(paths, text, can_shrink, known)
     return total > budget and shrinkable
 
 
@@ -132,8 +130,8 @@ def too_large_note(paths, text: str = "", can_shrink=None, known=None) -> str:
         return ""
     then = ("so the largest will be sent smaller if they can be." if shrinkable else
             "so some will go for Muse Code to open itself instead.")
-    return (f" Together the images are {_megabytes(total)}, more than the "
-            f"{_megabytes(MUSE_INPUT_LIMIT)} Muse Code takes in one message, {then}")
+    return (f" Together the images are {describe_size(total)}, more than the "
+            f"{describe_size(MUSE_INPUT_LIMIT)} Muse Code takes in one message, {then}")
 
 
 def build_input(text: str, paths=(), *, shrink=None) -> MuseInput:
@@ -141,17 +139,25 @@ def build_input(text: str, paths=(), *, shrink=None) -> MuseInput:
     gone, ValueError for too many, a path that isn't a file, text too long
     on its own, or images too large for one message. ``shrink(path, scale)``
     gives a smaller JPEG copy of an image (bytes, or None if it can't); its
-    ``forget(path)``, if it has one, is called once an image is decided."""
+    ``forget(path)``, if it has one, is called once the images are decided,
+    before they're read and encoded; its ``stopped()``, if it has one, is asked between files, and once it's
+    True (Stop, or the app closing) no more are read (ValueError, #701)."""
+    stopped = getattr(shrink, "stopped", None)
+
+    def go_on():
+        if callable(stopped) and stopped():
+            raise ValueError("Not sent: it was stopped while its images were readied.")
     if not isinstance(text, str) or len(paths) > MAX_ATTACHMENTS:
         raise ValueError(f"Choose at most {MAX_ATTACHMENTS} attachments.")
     budget = _budget(text)
     can_shrink = getattr(shrink, "can_shrink", None)
     if budget < 0:
-        raise ValueError(f"This message's text is {_megabytes(_text_size(text))}, more than the "
-                         f"{_megabytes(MUSE_INPUT_LIMIT)} Muse Code takes in one message. "
+        raise ValueError(f"This message's text is {describe_size(_text_size(text))}, more than the "
+                         f"{describe_size(MUSE_INPUT_LIMIT)} Muse Code takes in one message. "
                          "Shorten it, or attach it as a file.")
     images, others = [], []  # each image's plan; paths for Muse to read
     for supplied in paths:
+        go_on()
         path = Path(supplied).resolve(strict=True)
         if not path.is_file():
             raise ValueError("An attachment is not a file.")
@@ -177,6 +183,7 @@ def build_input(text: str, paths=(), *, shrink=None) -> MuseInput:
     for image in images:
         if image["path"] in read_instead:
             continue
+        go_on()
         data = image["data"] or base64.b64encode(image["path"].read_bytes()).decode("ascii")
         part = {"type": "image", "mediaType": image["kind"], "base64Data": data}
         if image["ref"]:
@@ -199,8 +206,8 @@ def _fit(images, budget, shrink, can_shrink=None):
     if total <= budget:
         return 0, []
     if shrink is None:
-        raise ValueError(f"These images are {_megabytes(total)} together, more than the "
-                         f"{_megabytes(MUSE_INPUT_LIMIT)} Muse Code takes in one message. "
+        raise ValueError(f"These images are {describe_size(total)} together, more than the "
+                         f"{describe_size(MUSE_INPUT_LIMIT)} Muse Code takes in one message. "
                          "Send some of them in another message.")
     smaller, stuck = set(), {i for i, image in enumerate(images) if not _can(image["kind"], can_shrink)}
 

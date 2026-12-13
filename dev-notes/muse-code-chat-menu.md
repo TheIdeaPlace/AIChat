@@ -530,8 +530,12 @@ refused, and Ask me would ask for each: no answer for screenshots.
 
 So `muse_input.build_input` fits images to `MUSE_INPUT_LIMIT` (less room
 for the text): the largest first, only as many as need it, re-saved as a
-JPEG by the window's `ui/image_shrink.shrink_image` (wx, in memory; the
-originals are never touched), then scaled down. Attaching says when the
+JPEG by the window's `ui/image_shrink.Shrinker` (wx, in memory; the
+originals are never touched), then scaled down. One `Shrinker` serves one
+message, on the window's image worker: it keeps decoded images within a
+pixel budget, so each is decoded at most twice, and it stops (as
+`build_input` does between files) once Stop or the app closing says so.
+`shrink_image` is a one-off form for the smoke test. Attaching says when the
 images are over the limit together; a refused send puts back what you
 typed and your attachments. Natively: seven synthetic screenshots (10.6
 MiB) went with one made smaller (9.5 MiB); Muse Code recorded seven

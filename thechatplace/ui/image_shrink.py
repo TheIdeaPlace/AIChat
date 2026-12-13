@@ -84,7 +84,14 @@ class Shrinker:
                        else tuple(s for s in (stop or ()) if s is not None))
 
     def forget(self, path: str) -> None:
+        """Lets ``path``'s decoded image go once it's decided: the message is
+        still read and encoded after, and a budget's worth of pixels (about
+        256 MB) needn't be held meanwhile (#701)."""
         self._images.pop(path, None)
+
+    def stopped(self) -> bool:
+        """True once Stop, or the app closing, has said to stop (#701)."""
+        return any(stop.is_set() for stop in self._stops)
 
     def _pixels(self) -> int:
         return sum(i.GetWidth() * i.GetHeight() for i in self._images.values() if i is not None)
@@ -92,7 +99,7 @@ class Shrinker:
     def __call__(self, path: str, scale: float):
         """JPEG bytes of the image at ``path``, scaled by ``scale`` (1.0: its
         own size), or None if it can't be read (or the app is closing)."""
-        if any(stop.is_set() for stop in self._stops):
+        if self.stopped():
             return None
         if path in self._images:
             self._images.move_to_end(path)

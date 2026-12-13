@@ -16,7 +16,7 @@ import wx
 from ..providers.codex_requests import QUESTIONS, ELICITATION
 from ..providers.codex_rpc import (MAX_MESSAGE_CHARS, CodexMessageTooLong, CodexNotSent, CodexRpcError,
                                    CodexSteerRefused, CodexTurnRejected)
-from ..providers.muse_connection import MuseSendUncertain
+from ..providers.muse_connection import MuseHistoryError, MuseSendUncertain
 from ..providers.codex_runtime import STOP_TO_RECHECK, CodexThreadGone
 from ..sessions import IDLE, WORKING, STATUS_UNAVAILABLE, home_app
 from ..agents import provider_name
@@ -47,11 +47,17 @@ READYING_REFUSAL = ("Still getting the images ready for your last message to thi
                     "Send this once that one has gone.")
 
 
+def _readying(window, key) -> bool:
+    """Whether ``key``'s last message is still having its images readied:
+    anything sent now (a message, a steer, /compact) would go ahead of it,
+    and it would then be refused as the chat would be busy (#701). The one
+    check every way into the chat asks."""
+    return key in getattr(window, '_codex_readying', {})
+
+
 def _refuse_while_readying(window, key) -> bool:
-    """True (and said) when ``key``'s last message is still having its
-    images readied: anything sent now would go ahead of it, and it would then
-    be refused as the chat would be busy (#701)."""
-    if key not in getattr(window, '_codex_readying', {}):
+    """True, and said, when ``key`` is still readying (_readying)."""
+    if not _readying(window, key):
         return False
     window._feedback(READYING_REFUSAL)
     return True
@@ -1002,6 +1008,8 @@ class CodexChats(SoundHost, CodexExtras):
         its end is said. Not asked first, as Codex's /compact isn't: its tool
         calls from before are read from Muse Code's own log afterwards
         (muse_rawlog), so nothing listed here is lost."""
+        if _refuse_while_readying(self, info.key):
+            return  # however it's asked, it waits for that message (#701)
         record = self.store.get(info.cli_session_id, provider="muse")
         if record is None:
             self._feedback(f"Couldn't find {info.title} in The Chat Place's sessions.")
@@ -1591,7 +1599,7 @@ class CodexChats(SoundHost, CodexExtras):
         # window cleared as it went (#701).
         typed = getattr(text, 'typed', text) if typed is None else typed
         attached = attached or getattr(text, 'attached', ())
-        if not readied and key in getattr(self, '_codex_readying', {}):
+        if not readied and _readying(self, key):
             # From anywhere (the reply box, Express, an agent conversation, a
             # relay): none goes ahead of a message still being readied, which
             # would then be refused as the chat would be busy (#701).
@@ -1630,7 +1638,6 @@ class CodexChats(SoundHost, CodexExtras):
                     self.speech.announce, self.speech.announce_own, api=True), True, True)
         sendable, saved = text, None
         refused = []  # refused before anything went: its file can go (#625)
-        uncertain = []  # a Muse Code send that may have gone (#701)
         self._codex_send_pending[key] = self._codex_send_pending.get(key, 0) + 1
         def done(queued, error):
             remaining = self._send_pending_done(key)
@@ -1646,9 +1653,10 @@ class CodexChats(SoundHost, CodexExtras):
                 self._restore_codex_text(key, (typed,))
                 # Any provider's attachments, as the window cleared them as
                 # the message went; but not when it may have gone, as sent
-                # again they'd go twice (#701). A Codex error other than a
-                # refusal may have reached Codex; a Muse Code one says so.
-                may_have_gone = bool(uncertain) if record.provider == 'muse' else not refused
+                # again they'd go twice (#701). Every provider alike: only a
+                # known refusal gives them back, as any other error may have
+                # come after the message went.
+                may_have_gone = not refused
                 if may_have_gone:
                     note = (" Your attachments weren't put back, as it may have gone."
                             if attached else "")
@@ -1726,7 +1734,11 @@ class CodexChats(SoundHost, CodexExtras):
                 refused.append(True)
                 raise
             except MuseSendUncertain:
-                uncertain.append(True)
+                raise  # it may have gone: not a refusal (#701)
+            except MuseHistoryError:
+                # Muse Code's own refusals: every one raised after the message
+                # was written is a MuseSendUncertain (#701).
+                refused.append(True)
                 raise
         self._codex_work(send, done)
 

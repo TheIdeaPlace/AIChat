@@ -6175,7 +6175,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         there, your text and attachments come back as they were."""
         from ..providers import muse_input
         from . import image_shrink
-        if muse_input.will_shrink(attached, typed, image_shrink.can_shrink):  # not when none can be
+        # What attaching read, not read again on the window's thread (#701).
+        if muse_input.will_shrink(attached, typed, image_shrink.can_shrink,  # not when none can be
+                                  known=getattr(self, "_attachment_facts", None)):
             self._feedback("Making the images smaller to fit what Muse Code takes in one message.")
         # A send on its way, as far as the rest of the window knows: the Send
         # button, agent conversations, Rewind and every send path (#701).
@@ -6252,8 +6254,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         nothing has gone, so it's kept from going and given back now. Said
         here, or (``quiet``) with the turn's own Stop (#701)."""
         state = self._codex_readying.get(key)
-        if state is None or state["stopped"]:
-            return state is not None
+        if state is None:  # none, or stopped already (it's ended then)
+            return False
         state["stopped"] = True
         state["cancel"].set()  # no more shrinking for it (#701)
         # Ended now, not when the worker finishes: sending again isn't

@@ -10,7 +10,7 @@ from .providers.codex_rpc import CodexMessageTooLong, CodexTurnRejected, CodexSt
 
 _LOCK = threading.Lock()
 _LIMIT = 65536
-_RECORD = re.compile(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ (Codex|Copilot|Muse) worker failed: ([A-Za-z_][A-Za-z0-9_]{0,63}); details redacted\.')
+_RECORD = re.compile(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ (Codex|Copilot|Muse) worker failed: ([A-Za-z_][A-Za-z0-9_]{0,63}(?: \(from [A-Za-z_][A-Za-z0-9_]{0,63}\))?); details redacted\.')
 #: A provider's session discovery failing: the list then says "discovery
 #: unavailable", and this says why, in the app's own words when it has some.
 _DISCOVERY = re.compile(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ (codex|copilot|muse) discovery failed: '
@@ -81,9 +81,10 @@ def record_failure(error):
               else 'Muse' if isinstance(error, MuseHistoryError) else 'Codex')
     # What lay behind it, by kind only (a send that may have gone keeps its
     # cause, #701): its words can hold the chat's text.
+    kind = name
     cause = type(error.__cause__).__name__ if error.__cause__ is not None else ''
     if cause and re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]{0,63}', cause):
-        name += f' (from {cause})'
+        name += f' (from {cause})'  # read back by _RECORD
     line = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()) + f' {worker} worker failed: {name}; details redacted.'
     if type(error) is CodexTurnRejected and error.code in CodexTurnRejected.REASONS:
         line = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()) + f' Codex worker refused turn: {error.code}.'
@@ -96,7 +97,7 @@ def record_failure(error):
         # The words the user saw, which say what went wrong (#464); safe_reason
         # has already bounded them and refused control characters.
         reason = safe_reason(error)
-        worded = time.strftime(_STAMP, time.gmtime()) + f' Copilot worker failed: {name}. It said: {reason}'
+        worded = time.strftime(_STAMP, time.gmtime()) + f' Copilot worker failed: {kind}. It said: {reason}'
         # Only a line that reads back whole, as one line (#464): splitlines()
         # also splits on characters safe_reason lets through.
         if (reason and not _PRIVATE.search(reason) and _WORDED.fullmatch(worded)
