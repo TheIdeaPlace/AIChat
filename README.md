@@ -229,8 +229,9 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   row shows at most 40,000 characters; its accessible name is whole. Settings,
   Reading messages turns that off, for just the first line, without its markdown marks. While a
   reply is being written, the row you're on is left as it is until you leave it, unless its first
-  line changes. The list's name
-  says the session's state and whether it's read-only. **Enter** (or the context menu's Read Full
+  line changes. The list's name is only "Messages in" and the chat's title, so it never changes
+  while you're there. The session's state, its model and whether it's read-only are the list's
+  description, which a screen reader reads after the name. **Enter** (or the context menu's Read Full
   Message, with the Applications key, Shift+F10, VO+Shift+M or a right-click) shows the whole
   message as a formatted page. It starts with who wrote it as heading 1, and your screen reader's
   browse mode moves by heading (H), table (T, then its cell commands), list (L) and code block
@@ -445,8 +446,8 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   the model (Alt+D), the effort (Alt+E), a permission mode (auto by default; accept edits, manual
   and plan are offered) and the first message. The models are Default (your Claude Code setting), Opus,
   Sonnet and Haiku, each the latest of its family. The model is kept with the session and
-  passed to every turn. Arriving in the messages, you hear it ("Messages in Build (idle, on
-  Opus)"). **Fable** is offered too when Claude Code is signed in to a Max or Ultra plan,
+  passed to every turn. Arriving in the messages, you hear it in the list's description
+  ("Messages in Build", then "idle, on Opus"). **Fable** is offered too when Claude Code is signed in to a Max or Ultra plan,
   whose limits include a Fable allowance (The Chat Place checks the plan at start-up and with
   Tools, Sign In, Claude Code). On Pro, or a plan it doesn't recognize, Fable isn't offered,
   because every Fable message would be charged to usage credits. Past the allowance, with usage
@@ -573,8 +574,9 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   far), but not Cowork chats or kept copies. Type in **Your question** (Enter starts a new line)
   and press Ctrl+Enter or **Ask**; you hear "Asking Claude." The answer appears in the
   **Answer** box (Alt+W), read by line, in words without markdown marks (a code block says what
-  it is, with its code on the lines after), focus moves there, and it's read out as a reply is,
-  by your announcement level. Ask again as often as you like: **Questions and answers** (Alt+N)
+  it is, with its code on the lines after), focus moves there, and it's read out in the words a reply's
+  announcement uses (no list dashes or markdown marks, and a code block says what it is), by your
+  announcement level. Ask again as often as you like: **Questions and answers** (Alt+N)
   lists each one, newest last; arrowing shows each in the Answer box and Enter goes there. Each
   new question is sent with the newest 20 earlier answers, a long one shortened, so follow-ups
   work, and a chat's newest 50 questions stay listed until you quit the app (in memory only) or
@@ -746,7 +748,7 @@ question, cost setting and API-credit labels also apply to Codex:
   It's kept with the chat in The Chat Place's own store (the newest 500 replies), never in Claude
   Code's or Codex's files, so it survives a restart (#692). Copy leaves out the cost line;
   Export keeps it. The window's title, the heading and the
-  messages list's name say so too, and the reply box is named "Your message, API credits".
+  messages list's description say so too, and the reply box is named "Your message, API credits".
   While it's loaded, the status bar shows "API credits: this chat $0.42, The Chat Place $12.30
   of $20" for a Claude chat. In a Codex chat it shows The Chat Place's estimated priced
   total and any unpriced token count. Usage and Context (Ctrl+Shift+U) has the chat's

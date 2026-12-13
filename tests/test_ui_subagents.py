@@ -16,6 +16,7 @@ from records import (agent_call, agent_completed, agent_launched, assistant_bloc
                      lines, sidechain, text_block, tool_result, tool_use_block, user_text)
 from thechatplace import lists, platform_paths, subagents  # noqa: E402
 from thechatplace.speech import ANNOUNCE_FULL, ANNOUNCE_SUMMARY  # noqa: E402
+from thechatplace.ui.a11y import list_state  # noqa: E402
 
 CWD = "C:\\G\\Repo"
 
@@ -76,7 +77,8 @@ def test_lists_subagents_and_reading_one(frame, env, monkeypatch):
 
     def show_chat(dialog):
         opened.update(title=dialog.GetTitle(), rows=list(dialog.list.GetStrings()),
-                      name=dialog.list.GetName(), selected=dialog.list.GetSelection(),
+                      name=dialog.list.GetName(), state=list_state(dialog.list),
+                      selected=dialog.list.GetSelection(),
                       whole=dialog._item_text(dialog.list.GetSelection()))
         dialog.set_activity(True)
         opened["with_activity"] = list(dialog.list.GetStrings())
@@ -102,7 +104,9 @@ def test_lists_subagents_and_reading_one(frame, env, monkeypatch):
     assert opened["title"] == "Subagent code-reviewer, in Quiet one"
     assert opened["rows"] == ["Claude: Review the branch against main.",
                               "code-reviewer: Two problems found. Details follow."]
-    assert opened["name"] == "code-reviewer's conversation, done"
+    # The name is the label only; whether it's running is its description (#870).
+    assert opened["name"] == "code-reviewer's conversation"
+    assert opened["state"] == "done"
     assert opened["selected"] == 1  # on the newest, as the messages list opens
     assert opened["whole"] == opened["rows"][1]  # one text, not two (#799)
     assert opened["with_activity"][1] == "Tool: Bash: git diff main"
@@ -189,7 +193,8 @@ def test_a_running_subagents_conversation_grows_without_moving_you(frame, env, t
     try:
         assert list(dialog.list.GetStrings()) == ["Claude: Review the branch against main."]
         assert dialog.timer.IsRunning()
-        assert dialog.list.GetName() == "Explore's conversation, running"
+        assert dialog.list.GetName() == "Explore's conversation"
+        assert list_state(dialog.list) == "running"
         with open(path, "a", encoding="utf-8") as handle:
             handle.write(json.dumps(sidechain(assistant_block(text_block("Halfway there."), "s9"),
                                               "a1")) + "\n")
@@ -203,7 +208,8 @@ def test_a_running_subagents_conversation_grows_without_moving_you(frame, env, t
         assert said == ["Subagent Explore finished."]
         # Still read, slowly: Claude can send it on with SendMessage.
         assert dialog.timer.GetInterval() == subagent_chat.FINISHED_REFRESH_MS
-        assert dialog.list.GetName() == "Explore's conversation, done"
+        assert dialog.list.GetName() == "Explore's conversation"
+        assert list_state(dialog.list) == "done"
         # Ctrl+T in the dialog: tool activity here only.
         event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
         event.SetKeyCode(ord("T"))
@@ -246,7 +252,8 @@ def test_a_finished_subagent_sent_on_again_updates_and_says_when_it_ends(frame, 
                                           status=subagents.RUNNING)
         dialog.refresh()
         assert dialog.timer.GetInterval() == subagent_chat.REFRESH_MS
-        assert dialog.list.GetName() == "Explore's conversation, running"
+        assert dialog.list.GetName() == "Explore's conversation"
+        assert list_state(dialog.list) == "running"
         state["sub"] = subagents.Subagent("a1", path=path, agent_type="Explore",
                                           status=subagents.DONE)
         dialog.refresh()

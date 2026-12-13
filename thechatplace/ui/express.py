@@ -167,7 +167,6 @@ class ExpressView:
             # Express's rows go straight in below, so "No session loaded"
             # isn't read on the way from the chat's messages (#824).
             self.unload_session(show_nothing=False)
-            self._messages_label_key = self._pending_messages_label = None
         if not self._express_select_bound:
             self.chat_list.Bind(wx.EVT_LISTBOX, self._express_on_select)
             self._express_select_bound = True
@@ -225,12 +224,6 @@ class ExpressView:
         self._express_keys = []
         self._express_rows = {}
         self._express_steady = {}
-        # The messages list was Express's: the chat opening names it at once,
-        # never as a change of state held back while you're in the list, and
-        # Express's own held-back name never comes back after it. JAWS heard
-        # "Messages in Express" while a chat opened from it loaded (bld02).
-        self._messages_label_key = None
-        self._pending_messages_label = None
         if hide_note:
             self.express_note_panel.Hide()  # the chat opening lays the window out
         if show_nothing:
@@ -555,7 +548,10 @@ class ExpressView:
             r, working_steady if r.state == WORKING else steady_fields, now) for r in rows}
         held = set()
         # "Messages in", as a chat's list is named, so Alt+M still reaches it.
-        label = f"Messages in {express.heading(len(keys))}"
+        # The label only: how many chats is what a screen reader says for a
+        # list itself, and the status bar shows it; in the name it changed
+        # under you as chats came and went (#870).
+        label = "Messages in Express"
         if select_first:
             # Before the rows: coming from a chat's messages the focus is in
             # this list already, and the first row mustn't be read as one of
@@ -591,12 +587,7 @@ class ExpressView:
             steady[key] = self._express_steady[key]
         self._express_rows = rows_now
         self._express_steady = steady
-        if (self.chat_list.HasFocus() and not select_first
-                and self.messages_label.GetLabel() != self._messages_label_text(label)):
-            # Said on leaving, not over the row you're on (_update_messages_label).
-            self._pending_messages_label = label
-        else:
-            self._set_messages_label(label)
+        self._set_messages_label(label)
         if status:
             self._update_status_session()
         refresh_list_item(self.chat_list)  # Linux: the row's whole text, for Orca

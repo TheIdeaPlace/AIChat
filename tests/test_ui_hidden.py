@@ -232,6 +232,13 @@ def frame(env):
     fake_env.close_frame(window)
 
 
+def messages_state(frame):
+    """What the messages list says about its chat (#870): its description,
+    never its name ("idle, read-only"; "working, on the default model")."""
+    from thechatplace.ui.a11y import list_state
+    return list_state(frame.chat_list)
+
+
 def select(frame, title):
     for i in range(frame.session_list.GetCount()):
         if frame.session_list.GetString(i).startswith(title):
@@ -410,9 +417,11 @@ def test_desktop_session_loads_in_the_same_window(frame, env):
     assert frame.session_list.IsShown()
     assert frame.session_list.GetStringSelection().startswith("Quiet one")
     assert not frame.own_reply.IsShown() and frame.desktop_reply.IsShown()
-    # State and read-only are in the list's label, which is its accessible name.
-    assert frame.messages_label.GetLabel() == "&Messages in Quiet one (idle, read-only):"
-    assert frame.chat_list.GetName() == "Messages in Quiet one (idle, read-only)"
+    # The list's label is its accessible name; state and read-only are its
+    # description (#870).
+    assert frame.messages_label.GetLabel() == "&Messages in Quiet one:"
+    assert frame.chat_list.GetName() == "Messages in Quiet one"
+    assert messages_state(frame) == "idle, read-only"
     assert env["feedback"][-1] == "Loaded Quiet one, 2 messages."
     frame.on_send()  # must do nothing for a desktop session
     assert frame._runners == {}
@@ -559,10 +568,11 @@ def test_live_refresh_keeps_the_selected_message(frame, env):
     assert frame.chat_list.GetSelection() == 0
 
 
-def test_needs_you_state_is_in_the_label(frame):
+def test_needs_you_state_is_in_the_lists_description(frame):
     select(frame, "Blocked one")
     frame.on_open_session()
-    assert "needs you: Pick a name, read-only" in frame.messages_label.GetLabel()
+    assert messages_state(frame) == "needs you: Pick a name, read-only"
+    assert frame.chat_list.GetName() == "Messages in Blocked one"
 
 
 def test_new_message_in_open_session_is_announced(frame, env):
@@ -805,7 +815,8 @@ def test_first_turn_failure_restores_message_and_starts_again(frame, env, fake_r
     assert pump(lambda: frame.session_list.GetCount() == 4)
     select(frame, "Fresh")
     frame.on_open_session()
-    assert frame.chat_list.GetName() == "Messages in Fresh (idle, on Sonnet)"
+    assert frame.chat_list.GetName() == "Messages in Fresh"
+    assert messages_state(frame) == "idle, on Sonnet"
     frame.reply_text.SetValue("Build the thing")
     frame.on_send()
     first = fake_runner.instances[0]
@@ -2222,29 +2233,28 @@ def test_answer_later_leaves_it_waiting(frame, env, monkeypatch):
 
 def test_after_an_answer_the_messages_list_says_working_not_needs_you(frame, env, monkeypatch):
     """Orca, coming back to the messages from the Answer dialog, read
-    "Messages in … (needs you …)": the state came with the next snapshot,
-    with you in the list, where a change waits until you leave (#596).
+    "needs you": the state came with the next snapshot, after you were
+    back in the list (#596).
     With another request still waiting, it still needs you."""
     from thechatplace.claude_cli import allow_response
-    # Away from the list while the request comes, so its name says so (on
-    # Linux the hidden list can really have focus).
+    # Away from the list while the request comes (on Linux the hidden list
+    # can really have focus).
     monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: False)
     _waiting_turn(frame, _request("r1"), _request("r2", tool_input={"command": "git tag v1"}))
     settle(frame)
     assert frame._open.state == "needs you"
-    assert "needs you" in frame.messages_label.GetLabel()
+    assert "needs you" in messages_state(frame)
     monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: True)  # back in the list
     monkeypatch.setattr(frame, "_ask", lambda title, request, own: (
         allow_response(request), "Allowed.", {}))
     frame.on_answer()
-    assert "needs you" in frame.messages_label.GetLabel()  # r2 is still waiting
+    assert "needs you" in messages_state(frame)  # r2 is still waiting
     frame.on_answer()
-    label = frame.messages_label.GetLabel()
-    assert "needs you" not in label and "(working" in label, label
+    label = messages_state(frame)
+    assert "needs you" not in label and label.startswith("working"), label
     assert frame._open.state == "working"
-    settle(frame)  # the snapshot agrees, so nothing is held back to say on leaving
-    assert "(working" in frame.messages_label.GetLabel()
-    assert frame._pending_messages_label is None
+    settle(frame)  # the snapshot agrees
+    assert messages_state(frame).startswith("working")
 
 
 def test_answer_later_leaves_the_messages_list_saying_needs_you(frame, env, monkeypatch):
@@ -2254,7 +2264,7 @@ def test_answer_later_leaves_the_messages_list_saying_needs_you(frame, env, monk
     monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: True)
     monkeypatch.setattr(frame, "_ask", lambda *a: None)
     frame.on_answer()
-    assert "needs you" in frame.messages_label.GetLabel()
+    assert "needs you" in messages_state(frame)
 
 
 def test_allow_for_session_keeps_the_rule_for_later_turns(frame, env, fake_runner, monkeypatch):
@@ -3688,7 +3698,8 @@ def test_screen_reader_reads_whole_messages_in_the_list(frame, env):
     accessible = frame.chat_list._hub_accessible
     assert accessible.GetName(2) == (wx.ACC_OK, "Claude: Result. It passes. tests: 352. "
                                                 "Code block, Python, 1 line. Ship it.")
-    assert accessible.GetName(0) == (wx.ACC_OK, "Messages in Quiet one (idle, read-only)")
+    assert accessible.GetName(0) == (wx.ACC_OK, "Messages in Quiet one")
+    assert accessible.GetDescription(0) == (wx.ACC_OK, "idle, read-only")  # (#870)
     # The row's own text: the name must still be a string, or MSAA errors.
     assert accessible.GetName(9) == (wx.ACC_NOT_IMPLEMENTED, "")  # no such row
     frame.speech.full_messages_in_list = False
@@ -6657,6 +6668,23 @@ def test_voiceover_follows_a_changing_name(frame):
     assert mac_a11y.get_label(frame.chat_list) == "Messages, Hub probe, idle"
 
 
+@voiceover
+def test_voiceover_gets_the_messages_lists_state_as_its_help_not_its_name(frame):
+    """#870: the list's name is its label; the chat's state is its help,
+    which VoiceOver reads after the name, and goes when there's none."""
+    from thechatplace.ui import mac_a11y
+    from thechatplace.ui.a11y import set_accessible_name, set_list_state
+    set_accessible_name(frame.chat_list, "Messages in Hub probe")
+    set_list_state(frame.chat_list, "working, on Opus")
+    assert mac_a11y.get_label(frame.chat_list) == "Messages in Hub probe"
+    assert mac_a11y.get_help(frame.chat_list) == "working, on Opus"
+    set_list_state(frame.chat_list, "idle, on Opus")
+    assert mac_a11y.get_help(frame.chat_list) == "idle, on Opus"
+    assert mac_a11y.get_label(frame.chat_list) == "Messages in Hub probe"
+    set_list_state(frame.chat_list, "")
+    assert not mac_a11y.get_help(frame.chat_list)
+
+
 def _voiceover_actions(listbox):
     import ctypes
     from thechatplace.ui import mac_a11y
@@ -6944,9 +6972,9 @@ def test_a_heading_shows_an_ampersand_as_written(frame, env):
     shown = frame.session_heading.GetLabelText().replace("\n", " ")
     assert shown.startswith("Salt & pepper && more,"), shown
     # The label above the messages too, keeping only its own Alt+M.
-    assert frame.messages_label.GetLabelText().startswith("Messages in Salt & pepper && more (")
-    assert frame.messages_label.GetLabel().startswith("&Messages in Salt && pepper &&&& more (")
-    assert frame.chat_list.GetName().startswith("Messages in Salt & pepper && more (")
+    assert frame.messages_label.GetLabelText() == "Messages in Salt & pepper && more:"
+    assert frame.messages_label.GetLabel() == "&Messages in Salt && pepper &&&& more:"
+    assert frame.chat_list.GetName() == "Messages in Salt & pepper && more"
     # Closing the chat puts the window title back.
     frame.unload_session()
     assert frame.GetTitle() == "The Chat Place"
@@ -11870,7 +11898,7 @@ def test_codex_history_uses_read_only_panel_and_own_provider_metadata(frame, mon
     assert not frame.continue_btn.IsShown() and not frame.reply_claude_btn.IsShown()
     assert not frame.send_btn.IsEnabled() and not frame.stop_btn.IsEnabled()
     assert not frame.reply_text.GetValue()
-    assert "read-only" in frame.messages_label.GetLabelText()
+    assert "read-only" in messages_state(frame)
     assert frame._prompt_refused()
     assert frame.store.get(claude.cli_session_id).unread == original_unread
 
@@ -12028,10 +12056,11 @@ def test_codex_messages_name_preserves_read_only_and_known_status(frame, state, 
     frame._open = dataclasses.replace(info, provider='codex', state=state,
                                      detail='', title='Codex reading', key='codex:fixture')
     frame._update_messages_label()
-    label = frame.messages_label.GetLabelText()
-    assert 'read-only' in label and 'Codex reading' in label
-    assert ('status unavailable' in label) is False
-    assert ('idle' in label) is heard
+    assert frame.messages_label.GetLabelText() == 'Messages in Codex reading:'
+    state = messages_state(frame)
+    assert 'read-only' in state
+    assert ('status unavailable' in state) is False
+    assert ('idle' in state) is heard
 
 
 def test_codex_read_failure_is_plain_and_hides_private_backend_error(frame):
@@ -14321,16 +14350,16 @@ def test_answering_a_member_says_the_agent_conversation_is_working(frame, env, f
                              TurnEvent("permission", text=request.summary(), request=request))
     settle(frame)
     assert frame._open.provider == "agents" and frame._open.state == "needs you"
-    assert "needs you" in frame.messages_label.GetLabel()
+    assert "needs you" in messages_state(frame)
     monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: True)  # back in the list
     monkeypatch.setattr(frame, "_ask", lambda title, request, own: (
         allow_response(request), "Allowed.", {}))
     frame.on_answer()  # the first member's: the second still waits
     assert len(frame._pending["own-2"]) + len(frame._pending["own-1"]) == 1
-    assert "needs you" in frame.messages_label.GetLabel()
+    assert "needs you" in messages_state(frame)
     frame.on_answer()
-    label = frame.messages_label.GetLabel()
-    assert "needs you" not in label and "(working" in label, label
+    label = messages_state(frame)
+    assert "needs you" not in label and label.startswith("working"), label
 
 
 def test_nothing_to_answer_in_an_agent_conversation_points_to_the_reply_box(frame, env):
@@ -14749,7 +14778,7 @@ def test_copilot_history_opens_read_only_from_its_session_folder(frame, tmp_path
     assert "Reply in Copilot" in frame.desktop_note.GetValue()
     assert not frame.continue_btn.IsShown() and not frame.reply_claude_btn.IsShown()
     assert not frame.send_btn.IsEnabled()
-    assert "read-only" in frame.messages_label.GetLabelText()
+    assert "read-only" in messages_state(frame)
     assert "Reply in Copilot" in frame._prompt_refused()
 
 
@@ -15355,8 +15384,8 @@ def test_after_answering_a_runtime_chat_the_messages_list_says_working(frame, en
     original = frame._codex_work
 
     def work(action, done):
-        # The label as the answer is handed to the background.
-        seen.append((len(shown), frame.messages_label.GetLabel()))
+        # What the list says as the answer is handed to the background.
+        seen.append((len(shown), messages_state(frame)))
         return original(action, done)
     monkeypatch.setattr(frame, "_codex_work", work)
     # Away from the list while the request comes (on Linux the hidden list
@@ -15367,13 +15396,13 @@ def test_after_answering_a_runtime_chat_the_messages_list_says_working(frame, en
         assert pump(lambda: _copilot_state(frame) is not None and _copilot_state(frame).requests,
                     timeout=COPILOT_WAIT)
         assert pump(lambda: frame._open.state == "needs you"), frame._open.state
-        assert pump(lambda: "needs you" in frame.messages_label.GetLabel()), \
-            frame.messages_label.GetLabel()
+        assert pump(lambda: "needs you" in messages_state(frame)), \
+            messages_state(frame)
         monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: True)  # back in the list
         frame.on_answer()
         assert pump(lambda: any(count == 1 for count, _label in seen), timeout=COPILOT_WAIT)
         label = next(label for count, label in seen if count == 1)
-        assert "needs you" not in label and "(working" in label, label
+        assert "needs you" not in label and label.startswith("working"), label
         assert pump(lambda: _copilot_state(frame).outcome == "completed", timeout=COPILOT_WAIT)
     finally:
         runtime.close()
@@ -15383,7 +15412,7 @@ def _answer_copilot_in_the_list(frame, env, monkeypatch, fail=False, second=Fals
     """A Copilot chat asks; Answer allows it with you back in the messages.
     ``fail``: the answer never reaches Copilot (the background work reports
     an error). ``second``: another request is waiting too. Returns the
-    runtime (to close) and the list's label once the answer was handled."""
+    runtime (to close) and what the list says once the answer was handled."""
     import dataclasses
     from thechatplace.ui import codex_chats
     runtime, folder = _copilot_window(frame, env, monkeypatch, "ask")
@@ -15416,8 +15445,8 @@ def _answer_copilot_in_the_list(frame, env, monkeypatch, fail=False, second=Fals
     frame._create_codex_owned(folder, "Asking Copilot", "Run it", provider="copilot")
     assert pump(lambda: _copilot_state(frame) is not None and _copilot_state(frame).requests,
                 timeout=COPILOT_WAIT)
-    assert pump(lambda: "needs you" in frame.messages_label.GetLabel()), \
-        frame.messages_label.GetLabel()
+    assert pump(lambda: "needs you" in messages_state(frame)), \
+        messages_state(frame)
     if second:
         state = _copilot_state(frame)
         other = dataclasses.replace(state.requests[0], request_id="other-request")
@@ -15426,7 +15455,7 @@ def _answer_copilot_in_the_list(frame, env, monkeypatch, fail=False, second=Fals
     monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: True)  # back in the list
     frame.on_answer()
     assert pump(lambda: handled, timeout=COPILOT_WAIT)
-    return runtime, frame.messages_label.GetLabel()
+    return runtime, messages_state(frame)
 
 
 def test_a_runtime_answer_that_fails_puts_needs_you_back(frame, env, monkeypatch):
@@ -15444,7 +15473,7 @@ def test_a_runtime_answer_that_fails_puts_needs_you_back(frame, env, monkeypatch
 def test_a_runtime_chat_with_another_request_waiting_still_needs_you(frame, env, monkeypatch):
     runtime, label = _answer_copilot_in_the_list(frame, env, monkeypatch, second=True)
     try:
-        assert "needs you" in label and "(working" not in label, label
+        assert "needs you" in label and not label.startswith("working"), label
     finally:
         runtime.close()
 
@@ -16402,38 +16431,121 @@ def test_copilot_chats_are_offered_as_reply_targets(frame, monkeypatch):
     assert offered[:2] == ["Copilot target", "Claude target"]
 
 
-def test_the_messages_list_keeps_its_name_while_you_are_in_it(frame, monkeypatch):
-    """JAWS showed the list's new name ("Messages in … (idle, on Copilot)")
-    on the braille display, in place of the reply, as each turn ended: a
-    state change waits until you leave the list. Since 0.6.7 bld01 the
-    turn's end is the exception (it said "working" long after the reply):
-    held still is a turn starting, or a stale snapshot's idle while the app
-    knows the turn runs. Opening another chat renames it at once."""
+def test_the_messages_lists_name_is_only_its_label_and_its_state_is_its_description(
+        frame, monkeypatch):
+    """#870: the list's name is "Messages in <chat>" and nothing else, so it
+    never changes under you. JAWS showed each new name ("Messages in …
+    (idle, on Copilot)") on the braille display in place of the reply
+    (#372); held back while you were in the list, the name said "working"
+    long after the reply (0.6.7 bld01's acceptance test) or "idle" through a
+    whole turn, and JAWS read the old one (bld04's). The state is the list's
+    description, changed whenever it changes, in the list or out of it, and
+    the name is made again only for another chat or a new title."""
     import dataclasses
+    from thechatplace.ui import main_frame
     settle(frame)
     owned = next(info for info in frame._snapshot.sessions if info.is_own)
-    frame._open = dataclasses.replace(owned, state="idle")
+    frame._open = dataclasses.replace(owned, state="idle", detail="")
     frame._update_messages_label()
-    before = frame.messages_label.GetLabel()
-    assert "idle" in before
-    monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: True)
-    frame._open.state = "working"
+    name = f"Messages in {owned.title}"
+    assert frame.chat_list.GetName() == name
+    assert frame.messages_label.GetLabelText() == f"{name}:"
+    assert messages_state(frame).startswith("idle")
+    named = []
+    real = main_frame.set_accessible_name
+    monkeypatch.setattr(main_frame, "set_accessible_name",
+                        lambda control, label, *a, **k: (named.append(label),
+                                                         real(control, label, *a, **k)))
+    labelled = []
+    set_label = frame.messages_label.SetLabel
+    monkeypatch.setattr(frame.messages_label, "SetLabel",
+                        lambda text: (labelled.append(text), set_label(text)))
+    # In the list or out of it, through a turn and its end.
+    for in_list in (True, False):
+        monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: in_list)
+        for state, detail, heard in (("working", "", "working"),
+                                     ("working", "running Bash", "working: running Bash"),
+                                     ("needs you", "Pick a name", "needs you: Pick a name"),
+                                     ("idle", "", "idle")):
+            frame._open.state, frame._open.detail = state, detail
+            frame._update_messages_label()
+            assert messages_state(frame).startswith(heard), (in_list, messages_state(frame))
+            assert frame.chat_list.GetName() == name
+            assert frame.messages_label.GetLabelText() == f"{name}:"
+    # A snapshot behind the app's own turn changes nothing in the name either.
+    monkeypatch.setattr(frame, "_chat_still_writing", lambda: True)
     frame._update_messages_label()
-    assert frame.messages_label.GetLabel() == before  # not while you're there
-    # Leaving, as wx tells of it: the list's own binding makes the name.
+    assert named == [] and labelled == []  # never named again, so no name change to say
+    # Leaving the list puts nothing back: no name was held.
     left = wx.FocusEvent(wx.wxEVT_KILL_FOCUS, frame.chat_list.GetId())
     left.SetEventObject(frame.chat_list)
     frame.chat_list.GetEventHandler().ProcessEvent(left)
-    assert "working" in frame.messages_label.GetLabel()
-    before = frame.messages_label.GetLabel()
-    monkeypatch.setattr(frame, "_chat_still_writing", lambda: True)
-    frame._open.state = "idle"  # a snapshot behind the app's own turn
+    assert named == [] and messages_state(frame).startswith("idle")
+    # Another chat: named at once, even with you in the list.
+    monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: True)
+    frame._open = dataclasses.replace(owned, key="own:other", title="Another chat",
+                                      state="working", detail="")
     frame._update_messages_label()
-    assert frame.messages_label.GetLabel() == before
-    other = dataclasses.replace(owned, key="own:other", title="Another chat", state="idle")
-    frame._open = other
-    frame._update_messages_label()  # a different chat: at once, even in the list
-    assert "Another chat" in frame.messages_label.GetLabel()
+    assert named == ["Messages in Another chat"]
+    assert frame.chat_list.GetName() == "Messages in Another chat"
+    assert messages_state(frame).startswith("working")
+
+
+@msaa
+def test_the_messages_lists_state_is_msaas_description_not_its_name(frame, monkeypatch):
+    """What a screen reader is given on Windows (#870): accName is the
+    label, accDescription the state, asked for each time, so it's right
+    whenever it's read and no event is needed to say it changed."""
+    import dataclasses
+    settle(frame)
+    owned = next(info for info in frame._snapshot.sessions if info.is_own)
+    frame._open = dataclasses.replace(owned, state="working", detail="")
+    frame._update_messages_label()
+    accessible = frame.chat_list._hub_accessible
+    assert accessible.GetName(0) == (wx.ACC_OK, f"Messages in {owned.title}")
+    status, described = accessible.GetDescription(0)
+    assert status == wx.ACC_OK and described == messages_state(frame)
+    assert described.startswith("working") and owned.title not in described
+    events = []
+    monkeypatch.setattr(wx.Accessible, "NotifyEvent",
+                        staticmethod(lambda *args: events.append(args)))
+    frame._open.state = "idle"
+    frame._update_messages_label()
+    assert accessible.GetDescription(0)[1].startswith("idle")
+    assert accessible.GetName(0) == (wx.ACC_OK, f"Messages in {owned.title}")
+    assert events == []
+    # A row's description is still its own, never the list's state.
+    assert accessible.GetDescription(1) == (wx.ACC_NOT_IMPLEMENTED, "")
+    # With no chat, nothing is left of the last one's state.
+    frame._show_no_session()
+    assert accessible.GetDescription(0) == (wx.ACC_NOT_IMPLEMENTED, "")
+    assert accessible.GetName(0) == (wx.ACC_OK, "Messages")
+
+
+@atk
+def test_the_messages_lists_state_is_orcas_description_made_as_focus_arrives(frame, monkeypatch):
+    """Linux (#870): the ATK description, where Orca reads it after the name.
+    ATK tells Orca of a new one itself, so it isn't made on the list you're
+    in: it waits for focus to arrive there again."""
+    import dataclasses
+    from thechatplace.ui import gtk_a11y
+    settle(frame)
+    owned = next(info for info in frame._snapshot.sessions if info.is_own)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
+    frame._open = dataclasses.replace(owned, state="working", detail="")
+    frame._update_messages_label()
+    assert gtk_a11y.get_label(frame.chat_list) == f"Messages in {owned.title}"
+    assert gtk_a11y.get_description(frame.chat_list).startswith("working")
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
+    frame._open.state = "idle"
+    frame._update_messages_label()
+    assert messages_state(frame).startswith("idle")
+    assert gtk_a11y.get_description(frame.chat_list).startswith("working")  # not under you
+    arrived = wx.FocusEvent(wx.wxEVT_SET_FOCUS, frame.chat_list.GetId())
+    arrived.SetEventObject(frame.chat_list)
+    frame.chat_list.GetEventHandler().ProcessEvent(arrived)
+    assert gtk_a11y.get_description(frame.chat_list).startswith("idle")
+    assert gtk_a11y.get_label(frame.chat_list) == f"Messages in {owned.title}"
 
 
 def test_a_runtime_chats_status_isnt_rewritten_on_every_tick(frame, monkeypatch):
@@ -16460,51 +16572,20 @@ def test_a_runtime_chats_status_isnt_rewritten_on_every_tick(frame, monkeypatch)
     frame._codex_states.clear()
 
 
-def test_a_held_list_name_is_dropped_when_the_chat_is_unloaded(frame, monkeypatch):
-    """Review of the held name: unloading the chat while in the list mustn't
-    leave its name to be put back later, with no chat open."""
+def test_the_lists_state_goes_when_the_chat_is_unloaded(frame, monkeypatch):
+    """With no chat open the list is "Messages", and says nothing of the
+    last chat's state (#870), in the list or out of it."""
     import dataclasses
     settle(frame)
     owned = next(info for info in frame._snapshot.sessions if info.is_own)
-    frame._open = dataclasses.replace(owned, state="working", detail="")
+    frame._open = dataclasses.replace(owned, state="working", detail="running Bash")
     frame._update_messages_label()
+    assert messages_state(frame).startswith("working: running Bash")
     monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: True)
-    frame._open.detail = "running Bash"
-    frame._update_messages_label()  # held
-    assert frame._pending_messages_label is not None
     frame._show_no_session()
-    frame._on_chat_list_left(wx.FocusEvent(wx.wxEVT_KILL_FOCUS))
     assert frame.messages_label.GetLabel() == "&Messages:"
-
-
-def test_the_messages_list_says_the_turn_is_over_at_once_while_you_are_in_it(frame, monkeypatch):
-    """0.6.7 bld01's acceptance test: with you in the list, its name said
-    "working, …" for a minute or more after the reply, while the heading said
-    idle. A change into or within a turn still waits until you leave (a
-    focused control's new name is read again); the turn's end, once the app
-    knows it's over, doesn't."""
-    import dataclasses
-    settle(frame)
-    owned = next(info for info in frame._snapshot.sessions if info.is_own)
-    frame._open = dataclasses.replace(owned, state="working", detail="")
-    frame._update_messages_label()
-    assert "(working" in frame.messages_label.GetLabel()
-    monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: True)
-    frame._open.detail = "running Bash"
-    frame._update_messages_label()  # within the turn: held
-    assert "running Bash" not in frame.messages_label.GetLabel()
-    assert "running Bash" in frame._pending_messages_label
-    frame._open.state, frame._open.detail = "idle", ""
-    frame._update_messages_label()  # the turn is over: at once
-    label = frame.messages_label.GetLabel()
-    assert "(idle" in label and "working" not in label, label
-    assert "(idle" in frame.chat_list.GetName()
-    assert frame._pending_messages_label is None
-    frame._on_chat_list_left(wx.FocusEvent(wx.wxEVT_KILL_FOCUS))
-    assert "(idle" in frame.messages_label.GetLabel()  # nothing older put back on leaving
-    frame._open.state = "working"
-    frame._update_messages_label()  # a new turn, with you still there: held
-    assert "(idle" in frame.messages_label.GetLabel()
+    assert frame.chat_list.GetName() == "Messages"
+    assert messages_state(frame) == ""
 
 
 def test_both_replies_are_announced_when_a_message_waited(frame, env, monkeypatch):
@@ -16531,10 +16612,10 @@ def test_both_replies_are_announced_when_a_message_waited(frame, env, monkeypatc
         runtime.close()
 
 
-def test_a_chat_that_becomes_yours_is_named_so_even_while_in_the_list(frame, monkeypatch):
-    """Kelly's review of #372: holding the name in the list kept "read-only"
-    for a chat you can send to. Only a state change within the same chat,
-    with the same kind, waits."""
+def test_a_chat_that_becomes_yours_says_so_even_while_in_the_list(frame, monkeypatch):
+    """Review of #372: the list went on saying "read-only" for a chat you
+    can send to. What it is and its state are the list's description (#870),
+    right at once, in the list or out of it; its name is never touched."""
     from thechatplace.sessions import OWN, SessionInfo
     settle(frame)
     info = SessionInfo(OWN, "copilot:cp-own", "Owned Copilot", "C:/w", "cp-own", provider="copilot",
@@ -16542,15 +16623,15 @@ def test_a_chat_that_becomes_yours_is_named_so_even_while_in_the_list(frame, mon
     monkeypatch.setattr(frame, "_open", info)
     monkeypatch.setattr(frame, "_can_edit", lambda chat: False)
     frame._update_messages_label()
-    assert "read-only" in frame.messages_label.GetLabel()
+    assert messages_state(frame) == "idle, read-only"
     monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: True)
     monkeypatch.setattr(frame, "_can_edit", lambda chat: True)  # loaded as yours
     frame._update_messages_label()
-    assert "read-only" not in frame.messages_label.GetLabel()
-    assert "on Copilot" in frame.chat_list.GetName()
+    assert "read-only" not in messages_state(frame) and "on Copilot" in messages_state(frame)
     info.state = "working"
-    frame._update_messages_label()  # only the state: held while you're there
-    assert "idle" in frame.messages_label.GetLabel()
+    frame._update_messages_label()
+    assert messages_state(frame).startswith("working") and "on Copilot" in messages_state(frame)
+    assert frame.chat_list.GetName() == "Messages in Owned Copilot"
 
 
 def test_stop_says_when_copilot_has_already_answered(frame, env, monkeypatch):

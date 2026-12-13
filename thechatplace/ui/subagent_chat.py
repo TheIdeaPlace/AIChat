@@ -21,7 +21,7 @@ from ..subagents import RUNNING, STATUS_WORDS, Subagent
 from ..transcript import ChatMessage, TranscriptReader
 from ..ui_text import key_name
 from .a11y import (refresh_list_item, select_row, set_accessible_name, set_list_items_accessible,
-                   set_rows, set_voiceover_menu)
+                   set_list_state, set_rows, set_voiceover_menu)
 from .dialogs import press_focused_button_on_a_mac
 from ..message_columns import DEFAULT_MESSAGE_FIELDS
 from .message_rows import MessageRows, prepare_words
@@ -66,6 +66,7 @@ class SubagentChatDialog(wx.Dialog):
         sizer.Add(wx.StaticText(self, label="&Messages:"), 0, wx.LEFT | wx.TOP, 8)
         self.list = wx.ListBox(self, style=wx.LB_SINGLE)
         set_accessible_name(self.list, self._list_name())
+        set_list_state(self.list, self._list_state())
         set_list_items_accessible(self.list, self.list.GetName, self._item_text,
                                   empty_text="No messages")
         # The main window's messages list's columns (View, Message List Columns).
@@ -106,8 +107,15 @@ class SubagentChatDialog(wx.Dialog):
     # -- the list ------------------------------------------------------------
 
     def _list_name(self) -> str:
-        """"code-reviewer's conversation, running": heard on arriving."""
-        return f"{self.subagent.name}'s conversation, {STATUS_WORDS[self.subagent.status].lower()}"
+        """"code-reviewer's conversation": the label only, as the main
+        window's messages list is named (#870)."""
+        return f"{self.subagent.name}'s conversation"
+
+    def _list_state(self) -> str:
+        """"running", "done": the list's description, heard on arriving and
+        changed, with nothing said by that, when the subagent ends or is sent
+        on again (its ending is said by ``feedback``)."""
+        return STATUS_WORDS[self.subagent.status].lower()
 
     def _transcript(self):
         """The conversation as it's shown: a Codex one's copy, while a thread
@@ -254,8 +262,7 @@ class SubagentChatDialog(wx.Dialog):
         if latest is not None and latest.status != self.subagent.status:
             was_running = self.subagent.status == RUNNING
             self.subagent = latest
-            set_accessible_name(self.list, self._list_name())
-            refresh_list_item(self.list)
+            set_list_state(self.list, self._list_state())
             if was_running and latest.finished_status:
                 self.timer.Start(FINISHED_REFRESH_MS)
                 self.feedback(latest.ended_text())

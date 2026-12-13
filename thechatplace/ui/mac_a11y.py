@@ -170,15 +170,16 @@ def set_label(window, label: str) -> bool:
         return False
 
 
-def set_help(window, text: str) -> bool:
+def set_help(window, text: str, or_none: bool = False) -> bool:
     """Give `window` help VoiceOver reads after its name, after a pause, as
     the hint it reads for an AppKit control. True if it was applied.
 
     VoiceOver reads a window's title and the focused control, never the
     text beside it, where JAWS and NVDA read a dialog's text as it opens:
     "Use usage credits?" starts on Cancel, so its question is Cancel's help
-    on a Mac (#722)."""
-    if not IS_MACOS or not text:
+    on a Mac (#722). ``or_none``: an empty ``text`` takes the help away (a
+    list whose state has nothing to say); otherwise it's left as it is."""
+    if not IS_MACOS or not (text or or_none):
         return False
     try:
         view = _target_view(window)

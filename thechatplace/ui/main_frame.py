@@ -115,7 +115,8 @@ from . import gtk_a11y, mac_a11y
 from .sizes import dialog_size, dip
 from .typing_box import TypingBox
 from .a11y import (announce_list_emptied, delete_rows, refresh_list_item, select_row,
-                   set_accessible_name, set_empty_list_text, set_list_description,
+                   set_accessible_name, set_empty_list_text, set_list_description, set_list_state,
+                   access_key,
                    set_list_items_accessible, set_row_text, set_voiceover_menu)
 from .notify import Notifier
 from .statusbar import StatusParts
@@ -961,11 +962,6 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self.chat_list.Bind(wx.EVT_CONTEXT_MENU, self._on_message_menu)
         set_voiceover_menu(self.chat_list, self._on_message_menu)
         self.chat_list.Bind(wx.EVT_LISTBOX_DCLICK, self._express_activated)
-        # The list's name says the chat's state; a change waits while you're
-        # in the list (_update_messages_label) and is made on leaving it.
-        self._pending_messages_label: Optional[str] = None
-        self._messages_label_key: Optional[tuple] = None  # (key, title, kind)
-        self.chat_list.Bind(wx.EVT_KILL_FOCUS, self._on_chat_list_left)
         self.chat_list.Bind(wx.EVT_SET_FOCUS, self._express_focused)
         # The end-of-list sound plays once per press, not on a held key's
         # repeats (#714): letting go of a key lets it play again.
@@ -2244,10 +2240,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 set_row_text(self.chat_list, 0, line)
 
     def _show_no_session(self):
-        # No chat: a name held for one (_update_messages_label) is dropped.
-        self._pending_messages_label = self._messages_label_key = None
         self.messages_label.SetLabel("&Messages:")
         set_accessible_name(self.chat_list, "Messages")
+        set_list_state(self.chat_list, "")
         self.chat_list.Set([self._no_session_line()])
         self.chat_list.SetSelection(0)
         self.session_heading.set_text("")
@@ -2833,11 +2828,15 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._update_messages_label()
         self._update_status_session()
 
-    def _update_messages_label(self, arriving: bool = False):
-        """The chat list's label (its accessible name) carries the session's
-        state and whether it is read-only, so it is heard on arriving there.
-        ``arriving``: focus is coming back to the list from a dialog, so the
-        name is set now, to be what's heard, even if the list has focus."""
+    def _update_messages_label(self):
+        """The messages list's label, which is its accessible name, is only
+        "Messages in <chat>": a name is the label, and never changes under
+        you. The session's state, its model and whether it's read-only are
+        the list's description (``set_list_state``), read on arriving there
+        or when asked for, and changed whenever they change, with nothing
+        said. In the name, each change was a name change a screen reader
+        said again and a braille display showed over the message you were
+        on (#372), and holding it back left the name stale (#870)."""
         info = self._open
         if info is None:
             return
@@ -2859,36 +2858,15 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if info.provider in LISTED_PROVIDERS and info.state == STATUS_UNAVAILABLE:
             state = ""
         description = state + kind if state else kind.lstrip(", ")
-        label = f"Messages in {info.title} ({description})"
-        # What the chat is, apart from its state: a change there (another
-        # chat, a new title, read-only becoming yours) is said at once.
-        identity = (info.key, info.title, kind)
-        # The turn is over (idle, failed, ...) and the app knows it: said at
-        # once, as the heading is. Held, the name said "working" for a minute
-        # or more after the reply (0.6.7 bld01's acceptance test). Asked of
-        # the app's own turn, not the snapshot alone, which can be a moment
-        # behind it: a stale state mustn't be set while you're there.
-        over = info.state not in (WORKING, NEEDS_YOU) and not self._chat_still_writing()
-        if (not arriving and not over and self._messages_label_key == identity
-                and self.chat_list.HasFocus()
-                and self.messages_label.GetLabel() != self._messages_label_text(label)):
-            # Only the state changed, within or into a turn, with you in the
-            # list: a screen reader says a focused control's new name again,
-            # and on a braille display it replaces the message you're on
-            # (JAWS showed "Messages in … (idle, …)" as each reply came).
-            # Made on leaving.
-            self._pending_messages_label = label
-            return
-        self._set_messages_label(label)
-        self._messages_label_key = identity
+        self._set_messages_label(f"Messages in {info.title}", description)
 
     def _answered_open_chat(self, key: str, still_waiting: bool) -> None:
         """An answer has just gone from the Answer dialog for chat ``key``.
         If it's the open chat and nothing else waits on you there, it's
         working again, and the messages list says so now, as focus comes back
-        to it. Left to the next snapshot or turn event, that arrived with you
-        in the list, where a state change is held back until you leave, so
-        coming back from the dialog said "needs you" (#596)."""
+        to it. Left to the next snapshot or turn event, that arrived after
+        you were back in the list, so coming back from the dialog said
+        "needs you" (#596)."""
         info = self._open
         if info is None or still_waiting or info.state != NEEDS_YOU:
             return
@@ -2912,7 +2890,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # A copy: the snapshot's row for it stays as read until the next
         # snapshot, rather than changing under the session list.
         self._open = dataclasses.replace(info, state=WORKING, detail="")
-        self._update_messages_label(arriving=True)
+        self._update_messages_label()
         self._update_heading()
 
     @staticmethod
@@ -2922,17 +2900,14 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         access key (#539)."""
         return f"&{wx.Control.EscapeMnemonics(label)}:"
 
-    def _set_messages_label(self, label):
-        self._pending_messages_label = None
+    def _set_messages_label(self, label, state=""):
+        """``label``: the list's label and name. ``state``: what it's
+        showing just now, its description."""
         shown = self._messages_label_text(label)
         if self.messages_label.GetLabel() != shown:
             self.messages_label.SetLabel(shown)
             set_accessible_name(self.chat_list, label)
-
-    def _on_chat_list_left(self, event):
-        event.Skip()
-        if self._pending_messages_label is not None:
-            self._set_messages_label(self._pending_messages_label)
+        set_list_state(self.chat_list, state)
 
     def _on_chat_timer(self, _event=None):
         self._sound_tick()

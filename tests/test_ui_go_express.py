@@ -130,7 +130,7 @@ def test_from_a_message_and_back_to_it(frame, env, keys, monkeypatch):
     assert frame.chat_list.GetSelection() == 0 and frame._express_selected() is not None
     # Straight to Express's rows, with the focus, which was there, left alone.
     assert len(set_rows) == 1 and not keys.given
-    assert names == ["&Messages in Express, 3 chats:"]  # named before its rows changed
+    assert names == ["&Messages in Express:"]  # named before its rows changed
     assert frame.session_list.GetSelection() == frame._list_keys.index(EXPRESS_KEY)
     assert frame.express_note_panel.IsShown() and not frame.own_reply.IsShown()
 

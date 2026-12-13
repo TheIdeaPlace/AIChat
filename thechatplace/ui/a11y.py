@@ -623,6 +623,42 @@ def set_list_description(listbox: wx.ListBox, text: str) -> None:
         accessible._description = text
 
 
+def set_list_state(listbox: wx.ListBox, text: str) -> None:
+    """What ``listbox`` is showing just now ("working, on Opus"; "done") as
+    its description, so its name stays its label and never changes under
+    you (#870): on screen, in speech or on a braille display. The same
+    places as ``set_list_description``: MSAA's accDescription on Windows,
+    AXHelp on a Mac, the ATK description on Linux. It may change at any time,
+    and nothing is told of the change: no event, nothing spoken. A screen
+    reader reads it on arriving in the list, or when asked.
+
+    On Linux ATK tells Orca of a new description itself, and Orca may say it
+    for the control you're on, so there it's made while the list hasn't the
+    focus, and as focus arrives."""
+    first = not hasattr(listbox, "_hub_list_state")
+    listbox._hub_list_state = text
+    if gtk_a11y.IS_LINUX:
+        if first:
+            def arriving(event):
+                event.Skip()
+                gtk_a11y.set_description(listbox, listbox._hub_list_state, or_none=True)
+            listbox.Bind(wx.EVT_SET_FOCUS, arriving)
+        if wx.Window.FindFocus() is not listbox:
+            gtk_a11y.set_description(listbox, text, or_none=True)
+        return
+    if mac_a11y.IS_MACOS:
+        mac_a11y.set_help(listbox, text, or_none=True)
+        return
+    accessible = _list_accessible(listbox)
+    if accessible is not None:
+        accessible._description = text
+
+
+def list_state(listbox: wx.ListBox) -> str:
+    """What ``set_list_state`` last gave ``listbox``."""
+    return getattr(listbox, "_hub_list_state", "")
+
+
 def set_empty_list_text(listbox: wx.ListBox, empty_text: str) -> None:
     """What a screen reader reads on ``listbox`` while it has no rows (#621, #648), in place of
     "No items". Windows only: the missing row is the Windows list box's."""

@@ -132,7 +132,9 @@ def test_enter_opens_the_list_on_its_first_chat(frame, env):
     assert callable(frame.express_reply)  # R's handler, never hidden by a control's name
     assert frame.express_note.GetValue() == "Press R to reply to the chat you're on."
     # Alt+M still reaches the list (it's "Messages in ...", as a chat's is).
-    assert frame.messages_label.GetLabel() == "&Messages in Express, 3 chats:"
+    # Only the label: how many is in the status bar, not the list's name (#870).
+    assert frame.messages_label.GetLabel() == "&Messages in Express:"
+    assert frame.chat_list.GetName() == "Messages in Express"
     assert status_field(frame.GetStatusBar(), 1) == "Express, 3 chats"
     assert frame._open is None
 
@@ -388,9 +390,8 @@ def test_enter_on_a_row_opens_that_chat(frame, env):
 
 def test_a_chat_opened_from_express_names_the_list_at_once(frame, env, monkeypatch):
     """bld02: JAWS heard "Messages in Express" while a chat opened from it
-    loaded. With focus in the list, the new name was taken as a change of
-    the chat's state and held back, as it is for the same chat; and the chat
-    opened was the one open before Express. It's named as soon as it opens."""
+    loaded, with focus in the list, when the chat opened was the one open
+    before Express. It's named as soon as it opens."""
     replies(env)
     select(frame, "Blocked one")
     frame.on_open_session()
@@ -402,8 +403,8 @@ def test_a_chat_opened_from_express_names_the_list_at_once(frame, env, monkeypat
     row_of(frame, "Blocked one")
     frame.express_open_chat()
     assert "Express" not in frame.messages_label.GetLabel()
-    assert "Blocked one" in frame.messages_label.GetLabel()
-    assert frame._pending_messages_label is None or "Express" not in frame._pending_messages_label
+    assert frame.messages_label.GetLabel() == "&Messages in Blocked one:"
+    assert frame.chat_list.GetName() == "Messages in Blocked one"
 
 
 def test_escape_goes_back_to_the_express_row_and_enter_comes_back(frame, env):

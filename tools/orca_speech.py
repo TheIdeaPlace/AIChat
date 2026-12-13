@@ -339,7 +339,7 @@ STEPS = [
     Step("Up reads the first line: still in the box", ["Up"], expect=["zebra"],
          refuse=["Messages in Visual probe"]),
     # The messages say Claude is working again, not that it still needs you
-    # (#596): the state came later, held back while you were in the list.
+    # (#596): in the list's description, after its name (#870).
     Step("Ctrl+Enter sends the answer", ["ctrl+Return"], expect=["Messages in Visual probe", "working"],
          refuse=["needs you"], expect_dbus=["Answer sent"]),
     # Claude's plan: Answer opens on the Plan box, and Enter there presses

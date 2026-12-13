@@ -1450,7 +1450,7 @@ class CodexChats(SoundHost, CodexExtras):
                 current = self._codex_states.get(info.key)
                 if current is not None and self._open.state != current.state:
                     self._open = replace(self._open, state=current.state)
-                    self._update_messages_label(arriving=True)
+                    self._update_messages_label()
                     self._update_heading()
             if not error:
                 # Any answer that went, a refusal too (#250); for any chat, as for Claude's.
