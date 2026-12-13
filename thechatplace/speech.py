@@ -73,6 +73,7 @@ __all__ = [
     "ANNOUNCE_LABELS",
 ]
 
+from . import platform_paths  # noqa: E402
 from .platform_paths import app_data_dir  # noqa: E402
 
 DEFAULT_SETTINGS_PATH = app_data_dir() / "speech.json"
@@ -146,6 +147,17 @@ _WINDOWS_SCREEN_READER_ENGINES = {"auto", "jaws", "nvda"}
 #: The engine settings that speak through Orca from this process (Linux).
 _LINUX_SCREEN_READER_ENGINES = {"auto", "orca"}
 IS_LINUX = sys.platform.startswith("linux")
+#: Linux: seconds an answer to "is Orca running" is reused (#418). It's asked
+#: only when The Chat Place's own voice is cut off, but announcements can
+#: come in a burst.
+ORCA_CHECK_SECONDS = 2.0
+#: Linux: the longest line, in UTF-8 bytes, handed to ``spd-say -e`` (#418).
+#: spd-say reads stdin with ``fgets(line, MAX_LINELEN, stdin)``, and
+#: MAX_LINELEN has been 16384 in speech-dispatcher's say.c from 0.8.8 to
+#: now, so a longer line reaches it in pieces, and a piece that starts with
+#: ``!-!`` is run as a command. Lines are split well under that, at a
+#: sentence or word where there is one; the script then escapes each line.
+SPEECHD_LINE_BYTES = 8000
 #: Full messages open as a formatted page unless you choose plain text. Not
 #: on Linux: Orca 48 with WebKitGTK read a page's headings but not its lines
 #: when tested, and the plain text box reads by line, word and character.
@@ -1036,7 +1048,8 @@ class Speaker:
             config_file = self.workdir / f"{stem}.json"
             # UTF-8 without BOM on purpose: the engine scripts read UTF-8,
             # and a BOM breaks ConvertFrom-Json in Windows PowerShell.
-            text_file.write_text(spoken, encoding="utf-8")
+            text_file.write_text(_speechd_lines(spoken) if IS_LINUX else spoken,
+                                 encoding="utf-8")
             engine, voice, rate = settings.engine, settings.voice, settings.resolved_rate()
             request = None
             if sys.platform == "win32" and settings.engine in _WINDOWS_SCREEN_READER_ENGINES:
@@ -1094,7 +1107,7 @@ class Speaker:
             if cancel:
                 # Before this utterance reaches Orca or speech-dispatcher,
                 # so the cancel can't land on it.
-                _cancel_speech_dispatcher(wait=True)
+                self._cancel_unless_orca(wait=True)
             self._beside_orca = False  # _to_screen_reader sets it
             if request is not None:
                 if generation != self._generation:
@@ -1258,8 +1271,9 @@ class Speaker:
     def _stop(self, cancel_now: bool, resay: bool = True, about: str = "") -> List["_Kept"]:
         """``stop``. Linux: killing ``spd-say`` leaves the text with
         speech-dispatcher, so it's told to cancel, but only when The Chat
-        Place's own voice was speaking, and Orca wasn't running beside it:
-        speech-dispatcher's cancel stops every client's speech, Orca's too.
+        Place's own voice was speaking, and Orca wasn't running beside it
+        (``_cancel_unless_orca``, #418): speech-dispatcher's cancel stops
+        every client's speech, Orca's too.
         An interrupting announcement leaves the cancel to the speech thread
         (``cancel_now=False``), which makes it before the next utterance,
         never after.
@@ -1305,7 +1319,19 @@ class Speaker:
         with self._lock:
             cancel, self._cancel_owed = self._cancel_owed, False
         if cancel:
-            _cancel_speech_dispatcher()
+            self._cancel_unless_orca()
+
+    def _cancel_unless_orca(self, wait: bool = False) -> None:
+        """Cancel speech-dispatcher, unless Orca is running (#418). Its
+        cancel stops every client's speech, so beside Orca it would cut Orca
+        off. ``_voice_beside_orca`` knows Orca was running only when Orca was
+        asked to speak first (Automatic, Orca), so a chosen speech-dispatcher
+        voice also asks whether an Orca process is running. What the killed
+        voice left is then cut off by Orca's next words, or by the next
+        utterance: speech-dispatcher's "text" priority interrupts itself."""
+        if _orca_running():
+            return
+        _cancel_speech_dispatcher(wait=wait)
 
     def _log(self, text: str, settings: SpeechSettings, interrupt: bool) -> None:
         """One line per utterance in ``speech.log`` beside the engine files.
@@ -1395,6 +1421,72 @@ def _private_speech_dir() -> Path:
         _PRIVATE_SPEECH_DIR = Path(tempfile.mkdtemp(prefix="thechatplace-speak-"))
         atexit.register(shutil.rmtree, _PRIVATE_SPEECH_DIR, ignore_errors=True)
     return _PRIVATE_SPEECH_DIR
+
+
+_orca_seen = (float("-inf"), False)  # (when, running)
+
+
+def _orca_running(clock=time.monotonic) -> bool:
+    """Linux: whether one of this user's processes is Orca, the answer
+    reused for ``ORCA_CHECK_SECONDS`` (#418). Never raises; False when it
+    can't tell, so the cancel is made, as before #418."""
+    global _orca_seen
+    now = clock()
+    when, running = _orca_seen
+    if 0 <= now - when < ORCA_CHECK_SECONDS:
+        return running
+    try:
+        running = bool(platform_paths.process_ids("orca"))
+    except Exception:  # noqa: BLE001 - speech never raises
+        running = False
+    _orca_seen = (now, running)
+    return running
+
+
+#: A line of speech ending in none of these gets a full stop when it's
+#: joined to the next, so the voice still pauses where the line ended.
+_CLAUSE_ENDS = ".!?:;,"
+
+
+def _speechd_lines(text: str, limit: Optional[int] = None) -> str:
+    """``text`` as few lines as possible for ``spd-say -e``, which sends each
+    line as a message of its own and, with ``-w``, waits for it to end before
+    sending the next. Where the end of a message is reported late, as through
+    some audio outputs, a reply sent line by line stopped after every line
+    until another program spoke. So the lines are joined into one, with a full
+    stop after any line but the last that has no punctuation at its end, for
+    the pause. Text of one line is left as it is.
+
+    A line longer than ``limit`` UTF-8 bytes is then split (#418), so
+    ``spd-say -e`` reads each line whole, never a piece starting in the middle
+    of one (see ``SPEECHD_LINE_BYTES``). It is split after the last sentence
+    end that fits, else at the last space, else at the last whole character;
+    the space at a split is replaced by the line break."""
+    limit = max(4, SPEECHD_LINE_BYTES if limit is None else limit)  # a whole character
+    if "\n" in text:
+        clauses = [line.strip() for line in text.split("\n") if line.strip()]
+        text = " ".join([c if c[-1] in _CLAUSE_ENDS else c + "." for c in clauses[:-1]]
+                        + clauses[-1:])
+    out = []
+    for line in [text] if text else []:
+        while len(line.encode("utf-8")) > limit:
+            fits = line.encode("utf-8")[:limit].decode("utf-8", "ignore")
+            # The space at a split is dropped, so it may be just past the end.
+            probe = line[:len(fits) + 1]
+            sentence = max(probe.rfind(end) for end in (". ", "? ", "! "))
+            if sentence > 0:
+                out.append(line[:sentence + 1])
+                line = line[sentence + 2:]
+                continue
+            space = probe.rfind(" ")
+            if space > 0:
+                out.append(line[:space])
+                line = line[space + 1:]
+                continue
+            out.append(fits)
+            line = line[len(fits):]
+        out.append(line)
+    return "\n".join(out)
 
 
 def _cancel_speech_dispatcher(wait: bool = False) -> None:

@@ -13,6 +13,9 @@ from thechatplace.speech import Speaker, SpeechSettings
 
 from markers import windows_screen_readers  # noqa: E402
 
+#: The real check, which the autouse ``cancels`` fixture replaces.
+orca_running = speech._orca_running
+
 
 class FakeEngine:
     """An engine process that 'speaks' until released or killed."""
@@ -154,8 +157,10 @@ def test_an_announcement_stops_everything_in_flight_and_queued(tmp_path, monkeyp
 
 @pytest.fixture(autouse=True)
 def cancels(monkeypatch):
-    """Never run a real spd-say: record the cancels instead."""
+    """Never run a real spd-say: record the cancels instead. Orca isn't
+    running unless a test says so (CI's Orca job runs a real one)."""
     calls = []
+    monkeypatch.setattr(speech, "_orca_running", lambda: False)
     monkeypatch.setattr(speech, "_cancel_speech_dispatcher",
                         lambda wait=False: calls.append("wait" if wait else 1))
     return calls
@@ -242,6 +247,109 @@ def test_speech_dispatcher_is_cancelled_when_its_voice_spoke_without_orca(
     assert FakeEngine.started[0].waiting.wait(5)
     s.stop()
     assert cancels == [1]
+
+
+@pytest.mark.parametrize("interrupt", [True, False])
+def test_a_chosen_speech_dispatcher_voice_isnt_cancelled_while_orca_runs(
+        tmp_path, monkeypatch, cancels, interrupt):
+    """Settings names a speech-dispatcher voice, so Orca is never asked to
+    speak and the speaker can't learn from it that it's running. An Orca
+    process is enough: cutting the voice off mustn't cut Orca off (#418)."""
+    monkeypatch.setattr(speech, "IS_LINUX", True)
+    monkeypatch.setattr(speech, "_orca_running", lambda: True)
+    readers = FakeReaders(OrcaOutcome(running=["orca"]))
+    s = make(tmp_path, monkeypatch, readers)
+    settings = SpeechSettings(engine="speechd", voice="English")
+    s.speak("one", settings, interrupt=False)
+    assert wait_until(lambda: len(FakeEngine.started) == 1)
+    assert FakeEngine.started[0].waiting.wait(5)
+    if interrupt:
+        s.speak("two", settings, interrupt=True)
+        assert FakeEngine.started[0].killed
+        assert wait_until(lambda: len(FakeEngine.started) == 2)
+        assert FakeEngine.started[1].waiting.wait(5)
+    s.stop()
+    assert cancels == [] and readers.calls == []
+
+
+def test_a_chosen_speech_dispatcher_voice_is_cancelled_without_orca(
+        tmp_path, monkeypatch, cancels):
+    monkeypatch.setattr(speech, "IS_LINUX", True)
+    s = make(tmp_path, monkeypatch)
+    settings = SpeechSettings(engine="speechd", voice="English")
+    s.speak("one", settings, interrupt=False)
+    assert wait_until(lambda: len(FakeEngine.started) == 1)
+    assert FakeEngine.started[0].waiting.wait(5)
+    s.speak("two", settings, interrupt=True)
+    assert wait_until(lambda: len(FakeEngine.started) == 2)
+    assert FakeEngine.started[1].waiting.wait(5)
+    assert cancels == ["wait"]
+    s.stop()
+    assert cancels == ["wait", 1]
+
+
+def test_whether_orca_runs_is_asked_at_most_every_two_seconds(monkeypatch):
+    """Announcements can come in a burst, and each scans /proc (#418)."""
+    from thechatplace import platform_paths
+    monkeypatch.setattr(speech, "_orca_seen", (float("-inf"), False))
+    pids = [{4242}]
+    asked = []
+
+    def process_ids(name):
+        asked.append(name)
+        return pids[0]
+    monkeypatch.setattr(platform_paths, "process_ids", process_ids)
+    assert orca_running(clock=lambda: 100.0) is True
+    pids[0] = set()
+    assert orca_running(clock=lambda: 101.9) is True
+    assert asked == ["orca"]
+    assert orca_running(clock=lambda: 102.0) is False
+    assert asked == ["orca", "orca"]
+
+    def broken(name):
+        raise OSError
+    monkeypatch.setattr(platform_paths, "process_ids", broken)
+    assert orca_running(clock=lambda: 200.0) is False
+
+
+def test_long_lines_are_split_for_speech_dispatcher():
+    """spd-say -e reads stdin 16383 bytes at a time, and runs a piece that
+    starts with !-! as a command, even in the middle of a line (#418)."""
+    lines = speech._speechd_lines
+    assert lines("Short.\nLines join.\n") == "Short. Lines join."
+    assert lines("One two. Three four. Five", limit=20) == "One two. Three four.\nFive"
+    assert lines("one two three four", limit=10) == "one two\nthree four"
+    assert lines("abcdefghij", limit=4) == "abcd\nefgh\nij"
+    # Bytes, not characters, and never half a character.
+    assert lines("ééééé", limit=5) == "éé\néé\né"
+    text = ("a" * 16382 + " !-!CANCEL all ") * 3
+    split = lines(text)
+    assert split.replace("\n", "").replace(" ", "") == text.replace(" ", "")
+    assert all(len(line.encode("utf-8")) <= speech.SPEECHD_LINE_BYTES
+               for line in split.split("\n"))
+
+
+def test_lines_are_joined_into_one_message_with_their_pauses():
+    """spd-say -e sends each line as a message and waits for its end; where
+    the end is reported late, a reply stopped after every line until another
+    program spoke. One line means one message."""
+    lines = speech._speechd_lines
+    assert lines("A heading\n\n- first item\n- second item, done:\nLast line") == \
+        "A heading. - first item. - second item, done: Last line"
+    assert lines("  \n\n") == ""
+    assert lines("One line, as it is ") == "One line, as it is "
+    assert lines("Two\nwords", limit=6) == "Two.\nwords"
+
+
+def test_linux_speech_text_is_written_split(tmp_path, monkeypatch):
+    monkeypatch.setattr(speech, "IS_LINUX", True)
+    monkeypatch.setattr(speech, "SPEECHD_LINE_BYTES", 10)
+    s = make(tmp_path, monkeypatch)
+    s.speak("one two three four", SpeechSettings(engine="speechd"), interrupt=False)
+    assert wait_until(lambda: len(FakeEngine.started) == 1)
+    assert text_of(FakeEngine.started[0]) == "one two\nthree four"
+    FakeEngine.started[0].done.set()
+    assert wait_until(lambda: not s.busy())
 
 
 def test_stop_kills_every_running_engine(tmp_path, monkeypatch):
