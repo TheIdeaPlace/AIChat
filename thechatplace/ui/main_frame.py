@@ -1505,12 +1505,15 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 text += f" {names} discovery unavailable; listed chats may be out of date."
             if force and not first:
                 self._feedback(text)  # F5: Kelly asked
-            elif first and not flt.is_default:
-                # A saved filter is said once at start-up, so a list that
-                # leaves chats out says so (#548); the list's name doesn't.
-                self._status(text)
+            elif (first and not flt.is_default
+                  and (snap.desktop_groups.read_ok or not flt.cleared_in(sf.GROUP))):
+                # A saved filter other than the default is said once at
+                # start-up, so a list that leaves chats out says so (#548).
+                # Not when it narrows groups and the desktop app's couldn't be
+                # read: a group of its could look like "nothing ticked".
                 self._feedback(sf.said(flt, sf.Context(snap.sessions, self._group_names()),
                                        len(shown)))
+                self._status(text)  # the whole line, its warnings too, after what's said
             else:
                 self._status(text)
         if first and self._pending_link is not None:
@@ -1529,7 +1532,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if it's open, from the same sessions (``let_go``: F5 or Refresh,
         ``_express_shown``).
 
-        The list's description, what the filter shows, follows the rows
+        The list's description, what the filter shows, is set with the rows
         (#548)."""
         self._update_list_description(len(sessions))
         rows = self._with_express_row(sessions)

@@ -512,11 +512,13 @@ def _list_accessible(listbox: wx.ListBox):
 
 
 def set_list_description(listbox: wx.ListBox, text: str) -> None:
-    """A hint for ``listbox`` ("Delete removes one") as its description, read
-    after its name and role, so the name stays its label, as a native list's
-    is (bld13's acceptance test): MSAA's accDescription on Windows, AXHelp on
-    a Mac, the ATK description on Linux. A count or the current value is
-    never put here: the screen reader says those for a list itself."""
+    """A description for ``listbox``, read after its name and role, so the
+    name stays its label, as a native list's is (bld13's acceptance test): a
+    hint ("Delete removes one"), or what a filter lets through ("Codex, needs
+    you, 3 of 369", the session list's, #548), which the list itself can't
+    say. Never the list's own count of rows or its current row: the screen
+    reader says those. MSAA's accDescription on Windows, AXHelp on a Mac, the
+    ATK description on Linux. Empty text clears it."""
     if gtk_a11y.IS_LINUX:
         gtk_a11y.set_description(listbox, text)
         return

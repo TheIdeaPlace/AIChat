@@ -3116,7 +3116,7 @@ anywhere else, and their lines say "archived" or "hidden".
 
 After OK you're in the session list on its first chat, and you hear what it shows, such as
 "Showing Claude or Codex, needs you: 5 of 369 chats, 357 archived or hidden not shown." The
-list's name stays "Session list". What it shows is its description, which screen readers
+list's name stays "Session list". What it shows is its description (a hint, with VoiceOver),
 read after the name, such as "Codex, needs you, 3 of 369, 357 archived or hidden not shown".
 With the first filter, and some chats archived or hidden, it's "12 of 369, 357 archived or
 hidden not shown", and when nothing is left out there's no description. Counts that change by

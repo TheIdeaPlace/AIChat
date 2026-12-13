@@ -333,12 +333,12 @@ def test_a_formatted_page_copies_what_you_select(active):
 # -- Filter Sessions' checked lists (#548), as VoiceOver reads them -----------------------
 
 
-def _ax_value(element):
-    """An element's AXValue in words: a check box's is a number (1 checked,
-    0 not), a text's a string; None if it has none."""
+def _ax_value(element, name="AXValue"):
+    """An element's attribute in words: a check box's AXValue is a number (1
+    checked, 0 not), a text's a string; None if it has none."""
     import ctypes
     from thechatplace.ui import mac_a11y as m
-    value = m._attribute(element, "AXValue")
+    value = m._attribute(element, name)
     if not value:
         return None
     value = ctypes.c_void_p(value)
@@ -346,77 +346,133 @@ def _ax_value(element):
     if m._send(value, "isKindOfClass:", ctypes.c_void_p(number), restype=ctypes.c_bool,
                argtypes=(ctypes.c_void_p,)):
         return m._send(value, "intValue", restype=ctypes.c_int)
-    return m._to_str(value)
+    string = m._runtime().objc_getClass(b"NSString")
+    if m._send(value, "isKindOfClass:", ctypes.c_void_p(string), restype=ctypes.c_bool,
+               argtypes=(ctypes.c_void_p,)):
+        return m._to_str(value)
+    return f"<{m._to_str(m._send(value, 'className'))}>"
+
+
+def _count(array) -> int:
+    import ctypes
+    from thechatplace.ui import mac_a11y as m
+    return m._send(ctypes.c_void_p(array), "count", restype=ctypes.c_ulong) if array else 0
+
+
+def _at(array, index):
+    """``array[index]``, checked first: an index past the end would raise an
+    Objective-C exception through ctypes, ending the whole test run."""
+    import ctypes
+    from thechatplace.ui import mac_a11y as m
+    assert index < _count(array), f"asked for item {index} of {_count(array)}"
+    return ctypes.c_void_p(m._send(ctypes.c_void_p(array), "objectAtIndex:", index,
+                                   argtypes=(ctypes.c_ulong,)))
 
 
 def _ax_tree(element, depth=0, limit=4):
-    """[(depth, role, value, element)] for ``element``'s descendants."""
-    import ctypes
+    """Each of ``element``'s descendants: its depth, role, value, title,
+    description and role description, and the element."""
     from thechatplace.ui import mac_a11y as m
     found = []
     children = m._attribute(element, "AXChildren")
     if not children or depth >= limit:
         return found
-    for i in range(m._send(ctypes.c_void_p(children), "count", restype=ctypes.c_ulong)):
-        child = ctypes.c_void_p(m._send(ctypes.c_void_p(children), "objectAtIndex:", i,
-                                        argtypes=(ctypes.c_ulong,)))
-        found.append((depth, m._to_str(m._attribute(child, "AXRole")), _ax_value(child), child))
+    for i in range(_count(children)):
+        child = _at(children, i)
+        found.append({"depth": depth, "role": _ax_value(child, "AXRole"),
+                      "value": _ax_value(child), "title": _ax_value(child, "AXTitle"),
+                      "description": _ax_value(child, "AXDescription"),
+                      "roledescription": _ax_value(child, "AXRoleDescription"),
+                      "element": child})
         found += _ax_tree(child, depth + 1, limit)
     return found
 
 
-def _row(control, index):
-    """Row ``index`` of a checked list's table, as VoiceOver reaches it."""
-    import ctypes
+def _rows(control):
+    """The checked list's table rows, as VoiceOver reaches them."""
     from thechatplace.ui import mac_a11y as m
     view = m._target_view(control)
     assert view is not None, "no native table view for the list"
-    rows = m._send(view, "accessibilityRows")
-    assert rows, "the table has no accessibility rows"
-    return ctypes.c_void_p(m._send(ctypes.c_void_p(rows), "objectAtIndex:", index,
-                                   argtypes=(ctypes.c_ulong,)))
+    return view, m._send(view, "accessibilityRows")
 
 
 def _row_check(control, index):
-    """(checked as VoiceOver reads it, the row's text, everything under the row)."""
-    tree = _ax_tree(_row(control, index))
-    checks = [value for _d, role, value, _e in tree if role == "AXCheckBox"]
-    texts = [value for _d, role, value, _e in tree
-             if role in ("AXStaticText", "AXTextField", "AXCell") and isinstance(value, str)]
-    return (checks[0] if checks else None, texts[0] if texts else None,
-            [(d, role, value) for d, role, value, _e in tree])
+    """(checked as VoiceOver reads it, the row's text, the check box element,
+    a dump of everything under the row for the failure message)."""
+    _view, rows = _rows(control)
+    tree = _ax_tree(_at(rows, index))
+    checks = [node for node in tree if node["role"] == "AXCheckBox"]
+    texts = [node["value"] for node in tree
+             if node["role"] in ("AXStaticText", "AXTextField", "AXCell")
+             and isinstance(node["value"], str)]
+    texts += [node["title"] for node in checks if isinstance(node["title"], str)]
+    dump = [{k: v for k, v in node.items() if k != "element"} for node in tree]
+    return (checks[0]["value"] if checks else None, texts[0] if texts else None,
+            checks[0]["element"] if checks else None,
+            {"rows": _count(rows), "under row": dump})
 
 
-def _press_space(window):
-    """Space, sent through AppKit to the key window, as the keyboard does."""
+def _key_window_and_responder():
+    """(the key window's address, its first responder's address)."""
     import ctypes
-    from thechatplace.ui.mac_a11y import _nsstring, _runtime, _send
+    from thechatplace.ui.mac_a11y import _runtime, _send
+    app = ctypes.c_void_p(_send(_runtime().objc_getClass(b"NSApplication"),
+                                "sharedApplication"))
+    window = _send(app, "keyWindow")
+    responder = _send(ctypes.c_void_p(window), "firstResponder") if window else None
+    return window, responder
+
+
+def _press_space(control):
+    """Space, sent through AppKit to the key window, as the keyboard does.
+    The dialog has to be the key window with the table first responder, or
+    Space goes elsewhere and a failure would wrongly blame the list."""
+    import ctypes
+    from thechatplace.ui import mac_a11y as m
 
     class Point(ctypes.Structure):
         _fields_ = [("x", ctypes.c_double), ("y", ctypes.c_double)]
     vp, ul = ctypes.c_void_p, ctypes.c_ulong
-    objc = _runtime()
-    app = vp(_send(objc.objc_getClass(b"NSApplication"), "sharedApplication"))
-    number = _send(vp(window.GetHandle()), "window") if window else None
-    number = _send(vp(number), "windowNumber", restype=ctypes.c_long) if number else 0
-    text = _nsstring(" ")
+    view, _rows_ = _rows(control)
+    table_window = m._send(view, "window")
+    key_window, responder = _key_window_and_responder()
+    assert key_window == table_window and responder == view.value, (
+        "Space wouldn't reach the list: the dialog isn't the key window with the table "
+        f"first responder (key window {key_window}, the list's {table_window}; "
+        f"first responder {responder}, the table {view.value})")
+    objc = m._runtime()
+    app = vp(m._send(objc.objc_getClass(b"NSApplication"), "sharedApplication"))
+    number = m._send(vp(table_window), "windowNumber", restype=ctypes.c_long)
+    text = m._nsstring(" ")
     for kind in (10, 11):  # key down, then key up
-        event = _send(
+        event = m._send(
             objc.objc_getClass(b"NSEvent"),
             "keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:"
             "charactersIgnoringModifiers:isARepeat:keyCode:",
             kind, Point(0, 0), 0, 0.0, number, None, text, text, False, 49,
             argtypes=(ul, Point, ul, ctypes.c_double, ctypes.c_long, vp, vp, vp, ctypes.c_bool,
                       ctypes.c_ushort))
-        _send(app, "sendEvent:", vp(event), restype=None, argtypes=(vp,))
+        m._send(app, "sendEvent:", vp(event), restype=None, argtypes=(vp,))
+    fake_env.pump(lambda: False, timeout=0.3)
+
+
+def _ax_press(element):
+    """VO+Space on ``element``: VoiceOver's own way to tick a check box."""
+    import ctypes
+    from thechatplace.ui import mac_a11y as m
+    m._send(element, "accessibilityPerformAction:", ctypes.c_void_p(m._nsstring("AXPress")),
+            restype=None, argtypes=(ctypes.c_void_p,))
     fake_env.pump(lambda: False, timeout=0.3)
 
 
 def test_filter_sessions_checked_lists_read_and_change_with_voiceover(active):
-    """Each list reached and named, each row's checked state exposed, and
-    Space changing it, all read through the AX API as VoiceOver reads them
-    (#548): the Mac holds a release when a headline feature can't be used
-    with VoiceOver. On failure, what the row does expose is in the message."""
+    """Every list named, each row's checked state exposed, and both Space and
+    VoiceOver's own VO+Space (AXPress) changing it, read back through the AX
+    API as VoiceOver reads it, and seen by the dialog's count (#548): the Mac
+    holds a release when a headline feature can't be used with VoiceOver.
+    Every list is reached in the surface walk (ui_probe's filter-sessions);
+    this one is the AI list. On failure, what the row does expose is in the
+    message."""
     from thechatplace import session_filter as sf
     from thechatplace.sessions import DESKTOP, SessionInfo
     from thechatplace.ui import mac_a11y
@@ -435,15 +491,27 @@ def test_filter_sessions_checked_lists_read_and_change_with_voiceover(active):
         ai.SetFocus()
         element = _landed(None)
         assert element and element["role"] not in _NOWHERE, element
+        assert element["name"] == "AI" or element["role"] in ("AXRow", "AXCell", "AXCheckBox"), (
+            "VoiceOver isn't on the AI list", element)
         rows = [_row_check(ai, i) for i in range(3)]
-        assert [(check, text) for check, text, _tree in rows] == [
-            (1, "Claude"), (1, "Codex"), (0, "GitHub Copilot")], rows
+        assert [(check, text) for check, text, _e, _dump in rows] == [
+            (1, "Claude"), (1, "Codex"), (0, "GitHub Copilot")], [r[3] for r in rows]
+        count_before = dialog.count.GetValue()
         # Space on Claude, the selected row, as the keyboard sends it.
         _press_space(ai)
-        after, _text, tree = _row_check(ai, 0)
-        assert dialog.lists[sf.AI].is_checked(0) is False, (
-            "Space didn't change the row's check", tree)
-        assert after == 0, ("VoiceOver doesn't see the change", tree)
+        after, _text, _e, dump = _row_check(ai, 0)
+        assert dialog.lists[sf.AI].is_checked(0) is False, ("Space didn't change the check", dump)
+        assert after == 0, ("VoiceOver doesn't see Space's change", dump)
+        assert dialog.count.GetValue() != count_before, "the dialog didn't see Space's change"
+        # VO+Space on GitHub Copilot's check box.
+        _check, _text, copilot_box, dump = _row_check(ai, 2)
+        assert copilot_box is not None, ("no check box for VO+Space", dump)
+        count_before = dialog.count.GetValue()
+        _ax_press(copilot_box)
+        after, _text, _e, dump = _row_check(ai, 2)
+        assert after == 1 and dialog.lists[sf.AI].is_checked(2), (
+            "VO+Space didn't tick the row", dump)
+        assert dialog.count.GetValue() != count_before, "the dialog didn't see VO+Space's change"
     finally:
         dialog.Destroy()
         owner.Destroy()

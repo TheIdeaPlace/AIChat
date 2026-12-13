@@ -188,13 +188,15 @@ def set_description(window, text: str) -> bool:
     """Give `window` a description Orca reads after its name and role. True
     if it was applied. False, never an exception, off Linux or without a
     native widget."""
-    if not IS_LINUX or not text:
+    if not IS_LINUX:
         return False
     try:
         accessible = _accessible(window)
         if accessible is None:
             return False
-        _load()[1].atk_object_set_description(accessible, text.encode("utf-8"))
+        # Empty text clears it: a description that's no longer true, such as
+        # the session list's filter once cleared (#548), must go.
+        _load()[1].atk_object_set_description(accessible, (text or "").encode("utf-8"))
         return True
     except Exception:  # noqa: BLE001 - never break the window over a description
         return False

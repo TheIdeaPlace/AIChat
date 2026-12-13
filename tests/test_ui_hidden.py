@@ -8,6 +8,7 @@ import ctypes
 import dataclasses
 import json
 import os
+import sys
 import threading
 import time
 
@@ -3622,7 +3623,7 @@ def test_an_empty_session_list_reads_no_sessions_not_unknown(frame, monkeypatch)
     frame._set_session_search("")
     assert frame.session_list.GetCount() == 3
     assert accessible.GetName(1) == (wx.ACC_NOT_IMPLEMENTED, "")
-    # Naming the list again (its label follows the view) keeps the same accessible.
+    # Describing the list again (what the filter shows) keeps the same accessible.
     frame._update_list_description(1)
     assert frame.session_list.GetAccessible() is accessible
 
@@ -3873,7 +3874,7 @@ def _choose_filter(frame, monkeypatch, flt):
     frame.on_filter_sessions()
 
 
-def test_filter_sessions_filters_names_the_list_and_remembers(frame, env, monkeypatch):
+def test_filter_sessions_filters_describes_the_list_and_remembers(frame, env, monkeypatch):
     add_desktop(env, "local_z", "cli-z", "Old work", isArchived=True)
     frame.refresh_sessions(resort=True)
     settle(frame)
@@ -3936,6 +3937,17 @@ def _descriptions_when_rows_change(frame, monkeypatch):
     return seen
 
 
+def _platform_description(frame) -> str:
+    """The session list's description as each platform's screen readers get
+    it, not the app's own copy: MSAA on Windows, AXHelp on a Mac, ATK on Linux."""
+    from thechatplace.ui import gtk_a11y, mac_a11y
+    if sys.platform == "win32":
+        return frame.session_list.GetAccessible().GetDescription(0)[1] or ""
+    if sys.platform == "darwin":
+        return mac_a11y.get_help(frame.session_list) or ""
+    return gtk_a11y.get_description(frame.session_list) or ""
+
+
 def test_what_the_filter_shows_is_the_lists_description_not_its_name(frame, env, monkeypatch):
     """The name stays its label; the summary is the description, changed
     quietly on a refresh, and said once only when the filter changes (#548)."""
@@ -3943,13 +3955,23 @@ def test_what_the_filter_shows_is_the_lists_description_not_its_name(frame, env,
     show_view(frame, "needs")
     assert frame.session_list.GetName() == "Session list"
     assert frame.session_list_description == "needs you, 1 of 3"
+    assert _platform_description(frame) == "needs you, 1 of 3"
     spoken = len(env["feedback"])
+    interrupting = len(env["spoken"])
     add_desktop(env, "local_c", "cli-c", "Third", postTurnSummary={
         "status_category": "blocked", "needs_action": "Pick"})
     frame.refresh_sessions()
     settle(frame)
     assert frame.session_list_description == "needs you, 2 of 4"
-    assert len(env["feedback"]) == spoken  # a count changing by itself isn't said
+    assert _platform_description(frame) == "needs you, 2 of 4"
+    # A count changing by itself isn't said, in either kind of speech.
+    assert len(env["feedback"]) == spoken
+    assert not any("Showing" in str(said) for said in env["spoken"][interrupting:])
+    # Back to every chat: the description goes, on every platform (it
+    # couldn't be cleared on a Mac or Linux at first).
+    frame.on_clear_filter()
+    assert frame.session_list_description == ""
+    assert _platform_description(frame) == ""
 
 
 def test_find_changes_the_rows_before_its_dialog_closes(frame, env, monkeypatch):
@@ -4033,6 +4055,8 @@ def test_the_saved_filter_is_described_before_the_first_read_and_said_after(env)
         assert pump(lambda: not window._first_snapshot and window.session_list.GetCount() == 1)
         assert window.session_list_description == "needs you, 1 of 2"
         assert env["feedback"][-1] == "Showing needs you: 1 of 2 chats."
+        # The status bar keeps its whole line, not just what was said.
+        assert window._status_latest.startswith("2 sessions: 1 need you")
     finally:
         fake_env.close_frame(window)
 
@@ -4664,6 +4688,7 @@ def test_find_sessions_filters_by_text_and_escape_clears(frame, env, monkeypatch
     event.SetKeyCode(wx.WXK_ESCAPE)
     frame._on_char_hook(event)
     assert frame.session_list.GetCount() == 3 and frame.session_list_description == ""
+    assert _platform_description(frame) == ""  # cleared for screen readers too
 
 
 def test_find_sessions_works_with_a_view_and_says_nothing_found(frame, env, monkeypatch):

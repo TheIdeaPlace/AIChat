@@ -22,7 +22,7 @@ coming back here:
   that fits none of its items (a status that's unavailable, a type with no
   name yet) is still listed by default.
 - ``CATEGORIES`` is itself a list: a new category (Model, Folder) is one more
-  entry, and the dialog, the list's name, what's said and the saved filter
+  entry, and the dialog, the session list's description, what's said and the saved filter
   all follow it.
 
 Nothing here imports wx, so all of it is tested directly
@@ -359,7 +359,7 @@ def _categories_words(flt: SessionFilter, context: Context) -> List[str]:
 
 
 def describe(flt: SessionFilter, context: Context) -> str:
-    """The filter in words, for the list's name and what's said: "Claude or
+    """The filter in words, for the session list's description and what's said: "Claude or
     Codex, needs you". "" for a filter that narrows nothing beyond the
     default. A category is named only when something in it is cleared: by
     what's ticked when that's one or two items or no more than what isn't,
@@ -372,7 +372,7 @@ def describe(flt: SessionFilter, context: Context) -> str:
 
 
 def left_out(sessions: Iterable[SessionInfo], flt: SessionFilter) -> str:
-    """What Show leaves out, as the list's name says it: "357 archived or
+    """What Show leaves out, as the session list's description says it: "357 archived or
     hidden not shown", "" when it leaves out none. Only archived and hidden
     chats are counted: they're what looked lost (#542)."""
     cleared = flt.cleared_in(SHOW) & {ARCHIVED, HIDDEN}
@@ -385,7 +385,7 @@ def left_out(sessions: Iterable[SessionInfo], flt: SessionFilter) -> str:
 
 def summary(flt: SessionFilter, context: Context, shown: int, matching: str = "") -> str:
     """"Claude or Codex, needs you, 5 of 369, 357 archived or hidden not
-    shown": what follows "Session list" in its name, and "Showing" when
+    shown": the session list's description, and after "Showing" when
     it's said. ``matching`` is Ctrl+F's text, if any. "" when the list shows
     everything it can and leaves nothing out."""
     total = len(context.sessions)
