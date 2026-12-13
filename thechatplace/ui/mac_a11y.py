@@ -170,22 +170,24 @@ def set_label(window, label: str) -> bool:
         return False
 
 
-def set_help(window, text: str, or_none: bool = False) -> bool:
+def set_help(window, text: str) -> bool:
     """Give `window` help VoiceOver reads after its name, after a pause, as
     the hint it reads for an AppKit control. True if it was applied.
 
     VoiceOver reads a window's title and the focused control, never the
     text beside it, where JAWS and NVDA read a dialog's text as it opens:
     "Use usage credits?" starts on Cancel, so its question is Cancel's help
-    on a Mac (#722). ``or_none``: an empty ``text`` takes the help away (a
-    list whose state has nothing to say); otherwise it's left as it is."""
-    if not IS_MACOS or not (text or or_none):
+    on a Mac (#722)."""
+    if not IS_MACOS:
         return False
     try:
         view = _target_view(window)
         if view is None or not _responds(view, "setAccessibilityHelp:"):
             return False
-        _send(view, "setAccessibilityHelp:", ctypes.c_void_p(_nsstring(text)),
+        # Empty text clears it (nil): a description that's no longer true,
+        # such as the session list's filter once cleared (#548), must go.
+        _send(view, "setAccessibilityHelp:",
+              ctypes.c_void_p(_nsstring(text) if text else None),
               argtypes=(ctypes.c_void_p,))
         return True
     except Exception:  # noqa: BLE001 - never break the window over a hint

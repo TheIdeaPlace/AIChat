@@ -109,7 +109,8 @@ class SessionInfo:
     detail: str = ""            # needs_action text, error, etc.
     permission_mode: str = ""
     unread: bool = False
-    #: The desktop app archived it (shown only in the Archived view, #32).
+    #: Its app archived it (listed only when the filter's Show includes
+    #: Archived, #32, #548).
     archived: bool = False
     #: On Remote Control (claude.ai). For a desktop app session: the desktop
     #: app has linked it. For one of The Chat Place's own, set by the window
@@ -118,7 +119,8 @@ class SessionInfo:
     remote: bool = False
     #: Chat Place groups it's in (#31), set by the window, read in its row.
     groups: tuple = ()
-    #: Hidden with Session, Hide Session: only in the Hidden view.
+    #: Hidden with Session, Hide Session: listed only when the filter's Show
+    #: includes Hidden (#548).
     hidden: bool = False
     #: A desktop app Cowork session (#91) rather than a Code one.
     cowork: bool = False
@@ -141,8 +143,8 @@ class SessionInfo:
     #: What the Provider column says when it isn't the provider's own name:
     #: "Claude + Codex" for an agent conversation (#248).
     provider_label: str = ""
-    #: An agent conversation's members' providers, so View, Show Sessions,
-    #: Claude Chats (or Codex Chats) lists it too.
+    #: An agent conversation's members' providers, so the filter's AI list
+    #: counts it as each of theirs (#548).
     member_providers: tuple = ()
     #: A Codex chat's model provider as Codex lists it ("openai" for
     #: ChatGPT), "" when not known (#644). A chat made under another
@@ -475,117 +477,8 @@ SORT_SPOKEN = {SORT_STATUS: "by status", SORT_NEWEST: "newest first",
                SORT_FOLDER: "by folder"}
 
 
-#: Which sessions the list shows (View, Show, #32): (value, menu label). A
-#: group's view is "group:<name>".
-VIEW_ALL = "all"
-VIEW_ACTIVE = "active"
-VIEW_NEEDS_YOU = "needs"
-#: By status (#134), as well as Needs You above.
-VIEW_WORKING = "working"
-VIEW_NEW_REPLY = "new_reply"
-VIEW_IDLE = "idle"
-VIEW_DESKTOP = "desktop"
-VIEW_COWORK = "cowork"
-VIEW_OWN = "own"
-VIEW_TERMINAL = "terminal"
-VIEW_REMOTE = "remote"
-VIEW_UNGROUPED = "ungrouped"
-VIEW_ARCHIVED = "archived"
-VIEW_HIDDEN = "hidden"
-VIEW_CLAUDE = "provider:claude"
-VIEW_CODEX = "provider:codex"
-VIEW_COPILOT = "provider:copilot"
-GROUP_VIEW_PREFIX = "group:"
-VIEWS = [
-    (VIEW_ALL, "&All Sessions"),
-    (VIEW_ACTIVE, "Needs You or &Working"),
-    (VIEW_NEEDS_YOU, "&Needs You"),
-    (VIEW_WORKING, "Wor&king"),
-    (VIEW_NEW_REPLY, "With a New Re&ply"),
-    (VIEW_IDLE, "&Idle"),
-    (VIEW_DESKTOP, "&Desktop App Sessions"),
-    (VIEW_COWORK, "C&owork Sessions"),
-    (VIEW_OWN, "&Chat Place Sessions"),
-    (VIEW_TERMINAL, "&Terminal Sessions"),
-    (VIEW_REMOTE, "&Remote Control Sessions"),
-    (VIEW_UNGROUPED, "&Ungrouped"),
-    (VIEW_CLAUDE, "C&laude Chats"),
-    (VIEW_CODEX, "Code&x Chats"),
-    (VIEW_COPILOT, "&GitHub Copilot Chats"),
-    (VIEW_ARCHIVED, "Archi&ved"),
-    (VIEW_HIDDEN, "&Hidden"),
-]
-#: Said and shown in the list's name: "showing needs you or working".
-VIEW_SPOKEN = {VIEW_CLAUDE: "Claude chats", VIEW_CODEX: "Codex chats",
-               VIEW_COPILOT: "GitHub Copilot chats",
-               VIEW_ALL: "all sessions", VIEW_ACTIVE: "needs you or working",
-               VIEW_NEEDS_YOU: "needs you", VIEW_WORKING: "working sessions",
-               VIEW_NEW_REPLY: "sessions with a new reply", VIEW_IDLE: "idle sessions",
-               VIEW_DESKTOP: "desktop app sessions",
-               VIEW_COWORK: "Cowork sessions",
-               VIEW_OWN: "Chat Place sessions", VIEW_TERMINAL: "terminal sessions",
-               VIEW_REMOTE: "Remote Control sessions",
-               VIEW_UNGROUPED: "ungrouped sessions",
-               VIEW_ARCHIVED: "archived sessions", VIEW_HIDDEN: "hidden sessions"}
-
-
-def group_view(name: str) -> str:
-    return GROUP_VIEW_PREFIX + name
-
-
-def view_spoken(view: str) -> str:
-    if view.startswith(GROUP_VIEW_PREFIX):
-        return f"group {view[len(GROUP_VIEW_PREFIX):]}"
-    return VIEW_SPOKEN.get(view, VIEW_SPOKEN[VIEW_ALL])
-
-
-def in_view(info: SessionInfo, view: str) -> bool:
-    """Whether the list shows ``info`` in ``view``. Archived sessions are only
-    in the Archived view (and in a group they were put in). Hidden sessions
-    are only in the Hidden view."""
-    if view == VIEW_HIDDEN:
-        return info.hidden
-    if info.hidden:
-        return False
-    if view.startswith(GROUP_VIEW_PREFIX):
-        return view[len(GROUP_VIEW_PREFIX):] in info.groups
-    if view == VIEW_ARCHIVED:
-        return info.archived
-    if info.archived:
-        return False
-    if view in (VIEW_CLAUDE, VIEW_CODEX, VIEW_COPILOT):
-        wanted = view.removeprefix("provider:")
-        return (info.provider == wanted or wanted in info.member_providers
-                or wanted == 'codex' and info.provider == 'codex-api')
-    if view == VIEW_ACTIVE:
-        return info.state in (NEEDS_YOU, WORKING)
-    if view == VIEW_NEEDS_YOU:
-        return info.state == NEEDS_YOU
-    if view == VIEW_WORKING:
-        return info.state == WORKING
-    if view == VIEW_NEW_REPLY:
-        return info.unread
-    if view == VIEW_IDLE:
-        if info.state == STATUS_UNAVAILABLE:
-            return False
-        return (info.state == IDLE if info.provider != "claude"
-                else info.state not in (NEEDS_YOU, WORKING))
-    if view == VIEW_DESKTOP:
-        return info.source == DESKTOP or info.kept_from == DESKTOP
-    if view == VIEW_COWORK:
-        return info.cowork
-    if view == VIEW_OWN:
-        return info.is_own or info.kept_from == OWN
-    if view == VIEW_TERMINAL:
-        return info.is_terminal or info.kept_from == TERMINAL
-    if view == VIEW_REMOTE:
-        return info.remote
-    if view == VIEW_UNGROUPED:
-        # In none of your groups or the desktop app's: what still needs
-        # filing. ``groups`` is filled in by the window before this is asked;
-        # with groups.json unreadable, your own groups count as none.
-        return not info.groups
-    return True
+#: Which sessions the list shows is ``session_filter`` (#548), which replaced
+#: the views of View, Show Sessions (#32).
 
 
 def sort_sessions(sessions: Iterable[SessionInfo],
@@ -761,7 +654,8 @@ def load_desktop_sessions(directory: Optional[Path] = None,
                           alive=platform_paths.pid_alive,
                           started=platform_paths.process_start) -> DesktopLoadResult:
     """The desktop app's sessions, Code and Cowork (#91). Archived ones are
-    left out unless ``include_archived`` (the list's Archived view, #32); they
+    left out unless ``include_archived`` (the list has them all, for its
+    filter's Show, #32, #548); they
     come with ``archived`` set. When ``directory`` is given (a test), Cowork
     sessions are read only from ``cowork_directory``."""
     if directory:

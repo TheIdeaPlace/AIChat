@@ -13,7 +13,8 @@ from thechatplace.sessions import (DEFAULT_EXPRESS_FIELDS, EXPRESS_FIELD_IDS, FI
                                    FIELD_IDS, FIELD_LAST_MESSAGE, FIELD_LAST_REPLY,
                                    FIELD_PROVIDER, FIELD_STATUS,
                                    FIELD_TITLE, IDLE, OWN, WORKING, SessionInfo,
-                                   clean_express_fields, in_view)
+                                   clean_express_fields)
+from old_views import in_view
 from thechatplace.speech import (EXPRESS_COUNT_DEFAULT, EXPRESS_COUNT_MAX, SpeechSettings)
 from thechatplace.transcript import ASSISTANT, LastMessages
 from thechatplace.ui_text import LAST_MESSAGE_LIMIT, REPLY_LIMIT

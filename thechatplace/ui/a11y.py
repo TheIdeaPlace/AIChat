@@ -666,13 +666,19 @@ def _list_accessible(listbox: wx.ListBox):
 
 
 def set_list_description(listbox: wx.ListBox, text: str) -> None:
-    """A hint for ``listbox`` ("Delete removes one") as its description, read
-    after its name and role, so the name stays its label, as a native list's
-    is (bld13's acceptance test): MSAA's accDescription on Windows, AXHelp on
-    a Mac, the ATK description on Linux. A count or the current value is
-    never put here: the screen reader says those for a list itself."""
+    """A description for ``listbox``, read after its name and role, so the
+    name stays its label, as a native list's is (bld13's acceptance test): a
+    hint ("Delete removes one"), or what a filter lets through ("Codex, needs
+    you, 3 of 369", the session list's, #548), which the list itself can't
+    say. Never the list's own count of rows or its current row: the screen
+    reader says those. MSAA's accDescription on Windows, AXHelp on a Mac, the
+    ATK description on Linux. Empty text clears it. On Linux it's never set
+    to what it already is: ATK reports every set as a change, and Orca may
+    say a change for the control you're on. ``set_list_state`` ends here too."""
+    text = text or ""
     if gtk_a11y.IS_LINUX:
-        gtk_a11y.set_description(listbox, text)
+        if (gtk_a11y.get_description(listbox) or "") != text:
+            gtk_a11y.set_description(listbox, text)
         return
     if mac_a11y.IS_MACOS:
         mac_a11y.set_help(listbox, text)
@@ -684,44 +690,29 @@ def set_list_description(listbox: wx.ListBox, text: str) -> None:
 
 def set_list_state(listbox: wx.ListBox, text: str, new_context: bool = False) -> None:
     """What ``listbox`` is showing just now ("working, on Opus"; "done") as
-    its description, so its name stays its label and never changes under
-    you (#870): on screen, in speech or on a braille display. The same
-    places as ``set_list_description``: MSAA's accDescription on Windows,
-    AXHelp on a Mac, the ATK description on Linux. It may change at any time,
-    and nothing is told of the change: no event, nothing spoken. A screen
-    reader can read it on arriving in the list, or when asked.
+    its description (``set_list_description``), so its name stays its label
+    and never changes under you (#870): on screen, in speech or on a braille
+    display. It may change at any time, and nothing is told of the change: no
+    event, nothing spoken. A screen reader can read it on arriving in the
+    list, or when asked.
 
     On Linux ATK tells Orca of a new description itself, and Orca may say it
-    for the control you're on, so there it's made while the list hasn't the
-    focus, and as focus arrives. ``new_context``: the list is now another
-    chat's (its name changed too), so it's made at once even with you in the
-    list: Go to Express and back, and a chat opened from Express, never move
-    the focus, and the last chat's state would stay. Never set to what it
-    already is, which ATK would report as a change all the same."""
+    for the control you're on, so there a change waits while the list has the
+    focus, and is made as focus next arrives. ``new_context``: the list is
+    now another chat's (its name changed too), so it's made at once even with
+    you in the list: Go to Express and back, and a chat opened from Express,
+    never move the focus, and the last chat's state would stay."""
     first = not hasattr(listbox, "_hub_list_state")
     listbox._hub_list_state = text
     if gtk_a11y.IS_LINUX:
         if first:
             def arriving(event):
                 event.Skip()
-                _describe_list_state(listbox)
+                set_list_description(listbox, listbox._hub_list_state)
             listbox.Bind(wx.EVT_SET_FOCUS, arriving)
-        if new_context or wx.Window.FindFocus() is not listbox:
-            _describe_list_state(listbox)
-        return
-    if mac_a11y.IS_MACOS:
-        mac_a11y.set_help(listbox, text, or_none=True)
-        return
-    accessible = _list_accessible(listbox)
-    if accessible is not None:
-        accessible._description = text
-
-
-def _describe_list_state(listbox: wx.ListBox) -> None:
-    """Linux: the list's state as its ATK description, if it isn't already."""
-    text = listbox._hub_list_state
-    if (gtk_a11y.get_description(listbox) or "") != text:
-        gtk_a11y.set_description(listbox, text, or_none=True)
+        if not new_context and wx.Window.FindFocus() is listbox:
+            return
+    set_list_description(listbox, text)
 
 
 def list_state(listbox: wx.ListBox) -> str:

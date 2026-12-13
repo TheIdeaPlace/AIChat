@@ -45,7 +45,7 @@ def test_stock_items_are_the_ones_a_mac_moves_into_its_app_menu():
 
 def test_the_dynamic_submenus_are_named_and_empty():
     named = {m.id: m for m in commands.walk() if isinstance(m, Menu) and m.id}
-    assert set(named) == {"sort_sessions", "show_sessions", "sort_express"}
+    assert set(named) == {"sort_sessions", "sort_express"}
     assert all(not m.items for m in named.values())
 
 
@@ -158,6 +158,8 @@ GOLDEN = [
     ('View', '---'),
     ('View', 'S&ort Sessions'),
     ('View', 'S&how Sessions'),
+    ('View > Show Sessions', '&Filter Sessions...\tCtrl+Shift+V'),
+    ('View > Show Sessions', '&Clear Filter'),
     ('View', 'Session List &Columns...'),
     ('View', 'Message List Col&umns...'),
     ('View', 'E&xpress'),
