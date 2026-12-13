@@ -147,8 +147,8 @@ class SessionToolsHost:
         except OSError as exc:
             return f"The Chat Place couldn't save your hidden sessions: {exc}"
         if info.key in self._list_keys:
-            # The name first, before the row goes and the selection moves (#548).
-            self._rename_before_removing(info.key)
+            # The list's description without it (#548).
+            self._describe_before_removing(info.key)
             index = self.session_list.GetSelection()
             selected = (self._list_keys[index]
                         if 0 <= index < len(self._list_keys) else None)

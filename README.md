@@ -81,11 +81,13 @@ too).
   own (Delete). Archived and hidden sessions are listed only when ticked under Show, in a group
   as anywhere else. Enter keeps the choices, even from a list, and Escape cancels. After OK
   you're in the session list on its first session, and you hear what it shows ("Showing Claude
-  or Codex, needs you: 5 of 369 chats, 357 archived or hidden not shown."). The list's name says
-  what it shows and what it leaves out ("Session list, Codex, needs you, 3 of 369, 357 archived
-  or hidden not shown"; with the first filter, "Session list, 12 of 369, 357 archived or hidden
-  not shown"), and is just "Session list" when nothing is left out. Ctrl+F narrows whatever the
-  filter shows ("matching …" after the filter's words), and Escape clears only the Ctrl+F text.
+  or Codex, needs you: 5 of 369 chats, 357 archived or hidden not shown."). The list's name stays
+  "Session list"; its description says what it shows and what it leaves out ("Codex, needs you,
+  3 of 369, 357 archived or hidden not shown"; with the first filter, "12 of 369, 357 archived
+  or hidden not shown"; none when nothing is left out). A count changing by itself changes the
+  description quietly. A saved filter other than the first is said once at start-up, and opening
+  a chat the filter leaves out says what was added and what's shown. Ctrl+F narrows whatever the
+  filter shows ("matching …" in the description), and Escape clears only the Ctrl+F text.
   The filter is remembered. It remembers what you cleared, so a new AI, type or group starts
   ticked; if a group the filter was showing by itself is deleted, it goes back to every group and
   the status bar says so once. A view chosen in an older release becomes the matching filter the
@@ -410,7 +412,7 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
 
 - **Find** (Ctrl+F, View, Find). In the session list it asks for some text and shows only
   sessions whose title, folder or "needs you" note contains it, within what the filter shows; the
-  list's name says so ("Session list, matching \"build\", 3 of 139") and Escape shows them
+  list's description says so ("matching \"build\", 3 of 139") and Escape shows them
   all again. In the messages it finds the next message containing the text, searching each
   message's whole text, not just what its row shows; F3 and Shift+F3 find the next and
   previous, going round from the other end when they reach one (and saying so).

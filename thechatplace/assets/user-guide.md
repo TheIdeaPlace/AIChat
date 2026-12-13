@@ -929,8 +929,8 @@ newest first. The list refreshes itself every few seconds. While you're in it, r
 they are, so nothing moves under you; F5 puts the list back in order.
 
 To find one chat among many, press **Ctrl+F** in the list and type part of its title, its
-folder or what it needs. The list shows only the matches, and its name says so ("Session list,
-matching "build", 3 of 139"). Escape shows them all again.
+folder or what it needs. The list shows only the matches, you hear how many, and the list's
+description says so ("matching "build", 3 of 139"). Escape shows them all again.
 
 ### Loading it
 
@@ -3116,11 +3116,15 @@ anywhere else, and their lines say "archived" or "hidden".
 
 After OK you're in the session list on its first chat, and you hear what it shows, such as
 "Showing Claude or Codex, needs you: 5 of 369 chats, 357 archived or hidden not shown." The
-list's name says the same while you're in it: "Session list, Codex, needs you, 3 of 369, 357
-archived or hidden not shown". With the first filter, and some chats archived or hidden, it's
-"Session list, 12 of 369, 357 archived or hidden not shown". When nothing is left out, it's just
-"Session list". Ctrl+F in the list narrows whatever the filter shows, and the name adds
-"matching" and your words. Escape in the list clears only the Ctrl+F text, not the filter.
+list's name stays "Session list". What it shows is its description, which screen readers
+read after the name, such as "Codex, needs you, 3 of 369, 357 archived or hidden not shown".
+With the first filter, and some chats archived or hidden, it's "12 of 369, 357 archived or
+hidden not shown", and when nothing is left out there's no description. Counts that change by
+themselves, as chats come and go, change the description without being said. A saved filter
+other than the first one is said once when The Chat Place starts, and opening a chat the filter
+leaves out says what was added and what's shown now. Ctrl+F in the list narrows whatever the
+filter shows, and the description adds "matching" and your words. Escape in the list clears
+only the Ctrl+F text, not the filter.
 
 The filter is remembered when you restart. A new AI, session type or group you haven't seen yet
 starts ticked, even if you cleared others. If you were showing one group by itself and delete
@@ -3810,8 +3814,8 @@ causes it and what to do.
 
 ### Chats and the list
 
-**I don't see a chat I expected.** The list's name says what the filter shows and what it
-leaves out, such as "Session list, Codex, 3 of 369, 357 archived or hidden not shown".
+**I don't see a chat I expected.** The session list's description says what the filter shows
+and what it leaves out, such as "Codex, 3 of 369, 357 archived or hidden not shown".
 View, Show Sessions, Clear Filter (Alt+V, H, C) shows every chat that isn't archived or hidden;
 for those, tick Archived or Hidden under Show in Filter Sessions (Ctrl+Shift+V). A Find (Ctrl+F)
 also narrows the list; Escape in the list clears it. F5 refreshes the list at once. Only supported local chats are

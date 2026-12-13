@@ -114,9 +114,9 @@ class SessionFilterDialog(wx.Dialog):
     did, since pressing a button otherwise says nothing). After OK,
     ``result`` is the filter chosen. ``apply(flt)``, if given, is called with
     it before the dialog closes, so the window behind is already right when
-    Windows gives it the focus back: changed after, JAWS read the session
-    list's old name and an old chat, as it does Windows' own controls in the
-    same order (bld02's acceptance test)."""
+    Windows gives it the focus back: changed after, JAWS read an old chat,
+    as it does Windows' own controls in the same order (bld02's acceptance
+    test)."""
 
     def __init__(self, parent, flt: sf.SessionFilter, context: sf.Context,
                  say: Optional[Callable[[str], None]] = None,

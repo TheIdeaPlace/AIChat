@@ -331,6 +331,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # old group view needs every group's name, the desktop app's too.
         self._filter: Optional[sf.SessionFilter] = sf.SessionFilter.from_json(
             self.speech.session_filter)
+        #: The session list's description as last set (``_update_list_description``).
+        self.session_list_description = ""
         self._codex_states = {}
         self._codex_drafts = {}
         self._long_message_files = {}  # key -> {temp path: entry} (#625)
@@ -586,9 +588,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
 
         self._build_menu()
         self._build_ui()
-        # The saved filter in the list's name from the start, before the list
-        # can take focus (#548): JAWS read the name it had then, without it.
-        self._update_list_label(0)
+        # The saved filter in the list's description from the start (#548).
+        self._update_list_description(0)
         self._build_status_bar()
         icon = platform_paths.app_icon_path()
         if icon.is_file():
@@ -1504,6 +1505,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 text += f" {names} discovery unavailable; listed chats may be out of date."
             if force and not first:
                 self._feedback(text)  # F5: Kelly asked
+            elif first and not flt.is_default:
+                # A saved filter is said once at start-up, so a list that
+                # leaves chats out says so (#548); the list's name doesn't.
+                self._status(text)
+                self._feedback(sf.said(flt, sf.Context(snap.sessions, self._group_names()),
+                                       len(shown)))
             else:
                 self._status(text)
         if first and self._pending_link is not None:
@@ -1522,12 +1529,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if it's open, from the same sessions (``let_go``: F5 or Refresh,
         ``_express_shown``).
 
-        The list's name is changed first, before any row or selection: a
-        screen reader that's told of a new row or of focus reads the name
-        as it is then. Changed after, JAWS read the name from before every
-        change, as it does Windows' own label and list in that order (#548,
-        bld02's and bld03's acceptance tests)."""
-        self._update_list_label(len(sessions))
+        The list's description, what the filter shows, follows the rows
+        (#548)."""
+        self._update_list_description(len(sessions))
         rows = self._with_express_row(sessions)
         if keep_order and rows and rows[0].key == EXPRESS_KEY and (
                 EXPRESS_KEY not in self._list_keys[:1]):
@@ -1954,14 +1958,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._leave_list(info, refocus=was_loaded, deleted=True)
         self._feedback(f"Deleted {info.title}." if removed else f"{info.title} was already gone.")
 
-    def _rename_before_removing(self, key: str, deleted: bool = False) -> None:
-        """The list's name as it will be once row ``key`` is gone, set before
-        the row goes and the selection moves (see _update_session_list): JAWS
-        read the count from before (bld03). Every removal of one row goes
-        through here. A hidden chat still counts, among those not shown; one
-        ``deleted`` for good doesn't."""
+    def _describe_before_removing(self, key: str, deleted: bool = False) -> None:
+        """The list's description as it will be once row ``key`` is gone
+        (#548): every removal of one row goes through here, so the count in
+        it doesn't wait for the next read of the chats. A hidden chat still
+        counts, among those not shown; one ``deleted`` for good doesn't."""
         left = sum(1 for k in self._list_keys if k not in (EXPRESS_KEY, key))
-        self._update_list_label(left, without=key if deleted else None)
+        self._update_list_description(left, without=key if deleted else None)
 
     def _leave_list(self, info: SessionInfo, refocus: bool = False, deleted: bool = False):
         """``info`` leaves the list: the neighbour moves into its row, and if
@@ -1974,7 +1977,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             refocus = True
         index = self._list_keys.index(info.key) if info.key in self._list_keys else -1
         if index >= 0:
-            self._rename_before_removing(info.key, deleted=deleted)
+            self._describe_before_removing(info.key, deleted=deleted)
             selected = self.session_list.GetSelection()
             self.session_list.Delete(index)
             del self._list_keys[index]
@@ -4861,9 +4864,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             added = []
             if not sf.matches(info, flt):
                 flt, added = sf.widen_to_show(flt, info, self._filter_context())
-            self._apply_filter(flt)
+            shown = self._apply_filter(flt)
             if added:
-                self._feedback(f"Including {sf.and_list(added, 'and')}, to show {info.title}.")
+                # What changed, then the filter now, said once: the list's
+                # description changes quietly (#548).
+                self._feedback(f"Including {sf.and_list(added, 'and')}, to show {info.title}. "
+                               + sf.said(flt, self._filter_context(), len(shown)))
             elif searching:
                 self._feedback(f"Showing every session the filter shows, to show {info.title}.")
         if info.key in self._list_keys:
@@ -7970,15 +7976,17 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         kind = " Cowork" if info.cowork else " terminal" if info.is_terminal else ""
         return f"{info.title} {info.repo} {info.detail}{kind}".casefold()
 
-    def _update_list_label(self, shown: int, without: Optional[str] = None):
-        """The list's label, and so its name, says what the filter shows and
-        what it leaves out (#548): "Session list, Codex, needs you, 3 of 369,
-        357 archived or hidden not shown". Just "Session list" when it shows
-        every chat there is. Before the first read of the chats, just what the
-        filter is ("Session list, needs you"), so the name is right when the
-        list first takes focus (bld03's acceptance test). ``without``: a
-        session's key that's gone from the list but not yet from the last
-        read (one just deleted)."""
+    def _update_list_description(self, shown: int, without: Optional[str] = None):
+        """The list's description says what the filter shows and what it
+        leaves out (#548): "Codex, needs you, 3 of 369, 357 archived or hidden
+        not shown"; "" when it shows every chat there is. The list's name stays
+        its label, "Session list": what it shows is content, not its name.
+        The description is read after the name and role, and it changes
+        quietly: what's said when the filter changes is ``sf.said``, spoken
+        once by whatever changed it. Before the first read of the chats, just
+        what the filter is ("needs you"). ``without``: a session's key that's
+        gone from the list but not yet from the last read (one just
+        deleted)."""
         context = self._filter_context()
         if without is not None:
             context.sessions = [s for s in context.sessions if s.key != without]
@@ -7995,15 +8003,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         else:
             rest = sf.summary(self._current_filter(), context, shown,
                               matching=self._session_search)
-        rest = f", {rest}" if rest else ""
-        label = "Session list" + rest
-        # Alt+L stays on "list" whatever follows it.
-        shown_label = "Session &list" + rest.replace("&", "&&") + ":"
-        if self.sessions_label.GetLabel() != shown_label:
-            self.sessions_label.SetLabel(shown_label)
-            set_accessible_name(self.session_list, label)
+        if rest != self.session_list_description:
+            self.session_list_description = rest
+            set_list_description(self.session_list, rest)
         if not shown:
-            # Set with the name, before the rows: the list is about to be empty.
+            # Set before the rows go: the list is about to be empty.
             set_empty_list_text(self.session_list, self._empty_list_text(context))
 
     def _empty_list_text(self, context: sf.Context) -> str:
@@ -8027,8 +8031,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         shown = []
 
         def apply(chosen):
-            # While the dialog is still up, so the list, its name and the row
-            # on the first chat are already right when focus comes back to it.
+            # While the dialog is still up, so the rows, and the selection on
+            # the first chat, are right when focus comes back to the list:
+            # changed after, JAWS read an old chat (bld02).
             shown[:] = self._apply_filter(chosen)
             # The first chat, not Express's row above it (#737).
             first = next((i for i, key in enumerate(self._list_keys) if key != EXPRESS_KEY),
@@ -8113,9 +8118,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         applied = {}
 
         def apply(text):
-            # The list and its name changed while the dialog is still up, so
-            # they're right when focus comes back to the list (as OK in Filter
-            # Sessions does): changed after, JAWS read the name from before.
+            # The rows changed while the dialog is still up, so they're right
+            # when focus comes back to the list, as OK in Filter Sessions does.
             applied[text] = self._apply_session_search(text)
 
         text = self._ask_text("Find Sessions", "Show sessions whose title, folder or what they "
