@@ -6217,10 +6217,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             current = self.store.get(info.cli_session_id, provider="muse")
             if state["stopped"]:
                 return  # stopped: given back already
-            if current is None:
-                # Gone meanwhile: there's no reply box to give it back to.
+            if current is None or info.key in self._codex_deleting:
+                # Gone, or going, meanwhile: there's no reply box to give it
+                # back to, as Send refuses a chat being deleted (#701).
                 self._sound(sound_events.NOT_SENT, info.key)
-                self._feedback("Your message with images wasn't sent, as its chat is gone.")
+                self._feedback("Your message with images wasn't sent, as its chat is gone."
+                               if current is None else
+                               "Your message with images wasn't sent, as its chat is being deleted.")
                 return
             if error:
                 refuse_back(message)
@@ -6285,23 +6288,25 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if running:
             wait(running, timeout=IMAGE_CLOSE_WAIT)
 
-    def _stop_readying(self, key, quiet=False) -> bool:
+    def _stop_readying(self, key, quiet=False):
         """Stop a Muse Code message whose images are still being readied:
         nothing has gone, so it's kept from going and given back now. Said
-        here, or (``quiet``) with the turn's own Stop (#701)."""
+        here, or (``quiet``) with the turn's own Stop, which says the note
+        returned (attachments left out, if any; "" else). None when there was
+        nothing being readied (#701)."""
         state = self._codex_readying.get(key)
         if state is None:  # none, or stopped already (it's ended then)
-            return False
+            return None
         state["stopped"] = True
         state["cancel"].set()  # no more shrinking for it (#701)
         # Ended now, not when the worker finishes: sending again isn't
         # refused as still readying, nor the status left saying so (#701).
         self._end_readying(key, state)
-        self._restore_codex_text(key, (state["typed"],))
-        note = self._give_back_attachments(key, state["attached"])
+        note = self._give_back_refused(key, state["typed"], state["attached"])
         if not quiet:
+            self._sound(sound_events.NOT_SENT, key)  # as every refusal (#701)
             self._feedback("Not sent, as you pressed Stop. It's back in the reply box." + note)
-        return True
+        return note
 
     def _add_attachments(self, session_id: str, paths: List[str]):
         current = self._attachments.setdefault(session_id, [])
@@ -6326,7 +6331,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 facts = every.get(session_id, {})
                 # A chat with nothing attached keeps nothing: Muse Code chats
                 # aren't deleted here, so this is how theirs go (#701).
-                for other in [k for k in every if k != session_id and not self._attachments.get(k)]:
+                for other in [k for k in every if k != session_id and not self._attachments.get(k)
+                              and not self._codex_send_pending.get(k)]:  # its may come back
                     del every[other]
                 facts = every[session_id] = {p: facts[p] for p in current if p in facts}
                 note = too_large_note(current, self.reply_text.GetValue(), image_shrink.can_shrink,

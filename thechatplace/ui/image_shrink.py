@@ -53,6 +53,47 @@ def _flatten(image):
     return white
 
 
+def _dimensions(path: str):
+    """(width, height) from a PNG, JPEG or WebP file's header, without
+    decoding it, or None if it isn't one of those or can't be told (#701)."""
+    import struct
+    try:
+        with open(path, "rb") as file:
+            head = file.read(64)
+            if head[:8] == b"\x89PNG\r\n\x1a\n" and head[12:16] == b"IHDR":
+                return struct.unpack(">II", head[16:24])
+            if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+                chunk = head[12:16]
+                if chunk == b"VP8X":
+                    return (1 + int.from_bytes(head[24:27], "little"),
+                            1 + int.from_bytes(head[27:30], "little"))
+                if chunk == b"VP8 ":
+                    width, height = struct.unpack("<HH", head[26:30])
+                    return width & 0x3FFF, height & 0x3FFF
+                if chunk == b"VP8L":
+                    bits = int.from_bytes(head[21:25], "little")
+                    return 1 + (bits & 0x3FFF), 1 + ((bits >> 14) & 0x3FFF)
+                return None
+            if head[:2] != b"\xff\xd8":
+                return None
+            file.seek(2)
+            while True:
+                marker = file.read(4)
+                if len(marker) < 4 or marker[0] != 0xFF:
+                    return None
+                length = struct.unpack(">H", marker[2:4])[0]
+                if marker[1] in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7,
+                                 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
+                    frame = file.read(5)
+                    if len(frame) < 5:
+                        return None
+                    height, width = struct.unpack(">HH", frame[1:5])
+                    return width, height
+                file.seek(length - 2, 1)
+    except (OSError, struct.error):
+        return None
+
+
 def _load(path: str):
     """The image at ``path``, flattened onto white, or None if it can't be
     read."""
@@ -105,7 +146,12 @@ class Shrinker:
         if path in self._images:
             self._images.move_to_end(path)
         else:
-            self._images[path] = _load(path)
+            size = _dimensions(path)
+            # One image past the whole budget is never decoded (a 30,000-
+            # pixel page capture is gigabytes): it goes for Muse Code to
+            # read instead (#701).
+            too_big = size is not None and size[0] * size[1] > self._max_pixels
+            self._images[path] = None if too_big else _load(path)
             while len(self._images) > 1 and self._pixels() > self._max_pixels:
                 self._images.popitem(last=False)
         image = self._images[path]

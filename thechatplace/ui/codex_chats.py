@@ -1692,14 +1692,15 @@ class CodexChats(SoundHost, CodexExtras):
             elif not announce_send:
                 self._sound(sound_events.QUEUED if queued else sound_events.SENT, key,
                             on_its_own=True)
+                if unsaved:  # the caller says what was sent; this is the chat's (#701)
+                    self._feedback(MUSE_UNSAVED)
             else:
                 self._sound(sound_events.QUEUED if queued else sound_events.SENT, key)
                 formatter = announce.queued_text if queued else announce.sent_text
                 self._feedback(formatter(record.title, text, self.speech.announce,
                                          self.speech.announce_own)
-                               + self._too_long_note(record, saved) + self._shrunk_note(text))
-            if unsaved and not error:
-                self._feedback(MUSE_UNSAVED)
+                               + self._too_long_note(record, saved) + self._shrunk_note(text)
+                               + (" " + MUSE_UNSAVED if unsaved else ""))  # one message (#701)
             if record.provider == 'codex-api' and (error or queued):
                 self._api_read_back.pop(key, None)
                 if error:
@@ -1868,10 +1869,12 @@ class CodexChats(SoundHost, CodexExtras):
         if stop_readying is not None:
             running = self._turn_running(info)
             # Said with the turn's Stop when there's one, not over it (#701).
-            if stop_readying(info.key, quiet=running):
+            left_out = stop_readying(info.key, quiet=running)
+            if left_out is not None:
                 if not running:
                     return  # only a message whose images were being readied
-                readied_note = " Your message with images wasn't sent: it's back in the reply box."
+                readied_note = (" Your message with images wasn't sent: it's back in the reply box."
+                                + left_out)
         record = self.store.get(info.cli_session_id, provider=info.provider)
         if record is None:
             if readied_note:

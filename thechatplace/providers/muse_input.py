@@ -188,6 +188,9 @@ def build_input(text: str, paths=(), *, shrink=None) -> MuseInput:
         if callable(forget):
             for image in images:
                 forget(str(image["path"]))
+    # Stopped while they were being made smaller, every one may be marked
+    # for Muse Code to read: refused, not built as if nothing happened.
+    go_on()
     parts = []
     for image in images:
         if image["path"] in read_instead:

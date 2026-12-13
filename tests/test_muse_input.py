@@ -462,3 +462,41 @@ def test_one_list_says_which_images_can_be_made_smaller(monkeypatch):
     assert not hasattr(image_shrink, "_STILL")
     monkeypatch.setattr(muse_input, "SHRINKABLE", ())
     assert not image_shrink.can_shrink("image/png")
+
+
+
+def test_building_refuses_once_stopped_while_images_were_made_smaller(tmp_path, monkeypatch):
+    """Stopped during the shrinking, every image would go for Muse Code to
+    read: refused instead, not built as if nothing had happened (#701)."""
+    from thechatplace.providers import muse_input
+
+    class StoppedPartway:
+        can_shrink = staticmethod(lambda kind: True)
+        calls = 0
+
+        def __call__(self, path, scale):
+            self.calls += 1
+            return None
+
+        def stopped(self):
+            return self.calls > 0
+    monkeypatch.setattr(muse_input, "MUSE_INPUT_LIMIT", muse_input.MESSAGE_ROOM + 40)  # none fits
+    paths = [str(png(tmp_path / f"{n}.png", size=16)) for n in range(2)]
+    with pytest.raises(muse_input.MuseInputRefused):
+        muse_input.build_input("What are these?", paths, shrink=StoppedPartway())
+
+
+def test_an_image_too_big_to_decode_goes_for_muse_code_to_read(tmp_path, monkeypatch):
+    """Its size is read from its header: one past the pixel budget is never
+    decoded whole (a 30,000-pixel page capture is gigabytes, #701)."""
+    import struct
+    import zlib
+    from thechatplace.ui import image_shrink
+    path = tmp_path / "page.png"
+    header = struct.pack(">IIBBBBB", 30000, 30000, 8, 2, 0, 0, 0)
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + struct.pack(">I", len(header)) + b"IHDR" + header
+                     + struct.pack(">I", zlib.crc32(b"IHDR" + header) & 0xffffffff))
+    decoded = []
+    monkeypatch.setattr(image_shrink, "_load", lambda p: decoded.append(p))
+    assert image_shrink.Shrinker()(str(path), 1.0) is None
+    assert decoded == []

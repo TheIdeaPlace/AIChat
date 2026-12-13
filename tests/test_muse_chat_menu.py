@@ -1729,3 +1729,79 @@ def test_images_the_worker_cant_take_are_logged_and_said_once(world, tmp_path, m
     world.frame.on_send()
     assert logged
     assert not any("Making the images smaller" in text for text in world.said), world.said
+
+
+# -- the attachment review, fourteenth round (#701) -----------------------------------------
+
+def test_a_readied_message_isnt_sent_to_a_chat_being_deleted(world, tmp_path, monkeypatch):
+    queued, sent = _building(world, tmp_path, monkeypatch)
+    world.frame._codex_deleting.add(world.owned.key)
+    try:
+        world.said.clear()
+        action, done = queued.pop()
+        done(action(), False)
+    finally:
+        world.frame._codex_deleting.discard(world.owned.key)
+    assert not sent
+    assert any("wasn't sent" in text for text in world.said), world.said
+
+
+def test_stop_with_a_turn_running_says_which_attachments_were_left_out(world, tmp_path, monkeypatch):
+    """More than a message takes, once given back: named with Stop's own
+    words, not dropped unsaid (#701)."""
+    from test_muse_input import png
+    queued, _sent = _building(world, tmp_path, monkeypatch)
+    key = world.frame._attachment_key(world.owned)
+    world.frame._attachments[key] = [str(png(tmp_path / f"Extra {n}.png")) for n in range(20)]
+    world.frame._muse_runtime[world.owned.cli_session_id] = {"state": "running", "pending": (), "notice": ""}
+    monkeypatch.setattr(world.frame, "_codex_work", lambda action, done, **kw: _run_as_worker(action, done))
+    world.said.clear()
+    world.frame._open = world.owned
+    world.frame.on_stop()
+    assert any("Not attached" in text for text in world.said), world.said
+
+
+def test_the_unsaved_warning_goes_with_the_sent_message(world, monkeypatch):
+    """One message, so the status line still says it was sent (#701)."""
+    from thechatplace.providers.muse import MuseSent
+    from thechatplace.ui.codex_chats import MUSE_UNSAVED
+    put_in_case(world, "idle")
+    monkeypatch.setattr(world.frame, "_codex_work", lambda action, done, **kw: _run_as_worker(action, done))
+    real = world.frame.sessions.owned_action
+    monkeypatch.setattr(world.frame.sessions, "owned_action",
+                        lambda action, record, *a, **k: MuseSent("k", unsaved=True) if action == "send"
+                        else real(action, record, *a, **k))
+    world.said.clear()
+    world.frame.reply_text.SetValue("Synthetic question")
+    world.frame.on_send()
+    assert MUSE_UNSAVED not in world.said
+    assert any(MUSE_UNSAVED in text for text in world.said), world.said
+
+
+def test_attachments_given_back_after_attaching_elsewhere_arent_read_again(world, tmp_path, monkeypatch):
+    """Attaching in another chat while this one's message was readied doesn't
+    drop what this one's attaching read (#701)."""
+    from test_muse_input import png
+    from thechatplace.providers import muse_input
+    queued, _sent = _building(world, tmp_path, monkeypatch)
+    first = world.frame._codex_readying[world.owned.key]["attached"][0]
+    world.frame._add_attachments("muse:another", [str(png(tmp_path / "Other.png"))])
+    action, done = queued.pop()
+    done("These images are too large for one Muse Code message.", True)
+    read = []
+    real = muse_input.sniffed_type
+    monkeypatch.setattr(muse_input, "sniffed_type", lambda path: read.append(path) or real(path))
+    monkeypatch.setattr(world.frame, "_codex_work", lambda action, done, **kw: None)
+    world.frame.reply_text.SetValue("What do these show?")
+    world.frame.on_send()
+    assert first not in read
+
+
+def test_stop_during_readying_plays_the_not_sent_sound(world, tmp_path, monkeypatch):
+    from thechatplace import sound_events
+    queued, _sent = _building(world, tmp_path, monkeypatch)
+    played = []
+    monkeypatch.setattr(world.frame, "_sound", lambda event, *a, **k: played.append(event))
+    world.frame._open = world.owned
+    world.frame.on_stop()
+    assert sound_events.NOT_SENT in played
