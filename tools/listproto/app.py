@@ -67,6 +67,7 @@ class ProtoFrame(wx.Frame):
         self._stream: Optional[wx.CallLater] = None
         #: Measuring: scenarios act at once, and the dialog closes itself.
         self.immediate = False
+        self._in_menu = False
         self.dialog_closes_after = 0
 
         self.panel = wx.Panel(self)
@@ -338,13 +339,19 @@ class ProtoFrame(wx.Frame):
 
     def s_menu(self):
         def during():
+            if not self._in_menu:
+                return  # the menu was closed first: nothing goes (bld04's step 26)
             chat = self.mine()
             if chat is not None and chat.key in self.order:
                 self.order.remove(chat.key)
                 self.SetStatusText(f"{chat.title} went while the menu was open")
                 self.push()
         wx.CallLater(800, during)
-        self._context_menu()
+        self._in_menu = True
+        try:
+            self._context_menu()
+        finally:
+            self._in_menu = False
 
     def s_goes_soon(self):
         """The chat you're on goes two seconds from now: open a menu meanwhile

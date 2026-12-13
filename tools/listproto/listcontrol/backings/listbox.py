@@ -20,6 +20,7 @@ with an object per row, found by key (``accessible.RowAccessible``).
 """
 from __future__ import annotations
 
+import os
 from typing import Optional, Sequence
 
 import wx
@@ -28,6 +29,12 @@ from ..model import ListState, Plan, Row
 from . import accessible
 from .base import (IS_MAC, IS_WINDOWS, QUIET_REWRITE, ROW_OBJECTS, STEADY_IDS, Backing, gtk_a11y,
                    mac_a11y, notify)
+
+#: How your row going is told when the row taking its place has the same
+#: child id (bld04's acceptance: NVDA ignored the focus report, a repeat of
+#: the last child id, and kept the gone row). For measuring in the VM:
+#: "list" (the default: focus on the list itself first), "reorder", "none".
+GOES = os.environ.get("LISTPROTO_GOES", "list")
 
 LB_GETCARETINDEX = 0x019F
 LB_GETITEMRECT = 0x0198
@@ -57,8 +64,10 @@ class ListBoxBacking(Backing):
     def __init__(self, parent, owner):
         super().__init__(parent, owner)
         self.window = self.container = wx.ListBox(parent, style=wx.LB_SINGLE)
-        self.acc = accessible.install(self.window, self, row_objects=self.row_objects,
-                                      focus_self=not self.row_objects)
+        # LISTPROTO_NO_ACC=1: wx's own list box accessible, for comparing in
+        # the VM what a screen reader does with ours and without it.
+        self.acc = None if os.environ.get("LISTPROTO_NO_ACC") else accessible.install(
+            self.window, self, row_objects=self.row_objects, focus_self=not self.row_objects)
         self.window.Bind(wx.EVT_LISTBOX, lambda e: (e.Skip(), owner._user_moved()))
         self.window.Bind(wx.EVT_KILL_FOCUS, lambda e: (e.Skip(), owner._user_moved(arrowed=False)))
         self.window.Bind(wx.EVT_LISTBOX_DCLICK, lambda e: owner._activated())
@@ -126,6 +135,7 @@ class ListBoxBacking(Backing):
 
     def apply(self, plan: Plan, announce_focused: bool, report_renumber: bool) -> None:
         lb = self.window
+        before = self.focus_index()
         if plan.kind == "reorder":
             stays = (plan.focus is not None and not plan.removed and not plan.inserted
                      and len(plan.rows) == len(self.rows)
@@ -168,6 +178,17 @@ class ListBoxBacking(Backing):
                 self._set_row_text(i, plan.rows[i].text, renew=not announced)
                 if announced:
                     notify(lb, wx.ACC_EVENT_OBJECT_NAMECHANGE, i + 1)
+        if (plan.focus_moved_key and plan.focus is not None and plan.focus == before
+                and IS_WINDOWS and self.has_focus()):
+            # Your row went and the row now in its place has its child id: a
+            # focus report on it repeats the last one's child id, which NVDA
+            # ignores, keeping the row that went (its say-line read "blank").
+            # The list has the focus: said first, the row's report that
+            # follows is a new one.
+            if GOES == "list":
+                notify(lb, wx.ACC_EVENT_OBJECT_FOCUS, 0)
+            elif GOES == "reorder":
+                notify(lb, wx.ACC_EVENT_OBJECT_REORDER, 0)
         # Rewriting the selected row reselects it, which reports focus on it
         # at its place now: P5's report would be a second.
         fired = self._select_row(plan.focus) or rewrote_focus

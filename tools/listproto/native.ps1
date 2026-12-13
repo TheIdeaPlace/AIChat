@@ -128,7 +128,7 @@ $f.Add_KeyDown({
       Later 800 { foreach ($k in @($chats.Keys)) { $chats[$k][3] = if ($chats[$k][3] -eq 'checked') { '' } else { 'checked' } }; Edit }
       [void]$d.ShowDialog($f)
     }
-    'M' { Later 800 { $k = MineKey; if ($k) { [void]$script:order.Remove($k); Edit } }; $ctx.Show($list, (New-Object Drawing.Point(20, 20))) }
+    'M' { $script:inMenu = $true; Later 800 { if ($script:inMenu) { $k = MineKey; if ($k) { [void]$script:order.Remove($k); Edit } } }; $ctx.Show($list, (New-Object Drawing.Point(20, 20))); $script:inMenu = $false }
     'R' { $script:chats = New-Chats; $script:order = [Collections.Generic.List[string]]@('release', 'flaky', 'radar', 'prompt', 'budget', 'shopping', 'review', 'plan'); $script:sorted = $false; $script:only = $null; Refill $null }
   }
 })

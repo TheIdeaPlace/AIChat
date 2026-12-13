@@ -503,3 +503,38 @@ def test_a_list_in_a_modal_dialog_ends_its_capture(app):
     lst.destroy()
     dialog.Destroy()
     assert ended == [True]
+
+
+@windows_only
+def test_your_row_going_reports_the_list_then_the_row_in_its_place(make):
+    """bld04's acceptance: your chat went with no menu open, the row taking
+    its place had its child id, and NVDA ignored that repeat (say-line read
+    "blank"). The list's own focus comes first, then the row's."""
+    lst = make()
+    lst.update(rows("a", "b", "c", "d"))
+    on_row(lst, 2)
+    import win_events
+    with win_events.ProcessRecorder() as rec:
+        measure.pump(0.2)
+        rec.heard.clear()
+        lst.update(rows("a", "b", "d"))
+        measure.pump(0.4)
+    assert lst.focused_key == "d"
+    focus = [e["child"] for e in rec.heard if e["event"] == "focus"]
+    assert focus == [0, 3], rec.heard
+
+
+@windows_only
+def test_your_row_going_from_the_end_needs_no_list_report(make):
+    """The last row went: the row now yours has another child id, read as is."""
+    lst = make()
+    lst.update(rows("a", "b", "c"))
+    on_row(lst, 2)
+    import win_events
+    with win_events.ProcessRecorder() as rec:
+        measure.pump(0.2)
+        rec.heard.clear()
+        lst.update(rows("a", "b"))
+        measure.pump(0.4)
+    focus = [e["child"] for e in rec.heard if e["event"] == "focus"]
+    assert focus == [2], rec.heard
