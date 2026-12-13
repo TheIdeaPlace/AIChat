@@ -346,10 +346,11 @@ STEPS = [
     # Orca 46 has nothing new to read, since the focus doesn't move.
     Step("Muse Code history outage", [], trigger="muse-outage",
          expect_dbus=["Muse Code", "history is unavailable"]),
-    # The list's name says the view and that it's empty; why is announced.
+    # Filter Sessions (#548) changes the list without a word, its OK says
+    # what it shows; the list keeps its name and says it's empty, and Enter
+    # in it says why (the next step, #701).
     Step("Empty Muse Code filter", [], trigger="muse-empty",
-         expect=["Muse Code chats", "0 of"],
-         expect_dbus=["No Muse Code conversations were found", "Start one in Muse Code"]),
+         expect=["Session list", "0 of"]),
     Step("Enter in empty Muse Code filter", ["Return"],
          expect_dbus=["No Muse Code conversations were found"], refuse=["No session selected"]),
     Step("Muse Code history restored", [], trigger="muse-restore",

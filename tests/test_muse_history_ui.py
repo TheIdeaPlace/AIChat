@@ -308,6 +308,8 @@ def test_discovered_muse_row_opens_with_enter_from_provider_filter(frame, monkey
                     "Its chats can be listed once an update of The Chat Place supports it: "
                     "Help, Check for Updates."),
     ("absent", "Muse Code wasn't found when this app started"),
+    # Installed or not, with the preview off it says how to turn it on (#701).
+    ("off", "Muse Code's chats are a preview, off until you turn it on"),
     ("filtered", "No Muse Code conversations match the filter"),
 ])
 def test_empty_muse_view_and_enter_explain_discovery_state(frame, monkeypatch, state, expected):
@@ -316,7 +318,9 @@ def test_empty_muse_view_and_enter_explain_discovery_state(frame, monkeypatch, s
     from thechatplace.session_controller import SessionController
 
     frame._list_timer.Stop()
-    providers = [] if state == "absent" else [MuseProvider(connection=_MuseHistoryConnection())]
+    providers = [] if state in ("absent", "off") else [MuseProvider(connection=_MuseHistoryConnection())]
+    # Not found with the preview on; off, it isn't looked for (#701).
+    frame.speech.muse_enabled = state != "off"
     frame.sessions = SessionController(providers)
     snapshot = Snapshot(sessions=list(frame._snapshot.sessions))
     if state == "pending":

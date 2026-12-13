@@ -195,8 +195,10 @@ def _dollars(amount: float) -> str:
 # Scheduled backups (#437): how often to look whether one is due, and how
 # long after starting to look first (after the first list and sign-in checks).
 BACKUP_CHECK_MS = 10 * 60 * 1000
-#: Said where Muse Code would be, while its preview is off (#701).
-MUSE_PREVIEW_OFF = ("Muse Code's chats are a preview, off until you turn it on: Tools, Settings, "
+def _muse_preview_off() -> str:
+    """Said where Muse Code would be, while its preview is off (#701); its
+    key named as this computer names it."""
+    return key_name("Muse Code's chats are a preview, off until you turn it on: Tools, Settings, "
                     "Include Muse Code chats (Alt+N), then restart The Chat Place.")
 #: How long closing waits for the image worker's current file (#701): long
 #: enough for one screenshot, not for a slow network share.
@@ -2379,7 +2381,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         """Explain an empty filter without mistaking failed discovery for no chats."""
         if not self.sessions.has_provider("muse"):
             if not self.speech.muse_enabled:
-                return MUSE_PREVIEW_OFF
+                return _muse_preview_off()
             return ("Muse Code wasn't found when this app started. Choose Tools, Sign In, "
                     "Muse Code to check installation, then restart The Chat Place.")
         if self._first_snapshot or "muse" in self._snapshot.pending_providers:
@@ -10876,7 +10878,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._muse_signin_busy = False
         text = muse_signin.describe(status)
         if not (status.missing or status.unusable) and not self.speech.muse_enabled:
-            text += "\n\n" + MUSE_PREVIEW_OFF  # the next step, once it's here (#701)
+            text += "\n\n" + _muse_preview_off()  # the next step, once it's here (#701)
         if status.missing or status.unusable:
             guidance = status.install_help or platform_paths.muse_install_help()
             if guidance and guidance not in text:
