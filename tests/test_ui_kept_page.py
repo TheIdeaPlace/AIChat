@@ -219,14 +219,15 @@ def _dialog_under_another(frame, finish, when):
     ``loop`` is the first dialog's own event loop (``running_loop`` taken in
     it before the second opened). ``when``: "open", while the second is
     open, or "closing", just after the second was ended, in the same
-    handler, when it's hidden and no longer modal but its ShowModal hasn't
-    returned. What happened, and the first's ShowModal's result."""
+    handler, when it's hidden (and on a Mac no longer modal: Windows still
+    calls it modal) but its ShowModal hasn't returned. What happened, and
+    the first's ShowModal's result."""
     first = wx.Dialog(frame, title="First")
     over = wx.Dialog(frame, title="Over it")
-    seen = {"loops": []}
+    seen = {}
 
     def finishing():
-        seen["over_modal"] = over.IsModal()
+        seen["over_shown"] = over.IsShown()
         seen["loop_is_firsts"] = dialogs.running_loop() == seen["loop"]
         finish(first, seen["loop"])
         seen["first_modal_after_finish"] = first.IsModal()
@@ -280,7 +281,7 @@ def test_a_dialog_finished_under_another_closes_when_that_one_has(app, monkeypat
         # As it finished another loop was running, so it wasn't ended: not
         # then, and not before the dialog over it had returned.
         assert seen["loop_is_firsts"] is False
-        assert seen["over_modal"] is (when == "open")
+        assert seen["over_shown"] is (when == "open")
         assert seen["first_modal_after_finish"] is True
         assert seen["first_modal_as_over_returned"] is True
         assert seen["loop_back"] is True
@@ -298,11 +299,11 @@ def test_a_dialog_finished_with_nothing_over_it_closes_at_once(app):
 
         def finish():
             dialogs._end_modal_on_top(first, wx.ID_OK, dialogs.running_loop())
-            seen["modal_after"] = first.IsModal()
+            seen["shown_after"] = first.IsShown()  # ended in the call, not later
 
         wx.CallAfter(finish)
         assert first.ShowModal() == wx.ID_OK
-        assert seen == {"modal_after": False}
+        assert seen == {"shown_after": False}
         # Never shown (a test's dialog), or with no loop noted: ended as before.
         ended = []
         real = dialogs._end_modal
