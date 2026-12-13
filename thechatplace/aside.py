@@ -83,7 +83,7 @@ from .claude_cli import (INIT_ANSWER_WAIT, INIT_UNANSWERED_API, STOP_COST_WAIT, 
                          fable_problem, initialize_line, is_safe_dir, is_safe_model,
                          message_line, overage_paused, overage_problem, resolved_model,
                          _decode, _session_of)
-from .ui_text import spoken_line
+from .ui_text import cut_line, spoken_line
 
 #: The tools an aside may use: it can look at files, never change anything.
 ASIDE_TOOLS = "Read,Grep,Glob"
@@ -902,6 +902,35 @@ def _astral(text: str) -> int:
 _COUNTINGS = ((1, False), (1, True), (2, True))
 
 
+def answer_words(answer: str) -> str:
+    """An answer as the Answer box shows it: in the words a chat's messages
+    list reads a message in, without marks ("## Summary" was shown as
+    written, 0.6.7 bld01's acceptance test), line for line, so it still
+    reads by line (``announce.lines_in_words``). A code block says what it
+    is, as in the list, and keeps its code on the lines after: the box is the
+    only place an answer is read, and the list's words leave the code out.
+    Copy Answer copies the answer as written."""
+    from .announce import lines_in_words  # announce isn't needed until now
+    from .codeblocks import CodeBlock, split_code_blocks
+    shown: List[str] = []
+    prose: List[str] = []
+
+    def paragraphs():
+        words = lines_in_words("\n".join(prose))
+        if words:
+            shown.append(words)
+        prose.clear()
+    for part in split_code_blocks(answer or ""):
+        if isinstance(part, CodeBlock):
+            paragraphs()
+            code = part.code.strip("\n")
+            shown.append(f"{part.describe()}." + (f"\n{code}" if code.strip() else ""))
+        else:
+            prose.append(part)
+    paragraphs()
+    return "\n\n".join(shown)
+
+
 def answer_start(box_text: str, answer: str, last_position: int) -> int:
     """The caret position of ``answer``, which ends ``box_text``, in a text box
     whose last position is ``last_position``; 0 if the box holds something else.
@@ -948,13 +977,18 @@ class AsideItem:
             if self.failed:
                 answer = "not answered: " + answer
         text = f"Q: {question} A: {answer}"
-        return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+        # Cut at a word, as the answer is (``cut_line``): cut mid-word, it
+        # read "a slow server. Th…" (0.6.7 bld01's acceptance test).
+        return text if len(text) <= limit else cut_line(text, limit - 1)
 
     def shown_answer(self) -> str:
-        """The answer as the Answer box shows it, or what's there until it comes."""
+        """The answer as the Answer box shows it, or what's there until it
+        comes: in words (``answer_words``), as the row is. Why it wasn't
+        answered is the app's own text, not markdown, so it's as written: a
+        file named __init__.py keeps its underscores."""
         if self.asking:
-            return self.answer or f"Asking {self.provider}…"
-        return "Not answered. " + self.answer if self.failed else self.answer
+            return answer_words(self.answer) or f"Asking {self.provider}…"
+        return "Not answered. " + self.answer if self.failed else answer_words(self.answer)
 
     def full(self) -> str:
         """The question and answer in full, for the Answer box (read by line)."""

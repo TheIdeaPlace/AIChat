@@ -200,4 +200,6 @@ class SoundGalleryDialog(wx.Dialog):
             return
         self.result = (entry, data)
         if self.IsModal():
-            self.EndModal(wx.ID_OK)
+            # Not under a dialog that opened over this one meanwhile (#870).
+            from .dialogs import _end_modal_on_top
+            _end_modal_on_top(self, wx.ID_OK)
