@@ -22,6 +22,15 @@ def test_reply_levels():
     assert announce.reply_text("Build", "  ", ANNOUNCE_FULL) is None
 
 
+def test_a_reply_announced_has_no_markdown_marks():
+    """#859: the status bar shows the announcement; it showed "**2 lines**"."""
+    reply = "Got it. You sent **2 lines** in `one` go."
+    assert announce.reply_text("Build", reply, ANNOUNCE_FULL) == (
+        "Build replied. Got it. You sent 2 lines in one go.")
+    assert announce.reply_text("Build", "**Done** now. Next.", ANNOUNCE_SUMMARY) == (
+        "Build replied: Done now. 3 words.")
+
+
 def test_turn_end_levels():
     assert announce.turn_end_text("QM", IDLE, "", "", ANNOUNCE_FULL) == "QM finished."
     assert announce.turn_end_text("QM", NEEDS_YOU, "Approve it", "Ready? Yes.",
