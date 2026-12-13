@@ -1,9 +1,10 @@
-"""What Windows tells a screen reader as Tab and Shift+Tab move into and out
-of the app's number boxes, with real key presses, against a dialog of
-Windows' own controls built the same way (native_dialog): the app's boxes
-send nothing Windows' own don't. JAWS said a lone "0" after an event only
-the app's sent (#118). These build windows and post keys: run them in the VM
-or CI only."""
+"""The app's number boxes against a dialog of Windows' own controls built the
+same way (native_dialog), walked with real Tab and Shift+Tab presses: the
+app's boxes tell a screen reader nothing Windows' own don't, and their edit
+box is made as a dialog's is. JAWS said a lone "0" on Shift+Tab into a box
+whose edit box had no sunken edge, with every event the same as a native
+dialog's (#118). These build windows and post keys: run them in the VM or CI
+only."""
 import ctypes
 import os
 from collections import Counter
@@ -147,7 +148,7 @@ def walk_app(dialog, controls, watcher) -> list:
 
 def walk_native(kinds, numbers, watcher) -> list:
     """The same moves in a dialog of Windows' own controls."""
-    from native_dialog import NativeDialog, class_module
+    from native_dialog import NativeDialog, class_module, has_sunken_edge
     dialog = NativeDialog(kinds, numbers)
     try:
         if not dialog.to_front():
@@ -155,8 +156,10 @@ def walk_native(kinds, numbers, watcher) -> list:
         stops, steps = dialog.stops, []
         for stop in stops:
             if dialog.updown(stop):
-                # The same make of control as the app's (comctl32 version 6).
+                # The same make of control as the app's (comctl32 version 6),
+                # with the edge a dialog gives an edit box.
                 assert class_module(stop) == class_module(dialog.updown(stop)) == "comctl32.dll"
+                assert has_sunken_edge(stop)
         dialog.focus(stops[0])
         dialog.run(0.3)
         for key, src, dst in moves(len(stops)):
@@ -222,9 +225,10 @@ def test_a_number_box_tells_a_screen_reader_no_more_than_windows_own(frame, make
     """Every one of the app's six number boxes, entered and left with Tab and
     with Shift+Tab, from and to another number box, a check box, a button and
     a choice list as its dialog has them. Any event about the box that a
-    native box didn't send for the same move fails: a value change with no
-    change of number was read as a lone "0"."""
-    from native_dialog import class_module
+    native box didn't send for the same move fails, such as wx's value change
+    with no change of number. So does an edit box without a dialog's sunken
+    edge: that's what JAWS read a lone "0" for, and no event shows it."""
+    from native_dialog import class_module, has_sunken_edge
     shown(frame)
     dialog, controls = make(frame)
     try:
@@ -234,6 +238,7 @@ def test_a_number_box_tells_a_screen_reader_no_more_than_windows_own(frame, make
         assert boxes
         for box in boxes:
             assert class_module(buddy(box)) == class_module(box.GetHandle()) == "comctl32.dll"
+            assert has_sunken_edge(buddy(box)), box.GetName()
         kinds = [kind_of(control) for control in controls]
         numbers = [box.GetValue() for box in boxes]
         with win_events.Watcher() as watcher:

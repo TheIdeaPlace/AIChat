@@ -299,12 +299,12 @@ def _spin_value_events_like_native(spin: wx.SpinCtrl) -> None:
     Each time focus leaves a wx.SpinCtrl on Windows, wx sets its value again
     (wxSpinCtrl::OnKillFocus, NormalizeValue, SetValue, UDM_SETPOS32), even
     when nothing changed, and its up-down reports a value change. A native
-    up-down reports one only when its number changes. JAWS read the extra one
-    as a lone "0" after the next box (Shift+Tab from "Claude chats kept open
-    at once" to "Chats Express shows at most" in Settings); a Win32 dialog
-    with the same controls had no such event and no "0". Checked in a test VM
-    with a minimal window: with this, the events match the native dialog's
-    and the "0" is gone; NVDA's speech is the same either way.
+    up-down reports one only when its number changes. With this, the events
+    for every move into and out of a box match a native dialog's
+    (tests/test_number_box_events.py). It was first taken for what made JAWS
+    say a lone "0"; that was the edit box's missing edge
+    (``_spin_edit_like_a_dialogs``), which an early form of this happened to
+    hide by never telling the box it had lost focus.
 
     wx's own handler still runs whenever there's something to put right: text
     that isn't the box's number (out of range, empty, a letter), or a typed
@@ -349,6 +349,32 @@ def _spin_value_events_like_native(spin: wx.SpinCtrl) -> None:
     spin.Bind(wx.EVT_KILL_FOCUS, on_kill_focus)
 
 
+def _spin_edit_like_a_dialogs(spin: wx.SpinCtrl) -> None:
+    """A number box's edit box has the sunken edge every edit box in a Windows
+    dialog has (#118 acceptance of 0.6.7).
+
+    wx makes it with a flat border and no edge. JAWS loses track of the
+    highlighted text of an edit box made that way: on Shift+Tab into a box
+    whose number is longer than the last box's, it took the extra digits for
+    newly highlighted text somewhere other than the focus and read them
+    again, a lone "0" after "Chats Express shows at most", "10". Measured in
+    a test VM: the accessibility events, the selection and the messages were
+    the same as a native dialog's either way; a plain Win32 edit box and
+    up-down made without the edge got the "0" too, and wx's own with the
+    edge didn't. The box is made that much wider, so its number has the room
+    it had. Windows only; set up once.
+    """
+    if wx.Platform != "__WXMSW__" or getattr(spin, "_tcp_sunken_edge", False):
+        return
+    spin._tcp_sunken_edge = True
+    if not platform_paths.spin_edit_sunken_edge(spin.GetHandle()):
+        return
+    edge = wx.SystemSettings.GetMetric(wx.SYS_EDGE_X, spin)
+    if edge > 0:
+        best = spin.GetBestSize()
+        spin.SetMinSize(wx.Size(best.width + 2 * edge, best.height))
+
+
 def set_accessible_name(control: wx.Window, label: str, read_only_box: bool = False) -> None:
     """Name a control for JAWS and NVDA. ``read_only_box``: it's a read-only
     box of text; a multi-line text box made read-only is taken as one anyway.
@@ -385,6 +411,7 @@ def set_accessible_name(control: wx.Window, label: str, read_only_box: bool = Fa
                 set_accessible_name(part, label)
     if isinstance(control, wx.SpinCtrl):
         _spin_value_events_like_native(control)
+        _spin_edit_like_a_dialogs(control)
     if isinstance(control, wx.ListBox):
         if wx.Platform == "__WXMSW__":
             _list_accessible(control)

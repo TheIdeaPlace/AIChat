@@ -586,6 +586,46 @@ def spin_edit_lost_focus(spin_hwnd: int, new_focus_hwnd: int = 0) -> bool:
         return False
 
 
+def spin_edit_sunken_edge(spin_hwnd: int) -> bool:
+    """Windows: give a number box's edit box the sunken edge (WS_EX_CLIENTEDGE)
+    every edit box in a Windows dialog has (#118). wx makes its number boxes'
+    edit box with a flat border and no edge, and JAWS loses track of the
+    highlighted text of an edit box made that way: Shift+Tab into one whose
+    number was longer than the last box's read the extra digits again, a lone
+    "0" after "10" (``a11y._spin_edit_like_a_dialogs``). A wx.SpinCtrl's window
+    is the up-down; its buddy is the edit box. True if the edit box has the
+    edge now."""
+    if sys.platform != "win32" or not spin_hwnd:
+        return False
+    import ctypes
+    from ctypes import wintypes
+
+    udm_getbuddy, gwl_exstyle, ws_ex_clientedge = 0x046A, -20, 0x0200
+    # No move, size or change of order: only the frame is worked out again.
+    swp_frame_only = 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020
+    try:
+        user32 = ctypes.WinDLL("user32")
+        user32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM,
+                                        wintypes.LPARAM]
+        user32.SendMessageW.restype = ctypes.c_ssize_t
+        user32.GetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int]
+        user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
+        user32.SetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t]
+        user32.SetWindowLongPtrW.restype = ctypes.c_ssize_t
+        user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
+                                        ctypes.c_int, ctypes.c_int, wintypes.UINT]
+        buddy = user32.SendMessageW(spin_hwnd, udm_getbuddy, 0, 0)
+        if not buddy:
+            return False
+        style = user32.GetWindowLongPtrW(buddy, gwl_exstyle)
+        if not style & ws_ex_clientedge:
+            user32.SetWindowLongPtrW(buddy, gwl_exstyle, style | ws_ex_clientedge)
+            user32.SetWindowPos(buddy, None, 0, 0, 0, 0, swp_frame_only)
+        return bool(user32.GetWindowLongPtrW(buddy, gwl_exstyle) & ws_ex_clientedge)
+    except (OSError, AttributeError, ctypes.ArgumentError):
+        return False
+
+
 def show_silent_balloon(hwnd: int, title: str, text: str) -> bool:
     """Windows: a tray balloon that makes no sound of its own, on wx's icon in the window
     ``hwnd``, for someone who has chosen that in Tools, Sounds. wx's ShowBalloon can't ask for

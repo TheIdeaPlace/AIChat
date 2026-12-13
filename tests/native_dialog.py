@@ -65,6 +65,15 @@ def class_module(hwnd: int) -> str:
     return name.value.rsplit("\\", 1)[-1].lower()
 
 
+def has_sunken_edge(hwnd: int) -> bool:
+    """Whether a window has the sunken edge (WS_EX_CLIENTEDGE) a dialog gives
+    its edit boxes."""
+    user32 = _user32()
+    user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
+    user32.GetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int]
+    return bool(user32.GetWindowLongPtrW(hwnd, -20) & 0x0200)  # GWL_EXSTYLE
+
+
 def _text(value: str) -> bytes:
     return value.encode("utf-16-le") + b"\0\0"
 
