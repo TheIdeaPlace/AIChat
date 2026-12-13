@@ -30,8 +30,8 @@ from ..ui_text import (CODEX_DEFAULT, choose_access_key, codex_effort_label, key
 from . import gtk_a11y, mac_a11y
 from .sizes import SCREEN_MARGIN, dialog_size, dip, dip_width, screen_area
 from .typing_box import TypingBox
-from .a11y import (refresh_list_item, set_accessible_name, set_list_description,
-                   select_row, set_list_items_accessible, set_row_text, set_rows)
+from .a11y import (number_box, refresh_list_item, select_row, set_accessible_name,
+                   set_list_description, set_list_items_accessible, set_row_text, set_rows)
 from .notify import SETTING_LABEL as NOTIFY_SETTING_LABEL, SETTING_NAME as NOTIFY_SETTING_NAME
 
 #: Settings' Claude in Chrome check box (#319). The note Claude is given
@@ -2310,8 +2310,8 @@ class SettingsDialog(wx.Dialog):
         recent_row = wx.BoxSizer(wx.HORIZONTAL)
         recent_row.Add(wx.StaticText(body, label="Recent &folders New Session offers:"), 0,
                        wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
-        self.recent_limit = wx.SpinCtrl(body, min=0, max=workplaces.RECENT_MAX,
-                                        initial=speech.recent_folder_limit)
+        self.recent_limit = number_box(body, min=0, max=workplaces.RECENT_MAX,
+                                       initial=speech.recent_folder_limit)
         # On a Mac its text box and stepper are named too (set_accessible_name).
         set_accessible_name(self.recent_limit, "Recent folders New Session offers")
         recent_row.Add(self.recent_limit, 0, wx.RIGHT, 8)
@@ -2332,8 +2332,8 @@ class SettingsDialog(wx.Dialog):
         express_row.Add(self.express, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 16)
         express_row.Add(wx.StaticText(body, label="Chats Express shows at most:"), 0,
                         wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
-        self.express_count = wx.SpinCtrl(body, min=EXPRESS_COUNT_MIN, max=EXPRESS_COUNT_MAX,
-                                         initial=speech.express_count)
+        self.express_count = number_box(body, min=EXPRESS_COUNT_MIN, max=EXPRESS_COUNT_MAX,
+                                        initial=speech.express_count)
         set_accessible_name(self.express_count, "Chats Express shows at most")
         express_row.Add(self.express_count, 0)
         outer.Add(express_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
@@ -2344,8 +2344,8 @@ class SettingsDialog(wx.Dialog):
         waits_row = wx.BoxSizer(wx.HORIZONTAL)
         waits_row.Add(wx.StaticText(body, label=WAIT_LIMIT_LABEL), 0,
                       wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
-        self.wait_limit = wx.SpinCtrl(body, min=0, max=scheduled_waits.MAX_WAIT_LIMIT,
-                                      initial=speech.wait_limit)
+        self.wait_limit = number_box(body, min=0, max=scheduled_waits.MAX_WAIT_LIMIT,
+                                     initial=speech.wait_limit)
         set_accessible_name(self.wait_limit, WAIT_LIMIT_LABEL.replace("&", "").rstrip(":"))
         waits_row.Add(self.wait_limit, 0, wx.RIGHT, 16)
         # #118: how long a chat on Remote Control stays online after each
@@ -2355,8 +2355,8 @@ class SettingsDialog(wx.Dialog):
         # Named as the limit's box is.
         waits_row.Add(wx.StaticText(body, label=ONLINE_HOURS_LABEL), 0,
                       wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
-        self.online_hours = wx.SpinCtrl(body, min=0, max=scheduled_waits.MAX_ONLINE_HOURS,
-                                        initial=speech.online_hours)
+        self.online_hours = number_box(body, min=0, max=scheduled_waits.MAX_ONLINE_HOURS,
+                                       initial=speech.online_hours)
         set_accessible_name(self.online_hours, ONLINE_HOURS_LABEL.replace("&", "").rstrip(":"))
         waits_row.Add(self.online_hours, 0)
         outer.Add(waits_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
@@ -5731,7 +5731,7 @@ class AgentConversationDialog(wx.Dialog):
         outer.Add(self.mode, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
         self.limit_label = wx.StaticText(body, label="Turn &limit (exchanges before it stops):")
         outer.Add(self.limit_label, 0, wx.LEFT | wx.TOP, 8)
-        self.limit = wx.SpinCtrl(body, min=1, max=MAX_TURN_LIMIT, initial=turn_limit)
+        self.limit = number_box(body, min=1, max=MAX_TURN_LIMIT, initial=turn_limit)
         set_accessible_name(self.limit, "Turn limit, in exchanges")
         outer.Add(self.limit, 0, wx.LEFT | wx.RIGHT, 8)
 
@@ -6701,7 +6701,7 @@ class BackupScheduleDialog(wx.Dialog):
 
         self.keep_label = wx.StaticText(self, label="Backups to &keep:")
         sizer.Add(self.keep_label, 0, wx.LEFT | wx.TOP, 8)
-        self.keep = wx.SpinCtrl(self, min=1, max=backup.MAX_KEEP, initial=schedule.keep)
+        self.keep = number_box(self, min=1, max=backup.MAX_KEEP, initial=schedule.keep)
         set_accessible_name(self.keep, "Backups to keep")
         sizer.Add(self.keep, 0, wx.LEFT | wx.RIGHT, 8)
 

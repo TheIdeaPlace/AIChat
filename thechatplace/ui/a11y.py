@@ -349,30 +349,46 @@ def _spin_value_events_like_native(spin: wx.SpinCtrl) -> None:
     spin.Bind(wx.EVT_KILL_FOCUS, on_kill_focus)
 
 
+def number_box(parent: wx.Window, **kwargs) -> wx.SpinCtrl:
+    """A wx.SpinCtrl whose edit box, on Windows, is framed as a dialog's edit
+    box and the app's other text boxes are, once ``set_accessible_name`` has
+    named it (#118). Make every number box with this.
+
+    wx gives a number box's edit box a flat border the edit box draws itself.
+    It isn't a style that can be taken off afterwards (Windows takes WS_BORDER
+    out of the edit box's style as it's made), so with the sunken edge added
+    the box had two frames, one inside the other. Made with no border of wx's,
+    it has the edge alone. Other systems' boxes are made as before."""
+    if wx.Platform == "__WXMSW__":
+        style = kwargs.get("style", wx.SP_ARROW_KEYS)
+        kwargs["style"] = (style & ~wx.BORDER_MASK) | wx.BORDER_NONE
+    return wx.SpinCtrl(parent, **kwargs)
+
+
 def _spin_edit_like_a_dialogs(spin: wx.SpinCtrl) -> None:
     """A number box's edit box has the sunken edge every edit box in a Windows
     dialog has (#118 acceptance of 0.6.7).
 
-    wx makes it with a flat border and no edge. JAWS loses track of the
-    highlighted text of an edit box made that way: on Shift+Tab into a box
-    whose number is longer than the last box's, it took the extra digits for
-    newly highlighted text somewhere other than the focus and read them
-    again, a lone "0" after "Chats Express shows at most", "10". Measured in
-    a test VM: the accessibility events, the selection and the messages were
-    the same as a native dialog's either way; a plain Win32 edit box and
-    up-down made without the edge got the "0" too, and wx's own with the
-    edge didn't. The box is made that much wider, so its number has the room
-    it had. Windows only; set up once.
+    wx makes it without the edge. JAWS loses track of the highlighted text of
+    an edit box made that way: on Shift+Tab into a box whose number is longer
+    than the last box's, it took the extra digits for newly highlighted text
+    somewhere other than the focus and read them again, a lone "0" after
+    "Chats Express shows at most", "10". Measured in a test VM: the
+    accessibility events, the selection and the messages were the same as a
+    native dialog's either way; a plain Win32 edit box and up-down made
+    without the edge got the "0" too, and wx's own with the edge didn't. The
+    box is made wider by what the frame takes, so its number has the room it
+    had. Windows only; set up once.
     """
-    if wx.Platform != "__WXMSW__" or getattr(spin, "_tcp_sunken_edge", False):
+    if wx.Platform != "__WXMSW__" or getattr(spin, "_tcp_native_frame", False):
         return
-    spin._tcp_sunken_edge = True
-    if not platform_paths.spin_edit_sunken_edge(spin.GetHandle()):
-        return
-    edge = wx.SystemSettings.GetMetric(wx.SYS_EDGE_X, spin)
-    if edge > 0:
+    spin._tcp_native_frame = True
+    grew = platform_paths.spin_edit_native_frame(spin.GetHandle())
+    if grew:
+        # The width is fixed here, as the box is named: a box whose range is
+        # made wider afterwards would need this worked out again.
         best = spin.GetBestSize()
-        spin.SetMinSize(wx.Size(best.width + 2 * edge, best.height))
+        spin.SetMinSize(wx.Size(best.width + grew, best.height))
 
 
 def set_accessible_name(control: wx.Window, label: str, read_only_box: bool = False) -> None:
@@ -393,6 +409,11 @@ def set_accessible_name(control: wx.Window, label: str, read_only_box: bool = Fa
     On macOS neither reaches VoiceOver, so the name goes on the native view
     as well (``mac_a11y``), and on Linux on the GTK widget, for Orca
     (``gtk_a11y``).
+
+    A number box (wx.SpinCtrl) on Windows is also made to tell a screen reader
+    what Windows' own does and no more: its value changes
+    (``_spin_value_events_like_native``) and its edit box's frame
+    (``_spin_edit_like_a_dialogs``; make the box with ``number_box``).
     """
     control.SetName(label)
     mac_a11y.set_label(control, label)

@@ -586,21 +586,28 @@ def spin_edit_lost_focus(spin_hwnd: int, new_focus_hwnd: int = 0) -> bool:
         return False
 
 
-def spin_edit_sunken_edge(spin_hwnd: int) -> bool:
-    """Windows: give a number box's edit box the sunken edge (WS_EX_CLIENTEDGE)
-    every edit box in a Windows dialog has (#118). wx makes its number boxes'
-    edit box with a flat border and no edge, and JAWS loses track of the
-    highlighted text of an edit box made that way: Shift+Tab into one whose
-    number was longer than the last box's read the extra digits again, a lone
-    "0" after "10" (``a11y._spin_edit_like_a_dialogs``). A wx.SpinCtrl's window
-    is the up-down; its buddy is the edit box. True if the edit box has the
-    edge now."""
+def spin_edit_native_frame(spin_hwnd: int) -> int | None:
+    """Windows: give a number box's edit box the frame every edit box in a
+    Windows dialog has, the sunken edge (WS_EX_CLIENTEDGE) and no other (#118).
+    wx makes its number boxes' edit box without the edge, and JAWS loses track
+    of the highlighted text of an edit box made that way: Shift+Tab into one
+    whose number was longer than the last box's read the extra digits again,
+    a lone "0" after "10" (``a11y._spin_edit_like_a_dialogs``). A wx.SpinCtrl's
+    window is the up-down; its buddy is the edit box.
+
+    Returns how many pixels of the edit box's width the frame now takes that
+    it didn't before (0 if it had the frame already), or None if it couldn't
+    be done. The flat border wx asks for by default isn't one of these bits:
+    the edit box takes WS_BORDER out of its style as it's made and draws that
+    border itself from then on, so only making the box without it leaves it
+    out (``a11y.number_box``)."""
     if sys.platform != "win32" or not spin_hwnd:
-        return False
+        return None
     import ctypes
     from ctypes import wintypes
 
-    udm_getbuddy, gwl_exstyle, ws_ex_clientedge = 0x046A, -20, 0x0200
+    udm_getbuddy, gwl_style, gwl_exstyle = 0x046A, -16, -20
+    ws_border, ws_ex_clientedge, ws_ex_staticedge = 0x00800000, 0x0200, 0x00020000
     # No move, size or change of order: only the frame is worked out again.
     swp_frame_only = 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020
     try:
@@ -614,16 +621,31 @@ def spin_edit_sunken_edge(spin_hwnd: int) -> bool:
         user32.SetWindowLongPtrW.restype = ctypes.c_ssize_t
         user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
                                         ctypes.c_int, ctypes.c_int, wintypes.UINT]
+        user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+        user32.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
         buddy = user32.SendMessageW(spin_hwnd, udm_getbuddy, 0, 0)
         if not buddy:
-            return False
-        style = user32.GetWindowLongPtrW(buddy, gwl_exstyle)
-        if not style & ws_ex_clientedge:
-            user32.SetWindowLongPtrW(buddy, gwl_exstyle, style | ws_ex_clientedge)
+            return None
+
+        def frame_width() -> int:
+            window, client = wintypes.RECT(), wintypes.RECT()
+            user32.GetWindowRect(buddy, ctypes.byref(window))
+            user32.GetClientRect(buddy, ctypes.byref(client))
+            return (window.right - window.left) - (client.right - client.left)
+
+        before = frame_width()
+        style = user32.GetWindowLongPtrW(buddy, gwl_style)
+        extended = user32.GetWindowLongPtrW(buddy, gwl_exstyle)
+        wanted = (extended | ws_ex_clientedge) & ~ws_ex_staticedge
+        if style & ws_border or extended != wanted:
+            user32.SetWindowLongPtrW(buddy, gwl_style, style & ~ws_border)
+            user32.SetWindowLongPtrW(buddy, gwl_exstyle, wanted)
             user32.SetWindowPos(buddy, None, 0, 0, 0, 0, swp_frame_only)
-        return bool(user32.GetWindowLongPtrW(buddy, gwl_exstyle) & ws_ex_clientedge)
+        if not user32.GetWindowLongPtrW(buddy, gwl_exstyle) & ws_ex_clientedge:
+            return None
+        return max(0, frame_width() - before)
     except (OSError, AttributeError, ctypes.ArgumentError):
-        return False
+        return None
 
 
 def show_silent_balloon(hwnd: int, title: str, text: str) -> bool:

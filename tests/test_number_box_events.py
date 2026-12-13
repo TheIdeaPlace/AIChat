@@ -7,6 +7,7 @@ dialog's (#118). These build windows and post keys: run them in the VM or CI
 only."""
 import ctypes
 import os
+import time
 from collections import Counter
 
 import pytest
@@ -74,9 +75,27 @@ def told(heard, parts) -> list:
             for hwnd, part, child, event in heard]
 
 
+def blink(event) -> bool:
+    """The caret going off and on as it blinks: how many there are depends on
+    how long was waited, not on the box."""
+    return event[1] == "caret" and event[3] in ("show", "hide")
+
+
 def of_boxes(events) -> Counter:
-    """The events about a number box's own windows."""
-    return Counter(event for event in events if event[0].startswith(("left ", "reached ")))
+    """The events about a number box's own windows, the caret's blinking
+    apart."""
+    return Counter(event for event in events
+                   if event[0].startswith(("left ", "reached ")) and not blink(event))
+
+
+#: A move's events are all in once nothing but the caret's blinking has come
+#: for this long; and however busy, after the ceiling.
+QUIET, CEILING = 0.3, 3.0
+
+
+def heard_so_far(watcher) -> int:
+    return sum(1 for hwnd, part, _child, event in watcher.heard
+               if not blink((hwnd, part, 0, event)))
 
 
 def walk_app(dialog, controls, watcher) -> list:
@@ -119,7 +138,20 @@ def walk_app(dialog, controls, watcher) -> list:
                 return finish()
             wx.CallLater(25, arrive, tries - 1)
             return
-        wx.CallLater(300, collect)  # whatever follows the focus change, too
+        settle(heard_so_far(watcher), time.monotonic(), time.monotonic())
+
+    def settle(count, quiet_since, started):
+        # Whatever follows the focus change belongs to this move: wait until
+        # nothing more has come for a while, so a slow machine's late event
+        # isn't counted against the next move.
+        if seen.get("over"):
+            return
+        now, heard = time.monotonic(), heard_so_far(watcher)
+        if heard != count:
+            count, quiet_since = heard, now
+        if now - quiet_since >= QUIET or now - started >= CEILING:
+            return collect()
+        wx.CallLater(50, settle, count, quiet_since, started)
 
     def collect():
         key, src, dst = plan.pop(0)
@@ -148,7 +180,7 @@ def walk_app(dialog, controls, watcher) -> list:
 
 def walk_native(kinds, numbers, watcher) -> list:
     """The same moves in a dialog of Windows' own controls."""
-    from native_dialog import NativeDialog, class_module, has_sunken_edge
+    from native_dialog import NativeDialog, class_module, frame_bits, native_edit_frame
     dialog = NativeDialog(kinds, numbers)
     try:
         if not dialog.to_front():
@@ -159,14 +191,19 @@ def walk_native(kinds, numbers, watcher) -> list:
                 # The same make of control as the app's (comctl32 version 6),
                 # with the edge a dialog gives an edit box.
                 assert class_module(stop) == class_module(dialog.updown(stop)) == "comctl32.dll"
-                assert has_sunken_edge(stop)
+                assert frame_bits(stop) == native_edit_frame()[0]
         dialog.focus(stops[0])
         dialog.run(0.3)
         for key, src, dst in moves(len(stops)):
             watcher.take()
             press(key)
             assert dialog.run(5, lambda: dialog.focused() == stops[dst]), (key, src, dst)
-            dialog.run(0.3)
+            count, quiet_since, started = heard_so_far(watcher), time.monotonic(), time.monotonic()
+            while (time.monotonic() - quiet_since < QUIET
+                   and time.monotonic() - started < CEILING):
+                dialog.run(0.05)
+                if heard_so_far(watcher) != count:
+                    count, quiet_since = heard_so_far(watcher), time.monotonic()
             parts = {}
             for stop, where in ((stops[src], "left"), (stops[dst], "reached")):
                 if dialog.updown(stop):
@@ -226,9 +263,10 @@ def test_a_number_box_tells_a_screen_reader_no_more_than_windows_own(frame, make
     with Shift+Tab, from and to another number box, a check box, a button and
     a choice list as its dialog has them. Any event about the box that a
     native box didn't send for the same move fails, such as wx's value change
-    with no change of number. So does an edit box without a dialog's sunken
-    edge: that's what JAWS read a lone "0" for, and no event shows it."""
-    from native_dialog import class_module, has_sunken_edge
+    with no change of number. So does an edit box not framed as a dialog's
+    is, with the sunken edge and no other border: JAWS read a lone "0" for
+    one without the edge, and no event shows it."""
+    from native_dialog import class_module, frame_bits, number_box_frame_problem
     shown(frame)
     dialog, controls = make(frame)
     try:
@@ -238,7 +276,12 @@ def test_a_number_box_tells_a_screen_reader_no_more_than_windows_own(frame, make
         assert boxes
         for box in boxes:
             assert class_module(buddy(box)) == class_module(box.GetHandle()) == "comctl32.dll"
-            assert has_sunken_edge(buddy(box)), box.GetName()
+            problem = number_box_frame_problem(box.GetHandle())
+            assert not problem, f"{box.GetName()}: {problem}"
+        # ...which is also the frame of the app's own text boxes.
+        text_box = wx.TextCtrl(dialog)
+        assert frame_bits(text_box.GetHandle()) == frame_bits(buddy(boxes[0]))
+        text_box.Destroy()
         kinds = [kind_of(control) for control in controls]
         numbers = [box.GetValue() for box in boxes]
         with win_events.Watcher() as watcher:

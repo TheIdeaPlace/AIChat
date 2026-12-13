@@ -65,13 +65,56 @@ def class_module(hwnd: int) -> str:
     return name.value.rsplit("\\", 1)[-1].lower()
 
 
-def has_sunken_edge(hwnd: int) -> bool:
-    """Whether a window has the sunken edge (WS_EX_CLIENTEDGE) a dialog gives
-    its edit boxes."""
+def frame_bits(hwnd: int) -> dict:
+    """The styles that give a window its frame: a flat border (WS_BORDER),
+    the sunken edge a dialog gives its edit boxes (WS_EX_CLIENTEDGE) and the
+    thin one (WS_EX_STATICEDGE)."""
     user32 = _user32()
     user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
     user32.GetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int]
-    return bool(user32.GetWindowLongPtrW(hwnd, -20) & 0x0200)  # GWL_EXSTYLE
+    style = user32.GetWindowLongPtrW(hwnd, -16)     # GWL_STYLE
+    extended = user32.GetWindowLongPtrW(hwnd, -20)  # GWL_EXSTYLE
+    return {"WS_BORDER": bool(style & 0x00800000), "WS_EX_CLIENTEDGE": bool(extended & 0x0200),
+            "WS_EX_STATICEDGE": bool(extended & 0x00020000)}
+
+
+def text_inset(hwnd: int) -> int:
+    """How far below the top of its own area an edit box puts its text
+    (EM_GETRECT). An edit box made with a flat border draws that border
+    itself, inside its area, and its text starts further in: the border is no
+    style bit to be read."""
+    rect = wintypes.RECT()
+    _user32().SendMessageW(hwnd, 0x00B2, 0, ctypes.addressof(rect))
+    return rect.top
+
+
+_NATIVE_FRAME = []
+
+
+def native_edit_frame() -> tuple:
+    """The frame bits and text inset of a number box's edit box in a dialog
+    of Windows' own, read from one (once)."""
+    if not _NATIVE_FRAME:
+        dialog = NativeDialog(["box", "button"], [1])
+        try:
+            _NATIVE_FRAME.append((frame_bits(dialog.stops[0]), text_inset(dialog.stops[0])))
+        finally:
+            dialog.close()
+    return _NATIVE_FRAME[0]
+
+
+def number_box_frame_problem(spin_hwnd: int) -> str:
+    """What's wrong with the frame of a wx number box's edit box, or "": its
+    frame bits are a native dialog's, and it draws no border of its own
+    inside them (which, with the edge, is a second frame)."""
+    buddy = _user32().SendMessageW(spin_hwnd, UDM_GETBUDDY, 0, 0)
+    bits, inset = native_edit_frame()
+    if frame_bits(buddy) != bits:
+        return f"its edit box's frame is {frame_bits(buddy)}, a native dialog's is {bits}"
+    if text_inset(buddy) > inset:
+        return ("its edit box draws a border of its own inside Windows' edge "
+                f"(text {text_inset(buddy)} down, a native dialog's {inset}): make it with number_box")
+    return ""
 
 
 def _text(value: str) -> bytes:
