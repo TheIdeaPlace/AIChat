@@ -6231,7 +6231,16 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # A refusal (too large, too many) is said in its own words; on a
         # worker of its own, as the shared three serve the session list,
         # chat loading and polls (#701).
-        job = self._codex_work(build, built, plain=(muse_input.MuseInputRefused,), pool=self._image_pool)
+        try:
+            job = self._codex_work(build, built, plain=(muse_input.MuseInputRefused,), pool=self._image_pool)
+        except RuntimeError:
+            # The worker wouldn't take it (closing has begun): not left
+            # readying for ever, and nothing lost (#701).
+            self._end_readying(info.key, state)
+            self._sound(sound_events.NOT_SENT, info.key)
+            self._feedback("Couldn't get the images ready. Your message is back in the reply box."
+                           + self._give_back_refused(info.key, typed, attached))
+            return
         if job is not None:  # waited for, a moment, at close
             self._image_futures.add(job)
             job.add_done_callback(self._image_futures.discard)
@@ -6310,6 +6319,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 note = too_large_note(current, self.reply_text.GetValue(), image_shrink.can_shrink,
                                       known=facts)
             self._feedback(f"Attached {names}. {attachments.describe(current)}.{note}")
+
+    def _forget_attachment_facts(self, session_id: str) -> None:
+        """A deleted chat's remembered file kinds and sizes go with it (#701)."""
+        getattr(self, "_attachment_facts", {}).pop(session_id, None)
 
     def _clear_attachments(self, session_id: str):
         self._attachments.pop(session_id, None)

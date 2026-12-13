@@ -1574,3 +1574,105 @@ def test_the_status_asks_the_one_readying_check(world, monkeypatch):
     put_in_case(world, "idle")
     monkeypatch.setattr(world.frame, "_is_readying", lambda key: True)
     assert "images" in world.frame._muse_state_text(world.owned)
+
+
+# -- the attachment review, twelfth round (#701) --------------------------------------------
+
+def test_images_that_cant_start_being_readied_come_back(world, tmp_path, monkeypatch):
+    """The image worker couldn't take it (closing had begun): the chat isn't
+    left getting images ready, and your message comes back (#701)."""
+    from test_muse_input import png
+    put_in_case(world, "idle")
+    picture = png(tmp_path / "Screenshot (12).png")
+    _attach(world, monkeypatch, [picture])
+
+    def refuse(*args, **kwargs):
+        raise RuntimeError("cannot schedule new futures after shutdown")
+    monkeypatch.setattr(world.frame, "_codex_work", refuse)
+    world.frame.reply_text.SetValue("What is this?")
+    world.frame.on_send()
+    assert world.owned.key not in world.frame._codex_readying
+    assert not world.frame._codex_send_pending.get(world.owned.key)
+    assert world.frame.reply_text.GetValue() == "What is this?"
+    assert world.frame._attachments.get(world.frame._attachment_key(world.owned)) == [str(picture)]
+
+
+def test_a_send_refused_while_readying_plays_the_not_sent_sound(world, tmp_path, monkeypatch):
+    from thechatplace import sound_events
+    queued, _sent = _building(world, tmp_path, monkeypatch)
+    played = []
+    monkeypatch.setattr(world.frame, "_sound", lambda event, *a, **k: played.append(event))
+    world.frame.reply_text.SetValue("And another thing")
+    world.frame.on_send()
+    assert sound_events.NOT_SENT in played
+
+
+def test_a_conversations_send_refused_while_readying_is_said_once(world, tmp_path, monkeypatch):
+    """An agent conversation says its own refusals: the chat doesn't say it
+    too (#701)."""
+    from thechatplace import sound_events
+    from thechatplace.ui.codex_chats import READYING_REFUSAL
+    queued, _sent = _building(world, tmp_path, monkeypatch)
+    played, results = [], []
+    monkeypatch.setattr(world.frame, "_sound", lambda event, *a, **k: played.append(event))
+    world.said.clear()
+    record = world.frame.store.get(world.owned.cli_session_id, provider="muse")
+    world.frame._send_codex_owned(record, "From the conversation", announce_send=False,
+                                  restore=False, on_result=lambda queued, error: results.append(queued))
+    assert results == [READYING_REFUSAL]
+    assert not any(READYING_REFUSAL in text for text in world.said)
+    assert sound_events.NOT_SENT in played
+
+
+def test_attachments_given_back_arent_read_again_on_send(world, tmp_path, monkeypatch):
+    """Refused and given back, then sent again: what attaching read is still
+    used (#701)."""
+    from test_muse_input import png
+    from thechatplace.providers import muse_input
+    put_in_case(world, "idle")
+    first = png(tmp_path / "Screenshot (12).png")
+    _attach(world, monkeypatch, [first])
+    key = world.frame._attachment_key(world.owned)
+    world.frame._clear_attachments(key)
+    world.frame._give_back_attachments(key, [str(first)])
+    read = []
+    real = muse_input.sniffed_type
+    monkeypatch.setattr(muse_input, "sniffed_type", lambda path: read.append(path) or real(path))
+    monkeypatch.setattr(world.frame, "_codex_work", lambda action, done, **kw: None)
+    world.frame.reply_text.SetValue("What is this?")
+    world.frame.on_send()
+    assert str(first) not in read
+
+
+def test_a_deleted_chats_remembered_files_are_let_go(world, tmp_path, monkeypatch):
+    from test_muse_input import png
+    put_in_case(world, "idle")
+    _attach(world, monkeypatch, [png(tmp_path / "Screenshot (12).png")])
+    key = world.frame._attachment_key(world.owned)
+    assert key in world.frame._attachment_facts
+    world.frame._forget_attachment_facts(key)
+    assert key not in world.frame._attachment_facts
+
+
+def test_no_attachments_given_means_none_come_back():
+    """An empty list is "none", not "the message's own" (#701)."""
+    from types import SimpleNamespace
+    from test_codex_ui import Window
+    from thechatplace.providers.codex_rpc import CodexNotSent
+    from thechatplace.providers.muse_input import MuseInput
+    w = Window()
+    w._attachments = {}
+
+    def run(action, done, **kw):
+        try:
+            done(action(), False)
+        except Exception as error:  # noqa: BLE001 - the worker's way
+            done(str(error), True)
+
+    def not_sent(*args, **kwargs):
+        raise CodexNotSent("Reopen this Codex chat first.")
+    w._codex_work = run
+    w.sessions = SimpleNamespace(owned_action=not_sent)
+    message = MuseInput("What is this?", attached=["/workspace/shot.png"])
+    w._send_codex_owned(w.record, message, attached=[], typed="What is this?")
+    assert not w._attachments.get(w._open.key)

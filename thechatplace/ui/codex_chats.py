@@ -119,6 +119,9 @@ class CodexChats(SoundHost, CodexExtras):
             codex_long_messages.forget_chat(info.cli_session_id)
             self._aside_histories.pop(('codex', info.cli_session_id), None)
             self._attachments.pop(self._attachment_key(info), None)
+            forget_facts = getattr(self, '_forget_attachment_facts', None)
+            if forget_facts is not None:
+                forget_facts(self._attachment_key(info))
             self._leave_list(info)
             self._feedback(f'{info.title} was already gone.' if gone
                            else f'Deleted {info.title} permanently.')
@@ -250,6 +253,7 @@ class CodexChats(SoundHost, CodexExtras):
         """True, and said, when ``key`` is still readying (_is_readying)."""
         if not self._is_readying(key):
             return False
+        self._sound(sound_events.NOT_SENT, key)
         self._feedback(READYING_REFUSAL)
         return True
 
@@ -1602,7 +1606,7 @@ class CodexChats(SoundHost, CodexExtras):
                 f'{provider_name(record.provider)} was given it as a file to read.')
 
     def _send_codex_owned(self, record, text, announce_send=True, restore=True, on_result=None,
-                          refused=None, attached=(), typed=None, readied=False):
+                          refused=None, attached=None, typed=None, readied=False):
         """``announce_send`` and ``restore`` off: an agent conversation (#248)
         says what was sent, and keeps the text if it fails (``on_result``).
         ``refused(problem)``: told instead, before anything goes, when API
@@ -1613,7 +1617,7 @@ class CodexChats(SoundHost, CodexExtras):
         # may carry its attachments' lines) and the attachments, which the
         # window cleared as it went (#701).
         typed = getattr(text, 'typed', text) if typed is None else typed
-        attached = attached or getattr(text, 'attached', ())
+        attached = getattr(text, 'attached', ()) if attached is None else attached
         if not readied and self._is_readying(key):
             # From anywhere (the reply box, Express, an agent conversation, a
             # relay): none goes ahead of a message still being readied, which
@@ -1622,8 +1626,12 @@ class CodexChats(SoundHost, CodexExtras):
             if refused is not None:
                 refused(problem)
                 return False
-            note = self._give_back_refused(key, typed, attached, text) if restore else ""
-            self._feedback(problem + note)
+            self._sound(sound_events.NOT_SENT, key)
+            if restore:
+                self._feedback(problem + self._give_back_refused(key, typed, attached, text))
+            elif on_result is None:
+                self._feedback(problem)
+            # else the caller (an agent conversation) says it, once (#701)
             if on_result is not None:
                 on_result(problem, True)
             return False

@@ -452,3 +452,13 @@ def test_a_file_changed_since_it_was_attached_is_read_again(tmp_path):
     os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 10_000_000))
     muse_input.too_large_note([str(path)], "", None, known=known)
     assert known[str(path)][-1] == muse_input.encoded_length(os.path.getsize(path))
+
+
+
+def test_one_list_says_which_images_can_be_made_smaller(monkeypatch):
+    """The note that images will go smaller, and the shrinking, agree (#701)."""
+    from thechatplace.providers import muse_input
+    from thechatplace.ui import image_shrink
+    assert not hasattr(image_shrink, "_STILL")
+    monkeypatch.setattr(muse_input, "SHRINKABLE", ())
+    assert not image_shrink.can_shrink("image/png")

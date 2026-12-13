@@ -14,13 +14,12 @@ QUALITY = 85
 #: How many decoded pixels a Shrinker keeps at once: seven 4K screenshots.
 MAX_PIXELS = 64_000_000
 #: The image kinds a smaller copy may be made of (a GIF may move).
-_STILL = ("image/png", "image/jpeg", "image/webp")
-
-
 def can_shrink(kind: str) -> bool:
     """Whether this wx can read ``kind`` to re-save it smaller: no WebP
     handler is built into wxPython 4.3 on Windows (#701)."""
-    return kind in _STILL and bool(wx.Image.FindHandlerMime(kind))
+    # muse_input's list, so the note that images go smaller agrees (#701).
+    from ..providers.muse_input import SHRINKABLE
+    return kind in SHRINKABLE and bool(wx.Image.FindHandlerMime(kind))
 
 
 def _flatten(image):
