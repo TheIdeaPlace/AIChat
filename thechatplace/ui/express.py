@@ -28,11 +28,11 @@ from .. import express
 from ..express import EXPRESS_KEY, ExpressRow
 from ..sessions import (EXPRESS_FIELD_IDS, EXPRESS_FIELDS, DEFAULT_EXPRESS_FIELDS,
                         FIELD_ACTIVITY, FIELD_LAST_MESSAGE, FIELD_LAST_REPLY,
-                        RUNTIME_PROVIDERS, VIEW_ACTIVE, VIEW_ALL, VIEW_IDLE, VIEW_NEEDS_YOU,
-                        VIEW_NEW_REPLY, VIEW_WORKING, WORKING,
+                        RUNTIME_PROVIDERS, WORKING,
                         SessionInfo,
                         clean_express_fields,
-                        field_short_name, in_view)
+                        field_short_name)
+from .. import session_filter as sf
 from ..transcript import ASSISTANT, ChatMessage
 from . import gtk_a11y, mac_a11y
 from .a11y import delete_rows, refresh_list_item, select_row, set_accessible_name, set_row_text
@@ -41,9 +41,6 @@ from .dialogs import ContinueHereQuestionDialog, ExpressReplyDialog, SessionColu
 #: Not a chat's open generation (they count up from 0): a chat Express got
 #: ready isn't taken for the open one's (``_prepare_codex_owned``).
 _EXPRESS_PREPARING = -1
-
-#: Views a chat leaves by itself, as its status changes (``_express_shown``).
-_STATUS_VIEWS = (VIEW_ACTIVE, VIEW_NEEDS_YOU, VIEW_WORKING, VIEW_NEW_REPLY, VIEW_IDLE)
 
 
 @dataclass
@@ -384,7 +381,8 @@ class ExpressView:
         if info.key in self.hidden and not place.chat.hidden:
             # Hiding a chat that's open closes it, so it isn't opened again.
             self._express_back_to_list()
-            self._feedback(f"{info.title} is hidden now. View, Show Sessions, Hidden lists it.")
+            self._feedback(f"{info.title} is hidden now. To list it, tick Hidden under Show in "
+                           "Filter Sessions.")
             return
         self.open_session(info, land=lambda load: self._express_land(place, load))
         if place.message is not None:
@@ -471,25 +469,27 @@ class ExpressView:
 
     def _express_shown(self, selected, let_go=False) -> List[SessionInfo]:
         """The chats the session list shows, and the one you're on if only
-        its status took it out of the view (in Needs You, it's been answered).
+        its status took it out of the filter (with only Needs you ticked,
+        it's been answered).
         It stays while you're in Express, in a dialog of ours or in another
         app, and on the window's other controls (the note on replying, the
         check box, the buttons, the status bar), which are steps away from
         the list and back. It goes at the next refresh once you've moved to
         another row, as soon as the focus is in the session list, and on F5
         or Refresh (``let_go``). Hidden, archived, deleted, moved out of the
-        group shown, or a view or filter you've changed: it goes at once."""
+        groups shown, or a filter or search you've changed: it goes at once."""
         sessions = list(self._snapshot.sessions)
         shown = self._in_current_view(sessions)
-        view = self.speech.session_view
-        same = (view, self._session_filter) == self._express_view
-        self._express_view = (view, self._session_filter)
+        flt = self._current_filter()
+        same = (flt, self._session_search) == self._express_view
+        self._express_view = (flt, self._session_search)
         self._express_kept = None
         if (selected is None or not same or any(s.key == selected for s in shown)
                 or let_go or wx.Window.FindFocus() is self.session_list):
             return shown
-        besides_status = VIEW_ALL if view in _STATUS_VIEWS else view
-        kept = [s for s in sessions if s.key == selected and in_view(s, besides_status)]
+        # Status is the one category a chat leaves by itself (#548).
+        besides_status = sf.without(flt, sf.STATUS)
+        kept = [s for s in sessions if s.key == selected and sf.matches(s, besides_status)]
         if kept:
             self._express_kept = selected
         return shown + kept
