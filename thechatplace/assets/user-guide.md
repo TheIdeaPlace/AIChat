@@ -819,7 +819,7 @@ any command.
   conversation's members and hand-offs.
 - **Chat** (Alt+C): the chat you've loaded, and replying to it: Answer, Ask Aside, stopping a
   turn, Turn Status, commands, attachments, prompts, Steer, sending a reply to another chat,
-  Retry and Branch from Here, Chat Settings and Other Machines.
+  Retry and Branch from Here, and Chat Settings.
 - **View** (Alt+V): moving between the parts of the window, what the session list shows and in
   what order, tool activity, Refresh, reading a whole message or chat, Find, and repeating the
   last announcement.
@@ -1636,7 +1636,7 @@ whether the chat was started here:
 | Usage and Context | yes | yes | context, premium requests used and account allowances |
 | Delete Session Permanently | yes | chats started here | no |
 | Copy Session Link | yes | no | no |
-| Remote Control and Other Machines | yes | no | no |
+| Remote Control | yes | no | no |
 | Agent conversations | yes | yes | chats started here |
 | What AI Knows About You | yes | yes | no |
 
@@ -3740,9 +3740,8 @@ The Chat Place. Anything Claude started in it, such as a server, ends when it go
 
 - See the chat from another computer's copy of The Chat Place. The chat lives on the
   computer that started it; claude.ai is how you reach it from elsewhere.
-- Read a chat on another computer from here. You can send it a message and hear its reply
-  (see "Your chats on other computers", next), but its own conversation is only on claude.ai
-  and in the Claude app.
+- Read a chat on another computer from here. Its conversation is only on claude.ai and in
+  the Claude app.
 
 **Good to know:** turning Remote Control on copies the conversation to claude.ai, and it stays
 there even if you turn Remote Control off or delete the chat here (you can archive it on
@@ -3757,51 +3756,25 @@ For a Claude desktop app chat, Session, Remote Control offers to open it in the 
 you turn Remote Control on, or to continue it here as a copy with Remote Control on. Codex and
 Copilot chats don't have Remote Control.
 
-## Your chats on other computers
+## Messages from other chats
 
-If you use Claude Code on more than one computer, say a laptop, a desktop and a Mac, The Chat
-Place can send a message to a Claude chat on another of them and let you hear the answer, without
-going to that computer. It goes through Claude: Claude in a chat started here passes your message
-on, and the other chat's reply comes back to that chat.
+Claude can send a message to another Claude Code chat, on this computer or another one, when you
+ask in your own words: "send the chat called Mac Hub a message asking what it's working on", for
+example. To reach a chat on another computer, both chats need Remote Control on (Session,
+Remote Control), and the other computer has to be awake.
 
-**What you need:**
-
-- A Claude chat started here, loaded, with Remote Control on (Session, Remote Control). Any of
-  your chats will do. One kept for the purpose, called "Hub" say, keeps these messages out of
-  your other work.
-- On the other computer, a Claude Code chat with Remote Control on: in the Claude desktop
-  app, in a terminal, or in The Chat Place there. That computer has to be awake.
-
-**Sending a message:**
-
-1. Load your chat and press **Ctrl+Shift+M** (Chat, Other Machines).
-2. The first time, the list only offers **Refresh the list (asks Claude)**. Choose it. Claude
-   looks up your chats on other computers, as a turn in this chat, and says what it found.
-3. When it has answered, press **Ctrl+Shift+M** again. Now the list has each chat on your
-   other computers and how it is: "idle", "working", "needs you" or "offline".
-4. Choose one, type your message, and press **Enter**. Claude sends it word for word.
-5. The answer arrives in the same chat as a message from that chat, "From Mac Hub" for
-   example, and it's announced. Enter reads it in full, like any message.
-
-The list is Claude's latest look, so after a while choose Refresh again. Other Machines works
-between turns. While Claude is working, wait for it to finish.
-
-**Messages from other chats.** Any message another Claude Code chat sends to one of your
-chats shows as "From" and that chat's name, not as something you typed, and it's
-announced. It doesn't matter whether you asked for it with Other Machines, or in your own words
-("ask the Mac session what it's working on"). A message that arrives while Claude is working
-shows up when it does.
-
-**Good to know:**
-
-- **"Offline" doesn't always mean off.** A chat in The Chat Place is offline between turns,
-  because each turn is its own Claude Code process. A message to it waits, and it gets the
-  message on its next turn, when someone sends it something there. A chat in the Claude
-  desktop app or a terminal keeps running between turns instead.
+- **A message from another chat shows as "From"** and that chat's name, not as something you
+  typed, and it's announced. One that arrives while Claude is working shows up when it does.
+- **A message may not reach a chat that's offline.** A chat started here is running while
+  Claude is working in it. After its turn it stays online with Remote Control on, for 3 hours
+  at first, unless too many chats are kept open (see Remote Control, above). An answer to a
+  message your chat sent is turned away if your chat has gone offline by then. Whether a
+  message from another chat reaches one that's only online between turns hasn't been
+  confirmed yet. A chat in the Claude desktop app or a terminal keeps running between turns
+  instead.
 - **Other chats find yours by its name.** A chat started here keeps the same name every turn,
-  so rename it (F2) to something easy to ask for.
-- **You hear only what comes back.** The other computer's conversation can't be read from here;
-  open it on claude.ai or in the Claude app for that.
+  so rename it (F2) to something easy to ask for. On Remote Control its name has
+  "(The Chat Place)" after its title, and it keeps the name it first had there.
 - **A message from another chat isn't you.** Claude treats it as information, not as your
   say-so, so it still asks you before anything that needs your permission.
 
@@ -3960,8 +3933,8 @@ Fable turns to them without asking. So The Chat Place stops a Fable turn as soon
 says it's being charged to usage credits, and says so. The request that went past the allowance,
 and any already under way, may be charged.
 
-From then on, each time you send to a chat on Fable (Send, Steer, Other Machines, Ask Aside, or
-a new chat's first message), it asks **Use usage credits?**:
+From then on, each time you send to a chat on Fable (Send, Steer, Ask Aside, or a new
+chat's first message), it asks **Use usage credits?**:
 - **Use Usage Credits** sends it on usage credits, for that one turn.
 - **Change Model** opens Change Model for that chat.
 - **Cancel** (the default, and Escape) sends nothing; your message stays in the message box.
