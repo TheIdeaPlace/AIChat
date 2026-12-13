@@ -3950,17 +3950,29 @@ def test_find_changes_the_list_and_its_name_before_its_dialog_closes(frame, env,
     seen = _names_when_rows_change(frame, monkeypatch)
     open_now = []
 
-    def show(dialog):
-        box = next(c for c in dialog.GetChildren() if isinstance(c, wx.TextCtrl))
-        box.SetValue("quiet")  # typed, not what it opened with
-        open_now.append(True)
-        click = wx.CommandEvent(wx.wxEVT_BUTTON, wx.ID_OK)
-        click.SetEventObject(dialog.FindWindow(wx.ID_OK))
-        dialog.GetEventHandler().ProcessEvent(click)
-        open_now.append(False)
-        return wx.ID_OK
-    monkeypatch.setattr(wx.TextEntryDialog, "ShowModal", show)
-    monkeypatch.setattr(wx.TextEntryDialog, "EndModal", lambda dialog, code: None)
+    class Entry(wx.TextEntryDialog):
+        """The real dialog, never shown: OK is pressed in ShowModal, and the
+        click stops after the app's own handler, before wx's would end a
+        modal loop that isn't running (which GTK asserts on)."""
+
+        def __init__(self, *a, **k):
+            super().__init__(*a, **k)
+            # Bound first, so it runs last: wx runs the newest handler first.
+            self.Bind(wx.EVT_BUTTON, lambda event: None, id=wx.ID_OK)
+
+        def ShowModal(self):
+            box = next(c for c in self.GetChildren() if isinstance(c, wx.TextCtrl))
+            box.SetValue("quiet")  # typed, not what it opened with
+            open_now.append(True)
+            click = wx.CommandEvent(wx.wxEVT_BUTTON, wx.ID_OK)
+            click.SetEventObject(self.FindWindow(wx.ID_OK))
+            self.GetEventHandler().ProcessEvent(click)
+            open_now.append(False)
+            return wx.ID_OK
+
+        def GetValue(self):
+            return "quiet"  # wx's OK handler, which would copy the box, was stopped
+    monkeypatch.setattr(wx, "TextEntryDialog", Entry)
     frame.on_find()
     # Written once, with the new name, while the dialog was open.
     assert seen == ['Session list, matching "quiet", 1 of 3']
