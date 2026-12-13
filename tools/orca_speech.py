@@ -135,10 +135,12 @@ STEPS = [
          expect_dbus=["Loaded Visual probe"]),
     # Message List Columns (#845): Who taken off, the row you're on read again
     # without it, then the default put back. Back on the same message after each.
+    # From Shown, Shift+Tab goes Add, Available, then OK (#860: Tab in reading
+    # order; GTK puts OK last).
     Step("Message List Columns", ["alt+v", "u"], expect=["Message List Columns", "Who"],
          refuse=["unlabeled", "unlabelled"]),
     Step("Delete, Who off", ["Delete"], expect=["Who removed"]),
-    Step("Shift+Tab round to OK, columns", ["shift+Tab", "shift+Tab"],
+    Step("Shift+Tab round to OK, columns", ["shift+Tab"] * 3,
          expect=["OK push button"], refuse=["Cancel push button"]),
     Step("OK, the message without who", ["Return"],
          expect=["What changed", "Message list columns saved"],
@@ -146,7 +148,7 @@ STEPS = [
     Step("Message List Columns, to put it back", ["alt+v", "u"],
          expect=["Message List Columns"]),
     Step("Alt+E, Reset to Default, columns", ["alt+e"], expect=["Columns reset to the default"]),
-    Step("Shift+Tab round to OK, columns again", ["shift+Tab", "shift+Tab"],
+    Step("Shift+Tab round to OK, columns again", ["shift+Tab"] * 3,
          expect=["OK push button"], refuse=["Cancel push button"]),
     Step("OK, the message with who again", ["Return"],
          expect=["Claude", "What changed", "Message list columns saved"]),
@@ -653,14 +655,14 @@ STEPS = [
     Step("Express Columns again", ["alt+v", "c"], expect=["Express Columns"]),
     Step("End and Delete, Last activity off", ["End", "Delete"],
          expect=["Last activity removed"]),
-    Step("Shift+Tab round to OK", ["shift+Tab", "shift+Tab"], expect=["OK push button"]),
+    Step("Shift+Tab round to OK", ["shift+Tab"] * 3, expect=["OK push button"]),
     Step("OK, the row without its age", ["Return"],
          expect=["Fix the flaky upload test", "Express columns saved"],
          refuse=["active", "Last activity"]),
     Step("Express Columns, to put it back", ["alt+v", "c"], expect=["Express Columns"]),
     Step("Alt+E, Reset to Default", ["alt+e"],
          expect=["Columns reset to the default"]),
-    Step("Shift+Tab round to OK again", ["shift+Tab", "shift+Tab"], expect=["OK push button"]),
+    Step("Shift+Tab round to OK again", ["shift+Tab"] * 3, expect=["OK push button"]),
     Step("OK, the row with its age", ["Return"],
          expect=["Fix the flaky upload test", "active", "Express columns saved"]),
     Step("Escape, back on the Express row", ["Escape"], expect=["Express", "chats"]),
@@ -673,7 +675,7 @@ STEPS = [
     # The button itself: on GTK, Enter in Shown columns also removes the column.
     # GTK puts OK last, after Cancel, and only OK says "unchanged", so this
     # can't pass on Cancel.
-    Step("Shift+Tab round to OK", ["shift+Tab", "shift+Tab"],
+    Step("Shift+Tab round to OK", ["shift+Tab"] * 3,
          expect=["OK push button"], refuse=["Cancel push button"]),
     Step("OK, back on the Express row", ["Return"],
          expect=["Express", "chats", "Express columns unchanged"],
