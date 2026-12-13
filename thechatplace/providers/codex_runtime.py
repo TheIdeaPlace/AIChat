@@ -7,7 +7,7 @@ from .codex_connection import ManagedCodexConnection
 from .codex_execution import CodexExecutionConnection, CodexTurnExecutor
 from .codex_owned import CodexOwnedThreads
 from .codex_policy import CodexPolicy
-from .codex_rpc import (CodexMessageTooLong, MAX_MESSAGE_CHARS, CodexRpcError, CodexTurnRejected, CodexConnectionFailure, CodexApprovalNotSent,
+from .codex_rpc import (CodexMessageTooLong, MAX_MESSAGE_CHARS, CodexNotSent, CodexRpcError, CodexTurnRejected, CodexConnectionFailure, CodexApprovalNotSent,
                         CodexRememberedApprovalError, CodexSteerRefused, CodexRuntimeProblem, STOP_TO_RECONNECT)
 from .codex_permissions import CodexPermissionStore, CodexReviewStore, candidate, matches
 from .codex_tokens import CodexTokenUsage
@@ -775,7 +775,7 @@ class CodexChatRuntime:
 
     def _context(self, record, *, allow_problem=False, allow_reopening=False):
         if not isinstance(record, OwnSession) or record.provider != self.provider_id or record.started is not True:
-            raise CodexRpcError('Only owned Codex chats can send')
+            raise CodexNotSent('Only Codex chats started here can send.')
         with self._lock:
             proof, executor = self._proofs.get(record.cli_session_id), self._executor
             reopening = record.cli_session_id in self._reopening
@@ -784,7 +784,7 @@ class CodexChatRuntime:
             raise CodexRuntimeProblem(problem)
         if (record.provider != self.provider_id or proof is None or executor is None
                 or (reopening and not allow_reopening) or not proof.connection.owns_runtime(proof)):
-            raise CodexRpcError('Reopen this Codex chat before sending')
+            raise CodexNotSent('Reopen this Codex chat before sending. Nothing was sent.')
         return proof, executor
 
     def selected_apps(self, native_id):

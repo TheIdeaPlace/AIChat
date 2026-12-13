@@ -14,7 +14,8 @@ from types import SimpleNamespace
 import wx
 
 from ..providers.codex_requests import QUESTIONS, ELICITATION
-from ..providers.codex_rpc import MAX_MESSAGE_CHARS, CodexMessageTooLong, CodexRpcError, CodexSteerRefused, CodexTurnRejected
+from ..providers.codex_rpc import (MAX_MESSAGE_CHARS, CodexMessageTooLong, CodexNotSent, CodexRpcError,
+                                   CodexSteerRefused, CodexTurnRejected)
 from ..providers.muse_connection import MuseSendUncertain
 from ..providers.codex_runtime import STOP_TO_RECHECK, CodexThreadGone
 from ..sessions import IDLE, WORKING, STATUS_UNAVAILABLE, home_app
@@ -44,6 +45,16 @@ MUSE_COMPACT_POLLS = 120
 #: from the reply box, a steer, Express, an agent conversation or a relay.
 READYING_REFUSAL = ("Still getting the images ready for your last message to this chat. "
                     "Send this once that one has gone.")
+
+
+def _refuse_while_readying(window, key) -> bool:
+    """True (and said) when ``key``'s last message is still having its
+    images readied: anything sent now would go ahead of it, and it would then
+    be refused as the chat would be busy (#701)."""
+    if key not in getattr(window, '_codex_readying', {}):
+        return False
+    window._feedback(READYING_REFUSAL)
+    return True
 
 
 def muse_working(runtime) -> bool:
@@ -1689,9 +1700,11 @@ class CodexChats(SoundHost, CodexExtras):
                     self.sessions.owned_action('send', record, sendable)
                     return False
                 return self.sessions.owned_action('send', record, sendable)
-            except (CodexTurnRejected, CodexMessageTooLong, ValueError):
-                # Refusals written before anything is sent; any other error
-                # may have reached Codex, so its file is kept (until close).
+            except (CodexTurnRejected, CodexMessageTooLong, CodexNotSent, ValueError):
+                # Refusals before anything is sent (the chat needing reopening
+                # included, #701); any other error may have reached Codex, so
+                # its file is kept (until close). A failed write isn't one: it
+                # can follow the bytes, and fails the requests already sent.
                 refused.append(True)
                 raise
             except MuseSendUncertain:
@@ -1795,11 +1808,14 @@ class CodexChats(SoundHost, CodexExtras):
             self._update_send_state()
         self._codex_work(action, done)
 
-    def _stop_codex_owned(self, info, take_back=None):
+    def _stop_codex_owned(self, info, take_back=None, yours=False):
         """``take_back(texts)``: an agent conversation (#369) takes back the
-        waiting messages that were its own, and returns the rest."""
+        waiting messages that were its own, and returns the rest. ``yours``:
+        your own Stop, which also stops a message of yours whose images are
+        being readied; another's (an agent conversation's, a declined
+        question's) leaves it to go (#701)."""
         readied_note = ""
-        stop_readying = getattr(self, '_stop_readying', None)
+        stop_readying = getattr(self, '_stop_readying', None) if yours else None
         if stop_readying is not None:
             running = self._turn_running(info)
             # Said with the turn's Stop when there's one, not over it (#701).

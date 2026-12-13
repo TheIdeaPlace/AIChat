@@ -771,6 +771,17 @@ def _failure_kind(result: dict) -> str:
     return kind if isinstance(kind, str) and re.fullmatch(r"[A-Za-z]{1,40}", kind) else ""
 
 
+def _not_sent(error, images=False) -> str:
+    """What a send or steer that never left the app says: too large, with
+    what to shorten, or Muse Code not reachable (#701). The connection's own
+    words are for reads ("Check its installation"), not for a message."""
+    if isinstance(error, MuseRequestTooLarge):
+        if images:
+            return "This message is too large for Muse Code to take. Attach fewer or smaller images."
+        return "This message is too large for Muse Code to take. Shorten it, or attach the text as a file."
+    return "Muse Code wasn't reachable just now, so nothing was sent. Try again."
+
+
 #: Muse Code's permission profiles and who reviews restricted actions in
 #: each, as installed 1.4.20 reports them (permissionProfile/list and the
 #: session's permissionState). A chat starts on Ask me.
@@ -1113,36 +1124,24 @@ class MuseOwnedChats:
             try:
                 result = self.execution.request("turn/start", {
                     "sessionId": record.cli_session_id, "commandId": key, "input": parts})
-            except MuseRequestTooLarge:
-                # Refused before it was written: nothing was sent (#701).
-                command = {**command, "state": "rejected"}
-                self._in_flight.pop(record.cli_session_id, None)
-                self._remember(record, command)
-                if len(parts) > 1:
-                    raise MuseHistoryError("This message is too large for Muse Code to take. "
-                                           "Attach fewer or smaller images.") from None
-                raise MuseHistoryError("This message is too large for Muse Code to take. "
-                                       "Shorten it, or attach the text as a file.") from None
             except MuseRequestNotSent as error:
-                # Never left the app: a refusal, not an unknown (#701).
-                command = {**command, "state": "rejected"}
-                self._in_flight.pop(record.cli_session_id, None)
-                self._remember(record, command)
-                raise MuseHistoryError(str(error)) from None
+                # Never left the app, too large included: a refusal, not an
+                # unknown (#701).
+                self._rejected(record, command)
+                raise MuseHistoryError(_not_sent(error, images=len(parts) > 1)) from None
             except MuseRequestError as error:
-                command = {**command, "state": "rejected"}
-                self._in_flight.pop(record.cli_session_id, None)
-                self._remember(record, command)
+                self._rejected(record, command)
                 if error.code == -32032 and parts[0]["type"] == "skill":
                     raise MuseHistoryError("Muse Code doesn't have that skill now. Choose it again "
                                            "with Insert Command or Skill.") from None
                 raise
-            except Exception:
-                # Written, then lost: it may have gone (#701).
+            except Exception as error:
+                # Written, then lost: it may have gone (#701). The cause is
+                # kept so the error log can name its kind (never its words).
                 command = {**command, "state": "unknown"}
                 self._in_flight[record.cli_session_id] = command
                 self._remember(record, command)
-                raise MuseSendUncertain() from None
+                raise MuseSendUncertain() from error
             if (not isinstance(result, dict) or result.get("commandId") != key
                     or result.get("status") != "accepted" or not _identity(result.get("turnId"))
                     or result.get("disposition") != "started" or result.get("startedNewTurn") is not True):
@@ -1154,6 +1153,12 @@ class MuseOwnedChats:
             self._in_flight[record.cli_session_id] = command
             self._remember(record, command)
             return key
+
+    def _rejected(self, record, command):
+        """A send Muse Code never took: forgotten, so nothing is left
+        unknown (#701)."""
+        self._in_flight.pop(record.cli_session_id, None)
+        self._remember(record, {**command, "state": "rejected"})
 
     @_starts_turn
     def steer(self, record: OwnSession, text: str) -> str:
@@ -1184,14 +1189,10 @@ class MuseOwnedChats:
                 result = self.execution.request("turn/steer", {
                     "sessionId": record.cli_session_id, "commandId": ident,
                     "expectedTurnId": turn, "input": [{"type": "text", "text": text}]})
-            except MuseRequestTooLarge:
+            except MuseRequestNotSent as error:
                 # Refused before it was written: nothing went (#701).
                 self._remember(record, {**command, "steers": steers})
-                raise MuseHistoryError("This message is too large for Muse Code to take. "
-                                       "Shorten it, or attach the text as a file.") from None
-            except MuseRequestNotSent as error:
-                self._remember(record, {**command, "steers": steers})
-                raise MuseHistoryError(str(error)) from None
+                raise MuseHistoryError(_not_sent(error)) from None
             except MuseRequestError as error:
                 # Refused, so nothing went: forget the steer.
                 self._remember(record, {**command, "steers": steers})

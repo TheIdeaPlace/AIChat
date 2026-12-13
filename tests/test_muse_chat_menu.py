@@ -1248,3 +1248,87 @@ def test_closing_waits_for_the_image_worker_after_telling_it_to_stop(world, monk
                         lambda wait=True, cancel_futures=False: calls.append((wait, cancel_futures)))
     world.frame._stop_image_work()
     assert world.frame._image_stop.is_set() and calls == [(True, True)]
+
+
+# -- the attachment review, seventh round (#701): tests written before the fixes -----------
+
+def test_a_muse_command_waits_for_a_message_being_readied(world, tmp_path, monkeypatch):
+    """/compact typed while the last message's images are readied doesn't go
+    ahead of that message (#701)."""
+    from thechatplace.ui.codex_chats import READYING_REFUSAL
+    queued, _sent = _building(world, tmp_path, monkeypatch)
+    actions = []
+    real = world.frame.sessions.owned_action
+    monkeypatch.setattr(world.frame.sessions, "owned_action",
+                        lambda action, record, *a, **k: actions.append(action) or real(action, record, *a, **k))
+    world.said.clear()
+    world.frame.reply_text.SetValue("/compact")
+    world.frame.on_send()
+    assert "compact" not in actions and any(READYING_REFUSAL in text for text in world.said)
+    assert world.frame.reply_text.GetValue() == "/compact"
+
+
+def test_an_agent_conversations_stop_leaves_your_message_being_readied(world, tmp_path, monkeypatch):
+    """Only your own Stop cancels the message you're sending (#701)."""
+    queued, _sent = _building(world, tmp_path, monkeypatch)
+    world.frame._muse_runtime[world.owned.cli_session_id] = {"state": "running", "pending": (), "notice": ""}
+    monkeypatch.setattr(world.frame, "_codex_work", lambda action, done, **kw: done(action(), False))
+    world.frame._stop_codex_owned(world.owned, take_back=lambda texts: texts)
+    assert world.owned.key in world.frame._codex_readying
+
+
+def test_stop_tells_the_shrinking_to_stop_too(world, tmp_path, monkeypatch):
+    """A stopped message's images aren't shrunk on for nothing, holding up
+    the next message's (#701)."""
+    from test_muse_input import png
+    from thechatplace.ui import image_shrink
+    put_in_case(world, "idle")
+    _attach(world, monkeypatch, [png(tmp_path / "Screenshot (12).png")])
+    made = []
+    real = image_shrink.Shrinker
+    monkeypatch.setattr(image_shrink, "Shrinker", lambda **kw: made.append(real(**kw)) or made[-1])
+    monkeypatch.setattr(world.frame, "_codex_work", lambda action, done, **kw: None)
+    world.frame.reply_text.SetValue("What is this?")
+    world.frame.on_send()
+    world.frame._open = world.owned
+    world.frame.on_stop()
+    assert made and made[0](str(tmp_path / "Screenshot (12).png"), 1.0) is None
+
+
+def test_updates_held_while_readying_wait_for_the_send_itself(world, tmp_path, monkeypatch):
+    """Readying ends as its send starts: what was held back waits for that
+    send to finish, not for the gap between (#701)."""
+    queued, _sent = _building(world, tmp_path, monkeypatch)
+    delivered = []
+    monkeypatch.setattr(world.frame, "_on_owned_update", lambda provider, state: delivered.append(state))
+    world.frame._codex_delayed_updates[world.owned.key] = ["held"]
+    action, done = queued.pop()
+    done(action(), False)  # readied: the send is queued, not run
+    assert delivered == []
+    action, done = queued.pop()
+    done(action(), False)  # the send finished
+    assert delivered == ["held"]
+
+
+def test_a_codex_send_refused_before_it_was_written_gives_back_its_attachments():
+    """The chat needed reopening, or its connection couldn't write: nothing
+    went, so the attachments come back (#701)."""
+    from types import SimpleNamespace
+    from test_codex_ui import Window
+    from thechatplace.providers.codex_rpc import CodexNotSent
+
+    w = Window()
+    w._attachments = {}
+
+    def run(action, done, **kw):
+        try:
+            done(action(), False)
+        except Exception as error:  # noqa: BLE001 - the worker's way
+            done(str(error), True)
+
+    def not_sent(*args, **kwargs):
+        raise CodexNotSent('Reopen this Codex chat before sending')
+    w._codex_work = run
+    w.sessions = SimpleNamespace(owned_action=not_sent)
+    w._send_codex_owned(w.record, 'What is this?', attached=['/workspace/shot.png'], typed='What is this?')
+    assert w._attachments[w._open.key] == ['/workspace/shot.png']

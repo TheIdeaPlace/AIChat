@@ -6177,10 +6177,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         from . import image_shrink
         if muse_input.will_shrink(attached, typed, image_shrink.can_shrink):  # not when none can be
             self._feedback("Making the images smaller to fit what Muse Code takes in one message.")
-        shrink = image_shrink.Shrinker(stop=self._image_stop)
         # A send on its way, as far as the rest of the window knows: the Send
         # button, agent conversations, Rewind and every send path (#701).
         state = self._start_readying(info.key, typed, attached)
+        # Stopped by the app closing, or by Stop for this message (#701).
+        shrink = image_shrink.Shrinker(stop=(self._image_stop, state["cancel"]))
 
         def build():
             try:
@@ -6189,9 +6190,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 raise ValueError("An attached file is no longer there. Attach it again.") from None
 
         def built(message, error):
-            self._end_readying(info.key, state)
             # The chat as it is now: its settings may have changed meanwhile.
             current = self.store.get(info.cli_session_id, provider="muse")
+            if current is None or state["stopped"] or error:
+                self._end_readying(info.key, state)
             if current is None or state["stopped"]:
                 return  # deleted meanwhile, or stopped (given back already)
             if error:
@@ -6200,14 +6202,18 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 self._feedback((message or "Couldn't get the images ready. "
                                            "Your message is back in the reply box.") + note)
                 return
+            # Sent before readying ends, so what was held back for it waits
+            # for the send itself, not just the gap between (#701).
             self._send_codex_owned(current, message, attached=attached, typed=typed, readied=True)
+            self._end_readying(info.key, state)
         # A refusal (too large, too many) is said in its own words; on a
         # worker of its own, as the shared three serve the session list,
         # chat loading and polls (#701).
         self._codex_work(build, built, plain=(ValueError,), pool=self._image_pool)
 
     def _start_readying(self, key, typed="", attached=()) -> dict:
-        state = {"stopped": False, "typed": typed, "attached": list(attached)}
+        state = {"stopped": False, "typed": typed, "attached": list(attached),
+                 "cancel": threading.Event()}
         self._codex_readying[key] = state
         self._codex_send_pending[key] = self._codex_send_pending.get(key, 0) + 1
         self._update_send_state()
@@ -6239,6 +6245,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if state is None or state["stopped"]:
             return state is not None
         state["stopped"] = True
+        state["cancel"].set()  # no more shrinking for it (#701)
         # Ended now, not when the worker finishes: sending again isn't
         # refused as still readying, nor the status left saying so (#701).
         self._end_readying(key, state)
@@ -6777,6 +6784,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 if self.reply_text.GetValue().strip() == message:
                     self.reply_text.SetValue('')
                 return
+            from .codex_chats import _refuse_while_readying
+            if _refuse_while_readying(self, info.key):
+                # Ahead of /compact too, which would otherwise go first (#701).
+                return
             if info.provider == "muse" and self._handle_muse_command(info, message):
                 return  # /compact, done instead of sent (#701)
             if not message and not (info.provider in ('codex', 'codex-api', 'muse')
@@ -6784,12 +6795,6 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 self._feedback("Type a message first.")
                 return
             record = self.store.get(info.cli_session_id, provider=info.provider)
-            if record is not None and info.key in self._codex_readying:
-                # One at a time: this would go first, and the other be
-                # refused as the chat would be busy (#701).
-                from .codex_chats import READYING_REFUSAL
-                self._feedback(READYING_REFUSAL)
-                return
             if record is not None:
                 if self._files_going_back_in(getattr(record, 'cwd', '')):
                     # Here, before anything's cleared: refused later on, the
@@ -7970,11 +7975,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         (_muse_runtime). Muse refuses a steer for a turn that has ended
         (expectedTurnId), so it never lands in the next one; refused or
         unconfirmed, the text comes back to the reply box, never resent."""
-        if info.key in self._codex_readying:
-            # It would go ahead of the message being readied (#701).
-            from .codex_chats import READYING_REFUSAL
-            self._feedback(READYING_REFUSAL)
-            return
+        from .codex_chats import _refuse_while_readying
+        if _refuse_while_readying(self, info.key):
+            return  # it would go ahead of the message being readied (#701)
         state = self._muse_runtime.get(info.cli_session_id, {}).get("state", "idle")
         if state not in ("running", "waiting", "cancelling", "submitting"):
             self.on_send()  # nothing running to steer (unknown: Send explains)
@@ -8247,7 +8250,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._agent_stop(info)
             return
         if info is not None and info.provider in RUNTIME_PROVIDERS and self._can_edit(info):
-            self._stop_codex_owned(info)
+            self._stop_codex_owned(info, yours=True)
             return
         if info is not None and info.provider != "claude" and not self._require_capability("send", info):
             return

@@ -38,9 +38,9 @@ def _copilot_error(error):
 
 
 def safe_reason(error):
-    from .providers.codex_rpc import ApiCreditsRefused, CodexRuntimeProblem
+    from .providers.codex_rpc import ApiCreditsRefused, CodexNotSent, CodexRuntimeProblem
     from .openai_prices import Unpriced
-    if type(error) in (ApiCreditsRefused, CodexRuntimeProblem, Unpriced):
+    if type(error) in (ApiCreditsRefused, CodexRuntimeProblem, CodexNotSent, Unpriced):
         from .billing import scrub
         return scrub(str(error))[:1000]
     from .providers.codex_features import CodexFeatureError
@@ -79,6 +79,11 @@ def record_failure(error):
     from .providers.muse_connection import MuseHistoryError
     worker = ('Copilot' if _copilot_error(error)
               else 'Muse' if isinstance(error, MuseHistoryError) else 'Codex')
+    # What lay behind it, by kind only (a send that may have gone keeps its
+    # cause, #701): its words can hold the chat's text.
+    cause = type(error.__cause__).__name__ if error.__cause__ is not None else ''
+    if cause and re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]{0,63}', cause):
+        name += f' (from {cause})'
     line = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()) + f' {worker} worker failed: {name}; details redacted.'
     if type(error) is CodexTurnRejected and error.code in CodexTurnRejected.REASONS:
         line = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()) + f' Codex worker refused turn: {error.code}.'

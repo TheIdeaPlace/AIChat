@@ -77,7 +77,11 @@ class Shrinker:
         from collections import OrderedDict
         self._images = OrderedDict()  # path -> its decoded image (or None)
         self._max_pixels = max_pixels
-        self._stop = stop  # set as the app closes: no more wx image work
+        # One event or several: the app closing (no more wx image work), and
+        # Stop for this message (none shrunk on for nothing, holding up the
+        # next message's, #701).
+        self._stops = ((stop,) if hasattr(stop, "is_set")
+                       else tuple(s for s in (stop or ()) if s is not None))
 
     def forget(self, path: str) -> None:
         self._images.pop(path, None)
@@ -88,7 +92,7 @@ class Shrinker:
     def __call__(self, path: str, scale: float):
         """JPEG bytes of the image at ``path``, scaled by ``scale`` (1.0: its
         own size), or None if it can't be read (or the app is closing)."""
-        if self._stop is not None and self._stop.is_set():
+        if any(stop.is_set() for stop in self._stops):
             return None
         if path in self._images:
             self._images.move_to_end(path)

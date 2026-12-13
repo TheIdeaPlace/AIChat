@@ -959,3 +959,15 @@ def test_a_request_on_a_closed_connection_says_it_wasnt_sent(host):
     with pytest.raises(MuseRequestNotSent):
         connection.request("session/read", {})
     assert issubclass(MuseRequestTooLarge, MuseRequestNotSent)  # refused before it's written too
+
+
+def test_a_closed_connection_says_its_own_reason_to_a_read(host):
+    """Not "nothing was sent" for a read: the connection's own words, such
+    as its installation hint (#701)."""
+    from thechatplace.providers.muse_connection import MuseRequestNotSent
+    connection = ExecutionConnection("fake", start=lambda exe: host)
+    connection._fail()
+    with pytest.raises(MuseRequestNotSent) as error:
+        connection.request("session/read", {})
+    assert "Check its installation" in str(error.value) and "nothing was sent" not in str(error.value)
+    connection.close()

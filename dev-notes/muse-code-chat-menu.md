@@ -537,6 +537,11 @@ typed and your attachments. Natively: seven synthetic screenshots (10.6
 MiB) went with one made smaller (9.5 MiB); Muse Code recorded seven
 attachments and named each one's colour.
 
+There's no limit on one image of its own below the message's: a single
+7 MB image went as it was, and its turn completed (installed 1.4.28,
+2026-12-13). So nothing is shrunk for being large on its own, only for the
+message being over 10 MiB.
+
 ### Step 3, Attach Files done (2026-11-14)
 
 Native check first (installed 1.4.20): an `image` input part

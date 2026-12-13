@@ -260,7 +260,9 @@ class HistoryConnection:
         # opening doesn't hold up another's Stop, poll or answer (#701).
         with self._lock:
             if self._closed or self._error:
-                raise MuseRequestNotSent()  # nothing written (#701)
+                # Nothing written (#701), in the connection's own words: a
+                # read says its installation hint, not "nothing was sent".
+                raise MuseRequestNotSent(self._error or "Muse Code history is closed.")
             self._next_id += 1
             ident = self._next_id
             pending = _Pending()
