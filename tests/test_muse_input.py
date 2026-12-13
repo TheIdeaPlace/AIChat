@@ -428,3 +428,27 @@ def test_sizes_are_worded_as_the_rest_of_the_app_words_them():
     from thechatplace.providers import muse_input
     assert "_megabytes" not in vars(muse_input)
 
+
+
+
+def test_the_builders_own_refusals_are_their_own_kind(tmp_path):
+    """Only these are said in their own words; any other ValueError (Python's
+    own) is logged and said generally (#701)."""
+    from thechatplace.providers import muse_input
+    paths = [str(png(tmp_path / f"{n}.png")) for n in range(muse_input.MAX_ATTACHMENTS + 1)]
+    with pytest.raises(muse_input.MuseInputRefused):
+        muse_input.build_input("What are these?", paths)
+
+
+def test_a_file_changed_since_it_was_attached_is_read_again(tmp_path):
+    """What attaching read is used only while the file is as it was (#701)."""
+    import os
+    from thechatplace.providers import muse_input
+    path = png(tmp_path / "shot.png")
+    known = {}
+    muse_input.too_large_note([str(path)], "", None, known=known)
+    png(path, size=64)
+    stat = os.stat(path)
+    os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 10_000_000))
+    muse_input.too_large_note([str(path)], "", None, known=known)
+    assert known[str(path)][-1] == muse_input.encoded_length(os.path.getsize(path))

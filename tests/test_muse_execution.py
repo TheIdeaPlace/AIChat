@@ -1635,17 +1635,6 @@ def _saves_failing_after_the_write(owned):
     owned.set_persistence(save)
 
 
-def test_a_send_that_went_but_couldnt_be_saved_may_have_gone(owned):
-    """It reached Muse Code: a save failing after that isn't a refusal, so its
-    images aren't put back to go twice, and the turn is still known (#701)."""
-    from thechatplace.providers.muse_connection import MuseSendUncertain
-    own = record(owned)
-    _saves_failing_after_the_write(owned)
-    with pytest.raises(MuseSendUncertain):
-        owned.send(own, "Synthetic question")
-    assert owned.in_flight(NATIVE_ID)
-
-
 def test_a_send_lost_after_the_write_and_not_saved_may_have_gone(owned):
     from thechatplace.providers.muse_connection import MuseSendUncertain
     own = record(owned)
@@ -1680,3 +1669,19 @@ def test_a_refusal_not_saved_still_says_why(owned):
     assert "too large" in str(error.value)
     assert own.provider_options["muse_command"]["state"] == "rejected"
     assert not owned.in_flight(NATIVE_ID)
+
+
+# -- the attachment review, tenth round (#701) ----------------------------------------------
+
+def test_a_turn_started_but_not_saved_is_sent_not_uncertain(owned):
+    """Muse Code confirmed the turn: it went, so it's a send, and the window
+    doesn't hand the text back to be sent twice (#701)."""
+    own = record(owned)
+
+    def save(record):
+        if record.provider_options.get("muse_command", {}).get("state") == "running":
+            raise OSError("disk full")
+    owned.set_persistence(save)
+    owned.send(own, "Synthetic question")
+    assert owned.in_flight(NATIVE_ID)
+    assert own.provider_options["muse_command"]["state"] == "running"

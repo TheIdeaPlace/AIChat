@@ -6189,7 +6189,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             try:
                 return muse_input.build_input(typed, attached, shrink=shrink)
             except OSError:
-                raise ValueError("An attached file is no longer there. Attach it again.") from None
+                raise muse_input.MuseInputRefused("An attached file is no longer there. "
+                                                  "Attach it again.") from None
 
         def built(message, error):
             # Readying ends whatever happens, a send that fails to start
@@ -6217,11 +6218,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 return
             # Sent before readying ends, so what was held back for it waits
             # for the send itself, not just the gap between (#701).
-            self._send_codex_owned(current, message, attached=attached, typed=typed, readied=True)
+            # The message carries what you typed and attached, given back
+            # if it's refused: one source for both (#701).
+            self._send_codex_owned(current, message, readied=True)
         # A refusal (too large, too many) is said in its own words; on a
         # worker of its own, as the shared three serve the session list,
         # chat loading and polls (#701).
-        self._codex_work(build, built, plain=(ValueError,), pool=self._image_pool)
+        self._codex_work(build, built, plain=(muse_input.MuseInputRefused,), pool=self._image_pool)
 
     def _start_readying(self, key, typed="", attached=()) -> dict:
         state = {"stopped": False, "typed": typed, "attached": list(attached),

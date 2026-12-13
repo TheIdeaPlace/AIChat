@@ -785,7 +785,8 @@ def test_why_a_message_cant_be_sent_is_said_as_it_is(world, tmp_path, monkeypatc
     _attach(world, monkeypatch, [png(tmp_path / "Screenshot (12).png")])
 
     def refuse(*args, **kwargs):
-        raise ValueError("These images are too large for one Muse Code message, even made smaller.")
+        raise muse_input.MuseInputRefused("These images are too large for one Muse Code message, "
+                                          "even made smaller.")  # the builder's own kind
     monkeypatch.setattr(muse_input, "build_input", refuse)
     world.said.clear()
     world.frame.reply_text.SetValue("What do these show?")
@@ -1471,3 +1472,28 @@ def test_compact_from_anywhere_waits_for_a_message_being_readied(world, tmp_path
     world.said.clear()
     world.frame._muse_compact(world.owned)
     assert "compact" not in actions and any(READYING_REFUSAL in text for text in world.said)
+
+
+# -- the attachment review, tenth round (#701) ----------------------------------------------
+
+def test_only_the_builders_own_refusals_are_said_word_for_word(world, tmp_path, monkeypatch):
+    """Python's own ValueError ("embedded null byte") is logged, not spoken
+    (#701)."""
+    from test_muse_input import png
+    put_in_case(world, "idle")
+    _attach(world, monkeypatch, [png(tmp_path / "Screenshot (12).png")])
+    seen = []
+    monkeypatch.setattr(world.frame, "_codex_work", lambda action, done, **kw: seen.append(kw))
+    world.frame.reply_text.SetValue("What is this?")
+    world.frame.on_send()
+    assert seen and ValueError not in seen[0]["plain"]
+
+
+def test_a_muse_message_carries_what_comes_back_itself(world, tmp_path, monkeypatch):
+    """One source for what a refusal gives back: the message (#701)."""
+    queued, _sent = _building(world, tmp_path, monkeypatch)
+    calls = []
+    monkeypatch.setattr(world.frame, "_send_codex_owned", lambda *a, **k: calls.append(k))
+    action, done = queued.pop()
+    done(action(), False)
+    assert calls and "typed" not in calls[0] and "attached" not in calls[0]

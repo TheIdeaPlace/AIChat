@@ -775,7 +775,7 @@ class CodexChatRuntime:
 
     def _context(self, record, *, allow_problem=False, allow_reopening=False):
         if not isinstance(record, OwnSession) or record.provider != self.provider_id or record.started is not True:
-            raise CodexNotSent('Only Codex chats started here can send.')
+            raise CodexNotSent('Only Codex chats started here can do this.')
         with self._lock:
             proof, executor = self._proofs.get(record.cli_session_id), self._executor
             reopening = record.cli_session_id in self._reopening
@@ -784,7 +784,8 @@ class CodexChatRuntime:
             raise CodexRuntimeProblem(problem)
         if (record.provider != self.provider_id or proof is None or executor is None
                 or (reopening and not allow_reopening) or not proof.connection.owns_runtime(proof)):
-            raise CodexNotSent('Reopen this Codex chat before sending. Nothing was sent.')
+            # Said for Stop and answers too, not only a send (#701).
+            raise CodexNotSent('Reopen this Codex chat first.')
         return proof, executor
 
     def selected_apps(self, native_id):

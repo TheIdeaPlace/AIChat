@@ -546,6 +546,11 @@ There's no limit on one image of its own below the message's: a single
 2026-12-13). So nothing is shrunk for being large on its own, only for the
 message being over 10 MiB.
 
+Nor does a message near the limit leave the connection short of room: Muse
+Code doesn't send the images back. After seven screenshots (9.5 MiB as
+sent), the chat's whole history read was 0.05 MiB, with no image data in
+it, well under the 10 MiB a read can be (installed 1.4.28, 2026-12-13).
+
 ### Step 3, Attach Files done (2026-11-14)
 
 Native check first (installed 1.4.20): an `image` input part

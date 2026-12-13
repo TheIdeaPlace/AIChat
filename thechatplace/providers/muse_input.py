@@ -50,6 +50,12 @@ def _can(kind, can_shrink) -> bool:
     return kind in SHRINKABLE and (can_shrink is None or bool(can_shrink(kind)))
 
 
+class MuseInputRefused(ValueError):
+    """A message the builder won't make (too many files, too large, gone,
+    stopped), in the app's own words to be said. Any other ValueError is
+    Python's or wx's, logged and said generally (#701)."""
+
+
 class MuseInput(str):
     """The message text, carrying its image parts, what you typed and
     attached (so a refused send gives them back as they were), and how many
@@ -95,19 +101,22 @@ def _inline(kind, size, budget, shrinking, can_shrink=None) -> bool:
 def _over(paths, text, can_shrink=None, known=None):
     """(the images that would go in the message, together, the budget, and
     whether any of them can be made smaller). ``known``: each path's kind
-    and size, kept by the caller so a file is read once (#701)."""
+    and size, kept by the caller so a file is opened once (#701); used only
+    while its time and size are as they were, as a screenshot can be saved
+    over."""
     budget, total, shrinkable = _budget(text), 0, False
     known = {} if known is None else known
     for supplied in paths:
-        if supplied in known:
-            kind, size = known[supplied]
-        else:
-            try:
-                kind = _image_kind(str(supplied))
-                size = encoded_length(os.path.getsize(supplied))
-            except OSError:
-                continue
-            known[supplied] = (kind, size)
+        try:
+            stat = os.stat(supplied)
+            seen = known.get(supplied)
+            if seen is not None and seen[:2] == (stat.st_mtime_ns, stat.st_size):
+                kind, size = seen[2:]
+            else:
+                kind, size = _image_kind(str(supplied)), encoded_length(stat.st_size)
+                known[supplied] = (stat.st_mtime_ns, stat.st_size, kind, size)
+        except OSError:
+            continue
         if _inline(kind, size, budget, True, can_shrink):
             total += size
             shrinkable = shrinkable or _can(kind, can_shrink)
@@ -146,13 +155,13 @@ def build_input(text: str, paths=(), *, shrink=None) -> MuseInput:
 
     def go_on():
         if callable(stopped) and stopped():
-            raise ValueError("Not sent: it was stopped while its images were readied.")
+            raise MuseInputRefused("Not sent: it was stopped while its images were readied.")
     if not isinstance(text, str) or len(paths) > MAX_ATTACHMENTS:
-        raise ValueError(f"Choose at most {MAX_ATTACHMENTS} attachments.")
+        raise MuseInputRefused(f"Choose at most {MAX_ATTACHMENTS} attachments.")
     budget = _budget(text)
     can_shrink = getattr(shrink, "can_shrink", None)
     if budget < 0:
-        raise ValueError(f"This message's text is {describe_size(_text_size(text))}, more than the "
+        raise MuseInputRefused(f"This message's text is {describe_size(_text_size(text))}, more than the "
                          f"{describe_size(MUSE_INPUT_LIMIT)} Muse Code takes in one message. "
                          "Shorten it, or attach it as a file.")
     images, others = [], []  # each image's plan; paths for Muse to read
@@ -160,7 +169,7 @@ def build_input(text: str, paths=(), *, shrink=None) -> MuseInput:
         go_on()
         path = Path(supplied).resolve(strict=True)
         if not path.is_file():
-            raise ValueError("An attachment is not a file.")
+            raise MuseInputRefused("An attachment is not a file.")
         kind = _image_kind(str(path))
         size = encoded_length(os.path.getsize(path))
         if _inline(kind, size, budget, shrink is not None, can_shrink):
@@ -206,7 +215,7 @@ def _fit(images, budget, shrink, can_shrink=None):
     if total <= budget:
         return 0, []
     if shrink is None:
-        raise ValueError(f"These images are {describe_size(total)} together, more than the "
+        raise MuseInputRefused(f"These images are {describe_size(total)} together, more than the "
                          f"{describe_size(MUSE_INPUT_LIMIT)} Muse Code takes in one message. "
                          "Send some of them in another message.")
     smaller, stuck = set(), {i for i, image in enumerate(images) if not _can(image["kind"], can_shrink)}

@@ -410,7 +410,7 @@ class ReadOnlyCodexConnection:
         if method not in self.METHODS:
             raise ValueError("Method is not supported by the read-only Codex connection")
         if not self._initialized:
-            raise CodexNotSent("Codex connection is not initialized yet, so nothing was sent. Try again in a moment.")
+            raise CodexNotSent("Codex's connection is not initialized yet. Try again in a moment.")
         return self._request(method, params, on_sent=on_sent)
 
     def pop_event(self):

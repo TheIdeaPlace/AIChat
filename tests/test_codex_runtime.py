@@ -1137,3 +1137,19 @@ def test_a_send_refused_at_the_last_check_is_not_sent(case):
     finally:
         service._stop.clear()
         service.close()
+
+
+
+def test_a_chat_needing_reopening_says_so_for_stop_and_answers_too():
+    """The shared check is said for Stop and answers as well as for a send:
+    its words fit them all (#701)."""
+    from thechatplace.own_store import OwnSession
+    from thechatplace.providers.codex_rpc import CodexNotSent
+    service, _connection, _updates = runtime()
+    record = OwnSession("n", "Synthetic", "C:\\synthetic", provider="codex", started=True)
+    try:
+        with pytest.raises(CodexNotSent) as error:
+            service._context(record)
+        assert "send" not in str(error.value).lower()
+    finally:
+        service.close()

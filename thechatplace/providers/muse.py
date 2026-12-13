@@ -1156,13 +1156,10 @@ class MuseOwnedChats:
                 raise MuseSendUncertain()  # it went: what came of it isn't known
             command = {**command, "state": "running", "turn_id": result["turnId"]}
             self._in_flight[record.cli_session_id] = command
-            try:
-                self._remember(record, command)
-            except MuseSaveError as error:
-                # It went, so not a refusal (its images would go twice); the
-                # turn stays known here, and the chat says to check it (#701).
-                record.provider_options["muse_command"] = dict(command)
-                raise MuseSendUncertain() from error
+            # Muse Code confirmed it: a send, even if it can't be saved now.
+            # Kept here, it's saved with the turn's next change; said as
+            # uncertain, its text came back to be sent twice (#701).
+            self._keep(record, command)
             return key
 
     def _keep(self, record, command):
