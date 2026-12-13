@@ -49,7 +49,7 @@ import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Callable, Dict, List, Optional, Set, Tuple
 
 import wx
 
@@ -94,12 +94,14 @@ from ..prompts import (MAX_NAME as PROMPT_NAME_MAX, PromptStore, clean_text as c
 from ..hidden import HiddenStore, ToolActivityStore
 from ..links import claude_link
 from ..titles import MAX_TITLE, TitleStore, clean_title
-from ..sessions import (FIELD_ACTIVITY, FIELD_LAST_MESSAGE, FIELD_STARTED, GROUP_VIEW_PREFIX, IDLE,
+from ..sessions import (FIELD_ACTIVITY, FIELD_LAST_MESSAGE, FIELD_STARTED, IDLE,
                         NEEDS_YOU, OWN, SORT_ORDERS,
-                        SORT_SPOKEN, VIEW_ALL, VIEW_ARCHIVED, VIEW_HIDDEN, VIEW_NEEDS_YOU, VIEWS,
+                        SORT_SPOKEN,
                         WORKING, STATUS_UNAVAILABLE,
-                        SessionInfo, field_short_name, group_view, in_view, end_sentence, LISTED_PROVIDERS, RUNTIME_PROVIDERS, home_app,
-                        state_with_detail, view_spoken)
+                        SessionInfo, field_short_name, end_sentence, LISTED_PROVIDERS, RUNTIME_PROVIDERS, home_app,
+                        sort_sessions, state_with_detail)
+from .. import session_filter as sf
+from .filter_dialog import SessionFilterDialog
 from ..speech import API_NOTICE_SOUND, ANNOUNCE_FULL, NOTIFY_ALL, NOTIFY_OFF, SpeechSettings, default_options, list_speech_options, speaker, strip_for_speech
 from .. import workplaces
 from ..message_columns import (DEFAULT_MESSAGE_FIELDS, MESSAGE_FIELDS, REQUIRED_MESSAGE_FIELDS,
@@ -354,6 +356,14 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         #: to be said (#855).
         self._failed_owed: set = set()
         self.speech = SpeechSettings.load()
+        # Which chats the session list shows (View, Show Sessions, Filter
+        # Sessions, #548). None while it's still to be made from the view an
+        # older release saved (#32), which waits for the first snapshot: an
+        # old group view needs every group's name, the desktop app's too.
+        self._filter: Optional[sf.SessionFilter] = sf.SessionFilter.from_json(
+            self.speech.session_filter)
+        #: The session list's description as last set (``_update_list_description``).
+        self.session_list_description = ""
         self._codex_states = {}
         self._codex_drafts = {}
         self._long_message_files = {}  # key -> {temp path: entry} (#625)
@@ -558,7 +568,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._whole_chat_building = False
         # Search (#21): text the session list is filtered by, and the last
         # text looked for in the messages.
-        self._session_filter = ""
+        self._session_search = ""
         self._find_text = ""
         # Find in All Sessions (#109): the last text, whether a search is
         # running, and the message to select once a session it chose loads.
@@ -622,6 +632,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
 
         self._build_menu()
         self._build_ui()
+        # The saved filter in the list's description from the start (#548).
+        self._update_list_description(0)
         self._build_status_bar()
         icon = platform_paths.app_icon_path()
         if icon.is_file():
@@ -735,17 +747,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                     menu.AppendSeparator()
                 elif isinstance(entry, Menu):
                     submenu = wx.Menu()
-                    if entry.id == "show_sessions":
-                        self.show_menu = submenu
-                        self.view_items = {}
-                    elif entry.id == "sort_sessions":
+                    if entry.id == "sort_sessions":
                         self._fill_sort_menu(submenu)
                     elif entry.id == "sort_express":
                         self._fill_express_sort_menu(submenu)  # #737
                     fill(submenu, entry.items)
                     menu.AppendSubMenu(submenu, entry.label)
-                    if entry.id == "show_sessions":
-                        self._build_show_menu()
                 else:
                     label = menu_label(entry, key=self._key_of(entry))
                     self._menu_labels[entry.id] = label
@@ -891,6 +898,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             "go_to_reply": lambda e: self.focus_reply(),
             "go_to_express": lambda e: self.go_to_express(),
             "go_to_status_bar": lambda e: self.focus_status(),
+            "filter_sessions": lambda e: self.on_filter_sessions(),
+            "clear_filter": lambda e: self.on_clear_filter(),
             "session_list_columns": lambda e: self.on_session_columns(),
             "message_list_columns": lambda e: self.on_message_columns(),
             "express_toggle": self.on_express_toggle,
@@ -1213,9 +1222,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return
         key = next((k for k in self._list_keys if k in {s.key for s in waiting}), None)
         if key is None:
-            if self._session_filter:
-                self._set_session_filter("")
-            self.on_view(VIEW_NEEDS_YOU)
+            # The filter leaves them all out: widened just enough for the
+            # first in the list's order, and said (#548).
+            self._show_in_list(sort_sessions(waiting, self.speech.session_order)[0])
             key = next((k for k in self._list_keys if k in {s.key for s in waiting}), None)
         if key is not None:
             self.session_list.SetSelection(self._list_keys.index(key))
@@ -1478,19 +1487,16 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         ended = [info for info in ended if info.key not in self.hidden]
         if not snap.desktop_groups.read_ok:
             snap.desktop_groups = previous_desktop_groups  # keep the last good read
-        if self._group_names() != getattr(self, "_menu_group_names", None):
-            self._build_show_menu()  # the desktop app's groups changed
+        if self._filter is None:
+            # The view an older release saved (#32), as a filter, once the
+            # groups it may name are known; saved now, so it's done once.
+            self._mark_rows(snap.sessions)
+            self._set_filter(sf.from_old_view(
+                self.speech.session_view, sf.Context(snap.sessions, self._group_names())))
         if self._first_snapshot and snap.desktop_groups.read_ok:
-            gone = self._view_group_missing()
-            if gone is not None:
-                # Deleted while The Chat Place was closed: say so, show all.
-                self.speech.session_view = VIEW_ALL
-                try:
-                    self.speech.save()
-                except OSError:
-                    pass
-                self._build_show_menu()
-                self._status(f"Group {gone} is gone; showing all sessions.")
+            # Only now and after Manage Groups: between two refreshes a
+            # desktop app group can be missing for a moment (#548 review).
+            self._check_filter_groups()
         self._update_status_needs_you()
         first = self._first_snapshot
         if not first:
@@ -1529,7 +1535,6 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._lists_held_for_menu = None  # written now: nothing owed
             had_rows = self.session_list.GetCount() > 0
             self._update_session_list(shown, keep_order=keep_order, let_go=force)
-            self._update_list_label(len(shown))
             if had_rows and not force:  # F5 says how many sessions there are itself
                 self._announce_if_list_emptied()
 
@@ -1572,12 +1577,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             working = sum(1 for s in current if s.state == WORKING)
             text = (f"{len(current)} sessions: {waiting} need you, "
                     f"{working} working.")
-            if self.speech.session_view != VIEW_ALL or self._session_filter:
-                what = view_spoken(self.speech.session_view) \
-                    if self.speech.session_view != VIEW_ALL else "sessions"
-                if self._session_filter:
-                    what += f' matching "{self._session_filter}"'
-                text += f" Showing {what}: {len(shown)}."
+            flt = self._current_filter()
+            if not flt.is_default or self._session_search:
+                text += " " + sf.said(flt, sf.Context(snap.sessions, self._group_names()),
+                                      len(shown), matching=self._session_search)
             if snap.unreadable_files:
                 text += f" Couldn't read {snap.unreadable_files} session files."
             if snap.stale_providers:
@@ -1585,6 +1588,15 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 text += f" {names} discovery unavailable; listed chats may be out of date."
             if force and not first:
                 self._feedback(text)  # F5: Kelly asked
+            elif (first and not flt.is_default
+                  and (snap.desktop_groups.read_ok or not flt.cleared_in(sf.GROUP))):
+                # A saved filter other than the default is said once at
+                # start-up, so a list that leaves chats out says so (#548).
+                # Not when it narrows groups and the desktop app's couldn't be
+                # read: a group of its could look like "nothing ticked".
+                self._feedback(sf.said(flt, sf.Context(snap.sessions, self._group_names()),
+                                       len(shown)))
+                self._status(text)  # the whole line, its warnings too, after what's said
             else:
                 self._status(text)
         if first and self._pending_link is not None:
@@ -1601,7 +1613,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         """The rows for ``sessions``, with Express's first when it's on
         (#737), whatever the sort, view or filter; and Express's own list,
         if it's open, from the same sessions (``let_go``: F5 or Refresh,
-        ``_express_shown``)."""
+        ``_express_shown``).
+
+        The list's description, what the filter shows, is set with the rows
+        (#548)."""
+        self._update_list_description(len(sessions))
         rows = self._with_express_row(sessions)
         if keep_order and rows and rows[0].key == EXPRESS_KEY and (
                 EXPRESS_KEY not in self._list_keys[:1]):
@@ -1757,8 +1773,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                           wx.OK | wx.ICON_WARNING, self)
             return
         self._leave_list(info)
-        self._feedback(f"Hid {info.title}. View, Show Sessions, Hidden lists it; Session, "
-                       "Bring Back Session shows it again.")
+        self._feedback(f"Hid {info.title}. To bring it back, tick Hidden under Show in Filter "
+                       f"Sessions ({key_name(your_key('Ctrl+Shift+V'))}), then choose Session, "
+                       "Bring Back Session.")
 
     def on_unhide(self):
         """Session, Bring Back Session: a hidden session back in the list."""
@@ -1857,8 +1874,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
     def on_delete_permanently(self):
         """Session, Delete Session Permanently (Shift+Delete): one of The Chat
         Place's own supported sessions, gone for good, its transcript with
-        it. It works from any view, hidden or not: having to hide a session
-        first and then find it in the Hidden view was a hunt nobody could
+        it. It works whatever the filter, hidden or not: having to hide a
+        session first and then find it among the hidden ones was a hunt nobody could
         guess, and the confirmation (No by default) is the safeguard."""
         info = self._selected_session()
         if info is not None and info.provider == AGENTS:
@@ -1968,7 +1985,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                             self._pending, self._denials):
             per_session.pop(info.cli_session_id, None)
         self._aside_histories.pop((info.provider, info.cli_session_id), None)
-        self._leave_list(info, refocus=was_loaded)
+        self._leave_list(info, refocus=was_loaded, deleted=True)
         if failed is not None:
             wx.MessageBox(f"{info.title} is gone from The Chat Place, but its files "
                           f"couldn't all be deleted ({path}): {failed}", APP_NAME,
@@ -2005,7 +2022,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             except OSError:
                 pass   # a key nothing has any more; harmless
         was_loaded = self._open is not None and self._open.key == info.key
-        self._leave_list(info, refocus=was_loaded)
+        self._leave_list(info, refocus=was_loaded, deleted=True)
         self._feedback(f"Deleted {info.title}.")
 
     def _delete_imported(self, info: SessionInfo):
@@ -2028,19 +2045,29 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self.titles.remove(info.key)
         self.tool_activity.discard(info.key)
         was_loaded = self._open is not None and self._open.key == info.key
-        self._leave_list(info, refocus=was_loaded)
+        self._leave_list(info, refocus=was_loaded, deleted=True)
         self._feedback(f"Deleted {info.title}." if removed else f"{info.title} was already gone.")
 
-    def _leave_list(self, info: SessionInfo, refocus: bool = False):
+    def _describe_before_removing(self, key: str, deleted: bool = False) -> None:
+        """The list's description as it will be once row ``key`` is gone
+        (#548): every removal of one row goes through here, so the count in
+        it doesn't wait for the next read of the chats. A hidden chat still
+        counts, among those not shown; one ``deleted`` for good doesn't."""
+        left = sum(1 for k in self._list_keys if k not in (EXPRESS_KEY, key))
+        self._update_list_description(left, without=key if deleted else None)
+
+    def _leave_list(self, info: SessionInfo, refocus: bool = False, deleted: bool = False):
         """``info`` leaves the list: the neighbour moves into its row, and if
         it was loaded, nothing is. Focus comes to the list only once the row
-        is gone, so a screen reader reads the neighbour, not the departed one."""
+        is gone, so a screen reader reads the neighbour, not the departed one.
+        ``deleted``: gone for good, not hidden."""
         self._express_left(info.key)  # Go to Express won't go back to it (#824)
         if self._open is not None and self._open.key == info.key:
             self.unload_session()
             refocus = True
         index = self._list_keys.index(info.key) if info.key in self._list_keys else -1
         if index >= 0:
+            self._describe_before_removing(info.key, deleted=deleted)
             selected = self.session_list.GetSelection()
             # delete_rows: a row going from above yours leaves Windows' caret
             # on yours, not on the row below it (#822).
@@ -4360,8 +4387,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 self._feedback("Stopping the export.")
             return
         by_key = {info.key: info for info in self._snapshot.sessions}
-        candidates = [by_key[key] for key in self._list_keys
-                      if key in by_key and key not in self.hidden]
+        # What the list shows, hidden chats too when the filter lists them (#548).
+        candidates = [by_key[key] for key in self._list_keys if key in by_key]
         # Whether each has a history can mean searching Claude's project
         # folders, so it's checked off the window's thread (#462 review).
         listing = {"listing": True}
@@ -4390,8 +4417,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return
         rows = [export.chat_row(info.title, info.provider_label or info.provider.capitalize(),
                                 info.cwd, info.last_activity_ms) for info in infos]
-        heading = (f"{len(infos)} chat{'s' if len(infos) != 1 else ''} in the session list's "
-                   "current view, newest first. Choose the ones to export and the format; the "
+        heading = (f"{len(infos)} chat{'s' if len(infos) != 1 else ''} in the session list as "
+                   "it's filtered now, newest first. Choose the ones to export and the format; the "
                    "folder comes next. Each chat becomes its own file, and no file is ever "
                    "replaced.")
         dialog = ExportChatsDialog(self, heading, rows, say=lambda text: self._say(text, interrupt=True),
@@ -4951,18 +4978,25 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self.open_session(info)
 
     def _show_in_list(self, info: SessionInfo):
-        """Make sure ``info`` is in the session list and selected: if the
-        filter or the view leaves it out, show all sessions (or Archived, or
-        Hidden, if that's where it is) and say so."""
+        """Make sure ``info`` is in the session list and selected: if Ctrl+F's
+        text leaves it out, that's cleared; if the filter does, it's widened
+        only as much as showing it needs (#548); and either is said."""
         if info.key not in self._list_keys:
-            info.hidden = info.key in self.hidden
-            self._session_filter = ""
-            view = self.speech.session_view
-            if not self._in_current_view([info]):
-                view = (VIEW_HIDDEN if info.hidden else VIEW_ARCHIVED if info.archived
-                        else VIEW_ALL)
-            self._apply_view(view)
-            self._feedback(f"Showing {view_spoken(view)}, to show {info.title}.")
+            searching = bool(self._session_search)
+            self._session_search = ""
+            self._mark_rows([info])
+            flt = self._current_filter()
+            added = []
+            if not sf.matches(info, flt):
+                flt, added = sf.widen_to_show(flt, info, self._filter_context())
+            shown = self._apply_filter(flt)
+            if added:
+                # What changed, then the filter now, said once: the list's
+                # description changes quietly (#548).
+                self._feedback(f"Including {sf.and_list(added, 'and')}, to show {info.title}. "
+                               + sf.said(flt, self._filter_context(), len(shown)))
+            elif searching:
+                self._feedback(f"Showing every session the filter shows, to show {info.title}.")
         if info.key in self._list_keys:
             row = self._list_keys.index(info.key)
             if self.session_list.GetSelection() != row:
@@ -8269,43 +8303,50 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         names += [n for n in self._snapshot.desktop_groups.names if n.casefold() not in known]
         return names
 
-    def _view_group_missing(self) -> Optional[str]:
-        """The shown group's name, when no such group exists any more."""
-        view = self.speech.session_view
-        if not view.startswith(GROUP_VIEW_PREFIX):
-            return None
-        name = view[len(GROUP_VIEW_PREFIX):]
-        return None if name.casefold() in {n.casefold() for n in self._group_names()} \
-            else name
+    def _current_filter(self) -> sf.SessionFilter:
+        """The filter in effect (#548): the default until a view an older
+        release saved has been made into one (see ``_filter`` in __init__)."""
+        return self._filter if self._filter is not None else sf.DEFAULT
 
-    def _build_show_menu(self):
-        """View, Show Sessions: the fixed views, then one item per group."""
-        self._menu_group_names = self._group_names()
-        for item in list(self.show_menu.GetMenuItems()):
-            self.Unbind(wx.EVT_MENU, id=item.GetId())
-            self.show_menu.Delete(item)
-        self.view_items = {}
-        choices = list(VIEWS)
-        names = self._menu_group_names
-        for name in names:
-            choices.append((group_view(name), "Group: " + name.replace("&", "&&")))
-        missing = self._view_group_missing()
-        if missing is not None:
-            # Kept, not reset: the desktop app's settings can be caught
-            # mid-rewrite. Its own item keeps the radio items honest.
-            choices.append((self.speech.session_view,
-                            f"Group: {missing.replace('&', '&&')} (not found)"))
-        # One run of radio items, no separator: a separator starts a second
-        # radio group, and then two items would read as checked.
-        for view, label in choices:
-            item = self.show_menu.AppendRadioItem(wx.ID_ANY, label)
-            self.Bind(wx.EVT_MENU, lambda e, v=view: self.on_view(v), item)
-            self.view_items[view] = item
-        for view, item in self.view_items.items():
-            item.Check(view == self.speech.session_view)
+    def _set_filter(self, flt: sf.SessionFilter) -> None:
+        """Use ``flt`` from now on and remember it, without saying anything."""
+        self._filter = flt
+        self.speech.session_filter = flt.to_json()
+        try:
+            self.speech.save()
+        except OSError as exc:
+            self._status(f"Couldn't save which sessions to show: {exc}")
 
-    def _in_current_view(self, sessions: List[SessionInfo]) -> List[SessionInfo]:
-        """The sessions the list shows now, each told its groups for its row."""
+    def _keep_filter_in(self, settings) -> None:
+        """Put the filter in use into ``settings``, a copy a dialog (Settings,
+        Sounds) made when it opened: snapshots keep arriving under a dialog,
+        and one may have changed the filter since."""
+        if self._filter is not None:
+            settings.session_filter = self._filter.to_json()
+
+    def _check_filter_groups(self, before: Optional[List[str]] = None,
+                             renamed: Optional[dict] = None) -> None:
+        """Keep the filter's groups in step with the groups there are (#548),
+        at start-up and after Manage Groups: a renamed group stays ticked or
+        cleared as it was. If no group that exists is ticked any more, the
+        filter goes back to every group and the status bar says so once,
+        rather than the list quietly showing nothing. ``before``: the groups
+        there were before Manage Groups (none at start-up)."""
+        if getattr(self.groups, "load_error", None):
+            # groups.json can't be read: its groups look gone but aren't.
+            return
+        flt = self._current_filter()
+        if renamed:
+            flt = sf.rename_groups(flt, renamed)
+        flt, reset = sf.drop_missing_groups(flt, self._group_names(), before)
+        if flt != self._current_filter():
+            self._set_filter(flt)
+        if reset:
+            self._status("The filter had no group left to show, so it shows every group again.")
+
+    def _mark_rows(self, sessions: List[SessionInfo]) -> None:
+        """Tell each session whether it's hidden and which groups it's in,
+        for its row and for the filter."""
         desktop = self._snapshot.desktop_groups.by_session
         for info in sessions:
             info.hidden = info.key in self.hidden
@@ -8316,8 +8357,20 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 if (ours or theirs) not in groups:
                     groups.append(ours or theirs)
             info.groups = tuple(groups)
-        shown = [s for s in sessions if in_view(s, self.speech.session_view)]
-        words = self._session_filter.casefold().split()
+
+    def _filter_context(self) -> sf.Context:
+        """Every chat, marked, and every group: what the filter's lists, its
+        counts and what it says are made from."""
+        sessions = list(self._snapshot.sessions)
+        self._mark_rows(sessions)
+        return sf.Context(sessions, self._group_names())
+
+    def _in_current_view(self, sessions: List[SessionInfo]) -> List[SessionInfo]:
+        """The sessions the list shows now, each told its groups for its row."""
+        self._mark_rows(sessions)
+        flt = self._current_filter()
+        shown = [s for s in sessions if sf.matches(s, flt)]
+        words = self._session_search.casefold().split()
         if words:
             shown = [s for s in shown
                      if all(w in self._filter_text(s) for w in words)]
@@ -8331,46 +8384,106 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         kind = " Cowork" if info.cowork else " terminal" if info.is_terminal else ""
         return f"{info.title} {info.repo} {info.detail}{kind}".casefold()
 
-    def _update_list_label(self, shown: int):
-        """The list's label, and so its name, says what it's showing."""
-        view = self.speech.session_view
-        rest = ""
-        if view != VIEW_ALL or self._session_filter:
-            total = sum(1 for s in self._snapshot.sessions
-                        if not s.archived and not s.hidden)
-            what = view_spoken(view) if view != VIEW_ALL else ""
-            if self._session_filter:
-                matching = f'matching "{self._session_filter}"'
-                what = f"{what}, {matching}" if what else matching
-            rest = f", {what}, {shown} of {total}"
-        label = "Session list" + rest
-        # Alt+L stays on "list" whatever follows it.
-        shown_label = "Session &list" + rest.replace("&", "&&") + ":"
-        if self.sessions_label.GetLabel() != shown_label:
-            self.sessions_label.SetLabel(shown_label)
-            set_accessible_name(self.session_list, label)
+    def _update_list_description(self, shown: int, without: Optional[str] = None):
+        """The list's description says what the filter shows and what it
+        leaves out (#548): "Codex, needs you, 3 of 369, 357 archived or hidden
+        not shown"; "" when it shows every chat there is. The list's name stays
+        its label, "Session list": what it shows is content, not its name.
+        The description is read after the name and role, and it changes
+        quietly: what's said when the filter changes is ``sf.said``, spoken
+        once by whatever changed it. Before the first read of the chats, just
+        what the filter is ("needs you"). ``without``: a session's key that's
+        gone from the list but not yet from the last read (one just
+        deleted)."""
+        context = self._filter_context()
+        if without is not None:
+            context.sessions = [s for s in context.sessions if s.key != without]
+        if self._first_snapshot and not context.sessions:
+            # Before the first read, the desktop app's groups and the AIs and
+            # types only chats name aren't known: a list with nothing known
+            # ticked may have its ticked item among them, so it isn't named
+            # ("nothing ticked under Group" would be wrong) until then.
+            flt = self._current_filter()
+            for category in sf.CATEGORIES:
+                if not sf.ticked(category, flt, context):
+                    flt = flt.with_cleared(category.id, ())
+            rest = sf.describe(flt, context)
+        else:
+            rest = sf.summary(self._current_filter(), context, shown,
+                              matching=self._session_search)
+        if rest != self.session_list_description:
+            self.session_list_description = rest
+            set_list_description(self.session_list, rest)
+        if not shown:
+            # Set before the rows go: the list is about to be empty.
+            set_empty_list_text(self.session_list, self._empty_list_text(context))
 
-    def on_view(self, view: str):
-        """View, Show Sessions: list only these, and remember it."""
-        shown = self._apply_view(view)
-        self._find_all_waiting = None  # they were for the sessions listed before
-        count = "no sessions" if not shown else (
-            "1 session" if len(shown) == 1 else f"{len(shown)} sessions")
-        self._feedback(f"Showing {view_spoken(view)}: {count}.")
+    def _empty_list_text(self, context: sf.Context) -> str:
+        """What the list reads while it shows no chat (#204): when the filter
+        is why, what it's showing and how to widen it."""
+        flt = self._current_filter()
+        if self._session_search:
+            return f'No sessions matching "{self._session_search}"'
+        what = sf.describe(flt, context)
+        if not context.sessions or not what and not sf.left_out(context.sessions, flt):
+            return "No sessions"
+        what = what or "the filter"
+        return (f"No chats match {what}. Filter Sessions "
+                f"({key_name(your_key('Ctrl+Shift+V'))}) changes this; Clear Filter shows "
+                "all but archived and hidden.")
 
-    def _apply_view(self, view: str) -> List[SessionInfo]:
-        """Show ``view``'s sessions, tick it on the menu and remember it,
-        without saying anything; the sessions now shown."""
-        self.speech.session_view = view
-        if view in self.view_items:
-            self.view_items[view].Check(True)
+    def on_filter_sessions(self):
+        """View, Show Sessions, Filter Sessions (#548): choose what the list
+        shows, then land on its first chat, told what it shows."""
+        context = self._filter_context()
+        shown = []
+
+        def apply(chosen):
+            # While the dialog is still up, so the rows, and the selection on
+            # the first chat, are right when focus comes back to the list:
+            # changed after, JAWS read an old chat (bld02).
+            shown[:] = self._apply_filter(chosen)
+            # The first chat, not Express's row above it (#737).
+            first = next((i for i, key in enumerate(self._list_keys) if key != EXPRESS_KEY),
+                         None)
+            if first is not None and self.session_list.GetSelection() != first:
+                self.session_list.SetSelection(first)
+
+        # Said from the dialog, which VoiceOver needs while it's in front
+        # (as API Keys does); ``dialog`` is set by the time Reset says anything.
+        dialog = SessionFilterDialog(self, self._current_filter(), context,
+                                     say=lambda text: self._feedback(text, window=dialog),
+                                     apply=apply)
+        status_before = getattr(self, "_status_latest", "")
         try:
-            self.speech.save()
-        except OSError as exc:
-            self._status(f"Couldn't save which sessions to show: {exc}")
+            chosen = dialog.result if dialog.ShowModal() == wx.ID_OK else None
+            reset_then_cancelled = chosen is None and dialog._was_reset
+        finally:
+            dialog.Destroy()
+        if chosen is None:
+            # Cancel: the filter, and where you were, as they were; and the
+            # status bar too, which Reset's words would otherwise still fill.
+            if reset_then_cancelled:
+                self._status(status_before)
+            return
+        self.session_list.SetFocus()
+        self._feedback(sf.said(chosen, context, len(shown)))
+
+    def on_clear_filter(self):
+        """View, Show Sessions, Clear Filter (#548): back to every chat that
+        isn't archived or hidden, from wherever you are."""
+        shown = self._apply_filter(sf.DEFAULT)
+        self._find_all_waiting = None
+        self._feedback(sf.said(sf.DEFAULT, self._filter_context(), len(shown)))
+
+    def _apply_filter(self, flt: sf.SessionFilter) -> List[SessionInfo]:
+        """Show what ``flt`` lets through and remember it, without saying
+        anything; the sessions now shown."""
+        if flt != self._current_filter():
+            self._find_all_waiting = None  # they were for the sessions listed before
+        self._set_filter(flt)
         shown = self._in_current_view(list(self._snapshot.sessions))
         self._update_session_list(shown)
-        self._update_list_label(len(shown))
         return shown
 
     # ----------------------------------------------------------- search (#21)
@@ -8383,8 +8496,25 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         else:
             self._find_in_messages()
 
-    def _ask_text(self, title: str, prompt: str, value: str) -> Optional[str]:
+    def _ask_text(self, title: str, prompt: str, value: str,
+                  on_ok: Optional[Callable[[str], None]] = None) -> Optional[str]:
+        """The text typed, or None for Cancel. ``on_ok(text)``, if given, runs
+        on OK while the dialog is still up, so what it changes behind is right
+        when focus comes back there (Find Sessions, #548)."""
         dialog = wx.TextEntryDialog(self, prompt, title, value)
+        if on_ok is not None:
+            def ok(event):
+                # From the box itself: wx's own OK handler, which copies the
+                # box into GetValue's answer, hasn't run yet when this does.
+                box = next((c for c in dialog.GetChildren() if isinstance(c, wx.TextCtrl)), None)
+                if box is not None:
+                    typed = box.GetValue()
+                else:
+                    dialog.TransferDataFromWindow()
+                    typed = dialog.GetValue()
+                on_ok(" ".join(typed.split()))
+                event.Skip()
+            dialog.Bind(wx.EVT_BUTTON, ok, id=wx.ID_OK)
         try:
             if dialog.ShowModal() != wx.ID_OK:
                 return None
@@ -8393,21 +8523,37 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             dialog.Destroy()
 
     def _find_sessions(self):
+        applied = {}
+
+        def apply(text):
+            # The rows changed while the dialog is still up, so they're right
+            # when focus comes back to the list, as OK in Filter Sessions does.
+            applied[text] = self._apply_session_search(text)
+
         text = self._ask_text("Find Sessions", "Show sessions whose title, folder or what they "
-                              "need contains (empty shows them all):", self._session_filter)
+                              "need contains (empty shows them all):", self._session_search,
+                              on_ok=apply)
         if text is None:
             self.session_list.SetFocus()
             return
-        self._set_session_filter(text)
+        shown = applied[text] if text in applied else self._apply_session_search(text)
+        self._said_session_search(text, shown)
 
-    def _set_session_filter(self, text: str):
-        self._session_filter = text
+    def _apply_session_search(self, text: str) -> List[SessionInfo]:
+        """Show only the sessions matching ``text`` among those the filter
+        shows, without saying anything; the sessions now shown."""
+        self._session_search = text
         shown = self._in_current_view(list(self._snapshot.sessions))
         self._update_session_list(shown)
-        self._update_list_label(len(shown))
+        return shown
+
+    def _set_session_search(self, text: str):
+        self._said_session_search(text, self._apply_session_search(text))
+
+    def _said_session_search(self, text: str, shown: List[SessionInfo]):
         self.session_list.SetFocus()
         if not text:
-            self._feedback(f"Showing all {len(shown)} sessions in this view.")
+            self._feedback(f"Showing all {len(shown)} sessions the filter shows.")
         elif shown:
             self._feedback(f'{len(shown)} session{"s" if len(shown) != 1 else ""} matching '
                            f'"{text}". Escape shows them all.')
@@ -8428,7 +8574,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
 
     def on_find_all(self):
         """View, Find in All Sessions (Ctrl+Shift+S, #109): search every
-        session the list shows (its Show Sessions view and any Ctrl+F text)
+        session the list shows (its filter and any Ctrl+F text)
         in the background, then list the messages found; Enter loads that
         session on that message. Pressed while searching, it stops; pressed
         when results are waiting, it shows them."""
@@ -8676,7 +8822,6 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 if name is None:
                     return
                 name = self.groups.create(name)
-                self._build_show_menu()
             else:
                 name = names[index]
                 if name in current:
@@ -8686,7 +8831,6 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                     # A desktop app group: The Chat Place keeps its own of the
                     # same name, so the two show as one.
                     name = self.groups.create(name)
-                    self._build_show_menu()
                 else:
                     name = self.groups.find(name)
             added = self.groups.add(name, info.key)
@@ -8727,26 +8871,16 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         present = {s.key for s in self._snapshot.sessions}
         counts = {name: sum(1 for k in self.groups.members(name) if k in present)
                   for name in self.groups.names()}
+        before = self._group_names()
         dialog = ManageGroupsDialog(self, self.groups, counts)
         try:
             dialog.ShowModal()
             renamed = dict(dialog.renamed)
         finally:
             dialog.Destroy()
-        view = self.speech.session_view
-        if view.startswith(GROUP_VIEW_PREFIX) and view[len(GROUP_VIEW_PREFIX):] in renamed:
-            self.speech.session_view = group_view(renamed[view[len(GROUP_VIEW_PREFIX):]])
-            try:
-                self.speech.save()
-            except OSError:
-                pass
-        if self._view_group_missing() is not None:
-            self.speech.session_view = VIEW_ALL  # you deleted the group it showed
-            try:
-                self.speech.save()
-            except OSError:
-                pass
-        self._build_show_menu()
+        # A renamed group keeps its place in the filter; a deleted one leaves
+        # it, and if it was the only one ticked, the filter shows every group.
+        self._check_filter_groups(before=before, renamed=renamed)
         self._refresh_list_in_place()
 
     def _refresh_list_in_place(self, rewrite: bool = False):
@@ -8756,7 +8890,6 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._update_session_list(shown,
                                   keep_order=wx.Window.FindFocus() is self.session_list,
                                   rewrite=rewrite)
-        self._update_list_label(len(shown))
 
     def on_sort(self, order: str):
         """View, Sort Sessions: put the list in ``order`` now, keeping you on
@@ -9373,6 +9506,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             if dialog.ShowModal() != wx.ID_OK:
                 return
             self.speech = dialog.get_settings()
+            # A filter changed while Settings was open (a link, the first
+            # run's migration) stays: the dialog's copy is from before (#548).
+            self._keep_filter_in(self.speech)
         finally:
             dialog.Destroy()
         if not self.speech.prompt_suggestions:
@@ -10525,8 +10661,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if key == wx.WXK_ESCAPE and in_session:
             self.focus_sessions()
             return
-        if key == wx.WXK_ESCAPE and focus is self.session_list and self._session_filter:
-            self._set_session_filter("")
+        if key == wx.WXK_ESCAPE and focus is self.session_list and self._session_search:
+            self._set_session_search("")
             return
         if key == wx.WXK_BACK and not ctrl and focus is self.chat_list:
             self.focus_sessions()

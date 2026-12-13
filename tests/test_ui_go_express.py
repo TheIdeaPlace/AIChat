@@ -350,7 +350,7 @@ def test_a_row_that_has_left_the_view_gives_the_open_chats(frame, env, keys):
     select(frame, "Quiet one")
     keys.on("session_list")
     keys.go()
-    frame._set_session_filter("Hub")
+    frame._set_session_search("Hub")
     keys.on("chat_list")
     keys.go()
     assert frame._list_keys[frame.session_list.GetSelection()] == "own:own-1"
@@ -478,7 +478,7 @@ def test_a_chat_that_has_gone_goes_to_the_session_list_and_says_why(frame, env, 
     keys.go()
     assert keys.given == ["session_list"] and frame._open is None
     assert env["feedback"] == [
-        "Hub probe is hidden now. View, Show Sessions, Hidden lists it." if how == "hidden" else
+        "Hub probe is hidden now. To list it, tick Hidden under Show in Filter Sessions." if how == "hidden" else
         "Hub probe isn't in the session list any more."]
     settle(frame)
 
@@ -487,7 +487,7 @@ def test_a_chat_out_of_the_view_archived_or_renamed_still_opens(frame, env, keys
     open_chat(frame, env, "Quiet one")
     keys.on("desktop_note")
     keys.go()
-    frame._set_session_filter("Blocked")
+    frame._set_session_search("Blocked")
     for i, info in enumerate(frame._snapshot.sessions):
         if info.title == "Quiet one":
             frame._snapshot.sessions[i] = dataclasses.replace(info, archived=True,

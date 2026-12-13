@@ -29,8 +29,8 @@ the server reads them from there, so neither is ever on a command line. Each
 tool call is one JSON request over that connection, never pickle.
 
 Archiving one of The Chat Place's own sessions does what Session, Hide Session
-does, through the same store, so the window's list changes at once and View,
-Show Sessions, Hidden and Session, Bring Back Session work on it as usual. A
+does, through the same store, so the window's list changes at once and the
+filter's Show, Hidden and Session, Bring Back Session work on it as usual. A
 desktop app session is never changed (The Chat Place never writes the
 desktop app's files): the answer says so and where to archive it instead.
 
@@ -321,8 +321,8 @@ def archive_session(view: View, arguments: dict,
         return Result(f"Session {name} was not archived: {problem}", True)
     return Result(
         f"Archived session {name}: The Chat Place has hidden it, as Session, Hide Session "
-        "does. View, Show Sessions, Hidden lists it, and Session, Bring Back Session returns "
-        "it to the list.")
+        "does. To list it, tick Hidden under Show in View, Show Sessions, Filter Sessions; "
+        "Session, Bring Back Session then returns it to the list.")
 
 
 def search_transcripts(view: View, arguments: dict) -> Result:
