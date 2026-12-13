@@ -10,8 +10,8 @@ from thechatplace.providers.copilot import (STALE_TURN_SECONDS, CopilotProvider,
                                             parse_events, parse_workspace,
                                             state_from_events)
 from thechatplace.session_controller import SessionController
-from thechatplace.sessions import (IDLE, NEEDS_YOU, VIEW_COPILOT, WORKING, SessionInfo,
-                                   in_view)
+from thechatplace.sessions import (IDLE, NEEDS_YOU, WORKING, SessionInfo)
+from old_views import VIEW_COPILOT, in_view
 from thechatplace.transcript import (ASSISTANT, DENIED, ERROR, INTERRUPTED, TOOL,
                                      TOOL_RESULT, USER)
 

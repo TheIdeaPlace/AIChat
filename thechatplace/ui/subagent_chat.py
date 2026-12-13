@@ -20,8 +20,8 @@ import wx
 from ..subagents import RUNNING, STATUS_WORDS, Subagent
 from ..transcript import ChatMessage, TranscriptReader
 from ..ui_text import key_name
-from .a11y import (refresh_list_item, set_accessible_name, set_list_items_accessible,
-                   set_voiceover_menu)
+from .a11y import (refresh_list_item, select_row, set_accessible_name, set_list_items_accessible,
+                   set_list_state, set_rows, set_voiceover_menu)
 from .dialogs import press_focused_button_on_a_mac
 from ..message_columns import DEFAULT_MESSAGE_FIELDS
 from .message_rows import MessageRows, prepare_words
@@ -66,6 +66,7 @@ class SubagentChatDialog(wx.Dialog):
         sizer.Add(wx.StaticText(self, label="&Messages:"), 0, wx.LEFT | wx.TOP, 8)
         self.list = wx.ListBox(self, style=wx.LB_SINGLE)
         set_accessible_name(self.list, self._list_name())
+        set_list_state(self.list, self._list_state())
         set_list_items_accessible(self.list, self.list.GetName, self._item_text,
                                   empty_text="No messages")
         # The main window's messages list's columns (View, Message List Columns).
@@ -106,8 +107,15 @@ class SubagentChatDialog(wx.Dialog):
     # -- the list ------------------------------------------------------------
 
     def _list_name(self) -> str:
-        """"code-reviewer's conversation, running": heard on arriving."""
-        return f"{self.subagent.name}'s conversation, {STATUS_WORDS[self.subagent.status].lower()}"
+        """"code-reviewer's conversation": the label only, as the main
+        window's messages list is named (#870)."""
+        return f"{self.subagent.name}'s conversation"
+
+    def _list_state(self) -> str:
+        """"running", "done": the list's description, heard on arriving and
+        changed, with nothing said by that, when the subagent ends or is sent
+        on again (its ending is said by ``feedback``)."""
+        return STATUS_WORDS[self.subagent.status].lower()
 
     def _transcript(self):
         """The conversation as it's shown: a Codex one's copy, while a thread
@@ -118,10 +126,11 @@ class SubagentChatDialog(wx.Dialog):
         messages = self._transcript().messages
         return list(messages) if self.show_activity else [m for m in messages if not m.is_activity]
 
-    def _fill(self, newest: bool = False):
+    def _fill(self, newest: bool = False, land_on: Optional[ChatMessage] = None):
         """Bring the rows up to date without moving you: rows change in
         place (the one you're on once you leave it, MessageRows) and new ones
-        are added at the end."""
+        are added at the end. ``land_on``: when every row is written again,
+        the message to be on (``_row_for``), selected once (#828)."""
         shown = self.visible()
         keys = [m.key for m in shown]
         lines = (self._rows.lines(shown, self._transcript().messages)
@@ -135,14 +144,22 @@ class SubagentChatDialog(wx.Dialog):
             if len(lines) > len(current):
                 self.list.Append(lines[len(current):])
         else:
-            self.list.Set(lines)
-            if selected in keys:
-                self.list.SetSelection(keys.index(selected))
+            # Every row at once, then the one row selected, once: selecting
+            # the last row and then yours read a row twice on Ctrl+T (#828).
+            self._shown = shown  # _row_for goes by it
+            if land_on is not None and shown:
+                row = self._row_for(land_on)
+            elif selected in keys and not newest:
+                row = keys.index(selected)
+            else:
+                row = len(lines) - 1
+            set_rows(self.list, lines, row)
         self._keys, self._shown = keys, shown
         self._rows.filled(shown, held)
         if newest or self.list.GetSelection() == wx.NOT_FOUND:
             if self.list.GetCount():
-                self.list.SetSelection(self.list.GetCount() - 1)
+                # Nothing done if it's there already (set_rows above).
+                select_row(self.list, self.list.GetCount() - 1)
         refresh_list_item(self.list)
 
     def _item_text(self, index: int) -> Optional[str]:
@@ -181,10 +198,7 @@ class SubagentChatDialog(wx.Dialog):
             self.activity.SetValue(show)
         message = self.selected()
         self._keys = []  # a new set of rows
-        self._fill()
-        if message is not None and self._shown:
-            self.list.SetSelection(self._row_for(message))
-            refresh_list_item(self.list)
+        self._fill(land_on=message)
         self.feedback("Showing tool activity." if show else "Hiding tool activity.")
 
     def _row_for(self, message: ChatMessage) -> int:
@@ -248,8 +262,7 @@ class SubagentChatDialog(wx.Dialog):
         if latest is not None and latest.status != self.subagent.status:
             was_running = self.subagent.status == RUNNING
             self.subagent = latest
-            set_accessible_name(self.list, self._list_name())
-            refresh_list_item(self.list)
+            set_list_state(self.list, self._list_state())
             if was_running and latest.finished_status:
                 self.timer.Start(FINISHED_REFRESH_MS)
                 self.feedback(latest.ended_text())

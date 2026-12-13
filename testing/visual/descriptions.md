@@ -232,6 +232,10 @@ This uses the same 820 by 620 frame as the other formatted pages, titled "Full c
 
 ## settings: Settings
 
+**Since #749 (2026-11-27):** 680 by 984 in light-100, 19 pixels shorter than before. A new row sits under "Recent folders New Session offers", lined up with it at the left: the label "Claude chats kept open at once for checks Claude sets for later:" (no underlined letter) and a spin box showing 5. The History retention box is shorter (58 rather than 110 DIP, about four lines, and it scrolls), which more than pays for the row, so Settings doesn't scroll in light-100, the High Contrast variants, the Codex one or the Copilot one; speech-problem scrolled before and still does. The label measures 18.4:1 in light (#000000 on #F0F0F0) and 16.3:1 in High Contrast Aquatic (#FFFFFF on #202020), as the rows around it do. Every variant (light-100, 150, 175, dark-100, hc-aquatic-100, hc-desert-100) of settings, settings-codex, settings-copilot and settings-speech-problem was run and accepted, with no layout problems flagged.
+
+**Since #118 (2026-12-10), after 0.6.6's Express row:** 680 by 1032 in light-100. The #749 row is now two controls under Express's row, lined up at the left: "Claude chats kept open at once:" with a spin box showing 3, then "Hours a Remote Control chat stays online:" with a spin box showing 3 (no underlined letters). A row of its own for the hours made Settings scroll in light-100; on one row it doesn't, in light-100, dark-100, the High Contrast variants or the Codex one. The Copilot one now scrolls (its extra check box, with Express's row and this one), as speech-problem did already; everything stays reachable by Tab. Every variant of settings, settings-codex, settings-copilot and settings-speech-problem was run and accepted, with no layout problems flagged.
+
 **Since #474 (2026-11-23):** 680 by 1003 in light-100, 25 pixels taller, for an unchecked "Suggest what to send next after each reply in Claude chats on your subscription (from the next turn)" check box. It sits just under the Chrome one, wrapped onto two lines, lined up with the others at the left, and has no underlined letter. Everything below moves down 25 pixels. Its label measures 18.4:1 in light (#000000 on #F0F0F0) and 16.3:1 in High Contrast Aquatic (#FFFFFF on #202020), as the boxes around it do. Only light-100 and hc-aquatic-100 were run; the Codex, Copilot and speech-problem Settings pictures weren't run again.
 
 **Since #319 (2026-11-22):** the light-100 picture is 680 by 978, 40 pixels taller, for an
@@ -1485,3 +1489,9 @@ remain at the bottom right. Light uses black text on white fields, gray form bac
 blue selected row; HC uses white text/dark fields with aqua selection and Close fill. Both pass;
 zero JSON flags and no visible clipping, crowding, overlap or theme mismatch. This is a new
 surface, with no prior baseline to compare.
+
+## 0.6.7 batch fixes (#816, #828; probe run 2026-12-08, light-100 and hc-aquatic-100)
+
+- **main-express:** the pixels are unchanged: each row is still one line, cut off at the list's right edge. What changed is the row's text, which now holds as much of the reply as a screen reader reads (#816), so the row's text and its accessible name match.
+- **lists-decisions, lists-subagents:** only the Kinds list's "Links" count changed, from 1 to 3. That comes from the probe's sample reply gaining local file links in #687 (2026-11-20); these two pictures hadn't been re-taken since. No layout change.
+- The other 12 pictures matched the baseline. No layout problems were flagged in any of the 18.

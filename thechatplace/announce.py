@@ -91,28 +91,92 @@ def cost_after(cost: str) -> str:
     return " at no cost" if cost == "nothing" else f", {cost}"
 
 
-def reply_text(title: str, reply: str, level: str, cost: str = "") -> Optional[str]:
+def then(text: str, more: str) -> str:
+    """``more`` said after ``text`` as a sentence of its own: a full stop
+    first if ``text`` doesn't end one (a reply ending in a code block, say),
+    so the two don't run together (#749)."""
+    text = (text or "").rstrip()
+    if not more:
+        return text
+    if not text:
+        return more
+    end = "" if text.endswith((".", "!", "?", "…", ":")) else "."
+    return f"{text}{end} {more}"
+
+
+def reply_text(title: str, reply: str, level: str, cost: str = "",
+               woke: bool = False, remote: bool = False) -> Optional[str]:
     """A session's reply. None means say nothing. ``cost``: what a reply on
     API credits cost, in words ("6 cents", billing.cost_words), said before
-    the reply so a long one doesn't hide it (#658)."""
+    the reply so a long one doesn't hide it (#658). ``woke``: the answer to a
+    check Claude set for later, in a turn it started by itself (#749):
+    "PR 749, scheduled check: The checks passed." ``remote``: the answer to a
+    message sent over Remote Control, from claude.ai or the Claude app
+    (#118): "PR 749 replied over Remote Control. Done." """
     if level == ANNOUNCE_SILENT or not (reply or "").strip():
         return None
-    head = f"{title} replied{cost_after(cost)}"
+    # Without its markdown marks (#859): speech drops them anyway, and the
+    # status bar shows this text, "You sent 2 lines", not "**2 lines**". A
+    # reply over Remote Control and a scheduled check's answer are in the
+    # same words as any other reply (#870's review).
+    if remote:
+        return _head_and_reply(f"{title} {REPLIED_REMOTE}{cost_after(cost)}", reply, level)
+    if woke:
+        return _head_and_reply(f"{title}, {SCHEDULED_CHECK}{cost_after(cost)}", reply, level,
+                               whole=": ")
+    return _head_and_reply(f"{title} replied{cost_after(cost)}", reply, level)
+
+
+def _head_and_reply(head: str, reply: str, level: str, whole: str = ". ") -> str:
+    """``head`` and then a reply, as its announcement level has it: whole
+    (``reply_words``, after ``whole``), or its first sentence and how many
+    words it has. A reply with nothing to say once its marks are gone (a
+    rule, "---") is the head alone: "Answer.", never "Answer:  1 words."."""
     if level == ANNOUNCE_SUMMARY:
-        words = len(_words(reply).split())
-        return f"{head}: {first_sentence(reply)} {words} words."
-    return f"{head}. {_words(reply)}"
+        sentence = reply_sentence(reply)
+        if not sentence:
+            return f"{head}."
+        count = len(_words(reply).split())
+        return f"{head}: {sentence} {count} {'word' if count == 1 else 'words'}."
+    words = reply_words(reply)
+    return f"{head}{whole}{words}" if words else f"{head}."
+
+
+def reply_words(reply: str) -> str:
+    """A reply whole, in the words the messages list reads it in
+    (``spoken_markdown``): no marks, a list item's "-" gone and its line a
+    sentence, a code block said as what it is. 0.6.7 bld01's acceptance test
+    read the status bar's "- First point: …", which the list doesn't say."""
+    return _described(reply, True) or strip_for_speech(_words(reply))
+
+
+def reply_sentence(reply: str, limit: int = 200) -> str:
+    """A reply's first sentence (``first_sentence``) in the same words as
+    ``reply_words``: no marks, and no list item's "-" ("Summary. First point:
+    …", not "Summary. - First point: …")."""
+    text = without_code_blocks(reply or "", f"\n{CODE_NOTE}\n")
+    text = "\n".join(_LIST_MARKER.sub("", line) for line in text.split("\n"))
+    return strip_for_speech(first_sentence(text, limit))
+
+
+#: Before the answer to a check Claude set for later (#749).
+SCHEDULED_CHECK = "scheduled check"
+
+#: After a chat's title, for the answer to a message sent to it over Remote
+#: Control (#118).
+REPLIED_REMOTE = "replied over Remote Control"
 
 
 def aside_text(answer: str, level: str) -> Optional[str]:
     """Ask Aside's answer (#468), said as it arrives: the answer to a key
-    press. None means say nothing."""
+    press. None means say nothing. In the words a reply is announced in
+    (``reply_words``, ``reply_sentence``): spoken as written, it kept its
+    list dashes and line breaks, and a code block was "Code block omitted"
+    where the reply announcement of the same text says what it is (0.6.7
+    bld04's acceptance test, #870)."""
     if level == ANNOUNCE_SILENT or not (answer or "").strip():
         return None
-    if level == ANNOUNCE_SUMMARY:
-        words = len(_words(answer).split())
-        return f"Answer: {first_sentence(answer)} {words} words."
-    return f"Answer. {_words(answer)}"
+    return _head_and_reply("Answer", answer, level)
 
 
 def peer_text(title: str, sender: str, message: str, level: str) -> Optional[str]:
@@ -199,6 +263,33 @@ def spoken_markdown(message: str, describe_code: bool = False) -> str:
     with ``describe_code`` says what it is ("Code block, Python, 14 lines.",
     #17). "" if nothing is left. Used for read-back and for reading a whole
     message in the messages list (#11)."""
+    return _described(message, describe_code)
+
+
+def lines_in_words(text: str) -> str:
+    """Markdown with no code blocks in it, line for line, in the words
+    ``spoken_markdown`` uses: marks and a list item's "-" dropped, a heading
+    a sentence, a line of only marks (a rule) gone. Unlike it, the lines stay
+    lines and nothing is added at their ends, for a box read by line (Ask
+    Aside's Answer box). Each line is taken alone, so bold or italic that
+    runs onto the next line keeps its stars: rare in a reply, and the words
+    are all still there."""
+    shown: list = []
+    for raw in headings_as_sentences(text or "").split("\n"):
+        line = " ".join(strip_for_speech(_LIST_MARKER.sub("", raw)).split())
+        if not raw.strip():
+            if shown and shown[-1]:
+                shown.append("")  # one blank line between paragraphs
+        elif not _ONLY_MARKS.fullmatch(line):
+            shown.append(line)
+    return "\n".join(shown).strip("\n")
+
+
+def _described(message: str, describe_code: bool) -> str:
+    """``spoken_markdown``'s work. ``reply_words`` asks it directly: one
+    reply, worked out where it's announced, not a chat's rows, which are
+    worked out where the chat is read, off the window's thread (#799, whose
+    tests watch ``spoken_markdown`` for that)."""
     flat = _spoken_markdown(message)
     if describe_code and CODE_NOTE in flat:
         from .codeblocks import find_code_blocks
@@ -360,9 +451,11 @@ def background_text(tasks) -> str:
 
 
 def status_text(text: str, limit: int = 150) -> str:
-    """The same news, short enough for the status bar."""
+    """The same news, short enough for the status bar: cut at a word, with
+    "…" (``cut_line``). Cut mid-word, "a slow server" was "a slow se…"
+    (0.6.7 bld01's acceptance test). Nothing else in it is changed."""
     flat = " ".join((text or "").split())
-    return flat if len(flat) <= limit else flat[: limit - 1] + "…"
+    return flat if len(flat) <= limit else cut_line(flat, limit - 1)
 
 
 __all__ = ["first_sentence", "reply_text", "turn_end_text", "status_text",
