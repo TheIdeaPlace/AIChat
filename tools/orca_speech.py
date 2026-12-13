@@ -135,10 +135,12 @@ STEPS = [
          expect_dbus=["Loaded Visual probe"]),
     # Message List Columns (#845): Who taken off, the row you're on read again
     # without it, then the default put back. Back on the same message after each.
+    # From Shown, Shift+Tab goes Add, Available, then OK (#860: Tab in reading
+    # order; GTK puts OK last).
     Step("Message List Columns", ["alt+v", "u"], expect=["Message List Columns", "Who"],
          refuse=["unlabeled", "unlabelled"]),
     Step("Delete, Who off", ["Delete"], expect=["Who removed"]),
-    Step("Shift+Tab round to OK, columns", ["shift+Tab", "shift+Tab"],
+    Step("Shift+Tab round to OK, columns", ["shift+Tab"] * 3,
          expect=["OK push button"], refuse=["Cancel push button"]),
     Step("OK, the message without who", ["Return"],
          expect=["What changed", "Message list columns saved"],
@@ -146,7 +148,7 @@ STEPS = [
     Step("Message List Columns, to put it back", ["alt+v", "u"],
          expect=["Message List Columns"]),
     Step("Alt+E, Reset to Default, columns", ["alt+e"], expect=["Columns reset to the default"]),
-    Step("Shift+Tab round to OK, columns again", ["shift+Tab", "shift+Tab"],
+    Step("Shift+Tab round to OK, columns again", ["shift+Tab"] * 3,
          expect=["OK push button"], refuse=["Cancel push button"]),
     Step("OK, the message with who again", ["Return"],
          expect=["Claude", "What changed", "Message list columns saved"]),
@@ -175,6 +177,17 @@ STEPS = [
     Step("settings", ["ctrl+comma"], expect=["Settings", "Announcements", "Full"],
          refuse=["unlabeled", "unlabelled"]),
     Step("settings, tab", ["Tab"], expect=["Announce when any listed session", "check box"]),
+    # The limit on chats kept open for Claude's checks or Remote Control
+    # (#749, #118) has no access key: it's four Tabs past Recent folders,
+    # after Clear Recent Folders and Express's check box and count. How long
+    # a Remote Control chat stays online (#118) is the next.
+    Step("settings, recent folders", ["alt+f"], expect=["Recent folders New Session offers"]),
+    Step("settings, chats kept open at once", ["Tab", "Tab", "Tab", "Tab"],
+         expect=["Claude chats kept open at once"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("settings, hours online for Remote Control", ["Tab"],
+         expect=["Hours a Remote Control chat stays online"],
+         refuse=["unlabeled", "unlabelled"]),
     Step("settings, history retention", ["alt+y"],
          expect=["History retention and kept copies"]),
     # Its access key may also toggle it (GTK clicks a check box's mnemonic);
@@ -205,6 +218,14 @@ STEPS = [
     Step("back to View", ["Left"], expect=["Sort Sessions"]),
     Step("View closed, back in the messages", ["Escape"], expect=["Messages in Visual probe"],
          refuse=["Session list"]),
+    # View, Show Sessions, Filter Sessions (#548): it opens on the AI list, and
+    # Escape changes nothing, back where you were. Space ticking a row and Tab
+    # to the next list aren't heard yet with GTK's checked list (#873): their
+    # steps come back with its fix.
+    Step("Filter Sessions", ["ctrl+shift+v"], expect=["Filter Sessions", "AI", "Claude"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("Filter Sessions closed, back in the messages", ["Escape"],
+         expect=["Messages in Visual probe"]),
     # The three menus #575 added, each by its own letter: none is taken by a
     # control in the window, so each opens on its first item.
     Step("Session menu", ["alt+s"], expect=["Load Session"]),
@@ -224,8 +245,8 @@ STEPS = [
     # Orca names the box by its visible label (GTK's labelled-by), so "Key:"
     # then the text role is what shows focus reached the box, not the title.
     Step("Change Key", ["Return"], expect=["Change Key: New Session", "Key: text"]),
-    Step("a key pressed in Change Key", ["ctrl+shift+v"],
-         expect=["Ctrl+Shift+V", "Nobody has it"]),
+    Step("a key pressed in Change Key", ["ctrl+shift+q"],
+         expect=["Ctrl+Shift+Q", "Nobody has it"]),
     Step("Change Key closed, back in the list", ["Escape"],
          expect=["New Session, Ctrl+N, File menu"]),
     Step("Customize Keyboard Shortcuts closed, back in the messages", ["Escape"],
@@ -336,9 +357,11 @@ STEPS = [
          refuse=["Messages in Visual probe", "Answer sent"]),
     Step("Up reads the first line: still in the box", ["Up"], expect=["zebra"],
          refuse=["Messages in Visual probe"]),
-    # The messages say Claude is working again, not that it still needs you
-    # (#596): the state came later, held back while you were in the list.
-    Step("Ctrl+Enter sends the answer", ["ctrl+Return"], expect=["Messages in Visual probe", "working"],
+    # Back in the messages. Whether Claude is working again or still needs
+    # you (#596) is the list's description now (#870), which Orca doesn't
+    # say as focus lands on a row: tests/test_ui_hidden.py checks what the
+    # description is, through ATK and for the Answer dialog.
+    Step("Ctrl+Enter sends the answer", ["ctrl+Return"], expect=["Messages in Visual probe"],
          refuse=["needs you"], expect_dbus=["Answer sent"]),
     # Claude's plan: Answer opens on the Plan box, and Enter there presses
     # Keep Planning, the default button, even after a round of the buttons
@@ -513,6 +536,9 @@ STEPS = [
     Step("Tools, Subagents", ["alt+t", "g"], expect=["Subagents (2)", "Explore", "Running"]),
     Step("a subagent's conversation", ["Down", "Return"],
          expect=["Subagent code-reviewer", "The retry waits too little"]),
+    # Ctrl+T writes every row and selects yours once (#828).
+    Step("Ctrl+T in the conversation", ["ctrl+t"], expect=["Showing tool activity"]),
+    Step("Ctrl+T again", ["ctrl+t"], expect=["Hiding tool activity"]),
     Step("conversation closed, back in Lists", ["Escape"],
          expect=["code-reviewer: Review the retry change"]),
     # Orca says the window and the message you were on, not the list's name.
@@ -653,14 +679,14 @@ STEPS = [
     Step("Express Columns again", ["alt+v", "c"], expect=["Express Columns"]),
     Step("End and Delete, Last activity off", ["End", "Delete"],
          expect=["Last activity removed"]),
-    Step("Shift+Tab round to OK", ["shift+Tab", "shift+Tab"], expect=["OK push button"]),
+    Step("Shift+Tab round to OK", ["shift+Tab"] * 3, expect=["OK push button"]),
     Step("OK, the row without its age", ["Return"],
          expect=["Fix the flaky upload test", "Express columns saved"],
          refuse=["active", "Last activity"]),
     Step("Express Columns, to put it back", ["alt+v", "c"], expect=["Express Columns"]),
     Step("Alt+E, Reset to Default", ["alt+e"],
          expect=["Columns reset to the default"]),
-    Step("Shift+Tab round to OK again", ["shift+Tab", "shift+Tab"], expect=["OK push button"]),
+    Step("Shift+Tab round to OK again", ["shift+Tab"] * 3, expect=["OK push button"]),
     Step("OK, the row with its age", ["Return"],
          expect=["Fix the flaky upload test", "active", "Express columns saved"]),
     Step("Escape, back on the Express row", ["Escape"], expect=["Express", "chats"]),
@@ -673,7 +699,7 @@ STEPS = [
     # The button itself: on GTK, Enter in Shown columns also removes the column.
     # GTK puts OK last, after Cancel, and only OK says "unchanged", so this
     # can't pass on Cancel.
-    Step("Shift+Tab round to OK", ["shift+Tab", "shift+Tab"],
+    Step("Shift+Tab round to OK", ["shift+Tab"] * 3,
          expect=["OK push button"], refuse=["Cancel push button"]),
     Step("OK, back on the Express row", ["Return"],
          expect=["Express", "chats", "Express columns unchanged"],
@@ -773,9 +799,9 @@ STEPS = [
     Step("answer Copilot", ["ctrl+shift+a"], expect=["Copilot needs permission", "Request"]),
     Step("Tab to Allow for This Chat", ["Tab"],
          expect=["Allow for this chat", "exactly this command: npm test"]),
-    # Copilot carries on: working, not still needing you (#596).
+    # Copilot carries on (#596); its state is the list's description (#870).
     Step("Alt+C allows it for this chat", ["alt+c"],
-         expect=[f"Messages in {COPILOT_TITLE}", "working"], refuse=["needs you"],
+         expect=[f"Messages in {COPILOT_TITLE}"], refuse=["needs you"],
          expect_dbus=["Approval kept for this chat and answer sent to Copilot"]),
     # Chat Permissions lists npm run lint, kept before, then npm test.
     Step("Copilot's Chat Permissions", ["ctrl+shift+h"],

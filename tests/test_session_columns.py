@@ -1,12 +1,15 @@
-"""The session list's columns and its status views (#134), without wx."""
+"""The session list's columns, and its status views (#134), now the filter's
+Status (#548), without wx."""
 import json
 
 import pytest
 
+from thechatplace import session_filter as sf
 from thechatplace.sessions import (DEFAULT_FIELDS, DESKTOP, FIELD_IDS, FIELDS,
-                                   NEEDS_YOU, OWN, VIEWS, WORKING, SessionInfo, clean_fields,
-                                   field_short_name, in_view, view_spoken)
+                                   NEEDS_YOU, OWN, WORKING, SessionInfo, clean_fields,
+                                   field_short_name)
 from thechatplace.speech import SpeechSettings
+from old_views import in_view
 
 NOW = 1_800_000_000_000
 
@@ -139,19 +142,18 @@ def test_status_views(view, expected):
     assert [s.key for s in SESSIONS if in_view(s, view)] == expected
 
 
-def test_status_views_are_in_the_menu_and_remembered(tmp_path):
-    values = [v for v, _label in VIEWS]
-    assert {"working", "new_reply", "idle"} <= set(values)
-    assert view_spoken("working") == "working sessions"
-    assert view_spoken("new_reply") == "sessions with a new reply"
-    assert view_spoken("idle") == "idle sessions"
+def test_status_is_a_filter_category_and_an_old_view_is_still_read(tmp_path):
+    items = sf.BY_ID[sf.STATUS].items(sf.Context())
+    assert [(i.name, i.spoken) for i in items] == [
+        ("Needs you", "needs you"), ("Working", "working"), ("Idle", "idle")]
     path = tmp_path / "settings.json"
     path.write_text(json.dumps({"session_view": "new_reply"}), encoding="utf-8")
-    assert SpeechSettings.load(path).session_view == "new_reply"
+    assert SpeechSettings.load(path).session_view == "new_reply"  # becomes the filter
 
 
-def test_show_sessions_access_keys_are_all_different():
-    keys = [label[label.index("&") + 1].lower() for _v, label in VIEWS]
+def test_filter_sessions_access_keys_are_all_different():
+    labels = [c.label for c in sf.CATEGORIES] + ["&Count:", "&Reset"]
+    keys = [label[label.index("&") + 1].lower() for label in labels]
     assert len(keys) == len(set(keys))
 
 

@@ -328,3 +328,223 @@ def test_a_formatted_page_copies_what_you_select(active):
         wx.Log.SetActiveTarget(old)
         dialog.Destroy()
         owner.Destroy()
+
+
+# -- Filter Sessions' checked lists (#548), as VoiceOver reads them -----------------------
+
+
+def _ax_value(element, name="AXValue"):
+    """An element's attribute in words: a check box's AXValue is a number (1
+    checked, 0 not), a text's a string; None if it has none."""
+    import ctypes
+    from thechatplace.ui import mac_a11y as m
+    value = m._attribute(element, name)
+    if not value:
+        return None
+    value = ctypes.c_void_p(value)
+    number = m._runtime().objc_getClass(b"NSNumber")
+    if m._send(value, "isKindOfClass:", ctypes.c_void_p(number), restype=ctypes.c_bool,
+               argtypes=(ctypes.c_void_p,)):
+        return m._send(value, "intValue", restype=ctypes.c_int)
+    string = m._runtime().objc_getClass(b"NSString")
+    if m._send(value, "isKindOfClass:", ctypes.c_void_p(string), restype=ctypes.c_bool,
+               argtypes=(ctypes.c_void_p,)):
+        return m._to_str(value)
+    return f"<{m._to_str(m._send(value, 'className'))}>"
+
+
+def _count(array) -> int:
+    import ctypes
+    from thechatplace.ui import mac_a11y as m
+    return m._send(ctypes.c_void_p(array), "count", restype=ctypes.c_ulong) if array else 0
+
+
+def _at(array, index):
+    """``array[index]``, checked first: an index past the end would raise an
+    Objective-C exception through ctypes, ending the whole test run."""
+    import ctypes
+    from thechatplace.ui import mac_a11y as m
+    assert index < _count(array), f"asked for item {index} of {_count(array)}"
+    return ctypes.c_void_p(m._send(ctypes.c_void_p(array), "objectAtIndex:", index,
+                                   argtypes=(ctypes.c_ulong,)))
+
+
+def _ax_tree(element, depth=0, limit=4):
+    """Each of ``element``'s descendants: its depth, role, value, title,
+    description and role description, and the element."""
+    from thechatplace.ui import mac_a11y as m
+    found = []
+    children = m._attribute(element, "AXChildren")
+    if not children or depth >= limit:
+        return found
+    for i in range(_count(children)):
+        child = _at(children, i)
+        found.append({"depth": depth, "role": _ax_value(child, "AXRole"),
+                      "value": _ax_value(child), "title": _ax_value(child, "AXTitle"),
+                      "description": _ax_value(child, "AXDescription"),
+                      "roledescription": _ax_value(child, "AXRoleDescription"),
+                      "element": child})
+        found += _ax_tree(child, depth + 1, limit)
+    return found
+
+
+def _rows(control):
+    """The checked list's table rows, as VoiceOver reaches them."""
+    from thechatplace.ui import mac_a11y as m
+    view = m._target_view(control)
+    assert view is not None, "no native table view for the list"
+    return view, m._send(view, "accessibilityRows")
+
+
+def _row_check(control, index):
+    """(checked as VoiceOver reads it, the row's text, the check box element,
+    a dump of everything under the row for the failure message)."""
+    _view, rows = _rows(control)
+    tree = _ax_tree(_at(rows, index))
+    checks = [node for node in tree if node["role"] == "AXCheckBox"]
+    texts = [node["value"] for node in tree
+             if node["role"] in ("AXStaticText", "AXTextField", "AXCell")
+             and isinstance(node["value"], str)]
+    texts += [node["title"] for node in checks if isinstance(node["title"], str)]
+    dump = [{k: v for k, v in node.items() if k != "element"} for node in tree]
+    return (checks[0]["value"] if checks else None, texts[0] if texts else None,
+            checks[0]["element"] if checks else None,
+            {"rows": _count(rows), "under row": dump})
+
+
+def _key_window_and_responder():
+    """(the key window's address, its first responder's address)."""
+    import ctypes
+    from thechatplace.ui.mac_a11y import _runtime, _send
+    app = ctypes.c_void_p(_send(_runtime().objc_getClass(b"NSApplication"),
+                                "sharedApplication"))
+    window = _send(app, "keyWindow")
+    responder = _send(ctypes.c_void_p(window), "firstResponder") if window else None
+    return window, responder
+
+
+def _press_space(control):
+    """Space, sent through AppKit to the key window, as the keyboard does.
+    The dialog has to be the key window with the table first responder, or
+    Space goes elsewhere and a failure would wrongly blame the list."""
+    import ctypes
+    from thechatplace.ui import mac_a11y as m
+
+    class Point(ctypes.Structure):
+        _fields_ = [("x", ctypes.c_double), ("y", ctypes.c_double)]
+    vp, ul = ctypes.c_void_p, ctypes.c_ulong
+    view, _rows_ = _rows(control)
+    table_window = m._send(view, "window")
+    key_window, responder = _key_window_and_responder()
+    assert key_window == table_window and responder == view.value, (
+        "Space wouldn't reach the list: the dialog isn't the key window with the table "
+        f"first responder (key window {key_window}, the list's {table_window}; "
+        f"first responder {responder}, the table {view.value})")
+    objc = m._runtime()
+    app = vp(m._send(objc.objc_getClass(b"NSApplication"), "sharedApplication"))
+    number = m._send(vp(table_window), "windowNumber", restype=ctypes.c_long)
+    text = m._nsstring(" ")
+    for kind in (10, 11):  # key down, then key up
+        event = m._send(
+            objc.objc_getClass(b"NSEvent"),
+            "keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:"
+            "charactersIgnoringModifiers:isARepeat:keyCode:",
+            kind, Point(0, 0), 0, 0.0, number, None, text, text, False, 49,
+            argtypes=(ul, Point, ul, ctypes.c_double, ctypes.c_long, vp, vp, vp, ctypes.c_bool,
+                      ctypes.c_ushort))
+        m._send(app, "sendEvent:", vp(event), restype=None, argtypes=(vp,))
+    fake_env.pump(lambda: False, timeout=0.3)
+
+
+def _ax_press(element):
+    """VO+Space on ``element``: VoiceOver's own way to tick a check box."""
+    import ctypes
+    from thechatplace.ui import mac_a11y as m
+    m._send(element, "accessibilityPerformAction:", ctypes.c_void_p(m._nsstring("AXPress")),
+            restype=None, argtypes=(ctypes.c_void_p,))
+    fake_env.pump(lambda: False, timeout=0.3)
+
+
+def _filter_dialog():
+    """Filter Sessions over one chat, Copilot cleared, shown and active, with
+    the AI list focused; (owner, dialog, AI list control)."""
+    from thechatplace import session_filter as sf
+    from thechatplace.sessions import DESKTOP, SessionInfo
+    from thechatplace.ui.filter_dialog import SessionFilterDialog
+    # A Claude chat and a Copilot one, so ticking or clearing either AI changes the count.
+    chats = [SessionInfo(source=DESKTOP, key="a", title="a", cwd="/r", cli_session_id="a"),
+             SessionInfo(source="command_line", key="c", title="c", cwd="/r",
+                         cli_session_id="c", provider="copilot")]
+    owner = wx.Frame(None)
+    dialog = SessionFilterDialog(owner, sf.DEFAULT.with_cleared(sf.AI, {"copilot"}),
+                                 sf.Context(chats, []))
+    _activate(dialog)
+    fake_env.pump(lambda: False, timeout=0.3)
+    ai = dialog.lists[sf.AI].control
+    ai.SetFocus()
+    return owner, dialog, ai
+
+
+def test_filter_sessions_checked_lists_are_named_and_their_rows_checked_for_voiceover(active):
+    """Every list named, and each row's checked state exposed, read through the
+    AX API as VoiceOver reads it (#548). Every list is also reached in the
+    surface walk (ui_probe's filter-sessions)."""
+    from thechatplace import session_filter as sf
+    from thechatplace.ui import mac_a11y
+    owner, dialog, ai = _filter_dialog()
+    try:
+        for category in sf.CATEGORIES:
+            control = dialog.lists[category.id].control
+            assert mac_a11y.get_label(control) == category.name, category.name
+        element = _landed(None)
+        assert element and element["role"] not in _NOWHERE, element
+        assert element["name"] == "AI" or element["role"] in ("AXRow", "AXCell", "AXCheckBox"), (
+            "VoiceOver isn't on the AI list", element)
+        rows = [_row_check(ai, i) for i in range(3)]
+        assert [(check, text) for check, text, _e, _dump in rows] == [
+            (1, "Claude"), (1, "Codex"), (0, "GitHub Copilot")], [r[3] for r in rows]
+    finally:
+        dialog.Destroy()
+        owner.Destroy()
+
+
+def test_filter_sessions_vo_space_ticks_a_row(active):
+    """VO+Space, VoiceOver's own way to tick a check box (AXPress on the row's
+    check box), ticks it, VoiceOver sees it, and the dialog's count does too."""
+    from thechatplace import session_filter as sf
+    owner, dialog, ai = _filter_dialog()
+    try:
+        _check, _text, copilot_box, dump = _row_check(ai, 2)
+        assert copilot_box is not None, ("no check box for VO+Space", dump)
+        count_before = dialog.count.GetValue()
+        _ax_press(copilot_box)
+        after, _text, _e, dump = _row_check(ai, 2)
+        assert after == 1, ("VoiceOver doesn't see VO+Space's change", dump)
+        assert dialog.lists[sf.AI].is_checked(2), ("wx didn't see VO+Space's change", dump)
+        assert dialog.count.GetValue() != count_before, "the dialog's count didn't follow VO+Space"
+    finally:
+        dialog.Destroy()
+        owner.Destroy()
+
+
+def test_filter_sessions_space_ticks_a_row(active):
+    """Space on the selected row, as the keyboard sends it, ticks or clears it,
+    as it does on Windows and Linux (#548)."""
+    from thechatplace import session_filter as sf
+    owner, dialog, ai = _filter_dialog()
+    try:
+        count_before = dialog.count.GetValue()
+        _press_space(ai)
+        after, _text, _e, dump = _row_check(ai, 0)
+        assert dialog.lists[sf.AI].is_checked(0) is False, ("Space didn't change the check", dump)
+        assert after == 0, ("VoiceOver doesn't see Space's change", dump)
+        assert dialog.count.GetValue() != count_before, "the dialog didn't see Space's change"
+        # And back: once per press, never twice.
+        _press_space(ai)
+        after, _text, _e, dump = _row_check(ai, 0)
+        assert dialog.lists[sf.AI].is_checked(0) is True and after == 1, (
+            "a second Space didn't tick it again", dump)
+        assert dialog.count.GetValue() == count_before
+    finally:
+        dialog.Destroy()
+        owner.Destroy()

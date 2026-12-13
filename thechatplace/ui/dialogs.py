@@ -14,6 +14,7 @@ import wx
 from theideaplace_appkit import difftext
 
 from .. import chat_permissions, claude_settings, lists, workplaces, platform_paths
+from .. import scheduled_waits
 from ..claude_cli import (DEFAULT_PERMISSION_MODE, EFFORT_LABELS, EFFORT_NOTE, EFFORTS, MODELS,
                           PERMISSION_MODES, fable_in_plan, is_pinned_model, model_offered,
                           model_spoken, models_for)
@@ -30,7 +31,7 @@ from . import gtk_a11y, mac_a11y
 from .sizes import SCREEN_MARGIN, dialog_size, dip, dip_width, screen_area
 from .typing_box import TypingBox
 from .a11y import (refresh_list_item, set_accessible_name, set_list_description,
-                   set_list_items_accessible, set_row_text)
+                   select_row, set_list_items_accessible, set_row_text, set_rows)
 from .notify import SETTING_LABEL as NOTIFY_SETTING_LABEL, SETTING_NAME as NOTIFY_SETTING_NAME
 
 #: Settings' Claude in Chrome check box (#319). The note Claude is given
@@ -43,6 +44,14 @@ CHROME_SETTING_LABEL = ("Let Claude use Chrome in Claude chats on your subscript
 #: same reason as the Chrome one: every letter in it is taken.
 SUGGESTIONS_SETTING_LABEL = ("Suggest what to send next after each reply in Claude chats on "
                              "your subscription (from the next turn)")
+#: Settings' limit on Claude chats kept open for Claude's checks for later
+#: (#749). No access key, as with the two above: the letters left (j, q, z)
+#: aren't in it, so it's reached with Tab.
+#: Open for checks Claude sets or for Remote Control (#118); the guide says so.
+WAIT_LIMIT_LABEL = "Claude chats kept open at once:"
+#: Settings' label for how long a Remote Control chat stays online after each
+#: turn (#118). Beside the limit, on its row: Settings mustn't scroll at 100%.
+ONLINE_HOURS_LABEL = "Hours a Remote Control chat stays online:"
 #: Added to it when Claude Code's own flag says it isn't offering them to
 #: this account (platform_paths.claude_offers_prompt_suggestions, #709).
 SUGGESTIONS_NOT_OFFERED = (". Claude Code isn't offering suggestions to your account yet, so "
@@ -228,7 +237,8 @@ FABLE_PLAN_NOTE = ("Fable uses your plan's Fable allowance. If a turn would go p
                    "Claude Code says so, and asks each time you send whether to use them.")
 
 
-def single_choice_dialog(parent, prompt: str, title: str, choices) -> wx.SingleChoiceDialog:
+def single_choice_dialog(parent, prompt: str, title: str, choices,
+                         list_name: str = "") -> wx.SingleChoiceDialog:
     """wx's own single-choice list, which screen readers handle well. On
     Linux its list has no name of its own (Windows takes the label before
     it), and Orca reached "a table with no name" (#230, found by the Orca
@@ -237,10 +247,18 @@ def single_choice_dialog(parent, prompt: str, title: str, choices) -> wx.SingleC
     accessible too (#647), which reads its row once; its name stays
     Windows' own, from the label before it."""
     dialog = wx.SingleChoiceDialog(parent, prompt, title, choices)
-    if gtk_a11y.IS_LINUX or wx.Platform == "__WXMSW__":
+    if gtk_a11y.IS_LINUX or wx.Platform == "__WXMSW__" or list_name:
         for child in dialog.GetChildren():
             if isinstance(child, wx.ListBox):
-                set_accessible_name(child, title)
+                set_accessible_name(child, list_name or title)
+                if list_name and wx.Platform == "__WXMSW__":
+                    # A prompt that explains, rather than labels (#118
+                    # acceptance): on Windows the list would take all of it
+                    # as its name, and the dialog says it again as its text.
+                    # The list is named for what it is; the prompt stays the
+                    # dialog's text, said once.
+                    set_list_items_accessible(child, lambda name=list_name: name,
+                                              lambda index, box=child: box.GetString(index))
     return dialog
 
 
@@ -278,6 +296,60 @@ def _end_modal(dialog: wx.Dialog, code: int) -> None:
     else:
         dialog.SetReturnCode(code)
         dialog.Hide()
+
+
+# Ending a dialog from background work: the rule, and its limit (#870).
+#
+# wx can't say which modal dialog is on top, so "above" is inferred: any
+# other wx.Dialog that is showing and modal and isn't in the ended dialog's
+# parent chain (the windows it was opened from, which are under it).
+# - The limit: a modal dialog that is under the ended one but outside its
+#   parent chain would count as above it, and the ended dialog would wait
+#   for ever. Nothing waits like that today; a new caller must be checked.
+# - Native panels (file and folder choosers, message boxes) aren't counted:
+#   they run no loop of wx's, so ending a dialog under one is not refused.
+# - It's right for the three callers because of how each is parented. New
+#   Session is opened from the main window, by you, so nothing modal is
+#   under it but the window. From GitHub is opened from New Session, and the
+#   sound gallery from Sounds (itself from the main window), so the dialogs
+#   under them are in their parent chains.
+def _modal_above(dialog: wx.Dialog) -> bool:
+    """Whether another of the app's modal dialogs is open over ``dialog``:
+    any other one showing that ``dialog`` wasn't opened from (those are
+    under it). A native message box or file chooser isn't one: it runs no
+    loop of wx's."""
+    under = set()
+    window = dialog.GetParent()
+    while window is not None:
+        top = wx.GetTopLevelParent(window)
+        under.add(top)
+        window = top.GetParent() if top is not None else None
+    for other in wx.GetTopLevelWindows():
+        if (other is not dialog and other not in under and isinstance(other, wx.Dialog)
+                and other and not other.IsBeingDeleted() and other.IsShown() and other.IsModal()):
+            return True
+    return False
+
+
+#: How often a dialog that finished under another looks again (_end_modal_on_top).
+END_MODAL_AGAIN_MS = 200
+
+
+def _end_modal_on_top(dialog: wx.Dialog, code: int) -> None:
+    """End ``dialog`` from work that finished in the background (a worktree
+    made, a clone or a download done), once no other dialog is open over
+    it. wx ends a modal dialog by telling its loop to exit, and refuses
+    that (an assertion) for a loop that isn't the one running: ended under
+    another dialog (More Options opened while the worktree was made, or a
+    dialog that arrived by itself, such as Report a Bug's), it was hidden
+    with its loop still running and every window it had disabled left that
+    way (#870's review). So it waits, and closes as that dialog does."""
+    if not dialog or dialog.IsBeingDeleted():
+        return
+    if dialog.IsModal() and _modal_above(dialog):
+        wx.CallLater(END_MODAL_AGAIN_MS, _end_modal_on_top, dialog, code)
+        return
+    _end_modal(dialog, code)
 
 
 #: The two places a new session can work in (#154).
@@ -1281,7 +1353,8 @@ class NewSessionDialog(wx.Dialog):
             return
         self._worktree = str(made.folder)
         self.worktree_said = made.said()
-        _end_modal(self, wx.ID_OK)
+        # Not under More Options or From GitHub, which stay usable meanwhile.
+        _end_modal_on_top(self, wx.ID_OK)
 
     def values(self):
         folder = self._worktree or os.path.abspath(self.folder.GetValue().strip())
@@ -2055,7 +2128,7 @@ class GitHubRepoDialog(wx.Dialog):
         if folder is not None:
             self._feedback(f"Cloned {repo}.")
             self.folder = folder
-            _end_modal(self, wx.ID_OK)
+            _end_modal_on_top(self, wx.ID_OK)
             return
         self.status.SetLabel(error or "Cancelled.")
         if error:
@@ -2265,6 +2338,29 @@ class SettingsDialog(wx.Dialog):
         express_row.Add(self.express_count, 0)
         outer.Add(express_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
 
+        # #749: how many Claude chats may stay open at once for the checks
+        # Claude sets for later. Its label is its name on Windows; set
+        # again for the Mac's text box and stepper.
+        waits_row = wx.BoxSizer(wx.HORIZONTAL)
+        waits_row.Add(wx.StaticText(body, label=WAIT_LIMIT_LABEL), 0,
+                      wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
+        self.wait_limit = wx.SpinCtrl(body, min=0, max=scheduled_waits.MAX_WAIT_LIMIT,
+                                      initial=speech.wait_limit)
+        set_accessible_name(self.wait_limit, WAIT_LIMIT_LABEL.replace("&", "").rstrip(":"))
+        waits_row.Add(self.wait_limit, 0, wx.RIGHT, 16)
+        # #118: how long a chat on Remote Control stays online after each
+        # turn, so a message from claude.ai or the Claude app starts one.
+        # 0 keeps none online between turns. On the limit's row, as Express's
+        # two are on one: a row of its own made Settings scroll at 100%.
+        # Named as the limit's box is.
+        waits_row.Add(wx.StaticText(body, label=ONLINE_HOURS_LABEL), 0,
+                      wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
+        self.online_hours = wx.SpinCtrl(body, min=0, max=scheduled_waits.MAX_ONLINE_HOURS,
+                                        initial=speech.online_hours)
+        set_accessible_name(self.online_hours, ONLINE_HOURS_LABEL.replace("&", "").rstrip(":"))
+        waits_row.Add(self.online_hours, 0)
+        outer.Add(waits_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+
         # The label wraps onto several lines: as one it ran past the dialog's
         # edge (#176). A check box's label is its spoken name, so screen
         # readers hear the same sentence as before.
@@ -2363,7 +2459,11 @@ class SettingsDialog(wx.Dialog):
         outer.Add(wx.StaticText(body, label="Histor&y retention and kept copies:"),
                   0, wx.LEFT | wx.RIGHT | wx.TOP, 10)
         self.retention = wx.TextCtrl(body, value=describe_retention(),
-                                    size=(-1, self.FromDIP(110)),
+                                    # 58, not 110: the room the limit on
+                                    # chats kept open for Claude's checks
+                                    # takes (#749), so Settings doesn't
+                                    # start to scroll. The box scrolls.
+                                    size=(-1, self.FromDIP(58)),
                                     style=wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_RICH2)
         set_accessible_name(self.retention, "History retention and kept copies")
         self.retention.SetInsertionPoint(0)
@@ -2512,6 +2612,9 @@ class SettingsDialog(wx.Dialog):
                                    express_enabled=self.express.GetValue(),
                                    express_count=min(max(self.express_count.GetValue(),
                                                          EXPRESS_COUNT_MIN), EXPRESS_COUNT_MAX),
+                                   wait_limit=self.wait_limit.GetValue(),
+                                   online_hours=min(max(self.online_hours.GetValue(), 0),
+                                                    scheduled_waits.MAX_ONLINE_HOURS),
                                    # API credits (#658)
                                    api_send_notice=(
                                        API_NOTICES[max(self.api_notice.GetSelection(), 0)]
@@ -2927,6 +3030,13 @@ class FormattedMessageDialog(wx.Dialog):
     # its own: the rest of The Chat Place disabled while it's open, as a modal
     # dialog's would be, and Escape, Close, Alt+F4 and Read as Plain Text all
     # ending it through EndModal below.
+    #
+    # The loop is told to end with ScheduleExit, never Exit: wx refuses Exit
+    # (an assertion) on a loop that isn't the one running, and another may be
+    # running above this one, a dialog of ours opened over the page (a
+    # permission request, from CallAfter). The watchdog giving up a dead page
+    # then left it open, with every other window disabled. Told this way, the
+    # page closes as soon as the dialog over it does (#870's review).
 
     def run_kept(self, came_from=None) -> int:
         """Show the page and wait until it's closed; the result, as ShowModal's.
@@ -2968,7 +3078,7 @@ class FormattedMessageDialog(wx.Dialog):
     def _on_destroy_kept(self, event):
         event.Skip()
         if event.GetEventObject() is self and self._own_loop is not None:
-            self._own_loop.Exit()
+            self._own_loop.ScheduleExit()
 
     def IsModal(self):
         if getattr(self, "_own_loop", None) is not None:
@@ -2979,7 +3089,7 @@ class FormattedMessageDialog(wx.Dialog):
         loop = getattr(self, "_own_loop", None)
         if loop is not None:
             self._own_result = retCode
-            loop.Exit()
+            loop.ScheduleExit()
             return
         if super().IsModal():
             super().EndModal(retCode)
@@ -3114,7 +3224,7 @@ class FormattedMessageDialog(wx.Dialog):
         # parent instead, EVT_WINDOW_DESTROY ends it (_on_destroy_kept).
         loop = getattr(self, "_own_loop", None)
         if loop is not None:
-            loop.Exit()
+            loop.ScheduleExit()
         return super().Destroy()
 
     def _on_loaded(self, _event):
@@ -4932,14 +5042,17 @@ class SessionColumnsDialog(wx.Dialog):
     def __init__(self, parent, fields, sample, say, columns=None, defaults=None, clean=None,
                  title="Session List Columns", intro=None,
                  preview_label="&Preview of the selected session's line:", line=None,
-                 required=()):
+                 required=(), on_ok=None):
         """``fields``: the shown column ids, in order. ``sample``: the
         session whose row the preview shows. ``say(text)`` speaks.
         Another list's columns (Express's, #737): ``columns`` its (id, name)
         pairs, ``defaults`` and ``clean`` its default and clean-up,
         ``line(sample, fields)`` its row, and its own ``title``, ``intro``
         and ``preview_label``. ``required``: columns that can't be removed
-        (the messages list's Message)."""
+        (the messages list's Message). ``on_ok(fields)``: called as OK is
+        pressed, before the dialog closes, so rows rewritten for the new
+        columns are written before the focus goes back to them (#857)."""
+        self._on_ok = on_ok
         super().__init__(parent, title=title, size=dialog_size(parent, 640, 560),
                          style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
         self._columns = list(columns) if columns is not None else list(FIELDS)
@@ -4993,6 +5106,14 @@ class SessionColumnsDialog(wx.Dialog):
         for button in (self.add_btn, self.remove_btn, self.up_btn, self.down_btn,
                        self.top_btn, self.bottom_btn, self.reset_btn):
             row.Add(button, 0, wx.RIGHT | wx.BOTTOM, 6)
+        # Tab goes in reading order (#860): Available, then Add, which acts on
+        # it, then Shown and the buttons that act on Shown. Add stays in the
+        # row of buttons on screen; Shown's label stays just before Shown, so
+        # Alt+S still reaches it.
+        self.add_btn.MoveAfterInTabOrder(self.available)
+        # Enter in Available adds (_on_char_hook), as a Mac has no Alt+A;
+        # said with the list, as a hint, not in its name (#860).
+        set_list_description(self.available, "Enter adds one")
         sizer.Add(row, 0, wx.LEFT | wx.RIGHT, 8)
         sizer.Add(wx.StaticText(self, label=preview_label), 0, wx.LEFT | wx.TOP, 8)
         self.preview = _read_only_text(self, "", preview_label.replace("&", "").rstrip(":"),
@@ -5001,6 +5122,7 @@ class SessionColumnsDialog(wx.Dialog):
         buttons = wx.StdDialogButtonSizer()
         ok = wx.Button(self, wx.ID_OK, "OK")
         ok.SetDefault()
+        ok.Bind(wx.EVT_BUTTON, self._ok_pressed)
         buttons.AddButton(ok)
         buttons.AddButton(wx.Button(self, wx.ID_CANCEL, "Cancel"))
         buttons.Realize()
@@ -5030,6 +5152,11 @@ class SessionColumnsDialog(wx.Dialog):
     def fields(self):
         """The shown column ids, in the order they're read."""
         return list(self._shown)
+
+    def _ok_pressed(self, event):
+        event.Skip()  # the dialog closes as ever
+        if self._on_ok is not None:
+            self._on_ok(self.fields())
 
     def _not_shown(self):
         return [f for f in self._ids if f not in self._shown]
@@ -6115,22 +6242,34 @@ class ListsPage(wx.Panel):
         self.list.Bind(wx.EVT_KEY_DOWN, self._on_list_key)
         self.list.Bind(wx.EVT_CHAR, self._on_list_char)
 
-    def fill(self, items):
-        """New items (when the dialog opens, or for a new scope)."""
+    def fill(self, items, keep=None):
+        """New items (when the dialog opens, or for a new scope). ``keep``:
+        a test for the item to stay on, when it's still there."""
         self.items = list(items)
-        self.apply_filter()
+        self.apply_filter(keep)
 
-    def apply_filter(self):
+    def apply_filter(self, keep=None):
         typed = self.filter.GetValue()
         self.shown = [item for item in self.items if item.matches(typed)]
         if self.shown:
-            self.list.Set([item.row for item in self.shown])
+            rows = [item.row for item in self.shown]
         elif self.items:
-            self.list.Set([f"No {lists.NOUNS[self.category]} match."])
+            rows = [f"No {lists.NOUNS[self.category]} match."]
         else:
-            self.list.Set([self.owner.unavailable.get(self.category)
-                           or lists.empty_text(self.category, self.owner.scope)])
-        self.list.SetSelection(0)
+            rows = [self.owner.unavailable.get(self.category)
+                    or lists.empty_text(self.category, self.owner.scope)]
+        row = next((i for i, item in enumerate(self.shown) if keep(item)), 0) if keep else 0
+        if keep is not None and len(rows) == self.list.GetCount():
+            # Built again on the row you're on, as a subagent's conversation
+            # closes back here (#828): only the rows that changed are
+            # written, and yours is selected again only if it isn't already.
+            # Set and selecting its first row, then yours, read it twice.
+            for index, text in enumerate(rows):
+                if self.list.GetString(index) != text:
+                    set_row_text(self.list, index, text)
+            select_row(self.list, row)
+        else:
+            set_rows(self.list, rows, row)
         label = lists.count_text(self.category, len(self.shown), len(self.items))
         self.list_label.SetLabel(f"&List: {label}:")
         # VoiceOver's name for the list; JAWS and NVDA read the label.
@@ -6198,12 +6337,12 @@ class ListsPage(wx.Panel):
             if not self:
                 return
             # It may have finished meanwhile: its row says how it stands now.
-            self.owner.rebuild(self.category)
-            rows = [i.subagent.agent_id if i.subagent else None for i in self.shown]
-            if chosen in rows:
-                self.list.SetSelection(rows.index(chosen))
-                self.show_selected()
-            self.list.SetFocus()
+            # Rebuilt on the same subagent, and the focus put back only if
+            # Windows hasn't already: each again read the row twice (#828).
+            self.owner.rebuild(self.category, keep=lambda i: (
+                i.subagent is not None and i.subagent.agent_id == chosen))
+            if wx.Window.FindFocus() is not self.list:
+                self.list.SetFocus()
 
         def still_on():
             # The row, not the focus: moving to Details on it is still asking
@@ -6381,12 +6520,13 @@ class ListsDialog(wx.Dialog):
             page.fill(self._built[key])
         self._label_kinds()
 
-    def rebuild(self, category: str):
-        """Build one kind again, for the current scope, keeping its filter."""
+    def rebuild(self, category: str, keep=None):
+        """Build one kind again, for the current scope, keeping its filter;
+        ``keep`` as for ``ListsPage.fill``."""
         for page in self.pages:
             if page.category == category:
                 self._built[(category, self.scope)] = self._build(category, self.scope)
-                page.fill(self._built[(category, self.scope)])
+                page.fill(self._built[(category, self.scope)], keep)
         self._label_kinds()
 
     def _label_kinds(self):
