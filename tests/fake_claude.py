@@ -82,6 +82,34 @@ for raw in iter(sys.stdin.buffer.readline, b""):
             "subtype": "success", "request_id": message.get("request_id"),
             "response": body}}).encode("utf-8") + b"\n")
         sys.stdout.buffer.flush()
+    if message.get("type") == "control_request" \
+            and message.get("request", {}).get("subtype") == "remote_control" \
+            and os.environ.get("FAKE_CLAUDE_RC"):
+        # Remote Control on (#118), answered as Claude Code 2.1.331 did in
+        # the probe of 2026-12-10. FAKE_CLAUDE_RC=error refuses it.
+        if os.environ.get("FAKE_CLAUDE_RC") == "error":
+            answer = {"subtype": "error", "request_id": message.get("request_id"),
+                      "error": "Remote Control isn't available"}
+        else:
+            answer = {"subtype": "success", "request_id": message.get("request_id"),
+                      "response": {"session_url": "https://claude.ai/code/session_01Fake",
+                                   "connect_url": "https://claude.ai/code?environment=",
+                                   "environment_id": "", "bridge_epoch": 1,
+                                   "bridge_session_id": "cse_01Fake"}}
+        line = json.dumps({"type": "control_response", "response": answer}).encode("utf-8") + b"\n"
+        delay = float(os.environ.get("FAKE_CLAUDE_RC_DELAY", "0") or 0)
+        if delay:
+            # Answered late (#118 review): a test can turn it off first.
+            import threading as _threading
+
+            def _late(line=line):
+                time.sleep(delay)
+                sys.stdout.buffer.write(line)
+                sys.stdout.buffer.flush()
+            _threading.Thread(target=_late, daemon=True).start()
+        else:
+            sys.stdout.buffer.write(line)
+            sys.stdout.buffer.flush()
     if message.get("type") == "user":
         prompt = message["message"]["content"]
         break
@@ -101,9 +129,15 @@ def log(**extra):
                        **extra}, handle)
 
 
+import threading  # noqa: E402 - only the wake modes (#749) write from a thread
+
+_out_lock = threading.Lock()
+
+
 def out(**data):
-    sys.stdout.buffer.write(json.dumps(data, ensure_ascii=False).encode("utf-8") + b"\n")
-    sys.stdout.buffer.flush()
+    with _out_lock:  # whole lines, even from a wake's thread (#749)
+        sys.stdout.buffer.write(json.dumps(data, ensure_ascii=False).encode("utf-8") + b"\n")
+        sys.stdout.buffer.flush()
 
 
 log()
@@ -152,15 +186,18 @@ if mode == "hang":
 result = "done"
 
 
-def answer_controls(until):
+def answer_controls(until, other=None):
     """Answer live control requests (#468) as Claude Code 2.1.296 does, until
     ``until(subtype)`` says enough or stdin closes. FAKE_CLAUDE_REFUSE names a
-    subtype to refuse, as an older Claude Code would."""
+    subtype to refuse, as an older Claude Code would. ``other`` is given
+    every other message (a follow-up, a permission's answer)."""
     refuse = os.environ.get("FAKE_CLAUDE_REFUSE", "")
     for raw in iter(sys.stdin.buffer.readline, b""):
         message = json.loads(raw.decode("utf-8"))
         received.append(message)
         if message.get("type") != "control_request":
+            if other is not None:
+                other(message)
             continue
         request, rid = message.get("request", {}), message.get("request_id")
         subtype = request.get("subtype")
@@ -197,6 +234,14 @@ def answer_controls(until):
                                                         "kind": "free"}],
                                                        "totalTokens": 2362,
                                                        "maxTokens": 1000000}})
+        elif subtype == "remote_control" and request.get("enabled") is False:
+            # Turned off in a running process (#118): "success", as Claude
+            # Code 2.1.331 answered; FAKE_CLAUDE_RC_OFF=error refuses it.
+            if os.environ.get("FAKE_CLAUDE_RC_OFF") == "error":
+                out(type="control_response", response={
+                    "subtype": "error", "request_id": rid, "error": "Can't turn it off"})
+            else:
+                out(type="control_response", response={"subtype": "success", "request_id": rid})
         elif subtype == "interrupt":
             # As Claude Code 2.1.325 does mid-reply (#658): the answer, then
             # the interrupted turn's result, with what it cost so far.
@@ -242,6 +287,252 @@ if mode == "background":
     answer_controls(lambda subtype: subtype == "stop_task")
     out(type="system", subtype="session_state_changed", state="idle")
     answer_controls(lambda subtype: False)  # the context request, until stdin closes
+    sys.exit(0)
+if mode == "remote":
+    # A chat on Remote Control (#118): Claude answers, then the process sits
+    # idle with stdin open. With FAKE_CLAUDE_REMOTE=<seconds>, a message
+    # typed on claude.ai arrives that long after idle, shaped as Claude Code
+    # 2.1.331 delivered it in the probe of 2026-12-10: command_lifecycle
+    # queued and started with no wakeup_source, a fresh system/init, the
+    # message replayed with an origin, the reply, the result, completed,
+    # idle. FAKE_CLAUDE_REMOTES is how many (default 1), each that long apart;
+    # FAKE_CLAUDE_REMOTE_SOURCE is their apiKeySource. With session state
+    # events on, as the app runs it, "running" comes first (as it does for a
+    # timer's wake, #749); FAKE_CLAUDE_REMOTE_ORDER=lifecycle-first sends the
+    # lifecycle before it, and =no-idle starts the message straight after the
+    # first result, before its idle (#118 review). A message sent from
+    # the host is answered as a turn of its own; with
+    # FAKE_CLAUDE_FOLLOW_LIFECYCLE=1 it comes with a command_lifecycle too,
+    # so the host's own message mustn't be taken for one from claude.ai.
+    out(type="system", subtype="session_state_changed", state="running")
+    out(type="assistant", parent_tool_use_id=None, uuid="rec-reply", message={
+        "id": "msg_reply", "content": [{"type": "text", "text": "READY"}]})
+    out(type="result", subtype="success", is_error=False, result="READY", session_id="abc-1",
+        **COST)
+    remote_order = os.environ.get("FAKE_CLAUDE_REMOTE_ORDER", "")
+    if remote_order != "no-idle":
+        out(type="system", subtype="session_state_changed", state="idle")
+    log(waited=True)
+    remote_after = os.environ.get("FAKE_CLAUDE_REMOTE")
+
+    def follow(message):
+        if message.get("type") != "user":
+            return
+        text = message["message"]["content"]
+        if os.environ.get("FAKE_CLAUDE_FOLLOW_LIFECYCLE") == "1":
+            out(type="command_lifecycle", command_uuid="host-1", state="started",
+                session_id="abc-1")
+        out(type="system", subtype="session_state_changed", state="running")
+        out(type="assistant", parent_tool_use_id=None, uuid="rec-follow", message={
+            "id": "msg_follow", "content": [{"type": "text", "text": f"Got it: {text}"}]})
+        out(type="result", subtype="success", is_error=False, result=f"Got it: {text}",
+            session_id="abc-1", **COST)
+        out(type="system", subtype="session_state_changed", state="idle")
+
+    def remote():
+        for number in range(1, int(os.environ.get("FAKE_CLAUDE_REMOTES", "1")) + 1):
+            time.sleep(float(remote_after))
+            command = f"remote-{number}"
+            first_no_idle = remote_order == "no-idle" and number == 1
+            out(type="command_lifecycle", command_uuid=command, state="queued",
+                session_id="abc-1")
+            if remote_order not in ("lifecycle-first", "no-idle"):
+                out(type="system", subtype="session_state_changed", state="running")
+            out(type="command_lifecycle", command_uuid=command, state="started",
+                session_id="abc-1")
+            if remote_order == "lifecycle-first" and not first_no_idle:
+                out(type="system", subtype="session_state_changed", state="running")
+            out(type="system", subtype="init", session_id="abc-1",
+                apiKeySource=os.environ.get("FAKE_CLAUDE_REMOTE_SOURCE") or init_source)
+            out(type="user", parent_tool_use_id=None, uuid=command, isReplay=True,
+                origin={"kind": "remote"}, session_id="abc-1",
+                message={"role": "user", "content": f"Remote message {number}"})
+            text = f"Remote reply {number}"
+            out(type="assistant", parent_tool_use_id=None, uuid=f"rec-remote{number}",
+                message={"id": f"msg_remote{number}",
+                         "content": [{"type": "text", "text": text}]})
+            out(type="result", subtype="success", is_error=False, result=text,
+                session_id="abc-1", **COST)
+            out(type="command_lifecycle", command_uuid=command, state="completed",
+                session_id="abc-1")
+            log(waited=True, remotes=number)
+            out(type="system", subtype="session_state_changed", state="idle")
+
+    if remote_after:
+        threading.Thread(target=remote, daemon=True).start()
+    answer_controls(lambda subtype: False, follow)  # until The Chat Place closes stdin
+    # The control requests too, as answer_controls logged them: this line
+    # replaces the log.
+    log(waited=True, closed=True,
+        controls=[m.get("request", {}).get("subtype") for m in received
+                  if m.get("type") == "control_request"
+                  and m.get("request", {}).get("subtype") != "initialize"])
+    sys.exit(0)
+if mode == "cron":
+    # Claude sets a timer (#749), shaped as Claude Code 2.1.331 sent it in
+    # the probe of 2026-11-27: the CronCreate call, its result naming the
+    # job, the reply, the result and idle; then it waits for stdin to close,
+    # and the timer with it. FAKE_CLAUDE_CRON is the expression (one-shot
+    # unless FAKE_CLAUDE_RECURRING=1); FAKE_CLAUDE_CRON_THEN=delete cancels
+    # it with CronDelete, =refused has CronCreate fail, =monitor adds a
+    # Monitor watch, listed as an ambient background task.
+    expression = os.environ.get("FAKE_CLAUDE_CRON", "0 14 27 11 *")
+    recurring = os.environ.get("FAKE_CLAUDE_RECURRING") == "1"
+    then = os.environ.get("FAKE_CLAUDE_CRON_THEN", "")
+    #: The model that writes every reply (FAKE_CLAUDE_MODEL, #749's usage-credit test).
+    cron_model = os.environ.get("FAKE_CLAUDE_MODEL", "claude-opus-5-5")
+    out(type="system", subtype="session_state_changed", state="running")
+    if os.environ.get("FAKE_CLAUDE_WAKE_OVERAGE") == "1":
+        # Past the plan's allowance already, in the turn that sets the
+        # timer: its wake must be checked against usage credits too (#749).
+        out(type="rate_limit_event", session_id="abc-1", rate_limit_info={
+            "status": "allowed_warning", "isUsingOverage": True,
+            "overageStatus": "allowed", "rateLimitType": "five_hour"})
+    # FAKE_CLAUDE_WAKEUP=1: a ScheduleWakeup instead of the timer, shaped as
+    # the probe of 2026-11-27 saw it; its wake is a loop_wakeup.
+    wakeup_mode = os.environ.get("FAKE_CLAUDE_WAKEUP") == "1"
+    if wakeup_mode:
+        then = "wakeup"
+        out(type="assistant", parent_tool_use_id=None, uuid="rec-tool", message={
+            "id": "msg_tool", "model": cron_model, "content": [{
+                "type": "tool_use", "id": "toolu_wake1", "name": "ScheduleWakeup",
+                "input": {"delaySeconds": 60, "prompt": "Check the pull request's checks.",
+                          "reason": "check the PR"}}]})
+        out(type="user", parent_tool_use_id=None, message={"role": "user", "content": [{
+            "type": "tool_result", "tool_use_id": "toolu_wake1",
+            "content": "Next wakeup scheduled for 13:01:00 (in 60s). If you owe the user a "
+                       "status update this tick, write it now as ordinary response text; then "
+                       "end the turn."}]})
+    else:
+        out(type="assistant", parent_tool_use_id=None, uuid="rec-tool", message={
+            "id": "msg_tool", "model": cron_model, "content": [{
+                "type": "tool_use", "id": "toolu_cron1", "name": "CronCreate",
+                "input": {"cron": expression, "prompt": "Check the pull request's checks.",
+                          "recurring": recurring}}]})
+    if then == "wakeup":
+        pass
+    elif then == "refused":
+        out(type="user", parent_tool_use_id=None, message={"role": "user", "content": [{
+            "type": "tool_result", "tool_use_id": "toolu_cron1", "is_error": True,
+            "content": "<tool_use_error>Too many scheduled jobs (max 50). "
+                       "Cancel one first.</tool_use_error>"}]})
+    else:
+        kind = "recurring job" if recurring else "one-shot task"
+        out(type="user", parent_tool_use_id=None, message={"role": "user", "content": [{
+            "type": "tool_result", "tool_use_id": "toolu_cron1",
+            "content": f"Scheduled {kind} f0d1911f ({expression}). Next run: Nov 27 2:00pm. "
+                       "Session-only (not written to disk, dies when Claude exits). "
+                       "It will fire once then auto-delete."}]})
+    if then == "delete":
+        out(type="assistant", parent_tool_use_id=None, message={
+            "model": cron_model, "content": [{
+                "type": "tool_use", "id": "toolu_cron2", "name": "CronDelete",
+                "input": {"id": "f0d1911f"}}]})
+        out(type="user", parent_tool_use_id=None, message={"role": "user", "content": [{
+            "type": "tool_result", "tool_use_id": "toolu_cron2",
+            "content": "Cancelled job f0d1911f."}]})
+    if then == "monitor":
+        out(type="assistant", parent_tool_use_id=None, message={
+            "model": cron_model, "content": [{
+                "type": "tool_use", "id": "toolu_mon1", "name": "Monitor",
+                "input": {"command": "gh pr checks 749 --watch", "description": "Watch PR 749"}}]})
+        out(type="system", subtype="background_tasks_changed", tasks=[
+            {"task_id": "m1", "task_type": "monitor", "description": "Watch PR 749",
+             "ambient": True}])
+        out(type="user", parent_tool_use_id=None, message={"role": "user", "content": [{
+            "type": "tool_result", "tool_use_id": "toolu_mon1",
+            "content": "Monitor started (task m1)."}]})
+    reply = "I'll check the pull request again at 2:00 PM."
+    out(type="assistant", parent_tool_use_id=None, uuid="rec-reply", message={
+        "id": "msg_reply", "model": cron_model,
+        "content": [{"type": "text", "text": reply}]})
+    out(type="result", subtype="success", is_error=False, result=reply, session_id="abc-1",
+        **COST)
+    # FAKE_CLAUDE_WAKE_ORDER: "no-idle" has the timer fire straight after
+    # this result, with no idle between; "lifecycle-first" sends the wake's
+    # command_lifecycle before its "running". Neither was seen in the probe;
+    # the app mustn't depend on the order it saw (#749 review).
+    order = os.environ.get("FAKE_CLAUDE_WAKE_ORDER", "")
+    if order != "no-idle":
+        out(type="system", subtype="session_state_changed", state="idle")
+    log(waited=True)
+    # Part 2 (#749): with FAKE_CLAUDE_WAKE=<seconds>, the timer fires that
+    # long after idle, as the probe of 2026-11-27 saw it with Claude Code
+    # 2.1.331: running, command_lifecycle started (wakeup_source), a fresh
+    # system/init, the reply, the result, command_lifecycle completed, idle.
+    # FAKE_CLAUDE_WAKES is how many times (a repeating timer: the default 1
+    # is a one-shot's); FAKE_CLAUDE_WAKE_SOURCE is the wake's apiKeySource;
+    # FAKE_CLAUDE_WAKE_ASK=1 has it ask permission and wait for the answer;
+    # FAKE_CLAUDE_WAKE_OVERAGE=1 has the first turn's rate limit say usage
+    # credits; FAKE_CLAUDE_WAKE_DELETE=1 has it delete the timer (CronDelete). A
+    # message sent meanwhile is answered as a turn of its own.
+    wake_after = os.environ.get("FAKE_CLAUDE_WAKE")
+    answers = []
+    answered = threading.Event()
+
+    def other(message):
+        if message.get("type") == "control_response":
+            answers.append(message)
+            answered.set()
+        elif message.get("type") == "user":
+            text = message["message"]["content"]
+            out(type="system", subtype="session_state_changed", state="running")
+            out(type="assistant", parent_tool_use_id=None, uuid="rec-follow", message={
+                "id": "msg_follow", "model": cron_model,
+                "content": [{"type": "text", "text": f"Got it: {text}"}]})
+            out(type="result", subtype="success", is_error=False, result=f"Got it: {text}",
+                session_id="abc-1", **COST)
+            out(type="system", subtype="session_state_changed", state="idle")
+
+    def wake():
+        for number in range(1, int(os.environ.get("FAKE_CLAUDE_WAKES", "1")) + 1):
+            time.sleep(float(wake_after))
+            source = ({"wakeup_source": "loop_wakeup", "scheduled_for": 1795796460000}
+                      if wakeup_mode else {"wakeup_source": "schedule_wakeup"})
+            if order == "lifecycle-first":
+                out(type="command_lifecycle", command_uuid=f"wake-{number}", state="started",
+                    session_id="abc-1", **source)
+            if not (order == "no-idle" and number == 1):
+                out(type="system", subtype="session_state_changed", state="running")
+            if order != "lifecycle-first":
+                out(type="command_lifecycle", command_uuid=f"wake-{number}", state="started",
+                    session_id="abc-1", **source)
+            out(type="system", subtype="init", session_id="abc-1",
+                apiKeySource=os.environ.get("FAKE_CLAUDE_WAKE_SOURCE") or init_source,
+                model=cron_model)
+            if os.environ.get("FAKE_CLAUDE_WAKE_ASK") == "1":
+                answered.clear()
+                out(type="system", subtype="session_state_changed", state="requires_action")
+                out(type="control_request", request_id=f"wake-ask-{number}", request={
+                    "subtype": "can_use_tool", "tool_name": "Bash",
+                    "input": {"command": "gh pr checks 749"}, "tool_use_id": "toolu_ask"})
+                answered.wait(120)
+                out(type="system", subtype="session_state_changed", state="running")
+            if os.environ.get("FAKE_CLAUDE_WAKE_DELETE") == "1":
+                out(type="assistant", parent_tool_use_id=None, message={
+                    "model": cron_model, "content": [{
+                        "type": "tool_use", "id": f"toolu_del{number}", "name": "CronDelete",
+                        "input": {"id": "f0d1911f"}}]})
+                out(type="user", parent_tool_use_id=None, message={"role": "user", "content": [{
+                    "type": "tool_result", "tool_use_id": f"toolu_del{number}",
+                    "content": "Cancelled job f0d1911f."}]})
+            text = f"Scheduled check {number}: the checks passed."
+            out(type="assistant", parent_tool_use_id=None, uuid=f"rec-wake{number}", message={
+                "id": f"msg_wake{number}", "model": cron_model,
+                "content": [{"type": "text", "text": text}]})
+            out(type="result", subtype="success", is_error=False, result=text,
+                session_id="abc-1", **COST)
+            out(type="command_lifecycle", command_uuid=f"wake-{number}", state="completed",
+                session_id="abc-1")
+            # Logged before idle: idle can end the process (stdin closes and
+            # the main thread exits), which would cut this thread off.
+            log(waited=True, wakes=number, answers=[a.get("response", {}).get("response", {})
+                                                    .get("behavior") for a in answers])
+            out(type="system", subtype="session_state_changed", state="idle")
+
+    if wake_after:
+        threading.Thread(target=wake, daemon=True).start()
+    answer_controls(lambda subtype: False, other)  # until The Chat Place closes stdin
     sys.exit(0)
 if mode == "ask":
     out(type="control_request", request_id="req-1",
