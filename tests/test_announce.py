@@ -82,6 +82,35 @@ def test_a_reply_starting_with_a_heading_is_announced_with_a_stop_after_it():
         'Uploads: message from Laptop: What changed. The upload test failed one run in ten.')
 
 
+MARKED_ANSWER = ("## Summary\nThe **retry timer** now starts in `on_connect`.\n\n"
+                 "- First point: the socket opens first.\n- Second point: a test covers it.\n\n"
+                 "```python\ntimer.start()\nwait()\n```\n\nDone.")
+
+
+def test_ask_asides_answer_is_spoken_in_the_words_a_reply_is_announced_in():
+    """0.6.7 bld04's acceptance test (#870): Ask Aside's spoken answer kept
+    its list dashes and line breaks and said "Code block omitted", while the
+    reply announcement of the same text was in words."""
+    from thechatplace.announce import aside_text, reply_text
+    full = aside_text(MARKED_ANSWER, 'full')
+    assert full == ('Answer. Summary. The retry timer now starts in on_connect. '
+                    'First point: the socket opens first. Second point: a test covers it. '
+                    'Code block, Python, 2 lines. Done.')
+    # Word for word what the reply announcement says after its own start.
+    assert full[len('Answer. '):] == (
+        reply_text('Uploads', MARKED_ANSWER, 'full')[len('Uploads replied. '):])
+    for mark in ('\n', '- ', '**', '`', '#', 'omitted'):
+        assert mark not in full
+    summary = aside_text(MARKED_ANSWER, 'summary')
+    assert summary.startswith('Answer: Summary. The retry timer now starts in on_connect. ')
+    assert summary[len('Answer: '):] == (
+        reply_text('Uploads', MARKED_ANSWER, 'summary')[len('Uploads replied: '):])
+    # A list first: no dash before its first item.
+    assert aside_text('- One thing.\n- Another.', 'summary').startswith('Answer: One thing. ')
+    assert aside_text('- One thing.\n- Another.', 'full') == 'Answer. One thing. Another.'
+    assert aside_text('  ', 'full') is None and aside_text('Yes.', 'silent') is None
+
+
 def test_first_sentence_with_a_heading():
     from thechatplace.announce import first_sentence
     # The first sentence after a heading comes with it, if there's room.

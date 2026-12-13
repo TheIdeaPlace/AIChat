@@ -125,13 +125,17 @@ def reply_sentence(reply: str, limit: int = 200) -> str:
 
 def aside_text(answer: str, level: str) -> Optional[str]:
     """Ask Aside's answer (#468), said as it arrives: the answer to a key
-    press. None means say nothing."""
+    press. None means say nothing. In the words a reply is announced in
+    (``reply_words``, ``reply_sentence``): spoken as written, it kept its
+    list dashes and line breaks, and a code block was "Code block omitted"
+    where the reply announcement of the same text says what it is (0.6.7
+    bld04's acceptance test, #870)."""
     if level == ANNOUNCE_SILENT or not (answer or "").strip():
         return None
     if level == ANNOUNCE_SUMMARY:
         words = len(_words(answer).split())
-        return f"Answer: {first_sentence(answer)} {words} words."
-    return f"Answer. {_words(answer)}"
+        return f"Answer: {reply_sentence(answer)} {words} words."
+    return f"Answer. {reply_words(answer)}"
 
 
 def peer_text(title: str, sender: str, message: str, level: str) -> Optional[str]:
