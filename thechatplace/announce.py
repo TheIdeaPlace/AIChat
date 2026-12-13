@@ -115,24 +115,31 @@ def reply_text(title: str, reply: str, level: str, cost: str = "",
     (#118): "PR 749 replied over Remote Control. Done." """
     if level == ANNOUNCE_SILENT or not (reply or "").strip():
         return None
-    if remote:
-        head = f"{title} {REPLIED_REMOTE}{cost_after(cost)}"
-        if level == ANNOUNCE_SUMMARY:
-            words = len(_words(reply).split())
-            return f"{head}: {first_sentence(reply)} {words} words."
-        return f"{head}. {_words(reply)}"
-    if woke:
-        head = f"{title}, {SCHEDULED_CHECK}{cost_after(cost)}"
-        if level == ANNOUNCE_SUMMARY:
-            return f"{head}: {first_sentence(reply)} {len(reply.split())} words."
-        return f"{head}: {reply.strip()}"
-    head = f"{title} replied{cost_after(cost)}"
     # Without its markdown marks (#859): speech drops them anyway, and the
-    # status bar shows this text, "You sent 2 lines", not "**2 lines**".
+    # status bar shows this text, "You sent 2 lines", not "**2 lines**". A
+    # reply over Remote Control and a scheduled check's answer are in the
+    # same words as any other reply (#870's review).
+    if remote:
+        return _head_and_reply(f"{title} {REPLIED_REMOTE}{cost_after(cost)}", reply, level)
+    if woke:
+        return _head_and_reply(f"{title}, {SCHEDULED_CHECK}{cost_after(cost)}", reply, level,
+                               whole=": ")
+    return _head_and_reply(f"{title} replied{cost_after(cost)}", reply, level)
+
+
+def _head_and_reply(head: str, reply: str, level: str, whole: str = ". ") -> str:
+    """``head`` and then a reply, as its announcement level has it: whole
+    (``reply_words``, after ``whole``), or its first sentence and how many
+    words it has. A reply with nothing to say once its marks are gone (a
+    rule, "---") is the head alone: "Answer.", never "Answer:  1 words."."""
     if level == ANNOUNCE_SUMMARY:
-        words = len(_words(reply).split())
-        return f"{head}: {reply_sentence(reply)} {words} words."
-    return f"{head}. {reply_words(reply)}"
+        sentence = reply_sentence(reply)
+        if not sentence:
+            return f"{head}."
+        count = len(_words(reply).split())
+        return f"{head}: {sentence} {count} {'word' if count == 1 else 'words'}."
+    words = reply_words(reply)
+    return f"{head}{whole}{words}" if words else f"{head}."
 
 
 def reply_words(reply: str) -> str:
@@ -169,10 +176,7 @@ def aside_text(answer: str, level: str) -> Optional[str]:
     bld04's acceptance test, #870)."""
     if level == ANNOUNCE_SILENT or not (answer or "").strip():
         return None
-    if level == ANNOUNCE_SUMMARY:
-        words = len(_words(answer).split())
-        return f"Answer: {reply_sentence(answer)} {words} words."
-    return f"Answer. {reply_words(answer)}"
+    return _head_and_reply("Answer", answer, level)
 
 
 def peer_text(title: str, sender: str, message: str, level: str) -> Optional[str]:
