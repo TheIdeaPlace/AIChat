@@ -317,6 +317,12 @@ def _end_modal(dialog: wx.Dialog, code: int) -> None:
 # running one until its ShowModal returns. Going by that ended the dialog
 # under it in that moment, about one time in four on a Mac (#894), and it
 # hung as above.
+#
+# A native panel isn't covered. A file or folder chooser, or a message box,
+# on Windows and on a Mac runs no loop of wx's, so with one open over the
+# dialog (New Session's Browse) the running loop is still the dialog's, and
+# the dialog can be ended under it. On a Mac that may end the open panel
+# instead. Not confirmed either way; tracked in #892.
 def running_loop():
     """What tells the event loop running now from any other (its address),
     or None with none running (a test with no event loop)."""
@@ -331,16 +337,24 @@ def running_loop():
 END_MODAL_AGAIN_MS = 200
 
 
-def _end_modal_on_top(dialog: wx.Dialog, code: int, loop) -> None:
+def _end_modal_on_top(dialog: wx.Dialog, code: int, loop, retry: bool = False) -> None:
     """End ``dialog`` from work that finished in the background (a worktree
     made, a clone or a download done). ``loop``: ``running_loop()`` as that
     work started, the dialog's own. With another loop running now (a dialog
     open over this one, or one just ended whose ShowModal hasn't returned),
-    it waits, and closes once its own is running again."""
+    it waits, and closes once its own is running again.
+
+    ``retry``: this is a look again after waiting. A dialog that waits stays
+    showing, so one that isn't showing any more was ended another way
+    meanwhile (Cancel or Escape, once it was on top again) and is left as
+    it is: ended again here, New Session would start after Cancel. (The
+    first call still ends a dialog that was never shown, a test's.)"""
     if not dialog or dialog.IsBeingDeleted():
         return
+    if retry and not dialog.IsShown():
+        return
     if dialog.IsModal() and loop is not None and running_loop() != loop:
-        wx.CallLater(END_MODAL_AGAIN_MS, _end_modal_on_top, dialog, code, loop)
+        wx.CallLater(END_MODAL_AGAIN_MS, _end_modal_on_top, dialog, code, loop, True)
         return
     _end_modal(dialog, code)
 
@@ -925,6 +939,14 @@ class NewSessionDialog(wx.Dialog):
         self.Layout()
 
     def _on_char_hook(self, event):
+        # Only a key pressed in this dialog. One passed up from a dialog open
+        # over it (Model Details, From GitHub) would start the session from
+        # under that dialog, and the loop noted for the worktree
+        # (make_worktree) would be that dialog's, not this one's (#894).
+        source = event.GetEventObject()
+        if source is not None and wx.GetTopLevelParent(source) is not self:
+            event.Skip()
+            return
         # Ctrl+Enter starts the session from anywhere, as Send does elsewhere.
         if event.GetKeyCode() in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER) and event.ControlDown():
             self._on_ok(None)
