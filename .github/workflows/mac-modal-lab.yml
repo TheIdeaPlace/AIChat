@@ -1,0 +1,78 @@
+name: TEMPORARY mac modal lab
+
+# Temporary: measures the macOS hang of
+# test_a_dialog_finished_under_another_closes_when_that_one_does. Removed
+# before the pull request is final.
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/mac-modal-lab.yml
+      - tests/test_mac_modal_lab.py
+      - tests/test_ui_kept_page.py
+      - thechatplace/ui/dialogs.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-modal-lab-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lab:
+    name: lab (${{ matrix.variant }})
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [guard, after, after-direct]
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install
+        run: python -m pip install -r requirements-dev.txt
+      - name: One process each, 50 times
+        if: always()
+        env:
+          TCP_LAB_VARIANT: ${{ matrix.variant }}
+        run: |
+          ok=0; bad=0
+          for i in $(seq 1 50); do
+            if python -m pytest -q -s -p no:cacheprovider tests/test_mac_modal_lab.py > out.txt 2>&1; then
+              ok=$((ok+1))
+            else
+              bad=$((bad+1)); echo "--- failed try $i"; cat out.txt
+            fi
+            grep -h "^LAB " out.txt | head -1 || true
+          done
+          echo "SEPARATE PROCESSES variant=$TCP_LAB_VARIANT ok=$ok bad=$bad"
+      - name: One process, 50 times
+        if: always()
+        env:
+          TCP_LAB_VARIANT: ${{ matrix.variant }}
+          TCP_LAB_RUNS: 50
+        run: |
+          python -m pytest -q -s -p no:cacheprovider tests/test_mac_modal_lab.py > out.txt 2>&1 || echo "EXIT $?"
+          grep -c "^LAB OK" out.txt || true
+          grep -A40 "^LAB HANG\|^LAB SLOW" out.txt | head -150 || true
+          tail -5 out.txt
+      - name: After the kept page tests, 20 times
+        if: always()
+        env:
+          TCP_LAB_VARIANT: ${{ matrix.variant }}
+        run: |
+          ok=0; bad=0
+          for i in $(seq 1 20); do
+            if python -m pytest -q -s -p no:cacheprovider tests/test_ui_kept_page.py tests/test_mac_modal_lab.py -k "not finished_under" > out.txt 2>&1; then
+              ok=$((ok+1))
+            else
+              bad=$((bad+1)); echo "--- failed try $i"; tail -60 out.txt
+            fi
+          done
+          echo "AFTER KEPT PAGE TESTS variant=$TCP_LAB_VARIANT ok=$ok bad=$bad"
