@@ -316,7 +316,7 @@ def test_long_lines_are_split_for_speech_dispatcher():
     """spd-say -e reads stdin 16383 bytes at a time, and runs a piece that
     starts with !-! as a command, even in the middle of a line (#418)."""
     lines = speech._speechd_lines
-    assert lines("Short.\nLines stay.\n") == "Short.\nLines stay.\n"
+    assert lines("Short.\nLines join.\n") == "Short. Lines join."
     assert lines("One two. Three four. Five", limit=20) == "One two. Three four.\nFive"
     assert lines("one two three four", limit=10) == "one two\nthree four"
     assert lines("abcdefghij", limit=4) == "abcd\nefgh\nij"
@@ -327,6 +327,18 @@ def test_long_lines_are_split_for_speech_dispatcher():
     assert split.replace("\n", "").replace(" ", "") == text.replace(" ", "")
     assert all(len(line.encode("utf-8")) <= speech.SPEECHD_LINE_BYTES
                for line in split.split("\n"))
+
+
+def test_lines_are_joined_into_one_message_with_their_pauses():
+    """spd-say -e sends each line as a message and waits for its end; where
+    the end is reported late, a reply stopped after every line until another
+    program spoke. One line means one message."""
+    lines = speech._speechd_lines
+    assert lines("A heading\n\n- first item\n- second item, done:\nLast line") == \
+        "A heading. - first item. - second item, done: Last line"
+    assert lines("  \n\n") == ""
+    assert lines("One line, as it is ") == "One line, as it is "
+    assert lines("Two\nwords", limit=6) == "Two.\nwords"
 
 
 def test_linux_speech_text_is_written_split(tmp_path, monkeypatch):

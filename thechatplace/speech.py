@@ -1443,16 +1443,32 @@ def _orca_running(clock=time.monotonic) -> bool:
     return running
 
 
+#: A line of speech ending in none of these gets a full stop when it's
+#: joined to the next, so the voice still pauses where the line ended.
+_CLAUSE_ENDS = ".!?:;,"
+
+
 def _speechd_lines(text: str, limit: Optional[int] = None) -> str:
-    """``text`` with every line longer than ``limit`` UTF-8 bytes split
-    (#418), so ``spd-say -e`` reads each line whole, never a piece starting
-    in the middle of one (see ``SPEECHD_LINE_BYTES``). A line is split after
-    the last sentence end that fits, else at the last space, else at the
-    last whole character; the space at a split is replaced by the line
-    break."""
+    """``text`` as few lines as possible for ``spd-say -e``, which sends each
+    line as a message of its own and, with ``-w``, waits for it to end before
+    sending the next. Where the end of a message is reported late, as through
+    some audio outputs, a reply sent line by line stopped after every line
+    until another program spoke. So the lines are joined into one, with a full
+    stop after any line but the last that has no punctuation at its end, for
+    the pause. Text of one line is left as it is.
+
+    A line longer than ``limit`` UTF-8 bytes is then split (#418), so
+    ``spd-say -e`` reads each line whole, never a piece starting in the middle
+    of one (see ``SPEECHD_LINE_BYTES``). It is split after the last sentence
+    end that fits, else at the last space, else at the last whole character;
+    the space at a split is replaced by the line break."""
     limit = max(4, SPEECHD_LINE_BYTES if limit is None else limit)  # a whole character
+    if "\n" in text:
+        clauses = [line.strip() for line in text.split("\n") if line.strip()]
+        text = " ".join([c if c[-1] in _CLAUSE_ENDS else c + "." for c in clauses[:-1]]
+                        + clauses[-1:])
     out = []
-    for line in text.split("\n"):
+    for line in [text] if text else []:
         while len(line.encode("utf-8")) > limit:
             fits = line.encode("utf-8")[:limit].decode("utf-8", "ignore")
             # The space at a split is dropped, so it may be just past the end.
