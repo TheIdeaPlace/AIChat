@@ -96,7 +96,8 @@ class AgentChats:
                    if m.provider in (("claude", "codex", "codex-api", "copilot")
                                      if what == "model" else ("claude", "codex", "codex-api"))]
         if not members:
-            self._feedback(f"No agent in {conversation.title} has an {what} setting.")
+            article = "an" if what == "effort" else "a"
+            self._feedback(f"No agent in {conversation.title} has {article} {what} setting.")
             return None
         if len(members) == 1:
             member = members[0]

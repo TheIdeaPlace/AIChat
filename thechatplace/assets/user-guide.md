@@ -2620,7 +2620,6 @@ Both commands also work in a member's own chat. Each provider keeps its usual
 behavior for a running turn, and the message says when the change takes effect.
 Properties on the whole conversation lists each member's model and effort.
 
-
 **Reading it:** the messages list has every agent's messages in order. Each starts with who said
 it: "Claude: …", "Codex: …", "You, to Codex: …". The relay's own lines start with "Relay", such as
 "Relay: Claude's reply passed to Codex." If you changed a reply before handing it on, that line

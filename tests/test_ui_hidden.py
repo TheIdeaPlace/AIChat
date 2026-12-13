@@ -20147,16 +20147,22 @@ def test_members_native_dialog_selects_whole_conversation(frame, env, monkeypatc
     seen = []
 
     def modal(dialog):
-        seen.append((dialog.GetSelection(), dialog.GetStringSelection()))
+        # The row the list itself has selected, which is what a screen reader
+        # reads when the dialog opens. wx fills the dialog's own
+        # GetStringSelection only once it's accepted, so before then it's
+        # empty on every platform.
+        box = next(c for c in dialog.GetChildren() if isinstance(c, wx.ListBox))
+        seen.append((dialog.GetSelection(), box.GetSelection(), box.GetString(box.GetSelection())))
         return wx.ID_OK
 
     monkeypatch.setattr(wx.SingleChoiceDialog, "ShowModal", modal)
     frame.on_agent_members()
-    assert seen == [(0, "The whole conversation: Fix 247")]
-    assert frame._open.key == conversation.key
+    assert seen == [(0, 0, "The whole conversation: Fix 247")]
+    assert pump(lambda: frame._chat_loaded and frame._open.key == conversation.key)
 
 
-def test_model_target_survives_automatic_handoff(frame, env, fake_runner, monkeypatch):
+@pytest.mark.parametrize("what", ["model", "effort"])
+def test_setting_target_survives_automatic_handoff(frame, env, fake_runner, monkeypatch, what):
     _agent_conversation(frame, env, mode="auto")
     frame.speech.agent_auto_mode = True
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
@@ -20166,17 +20172,55 @@ def test_model_target_survives_automatic_handoff(frame, env, fake_runner, monkey
 
     def choose(title, prompt, choices, **_):
         asked.append(prompt)
-        if prompt == "Model for which agent?":
+        if prompt == f"{what.title()} for which agent?":
+            # Claude 1's reply goes to Claude 2 while the question is open.
             _finish(frame, "own-2", "Synthetic review is ready.")
             assert frame._runners.get("own-1") is not None
             return 0
-        return next(i for i, c in enumerate(choices) if c.split(" (")[0] == "Sonnet")
+        return next(i for i, c in enumerate(choices)
+                    if c.split(" (")[0] == ("Sonnet" if what == "model" else "Low"))
 
     monkeypatch.setattr(frame, "_choose", choose)
-    frame.on_change_model()
+    getattr(frame, "on_change_" + what)()
     assert len(asked) == 2
-    assert frame.store.get("own-2").model == "sonnet"
-    assert frame.store.get("own-1").model == ""
+    assert getattr(frame.store.get("own-2"), what) == ("sonnet" if what == "model" else "low")
+    assert getattr(frame.store.get("own-1"), what) == ""
+
+
+def test_members_choice_survives_automatic_handoff(frame, env, fake_runner, monkeypatch):
+    _agent_conversation(frame, env, mode="auto")
+    frame.speech.agent_auto_mode = True
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+    frame.reply_text.SetValue("Check this synthetic change.")
+    frame.on_send()
+    asked = []
+
+    def choose(title, prompt, choices, **_):
+        asked.append(choices)
+        # Claude 1's reply goes to Claude 2 while the Members dialog is open.
+        _finish(frame, "own-2", "Synthetic review is ready.")
+        assert frame._runners.get("own-1") is not None
+        return 0
+
+    monkeypatch.setattr(frame, "_choose", choose)
+    frame.on_agent_members()
+    assert asked == [["Claude 1: Builder, role: Build", "Claude 2: Hub probe, role: Review"]]
+    assert pump(lambda: frame._chat_loaded and frame._open.cli_session_id == "own-2")
+    assert any(text.startswith("Claude 1's own chat, in Fix 247.") for text in env["feedback"])
+
+
+def test_members_cancel_in_a_members_own_chat_stays_there(frame, env, monkeypatch):
+    _agent_conversation(frame, env)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+    monkeypatch.setattr(frame, "_choose", lambda *a, **k: 0)
+    frame.on_agent_members()
+    assert pump(lambda: frame._chat_loaded and frame._open.cli_session_id == "own-2")
+    said = len(env["feedback"])
+    monkeypatch.setattr(frame, "_choose", lambda *a, **k: None)
+    frame.on_agent_members()
+    settle(frame)
+    assert frame._open.cli_session_id == "own-2"
+    assert env["feedback"][said:] == []
 
 
 @pytest.mark.parametrize("provider", ["codex", "copilot"])

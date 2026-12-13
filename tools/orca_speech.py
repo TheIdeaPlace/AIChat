@@ -1006,6 +1006,22 @@ def _codex_dialog(name, frame, env) -> None:
     getattr(ui_probe, name)(frame, env)()
 
 
+def agent_members_own(frame, env) -> None:
+    """Members, from an agent's own chat in an agent conversation (#885).
+    By this step the Codex and Copilot steps have given the window a session
+    controller of their own (tools/ui_probe.py), which has no agent
+    conversations, so going back to the whole conversation couldn't open it.
+    The app's own controller always has them (MainFrame.__init__), so they
+    are put back here the same way."""
+    from thechatplace.providers.agents import AgentConversations
+    try:
+        frame.sessions.add_provider(AgentConversations(
+            frame.agents, frame._agent_member_info, frame.sessions.open_reader))
+    except ValueError:
+        pass  # this controller still has them
+    _codex_dialog("d_agent_members_own", frame, env)
+
+
 def codex_delete_confirmation(frame, env) -> None:
     """A synthetic chat: exercise only the native confirmation's No path.
     Its message box is real while it's open, as Connected Tools' are: the
@@ -1183,7 +1199,7 @@ def suggestion_done(frame) -> None:
 
 #: What each step's trigger does in ``serve`` (Step.trigger).
 TRIGGERS = {
-    "agent-members-own": lambda frame, env: _codex_dialog("d_agent_members_own", frame, env),
+    "agent-members-own": lambda frame, env: agent_members_own(frame, env),
     "suggestion": lambda frame, env: suggestion(frame),
     "suggestion-done": lambda frame, env: suggestion_done(frame),
     'local-file-links': lambda frame, env: _codex_dialog('d_local_file_links', frame, env),
