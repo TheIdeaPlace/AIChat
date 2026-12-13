@@ -107,6 +107,22 @@ class CheckedList:
     def cleared(self) -> List[str]:
         return [item.id for index, item in enumerate(self.items) if not self.is_checked(index)]
 
+    def toggle_selected(self) -> bool:
+        """Space on a Mac (#548): tick or clear the selected row, as a click
+        on its box does, raising the same event, so the count and what
+        VoiceOver reads (the row's check box, 1 or 0) follow. wx's
+        CheckListBox doesn't take Space on macOS; Windows' list view and
+        GTK's do it themselves. True if there was a row to toggle."""
+        index = self.control.GetSelection() if isinstance(self.control, wx.CheckListBox) else -1
+        if not 0 <= index < len(self.items):
+            return False
+        self.control.Check(index, not self.control.IsChecked(index))
+        event = wx.CommandEvent(wx.wxEVT_CHECKLISTBOX, self.control.GetId())
+        event.SetInt(index)
+        event.SetEventObject(self.control)
+        self.control.GetEventHandler().ProcessEvent(event)
+        return True
+
 
 class SessionFilterDialog(wx.Dialog):
     """``flt``: the filter now. ``context``: the chats and groups the lists
@@ -216,4 +232,11 @@ class SessionFilterDialog(wx.Dialog):
             # than activating the row.
             self.accept()
             return
+        if (wx.Platform == "__WXMAC__" and event.GetKeyCode() == wx.WXK_SPACE
+                and not event.HasAnyModifiers()):
+            # Only the key: a row has to be tickable from the keyboard
+            # without a screen reader, and on a Mac wx's list doesn't do it.
+            checked = next((c for c in self.lists.values() if c.control is focus), None)
+            if checked is not None and checked.toggle_selected():
+                return
         event.Skip()
