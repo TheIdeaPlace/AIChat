@@ -21,13 +21,15 @@ concurrency:
 
 jobs:
   lab:
-    name: lab (${{ matrix.variant }})
+    name: lab (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        variant: [guard, after, after-direct]
-    runs-on: macos-latest
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    env:
+      TCP_LAB_VARIANT: loop
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
@@ -37,42 +39,39 @@ jobs:
           cache-dependency-path: requirements*.txt
       - name: Install
         run: python -m pip install -r requirements-dev.txt
-      - name: One process each, 50 times
-        if: always()
-        env:
-          TCP_LAB_VARIANT: ${{ matrix.variant }}
+      - name: The two tests, one process each, 50 times
+        shell: bash
         run: |
           ok=0; bad=0
           for i in $(seq 1 50); do
-            if python -m pytest -q -s -p no:cacheprovider tests/test_mac_modal_lab.py > out.txt 2>&1; then
+            if python -m pytest -q -p no:cacheprovider tests/test_ui_kept_page.py -k "finished" > out.txt 2>&1; then
               ok=$((ok+1))
             else
-              bad=$((bad+1)); echo "--- failed try $i"; cat out.txt
+              bad=$((bad+1)); echo "--- failed try $i"; tail -40 out.txt
             fi
-            grep -h "^LAB " out.txt | head -1 || true
           done
-          echo "SEPARATE PROCESSES variant=$TCP_LAB_VARIANT ok=$ok bad=$bad"
-      - name: One process, 50 times
+          tail -3 out.txt
+          echo "SEPARATE PROCESSES ok=$ok bad=$bad"
+          test $bad -eq 0
+      - name: Each case 200 times in one process
         if: always()
+        shell: bash
         env:
-          TCP_LAB_VARIANT: ${{ matrix.variant }}
-          TCP_LAB_RUNS: 50
+          TCP_LAB_RUNS: 200
         run: |
-          python -m pytest -q -s -p no:cacheprovider tests/test_mac_modal_lab.py > out.txt 2>&1 || echo "EXIT $?"
-          grep -c "^LAB OK" out.txt || true
-          grep -A40 "^LAB HANG\|^LAB SLOW" out.txt | head -150 || true
-          tail -5 out.txt
-      - name: After the kept page tests, 20 times
+          python -m pytest -q -s -p no:cacheprovider tests/test_mac_modal_lab.py 2>&1 | tail -30
+      - name: The whole kept page file, 20 times
         if: always()
-        env:
-          TCP_LAB_VARIANT: ${{ matrix.variant }}
+        shell: bash
         run: |
           ok=0; bad=0
           for i in $(seq 1 20); do
-            if python -m pytest -q -s -p no:cacheprovider tests/test_ui_kept_page.py tests/test_mac_modal_lab.py -k "not finished_under" > out.txt 2>&1; then
+            if python -m pytest -q -p no:cacheprovider tests/test_ui_kept_page.py > out.txt 2>&1; then
               ok=$((ok+1))
             else
-              bad=$((bad+1)); echo "--- failed try $i"; tail -60 out.txt
+              bad=$((bad+1)); echo "--- failed try $i"; tail -40 out.txt
             fi
           done
-          echo "AFTER KEPT PAGE TESTS variant=$TCP_LAB_VARIANT ok=$ok bad=$bad"
+          tail -3 out.txt
+          echo "WHOLE FILE ok=$ok bad=$bad"
+          test $bad -eq 0

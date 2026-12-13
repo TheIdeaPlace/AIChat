@@ -298,56 +298,49 @@ def _end_modal(dialog: wx.Dialog, code: int) -> None:
         dialog.Hide()
 
 
-# Ending a dialog from background work: the rule, and its limit (#870).
+# Ending a dialog from background work (#870, #894).
 #
-# wx can't say which modal dialog is on top, so "above" is inferred: any
-# other wx.Dialog that is showing and modal and isn't in the ended dialog's
-# parent chain (the windows it was opened from, which are under it).
-# - The limit: a modal dialog that is under the ended one but outside its
-#   parent chain would count as above it, and the ended dialog would wait
-#   for ever. Nothing waits like that today; a new caller must be checked.
-# - Native panels (file and folder choosers, message boxes) aren't counted:
-#   they run no loop of wx's, so ending a dialog under one is not refused.
-# - It's right for the three callers because of how each is parented. New
-#   Session is opened from the main window, by you, so nothing modal is
-#   under it but the window. From GitHub is opened from New Session, and the
-#   sound gallery from Sounds (itself from the main window), so the dialogs
-#   under them are in their parent chains.
-def _modal_above(dialog: wx.Dialog) -> bool:
-    """Whether another of the app's modal dialogs is open over ``dialog``:
-    any other one showing that ``dialog`` wasn't opened from (those are
-    under it). A native message box or file chooser isn't one: it runs no
-    loop of wx's."""
-    under = set()
-    window = dialog.GetParent()
-    while window is not None:
-        top = wx.GetTopLevelParent(window)
-        under.add(top)
-        window = top.GetParent() if top is not None else None
-    for other in wx.GetTopLevelWindows():
-        if (other is not dialog and other not in under and isinstance(other, wx.Dialog)
-                and other and not other.IsBeingDeleted() and other.IsShown() and other.IsModal()):
-            return True
-    return False
+# wx ends a modal dialog by telling its event loop to exit, and refuses that
+# (an assertion) for a loop that isn't the one running: ended while another
+# dialog is open over it (More Options opened while New Session's worktree
+# was made, or a dialog that arrived by itself, such as Report a Bug's), the
+# dialog was hidden with its loop still running, and every window it had
+# disabled stayed that way.
+#
+# So work that will end its dialog later notes the loop running as it starts
+# (``running_loop``: started from a button of the dialog, that is the
+# dialog's own), and ``_end_modal_on_top`` ends the dialog only while that
+# same loop is the one running again, which is exactly what wx asks for.
+#
+# What the dialogs over it look like says nothing: a dialog that has been
+# ended is hidden and no longer modal at once, while its loop is still the
+# running one until its ShowModal returns. Going by that ended the dialog
+# under it in that moment, about one time in four on a Mac (#894), and it
+# hung as above.
+def running_loop():
+    """What tells the event loop running now from any other (its address),
+    or None with none running (a test with no event loop)."""
+    try:
+        loop = wx.EventLoopBase.GetActive()
+        return wx.siplib.unwrapinstance(loop) if loop is not None else None
+    except Exception:  # noqa: BLE001 - then the dialog is ended at once, as before
+        return None
 
 
 #: How often a dialog that finished under another looks again (_end_modal_on_top).
 END_MODAL_AGAIN_MS = 200
 
 
-def _end_modal_on_top(dialog: wx.Dialog, code: int) -> None:
+def _end_modal_on_top(dialog: wx.Dialog, code: int, loop) -> None:
     """End ``dialog`` from work that finished in the background (a worktree
-    made, a clone or a download done), once no other dialog is open over
-    it. wx ends a modal dialog by telling its loop to exit, and refuses
-    that (an assertion) for a loop that isn't the one running: ended under
-    another dialog (More Options opened while the worktree was made, or a
-    dialog that arrived by itself, such as Report a Bug's), it was hidden
-    with its loop still running and every window it had disabled left that
-    way (#870's review). So it waits, and closes as that dialog does."""
+    made, a clone or a download done). ``loop``: ``running_loop()`` as that
+    work started, the dialog's own. With another loop running now (a dialog
+    open over this one, or one just ended whose ShowModal hasn't returned),
+    it waits, and closes once its own is running again."""
     if not dialog or dialog.IsBeingDeleted():
         return
-    if dialog.IsModal() and _modal_above(dialog):
-        wx.CallLater(END_MODAL_AGAIN_MS, _end_modal_on_top, dialog, code)
+    if dialog.IsModal() and loop is not None and running_loop() != loop:
+        wx.CallLater(END_MODAL_AGAIN_MS, _end_modal_on_top, dialog, code, loop)
         return
     _end_modal(dialog, code)
 
@@ -1292,6 +1285,7 @@ class NewSessionDialog(wx.Dialog):
         branch = workplaces.branch_from_choice(self.branch.GetValue())
         start, remote = self.start_point(), self._start_remote
         self._making = True
+        self._making_loop = running_loop()  # this dialog's own: Start was pressed in it
         self.start_btn.Enable(False)
         branch_fetch = self._fetches.get(folder)
         has_remote = bool(self._repo is not None and self._repo.remotes)
@@ -1354,7 +1348,7 @@ class NewSessionDialog(wx.Dialog):
         self._worktree = str(made.folder)
         self.worktree_said = made.said()
         # Not under More Options or From GitHub, which stay usable meanwhile.
-        _end_modal_on_top(self, wx.ID_OK)
+        _end_modal_on_top(self, wx.ID_OK, getattr(self, "_making_loop", None))
 
     def values(self):
         folder = self._worktree or os.path.abspath(self.folder.GetValue().strip())
@@ -2108,6 +2102,7 @@ class GitHubRepoDialog(wx.Dialog):
                           "else.", self.GetTitle(), wx.OK | wx.ICON_WARNING, self)
             self.search.SetFocus()
             return
+        self._clone_loop = running_loop()  # this dialog's own: Use was pressed in it
         self.status.SetLabel(f"Cloning {repo} into {target}… Cancel stops it.")
         self._feedback(f"Cloning {repo} into {target}. Cancel stops it.")
         # Onto Cancel before the rest are disabled, so focus doesn't wander
@@ -2128,7 +2123,7 @@ class GitHubRepoDialog(wx.Dialog):
         if folder is not None:
             self._feedback(f"Cloned {repo}.")
             self.folder = folder
-            _end_modal_on_top(self, wx.ID_OK)
+            _end_modal_on_top(self, wx.ID_OK, getattr(self, "_clone_loop", None))
             return
         self.status.SetLabel(error or "Cancelled.")
         if error:
