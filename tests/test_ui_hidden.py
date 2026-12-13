@@ -20177,3 +20177,14 @@ def test_model_target_survives_automatic_handoff(frame, env, fake_runner, monkey
     assert len(asked) == 2
     assert frame.store.get("own-2").model == "sonnet"
     assert frame.store.get("own-1").model == ""
+
+
+@pytest.mark.parametrize("provider", ["codex", "copilot"])
+def test_unavailable_member_turn_status_still_says_where_you_are(frame, env, monkeypatch, provider):
+    conversation = _agent_three_providers(frame, env)
+    member = next(m for m in conversation.members if m.provider == provider)
+    frame._open = frame._agent_member_info(member)
+    monkeypatch.setattr(frame, "_can_edit", lambda info: False)
+    frame.on_turn_status()
+    assert env["feedback"][-1].startswith(f"{member.name}'s own chat, in Fix 247.")
+    assert "isn't available here now" in env["feedback"][-1]

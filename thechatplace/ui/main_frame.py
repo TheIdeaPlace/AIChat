@@ -5676,6 +5676,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if info is not None and info.provider == AGENTS:
             feedback(self._agent_status_text(info))
             return
+        if (prefix and info.provider in RUNTIME_PROVIDERS and not self._can_edit(info)):
+            feedback(f"{info.title}: {provider_name(info.provider)} isn't available here now, "
+                     "so this chat is read-only.")
+            return
         if info is not None and info.provider in RUNTIME_PROVIDERS and self._can_edit(info):
             state = self._codex_states.get(info.key)
             text = self._codex_status_text(state, info.provider)
