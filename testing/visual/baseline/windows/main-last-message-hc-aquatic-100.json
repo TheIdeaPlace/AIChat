@@ -18,7 +18,7 @@
   {
    "class": "Panel",
    "name": "panel",
-   "label": "panel",
+   "label": "",
    "rect": [
     0,
     0,
@@ -64,7 +64,7 @@
     590
    ],
    "best": [
-    1225,
+    1325,
     64
    ],
    "depth": 1,
@@ -73,7 +73,7 @@
    "problems": [],
    "items": [
     "Fix the flaky upload test, Claude, AIChat, needs you: Pick a name for the release branch, active 1 minute ago, desktop app session, You: Thanks. Which branch name should the release use?",
-    "Visual probe, Claude, Scratch, idle, active just now, Chat Place session, Claude: What changed The upload test failed one run in ten because it read the progress file before the writer had flushed it. It now waits for the writer to…",
+    "Visual probe, Claude, Claude subscription, Scratch, idle, active just now, Chat Place session, Claude: What changed. The upload test failed one run in ten because it read the progress file before the writer had flushed it. It now waits for the writer…",
     "Write the release notes for 0.2, Claude, AIChat, idle, active 1 hour ago, desktop app session",
     "A session whose title goes on and on to show what a very long title does to the session list and the heading above the messages, Claude, Website, idle, active yesterday, desktop app session"
    ],
@@ -219,7 +219,7 @@
   {
    "class": "Control",
    "name": "Status",
-   "label": "4 sessions: 1 need you, 0 working.",
+   "label": "4 sessions: 1 needs you, 0 working.",
    "rect": [
     2,
     634,
