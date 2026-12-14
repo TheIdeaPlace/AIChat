@@ -5,11 +5,8 @@ name: TEMPORARY mac modal lab
 # load and late in a long run. Removed before the pull request is final.
 
 on:
-  pull_request:
-    paths:
-      - .github/workflows/mac-modal-lab.yml
-      - tests/test_ui_kept_page.py
-      - thechatplace/ui/dialogs.py
+  push:
+    branches: [lab/815-referrers]
 
 permissions:
   contents: read
@@ -28,7 +25,6 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 110
     env:
-      TCP_MODAL_REPEAT: 50
       TCP_RES_PROBE: resprobe.txt
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

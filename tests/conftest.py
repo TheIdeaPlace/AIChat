@@ -411,6 +411,8 @@ def _lab_probe(nodeid):
             grown = sorted(((kinds[k] - base.get(k, 0), k) for k in kinds), reverse=True)[:25]
             facts["grown_since_5100"] = grown
         facts["main_frames_alive"] = kinds.get("thechatplace.ui.main_frame.MainFrame", 0)
+        if _PROBE["n"] in (6300, 8100):
+            facts["who_holds_a_dead_frame"] = _lab_holders()
     started = time.monotonic()
     gc.collect()
     facts["gc_collect_ms"] = round((time.monotonic() - started) * 1000)
@@ -440,6 +442,54 @@ def _lab_probe(nodeid):
         facts["wx"] = f"{type(exc).__name__}: {exc}"
     with open(os.environ["TCP_RES_PROBE"], "a", encoding="utf-8") as out:
         out.write(f"RESPROBE {facts} after {nodeid}" + chr(10))
+
+
+def _lab_name(obj):
+    kind = f"{type(obj).__module__}.{type(obj).__qualname__}"
+    try:
+        if isinstance(obj, dict):
+            return f"dict[{len(obj)}] keys={[str(k)[:40] for k in list(obj)[:6]]}"
+        if isinstance(obj, (list, tuple, set)):
+            return f"{kind}[{len(obj)}]"
+        if kind in ("builtins.function", "builtins.method", "builtins.cell", "functools.partial"):
+            return f"{kind} {getattr(obj, '__qualname__', '')} {str(obj)[:90]}"
+        if kind == "builtins.frame":
+            return f"frame {obj.f_code.co_filename.split('/')[-1]}:{obj.f_code.co_name}"
+        return f"{kind} {str(obj)[:60]}"
+    except Exception as exc:  # noqa: BLE001
+        return f"{kind} ({type(exc).__name__})"
+
+
+def _lab_holders():
+    """For two destroyed MainFrames: what refers to each, three levels up."""
+    import gc
+    import sys as _sys
+    frames = [o for o in gc.get_objects()
+              if type(o).__name__ == "MainFrame" and not o]
+    out = [f"{len(frames)} destroyed MainFrames alive"]
+    for target in (frames[:1] + frames[-1:]):
+        level = [target]
+        seen = {id(frames), id(level)}
+        for depth in range(1, 5):
+            nxt = []
+            for obj in level[:6]:
+                for ref in gc.get_referrers(obj):
+                    if id(ref) in seen or ref is frames or ref is level or ref is nxt:
+                        continue
+                    if type(ref).__name__ == "frame" and ref.f_code.co_name in (
+                            "_lab_holders", "_lab_probe", "<listcomp>"):
+                        continue
+                    seen.add(id(ref))
+                    nxt.append(ref)
+            seen.add(id(nxt))
+            out.append(f"L{depth}: " + " | ".join(_lab_name(r) for r in nxt[:14])
+                       + (f" (+{len(nxt) - 14} more)" if len(nxt) > 14 else ""))
+            level = nxt
+            if not level:
+                break
+        out.append("--")
+    del frames
+    return out
 
 
 def pytest_runtest_logfinish(nodeid, location):
