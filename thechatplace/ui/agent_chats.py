@@ -21,7 +21,8 @@ import wx
 
 from .. import agents, announce, sound_events
 from ..agents import AGENTS, MODE_APPROVE, MODE_AUTO, AgentConversation, Member, Pending
-from ..claude_cli import EFFORT_LABELS, describe_elapsed, new_session_id
+from ..claude_cli import (EFFORT_LABELS, describe_elapsed, is_pinned_model, model_label,
+                          model_spoken, new_session_id)
 from ..own_store import OwnSession
 from ..sessions import NEEDS_YOU, RUNTIME_PROVIDERS, WORKING
 from ..ui_text import CODEX_DEFAULT, codex_effort_label, key_name, your_key
@@ -81,7 +82,10 @@ class AgentChats:
         if record is None:
             return "not known"
         if member.provider == "claude":
-            return self._model_said(record.model)
+            # As Change Model says it (MainFrame._model_said): a pinned
+            # version by its name.
+            return (model_spoken(record.model) if is_pinned_model(record.model)
+                    else model_label(record.model))
         if member.provider == "copilot":
             state = self._codex_states.get(member.key)
             if state is None:
