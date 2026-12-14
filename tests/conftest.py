@@ -427,8 +427,8 @@ def _lab_probe(nodeid):
                 pass
     except Exception as exc:  # noqa: BLE001
         facts["wx"] = f"{type(exc).__name__}: {exc}"
-    sys.__stderr__.write(f"RESPROBE {facts} after {nodeid}" + chr(10))
-    sys.__stderr__.flush()
+    with open(os.environ["TCP_RES_PROBE"], "a", encoding="utf-8") as out:
+        out.write(f"RESPROBE {facts} after {nodeid}" + chr(10))
 
 
 def pytest_runtest_logfinish(nodeid, location):

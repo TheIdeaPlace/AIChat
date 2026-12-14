@@ -80,12 +80,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        n: [1, hog]
+        n: [1]
     runs-on: macos-latest
     timeout-minutes: 110
     env:
       TCP_MODAL_REPEAT: 50
-      TCP_RES_PROBE: 1
+      TCP_RES_PROBE: resprobe.txt
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
@@ -103,7 +103,7 @@ jobs:
       - name: The whole suite, with the test 100 times in its place
         run: |
           python -m pytest -v -p no:cacheprovider tests > out.txt 2>&1 || echo "EXIT $?"
-          grep "^RESPROBE" out.txt || true
+          cat resprobe.txt || true
           grep -B2 -A40 "^Stuck for" out.txt | head -100 || true
           grep -E "FAILED|ERROR" out.txt | tail -20 || true
           grep -c "finished_under.*PASSED" out.txt || true
