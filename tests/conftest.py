@@ -400,6 +400,17 @@ def _lab_probe(nodeid):
         except Exception as exc:  # noqa: BLE001
             facts[name] = type(exc).__name__
     facts["gc_objects"] = len(gc.get_objects())
+    if _PROBE["n"] >= 5100 and not _PROBE["n"] % 900 or _PROBE["n"] == 5100:
+        import collections
+        kinds = collections.Counter(
+            f"{type(o).__module__}.{type(o).__qualname__}" for o in gc.get_objects())
+        base = _PROBE.get("kinds")
+        if base is None:
+            _PROBE["kinds"] = kinds
+        else:
+            grown = sorted(((kinds[k] - base.get(k, 0), k) for k in kinds), reverse=True)[:25]
+            facts["grown_since_5100"] = grown
+        facts["main_frames_alive"] = kinds.get("thechatplace.ui.main_frame.MainFrame", 0)
     started = time.monotonic()
     gc.collect()
     facts["gc_collect_ms"] = round((time.monotonic() - started) * 1000)
