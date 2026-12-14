@@ -2913,7 +2913,17 @@ class TurnRunner:
         except Exception:  # noqa: BLE001
             pass
 
+    #: What a turn says of its work as it goes. From a process stopped while
+    #: it was only kept open, idle, these are late news of a turn that Stop
+    #: has already said isn't one: not passed on.
+    _WORK_EVENTS = frozenset(("woke", "peer", "tool", "text"))
+
     def _emit(self, event: TurnEvent) -> None:
+        if self._cancelled and self.idle_end and event.kind in self._WORK_EVENTS:
+            # Still in the pipe as the process was ended: a status bar line
+            # or a tool sound after "is offline now." Never the last event,
+            # usage, limits or costs, which aren't in the list.
+            return
         if self.billing == ROUTE_API:
             # On API credits, nothing the turn says may carry a key (#663):
             # Claude's own text can quote one (a <synthetic> error, a file
@@ -3795,11 +3805,13 @@ class TurnRunner:
                 final = TurnEvent("failed", text=exit_message(process.returncode, detail),
                                   is_error=True, session_id=self.parser.session_id)
             if (self._cancelled and self.idle_end and not self.stopped_mid_turn
-                    and not self._stopped_for_key):
+                    and not self._stopped_for_key and not self.stopped_for_overage):
                 # Stop on a chat that was only kept open, idle (#118, #749):
                 # no turn was running, so none failed. It ends as it does
                 # when its time is up, whatever reached the process between
-                # Stop and its end: Stop said it had no turn to stop.
+                # Stop and its end: Stop said it had no turn to stop. But a
+                # refusal to go on usage credits that was already on its way
+                # (#722) is still said: that's about what you're charged.
                 final = TurnEvent("finished", session_id=self.parser.session_id,
                                   data={"after_background": True, "idle_end": True})
             elif (said_while_waiting and final is not None and not self.stopped_mid_turn

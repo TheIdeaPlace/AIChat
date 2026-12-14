@@ -271,6 +271,67 @@ def test_stop_then_a_message_waking_the_chat_still_ends_as_stop_said(tmp_path, m
     assert run.runner.idle_end
 
 
+def test_what_was_still_in_the_pipe_after_stop_on_an_online_chat_isnt_passed_on(tmp_path,
+                                                                               monkeypatch):
+    """Stop said "is offline now.". A message that reached the process
+    before it died is read after: it mustn't put "a message came in over
+    Remote Control" in the status bar, or play a tool's sound."""
+    ticks = [100.0]
+    run = Run(tmp_path, monkeypatch, clock=lambda: ticks[0], FAKE_CLAUDE_REMOTE="0",
+              signalled=True)
+    run.online()
+    kill, calls = run.runner._kill, []
+
+    def late_kill():
+        calls.append(1)
+        if len(calls) > 1:
+            return kill()
+        ticks[0] = 900.0
+        run.send_remote()  # arrives after Stop's flag, before the process ends
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline and run.runner.started_at != 900.0:
+            time.sleep(0.02)
+        assert run.runner.started_at == 900.0  # the reader did take it in
+        # And what came behind it (the reply, the result): the process may
+        # end by itself once that's read, so wait for that, briefly.
+        process = run.runner._process
+        while time.monotonic() < deadline - 17 and process.poll() is None:
+            time.sleep(0.02)
+        kill()
+    monkeypatch.setattr(run.runner, "_kill", late_kill)
+    before = len(run.events)
+    run.runner.cancel()
+    final = run.done()
+    late = [e.kind for e in run.events[before:]]
+    # The session's own bookkeeping ("started", its id) still goes through;
+    # nothing that's said or sounded as work does.
+    assert late[-1] == "finished" and not set(late) & cli.TurnRunner._WORK_EVENTS
+    assert set(late) <= {"started", "finished", "limits", "context", "mode"}, late
+    assert final.data == {"after_background": True, "idle_end": True} and not final.text
+    # The filter is for an idle stop alone: the same kinds go through in
+    # any other turn (every other test here), and never the last event.
+    assert "finished" not in cli.TurnRunner._WORK_EVENTS
+    assert not {"failed", "limits", "api_sent", "waiting"} & cli.TurnRunner._WORK_EVENTS
+
+
+def test_a_usage_credits_refusal_on_its_way_at_stop_is_still_said(tmp_path, monkeypatch):
+    """A refusal to go on usage credits already in the pipe when Stop was
+    pressed isn't replaced by a clean idle end: the ending still says the
+    turn was stopped."""
+    run = Run(tmp_path, monkeypatch)
+    run.online()
+    kill = run.runner._kill
+
+    def refused_first():
+        run.runner.stopped_for_overage = True  # as the limits branch sets it
+        kill()
+    monkeypatch.setattr(run.runner, "_kill", refused_first)
+    run.runner.cancel()
+    final = run.done()
+    assert run.runner.idle_end and run.runner.stopped_for_overage
+    assert final.kind == "failed" and not (final.data or {}).get("idle_end")
+
+
 def test_a_message_that_woke_the_chat_before_stop_is_a_turn_stopped(tmp_path, monkeypatch):
     """The other order: the turn had really started when Stop reached the
     runner, so it's stopped as any turn is, and Stop says "Stopping."."""
