@@ -2140,11 +2140,12 @@ def _question(request_id, text):
     return _request(request_id, "AskUserQuestion", {"questions": [{"question": text}]})
 
 
-def test_a_question_waiting_has_one_mark_after_it_wherever_its_said(frame, env):
+def test_a_question_waiting_has_one_mark_after_it_wherever_its_said(frame, env, monkeypatch):
     """0.6.7 bld12's acceptance test: Turn Status said "…on every push?.
     Ctrl+Shift+A answers.", and so did the announcement and the notification;
     the line under the reply box, which the status bar shows, was right.
     They're one wording now (``ui_text.answer_words``)."""
+    monkeypatch.setattr(frame, "_app_is_active", lambda: False)  # so it notifies too
     _waiting_turn(frame, _question("q1", "Which test should run on every push?"))
     asked = key_name("Claude asks: Which test should run on every push? Ctrl+Shift+A answers.")
     assert env["spoken"][-1] == f"Hub probe needs you. {asked}"
@@ -4232,6 +4233,7 @@ def test_a_find_box_opens_with_its_old_word_selected(frame, env, monkeypatch):
     frame.on_find()
     assert seen[-1] == ("Find Sessions", "radar", (0, 5))
     assert frame._session_search == "radar"  # Cancel left the find as it was
+    frame._set_session_search("")
     select(frame, "Hub probe")
     frame.on_open_session()
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
