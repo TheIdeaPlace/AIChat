@@ -18,7 +18,7 @@
   {
    "class": "Panel",
    "name": "panel",
-   "label": "panel",
+   "label": "",
    "rect": [
     0,
     0,
@@ -101,7 +101,7 @@
   {
    "class": "StaticText",
    "name": "staticText",
-   "label": "&Messages in Visual probe (working, on the default model):",
+   "label": "&Messages in Visual probe:",
    "rect": [
     402,
     32,
@@ -119,7 +119,7 @@
   },
   {
    "class": "ListBox",
-   "name": "Messages in Visual probe (working, on the default model)",
+   "name": "Messages in Visual probe",
    "label": "",
    "rect": [
     404,
@@ -145,7 +145,7 @@
   {
    "class": "Panel",
    "name": "panel",
-   "label": "panel",
+   "label": "",
    "rect": [
     402,
     379,
@@ -374,7 +374,7 @@
   {
    "class": "Control",
    "name": "Status",
-   "label": "4 sessions: 1 need you, 1 working.",
+   "label": "4 sessions: 1 needs you, 1 working.",
    "rect": [
     2,
     634,
