@@ -40,7 +40,7 @@ stand. Reading the desktop app's sessions costs nothing.
 One window, three parts, in Tab order: the **session list**, the **messages** of the loaded
 session, and the **reply box** with Send and Stop. Shift+Tab goes back the same way, and the
 session list is always there. **F6** and **Shift+F6** move between those parts and the **status
-bar**, which holds whatever was said last ("12 sessions: 1 need you", "Claude is using Bash.") in
+bar**, which holds whatever was said last ("12 sessions: 1 needs you", "Claude is using Bash.") in
 a read-only box to read by line, word and character; **Ctrl+9** goes straight there. The status
 bar isn't a Tab stop, and your screen reader's own read-status-bar key still works (Orca's
 too).

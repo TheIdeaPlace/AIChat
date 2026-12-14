@@ -97,7 +97,7 @@ from .billing import (KEY_REFUSED, ROUTE_API, account_problem, budget_flags, fai
 from .chat_options import ChatChoices, ChatOptions, choices_from_init
 from . import scheduled_waits as waits_policy
 from .scheduled_waits import WaitBook, Wait, WaitSlots
-from .transcript import compaction_text
+from .transcript import compaction_text, peer_message
 from .ui_text import end_sentence
 
 #: (value passed to --permission-mode, label shown in the New Session dialog)
@@ -728,6 +728,11 @@ def remote_control_off_line() -> bytes:
 #: its stdin still open, comes as ``command_lifecycle`` "queued" and then
 #: "started" with no ``wakeup_source``, a fresh ``system/init``, the message
 #: (replayed with an ``origin``), the reply and ``result``, then "completed".
+#: A message another Claude session sends to the chat (SendMessage) while
+#: it's kept open starts a turn the same way (2.1.333): only the message's
+#: ``origin`` (``kind`` "peer", the sending chat's ``name``) tells the two
+#: apart, so the runner takes the turn as this until the message says
+#: otherwise ("peer" event), and its reply is then a plain reply's.
 REMOTE_WAKE = "remote_control"
 
 
@@ -1436,9 +1441,21 @@ class StreamParser:
                 self.reply_uuid = record_id if isinstance(record_id, str) else ""
                 self.reply_message_id = message_id if isinstance(message_id, str) else ""
             return events
+        peer = peer_message(event) if etype == "user" else None
+        if peer is not None:
+            # A message from another Claude session, as Claude Code takes it
+            # in (#123): the transcript's record, with its ``origin``. Never
+            # one of ours, so "taken" finds none; for the runner it says
+            # what a turn Claude Code started by itself is answering.
+            echoed = event.get("uuid")
+            return [TurnEvent("taken", text=echoed if isinstance(echoed, str) else "",
+                              session_id=self.session_id,
+                              data={"peer": {"sender": peer[0], "text": peer[1]}})]
         if etype == "user" and event.get("isReplay"):
             # One of our own messages, echoed as Claude Code takes it in
-            # (--replay-user-messages). The transcript has it already.
+            # (--replay-user-messages). The transcript has it already. One
+            # sent over Remote Control is echoed the same way, with an
+            # ``origin`` that isn't another session's.
             echoed = event.get("uuid")
             return [TurnEvent("taken", text=echoed if isinstance(echoed, str) else "",
                               session_id=self.session_id)]
@@ -2079,6 +2096,14 @@ class TurnRunner:
         #: its "woke" until its reply is said: its wakeup_source, or
         #: REMOTE_WAKE for a message sent over Remote Control (#118).
         self._woke_source = ""
+        #: A turn a message started by itself (REMOTE_WAKE) whose message
+        #: hasn't come yet: the first taken in says whether it's another
+        #: chat's (#123) or one sent over Remote Control.
+        self._wake_undecided = False
+        #: The process is ending, or has, from being kept open and idle
+        #: (its time online was up, Remote Control was turned off, a check
+        #: never came, or Stop): nothing was running, so nothing failed.
+        self.idle_end = False
         #: Remote Control said it's on for this process (#118): its answer
         #: had a claude.ai address and no error.
         self._rc_online = False
@@ -2097,7 +2122,16 @@ class TurnRunner:
         self._wait_timer: Optional[threading.Timer] = None
 
     def elapsed(self) -> float:
+        """How long this turn has run. A process kept open has a turn after
+        its first (a message sent to it while it waits, a check of Claude's,
+        one from claude.ai): each is timed from its own start
+        (``_turn_starts``), not from when the process did."""
         return self._clock() - self.started_at
+
+    def _turn_starts(self) -> None:
+        """A new turn starts in a process kept open, idle (#749, #118)."""
+        self.started_at = self._clock()
+        self.idle_end = False
 
     def send_now(self, prompt: str) -> bool:
         """Send a message into the running turn at once, as the desktop app's
@@ -2153,6 +2187,8 @@ class TurnRunner:
                 return False
             ok = self._write_message("follow_up", prompt, images)
             if ok:
+                if self.waiting_for_waits:
+                    self._turn_starts()  # the turn before it was over
                 self.waiting_on_background = False
                 self.waiting_for_waits = False
                 self.last_activity = "starting on your new message"
@@ -2179,6 +2215,8 @@ class TurnRunner:
                 # Claude was idle, waiting on background work or for its
                 # waits: nothing to join, so it's simply the next message
                 # (#161, #749).
+                if self.waiting_for_waits:
+                    self._turn_starts()  # the turn before it was over
                 self.waiting_on_background = False
                 self.waiting_for_waits = False
                 self.last_activity = "starting on your new message"
@@ -2466,6 +2504,7 @@ class TurnRunner:
                     regrace = True
                 else:
                     self.waiting_for_waits = False
+                    self.idle_end = True
                     self._close_stdin_locked()
                     return
         if regrace:
@@ -2810,7 +2849,13 @@ class TurnRunner:
         would taking ``_lock`` while another write holds it. So the flag is
         set without the lock, the timer that ends the process starts
         first, and the interrupt is written on a thread of its own; the
-        kill is what frees a stuck write."""
+        kill is what frees a stuck write.
+
+        A process kept open, idle, for Remote Control or Claude's checks has
+        no turn to stop (``idle_end``): it ends as it does when its time is
+        up, rather than as a turn that failed."""
+        if self.waiting_for_waits:
+            self.idle_end = True
         self._cancelled = True
         process = self._process
         graceful = (self.billing == ROUTE_API and not self._cost_known
@@ -3300,6 +3345,8 @@ class TurnRunner:
                             self._answered = False
                         self.allow_overage = False
                         self._woke_source = str((event.data or {}).get("source") or "")
+                        self._wake_undecided = remote
+                        self._turn_starts()  # timed as a turn of its own
                         self.last_activity = ("answering a message sent over Remote Control"
                                               if remote else "doing a scheduled check")
                         self.retry = None
@@ -3422,6 +3469,22 @@ class TurnRunner:
                             break
                     if event.kind == "taken":
                         taken = self._taken(event.text)
+                        peer = (event.data or {}).get("peer")
+                        if taken is None and self._wake_undecided:
+                            # The message that started this turn by itself:
+                            # another chat's (#123), not one sent over Remote
+                            # Control. Said as one, and its reply is then a
+                            # reply like any other. Only the first: one that
+                            # comes while Claude answers joins the turn.
+                            self._wake_undecided = False
+                            if isinstance(peer, dict) and self._woke_source == REMOTE_WAKE:
+                                self._woke_source = ""
+                                sender = str(peer.get("sender") or "")
+                                self.last_activity = ("answering a message from "
+                                                      + (sender or "another session"))
+                                self._emit(TurnEvent("peer", text=str(peer.get("text") or ""),
+                                                     session_id=self.parser.session_id,
+                                                     data={"sender": sender}))
                         if taken is not None and taken[0] == "steer":
                             self.last_activity = ("starting on your new message" if taken[2]
                                                   else "taking in your new message")
@@ -3693,7 +3756,14 @@ class TurnRunner:
                     and not self._stopped_for_key):
                 # Over with no result since the reply was said, with the
                 # background work running (#161): don't say it again.
-                if self._cancelled:
+                if self._cancelled and self.idle_end:
+                    # Stop on a chat that was only kept open, idle (#118,
+                    # #749): no turn was running, so none failed. It ends as
+                    # it does when its time is up.
+                    final = TurnEvent("finished", session_id=final.session_id,
+                                      raw_type=final.raw_type,
+                                      data={"after_background": True, "idle_end": True})
+                elif self._cancelled:
                     final = None  # "Stopped.": Stop ended the work
                 elif process.returncode:
                     # Claude Code died while it waited.
@@ -3705,7 +3775,8 @@ class TurnRunner:
                     # BACKGROUND_DONE_WAIT): nothing new to say.
                     final = TurnEvent("finished", session_id=final.session_id,
                                       raw_type=final.raw_type,
-                                      data={"after_background": True})
+                                      data={"after_background": True,
+                                            **({"idle_end": True} if self.idle_end else {})})
             if self._cancelled and final is not None and final.is_error \
                     and final.raw_type == "error_during_execution":
                 # The result Stop's interrupt brought (#658): the turn was

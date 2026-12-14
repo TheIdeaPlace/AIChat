@@ -33,7 +33,7 @@ class Run:
 
     def __init__(self, tmp_path, monkeypatch, limit=3, slots=None, timer=None,
                  remote_control=RC, online_hours=HOURS, billing="subscription",
-                 online_seconds=None, **env):
+                 online_seconds=None, clock=None, **env):
         self.clock = [at(NOW)]
         monkeypatch.setattr(sw, "wall_clock", lambda: self.clock[0])
         self.log = tmp_path / "fake.log"
@@ -43,6 +43,8 @@ class Run:
         self.changed = threading.Condition()
         self.slots = slots if slots is not None else WaitSlots(lambda: limit)
         kwargs = {"timer": timer} if timer is not None else {}
+        if clock is not None:
+            kwargs["clock"] = clock
         if billing == ROUTE_API:
             kwargs["ledger"] = object()
         self.runner = TurnRunner([sys.executable, str(FAKE_CLAUDE)], str(tmp_path), "go",
@@ -122,9 +124,12 @@ def test_a_remote_control_chat_stays_online_for_hours_after_its_turn(tmp_path, m
     assert len(run.slots) == 1
     run.runner.cancel()
     final = run.done()
-    # Stop takes it offline: no check of Claude's is said to be lost.
-    assert final.kind == "failed" and final.text == "Stopped."
-    assert "waits" not in (final.data or {})
+    # Stop takes it offline: no check of Claude's is said to be lost. No
+    # turn was running, so none failed (0.6.7 bld12's real run): it ends
+    # as it does when its time is up, with nothing new to say.
+    assert final.kind == "finished" and not final.is_error and not final.text
+    assert final.data == {"after_background": True, "idle_end": True}
+    assert run.runner.cancelled and run.runner.idle_end
     assert len(run.slots) == 0 and run.runner.online_until_now() is None
 
 
@@ -137,10 +142,97 @@ def test_a_message_from_claude_ai_runs_as_a_turn_of_its_own(tmp_path, monkeypatc
     assert (third.text, third.data["woke"]) == ("Remote reply 2", REMOTE_WAKE)
     assert [e.data["source"] for e in run.events if e.kind == "woke"] == [REMOTE_WAKE] * 2
     assert fake_log(run, "remotes") == 2
+    # A message from claude.ai is no other chat's: nothing says it is.
+    assert run.count("peer") == 0
     run.online()  # still online, and still holding one place
     assert len(run.slots) == 1
     run.runner.cancel()
-    assert run.done().kind == "failed"
+    assert run.done().kind == "finished"
+
+
+def test_a_message_from_another_chat_is_said_as_one_not_as_remote_control(tmp_path,
+                                                                          monkeypatch):
+    """0.6.7 bld12's real run: another chat's SendMessage started a turn in
+    a chat that was only online, and its reply was announced as "replied
+    over Remote Control". The message's origin says whose it is."""
+    run = Run(tmp_path, monkeypatch, FAKE_CLAUDE_REMOTE="0.3", FAKE_CLAUDE_REMOTES="2",
+              FAKE_CLAUDE_REMOTE_FROM="Check B")
+    run.wait_for(lambda events: len([e for e in events if e.kind == "waiting"]) == 3)
+    first, second, third = run.waiting()
+    # Each is a turn of its own, as one from claude.ai is, and its reply is
+    # a reply like any other: not one "over Remote Control".
+    assert (second.text, third.text) == ("Remote reply 1", "Remote reply 2")
+    assert "woke" not in second.data and "woke" not in third.data
+    peers = [e for e in run.events if e.kind == "peer"]
+    assert [(e.text, e.data) for e in peers] == [
+        ("Peer message 1", {"sender": "Check B"}), ("Peer message 2", {"sender": "Check B"})]
+    # Said after the turn starts and before its reply.
+    kinds = [e.kind for e in run.events if e.kind in ("woke", "peer", "waiting")]
+    assert kinds == ["waiting", "woke", "peer", "waiting", "woke", "peer", "waiting"]
+    run.online()
+    run.runner.cancel()
+    assert run.done().kind == "finished"
+
+
+def test_a_message_with_an_origin_not_known_stays_a_remote_control_one(tmp_path, monkeypatch):
+    run = Run(tmp_path, monkeypatch, FAKE_CLAUDE_REMOTE="0.3",
+              FAKE_CLAUDE_REMOTE_ORIGIN="something-new")
+    run.wait_for(lambda events: len([e for e in events if e.kind == "waiting"]) == 2)
+    assert run.waiting()[1].data["woke"] == REMOTE_WAKE and run.count("peer") == 0
+    run.online()
+    run.runner.cancel()
+    run.done()
+
+
+def test_the_stream_says_a_message_taken_in_is_another_chats():
+    parser = StreamParser()
+    record = {"type": "user", "uuid": "u-1", "isReplay": True, "isMeta": True,
+              "origin": {"kind": "peer", "from": "uds:fake", "name": "Check B",
+                         "body": "Is the build green?"},
+              "message": {"role": "user", "content": "Another Claude session sent a message:"}}
+    [event] = parser.feed(cli.json.dumps(record))
+    assert (event.kind, event.text) == ("taken", "u-1")
+    assert event.data == {"peer": {"sender": "Check B", "text": "Is the build green?"}}
+    # Without the replay mark too: the origin is what says it.
+    del record["isReplay"]
+    assert parser.feed(cli.json.dumps(record))[0].data["peer"]["sender"] == "Check B"
+    # One of ours, one from claude.ai, an origin that isn't a dict: as before.
+    for origin in (None, {"kind": "remote"}, {"kind": "new"}, "peer", ["peer"], {"kind": 5}):
+        plain = {"type": "user", "uuid": "u-2", "isReplay": True, "origin": origin,
+                 "message": {"role": "user", "content": "hello"}}
+        [taken] = parser.feed(cli.json.dumps(plain))
+        assert taken.kind == "taken" and not taken.data
+
+
+def test_each_turn_in_a_chat_kept_online_is_timed_from_its_own_start(tmp_path, monkeypatch):
+    """0.6.7 bld12's real run: the status bar said "Claude is working (3
+    minutes 3 seconds)" a second into a turn sent to a chat kept online,
+    counting from when its process started."""
+    ticks = [100.0]
+    run = Run(tmp_path, monkeypatch, clock=lambda: ticks[0])
+    run.online()
+    ticks[0] = 283.0  # online, idle, for three minutes
+    assert run.runner.send_follow_up("Any news?")
+    assert run.runner.elapsed() == 0.0
+    ticks[0] = 285.0
+    assert run.runner.elapsed() == 2.0
+    run.wait_for(lambda events: len([e for e in events if e.kind == "waiting"]) == 2)
+    run.online()
+    run.runner.cancel()
+    run.done()
+
+
+def test_a_turn_a_message_from_elsewhere_starts_is_timed_from_its_start(tmp_path, monkeypatch):
+    ticks = [100.0]
+    run = Run(tmp_path, monkeypatch, clock=lambda: ticks[0], FAKE_CLAUDE_REMOTE="0.3")
+    run.online()
+    ticks[0] = 500.0
+    run.wait_for(lambda events: any(e.kind == "woke" for e in events))
+    assert run.runner.started_at == 500.0 and run.runner.elapsed() == 0.0
+    run.wait_for(lambda events: len([e for e in events if e.kind == "waiting"]) == 2)
+    run.online()
+    run.runner.cancel()
+    run.done()
 
 
 def test_each_turn_counts_the_hours_again(tmp_path, monkeypatch):
