@@ -308,7 +308,8 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   (on Links, Enter or Open opens the link and closes Lists); Ctrl+C (or Copy)
   copies it (the code, the address, the file's path, the command or your answer), and on Links
   Ctrl+Shift+C (or Copy as Markdown) copies a Markdown link. Typing narrows the list (the letters go
-  to its Filter box); Down Arrow comes back. A kind with nothing says so ("No commands in this
+  to its Filter box); Down Arrow comes back. When what you type matches nothing, you hear so once
+  ("No links match."), which is also the list's one line. A kind with nothing says so ("No commands in this
   chat."). **Ctrl+Shift+C** copies the message's last code block straight away. A link reads as
   its words and then where it goes, a bare address as itself (a long one shortened to its site and
   its end), then who wrote it and roughly when, and "in code" for one in a code block or inline
@@ -414,7 +415,8 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
 - **Find** (Ctrl+F, View, Find). In the session list it asks for some text and shows only
   sessions whose title, folder or "needs you" note contains it, within what the filter shows; the
   list's description says so ("matching \"build\", 3 of 139") and Escape shows them
-  all again. In the messages it finds the next message containing the text, searching each
+  all again. A Find box that opens with the text you last looked for has it selected, so typing
+  replaces it. In the messages it finds the next message containing the text, searching each
   message's whole text, not just what its row shows; F3 and Shift+F3 find the next and
   previous, going round from the other end when they reach one (and saying so).
 - **Find in All Sessions** (Ctrl+Shift+S, View, Find in All Sessions) answers "which session did

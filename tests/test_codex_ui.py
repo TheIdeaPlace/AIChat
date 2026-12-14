@@ -1013,6 +1013,38 @@ def test_codex_requests_and_completion_notify_once_with_short_request_summary():
     assert len(w.notified) == 2 and 'Done' in w.notified[-1][0][-1]
 
 
+def test_what_codex_asks_is_a_sentence_before_the_key_that_answers_it():
+    """Each kind of request ends its own way ("Question: Which file?",
+    "Command…: git status", "File changes need approval."): one sentence
+    each, then the key, with no "?." and no command running into "Ctrl+Shift+A"
+    (0.6.7 bld12's acceptance test, for Claude's line). A long one is cut at
+    a word, with "…"."""
+    from thechatplace.providers.codex_requests import (CodexQuestion, CodexRequest, COMMAND,
+                                                       FILES, QUESTIONS)
+    from thechatplace.ui_text import key_name
+    answers = key_name('Ctrl+Shift+A') + ' answers.'
+
+    def said(request):
+        w = Window()
+        w._on_codex_update(CodexChatState('owned', 'needs you', 'turn', 'inProgress',
+                                          requests=(request,)))
+        assert w.said[-1].startswith('My chat: Codex needs your answer. ')
+        return w.said[-1][len('My chat: Codex needs your answer. '):], w.notified[-1][0][-1]
+
+    command = CodexRequest('r', COMMAND, 'owned', 'turn', 'cmd', command='git status')
+    assert said(command)[0] == ('Command that may run outside the sandbox: git status. '
+                                + answers)
+    files = CodexRequest('r', FILES, 'owned', 'turn', 'f')
+    assert said(files)[0] == 'File changes need approval. ' + answers
+    question = CodexRequest('r', QUESTIONS, 'owned', 'turn', 'q', questions=(
+        CodexQuestion('q1', 'Test', 'Which test should run on every push?'),))
+    assert said(question)[0] == 'Question: Which test should run on every push? ' + answers
+    long = CodexRequest('r', COMMAND, 'owned', 'turn', 'cmd', command='echo ' + 'word ' * 80)
+    spoken, notified = said(long)
+    assert spoken.endswith('word… ' + answers) and len(notified) <= 200
+    assert notified.endswith('word…')
+
+
 def test_failed_codex_turn_is_a_needs_you_notification_but_stop_is_quiet():
     w = Window()
     w._on_codex_update(CodexChatState('owned', 'idle', 'failed', 'failed'))

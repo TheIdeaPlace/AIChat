@@ -1127,7 +1127,7 @@ def test_a_question_is_announced_and_the_chat_needs_you(frame, env):
     _asked(frame, elicitation_from("e1", FORM))
     assert env["spoken"][-1] == key_name(
         "Tools probe needs you. elicit-test asks: Where would you like to go, and for how "
-        "long?. Ctrl+Shift+A answers.")
+        "long? Ctrl+Shift+A answers.")
 
 
 def test_a_form_is_sent_with_what_was_entered(frame, env, monkeypatch):

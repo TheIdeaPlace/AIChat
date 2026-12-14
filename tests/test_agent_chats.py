@@ -440,6 +440,22 @@ def test_stop_stops_running_members_and_the_relay(tmp_path):
     assert w.saved.stop_reason == 'Stopped.'
 
 
+def test_status_ends_what_a_member_asks_once(tmp_path):
+    """"Claude is waiting for you: Claude asks: Which test?." had a full
+    stop after the question mark (0.6.7 bld12's acceptance test)."""
+    from thechatplace.claude_cli import PermissionRequest
+    w = Window(tmp_path, mode=MODE_AUTO, auto_setting=True)
+    w._runners['c1'] = SimpleNamespace(elapsed=lambda: 75.0)
+    w._pending['c1'] = [PermissionRequest('q1', 'AskUserQuestion', {'questions': [
+        {'question': 'Which test should run on every push?'}]})]
+    text = w._agent_status_text(w._open)
+    assert ('Claude is waiting for you: Claude asks: Which test should run on every push? '
+            'Codex is idle.') in text
+    w._pending['c1'] = [PermissionRequest('r1', 'Bash', {'command': 'git push'})]
+    assert ('Claude is waiting for you: Claude wants to run git push. Codex is idle.'
+            in w._agent_status_text(w._open))
+
+
 def test_status_says_who_is_doing_what_and_where_your_words_go(tmp_path):
     w = Window(tmp_path, mode=MODE_AUTO, auto_setting=True)
     w._runners['c1'] = SimpleNamespace(elapsed=lambda: 75.0)

@@ -65,6 +65,7 @@ from urllib.parse import urlsplit
 from . import platform_paths
 from .claude_cli import PermissionRequest, _decode, child_environment
 from .session_tools import SERVER_NAME as SESSION_TOOLS_SERVER
+from .ui_text import cut_line
 
 #: What each ``mcp_status`` status means, in words.
 STATUS_WORDS = {
@@ -1096,9 +1097,8 @@ class ElicitationRequest(PermissionRequest):
     def summary(self) -> str:
         if self.is_url:
             return f"{self.server_label} asks you to open a web page"
-        first = " ".join(self.message.split())
-        if len(first) > 120:
-            first = first[:117].rstrip() + "..."
+        # Cut at a word, with "…", as every other line cut short is.
+        first = cut_line(self.message, 120)
         return f"{self.server_label} asks: {first}" if first \
             else f"{self.server_label} asks you for information"
 

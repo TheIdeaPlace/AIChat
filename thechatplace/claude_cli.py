@@ -98,6 +98,7 @@ from .chat_options import ChatChoices, ChatOptions, choices_from_init
 from . import scheduled_waits as waits_policy
 from .scheduled_waits import WaitBook, Wait, WaitSlots
 from .transcript import compaction_text
+from .ui_text import end_sentence
 
 #: (value passed to --permission-mode, label shown in the New Session dialog)
 PERMISSION_MODES = [
@@ -968,7 +969,7 @@ class PermissionRequest:
         return self._shown(self._detail())
 
     def _detail(self) -> str:
-        lines = [self.summary() + "."]
+        lines = [end_sentence(self.summary())]
         # A Claude in Chrome description already is the summary; any other
         # (in words this doesn't know) is kept as the reason.
         if self.description and self.description not in lines[0] and not self._chrome_ask():

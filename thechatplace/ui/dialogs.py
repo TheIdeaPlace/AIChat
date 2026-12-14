@@ -6195,6 +6195,14 @@ class PromptsDialog(wx.Dialog):
         self.EndModal(wx.ID_OK)
 
 
+#: How long after the last letter typed in a Lists filter its "No code blocks
+#: match." is said: long enough that it follows the typing (a screen reader's
+#: echo of the letter, and the next letter of a word), short enough to feel
+#: like the answer to it. The app's only other wait on typing is New
+#: Session's folder check, 300 ms, which says nothing.
+NO_MATCH_SAY_MS = 500
+
+
 class ListsPage(wx.Panel):
     """One kind in Tools, Lists (#279): a filter, the list, the selected item
     to read in full, and what can be done with it. The items come from
@@ -6207,6 +6215,10 @@ class ListsPage(wx.Panel):
         self.title = lists.TITLES[category]
         self.items = []
         self.shown = []
+        #: "No code blocks match." waiting to be said, or said already, for
+        #: the filter as it stands (``_typed``).
+        self._no_match_timer = None
+        self._no_match_said = False
         sizer = wx.BoxSizer(wx.VERTICAL)
         sizer.Add(wx.StaticText(self, label="&Filter:"), 0, wx.LEFT | wx.TOP, 8)
         self.filter = wx.TextCtrl(self, style=wx.TE_PROCESS_ENTER)
@@ -6254,7 +6266,8 @@ class ListsPage(wx.Panel):
             row.Add(button, 0, wx.LEFT if index else 0, 6)
         sizer.Add(row, 0, wx.ALIGN_RIGHT | wx.TOP | wx.LEFT | wx.RIGHT, 8)
         self.SetSizer(sizer)
-        self.filter.Bind(wx.EVT_TEXT, lambda e: self.apply_filter())
+        self.filter.Bind(wx.EVT_TEXT, lambda e: self._typed())
+        self.Bind(wx.EVT_WINDOW_DESTROY, self._on_destroy)
         self.filter.Bind(wx.EVT_TEXT_ENTER, lambda e: self.activate())
         self.filter.Bind(wx.EVT_KEY_DOWN, self._on_filter_key)
         self.list.Bind(wx.EVT_LISTBOX, lambda e: self.show_selected())
@@ -6295,6 +6308,52 @@ class ListsPage(wx.Panel):
         # VoiceOver's name for the list; JAWS and NVDA read the label.
         set_accessible_name(self.list, label)
         self.show_selected()
+
+    def no_match(self) -> bool:
+        """The filter leaves nothing of a kind that has something."""
+        return bool(self.items) and not self.shown
+
+    def _typed(self):
+        """The filter box changed. When that takes the list from some
+        matches to none, its one line ("No code blocks match.") is said too:
+        it's in the list, which you aren't in while you type, so nothing told
+        you the word found nothing until you went there (0.6.7 bld12's
+        acceptance test). Said once, after a pause in the typing so it
+        follows the letters rather than talking over them, and not again
+        while the list stays empty; nothing is said when matches come back."""
+        matched = not self.no_match()
+        self.apply_filter()
+        if not self.no_match():
+            self._forget_no_match()
+        elif matched or self._no_match_timer is not None:
+            # Still typing: the pause starts again.
+            self._stop_no_match_timer()
+            self._no_match_said = False
+            self._no_match_timer = wx.CallLater(NO_MATCH_SAY_MS, self._say_no_match)
+
+    def _say_no_match(self):
+        if not self:
+            return  # the dialog closed first
+        self._no_match_timer = None
+        # Not for a kind you've since left: its list isn't the one in view.
+        if self._no_match_said or not self.no_match() or self.owner.current() is not self:
+            return
+        self._no_match_said = True
+        self.owner.feedback(f"No {lists.NOUNS[self.category]} match.")
+
+    def _stop_no_match_timer(self):
+        timer, self._no_match_timer = self._no_match_timer, None
+        if timer is not None:
+            timer.Stop()
+
+    def _forget_no_match(self):
+        self._stop_no_match_timer()
+        self._no_match_said = False
+
+    def _on_destroy(self, event):
+        if event.GetEventObject() is self:
+            self._stop_no_match_timer()  # nothing said into a closed dialog
+        event.Skip()
 
     def selected(self):
         index = self.list.GetSelection()
@@ -6526,6 +6585,13 @@ class ListsDialog(wx.Dialog):
     @property
     def category(self) -> str:
         return self.current().category
+
+    def Destroy(self):
+        # A "No … match." still waiting to be said isn't said into a closed
+        # dialog: the window itself goes a moment later, at idle time.
+        for page in self.pages:
+            page._forget_no_match()
+        return super().Destroy()
 
     def current(self) -> ListsPage:
         return self.pages[self._index]
