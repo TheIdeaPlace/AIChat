@@ -1,0 +1,86 @@
+name: TEMPORARY mac modal lab
+
+# Temporary: reproduces the macOS hang of
+# test_a_dialog_finished_under_another_closes_when_that_one_has, alone, under
+# load and late in a long run. Removed before the pull request is final.
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/mac-modal-lab.yml
+      - tests/test_ui_kept_page.py
+      - thechatplace/ui/dialogs.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-modal-lab-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lab:
+    name: lab (${{ matrix.case }})
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [alone, hog, late, late-hog]
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      TCP_MODAL_TRACE: "1.0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install
+        run: python -m pip install -r requirements-dev.txt
+      - name: CPU hog
+        if: contains(matrix.case, 'hog')
+        run: |
+          n=$(( $(sysctl -n hw.ncpu) + 2 ))
+          for i in $(seq 1 $n); do (yes > /dev/null &) ; done
+          echo "hogs: $n"
+      - name: The test, 40 separate processes
+        if: ${{ !contains(matrix.case, 'late') }}
+        run: |
+          ok=0; bad=0
+          for i in $(seq 1 40); do
+            if python -m pytest -q -s -p no:cacheprovider tests/test_ui_kept_page.py -k "finished_under or cancelled_while" > out.txt 2>&1; then
+              ok=$((ok+1))
+            else
+              bad=$((bad+1)); echo "--- failed try $i"; tail -80 out.txt
+            fi
+            grep -A16 "^SLOW" out.txt | head -40 || true
+          done
+          echo "SEPARATE PROCESSES case=${{ matrix.case }} ok=$ok bad=$bad"
+      - name: The test, 200 times in one process, 8 processes
+        if: ${{ !contains(matrix.case, 'late') }}
+        env:
+          TCP_MODAL_REPEAT: 100
+        run: |
+          ok=0; bad=0
+          for i in $(seq 1 8); do
+            if python -m pytest -q -s -p no:cacheprovider tests/test_ui_kept_page.py -k "finished_under" > out.txt 2>&1; then
+              ok=$((ok+1))
+            else
+              bad=$((bad+1)); echo "--- failed batch $i"; grep -B2 -A60 "^Stuck for" out.txt | head -120; tail -5 out.txt
+            fi
+            grep -c "^SLOW" out.txt || true
+            grep -A16 "^SLOW" out.txt | head -40 || true
+          done
+          echo "IN PROCESS case=${{ matrix.case }} ok=$ok bad=$bad"
+      - name: Late in a long run - after test_ui_hidden.py, 100 times
+        if: contains(matrix.case, 'late')
+        env:
+          TCP_MODAL_REPEAT: 50
+        run: |
+          python -m pytest -q -s -p no:cacheprovider tests/test_ui_hidden.py tests/test_ui_kept_page.py > out.txt 2>&1 || echo "EXIT $?"
+          grep -c "^SLOW" out.txt || true
+          grep -B2 -A60 "^Stuck for" out.txt | head -150 || true
+          grep -A16 "^SLOW" out.txt | head -120 || true
+          tail -8 out.txt
+          echo "LATE case=${{ matrix.case }} done"

@@ -6,7 +6,10 @@ left out (CI's machines can't draw WebView2 pages).
 """
 import contextlib
 import faulthandler
+import os
 import sys
+import threading
+import time
 
 import pytest
 import wx
@@ -215,22 +218,56 @@ def test_destroyed_under_another_dialog_its_loop_still_ends(app):
         frame.Destroy()
 
 
+class _Stages:
+    """What a test of nested modal dialogs has done so far, with times, so a
+    run that sticks says where: ``_or_fail_soon`` prints it."""
+
+    def __init__(self, what):
+        self.what = what
+        self.started = time.monotonic()
+        self.lines = []
+
+    def __call__(self, text):
+        self.lines.append(f"{time.monotonic() - self.started:8.3f}s {text}")
+
+    def report(self) -> str:
+        return f"{self.what}:\n  " + "\n  ".join(self.lines or ["nothing yet"])
+
+
 @contextlib.contextmanager
-def _or_fail_soon(capfd, seconds=30):
-    """A ShowModal that never returns ends the run in ``seconds``, with every
-    thread's stack on the real stderr, rather than sitting until the job's
-    time limit (how main went red, #894). The run's own hang reporter
-    (conftest, 300 seconds) is a thread's timer, not this one of
-    faulthandler's, which is used otherwise only after the last test."""
+def _or_fail_soon(capfd, stages, seconds=30):
+    """A ShowModal that never returns ends the run in ``seconds``, saying
+    which test and case it was, each stage it reached and every thread's
+    stack, on the real stderr, rather than sitting until the job's time limit
+    (how main went red, #894). A thread's timer, as the run's own hang
+    reporter is (conftest, 300 seconds): a thread stuck in native code
+    answers no signal."""
     with capfd.disabled():
-        faulthandler.dump_traceback_later(seconds, exit=True, file=sys.stderr)
+        err = sys.stderr
+
+        def give_up():
+            try:
+                err.write(f"\n\nStuck for {seconds} seconds: {stages.report()}\nEvery thread:\n")
+                err.flush()
+                faulthandler.dump_traceback(file=err, all_threads=True)
+                err.flush()
+            finally:
+                os._exit(1)
+
+        timer = threading.Timer(seconds, give_up)
+        timer.daemon = True
+        timer.start()
         try:
             yield
         finally:
-            faulthandler.cancel_dump_traceback_later()
+            timer.cancel()
+            if os.environ.get("TCP_MODAL_TRACE") and time.monotonic() - stages.started > float(
+                    os.environ["TCP_MODAL_TRACE"]):
+                err.write(f"\nSLOW {stages.report()}\n")
+                err.flush()
 
 
-def _dialog_under_another(frame, finish, when, capfd, after=None):
+def _dialog_under_another(frame, finish, when, capfd, after=None, what=""):
     """Show a wx dialog modally, open another over it (from CallAfter), and
     call ``finish(first, loop)``, as work finishing in the background does:
     ``loop`` is the first dialog's own event loop (``running_loop`` taken in
@@ -243,36 +280,54 @@ def _dialog_under_another(frame, finish, when, capfd, after=None):
     first = wx.Dialog(frame, title="First")
     over = wx.Dialog(frame, title="Over it")
     seen = {}
+    stage = _Stages(f"{what or 'a dialog under another'} [{when}]")
+
+    def state():
+        return (f"over shown={over.IsShown()} modal={over.IsModal()}, "
+                f"first shown={first.IsShown()} modal={first.IsModal()}, "
+                f"first's loop running={dialogs.running_loop() == seen.get('loop')}")
 
     def finishing():
+        stage(f"finish called ({state()})")
         seen["over_shown"] = over.IsShown()
         seen["loop_is_firsts"] = dialogs.running_loop() == seen["loop"]
         finish(first, seen["loop"])
         seen["first_modal_after_finish"] = first.IsModal()
+        stage(f"finish returned ({state()})")
 
     def while_open():
+        stage(f"timer 1 fired, while_open ({state()})")
         if when == "open":
             finishing()
         wx.CallLater(50, closing)
+        stage("timer 2 (closing) scheduled")
 
     def closing():
+        stage(f"timer 2 fired, closing: over.EndModal next ({state()})")
         over.EndModal(wx.ID_OK)
+        stage(f"over.EndModal returned ({state()})")
         if when == "closing":
             finishing()
 
     def open_over():
         seen["loop"] = dialogs.running_loop()
+        stage(f"open_over, in first's loop ({state()})")
         wx.CallLater(50, while_open)
+        stage("timer 1 (while_open) scheduled; over.ShowModal next")
         over.ShowModal()
+        stage(f"over.ShowModal returned ({state()})")
         seen["first_modal_as_over_returned"] = first.IsModal()
         seen["loop_back"] = dialogs.running_loop() == seen["loop"]
         if after is not None:
             after(first)
+            stage(f"after(first) returned ({state()})")
 
     wx.CallAfter(open_over)
     try:
-        with _or_fail_soon(capfd):
+        with _or_fail_soon(capfd, stage):
+            stage("first.ShowModal next")
             result = first.ShowModal()
+            stage(f"first.ShowModal returned {result}")
             seen["modal_as_it_returned"] = first.IsModal()
             if after is not None:
                 # Long enough for a look again that was still to come.
@@ -285,9 +340,10 @@ def _dialog_under_another(frame, finish, when, capfd, after=None):
     return seen, result
 
 
+@pytest.mark.parametrize("again", range(int(os.environ.get("TCP_MODAL_REPEAT", "1"))))  # LAB
 @pytest.mark.parametrize("when", ["open", "closing"])
 def test_a_dialog_finished_under_another_closes_when_that_one_has(app, monkeypatch, capfd,
-                                                                 when):
+                                                                 when, again):
     """New Session's worktree made while More Options is open over it, a
     clone or a sound download done under a dialog that arrived meanwhile:
     it waits, and closes with its result once its own event loop is the
@@ -305,7 +361,7 @@ def test_a_dialog_finished_under_another_closes_when_that_one_has(app, monkeypat
     try:
         seen, result = _dialog_under_another(
             frame, lambda first, loop: dialogs._end_modal_on_top(first, wx.ID_OK, loop), when,
-            capfd)
+            capfd, what="a dialog finished under another")
         assert seen["loop"] is not None
         # As it finished another loop was running, so it wasn't ended: not
         # then, and not before the dialog over it had returned.
@@ -334,7 +390,8 @@ def test_a_dialog_cancelled_while_it_waited_is_not_ended_again(app, monkeypatch,
     try:
         seen, result = _dialog_under_another(
             frame, lambda first, loop: dialogs._end_modal_on_top(first, wx.ID_OK, loop), "closing",
-            capfd, after=lambda first: first.EndModal(wx.ID_CANCEL))
+            capfd, after=lambda first: first.EndModal(wx.ID_CANCEL),
+            what="a dialog cancelled while it waited")
         assert result == wx.ID_CANCEL
         assert seen["first_modal_after_finish"] is True  # it did wait
         assert seen["modal_as_it_returned"] is False
