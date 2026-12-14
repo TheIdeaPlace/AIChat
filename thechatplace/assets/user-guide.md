@@ -3679,7 +3679,7 @@ chat in The Chat Place. Arrow down for the others:
 What was copied is said, such as "Copied a Markdown link to Fix the build, to open it in The
 Chat Place." Escape copies nothing. For a Codex or Copilot chat, Copy Session Link says it isn't
 available yet. Like anything you copy in The Chat Place, the link is still on the clipboard
-after The Chat Place closes.
+after The Chat Place closes (on Linux, only if your desktop runs a clipboard manager).
 
 **Following one.** A link that starts `thechatplace://session/` opens The Chat Place, or brings
 it forward if it's running, with that chat selected and its messages loaded, and you in the

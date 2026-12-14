@@ -4224,7 +4224,9 @@ def test_a_find_box_opens_with_its_old_word_selected(frame, env, monkeypatch):
     """0.6.7 bld12's acceptance test: Find Sessions opened again on "radar"
     with nothing selected, so "loop" typed there made "loopradar". Windows'
     own Find boxes select the old word, so typing replaces it. All three
-    Find boxes, which are one dialog."""
+    Find boxes, which are one dialog. On Windows only Find Sessions fails
+    this without the change (its prompt is wider than the box, and the
+    resize drops the selection a new box has); the other two pass either way."""
     seen = _find_boxes_as_they_open(monkeypatch)
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
     frame.on_find()
@@ -4243,8 +4245,35 @@ def test_a_find_box_opens_with_its_old_word_selected(frame, env, monkeypatch):
     frame._find_all_text = "needle"
     frame.on_find_all()
     assert seen[-1] == ("Find in All Sessions", "needle", (0, 6))
-    # The second look, made once the dialog is up, finds it closed and does nothing.
-    pump(lambda: True)
+
+
+def test_a_find_box_is_selected_once_and_never_after_youve_typed(frame, env, monkeypatch):
+    """Keys pressed straight after Ctrl+F are in the box before anything
+    queued for later could run: selecting then would have the next letter
+    replace what you'd typed ("l" over "radar", then "oop" over "l"). The box
+    is selected once, before the dialog is shown, and not again."""
+    seen = []
+
+    class Entry(wx.TextEntryDialog):
+        def ShowModal(self):
+            box = next(c for c in self.GetChildren() if isinstance(c, wx.TextCtrl))
+            asked = []
+            box.SetValue("l")  # typed over the selected word
+            box.SelectAll = lambda: asked.append(box.GetValue())
+            wx.GetApp().ProcessPendingEvents()  # the dialog is up: anything queued runs
+            seen.append((box.GetValue(), asked, tuple(box.GetSelection())))
+            return wx.ID_CANCEL
+    monkeypatch.setattr(wx, "TextEntryDialog", Entry)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
+    frame._set_session_search("radar")
+    wx.GetApp().ProcessPendingEvents()
+    frame.on_find()
+    assert seen[-1][:2] == ("l", [])
+    if sys.platform != "darwin":  # where a box never shown says where its caret is
+        assert seen[-1][2] != (0, 1)
+    # Nor is anything left queued that would look at a closed dialog.
+    import inspect
+    assert "CallAfter" not in inspect.getsource(type(frame)._ask_text)
 
 
 def test_find_changes_the_rows_before_its_dialog_closes(frame, env, monkeypatch):

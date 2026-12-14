@@ -50,20 +50,26 @@ def copy_text(text: str) -> bool:
     return copied
 
 
-def keep_after_quit() -> None:
+def keep_after_quit(window=None) -> None:
     """Called once as the app quits: what was copied stays on the clipboard
-    (Linux; Windows did it at each copy and a Mac needs nothing)."""
+    (Linux; Windows did it at each copy and a Mac needs nothing).
+    ``window``: the app's window, hidden first if there is a flush to do, so
+    keys pressed while GTK waits on the clipboard manager don't reach a
+    window whose chats are already closed."""
     global _owed
     if _owed:
         _owed = False
+        if window is not None:
+            window.Hide()
         _flush(wx.TheClipboard)
 
 
-def _flush(clipboard) -> None:
-    # After Close: GTK can only flush a closed clipboard, and on Windows
-    # Open and Close mean nothing to OLE's clipboard. Its answer isn't the
-    # copy's: the text is on the clipboard either way.
+def _flush(clipboard) -> bool:
+    """Whether the clipboard says it kept the text. After Close: GTK can
+    only flush a closed clipboard, and on Windows Open and Close mean nothing
+    to OLE's clipboard. Its answer isn't the copy's: the text is on the
+    clipboard either way."""
     try:
-        clipboard.Flush()
+        return bool(clipboard.Flush())
     except Exception:  # noqa: BLE001 - keeping it is a nicety, never a failed copy
-        pass
+        return False

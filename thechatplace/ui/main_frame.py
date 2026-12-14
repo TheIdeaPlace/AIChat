@@ -8476,21 +8476,20 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
 
         A box that opens with text in it (the word you last looked for) has
         all of it selected, as Windows' own Find boxes do, so typing puts the
-        new word in its place: Find Sessions opened on "radar" with nothing
-        selected, and "loop" typed there made "loopradar" (0.6.7 bld12's
-        acceptance test). The same for all three Find boxes."""
+        new word in its place. On Windows a new text box with text in it is
+        selected already, but loses that when it's resized: the dialog makes
+        its box 300 pixels wide and then as wide as its prompt, and Find
+        Sessions' prompt is the one wider than that. So Find in Messages and
+        Find in All Sessions opened selected and Find Sessions didn't: "loop"
+        typed there over "radar" made "loopradar" (0.6.7 bld12's acceptance
+        test; measured in the test VM, where nothing changed the selection
+        once the dialog was made). Selected here, after the dialog has laid
+        itself out and before it's shown, so it's selected when focus arrives
+        and nothing is done later that could select what you've typed."""
         dialog = wx.TextEntryDialog(self, prompt, title, value)
         box = next((c for c in dialog.GetChildren() if isinstance(c, wx.TextCtrl)), None)
         if value and box is not None:
-            def select_all():
-                # Only if it isn't already, so nothing is read a second time.
-                if dialog and box and box.GetSelection() != (0, box.GetLastPosition()):
-                    box.SelectAll()
-            # Now, so it's selected when focus arrives and a screen reader
-            # reads it so; and once more when the dialog is up, in case
-            # showing it put the caret back at the start.
-            select_all()
-            wx.CallAfter(select_all)
+            box.SelectAll()
         if on_ok is not None:
             def ok(event):
                 # From the box itself: wx's own OK handler, which copies the
@@ -9912,8 +9911,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return
         self._end_waiting_chats_for_update()
         speaker.stop()
-        clipboard.keep_after_quit()  # applying exits without closing the window
+        shown = self.IsShown()
+        clipboard.keep_after_quit(self)  # applying exits without closing the window
         if not self.updates.apply_and_restart():
+            if shown and not self.IsShown():
+                self.Show()  # hidden for the clipboard's wait (Linux), and still here
             self._restart_timers()
             self._say("Couldn't install the update. It will be tried again the next time "
                       "The Chat Place starts.", force=True)
@@ -10968,7 +10970,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._close_session_tools()
         self._close_providers()
         self._forget_long_messages()  # no turn of this run will read them now (#625)
-        clipboard.keep_after_quit()  # what was copied outlives the app (Linux; see there)
+        clipboard.keep_after_quit(self)  # what was copied outlives the app (Linux; see there)
         event.Skip()
 
     def _close_providers(self):
