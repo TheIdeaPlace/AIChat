@@ -1953,21 +1953,18 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   message saying the build is ready". To reach one on another computer, both sessions need
   Remote Control on. A message from another session shows in the messages list as **From** and the
   session's name ("From Mac Hub: ..."), not as something you typed, and it's announced in
-  any open session ("<chat>: message from Mac Hub", then the message). One that starts a turn is
-  a user record with `origin.kind` "peer" in the transcript (Claude Code 2.1.333; older versions
-  wrote the `<cross-session-message>` wrapper alone), and one that arrives mid-turn is an
-  attachment; `transcript.py` reads all three. Other sessions reach a Chat Place session by its
-  title, which stays the
+  any open session ("<chat>: message from Mac Hub", then the message). Other sessions reach a
+  Chat Place session by its title, which stays the
   same every turn, so rename it to something they can find. On Remote Control its name has
   "(The Chat Place)" after its title, and it keeps the name it first had there. A Chat Place
   session can take a message during one of its turns. After a turn it stays online with
   Remote Control on (above; 3 hours at first), unless too many chats are kept open. Once it's
   offline, a message sent to it may not reach it, and an answer to a message it sent is turned
   away. A message from another session to one that's only online between turns reaches it and
-  starts a turn there (checked with Claude Code 2.1.333), said as a message from that session
-  and answered as any reply, not as one "over Remote Control"; the answer gets back only if the
-  session that asked is online too. A chat on another computer can't be read from here; only
-  what its Claude sends back.
+  starts a turn there (checked with Claude Code 2.1.333). It shows as From and the session's
+  name, and is announced when that chat is open. The answer gets back only if the session that
+  asked is online too. A chat on another computer can't be read from here; only what its Claude
+  sends back.
 
 ### What AI knows about you
 

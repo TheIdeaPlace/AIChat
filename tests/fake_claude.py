@@ -308,6 +308,8 @@ if mode == "remote":
     # the message's body, and Claude Code's own lines around the
     # cross-session-message wrapper. FAKE_CLAUDE_REMOTE_ORIGIN=<kind> gives
     # the message some other origin, one The Chat Place doesn't know.
+    # FAKE_CLAUDE_REMOTE_SIGNAL=<path>: message N waits (after its seconds)
+    # until the file <path>.N exists, so a test chooses the moment.
     # A message sent from
     # the host is answered as a turn of its own; with
     # FAKE_CLAUDE_FOLLOW_LIFECYCLE=1 it comes with a command_lifecycle too,
@@ -340,6 +342,9 @@ if mode == "remote":
     def remote():
         for number in range(1, int(os.environ.get("FAKE_CLAUDE_REMOTES", "1")) + 1):
             time.sleep(float(remote_after))
+            signal = os.environ.get("FAKE_CLAUDE_REMOTE_SIGNAL")
+            while signal and not os.path.exists(f"{signal}.{number}"):
+                time.sleep(0.02)  # the test says when, so nothing races it
             command = f"remote-{number}"
             first_no_idle = remote_order == "no-idle" and number == 1
             out(type="command_lifecycle", command_uuid=command, state="queued",

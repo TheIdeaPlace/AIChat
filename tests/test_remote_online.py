@@ -37,8 +37,11 @@ class Run:
         self.clock = [at(NOW)]
         monkeypatch.setattr(sw, "wall_clock", lambda: self.clock[0])
         self.log = tmp_path / "fake.log"
+        self.signal = tmp_path / "remote-signal"
         variables = {"FAKE_CLAUDE_LOG": str(self.log), "FAKE_CLAUDE_MODE": "remote",
                      "FAKE_CLAUDE_RC": "1", **env}
+        if variables.pop("signalled", False):
+            variables["FAKE_CLAUDE_REMOTE_SIGNAL"] = str(self.signal)
         self.events = []
         self.changed = threading.Condition()
         self.slots = slots if slots is not None else WaitSlots(lambda: limit)
@@ -75,6 +78,11 @@ class Run:
 
     def waiting(self):
         return [e for e in self.events if e.kind == "waiting"]
+
+    def send_remote(self, number=1):
+        """Let fake_claude.py's message ``number`` come now
+        (FAKE_CLAUDE_REMOTE_SIGNAL)."""
+        (self.signal.parent / f"{self.signal.name}.{number}").write_text("go")
 
     def online(self):
         self.wait_for(lambda events: self.runner.waiting_for_waits
@@ -163,6 +171,10 @@ def test_a_message_from_another_chat_is_said_as_one_not_as_remote_control(tmp_pa
     # a reply like any other: not one "over Remote Control".
     assert (second.text, third.text) == ("Remote reply 1", "Remote reply 2")
     assert "woke" not in second.data and "woke" not in third.data
+    # Marked as an answer to another chat's message, for a chat that's a
+    # member of an agent conversation: nobody there asked for it.
+    assert (second.data["peer"], third.data["peer"]) == ("Check B", "Check B")
+    assert "peer" not in first.data
     peers = [e for e in run.events if e.kind == "peer"]
     assert [(e.text, e.data) for e in peers] == [
         ("Peer message 1", {"sender": "Check B"}), ("Peer message 2", {"sender": "Check B"})]
@@ -224,15 +236,78 @@ def test_each_turn_in_a_chat_kept_online_is_timed_from_its_own_start(tmp_path, m
 
 def test_a_turn_a_message_from_elsewhere_starts_is_timed_from_its_start(tmp_path, monkeypatch):
     ticks = [100.0]
-    run = Run(tmp_path, monkeypatch, clock=lambda: ticks[0], FAKE_CLAUDE_REMOTE="0.3")
+    run = Run(tmp_path, monkeypatch, clock=lambda: ticks[0], FAKE_CLAUDE_REMOTE="0",
+              signalled=True)
     run.online()
+    assert run.runner.started_at == 100.0
     ticks[0] = 500.0
+    run.send_remote()  # only now: the clock can't be read too early
     run.wait_for(lambda events: any(e.kind == "woke" for e in events))
     assert run.runner.started_at == 500.0 and run.runner.elapsed() == 0.0
+    assert run.runner.now() == 500.0
     run.wait_for(lambda events: len([e for e in events if e.kind == "waiting"]) == 2)
     run.online()
     run.runner.cancel()
     run.done()
+
+
+def test_stop_then_a_message_waking_the_chat_still_ends_as_stop_said(tmp_path, monkeypatch):
+    """Stop found the chat idle and said so. A turn that starts between
+    that and the process's end can't make the end a failed turn: what was
+    said and how it ends agree."""
+    run = Run(tmp_path, monkeypatch)
+    run.online()
+    kill = run.runner._kill
+
+    def woken_first():
+        run.runner._turn_starts()  # the reader thread, after Stop's flag
+        kill()
+    monkeypatch.setattr(run.runner, "_kill", woken_first)
+    run.runner.cancel()
+    assert run.runner.idle_end  # what the window reads for its words
+    final = run.done()
+    assert final.kind == "finished" and final.data == {"after_background": True,
+                                                       "idle_end": True}
+    assert run.runner.idle_end
+
+
+def test_a_message_that_woke_the_chat_before_stop_is_a_turn_stopped(tmp_path, monkeypatch):
+    """The other order: the turn had really started when Stop reached the
+    runner, so it's stopped as any turn is, and Stop says "Stopping."."""
+    run = Run(tmp_path, monkeypatch)
+    run.online()
+    with run.runner._lock:  # as the reader does for "running" and "woke"
+        run.runner._turn_starts()
+        run.runner.waiting_for_waits = False
+    run.runner.cancel()
+    assert not run.runner.idle_end
+    final = run.done()
+    assert final.kind == "failed" and final.text == "Stopped." and not run.runner.idle_end
+
+
+def test_a_chat_not_on_remote_control_woken_by_another_chat_says_so(tmp_path, monkeypatch):
+    """A message from another chat needs no Remote Control, so it may wake a
+    chat the runner doesn't take a lifecycle as a message for (one kept
+    open only for a check). Here that's a chat whose Remote Control stopped
+    answering as on. The turn is timed from its start, the message is said
+    as another chat's, and its reply is an ordinary reply, never silent."""
+    ticks = [100.0]
+    run = Run(tmp_path, monkeypatch, clock=lambda: ticks[0], FAKE_CLAUDE_REMOTE="0",
+              signalled=True, FAKE_CLAUDE_REMOTE_FROM="Check B " + "x" * 200)
+    run.online()
+    with run.runner._lock:
+        run.runner._rc_online = False
+    ticks[0] = 700.0
+    run.send_remote()
+    final = run.done()
+    assert run.count("woke") == 0          # not taken as one from claude.ai
+    [peer] = [e for e in run.events if e.kind == "peer"]
+    assert peer.text == "Peer message 1"
+    # The name is another session's words: cut, in what's kept and shown.
+    assert len(peer.data["sender"]) == 100 and peer.data["sender"].startswith("Check B x")
+    assert run.runner.started_at == 700.0
+    assert (final.kind, final.text) == ("finished", "Remote reply 1")
+    assert "woke" not in final.data and final.data["peer"] == peer.data["sender"]
 
 
 def test_each_turn_counts_the_hours_again(tmp_path, monkeypatch):

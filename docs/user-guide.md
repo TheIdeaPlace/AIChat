@@ -3771,12 +3771,13 @@ example. To reach a chat on another computer, both chats need Remote Control on 
 Remote Control), and the other computer has to be awake.
 
 - **A message from another chat shows as "From"** and that chat's name, not as something you
-  typed, and it's announced: the chat's title, "message from", the other chat's name, then the
-  message. One that arrives while Claude is working shows up when it does.
+  typed, and it's announced when that chat is open: the chat's title, "message from", the
+  other chat's name, then the message. One that arrives while Claude is working shows up when
+  it does.
 - **A message to a chat that's online starts a turn.** A chat started here stays online after
   its turn with Remote Control on, for 3 hours at first, unless too many chats are kept open
-  (see Remote Control, above). A message another chat sends it then starts a turn, and Claude's
-  answer is announced like any reply.
+  (see Remote Control, above). A message another chat sends it then reaches it and starts a
+  turn.
 - **A message may not reach a chat that's offline.** A chat started here is running while
   Claude is working in it, and while it's online. An answer to a message your chat sent is
   turned away if your chat has gone offline by then: for the answer to get back, the chat that

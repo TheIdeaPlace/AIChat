@@ -367,9 +367,11 @@ _ANY_TAG = re.compile(r"</?[A-Za-z][A-Za-z0-9_-]*>")
 _INTERRUPT = re.compile(r"^\[Request interrupted by user[^\]]*\]", re.IGNORECASE)
 _CROSS_SESSION = re.compile(r"^\s*<cross-session-message\b([^>]*)>(.*?)(?:</cross-session-message>\s*)?$",
                             re.DOTALL)
-#: The wrapper with Claude Code's own lines around it (2.1.333).
+#: The wrapper with Claude Code's own lines around it (2.1.333). Up to the
+#: last closing tag, as the wrapper alone is read: a message that quotes the
+#: tag, or holds another, isn't cut at the first.
 _CROSS_SESSION_INSIDE = re.compile(
-    r"<cross-session-message\b([^>]*)>(.*?)</cross-session-message>", re.DOTALL)
+    r"<cross-session-message\b([^>]*)>(.*)</cross-session-message>", re.DOTALL)
 _ATTRIBUTE = re.compile(r'([A-Za-z][A-Za-z0-9_-]*)="([^"]*)"')
 
 # Tool input fields worth naming in a one-line activity summary, in order.

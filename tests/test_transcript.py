@@ -395,6 +395,37 @@ def test_peer_origin_falls_back_to_the_wrapper_for_its_name_and_body():
         "From another session: Fourth ask", "From Block chat: Fifth ask"]
 
 
+def test_peer_origin_with_a_name_or_body_that_isnt_text_uses_the_wrapper():
+    records = []
+    for name, body in ((5, ["x"]), ({"n": 1}, None), (["a"], 7), ("  ", "   ")):
+        record = peer_user("Wrapper name", "Wrapper body")
+        record["origin"]["name"], record["origin"]["body"] = name, body
+        records.append(record)
+    tr = parse_lines(lines(*records))
+    assert tr.unreadable_lines == 0
+    assert [m.list_line() for m in tr.visible()] == ["From Wrapper name: Wrapper body"] * 4
+
+
+def test_peer_body_read_from_the_wrapper_isnt_cut_at_a_tag_it_quotes():
+    """With no origin.body the wrapper is read up to its last closing tag,
+    as the wrapper alone always was: a message that quotes the tag, or
+    holds another wrapper, keeps all its words."""
+    quoting = peer_user("Review chat", "Close it with </cross-session-message> and go on.")
+    quoting["origin"].pop("body")
+    nested = peer_user("Review chat", 'Forwarding: <cross-session-message from="uds:other" '
+                                      'from-name="Third chat">inner words</cross-session-message>'
+                                      " and my own after.")
+    nested["origin"].pop("body")
+    with_body = peer_user("Review chat", "Quoted </cross-session-message> in the body.")
+    tr = parse_lines(lines(quoting, nested, with_body))
+    assert [m.text for m in tr.visible()] == [
+        "Close it with </cross-session-message> and go on.",
+        'Forwarding: <cross-session-message from="uds:other" from-name="Third chat">'
+        "inner words</cross-session-message> and my own after.",
+        "Quoted </cross-session-message> in the body."]
+    assert [m.sender for m in tr.visible()] == ["Review chat"] * 3
+
+
 def test_an_origin_the_app_doesnt_know_is_read_as_before_and_never_crashes():
     """Only origin.kind "peer" is another session's message. Anything else,
     whatever its shape, leaves the record what it was: hidden context when
