@@ -4025,8 +4025,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             lines = [f"Error: couldn't list this session's properties ({exc})"]
         membership = self._agent_membership(info)
         if membership is not None:
+            # With what kind of chat it is, not after everything else (#885).
             conversation, member = membership
-            lines.append(f"Agent conversation: {conversation.title}, as {member.name}.")
+            after = next((i + 1 for i, line in enumerate(lines) if line.startswith("Kind: ")),
+                         len(lines))
+            lines.insert(after, f"Agent conversation: {conversation.title}, as {member.name}.")
         lines = properties.with_branch_facts(lines, branch_facts)
         self._show_properties(f"Properties of {info.title or 'Untitled session'}", lines,
                               returning_to, codex_info=info if info.provider in ('codex', 'codex-api') else None)
@@ -5402,10 +5405,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         selected = self._agent_setting_target(selected, "model")
         if selected is None:
             return
-        if selected is not None and selected.provider in ('codex', 'codex-api'):
+        if selected.provider in ('codex', 'codex-api'):
             self._change_codex_settings(selected, 'model')
             return
-        if selected is not None and selected.provider == "copilot":
+        if selected.provider == "copilot":
             self._change_copilot_model(selected)
             return
         found = self._own_for_setting("model", selected)
@@ -5597,7 +5600,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         selected = self._agent_setting_target(self._selected_session(), "effort")
         if selected is None:
             return
-        if selected is not None and selected.provider in ('codex', 'codex-api'):
+        if selected.provider in ('codex', 'codex-api'):
             self._change_codex_settings(selected, 'effort')
             return
         found = self._own_for_setting("effort", selected)
@@ -8710,6 +8713,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         visible = self._visible_messages()
         row = self._row_of_message(match.index, match.message_key)
         where = f"Loaded {match.title}. " if loaded else ""
+        if loaded:
+            own_chat = self._agent_own_chat_sentence(self._open)  # as any load says (#885)
+            where = (own_chat + " " if own_chat else "") + where
         if row is None or row >= self.chat_list.GetCount():
             count = sum(1 for m in visible if m.kind not in TAIL_KINDS)
             self._feedback(f"{where}{count} message{('s' if count != 1 else '')}. The message found isn't in the list now; if it was a tool call, {key_name(your_key('Ctrl+T'))} shows them.")

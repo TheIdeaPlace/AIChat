@@ -315,7 +315,10 @@ class CodexChats(SoundHost, CodexExtras):
         state = self._codex_states.get(info.key)
         models = tuple(getattr(state, 'models', ()) or ())
         if not models and not prepared and self._agent_membership(info) is not None:
+            # Asked for from its agent conversation (#885): the chat may not
+            # be open in Copilot yet, and opening it can take a while.
             mark = self._codex_mark()
+            self._feedback("Getting Copilot's models.")
 
             def ready(result, error):
                 if error:
@@ -329,8 +332,6 @@ class CodexChats(SoundHost, CodexExtras):
 
             self._codex_work(lambda: self.sessions.owned_action('prepare', record), ready)
             return
-        if not models and prepared:
-            models = self._copilot_models()
         if not models:
             self._feedback(f"{info.title} isn't open in Copilot yet, so its models aren't known. "
                            "Select it, wait until it's ready, then change its model.")

@@ -19939,11 +19939,13 @@ def test_agent_members_announce_location_and_offer_whole_conversation(frame, env
     monkeypatch.setattr(frame, "_show_properties", lambda title, lines, *a, **k: shown.extend(lines))
     frame.on_properties()
     assert pump(lambda: "Agent conversation: Fix 247, as Claude 1." in shown)
+    # With what kind of chat it is, near the top.
+    assert shown[shown.index("Agent conversation: Fix 247, as Claude 1.") - 1].startswith("Kind: ")
     frame.on_agent_members()
     assert asked[-1] == (
         "Members: Fix 247", "Go to the whole conversation, or another member's own chat?",
         ["The whole conversation: Fix 247", "Claude 1: Builder (you're here), role: Build",
-         "Claude 2: Hub probe, role: Review"], 0)
+         "Claude 2: Hub probe, role: Review"], None)
     assert pump(lambda: frame._chat_loaded and frame._open.key == conversation.key)
     assert frame._list_keys[frame.session_list.GetSelection()] == conversation.key
 
@@ -19971,7 +19973,8 @@ def test_agent_setting_question_changes_chosen_claude(frame, env, monkeypatch, p
     assert asked[0][0:2] == (f"Change {what.title()}: Fix 247", f"{what.title()} for which agent?")
     assert asked[0][2] == [
         "Claude 1: Builder, now " + ("Sonnet, high" if what == "model" else "high"),
-        "Claude 2: Hub probe, now not known"]
+        "Claude 2: Hub probe, now " + ("the default model, the default effort" if what == "model"
+                                       else "the default effort")]
     assert getattr(frame.store.get("own-2"), what) == ("haiku" if what == "model" else "low")
     assert getattr(frame.store.get("own-1"), what) == ""
     assert "Builder" in env["feedback"][-1]
@@ -20073,9 +20076,9 @@ def test_agent_setting_three_providers_and_properties(frame, env, monkeypatch):
     assert asked[1][1][1] == "Codex: Synthetic review, now high"
     assert [(info.key, what) for info, what in reached] == [("codex:cx-885", "model"), ("codex:cx-885", "effort")]
     rows = frame._agent_properties(frame._open)
-    assert "Claude 1: not known, effort not known" in rows
+    assert "Claude 1: the default model, the default effort" in rows
     assert "Codex: gpt-test, effort high" in rows
-    assert "Copilot: not known" in rows
+    assert "Copilot: not known" in rows  # Copilot hasn't reported on this chat
     # Only one agent has effort now; its question is skipped.
     conversation.members = conversation.members[1:]
     frame.agents.put(conversation)
@@ -20114,8 +20117,147 @@ def test_copilot_model_from_conversation_prepares_without_leaving(frame, env, mo
     else:
         assert pump(lambda: len(calls) == 2 and "now uses Test model" in env["feedback"][-1])
         assert calls == [("prepare", "cp-885", ()), ("set_model", "cp-885", ("test",))]
+        assert "Getting Copilot's models." in env["feedback"]  # said before the wait
     assert frame._open.key == conversation.key
     frame._codex_states.clear()
+
+
+def test_copilot_member_with_no_models_after_preparing_says_so(frame, env, monkeypatch):
+    """Never the list for a new chat, which isn't this chat's."""
+    conversation = _agent_three_providers(frame, env)
+    conversation.members = conversation.members[2:]
+    frame.agents.put(conversation)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+    monkeypatch.setattr(frame, "_can_edit", lambda info: True)
+    calls = []
+    monkeypatch.setattr(frame.sessions, "owned_action",
+                        lambda what, record, *args: calls.append(what))
+    monkeypatch.setattr(frame, "_copilot_models", lambda: (("new", "A new chat's model"),))
+    monkeypatch.setattr(frame, "_change_setting", lambda *a, **k: pytest.fail("no list to show"))
+    frame.on_change_model()
+    assert pump(lambda: "isn't open in Copilot yet" in env["feedback"][-1])
+    assert calls == ["prepare"]
+    assert "Getting Copilot's models." in env["feedback"]
+
+
+def test_agent_settings_are_said_as_the_app_says_them(frame, env):
+    from thechatplace.providers.copilot_runtime import CopilotChatState
+    conversation = _agent_three_providers(frame, env)
+    claude, codex, copilot = conversation.members
+    said = frame._agent_setting
+    # Claude: nothing chosen is the default, and an effort by its name.
+    assert said(claude, "model") == "the default model, the default effort"
+    frame.store.update("own-2", effort="xhigh")
+    assert said(claude, "model") == "the default model, extra high"
+    assert said(claude, "effort") == "extra high"
+    assert said(claude, "model", properties=True) == "the default model, effort extra high"
+    # Codex: the model chosen, never the one last used.
+    frame.store.update("cx-885", provider="codex", provider_options={"effort": "xhigh"})
+    assert said(codex, "model") == "Codex's default, extra high"
+    frame.store.update("cx-885", provider="codex", provider_options={})
+    assert said(codex, "model") == "Codex's default, Codex's default effort"
+    assert said(codex, "effort") == "Codex's default"
+    # Copilot: a model only; its own until one is chosen.
+    assert said(copilot, "model") == "not known"
+    frame._codex_states[copilot.key] = CopilotChatState(
+        "cp-885", "idle", model="", models=(("test", "Test model"),))
+    assert said(copilot, "model") == "Copilot's own"
+    frame._codex_states[copilot.key] = CopilotChatState(
+        "cp-885", "idle", model="test", models=(("test", "Test model"),))
+    assert said(copilot, "model", properties=True) == "Test model"
+    frame._codex_states.clear()
+    # A chat that's gone is the one thing the app can't say.
+    frame.store.remove("own-2")
+    assert said(claude, "model") == "not known"
+    assert said(claude, "effort") == "not known"
+
+
+def test_codex_model_list_opens_after_the_which_agent_question(frame, env, monkeypatch):
+    """The real question and the real Codex path, with no stand-in for where
+    the focus is: the model list must open, not "you've moved on" (#885)."""
+    from thechatplace.providers.codex_models import CodexModel
+    _agent_three_providers(frame, env)
+    monkeypatch.setattr(frame.sessions, "model_choices", lambda provider: (
+        CodexModel("gpt-test", "GPT Test", ("high",), "high", True),), raising=False)
+    shown = []
+
+    def modal(dialog):
+        shown.append(dialog.GetTitle())
+        if len(shown) == 1:
+            dialog.SetSelection(1)  # Codex
+            return wx.ID_OK
+        return wx.ID_CANCEL
+
+    monkeypatch.setattr(wx.SingleChoiceDialog, "ShowModal", modal)
+    frame.on_change_model()
+    assert pump(lambda: len(shown) == 2), env["feedback"][-3:]
+    assert shown == ["Change Model: Fix 247", "Change Model"]
+    assert not any("moved on" in text for text in env["feedback"])
+
+
+def test_which_agent_question_puts_the_focus_back_before_the_next_list(frame, env, monkeypatch):
+    """GTK and macOS give the focus back a moment after a dialog closes, and
+    the Codex and Copilot lists open only if it's where it was when they were
+    asked for. So the question puts it back itself (#885)."""
+    _agent_three_providers(frame, env)
+    focus = {"on": frame.reply_text}
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: focus["on"]))
+    monkeypatch.setattr(frame.reply_text, "SetFocus", lambda: focus.update(on=frame.reply_text))
+
+    def choose(title, prompt, choices, **_):
+        focus["on"] = None  # the question has closed, and the focus isn't back yet
+        return 1
+
+    monkeypatch.setattr(frame, "_choose", choose)
+    marks = []
+    monkeypatch.setattr(frame, "_change_codex_settings",
+                        lambda info, what: marks.append(frame._codex_mark()[0]))
+    frame.on_change_model()
+    assert marks == [frame.reply_text]
+
+
+def test_members_from_another_row_while_a_members_chat_is_loaded(frame, env, monkeypatch):
+    conversation = _agent_conversation(frame, env)
+    focus = {"on": frame.reply_text}
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: focus["on"]))
+    monkeypatch.setattr(frame, "_choose", lambda *a, **k: 0)
+    frame.on_agent_members()
+    assert pump(lambda: frame._chat_loaded and frame._open.cli_session_id == "own-2")
+    # In the session list, on a row that is neither the conversation nor a member.
+    other = next(i for i, key in enumerate(frame._list_keys)
+                 if key != conversation.key and frame._current_info(key) is not None)
+    frame.session_list.SetSelection(other)
+    focus["on"] = frame.session_list
+    asked = []
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, **k: asked.append(choices))
+    frame.on_agent_members()
+    assert asked == [["The whole conversation: Fix 247",
+                      "Claude 1: Builder (you're here), role: Build",
+                      "Claude 2: Hub probe, role: Review"]]
+
+
+def test_members_choosing_the_chat_you_are_in_stays_put(frame, env, monkeypatch):
+    _agent_conversation(frame, env)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+    monkeypatch.setattr(frame, "_choose", lambda *a, **k: 0)
+    frame.on_agent_members()
+    assert pump(lambda: frame._chat_loaded and frame._open.cli_session_id == "own-2")
+    monkeypatch.setattr(frame, "_choose", lambda *a, **k: 1)  # "(you're here)"
+    frame.on_agent_members()
+    assert env["feedback"][-1] == "You're already in Claude 1's own chat."
+    assert frame._chat_loaded and frame._open.cli_session_id == "own-2"  # not loaded again
+
+
+def test_find_in_all_sessions_says_whose_chat_it_landed_in(frame, env, monkeypatch):
+    from thechatplace.search import Match
+    _agent_conversation(frame, env)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+    monkeypatch.setattr(frame, "_choose", lambda *a, **k: 0)
+    frame.on_agent_members()
+    assert pump(lambda: frame._chat_loaded and frame._open.cli_session_id == "own-2")
+    match = Match(frame._open.key, "Builder", frame._chat_messages[0].key, "You", "", "", 0)
+    frame._select_match(match, loaded=True)
+    assert env["feedback"][-1].startswith("Claude 1's own chat, in Fix 247. Loaded Builder. ")
 
 
 @pytest.mark.parametrize("provider", ["claude", "codex", "copilot"])

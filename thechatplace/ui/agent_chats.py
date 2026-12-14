@@ -21,10 +21,10 @@ import wx
 
 from .. import agents, announce, sound_events
 from ..agents import AGENTS, MODE_APPROVE, MODE_AUTO, AgentConversation, Member, Pending
-from ..claude_cli import describe_elapsed, new_session_id
+from ..claude_cli import EFFORT_LABELS, describe_elapsed, new_session_id
 from ..own_store import OwnSession
 from ..sessions import NEEDS_YOU, RUNTIME_PROVIDERS, WORKING
-from ..ui_text import key_name, your_key
+from ..ui_text import CODEX_DEFAULT, codex_effort_label, key_name, your_key
 from .dialogs import AgentConversationDialog, RelayDialog
 
 
@@ -66,35 +66,73 @@ class AgentChats:
         conversation, member = membership
         return f"{member.name}'s own chat, in {conversation.title}."
 
-    def _agent_setting(self, member, what):
+    #: The providers whose chats have a model to change here, and those with
+    #: an effort too: a Copilot chat's effort is Copilot's own setting (#885).
+    _AGENT_MODEL_PROVIDERS = ("claude", "codex", "codex-api", "copilot")
+    _AGENT_EFFORT_PROVIDERS = ("claude", "codex", "codex-api")
+
+    def _agent_model(self, member):
+        """A member's model as Change Model and Properties say it (#885):
+        "the default model", "Codex's default" or "Copilot's own" for one
+        that hasn't been chosen. "not known" only when the app can't say: the
+        chat is gone, or Copilot hasn't reported on it yet. A Codex model is
+        the one chosen, as Properties shows it, never the one last used."""
         record = self.store.get(member.native_id, provider=member.provider)
         if record is None:
             return "not known"
-        state = self._codex_states.get(member.key)
         if member.provider == "claude":
-            value = record.model if what == "model" else record.effort
-            return (self._model_said(value) if what == "model" else value) if value else "not known"
-        value = (record.provider_options.get(what) or getattr(state, what, ""))
-        if not value:
+            return self._model_said(record.model)
+        if member.provider == "copilot":
+            state = self._codex_states.get(member.key)
+            if state is None:
+                return "not known"
+            now = getattr(state, "model", "")
+            return dict(getattr(state, "models", ()) or ()).get(now, now or "Copilot's own")
+        return record.provider_options.get("model") or CODEX_DEFAULT
+
+    def _agent_effort(self, member):
+        """A member's effort as its Change Effort list names it, in lower
+        case for the middle of a sentence ("extra high"), and whether one is
+        chosen; None for a chat that's gone."""
+        record = self.store.get(member.native_id, provider=member.provider)
+        if record is None:
+            return None
+        if member.provider == "claude":
+            return EFFORT_LABELS.get(record.effort, record.effort).lower(), bool(record.effort)
+        value = record.provider_options.get("effort") or ""
+        return codex_effort_label(value).lower(), bool(value)
+
+    def _agent_setting(self, member, what, properties=False):
+        """What the which-agent question says after "now" (#885): the model
+        and then the effort for Change Model ("the default model, extra
+        high"), the effort alone for Change Effort. ``properties``: the same
+        for the conversation's Properties, which names the effort ("Opus 5.5,
+        effort high"). A Copilot member has a model only."""
+        model = self._agent_model(member)
+        if member.provider not in self._AGENT_EFFORT_PROVIDERS:
+            return model
+        said = self._agent_effort(member)
+        if said is None:
             return "not known"
-        if what == "model":
-            models = getattr(state, "models", ()) or ()
-            if member.provider == "copilot":
-                return dict(models).get(value, value)
-            return next((m.label for m in models if m.model == value), value)
-        return value
+        effort, chosen = said
+        codex = member.provider != "claude"
+        if what == "effort":
+            return effort if chosen else CODEX_DEFAULT if codex else "the default effort"
+        if not chosen:
+            return f"{model}, {CODEX_DEFAULT + ' effort' if codex else 'the default effort'}"
+        return f"{model}, effort {effort}" if properties else f"{model}, {effort}"
 
     def _agent_setting_target(self, info, what):
         """Keep the chosen member fixed even if a hand-off arrives in a dialog (#885)."""
         if info is None:
             self._feedback("No session selected.")
             return None
-        conversation = self._agent_conversation(info) if info is not None else None
+        conversation = self._agent_conversation(info)
         if conversation is None:
             return info
         members = [m for m in conversation.members
-                   if m.provider in (("claude", "codex", "codex-api", "copilot")
-                                     if what == "model" else ("claude", "codex", "codex-api"))]
+                   if m.provider in (self._AGENT_MODEL_PROVIDERS if what == "model"
+                                     else self._AGENT_EFFORT_PROVIDERS)]
         if not members:
             article = "an" if what == "effort" else "a"
             self._feedback(f"No agent in {conversation.title} has {article} {what} setting.")
@@ -106,14 +144,17 @@ class AgentChats:
             for member in members:
                 chat = self._agent_member_info(member)
                 title = chat.title if chat is not None else "its chat is gone"
-                setting = self._agent_setting(member, what)
-                if what == "model" and member.provider != "copilot":
-                    effort = self._agent_setting(member, "effort")
-                    if effort != "not known":
-                        setting += f", {effort}"
-                choices.append(f"{member.name}: {title}, now {setting}")
+                choices.append(f"{member.name}: {title}, now {self._agent_setting(member, what)}")
+            # Where the keyboard was. Windows puts the focus back as the
+            # question closes; GTK and macOS do it a moment later, and the
+            # Codex and Copilot lists that follow open only if the focus is
+            # where it was when they were asked for (_codex_mark), so it is
+            # put back here, as Ask Aside does (#885 review).
+            focus = wx.Window.FindFocus()
             index = self._choose(f"Change {what.title()}: {conversation.title}",
                                  f"{what.title()} for which agent?", choices)
+            if focus and wx.Window.FindFocus() is not focus:
+                focus.SetFocus()
             if index is None:
                 return None
             member = members[index]
@@ -1278,22 +1319,27 @@ class AgentChats:
     def on_agent_members(self):
         """Session, Agent Conversation Members: who's in it, their roles, and
         going to one of their chats (they aren't in the list on their own)."""
-        selected = self._selected_session()
-        conversation = self._agent_conversation(selected) if selected is not None else None
-        membership = self._agent_membership(selected)
-        if conversation is None and membership is not None:
-            conversation = membership[0]
-        if conversation is None:
+        here = self._selected_session()
+        conversation = self._agent_conversation(here) if here is not None else None
+        membership = self._agent_membership(here) if conversation is None else None
+        if conversation is None and membership is None:
+            # Neither is selected (the session list is on another row): the
+            # conversation that's loaded, or the member's chat that is.
             conversation = self._agent_conversation()
+            if conversation is None:
+                here = self._open
+                membership = self._agent_membership(here)
+        if membership is not None:
+            conversation = membership[0]
         if conversation is None:
             self._feedback("Load an agent conversation first.")
             return
-        in_member = membership is not None and membership[0].key == conversation.key
+        in_member = membership is not None
         choices = [f"The whole conversation: {conversation.title}"] if in_member else []
         for member in conversation.members:
             info = self._agent_member_info(member)
             where = info.title if info is not None else "its chat is gone"
-            if in_member and member.identity == selected.identity:
+            if in_member and member.identity == here.identity:
                 where += " (you're here)"
             role = f", role: {member.role}" if member.role else ""
             choices.append(f"{member.name}: {where}{role}")
@@ -1301,7 +1347,7 @@ class AgentChats:
                              "Go to the whole conversation, or another member's own chat?"
                              if in_member else
                              "Go to which member's own chat? (Its messages are also in the "
-                             "conversation.)", choices, selection=0)
+                             "conversation.)", choices)
         if index is None:
             return
         if in_member:
@@ -1309,6 +1355,10 @@ class AgentChats:
                 self._agent_open(conversation)
                 return
             index -= 1
+            if conversation.members[index].identity == here.identity:
+                # Loading it again would lose your place in it.
+                self._feedback(f"You're already in {conversation.members[index].name}'s own chat.")
+                return
         info = self._agent_member_info(conversation.members[index])
         if info is None:
             self._feedback("That chat is gone.")
@@ -1569,10 +1619,7 @@ class AgentChats:
             member_info = self._agent_member_info(member)
             where = member_info.title if member_info is not None else "chat gone"
             lines.append(f"{member.name}: {where}" + (f"; role: {member.role}" if member.role else ""))
-            setting = self._agent_setting(member, "model")
-            if member.provider != "copilot":
-                setting += f", effort {self._agent_setting(member, 'effort')}"
-            lines.append(f"{member.name}: {setting}")
+            lines.append(f"{member.name}: {self._agent_setting(member, 'model', properties=True)}")
         if conversation.paused and conversation.stop_reason:
             lines.append(f"Relay: {conversation.stop_reason}")
         lines.append("Started: " + time.strftime("%Y-%m-%d %H:%M",
