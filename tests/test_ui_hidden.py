@@ -11301,6 +11301,7 @@ def test_stop_on_a_chat_only_online_takes_it_offline_and_nothing_failed(frame, e
     from thechatplace import sound_events as se
     monkeypatch.setattr(frame, "_app_is_active", lambda: False)
     frame.speech.remote_control = True
+    frame.speech.sounds_on = True
     runner = _start(frame, fake_runner)
     _online(frame, runner)
     before = frame.store.get("own-1")
@@ -11317,7 +11318,7 @@ def test_stop_on_a_chat_only_online_takes_it_offline_and_nothing_failed(frame, e
                    for text in env["spoken"][said:] + env["feedback"])
     assert frame._status_latest == "Hub probe is offline now."
     assert len(env["notified"]) == notified
-    assert se.FAILED not in env["sounds"][sounds:] and se.STOPPED not in env["sounds"][sounds:]
+    assert env["sounds"][sounds:] == []
     # Left as it was: idle, not in Needs you, not unread, its last activity
     # its reply's.
     own = frame.store.get("own-1")
@@ -11413,6 +11414,7 @@ def test_a_message_from_another_chat_starts_a_turn_and_is_said_as_one(frame, env
     from thechatplace import sound_events as se
     monkeypatch.setattr(frame, "_app_is_active", lambda: False)
     frame.speech.remote_control = True
+    frame.speech.sounds_on = True
     runner = _start(frame, fake_runner)
     _online(frame, runner)
     runner.waiting_for_waits = False
