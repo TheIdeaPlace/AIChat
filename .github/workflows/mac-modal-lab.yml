@@ -20,18 +20,16 @@ concurrency:
 
 jobs:
   variants:
-    name: ${{ matrix.variant }} fix=${{ matrix.fix }}
+    name: ${{ matrix.variant }} ${{ matrix.load }}
     strategy:
       fail-fast: false
       matrix:
-        variant: [presleep, fast]
-        fix: ["", "1"]
+        variant: [presleep, plain]
+        load: [quiet, hog]
     runs-on: macos-latest
-    timeout-minutes: 40
+    timeout-minutes: 45
     env:
-      TCP_MODAL_TRACE: "5"
       TCP_MODAL_VARIANT: ${{ matrix.variant }}
-      TCP_MODAL_FIX: ${{ matrix.fix }}
       TCP_MODAL_REPEAT: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -42,15 +40,71 @@ jobs:
           cache-dependency-path: requirements*.txt
       - name: Install
         run: python -m pip install -r requirements-dev.txt
-      - name: 300 in one process, 8 processes
+      - name: CPU hog
+        if: matrix.load == 'hog'
+        run: |
+          n=$(( $(sysctl -n hw.ncpu) + 2 ))
+          for i in $(seq 1 $n); do (yes > /dev/null &) ; done
+      - name: The test 300 times in one process, 8 processes
         run: |
           ok=0; bad=0
           for i in $(seq 1 8); do
-            if python -m pytest -q -s -p no:cacheprovider tests/test_ui_kept_page.py -k "finished_under" > out.txt 2>&1; then
+            if python -m pytest -q -p no:cacheprovider tests/test_ui_kept_page.py -k "finished_under" > out.txt 2>&1; then
               ok=$((ok+1))
             else
-              bad=$((bad+1)); echo "--- failed batch $i"; grep -B2 -A14 "^Stuck for" out.txt | head -40; tail -2 out.txt
+              bad=$((bad+1)); echo "--- failed batch $i"; grep -B2 -A16 "^Stuck for" out.txt | head -40; tail -3 out.txt
             fi
-            echo "PRELOOP lines: $(grep -c '^PRELOOP' out.txt)"
+            tail -1 out.txt
           done
-          echo "VARIANT ${{ matrix.variant }} fix=${{ matrix.fix }} ok=$ok bad=$bad"
+          echo "IN PROCESS ${{ matrix.variant }} ${{ matrix.load }} ok=$ok bad=$bad"
+          test $bad -eq 0
+      - name: The whole file, 30 separate processes
+        if: always()
+        env:
+          TCP_MODAL_REPEAT: 1
+        run: |
+          ok=0; bad=0
+          for i in $(seq 1 30); do
+            if python -m pytest -q -p no:cacheprovider tests/test_ui_kept_page.py > out.txt 2>&1; then
+              ok=$((ok+1))
+            else
+              bad=$((bad+1)); echo "--- failed try $i"; grep -B2 -A16 "^Stuck for" out.txt | head -40; tail -12 out.txt
+            fi
+          done
+          tail -1 out.txt
+          echo "WHOLE FILE ${{ matrix.variant }} ${{ matrix.load }} ok=$ok bad=$bad"
+          test $bad -eq 0
+
+  whole:
+    name: whole suite (${{ matrix.n }})
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, hog]
+    runs-on: macos-latest
+    timeout-minutes: 110
+    env:
+      TCP_MODAL_REPEAT: 50
+      TCP_RES_PROBE: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install
+        run: python -m pip install -r requirements-dev.txt
+      - name: CPU hog
+        if: contains(matrix.n, 'hog')
+        run: |
+          n=$(( $(sysctl -n hw.ncpu) + 2 ))
+          for i in $(seq 1 $n); do (yes > /dev/null &) ; done
+      - name: The whole suite, with the test 100 times in its place
+        run: |
+          python -m pytest -v -p no:cacheprovider tests > out.txt 2>&1 || echo "EXIT $?"
+          grep "^RESPROBE" out.txt || true
+          grep -B2 -A40 "^Stuck for" out.txt | head -100 || true
+          grep -E "FAILED|ERROR" out.txt | tail -20 || true
+          grep -c "finished_under.*PASSED" out.txt || true
+          tail -4 out.txt
