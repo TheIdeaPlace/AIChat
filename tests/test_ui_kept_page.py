@@ -330,7 +330,6 @@ def _dialog_under_another(frame, finish, when, capfd, after=None, what=""):
     over = wx.Dialog(frame, title="Over it")
     seen = {}
     stage = _Stages(f"{what or 'a dialog under another'} [{when}]")
-    presleep = os.environ.get("TCP_MODAL_VARIANT") == "presleep"  # LAB
 
     def state():
         return (f"over: session begun={_session_begun(over)} shown={over.IsShown()} "
@@ -350,7 +349,7 @@ def _dialog_under_another(frame, finish, when, capfd, after=None, what=""):
         stage(f"while_open, over is modal ({state()})")
         if when == "open":
             finishing()
-        wx.CallLater(1 if presleep else 50, closing)
+        wx.CallLater(50, closing)
         stage("closing scheduled")
 
     def closing():
@@ -363,12 +362,10 @@ def _dialog_under_another(frame, finish, when, capfd, after=None, what=""):
     def open_over():
         seen["loop"] = dialogs.running_loop()
         stage(f"open_over, first is modal ({state()})")
-        wx.CallLater(1 if presleep else 50, _once(
+        wx.CallLater(50, _once(
             lambda: _session_begun(over), while_open,
             lambda: stage(f"while_open came before over's session had begun: waiting "
                           f"({state()})")))
-        if presleep:  # LAB: the timer is due as over's loop starts
-            time.sleep(0.3)
         stage("while_open scheduled; over.ShowModal next")
         over.ShowModal()
         stage(f"over.ShowModal returned ({state()})")
@@ -398,10 +395,9 @@ def _dialog_under_another(frame, finish, when, capfd, after=None, what=""):
     return seen, result
 
 
-@pytest.mark.parametrize("again", range(int(os.environ.get("TCP_MODAL_REPEAT", "1"))))  # LAB
 @pytest.mark.parametrize("when", ["open", "closing"])
 def test_a_dialog_finished_under_another_closes_when_that_one_has(app, monkeypatch, capfd,
-                                                                 when, again):
+                                                                 when):
     """New Session's worktree made while More Options is open over it, a
     clone or a sound download done under a dialog that arrived meanwhile:
     it waits, and closes with its result once its own event loop is the
