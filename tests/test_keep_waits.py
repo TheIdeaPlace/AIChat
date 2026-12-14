@@ -280,10 +280,12 @@ def test_a_repeating_timer_keeps_the_turn_through_each_wake(tmp_path, monkeypatc
     run.wait_for(lambda events: run.runner.waiting_for_waits)
     assert run.runner.kept_open and len(run.slots) == 1
     assert run.runner.last_activity == "waiting for a scheduled check"
-    # Stop ends the process and the timer with it: "stopped waiting".
+    # Stop ends the process and the timer with it: "stopped waiting". No
+    # turn was running, so none failed (0.6.7 bld12's real run).
     run.runner.cancel()
     final = run.done()
-    assert final.kind == "failed" and final.text == "Stopped."
+    assert final.kind == "finished" and not final.is_error and not final.text
+    assert final.data["idle_end"] is True and final.data["after_background"] is True
     assert final.data["held"] is True
     assert [w.recurring for w in sw.from_dicts(final.data["waits"])] == [True]
     assert len(run.slots) == 0
@@ -397,7 +399,20 @@ def test_a_message_sent_while_kept_open_goes_straight_in(tmp_path, monkeypatch):
     assert "woke" not in run.waiting()[1].data
     run.wait_for(lambda events: run.runner.waiting_for_waits)  # Claude Code keeps its timer
     run.runner.cancel()
-    assert run.done().kind == "failed"
+    assert run.done().kind == "finished"
+
+
+def test_stop_while_a_check_of_claudes_is_running_is_still_stopped(tmp_path, monkeypatch):
+    """Stop on a chat kept open and idle ends nothing that was running;
+    Stop during the check's own turn stops a turn, as it always has."""
+    run = Run(tmp_path, monkeypatch, FAKE_CLAUDE_WAKE="0.3", FAKE_CLAUDE_WAKE_ASK="1")
+    # The check's turn asks before it runs a tool, and waits: mid-turn.
+    run.wait_for(lambda events: any(e.kind == "permission" for e in events))
+    assert not run.runner.waiting_for_waits
+    run.runner.cancel()
+    final = run.done()
+    assert final.kind == "failed" and final.text == "Stopped."
+    assert not run.runner.idle_end
 
 
 def test_a_check_that_never_comes_ends_the_turn_and_says_so(tmp_path, monkeypatch):

@@ -3732,7 +3732,8 @@ goes on Remote Control.
 - When its time is up. Settings, "Hours a Remote Control chat stays online", sets how long
   (0 to 24 hours; 0 keeps none online after a turn).
 - When you turn Remote Control off for it, in Session, Remote Control or in Settings.
-- When you press Stop on it, quit The Chat Place, or install an update. Being online doesn't
+- When you press Stop on it, quit The Chat Place, or install an update. Stop says the chat's
+  title and "is offline now."; Remote Control stays on for its next turn. Being online doesn't
   hold up quitting; nothing asks first.
 - When the computer sleeps or The Chat Place isn't open. Keep both going while you're away.
 - When too many chats are kept open already. Settings, "Claude chats kept open at once", sets
@@ -3770,14 +3771,18 @@ example. To reach a chat on another computer, both chats need Remote Control on 
 Remote Control), and the other computer has to be awake.
 
 - **A message from another chat shows as "From"** and that chat's name, not as something you
-  typed, and it's announced. One that arrives while Claude is working shows up when it does.
+  typed, and it's announced when that chat is open: the chat's title, "message from", the
+  other chat's name, then the message. One that arrives while Claude is working shows up when
+  it does.
+- **A message to a chat that's online starts a turn.** A chat started here stays online after
+  its turn with Remote Control on, for 3 hours at first, unless too many chats are kept open
+  (see Remote Control, above). A message another chat sends it then reaches it and starts a
+  turn.
 - **A message may not reach a chat that's offline.** A chat started here is running while
-  Claude is working in it. After its turn it stays online with Remote Control on, for 3 hours
-  at first, unless too many chats are kept open (see Remote Control, above). An answer to a
-  message your chat sent is turned away if your chat has gone offline by then. Whether a
-  message from another chat reaches one that's only online between turns hasn't been
-  confirmed yet. A chat in the Claude desktop app or a terminal keeps running between turns
-  instead.
+  Claude is working in it, and while it's online. An answer to a message your chat sent is
+  turned away if your chat has gone offline by then: for the answer to get back, the chat that
+  asked has to be online too. A chat in the Claude desktop app or a terminal keeps running
+  between turns instead.
 - **Other chats find yours by its name.** A chat started here keeps the same name every turn,
   so rename it (F2) to something easy to ask for. On Remote Control its name has
   "(The Chat Place)" after its title, and it keeps the name it first had there.

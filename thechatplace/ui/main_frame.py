@@ -486,6 +486,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         #: Chats whose Stop said already which of Claude's waits it ends
         #: (#749): the turn's end doesn't say it again.
         self._stop_said_waits: set = set()
+        #: Chats only online for Remote Control that Stop, or turning Remote
+        #: Control off, is taking offline (#118): idle, with no "online
+        #: until", while the process ends, and said then as neither a
+        #: failure nor a reply.
+        self._going_offline: set = set()
         #: Chats stopped because a folder was taken away in Chat Options
         #: while they waited for Claude's checks (#749): their end is said
         #: as that, after the change's own confirmation, not as a failure.
@@ -1380,14 +1385,18 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         own = [s for s in owned if s.provider == "claude"]
         # Kept open only to stay online for Remote Control (#118): idle, not
         # working, and the row says until when.
+        # One on its way offline, its process ending with nothing running,
+        # is neither: idle, as its row was just written.
+        leaving = {sid for sid, runner in self._runners.items() if self._leaving(sid, runner)}
         online = {sid: self._online_detail(runner) for sid, runner in self._runners.items()
-                  if self._online_only(runner)}
-        running = set(self._runners) - set(online)
+                  if sid not in leaving and self._online_only(runner)}
+        running = set(self._runners) - set(online) - leaving
         # Answered and kept open: for background work (#161), or for
         # Claude's waits, with the next one as the row's detail (#749).
         background = {sid: self._kept_open_detail(runner)
                       for sid, runner in self._runners.items()
-                      if self._kept_open(runner) and sid not in online}
+                      if self._kept_open(runner) and sid not in online
+                      and sid not in leaving}
         waiting = self._waiting()
         order = self.speech.session_order
         # Each transcript's end is read only while the column is shown (#146),
@@ -1575,14 +1584,14 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             current = [s for s in snap.sessions if not s.archived and not s.hidden]
             waiting = sum(1 for s in current if s.state == NEEDS_YOU)
             working = sum(1 for s in current if s.state == WORKING)
-            text = (f"{len(current)} sessions: {waiting} need you, "
-                    f"{working} working.")
+            text = announce.session_counts(len(current), waiting, working)
             flt = self._current_filter()
             if not flt.is_default or self._session_search:
                 text += " " + sf.said(flt, sf.Context(snap.sessions, self._group_names()),
                                       len(shown), matching=self._session_search)
             if snap.unreadable_files:
-                text += f" Couldn't read {snap.unreadable_files} session files."
+                text += (" Couldn't read "
+                         f"{announce.counted(snap.unreadable_files, 'session file')}.")
             if snap.stale_providers:
                 names = ", ".join(p.capitalize() for p in sorted(snap.stale_providers))
                 text += f" {names} discovery unavailable; listed chats may be out of date."
@@ -5237,13 +5246,23 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return
         own = self.store.get(info.cli_session_id, provider=info.provider)
         on = self._remote_control_on(own)
+        # Only online for it (#118): its process ends now, and its row is
+        # written once, here, as it will be: without "online until", which
+        # the turn's end would otherwise take away in a second rewrite of
+        # the row, read again by a screen reader.
+        offline = not on and self._take_offline(info.cli_session_id)
+        was_online = info.cli_session_id in self._going_offline
         for each in self._snapshot.sessions:
             if each.key == info.key:
                 each.remote = self._remote_shown(own)
+                if offline and was_online:
+                    each.detail = ""
         if self._open is not None and self._open.key == info.key:
+            if offline and was_online:
+                self._open.detail = ""
             self._update_heading()
         self._refresh_list_in_place()
-        if not on and self._take_offline(info.cli_session_id):
+        if offline:
             # Kept online for it (#118): not reachable from claude.ai any more.
             self._feedback(f"Remote Control off for {info.title}. It's offline now.")
             return
@@ -7206,6 +7225,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             # (#749, Part 2): the chat is working again, and its answer is
             # said like any reply when it comes. Or a message sent to it
             # over Remote Control (#118), from claude.ai or the Claude app.
+            # At work, whatever was taking it offline (#118): not idle.
+            self._going_offline.discard(session_id)
             if (event.data or {}).get("source") == REMOTE_WAKE:
                 self._status(f"{title}: a message came in over Remote Control.")
             else:
@@ -7213,6 +7234,25 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             if is_open_now:
                 self._update_send_state()
             self.refresh_sessions()
+            return
+        if event.kind == "peer":
+            # The message that started that turn is another chat's (#123),
+            # not one sent over Remote Control: said as a message from
+            # another chat is, with its sound. In the loaded chat the
+            # messages list says it as the message arrives there, so here
+            # it's only the status bar's.
+            sender = str((event.data or {}).get("sender") or "") or "another session"
+            if is_open_now:
+                self._status(f"{title}: message from {sender}.")
+            else:
+                self._sound(sound_events.PEER, self._own_key(session_id))
+                text = announce.peer_text(title, sender, event.text, self.speech.announce)
+                if text:
+                    self._say(text)
+                else:
+                    self._status(f"{title}: message from {sender}.")
+            if is_open_now:
+                self._update_send_state()
             return
         if event.kind == "steer_taken":
             data = event.data or {}
@@ -7317,9 +7357,17 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             if queued and is_open:
                 self._rebuild_chat_list()  # sent, or given back: no longer queued
             state, detail = self._turn_end_state(session_id, event, denials)
-            self._store_write(self.store.update, session_id, state=state, detail=detail,
-                              unread=not is_open,
-                              last_activity_ms=int(time.time() * 1000))
+            # A chat only kept open, idle, that went offline (its time was
+            # up, Remote Control was turned off, Stop): nothing happened in
+            # it, so it isn't unread, and its last activity is its reply's.
+            self._going_offline.discard(session_id)
+            idle_end = self._idle_end(event, denials)
+            if idle_end:
+                self._store_write(self.store.update, session_id, state=state, detail=detail)
+            else:
+                self._store_write(self.store.update, session_id, state=state, detail=detail,
+                                  unread=not is_open,
+                                  last_activity_ms=int(time.time() * 1000))
             # What it cost, as its reply's last line (#692), before the chat
             # is read again below.
             self._keep_reply_cost(event, session_id)
@@ -7338,10 +7386,15 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._note_worktree_move(session_id, title)
             # A check Claude set for later is said in the chat's own name,
             # even for an agent conversation's member (#749).
+            # So is the answer to another chat's message (#123): the
+            # conversation didn't ask for it, and wouldn't say it.
             quiet = (self._agent_quiet("claude", session_id)
-                     and not (event.data or {}).get("woke"))
-            self._sound_claude_turn_end(session_id, event, denials, runner, prompt, command_result,
-                                        quiet)
+                     and not (event.data or {}).get("woke")
+                     and not (event.data or {}).get("peer"))
+            if not idle_end:
+                # Offline with no turn running: no turn's end to sound.
+                self._sound_claude_turn_end(session_id, event, denials, runner, prompt,
+                                            command_result, quiet)
             if not quiet:
                 self._notify_turn_end(session_id, title, event, denials, detail,
                                       stopped=runner is not None and runner.cancelled,
@@ -7404,6 +7457,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                     # (Settings turned the cost off), it doesn't, so that is
                     # said once more after it if the reply cut it off (#663).
                     self._say(text, about=session_id if cost else "")
+                elif idle_end:
+                    # No turn finished: it went offline, said as it was taken
+                    # offline, or (its place given to a check) as it went.
+                    pass
                 else:
                     reply = announce.reply_sentence(event.text) if event.text else ""
                     said = f"{title} finished{announce.cost_after(cost)}."
@@ -7572,7 +7629,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._clear_activity()
         self._store_write(self.store.update, session_id, unread=not is_open,
                           last_activity_ms=int(time.time() * 1000))
-        if quiet and not (woke or remote):
+        if quiet and not (woke or remote or data.get("peer")):
             pass  # its conversation says it when the turn ends (#248)
         elif event.is_error:
             # A check Claude set for later is said in the member's name even
@@ -7707,6 +7764,16 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             state, detail = NEEDS_YOU, said_problem
         return state, detail
 
+    @staticmethod
+    def _idle_end(event: TurnEvent, denials) -> bool:
+        """A chat only kept open, idle, went offline (its time was up, its
+        place went to a check, Remote Control was turned off, Stop, quit):
+        no turn ended and nothing happened in it. Not when checks of
+        Claude's ended with it: that's news, kept after its reply."""
+        data = event.data or {}
+        return (event.kind == "finished" and not event.is_error and not denials
+                and bool(data.get("idle_end")) and not data.get("waits"))
+
     def _save_turn_end_while_closing(self, session_id: str, event: TurnEvent) -> None:
         """Save how a turn ended as the app quits (#545), so the chat keeps its
         place and state in the list next time. A failed write has nowhere to
@@ -7717,8 +7784,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         is_open = (self._open is not None and self._open.provider == "claude"
                    and self._open.cli_session_id == session_id)
         try:
-            self.store.update(session_id, state=state, detail=detail, unread=not is_open,
-                              last_activity_ms=int(time.time() * 1000))
+            if self._idle_end(event, denials):
+                # Only online as you quit: nothing happened in it, so it
+                # isn't new or moved up next time.
+                self.store.update(session_id, state=state, detail=detail)
+            else:
+                self.store.update(session_id, state=state, detail=detail, unread=not is_open,
+                                  last_activity_ms=int(time.time() * 1000))
             # Quitting ends Claude's timers too (#749): nothing can be said
             # now, but the line after the reply is there next time.
             self._keep_lost_waits(session_id, event)
@@ -8251,16 +8323,36 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         ends = scheduled_waits.stop_words(losing, scheduled_waits.local_now())
         if ends:
             self._stop_said_waits.add(info.cli_session_id)
+        # Only online for Remote Control (#118): no turn is running, so
+        # there's none to stop. It goes offline, as when Remote Control is
+        # turned off for it, and is said so; Remote Control stays on for its
+        # next turn.
+        # Stop first, then the words from what the runner found as it was
+        # stopped (``idle_end``): a message waking the chat as Stop is
+        # pressed is either a turn stopped, said as one, or came too late,
+        # and what's said here and how the process ends always agree.
+        online_only = self._online_only(runner)
         runner.cancel()
+        offline = online_only and getattr(runner, "idle_end", False) is True
+        stopping = f"{info.title} is offline now." if offline else "Stopping."
+        if offline:
+            self._going_offline.add(info.cli_session_id)
         queued = self._take_queued(info.cli_session_id)
         if queued:
             self._rebuild_chat_list()
             self._give_back(info.cli_session_id, queued, True)
             self._update_send_state()
-            self._feedback(announce.then(ends or "Stopping.",
+            self._feedback(announce.then(ends or stopping,
                                          "Your queued message is back in the message box."))
             return
-        self._feedback(ends or "Stopping.")
+        self._feedback(ends or stopping)
+        if offline:
+            # Its row now, once, as it stays: idle, without "online until".
+            for each in self._snapshot.sessions:
+                if each.key == info.key:
+                    each.detail = ""
+            info.detail = ""
+            self._refresh_list_in_place()
 
     # ------------------------------------------------------- settings, about
 
@@ -8540,7 +8632,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
     def _said_session_search(self, text: str, shown: List[SessionInfo]):
         self.session_list.SetFocus()
         if not text:
-            self._feedback(f"Showing all {len(shown)} sessions the filter shows.")
+            self._feedback("Showing "
+                           + (f"all {len(shown)} sessions" if len(shown) != 1
+                              else "the 1 session")
+                           + " the filter shows.")
         elif shown:
             self._feedback(f'{len(shown)} session{"s" if len(shown) != 1 else ""} matching '
                            f'"{text}". Escape shows them all.')
@@ -8640,7 +8735,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if (self._gone() or run != self._find_all_run or not self._find_all_busy
                 or self._find_all_cancel):
             return
-        self._feedback(f"Searched {self._find_all_done} of {count} sessions.")
+        self._feedback(f"Searched {self._find_all_done} of "
+                       f"{announce.counted(count, 'session')}.")
         self._find_all_timer = wx.CallLater(FIND_ALL_PROGRESS_MS, self._say_find_all_progress,
                                             run, count)
 
@@ -9417,7 +9513,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             if total and now - job["said"] >= 2:
                 job["said"] = now
                 wx.CallAfter(self._backup_status,
-                             f"Restoring: {done * 100 // total}% ({done} of {total} chats).")
+                             f"Restoring: {done * 100 // total}% "
+                             f"({done} of {announce.counted(total, 'chat')}).")
 
         def work():
             try:
@@ -9772,13 +9869,31 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         (#118): it's turned off there at once, rather than the chat staying
         reachable from claude.ai for hours. On a thread of its own: it takes
         the runner's lock and writes to Claude Code, which the window's
-        thread never does (#663). True if it was on there."""
+        thread never does (#663). True if it was on there.
+
+        One only online for it ends now: until it has, it's in
+        ``_going_offline``, so no list refresh meanwhile writes its row as
+        still online, or as working."""
         runner = self._runners.get(session_id)
         offline = getattr(runner, "go_offline", None)
         if runner is None or not getattr(runner, "remote_control", None) or not callable(offline):
             return False
+        if self._online_only(runner):
+            self._going_offline.add(session_id)
         threading.Thread(target=offline, daemon=True).start()
         return True
+
+    def _leaving(self, session_id: str, runner) -> bool:
+        """A chat's process is ending from idle, with no turn running: it's
+        idle, neither online nor working. ``_going_offline`` counts only
+        while the runner is still idle or ending that way: a message that
+        woke the chat just as it was taken offline is a turn at work, and
+        if that turn then waits for a check, the chat is waiting for it."""
+        if getattr(runner, "idle_end", False) is True:
+            return True
+        return (session_id in self._going_offline
+                and getattr(runner, "waiting_for_waits", False) is True
+                and not self._held_waits(runner))
 
     def _online_only(self, runner) -> bool:
         """A Claude chat kept open, idle, only so it stays online for Remote

@@ -4358,7 +4358,7 @@ def test_the_saved_filter_is_described_before_the_first_read_and_said_after(env)
         assert window.session_list_description == "needs you, 1 of 2"
         assert env["feedback"][-1] == "Showing needs you: 1 of 2 chats."
         # The status bar keeps its whole line, not just what was said.
-        assert window._status_latest.startswith("2 sessions: 1 need you")
+        assert window._status_latest.startswith("2 sessions: 1 needs you")
     finally:
         fake_env.close_frame(window)
 
@@ -11019,14 +11019,22 @@ def test_stop_on_a_chat_kept_open_says_first_which_checks_it_ends(frame, env, fa
                                                                   kept_now):
     runner = _start(frame, fake_runner)
     _kept_open(frame, runner)
+    said = len(env["spoken"])
     frame.on_stop()
     assert runner.cancelled
     assert env["feedback"][-1] == "Stopping ends the check Claude set for 2:00 PM too."
+    # The runner's end for a chat that was only waiting: no turn was
+    # running, so none failed (0.6.7 bld12's real run).
+    runner.waiting_for_waits = False
     frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
-        "failed", text="Stopped.", is_error=True,
-        data={"waits": [_two_pm().to_dict()], "held": True, "reply_message_id": "m1"}))
+        "finished", data={"after_background": True, "idle_end": True,
+                          "waits": [_two_pm().to_dict()], "held": True,
+                          "reply_message_id": "m1"}))
     # Not said twice, but kept after the reply: "stopped waiting".
-    assert "won't run" not in env["spoken"][-1]
+    assert not any("won't run" in text or "failed" in text for text in env["spoken"][said:])
+    assert not any("failed" in text for text in env["feedback"])
+    own = frame.store.get("own-1")
+    assert (own.state, own.detail) == (IDLE, "") and "own-1" not in frame._runners
     assert frame.store.get("own-1").reply_notes == {
         "m1": "This chat stopped waiting, so the check Claude set for 2:00 PM on Friday, "
               "November 27 won't run."}
@@ -11276,6 +11284,298 @@ def test_turning_remote_control_off_takes_a_chat_online_offline_at_once(frame, e
     assert pump(lambda: getattr(runner, "went_offline", 0) == 1)
     # Said as it's turned off; the chat's own load may be said after it.
     assert "Remote Control off for Hub probe. It's offline now." in env["feedback"]
+
+
+def _went_offline(frame, runner):
+    """The runner's end for a chat that was only kept open, idle."""
+    runner.waiting_for_waits = False
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "finished", data={"after_background": True, "idle_end": True}))
+
+
+def test_stop_on_a_chat_only_online_takes_it_offline_and_nothing_failed(frame, env, fake_runner,
+                                                                       kept_now, monkeypatch):
+    """0.6.7 bld12's real run: Stop on a chat that had answered and was only
+    online said "the turn failed. Stopped.", left its row "needs you:
+    Stopped" and counted it in the status bar's sessions that need you."""
+    from thechatplace import sound_events as se
+    monkeypatch.setattr(frame, "_app_is_active", lambda: False)
+    frame.speech.remote_control = True
+    frame.speech.sounds_on = True
+    runner = _start(frame, fake_runner)
+    _online(frame, runner)
+    before = frame.store.get("own-1")
+    said, notified, sounds = len(env["spoken"]), len(env["notified"]), len(env["sounds"])
+    frame.on_stop()
+    assert runner.cancelled
+    # In Remote Control off's words, without "Remote Control off": it stays
+    # on for the chat's next turn.
+    assert env["feedback"][-1] == "Hub probe is offline now."
+    assert _info(frame, "Hub probe").detail == ""
+    _went_offline(frame, runner)
+    assert "own-1" not in frame._runners
+    assert not any("failed" in text or "Stopped" in text
+                   for text in env["spoken"][said:] + env["feedback"])
+    assert frame._status_latest == "Hub probe is offline now."
+    assert len(env["notified"]) == notified
+    assert env["sounds"][sounds:] == []
+    # Left as it was: idle, not in Needs you, not unread, its last activity
+    # its reply's.
+    own = frame.store.get("own-1")
+    assert (own.state, own.detail, own.unread) == (IDLE, "", before.unread)
+    assert own.last_activity_ms == before.last_activity_ms
+    assert own.remote_control == before.remote_control
+    frame.refresh_sessions()
+    assert pump(lambda: not frame._snapshot_busy)
+    assert (_info(frame, "Hub probe").state, _info(frame, "Hub probe").detail) == (IDLE, "")
+    assert frame._going_offline == set()
+
+
+def test_stop_as_a_message_wakes_an_online_chat_is_a_turn_stopped(frame, env, fake_runner,
+                                                                  kept_now):
+    """The chat looked only online as Stop was pressed, but a message had
+    just woken it: the runner stops a turn, so Stop says "Stopping.", never
+    "is offline now." before "the turn failed"."""
+    frame.speech.remote_control = True
+    runner = _start(frame, fake_runner)
+    _online(frame, runner)
+    runner.wakes_at_stop = True
+    frame.on_stop()
+    assert runner.cancelled and not getattr(runner, "idle_end", False)
+    assert env["feedback"][-1] == "Stopping."
+    assert not any("offline now" in text for text in env["feedback"])
+    assert frame._going_offline == set()
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "failed", text="Stopped.", is_error=True))
+    assert env["spoken"][-1] == "Hub probe: the turn failed. Stopped."
+
+
+def test_a_chat_woken_as_remote_control_is_turned_off_isnt_shown_idle(frame, env, fake_runner,
+                                                                      kept_now, monkeypatch):
+    """Being taken offline hides a chat's "online until" and keeps it from
+    looking at work while its process ends. A message that wakes it at that
+    moment is a turn at work, and if that turn then waits for a check, the
+    row says so."""
+    from thechatplace.sessions import WORKING
+    frame.speech.remote_control = True
+    runner = _start(frame, fake_runner)
+    _online(frame, runner)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None, **_:
+                        choices.index("Off for this session"))
+    frame.on_remote_control()
+    assert frame._going_offline == {"own-1"} and frame._leaving("own-1", runner)
+    # A message woke it first: at work, before the runner has said so.
+    runner.waiting_for_waits = False
+    assert not frame._leaving("own-1", runner)
+    frame.refresh_sessions()
+    assert pump(lambda: not frame._snapshot_busy and _info(frame, "Hub probe").state == WORKING)
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "woke", data={"source": REMOTE_WAKE}))
+    assert frame._going_offline == set()
+    # Its turn sets a check, and the chat is kept open for that.
+    _kept_open(frame, runner)
+    frame.refresh_sessions()
+    assert pump(lambda: not frame._snapshot_busy
+                and _info(frame, "Hub probe").detail == "answered, next check at 2:00 PM")
+    # And held for a check with the mark still set (no "woke" ever came):
+    # the check is what the row says.
+    frame._going_offline.add("own-1")
+    assert not frame._leaving("own-1", runner)
+
+
+def test_quitting_leaves_a_chat_that_was_only_online_as_it_was(frame, env, fake_runner,
+                                                              kept_now):
+    frame.speech.remote_control = True
+    runner = _start(frame, fake_runner)
+    _online(frame, runner)
+    frame._open = None  # read, and you've moved on
+    before = frame.store.get("own-1")
+    frame._save_turn_end_while_closing("own-1", TurnEvent(
+        "finished", data={"after_background": True, "idle_end": True}))
+    own = frame.store.get("own-1")
+    assert (own.state, own.unread, own.last_activity_ms) == (
+        IDLE, before.unread, before.last_activity_ms)
+    assert not own.unread
+
+
+def test_quitting_leaves_a_chat_waiting_for_a_check_idle_with_what_wont_run(frame, env,
+                                                                           fake_runner,
+                                                                           kept_now):
+    """The quit question says the checks "won't run if you quit". Next time
+    the chat is idle, not "needs you: Stopped", and the line after its
+    reply says which check didn't run."""
+    runner = _start(frame, fake_runner)
+    _kept_open(frame, runner)
+    frame._save_turn_end_while_closing("own-1", TurnEvent(
+        "finished", data={"after_background": True, "idle_end": True,
+                          "waits": [_two_pm().to_dict()], "held": True,
+                          "reply_message_id": "m1"}))
+    own = frame.store.get("own-1")
+    assert (own.state, own.detail) == (IDLE, "")
+    assert own.reply_notes == {
+        "m1": "This chat stopped waiting, so the check Claude set for 2:00 PM on Friday, "
+              "November 27 won't run."}
+
+
+def test_a_chat_that_goes_offline_by_itself_leaves_the_status_bar_alone(frame, env,
+                                                                        fake_runner, kept_now):
+    """Its time up, or its place given to a check: "<chat> finished." used
+    to replace what the status bar said of it going offline."""
+    frame.speech.remote_control = True
+    runner = _start(frame, fake_runner)
+    _online(frame, runner)
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "offline", data={"reason": "check"}))
+    said = frame._status_latest
+    assert said.startswith("Hub probe went offline for Remote Control, to keep a check")
+    _went_offline(frame, runner)
+    assert frame._status_latest == said and "own-1" not in frame._runners
+
+
+def test_an_answer_to_another_chats_message_is_spoken_in_an_agent_conversation(
+        frame, env, fake_runner, kept_now, monkeypatch):
+    """A member of an agent conversation is quiet while the conversation
+    waits for it. A reply to a message another chat sent it is nobody's
+    there to say, so it's said as an ordinary reply."""
+    monkeypatch.setattr(frame, "_app_is_active", lambda: False)
+    frame.speech.remote_control = True
+    runner = _start(frame, fake_runner)
+    _online(frame, runner)
+    monkeypatch.setattr(frame, "_agent_quiet", lambda provider, native_id: True)
+    said = len(env["spoken"])
+    _online(frame, runner, text="Quiet one.")
+    assert env["spoken"][said:] == []  # the conversation's to say
+    _online(frame, runner, text="It is.", peer="Review chat")
+    assert env["spoken"][-1] == "Hub probe replied. It is."
+    runner.waiting_for_waits = False
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "finished", text="All green.", data={"peer": "Review chat"}))
+    assert env["spoken"][-1] == "Hub probe replied. All green."
+
+
+def test_stop_during_a_turn_in_a_chat_on_remote_control_is_still_stopped(frame, env,
+                                                                        fake_runner, kept_now):
+    frame.speech.remote_control = True
+    runner = _start(frame, fake_runner)
+    frame.on_stop()
+    assert env["feedback"][-1] == "Stopping."
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "failed", text="Stopped.", is_error=True))
+    assert env["spoken"][-1] == "Hub probe: the turn failed. Stopped."
+    assert frame.store.get("own-1").state == NEEDS_YOU and runner.cancelled
+
+
+def test_a_chat_whose_time_online_is_up_isnt_left_unread_or_moved(frame, env, fake_runner,
+                                                                  kept_now):
+    """Nothing happened in it: no "new reply" for a chat you've read, and
+    its last activity is still its reply's."""
+    frame.speech.remote_control = True
+    runner = _start(frame, fake_runner)
+    _online(frame, runner)
+    frame._open = None  # reading another chat by the time it goes offline
+    before = frame.store.get("own-1")
+    assert not before.unread
+    _went_offline(frame, runner)
+    own = frame.store.get("own-1")
+    assert not own.unread and own.last_activity_ms == before.last_activity_ms
+    assert own.state == IDLE
+
+
+def test_turning_remote_control_off_rewrites_the_chats_row_once(frame, env, fake_runner,
+                                                                kept_now, monkeypatch):
+    """0.6.7 bld12's real run: the row was written twice, first without
+    "Remote Control" at its end but still "online until 8:37 AM", then
+    again at the turn's end, and a screen reader read both."""
+    from thechatplace.ui import main_frame
+    frame.speech.remote_control = True
+    runner = _start(frame, fake_runner)
+    _online(frame, runner)
+    frame.refresh_sessions()
+    assert pump(lambda: not frame._snapshot_busy
+                and _info(frame, "Hub probe").detail == "Remote Control, online until 4:00 PM")
+
+    def row():
+        return next(frame.session_list.GetString(i)
+                    for i in range(frame.session_list.GetCount())
+                    if frame.session_list.GetString(i).startswith("Hub probe"))
+    assert pump(lambda: "online until 4:00 PM" in row())
+    written = []
+    real = main_frame.set_row_text
+
+    def set_row_text(listbox, index, text):
+        if listbox is frame.session_list and text.startswith("Hub probe"):
+            written.append(text)
+        real(listbox, index, text)
+    monkeypatch.setattr(main_frame, "set_row_text", set_row_text)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
+    select(frame, "Hub probe")
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None, **_:
+                        choices.index("Off for this session"))
+    frame.on_remote_control()
+    assert "Remote Control off for Hub probe. It's offline now." in env["feedback"]
+    # Written at once as it stays: no "online until", no "Remote Control".
+    assert len(written) == 1 and "online until" not in written[0]
+    assert "Remote Control" not in written[0]
+    # A refresh while its process is still ending leaves it idle: not
+    # online again, and not working.
+    frame.refresh_sessions()
+    assert pump(lambda: not frame._snapshot_busy)
+    assert (_info(frame, "Hub probe").state, _info(frame, "Hub probe").detail) == (IDLE, "")
+    assert pump(lambda: getattr(runner, "went_offline", 0) == 1)
+    _went_offline(frame, runner)
+    assert pump(lambda: not frame._snapshot_busy and "own-1" not in frame._runners)
+    frame.refresh_sessions()
+    assert pump(lambda: not frame._snapshot_busy)
+    assert len(written) == 1 and row() == written[0]
+
+
+def test_a_message_from_another_chat_starts_a_turn_and_is_said_as_one(frame, env, fake_runner,
+                                                                      kept_now, monkeypatch):
+    """0.6.7 bld12's real run: another chat's message to a chat that was
+    only online was announced as "replied over Remote Control"."""
+    from thechatplace import sound_events as se
+    monkeypatch.setattr(frame, "_app_is_active", lambda: False)
+    frame.speech.remote_control = True
+    frame.speech.sounds_on = True
+    runner = _start(frame, fake_runner)
+    _online(frame, runner)
+    runner.waiting_for_waits = False
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "woke", data={"source": REMOTE_WAKE}))
+    said = len(env["spoken"])
+    # Loaded: the messages list says the message as it arrives there, so
+    # here it's only the status bar's.
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "peer", text="Is the build green?", data={"sender": "Review chat"}))
+    assert frame._status_latest == "Hub probe: message from Review chat."
+    assert env["spoken"][said:] == []
+    # Its reply is a reply like any other, not one "over Remote Control".
+    _online(frame, runner, text="It is.")
+    assert env["spoken"][-1] == "Hub probe replied. It is."
+    assert env["notified"][-1][:2] == ("Hub probe answered", "It is.")
+    # Not loaded: said here, as a message from another chat is, with its sound.
+    frame._open = None
+    runner.waiting_for_waits = False
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "woke", data={"source": REMOTE_WAKE}))
+    sounds = len(env["sounds"])
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "peer", text="And the tests?", data={"sender": "Review chat"}))
+    assert env["spoken"][-1] == "Hub probe: message from Review chat. And the tests?"
+    assert env["sounds"][sounds:] == [se.PEER]
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "peer", text="Who is this?", data={"sender": ""}))
+    assert env["spoken"][-1] == "Hub probe: message from another session. Who is this?"
+
+
+def test_the_session_count_agrees_in_number():
+    assert announce.session_counts(1, 0, 0) == "1 session: 0 need you, 0 working."
+    assert announce.session_counts(0, 0, 0) == "0 sessions: 0 need you, 0 working."
+    assert announce.session_counts(12, 1, 1) == "12 sessions: 1 needs you, 1 working."
+    assert announce.session_counts(2, 2, 3) == "2 sessions: 2 need you, 3 working."
+    assert announce.counted(1, "session file") == "1 session file"
+    assert announce.counted(3, "chat") == "3 chats"
 
 
 def test_settings_turning_remote_control_off_takes_chats_offline(frame, env, fake_runner,
