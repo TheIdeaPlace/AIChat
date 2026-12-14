@@ -93,7 +93,7 @@ jobs:
           for i in $(seq 1 $n); do (yes > /dev/null &) ; done
       - name: The whole suite, with the test 200 times in its place
         run: |
-          python -m pytest -v -s -p no:cacheprovider tests > out.txt 2>&1 || echo "EXIT $?"
+          python -m pytest -v -p no:cacheprovider tests > out.txt 2>&1 || echo "EXIT $?"
           grep -c "^SLOW" out.txt || true
           grep -B2 -A60 "^Stuck for" out.txt | head -150 || true
           grep -A16 "^SLOW" out.txt | head -150 || true
