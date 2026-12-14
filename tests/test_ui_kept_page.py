@@ -302,7 +302,13 @@ def _dialog_under_another(frame, finish, when, capfd, after=None, what=""):
         seen["first_modal_after_finish"] = first.IsModal()
         stage(f"finish returned ({state()})")
 
+    def lab_preloop(which):  # LAB
+        if dialogs.running_loop() == seen.get("loop"):
+            sys.__stderr__.write(f"PRELOOP {which} fired before over's loop ran [{when}]" + chr(10))
+            sys.__stderr__.flush()
+
     def while_open():
+        lab_preloop("timer 1")
         stage(f"timer 1 fired, while_open ({state()})")
         if when == "open":
             finishing()
@@ -311,6 +317,7 @@ def _dialog_under_another(frame, finish, when, capfd, after=None, what=""):
         stage("timer 2 (closing) scheduled")
 
     def closing():
+        lab_preloop("timer 2")
         stage(f"timer 2 fired, closing: over.EndModal next ({state()})")
         lab_stall("stall")
         over.EndModal(wx.ID_OK)
@@ -324,6 +331,9 @@ def _dialog_under_another(frame, finish, when, capfd, after=None, what=""):
         stage(f"open_over, in first's loop ({state()})")
         wx.CallLater(gap, while_open)
         lab_stall("presleep")
+        if variant == "force":  # LAB: as if both timers had fired before the loop ran
+            stage(f"(lab: over.EndModal before over.ShowModal) ({state()})")
+            over.EndModal(wx.ID_OK)
         stage("timer 1 (while_open) scheduled; over.ShowModal next")
         over.ShowModal()
         stage(f"over.ShowModal returned ({state()})")
