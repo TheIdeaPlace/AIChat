@@ -21,7 +21,7 @@ from .. import announce, sound_events
 from ..claude_cli import describe_elapsed
 from .. import codex_long_messages, reply_costs
 from ..codex_diagnostics import record_failure, safe_reason
-from ..ui_text import key_name, with_stop_key, your_key
+from ..ui_text import answer_words, cut_line, key_name, with_stop_key, your_key
 from .dialogs import (COPILOT_AUTO, COPILOT_AUTO_LABEL, COPILOT_SESSION_MODES,
                       CodexPermissionDialog, QuestionDialog, codex_permission_prompt,
                       copilot_auto_warning, copilot_mode_name)
@@ -1268,9 +1268,13 @@ class CodexChats(SoundHost, CodexExtras):
         if state.requests and not state.problem and (previous is None or previous.requests != state.requests):
             request = state.requests[0]
             from ..billing import scrub
-            summary = scrub(" ".join(request.summary().split()))[:200]
+            # Cut at a word, with "…", like every other line cut short; then
+            # a sentence of its own, whatever it ends in ("Question: Which
+            # file?", "Command: git push"), before the key that answers it.
+            summary = cut_line(scrub(request.summary()), 200)
             self._sound(sound_events.NEEDS_YOU, key)
-            self._say(f'{record.title}: {name} needs your answer. {summary} {key_name(your_key("Ctrl+Shift+A"))} answers.', interrupt=False)
+            self._say(f'{record.title}: {name} needs your answer. {answer_words(summary)}',
+                      interrupt=False)
             self._notify(key, f'{record.title} needs you', summary, needs_you=True)
         if loaded and state.plan_received and provider in ('codex', 'codex-api'):  # plans are Codex's own
             self._apply_tasks(self._codex_task_steps(state, self._chat_turns),

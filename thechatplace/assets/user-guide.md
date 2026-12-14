@@ -933,7 +933,8 @@ they are, so nothing moves under you; F5 puts the list back in order.
 
 To find one chat among many, press **Ctrl+F** in the list and type part of its title, its
 folder or what it needs. The list shows only the matches, you hear how many, and the list's
-description says so ("matching "build", 3 of 139"). Escape shows them all again.
+description says so ("matching "build", 3 of 139"). Escape shows them all again. Press Ctrl+F
+again while a find is on and the box holds that text, selected: type to replace it.
 
 ### Loading it
 
@@ -1186,7 +1187,8 @@ On Windows, sounds that happen on their own hold back during a presentation or w
 
 **Ctrl+F** in the messages (View, Find) finds the next message containing some text. It searches
 each message's whole text, not just what its line shows. **F3** and **Shift+F3** find the next
-and previous match, going round from the other end when they reach one, and saying so.
+and previous match, going round from the other end when they reach one, and saying so. The Find
+box opens with the text you last looked for selected, so typing replaces it.
 
 ### In every chat
 
@@ -1291,7 +1293,9 @@ For every kind:
   command, your answer, or a subagent's final report. You hear what was copied. For links, **Ctrl+Shift+C** (or Copy as
   Markdown) copies a Markdown link.
 - **Type** to narrow the list: the letters go into the Filter box (Alt+F), and the list's label
-  says how many match, such as "Links (2 of 12)". Down Arrow goes back to the list.
+  says how many match, such as "Links (2 of 12)". Down Arrow goes back to the list. When what
+  you type matches nothing, you hear so once, such as "No links match.", and the list holds
+  that one line.
 - **Escape** closes Lists and puts you back where you were.
 
 A kind with nothing to list says so, for example "No commands in this chat." Each link is listed
@@ -3674,7 +3678,8 @@ chat in The Chat Place. Arrow down for the others:
 
 What was copied is said, such as "Copied a Markdown link to Fix the build, to open it in The
 Chat Place." Escape copies nothing. For a Codex or Copilot chat, Copy Session Link says it isn't
-available yet.
+available yet. Like anything you copy in The Chat Place, the link is still on the clipboard
+after The Chat Place closes.
 
 **Following one.** A link that starts `thechatplace://session/` opens The Chat Place, or brings
 it forward if it's running, with that chat selected and its messages loaded, and you in the

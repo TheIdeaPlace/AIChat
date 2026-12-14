@@ -2136,6 +2136,45 @@ def test_permission_request_is_announced_and_the_session_needs_you(frame, env):
     assert env["feedback"][-1].startswith("Hub probe is waiting for you: Claude wants to run")
 
 
+def _question(request_id, text):
+    return _request(request_id, "AskUserQuestion", {"questions": [{"question": text}]})
+
+
+def test_a_question_waiting_has_one_mark_after_it_wherever_its_said(frame, env):
+    """0.6.7 bld12's acceptance test: Turn Status said "…on every push?.
+    Ctrl+Shift+A answers.", and so did the announcement and the notification;
+    the line under the reply box, which the status bar shows, was right.
+    They're one wording now (``ui_text.answer_words``)."""
+    _waiting_turn(frame, _question("q1", "Which test should run on every push?"))
+    asked = key_name("Claude asks: Which test should run on every push? Ctrl+Shift+A answers.")
+    assert env["spoken"][-1] == f"Hub probe needs you. {asked}"
+    assert env["notified"][-1][:2] == ("Hub probe needs you", asked)
+    assert frame.turn_status.GetLabel() == f"Waiting for you: {asked}"
+    assert frame.status_parts.get("session").latest() == f"Hub probe: Waiting for you: {asked}"
+    frame.on_turn_status()
+    assert env["feedback"][-1] == f"Hub probe is waiting for you: {asked}"
+    assert not any("?." in said for said in env["spoken"] + env["feedback"])
+
+
+def test_a_command_cut_short_keeps_its_ellipsis_and_gets_no_full_stop(frame, env):
+    _waiting_turn(frame, _request(tool_input={"command": "echo " + "word " * 80}))
+    answers = key_name("Ctrl+Shift+A answers.")
+    assert env["spoken"][-1].endswith(f"word… {answers}")
+    frame.on_turn_status()
+    assert env["feedback"][-1].endswith(f"word… {answers}")
+    assert frame.turn_status.GetLabel().endswith(f"word… {answers}")
+
+
+def test_the_next_question_after_an_answer_has_one_mark_too(frame, env, monkeypatch):
+    from thechatplace.claude_cli import allow_response
+    _waiting_turn(frame, _question("q1", "Which test?"), _question("q2", "Run it now?"))
+    monkeypatch.setattr(frame, "_ask", lambda title, request, own: (
+        allow_response(request), "Answer sent.", {}))
+    frame.on_answer()
+    assert env["feedback"][-1] == key_name("Answer sent. Next: Claude asks: Run it now? "
+                                           "Ctrl+Shift+A answers.")
+
+
 def test_answering_sends_the_response_and_announces_the_next(frame, env, monkeypatch):
     from thechatplace.claude_cli import allow_response
     first, second = _request("r1"), _request("r2", tool_input={"command": "git tag v1"})
@@ -4164,6 +4203,46 @@ def test_what_the_filter_shows_is_the_lists_description_not_its_name(frame, env,
     frame.on_clear_filter()
     assert frame.session_list_description == ""
     assert _platform_description(frame) == ""
+
+
+def _find_boxes_as_they_open(monkeypatch):
+    """The real Find dialog, never shown: its box's text and selection as
+    ShowModal is reached, then Cancel."""
+    seen = []
+
+    class Entry(wx.TextEntryDialog):
+        def ShowModal(self):
+            box = next(c for c in self.GetChildren() if isinstance(c, wx.TextCtrl))
+            seen.append((self.GetTitle(), box.GetValue(), tuple(box.GetSelection())))
+            return wx.ID_CANCEL
+    monkeypatch.setattr(wx, "TextEntryDialog", Entry)
+    return seen
+
+
+def test_a_find_box_opens_with_its_old_word_selected(frame, env, monkeypatch):
+    """0.6.7 bld12's acceptance test: Find Sessions opened again on "radar"
+    with nothing selected, so "loop" typed there made "loopradar". Windows'
+    own Find boxes select the old word, so typing replaces it. All three
+    Find boxes, which are one dialog."""
+    seen = _find_boxes_as_they_open(monkeypatch)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
+    frame.on_find()
+    assert seen[-1] == ("Find Sessions", "", (0, 0))  # nothing to select
+    frame._set_session_search("radar")
+    frame.on_find()
+    assert seen[-1] == ("Find Sessions", "radar", (0, 5))
+    assert frame._session_search == "radar"  # Cancel left the find as it was
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
+    frame._find_text = "the fix"
+    frame.on_find()
+    assert seen[-1] == ("Find in Messages", "the fix", (0, 7))
+    frame._find_all_text = "needle"
+    frame.on_find_all()
+    assert seen[-1] == ("Find in All Sessions", "needle", (0, 6))
+    # The second look, made once the dialog is up, finds it closed and does nothing.
+    pump(lambda: True)
 
 
 def test_find_changes_the_rows_before_its_dialog_closes(frame, env, monkeypatch):
@@ -14186,6 +14265,125 @@ def test_lists_kinds_are_a_list_with_counts_and_every_kind_is_built(frame):
         assert dialog.category == "commands" and dialog.book.GetSelection() == 3
     finally:
         dialog.Destroy()
+
+
+def _lists_with_two_of_each(frame):
+    from thechatplace import lists
+    from thechatplace.ui.dialogs import ListsDialog
+    said = []
+
+    def build(tab, scope):
+        return [lists.ListItem(row=f"{tab} {name}", detail=f"{tab} {name} detail", copy_text=tab,
+                               copy_what=f"the {tab}") for name in ("alpha", "beta")]
+    return ListsDialog(frame, "Synthetic", build, lambda text: True, said.append,
+                       category=lists.CODE, scope=lists.SCOPE_CHAT), said
+
+
+def _after_the_pause(page):
+    """The wait after the last letter is over (dialogs.NO_MATCH_SAY_MS)."""
+    timer = page._no_match_timer
+    assert timer is not None and timer.IsRunning()
+    timer.Stop()
+    timer.Notify()
+
+
+def test_lists_says_once_when_the_filter_finds_nothing(frame):
+    """0.6.7 bld12's acceptance test: a filter word that matched nothing
+    changed the list to "No code blocks match.", but nothing was said while
+    you typed. Said once after a pause in the typing, not again while the
+    list stays empty, and nothing when matches come back."""
+    dialog, said = _lists_with_two_of_each(frame)
+    try:
+        page = dialog.current()
+        page.filter.SetValue("alp")
+        assert list(page.list.GetStrings()) == ["code alpha"]
+        assert page._no_match_timer is None and said == []
+        page.filter.SetValue("alpz")
+        # The list and its label are what they were before this change.
+        assert list(page.list.GetStrings()) == ["No code blocks match."]
+        assert page.list_label.GetLabel() == "&List: Code Blocks (0 of 2):"
+        assert said == []  # not over the letter just typed
+        first = page._no_match_timer
+        page.filter.SetValue("alpzz")  # still typing: the pause starts again
+        assert not first.IsRunning() and page._no_match_timer is not first
+        _after_the_pause(page)
+        assert said == ["No code blocks match."]
+        page.filter.SetValue("alpzzz")  # still nothing: not said again
+        page.filter.SetValue("alpzzzz")
+        assert page._no_match_timer is None and said == ["No code blocks match."]
+        page.filter.SetValue("alp")  # matches again: nothing said
+        assert said == ["No code blocks match."]
+        page.filter.SetValue("alpq")  # and none again: said again, once
+        _after_the_pause(page)
+        assert said == ["No code blocks match."] * 2
+    finally:
+        dialog.Destroy()
+
+
+def test_lists_says_nothing_if_matches_come_back_before_the_pause_ends(frame):
+    dialog, said = _lists_with_two_of_each(frame)
+    try:
+        page = dialog.current()
+        page.filter.SetValue("q")
+        waiting = page._no_match_timer
+        assert waiting.IsRunning()
+        page.filter.SetValue("")  # a slip, taken back at once
+        assert not waiting.IsRunning() and page._no_match_timer is None
+        waiting.Notify()  # even if it had already been on its way
+        assert said == []
+    finally:
+        dialog.Destroy()
+
+
+def test_lists_says_it_for_every_kind_in_that_kinds_words(frame):
+    from thechatplace import lists
+    dialog, said = _lists_with_two_of_each(frame)
+    try:
+        for index, page in enumerate(dialog.pages):
+            dialog._show_kind(index)
+            page.filter.SetValue("zzzz")
+            _after_the_pause(page)
+            assert said[-1] == f"No {lists.NOUNS[page.category]} match."
+            assert said[-1] == page.list.GetString(0)  # the list's own line
+        assert len(said) == len(lists.CATEGORY_IDS) == len(set(said))
+    finally:
+        dialog.Destroy()
+
+
+def test_lists_says_nothing_for_a_kind_you_left_or_one_with_nothing_in_it(frame):
+    from thechatplace import lists
+    from thechatplace.ui.dialogs import ListsDialog
+    dialog, said = _lists_with_two_of_each(frame)
+    try:
+        page = dialog.current()
+        page.filter.SetValue("zzzz")
+        dialog._show_kind(1)  # on to Links before the pause ended
+        _after_the_pause(page)
+        assert said == []
+    finally:
+        dialog.Destroy()
+    empty = ListsDialog(frame, "Synthetic", lambda tab, scope: [], lambda text: True, said.append,
+                        category=lists.CODE, scope=lists.SCOPE_CHAT)
+    try:
+        page = empty.current()
+        page.filter.SetValue("zzzz")
+        # Its line says there are none in this chat, which isn't news.
+        assert list(page.list.GetStrings()) == ["No code blocks in this chat."]
+        assert page._no_match_timer is None and said == []
+    finally:
+        empty.Destroy()
+
+
+def test_lists_closed_before_the_pause_ends_says_nothing(frame):
+    dialog, said = _lists_with_two_of_each(frame)
+    page = dialog.current()
+    page.filter.SetValue("zzzz")
+    waiting = page._no_match_timer
+    assert waiting.IsRunning()
+    dialog.Destroy()
+    assert not waiting.IsRunning() and page._no_match_timer is None
+    pump(lambda: True)
+    assert said == []
 
 
 def test_lists_keys_change_kind_and_stay_on_the_list(frame):

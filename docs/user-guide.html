@@ -843,7 +843,8 @@ newest first. The list refreshes itself every few seconds. While you're in it, r
 they are, so nothing moves under you; F5 puts the list back in order.</p>
 <p>To find one chat among many, press <strong>Ctrl+F</strong> in the list and type part of its title, its
 folder or what it needs. The list shows only the matches, you hear how many, and the list's
-description says so ("matching "build", 3 of 139"). Escape shows them all again.</p>
+description says so ("matching "build", 3 of 139"). Escape shows them all again. Press Ctrl+F
+again while a find is on and the box holds that text, selected: type to replace it.</p>
 <h3>Loading it</h3>
 <p>Arrowing through the list doesn't load anything, for any provider. Press <strong>Enter</strong> on a chat to
 load it: you move to its messages and hear, for example, "Loaded Fix the build, 12 messages."
@@ -1134,7 +1135,8 @@ off at first.</p>
 <h3>In this chat</h3>
 <p><strong>Ctrl+F</strong> in the messages (View, Find) finds the next message containing some text. It searches
 each message's whole text, not just what its line shows. <strong>F3</strong> and <strong>Shift+F3</strong> find the next
-and previous match, going round from the other end when they reach one, and saying so.</p>
+and previous match, going round from the other end when they reach one, and saying so. The Find
+box opens with the text you last looked for selected, so typing replaces it.</p>
 <h3>In every chat</h3>
 <p>When you can't remember which chat you talked about something in, press <strong>Ctrl+Shift+S</strong>
 (View, Find in All Sessions) and type a word or phrase. It works from anywhere in the window. The
@@ -1229,7 +1231,9 @@ these change the kind and leave you on its list:</p>
   command, your answer, or a subagent's final report. You hear what was copied. For links, <strong>Ctrl+Shift+C</strong> (or Copy as
   Markdown) copies a Markdown link.</li>
 <li><strong>Type</strong> to narrow the list: the letters go into the Filter box (Alt+F), and the list's label
-  says how many match, such as "Links (2 of 12)". Down Arrow goes back to the list.</li>
+  says how many match, such as "Links (2 of 12)". Down Arrow goes back to the list. When what
+  you type matches nothing, you hear so once, such as "No links match.", and the list holds
+  that one line.</li>
 <li><strong>Escape</strong> closes Lists and puts you back where you were.</li>
 </ul>
 <p>A kind with nothing to list says so, for example "No commands in this chat." Each link is listed
@@ -3611,7 +3615,8 @@ chat in The Chat Place. Arrow down for the others:</p>
 </ul>
 <p>What was copied is said, such as "Copied a Markdown link to Fix the build, to open it in The
 Chat Place." Escape copies nothing. For a Codex or Copilot chat, Copy Session Link says it isn't
-available yet.</p>
+available yet. Like anything you copy in The Chat Place, the link is still on the clipboard
+after The Chat Place closes.</p>
 <p><strong>Following one.</strong> A link that starts <code>thechatplace://session/</code> opens The Chat Place, or brings
 it forward if it's running, with that chat selected and its messages loaded, and you in the
 messages, just as if you'd pressed Enter on it. If the list's filter or a search leaves it out,
