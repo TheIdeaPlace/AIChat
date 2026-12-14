@@ -1927,7 +1927,9 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   kept open ("Claude chats kept open at once", 3 at first); with none free, it goes offline
   after its turn as before, and a chat with a check Claude set takes the place of one that's only
   online, which goes offline. Turning Remote Control off for it, in Session, Remote Control or
-  Settings, takes it offline at once, and so does Stop; quitting or installing an update takes every chat offline without asking. Anything
+  Settings, takes it offline at once, and so does Stop, which says "<chat> is offline now."
+  (Remote Control stays on for its next turn); quitting or installing an update takes every
+  chat offline without asking. Anything
   Claude started in the chat (a dev server, say) ends when it goes offline, as the process's
   job ends it. The computer has to stay awake, with The Chat Place open. After that, it shows as
   offline until its next turn. The same Remote Control session is joined every turn, and
@@ -1951,15 +1953,21 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   message saying the build is ready". To reach one on another computer, both sessions need
   Remote Control on. A message from another session shows in the messages list as **From** and the
   session's name ("From Mac Hub: ..."), not as something you typed, and it's announced in
-  any open session. Other sessions reach a Chat Place session by its title, which stays the
+  any open session ("<chat>: message from Mac Hub", then the message). One that starts a turn is
+  a user record with `origin.kind` "peer" in the transcript (Claude Code 2.1.333; older versions
+  wrote the `<cross-session-message>` wrapper alone), and one that arrives mid-turn is an
+  attachment; `transcript.py` reads all three. Other sessions reach a Chat Place session by its
+  title, which stays the
   same every turn, so rename it to something they can find. On Remote Control its name has
   "(The Chat Place)" after its title, and it keeps the name it first had there. A Chat Place
   session can take a message during one of its turns. After a turn it stays online with
   Remote Control on (above; 3 hours at first), unless too many chats are kept open. Once it's
   offline, a message sent to it may not reach it, and an answer to a message it sent is turned
-  away. Whether a message from another session reaches one that's only online between turns
-  hasn't been confirmed yet. A chat on another computer can't be read from here; only what its
-  Claude sends back.
+  away. A message from another session to one that's only online between turns reaches it and
+  starts a turn there (checked with Claude Code 2.1.333), said as a message from that session
+  and answered as any reply, not as one "over Remote Control"; the answer gets back only if the
+  session that asked is online too. A chat on another computer can't be read from here; only
+  what its Claude sends back.
 
 ### What AI knows about you
 
