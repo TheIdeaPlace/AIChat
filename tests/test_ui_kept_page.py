@@ -281,6 +281,13 @@ def _dialog_under_another(frame, finish, when, capfd, after=None, what=""):
     over = wx.Dialog(frame, title="Over it")
     seen = {}
     stage = _Stages(f"{what or 'a dialog under another'} [{when}]")
+    variant = os.environ.get("TCP_MODAL_VARIANT", "")  # LAB
+    gap = 1 if variant in ("presleep", "fast") else 50  # LAB
+
+    def lab_stall(where):  # LAB
+        if variant == where:
+            time.sleep(0.3)
+            stage(f"(lab: stalled 0.3 s, {where})")
 
     def state():
         return (f"over shown={over.IsShown()} modal={over.IsModal()}, "
@@ -299,20 +306,24 @@ def _dialog_under_another(frame, finish, when, capfd, after=None, what=""):
         stage(f"timer 1 fired, while_open ({state()})")
         if when == "open":
             finishing()
-        wx.CallLater(50, closing)
+        lab_stall("stall")
+        wx.CallLater(gap, closing)
         stage("timer 2 (closing) scheduled")
 
     def closing():
         stage(f"timer 2 fired, closing: over.EndModal next ({state()})")
+        lab_stall("stall")
         over.EndModal(wx.ID_OK)
         stage(f"over.EndModal returned ({state()})")
+        lab_stall("poststall")
         if when == "closing":
             finishing()
 
     def open_over():
         seen["loop"] = dialogs.running_loop()
         stage(f"open_over, in first's loop ({state()})")
-        wx.CallLater(50, while_open)
+        wx.CallLater(gap, while_open)
+        lab_stall("presleep")
         stage("timer 1 (while_open) scheduled; over.ShowModal next")
         over.ShowModal()
         stage(f"over.ShowModal returned ({state()})")
