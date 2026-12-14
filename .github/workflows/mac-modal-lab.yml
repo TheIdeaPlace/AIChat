@@ -20,17 +20,19 @@ concurrency:
 
 jobs:
   variants:
-    name: variant (${{ matrix.variant }})
+    name: ${{ matrix.variant }} fix=${{ matrix.fix }}
     strategy:
       fail-fast: false
       matrix:
-        variant: [presleep, fast, stall, poststall, wsstall, force]
+        variant: [presleep, fast]
+        fix: ["", "1"]
     runs-on: macos-latest
     timeout-minutes: 40
     env:
       TCP_MODAL_TRACE: "5"
       TCP_MODAL_VARIANT: ${{ matrix.variant }}
-      TCP_MODAL_REPEAT: 100
+      TCP_MODAL_FIX: ${{ matrix.fix }}
+      TCP_MODAL_REPEAT: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
@@ -40,70 +42,15 @@ jobs:
           cache-dependency-path: requirements*.txt
       - name: Install
         run: python -m pip install -r requirements-dev.txt
-      - name: Stall the window server on and off
-        if: matrix.variant == 'wsstall'
-        run: |
-          (while true; do sudo -n killall -STOP WindowServer; sleep 0.4; sudo -n killall -CONT WindowServer; sleep 0.3; done > /dev/null 2>&1 &)
-          sleep 1; echo started
-      - name: 200 in one process, 5 processes
+      - name: 300 in one process, 8 processes
         run: |
           ok=0; bad=0
-          for i in $(seq 1 5); do
+          for i in $(seq 1 8); do
             if python -m pytest -q -s -p no:cacheprovider tests/test_ui_kept_page.py -k "finished_under" > out.txt 2>&1; then
               ok=$((ok+1))
             else
-              bad=$((bad+1)); echo "--- failed batch $i"; grep -B2 -A40 "^Stuck for" out.txt | head -80; grep -c PASSED out.txt || true; tail -4 out.txt
+              bad=$((bad+1)); echo "--- failed batch $i"; grep -B2 -A14 "^Stuck for" out.txt | head -40; tail -2 out.txt
             fi
-            echo "PRELOOP lines: $(grep -c '^PRELOOP' out.txt)"; grep '^PRELOOP' out.txt | sort | uniq -c | head -4
+            echo "PRELOOP lines: $(grep -c '^PRELOOP' out.txt)"
           done
-          echo "VARIANT ${{ matrix.variant }} ok=$ok bad=$bad"
-      - name: The same with a CPU hog
-        if: always()
-        run: |
-          n=$(( $(sysctl -n hw.ncpu) + 2 ))
-          for i in $(seq 1 $n); do (yes > /dev/null &) ; done
-          ok=0; bad=0
-          for i in $(seq 1 5); do
-            if python -m pytest -q -s -p no:cacheprovider tests/test_ui_kept_page.py -k "finished_under" > out.txt 2>&1; then
-              ok=$((ok+1))
-            else
-              bad=$((bad+1)); echo "--- failed batch $i"; grep -B2 -A40 "^Stuck for" out.txt | head -80; tail -4 out.txt
-            fi
-            echo "PRELOOP lines: $(grep -c '^PRELOOP' out.txt)"; grep '^PRELOOP' out.txt | sort | uniq -c | head -4
-          done
-          echo "VARIANT+HOG ${{ matrix.variant }} ok=$ok bad=$bad"
-
-  whole:
-    name: whole suite (${{ matrix.n }})
-    strategy:
-      fail-fast: false
-      matrix:
-        n: [1, 2, 3, hog1, hog2]
-    runs-on: macos-latest
-    timeout-minutes: 100
-    env:
-      TCP_MODAL_TRACE: "1.0"
-      TCP_MODAL_REPEAT: 100
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: '3.12'
-          cache: pip
-          cache-dependency-path: requirements*.txt
-      - name: Install
-        run: python -m pip install -r requirements-dev.txt
-      - name: CPU hog
-        if: contains(matrix.n, 'hog')
-        run: |
-          n=$(( $(sysctl -n hw.ncpu) + 2 ))
-          for i in $(seq 1 $n); do (yes > /dev/null &) ; done
-      - name: The whole suite, with the test 200 times in its place
-        run: |
-          python -m pytest -v -p no:cacheprovider tests > out.txt 2>&1 || echo "EXIT $?"
-          grep -c "^SLOW" out.txt || true
-          echo "PRELOOP lines: $(grep -c '^PRELOOP' out.txt)"
-          grep -B2 -A60 "^Stuck for" out.txt | head -150 || true
-          grep -A16 "^SLOW" out.txt | head -150 || true
-          grep -E "FAILED|ERROR" out.txt | tail -20 || true
-          tail -4 out.txt
+          echo "VARIANT ${{ matrix.variant }} fix=${{ matrix.fix }} ok=$ok bad=$bad"

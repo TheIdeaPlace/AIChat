@@ -364,3 +364,72 @@ def _no_real_terminal_sessions(monkeypatch, tmp_path):
     from thechatplace.transcript import SessionFactsCache
     monkeypatch.setattr(hub, "TERMINAL_FACTS", SessionFactsCache())
     monkeypatch.setattr(hub, "terminal_projects_dir", lambda: tmp_path / "no-terminal-sessions")
+
+
+# LAB (temporary, #815): what piles up across a macOS run. Every 300 tests,
+# with TCP_RES_PROBE set, one line on the real stderr.
+_PROBE = {"n": 0, "t0": None}
+
+
+def _lab_probe(nodeid):
+    import gc
+    import os
+    import subprocess
+    import threading
+    import time
+    if not os.environ.get("TCP_RES_PROBE"):
+        return
+    _PROBE["n"] += 1
+    if _PROBE["t0"] is None:
+        _PROBE["t0"] = time.monotonic()
+    if _PROBE["n"] % 300:
+        return
+    facts = {"n": _PROBE["n"], "at": round(time.monotonic() - _PROBE["t0"]),
+             "threads": threading.active_count()}
+    try:
+        facts["fds"] = len(os.listdir("/dev/fd"))
+    except OSError:
+        pass
+    pid = str(os.getpid())
+    for name, command in (("rss_mb", ["ps", "-o", "rss=", "-p", pid]),
+                          ("ports", ["lsmp", "-p", pid])):
+        try:
+            out = subprocess.run(command, capture_output=True, text=True, timeout=20).stdout
+            facts[name] = (int(out.strip()) // 1024 if name == "rss_mb"
+                           else len(out.splitlines()))
+        except Exception as exc:  # noqa: BLE001
+            facts[name] = type(exc).__name__
+    facts["gc_objects"] = len(gc.get_objects())
+    started = time.monotonic()
+    gc.collect()
+    facts["gc_collect_ms"] = round((time.monotonic() - started) * 1000)
+    try:
+        import wx
+        if wx.GetApp() is not None:
+            facts["wx_tlws"] = len(wx.GetTopLevelWindows())
+            if sys.platform == "darwin":
+                from thechatplace.ui import mac_a11y
+                import ctypes
+                app = mac_a11y._send(mac_a11y._runtime().objc_getClass(b"NSApplication"),
+                                     "sharedApplication")
+                windows = mac_a11y._send(app, "windows")
+                facts["ns_windows"] = mac_a11y._send(windows, "count", restype=ctypes.c_ulong)
+            started = time.monotonic()
+            for _ in range(3):
+                frame = wx.Frame(None, title="probe")
+                wx.ListBox(frame, choices=["a", "b"])
+                wx.TextCtrl(frame)
+                frame.Destroy()
+            facts["three_frames_ms"] = round((time.monotonic() - started) * 1000)
+            try:
+                wx.GetApp().DeletePendingObjects()
+            except Exception:  # noqa: BLE001
+                pass
+    except Exception as exc:  # noqa: BLE001
+        facts["wx"] = f"{type(exc).__name__}: {exc}"
+    sys.__stderr__.write(f"RESPROBE {facts} after {nodeid}" + chr(10))
+    sys.__stderr__.flush()
+
+
+def pytest_runtest_logfinish(nodeid, location):
+    _lab_probe(nodeid)

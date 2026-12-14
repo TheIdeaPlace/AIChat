@@ -267,6 +267,25 @@ def _or_fail_soon(capfd, stages, seconds=30):
                 err.flush()
 
 
+def _session_begun(dialog) -> bool:
+    """Whether ``dialog``'s ShowModal has got as far as running it modally.
+    On a Mac that is later than its event loop starting: with no main loop
+    running (as in these tests) wx first empties the event queue, and a
+    timer can fire then, before the modal session exists."""
+    if sys.platform != "darwin":
+        return dialog.IsModal()
+    import ctypes
+    from thechatplace.ui import mac_a11y
+    try:
+        app = mac_a11y._send(mac_a11y._runtime().objc_getClass(b"NSApplication"),
+                             "sharedApplication")
+        modal = mac_a11y._send(app, "modalWindow")
+        window = mac_a11y._send(ctypes.c_void_p(dialog.GetHandle()), "window")
+        return bool(modal) and modal == window
+    except Exception:  # noqa: BLE001
+        return dialog.IsModal()
+
+
 def _dialog_under_another(frame, finish, when, capfd, after=None, what=""):
     """Show a wx dialog modally, open another over it (from CallAfter), and
     call ``finish(first, loop)``, as work finishing in the background does:
@@ -290,7 +309,8 @@ def _dialog_under_another(frame, finish, when, capfd, after=None, what=""):
             stage(f"(lab: stalled 0.3 s, {where})")
 
     def state():
-        return (f"over shown={over.IsShown()} modal={over.IsModal()}, "
+        return (f"over session begun={_session_begun(over)} shown={over.IsShown()} "
+                f"modal={over.IsModal()}, "
                 f"first shown={first.IsShown()} modal={first.IsModal()}, "
                 f"first's loop running={dialogs.running_loop() == seen.get('loop')}")
 
@@ -308,6 +328,10 @@ def _dialog_under_another(frame, finish, when, capfd, after=None, what=""):
             sys.__stderr__.flush()
 
     def while_open():
+        if os.environ.get("TCP_MODAL_FIX") and not _session_begun(over):  # LAB switch
+            stage(f"timer 1 fired before over's session: waiting ({state()})")
+            wx.CallLater(10, while_open)
+            return
         lab_preloop("timer 1")
         stage(f"timer 1 fired, while_open ({state()})")
         if when == "open":
