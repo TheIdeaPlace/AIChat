@@ -11127,6 +11127,14 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._chat_timer.Stop()
         self._link_timer.Stop()
         self._backup_timer.Stop()
+        # These two are their own event handlers, and their handlers hold the
+        # window. wx keeps a bound handler for as long as the timer lives,
+        # and the timer lives as long as the window's Python object does, so
+        # neither was ever freed: every window the tests made stayed in
+        # memory with all its controls and menus (2,083 by the end of a
+        # macOS run, which made each new window slower to build, #815).
+        self._link_timer.Unbind(wx.EVT_TIMER)
+        self._backup_timer.Unbind(wx.EVT_TIMER)
         for name in ("_startup_sign_in", "_startup_update_check", "_startup_backup_check",
                      "_startup_update_notice", "_update_notice_wait", "_find_all_timer"):
             timer = getattr(self, name, None)
