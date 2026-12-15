@@ -1,4 +1,15 @@
-wxPython>=4.2
+# The window toolkit. On Windows and the Mac it comes from PyPI, at one version, so a
+# build doesn't move to a new wxPython the day it's published: 4.4.0 came out on
+# 2026-12-15 between two runs of the same commit, and the release build took it with
+# no screen reader pass or visual probe behind it. On a Mac a formatted page was empty
+# under it (tests/test_mac_voiceover.py's copy test). Move it by hand (Dependabot
+# leaves wxPython alone), with the tests, the probe and a screen reader pass on the
+# new version.
+wxPython==4.3.2; sys_platform != "linux"
+# On Linux it's the distribution's (linuxsetup.sh), so only a floor, the oldest
+# distribution supported (Ubuntu 24.04 has 4.2.1): a higher one makes pip build
+# wxPython from source there and fails (#328).
+wxPython>=4.2; sys_platform == "linux"
 # Shared with GHManage: how Changed Files marks each changed line (difftext, #174). Also the
 # sound player (#250), whose WAV files are copied to thechatplace/assets/sounds.
 # A commit of TheIdeaPlace/app-kit's main, so builds don't move under us; an archive, so

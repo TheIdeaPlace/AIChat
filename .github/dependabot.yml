@@ -17,7 +17,9 @@ updates:
       - dependency-name: velopack
       # Linux builds and tests on the distribution's wxPython (PyPI has no Linux wheels), so
       # the floor follows the oldest distribution supported (Ubuntu 24.04), not PyPI's latest:
-      # a higher floor makes pip build wxPython from source there and fails (#328).
+      # a higher floor makes pip build wxPython from source there and fails (#328). Windows
+      # and the Mac have their own line in requirements.txt, at one version, moved by hand
+      # once the new one has had the tests, the visual probe and a screen reader pass.
       - dependency-name: wxpython
 
   - package-ecosystem: github-actions
