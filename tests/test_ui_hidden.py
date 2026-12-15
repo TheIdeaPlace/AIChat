@@ -1414,13 +1414,16 @@ def test_message_menu_binds_on_the_menu_and_opens_at_the_message(frame, env, mon
     try:
         item = menu.FindItemByPosition(0)
         assert item.GetItemLabelText() == "Read Full Message"
-        event = wx.CommandEvent(wx.wxEVT_MENU, item.GetId())
-        menu.ProcessEvent(event)
+        # The id is kept, not the item: an item goes with its menu. Asked for
+        # its id afterwards, wxPython 4.3.2 read freed memory and gave some
+        # other number, so the check below proved nothing; 4.4.0 raises.
+        item_id = item.GetId()
+        menu.ProcessEvent(wx.CommandEvent(wx.wxEVT_MENU, item_id))
         assert read == [True]
     finally:
         menu.Destroy()
     # Nothing was bound on the frame, so repeated menus don't pile up handlers.
-    frame.ProcessEvent(wx.CommandEvent(wx.wxEVT_MENU, item.GetId()))
+    frame.ProcessEvent(wx.CommandEvent(wx.wxEVT_MENU, item_id))
     assert read == [True]
     # Opened from the keyboard: at the selected message, not wherever the mouse is.
     keyboard = wx.ContextMenuEvent(wx.wxEVT_CONTEXT_MENU, frame.chat_list.GetId(),

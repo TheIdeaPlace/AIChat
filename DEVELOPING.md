@@ -19,12 +19,19 @@ Toolkit's do. Each replaces an existing `.venv`.
 | Mac | `./macsetup.sh`, or double-click `macsetup.command` | `.venv/bin/python -m thechatplace` | `.venv/bin/python -m pytest tests` |
 | Linux | `./linuxsetup.sh` | `.venv/bin/python -m thechatplace` | `.venv/bin/python -m pytest tests` |
 
-wxPython publishes no Linux wheels, and building it takes an hour or more (longer on an Arm
-board), so on Linux `.venv` uses your distribution's: `linuxsetup.sh` makes it with
+On Linux the app is tested and built on your distribution's wxPython (PyPI has Linux wheels
+only from 4.4.0, for x86_64, and building wxPython takes an hour or more, longer on an Arm
+board), so `.venv` uses it: `linuxsetup.sh` makes it with
 `--system-site-packages` from the system's Python, and says what to install first if it's missing
 (`sudo apt install python3-venv python3-wxgtk4.0 python3-wxgtk-webview4.0` on Debian and Ubuntu).
 The window tests need a display; without one, run them under `GDK_BACKEND=x11 xvfb-run -a` (the
 `GDK_BACKEND` keeps GTK off a Wayland desktop you're logged in to elsewhere).
+
+On Windows and the Mac, `requirements.txt` holds wxPython at one version (4.3.2), so the tests
+and a release build use the wxPython the app was last tested with, not whatever PyPI published
+that day. Dependabot leaves wxPython alone. To take a newer one, change that line and run the
+tests on every platform, the visual probe and a screen reader pass before it merges. 4.4.0 needs
+#922 done first: under it a formatted page opens empty on a Mac.
 
 `python -m thechatplace` works on Windows too. A copy run from source doesn't update itself; Help, Check
 for Updates says so, and names the newest release.
