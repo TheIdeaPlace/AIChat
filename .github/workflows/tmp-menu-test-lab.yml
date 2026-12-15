@@ -1,0 +1,49 @@
+name: TEMP message menu test lab
+
+# Temporary, removed before this pull request is final: runs the one test that
+# began failing on Windows many times under each wxPython, to measure how
+# often it fails before and after the fix.
+
+on:
+  push:
+    branches: [fix/message-menu-test-windows]
+
+permissions:
+  contents: read
+
+jobs:
+  lab:
+    name: lab (wxPython ${{ matrix.wx }})
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        wx: ['4.3.2', '4.4.0']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Install
+        shell: bash
+        run: |
+          python -m pip install -r requirements-dev.txt
+          python -m pip install "wxPython==${{ matrix.wx }}"
+          python -m pip list
+      - name: What a menu item does after its menu is destroyed
+        shell: bash
+        run: python tools/tmp_menu_item_probe.py || echo "probe exited with $?"
+      - name: Run the test 40 times
+        shell: bash
+        run: |
+          failed=0
+          for i in $(seq 1 40); do
+            if ! python -m pytest -q "tests/test_ui_hidden.py::test_message_menu_binds_on_the_menu_and_opens_at_the_message" > "run-$i.log" 2>&1; then
+              failed=$((failed+1))
+              if [ "$failed" -le 2 ]; then cat "run-$i.log"; fi
+            else
+              tail -n 1 "run-$i.log"
+            fi
+          done
+          echo "wxPython ${{ matrix.wx }}: $failed failed of 40" | tee -a "$GITHUB_STEP_SUMMARY"
