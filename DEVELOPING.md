@@ -29,7 +29,8 @@ The window tests need a display; without one, run them under `GDK_BACKEND=x11 xv
 On Windows and the Mac, `requirements.txt` holds wxPython at one version (4.3.2), so the tests
 and a release build use the wxPython the app was last tested with, not whatever PyPI published
 that day. Dependabot leaves wxPython alone. To take a newer one, change that line and run the
-tests on every platform, the visual probe and a screen reader pass before it merges.
+tests on every platform, the visual probe and a screen reader pass before it merges. 4.4.0 needs
+#922 done first: under it a formatted page opens empty on a Mac.
 
 `python -m thechatplace` works on Windows too. A copy run from source doesn't update itself; Help, Check
 for Updates says so, and names the newest release.

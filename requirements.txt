@@ -1,10 +1,9 @@
 # The window toolkit. On Windows and the Mac it comes from PyPI, at one version, so a
 # build doesn't move to a new wxPython the day it's published: 4.4.0 came out on
 # 2026-12-15 between two runs of the same commit, and the release build took it with
-# no screen reader pass or visual probe behind it. On a Mac a formatted page was empty
-# under it (tests/test_mac_voiceover.py's copy test). Move it by hand (Dependabot
-# leaves wxPython alone), with the tests, the probe and a screen reader pass on the
-# new version.
+# no screen reader pass or visual probe behind it. On a Mac a formatted page opens
+# empty under it (#922). Move it by hand (Dependabot leaves wxPython alone), once #922
+# is done, with the tests, the probe and a screen reader pass on the new version.
 wxPython==4.3.2; sys_platform != "linux"
 # On Linux it's the distribution's (linuxsetup.sh), so only a floor, the oldest
 # distribution supported (Ubuntu 24.04 has 4.2.1): a higher one makes pip build
