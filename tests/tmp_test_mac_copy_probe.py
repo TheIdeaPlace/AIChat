@@ -85,6 +85,43 @@ def test_probe(active, which):
         fake_env.pump(lambda: False, timeout=1.5)
         _say(which, "clipboard after focus and Copy", _clip)
         _say(which, "logged at the end", lambda: list(logged))
+        # Is it the selecting or the reading that differs?
+        _say(which, "readyState", lambda: view.RunScript("document.readyState"))
+        _say(which, "body text length", lambda: view.RunScript("document.body.innerText.length"))
+        _say(which, "body child nodes", lambda: view.RunScript("document.body.childNodes.length"))
+        _say(which, "ClearSelection", view.ClearSelection)
+        _say(which, "select and read in one script", lambda: view.RunScript(
+            "var s = window.getSelection(); s.selectAllChildren(document.body); "
+            "s.rangeCount + ' ranges, ' + s.toString().length + ' characters, collapsed ' "
+            "+ s.isCollapsed + ', type ' + s.type"))
+        _say(which, "read in the next script", lambda: view.RunScript(
+            "var s = window.getSelection(); "
+            "s.rangeCount + ' ranges, ' + s.toString().length + ' characters, collapsed ' "
+            "+ s.isCollapsed + ', type ' + s.type"))
+        _say(which, "select with a range, read in one script", lambda: view.RunScript(
+            "var r = document.createRange(); r.selectNodeContents(document.body); "
+            "var s = window.getSelection(); s.removeAllRanges(); s.addRange(r); "
+            "s.toString().length + ' characters, type ' + s.type"))
+        _say(which, "Copy after the range", view.Copy)
+        fake_env.pump(lambda: False, timeout=1.5)
+        _say(which, "clipboard after the range and Copy", _clip)
+        # What Command+A does in the page: the web view's own selectAll:.
+        if wx.TheClipboard.Open():
+            wx.TheClipboard.SetData(wx.TextDataObject("before"))
+            wx.TheClipboard.Close()
+        _say(which, "ClearSelection again", view.ClearSelection)
+
+        def native_select_all():
+            import ctypes
+            from thechatplace.ui import mac_a11y
+            mac_a11y._send(ctypes.c_void_p(view.GetHandle()), "selectAll:", ctypes.c_void_p(0),
+                           restype=None, argtypes=(ctypes.c_void_p,))
+        _say(which, "native selectAll:", native_select_all)
+        fake_env.pump(lambda: False, timeout=0.5)
+        _say(which, "GetSelectedText after native selectAll:", view.GetSelectedText)
+        _say(which, "Copy after native selectAll:", view.Copy)
+        fake_env.pump(lambda: False, timeout=1.5)
+        _say(which, "clipboard after native selectAll: and Copy", _clip)
     finally:
         wx.Log.SetActiveTarget(old)
         dialog.Destroy()
