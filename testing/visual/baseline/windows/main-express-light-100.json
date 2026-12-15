@@ -102,7 +102,7 @@
   {
    "class": "StaticText",
    "name": "staticText",
-   "label": "&Messages in Express, 2 chats:",
+   "label": "&Messages in Express:",
    "rect": [
     402,
     32,
@@ -120,7 +120,7 @@
   },
   {
    "class": "ListBox",
-   "name": "Messages in Express, 2 chats",
+   "name": "Messages in Express",
    "label": "",
    "rect": [
     404,
@@ -279,7 +279,7 @@
   {
    "class": "Control",
    "name": "Status",
-   "label": "4 sessions: 1 need you, 0 working.",
+   "label": "4 sessions: 1 needs you, 0 working.",
    "rect": [
     2,
     634,
