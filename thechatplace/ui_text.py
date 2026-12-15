@@ -187,7 +187,7 @@ SHORTCUTS = [
                      "with it on)"),
         ("Ctrl+G", "Add the selected session to a group (or a new one); Remove from "
                    "Group and Manage Groups are on the Session menu"),
-        ("Delete", "Hide the selected session; tick Hidden under Show in Filter Sessions to "
+        ("Delete", "Hide the selected session; check Hidden under Show in Filter Sessions to "
                    "list hidden sessions, and Session, Bring Back Session returns one"),
         ("Shift+Delete", "Delete a Claude or Codex chat started here permanently, conversation and "
                          "all, after you confirm, or The Chat Place's copy of a restored or kept chat "

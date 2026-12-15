@@ -478,7 +478,7 @@ def test_a_chat_that_has_gone_goes_to_the_session_list_and_says_why(frame, env, 
     keys.go()
     assert keys.given == ["session_list"] and frame._open is None
     assert env["feedback"] == [
-        "Hub probe is hidden now. To list it, tick Hidden under Show in Filter Sessions." if how == "hidden" else
+        "Hub probe is hidden now. To list it, check Hidden under Show in Filter Sessions." if how == "hidden" else
         "Hub probe isn't in the session list any more."]
     settle(frame)
 

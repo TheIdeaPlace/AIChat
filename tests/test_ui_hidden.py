@@ -4379,7 +4379,7 @@ def test_the_default_filter_isnt_said_at_start_up(env):
 def test_before_the_first_read_a_desktop_group_filter_isnt_called_nothing_ticked(env):
     """Only a desktop app group is ticked, and the desktop app's groups
     aren't known before the first read: Group isn't described until then,
-    rather than as "nothing ticked under Group"."""
+    rather than as "nothing checked under Group"."""
     window = _saved_filter_frame(env, sf.DEFAULT.with_cleared(sf.GROUP, {sf.UNGROUPED}))
     try:
         assert window._first_snapshot

@@ -162,7 +162,7 @@ goto :end
 :no_python
 echo.
 echo ERROR: Couldn't make .venv. Install Python 3.11 or later from python.org
-echo (with "Add python.exe to PATH" ticked) and run build_windows.cmd again.
+echo (with "Add python.exe to PATH" checked) and run build_windows.cmd again.
 set "RESULT=1"
 goto :end
 
