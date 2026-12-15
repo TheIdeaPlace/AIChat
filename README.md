@@ -1959,12 +1959,15 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   "(The Chat Place)" after its title, and it keeps the name it first had there. A Chat Place
   session can take a message during one of its turns. After a turn it stays online with
   Remote Control on (above; 3 hours at first), unless too many chats are kept open. Once it's
-  offline, a message sent to it may not reach it, and an answer to a message it sent is turned
-  away. A message from another session to one that's only online between turns reaches it and
-  starts a turn there (checked with Claude Code 2.1.333). It shows as From and the session's
-  name, and is announced when that chat is open. The answer gets back only if the session that
-  asked is online too. A chat on another computer can't be read from here; only what its Claude
-  sends back.
+  offline, a message sent to it may not reach it. A message from another session to one that's
+  only online between turns, or kept open for a check Claude set (with or without Remote
+  Control), reaches it and starts a turn there. It shows as From and the session's name, is
+  announced as a message from that session whether or not the chat is open, and its reply is
+  announced as any reply is. One that arrives mid-turn joins that turn: a From row, announced
+  only in the open chat. The answer gets back only if the session that asked is online too; if
+  it isn't, the answer doesn't arrive here, and Claude may leave it for that session on
+  claude.ai. (All checked with Claude Code 2.1.333.) A chat on another computer can't be read
+  from here; only what its Claude sends back.
 
 ### What AI knows about you
 
