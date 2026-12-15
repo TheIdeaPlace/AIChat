@@ -41,7 +41,7 @@ This guide uses Windows key names. On a Mac, use Command (Cmd) for Ctrl, Option 
 | Alt+C, N | Chat Settings: the selected (or loaded) chat's Change Model (M), Change Effort (E), Change Permission Mode (P), Chat Permissions (C) and Chat Options (O) |
 | Alt+S, C | Remote Control (Claude chats): reach the selected session from claude.ai and your phone (a desktop app session can be continued here with it on) |
 | Ctrl+G | Add the selected session to a group (or a new one); Remove from Group and Manage Groups are on the Session menu |
-| Delete | Hide the selected session; tick Hidden under Show in Filter Sessions to list hidden sessions, and Session, Bring Back Session returns one |
+| Delete | Hide the selected session; check Hidden under Show in Filter Sessions to list hidden sessions, and Session, Bring Back Session returns one |
 | Shift+Delete | Delete a Claude or Codex chat started here permanently, conversation and all, after you confirm, or The Chat Place's copy of a restored or kept chat (other chats can only be hidden); on an agent conversation, delete the conversation and keep its chats |
 | Ctrl+F | Show only sessions whose title, folder or what they need contains some text; Escape in the list shows them all again |
 

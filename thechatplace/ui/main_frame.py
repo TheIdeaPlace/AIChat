@@ -1602,7 +1602,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 # A saved filter other than the default is said once at
                 # start-up, so a list that leaves chats out says so (#548).
                 # Not when it narrows groups and the desktop app's couldn't be
-                # read: a group of its could look like "nothing ticked".
+                # read: a group of its could look like "nothing checked".
                 self._feedback(sf.said(flt, sf.Context(snap.sessions, self._group_names()),
                                        len(shown)))
                 self._status(text)  # the whole line, its warnings too, after what's said
@@ -1783,7 +1783,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                           wx.OK | wx.ICON_WARNING, self)
             return
         self._leave_list(info)
-        self._feedback(f"Hid {info.title}. To bring it back, tick Hidden under Show in Filter "
+        self._feedback(f"Hid {info.title}. To bring it back, check Hidden under Show in Filter "
                        f"Sessions ({key_name(your_key('Ctrl+Shift+V'))}), then choose Session, "
                        "Bring Back Session.")
 
@@ -8466,7 +8466,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             # Before the first read, the desktop app's groups and the AIs and
             # types only chats name aren't known: a list with nothing known
             # ticked may have its ticked item among them, so it isn't named
-            # ("nothing ticked under Group" would be wrong) until then.
+            # ("nothing checked under Group" would be wrong) until then.
             flt = self._current_filter()
             for category in sf.CATEGORIES:
                 if not sf.ticked(category, flt, context):

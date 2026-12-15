@@ -157,7 +157,7 @@ feed, and Linux copies stay on the release before.
   know its version before it's kept.
 
 Run by hand or for a pull request, it does everything but publish, and keeps the files as
-workflow artifacts; tick "sign" on a hand run, or label a pull request `sign-build`, to sign (and
+workflow artifacts; check "sign" on a hand run, or label a pull request `sign-build`, to sign (and
 notarize) and check them too.
 
 Releases come from tags named `v<version>`, and
