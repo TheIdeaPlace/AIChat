@@ -1415,8 +1415,8 @@ def test_message_menu_binds_on_the_menu_and_opens_at_the_message(frame, env, mon
         item = menu.FindItemByPosition(0)
         assert item.GetItemLabelText() == "Read Full Message"
         # The id is kept, not the item: an item goes with its menu. Asked for
-        # its id afterwards, wxPython up to 4.3 read freed memory and gave
-        # some other number, so the check below proved nothing; 4.4 raises.
+        # its id afterwards, wxPython 4.3.2 read freed memory and gave some
+        # other number, so the check below proved nothing; 4.4.0 raises.
         item_id = item.GetId()
         menu.ProcessEvent(wx.CommandEvent(wx.wxEVT_MENU, item_id))
         assert read == [True]

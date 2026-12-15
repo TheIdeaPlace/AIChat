@@ -15,11 +15,12 @@ updates:
       # version. vpk is pinned in release-thechatplace.yml, which Dependabot can't see, so move
       # both together by hand.
       - dependency-name: velopack
-      # Linux builds and tests on the distribution's wxPython (PyPI has no Linux wheels), so
-      # the floor follows the oldest distribution supported (Ubuntu 24.04), not PyPI's latest:
-      # a higher floor makes pip build wxPython from source there and fails (#328). Windows
-      # and the Mac have their own line in requirements.txt, at one version, moved by hand
-      # once the new one has had the tests, the visual probe and a screen reader pass.
+      # Linux builds and tests on the distribution's wxPython, so the floor follows the oldest
+      # distribution supported (Ubuntu 24.04), not PyPI's latest: a higher floor makes pip
+      # build wxPython from source there and fails (#328), or since 4.4.0, on x86_64, puts
+      # PyPI's wheel in place of the distribution's. Windows and the Mac have their own line
+      # in requirements.txt, at one version, moved by hand once the new one has had the
+      # tests, the visual probe and a screen reader pass.
       - dependency-name: wxpython
 
   - package-ecosystem: github-actions

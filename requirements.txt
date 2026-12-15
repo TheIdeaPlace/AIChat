@@ -5,9 +5,10 @@
 # empty under it (#922). Move it by hand (Dependabot leaves wxPython alone), once #922
 # is done, with the tests, the probe and a screen reader pass on the new version.
 wxPython==4.3.2; sys_platform != "linux"
-# On Linux it's the distribution's (linuxsetup.sh), so only a floor, the oldest
-# distribution supported (Ubuntu 24.04 has 4.2.1): a higher one makes pip build
-# wxPython from source there and fails (#328).
+# On Linux it's the distribution's (linuxsetup.sh), which the tests and the AppImage
+# are built on, so only a floor, the oldest distribution supported (Ubuntu 24.04 has
+# 4.2.1). A higher one makes pip fetch wxPython instead: building it from source, which
+# fails (#328), or since 4.4.0, on x86_64, PyPI's own wheel in place of the distribution's.
 wxPython>=4.2; sys_platform == "linux"
 # Shared with GHManage: how Changed Files marks each changed line (difftext, #174). Also the
 # sound player (#250), whose WAV files are copied to thechatplace/assets/sounds.
