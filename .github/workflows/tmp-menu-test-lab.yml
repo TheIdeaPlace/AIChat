@@ -2,7 +2,8 @@ name: TEMP message menu test lab
 
 # Temporary, removed before this pull request is final: runs the one test that
 # began failing on Windows many times under each wxPython, to measure how
-# often it fails before and after the fix.
+# often it fails before and after the fix, and the Mac test that failed beside
+# it in the release run.
 
 on:
   push:
@@ -47,3 +48,74 @@ jobs:
             fi
           done
           echo "wxPython ${{ matrix.wx }}: $failed failed of 40" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Does the test notice a handler left on the frame
+        # The fault the test is for, put in on purpose: the menu's first
+        # command bound on the frame as well as on the menu. The test from
+        # main and the fixed one are each run against it.
+        shell: bash
+        run: |
+          git fetch --depth=1 origin main
+          git show FETCH_HEAD:tests/test_ui_hidden.py > tests/test_ui_hidden_old.py
+          sed -i 's/menu\.Bind(wx\.EVT_MENU, lambda e: self\.on_read_message(), read)/&; self.Bind(wx.EVT_MENU, lambda e: self.on_read_message(), read)/' thechatplace/ui/main_frame.py
+          grep -n "self.Bind(wx.EVT_MENU, lambda e: self.on_read_message(), read)" thechatplace/ui/main_frame.py
+          for which in test_ui_hidden_old test_ui_hidden; do
+            if python -m pytest -q "tests/$which.py::test_message_menu_binds_on_the_menu_and_opens_at_the_message" > "fault-$which.log" 2>&1; then
+              result="PASSED (did not notice)"
+            else
+              result="FAILED (noticed, or broke)"
+            fi
+            grep -n "^E  \|passed\|failed" "fault-$which.log" || true
+            echo "wxPython ${{ matrix.wx }}, handler left on the frame, $which: $result" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+
+  mac:
+    name: mac lab (wxPython ${{ matrix.wx }})
+    runs-on: macos-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        wx: ['4.3.2', '4.4.0']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Install
+        run: |
+          python -m pip install -r requirements-dev.txt
+          python -m pip install "wxPython==${{ matrix.wx }}"
+          python -m pip list
+      - name: The menu test, 5 times
+        run: |
+          failed=0
+          for i in $(seq 1 5); do
+            if ! python -m pytest -q "tests/test_ui_hidden.py::test_message_menu_binds_on_the_menu_and_opens_at_the_message" > "menu-$i.log" 2>&1; then
+              failed=$((failed+1))
+              if [ "$failed" -le 1 ]; then cat "menu-$i.log"; fi
+            fi
+          done
+          echo "macOS, wxPython ${{ matrix.wx }}, menu test: $failed failed of 5" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Copying from a formatted page, 10 times on its own
+        run: |
+          failed=0
+          for i in $(seq 1 10); do
+            if ! python -m pytest -q "tests/test_mac_voiceover.py::test_a_formatted_page_copies_what_you_select" > "copy-$i.log" 2>&1; then
+              failed=$((failed+1))
+              if [ "$failed" -le 1 ]; then cat "copy-$i.log"; fi
+            else
+              tail -n 1 "copy-$i.log"
+            fi
+          done
+          echo "macOS, wxPython ${{ matrix.wx }}, copy test on its own: $failed failed of 10" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: The whole VoiceOver file, twice
+        run: |
+          for i in 1 2; do
+            if python -m pytest -q tests/test_mac_voiceover.py > "file-$i.log" 2>&1; then
+              result="passed"
+            else
+              result="FAILED"
+            fi
+            grep -n "^FAILED\|^E  \| passed\| failed" "file-$i.log" || true
+            echo "macOS, wxPython ${{ matrix.wx }}, whole test_mac_voiceover.py, run $i: $result: $(tail -n 1 "file-$i.log")" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
