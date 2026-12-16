@@ -95,6 +95,36 @@ def test_absolute_paths_in_inline_code_keep_their_spaces():
     assert links_in_text(f'`{path}`')[0][0] == path
 
 
+@pytest.mark.parametrize('code', [
+    'pip install -r requirements/dev.txt', 'python "tools/my script.py"',
+    '/usr/bin/python3 -m pip install x',
+])
+def test_no_path_inside_a_command_becomes_a_link(code, tmp_path):
+    """A command stays code whole: a path among its words isn't picked up
+    by the later passes either, whether or not the file is there."""
+    (tmp_path / 'requirements').mkdir()
+    (tmp_path / 'requirements' / 'dev.txt').write_text('x', encoding='utf-8')
+    assert links_in_text(f'Run `{code}` now.', str(tmp_path)) == []
+    assert 'file:' not in message_page('Reply', f'Run `{code}` now.', cwd=str(tmp_path))
+
+
+@windows_paths
+@pytest.mark.parametrize('code', [r'C:\Tools\app.exe --help', r'C:\Tools\app.exe build'])
+def test_a_command_starting_with_a_full_program_path_stays_code(code):
+    assert links_in_text(f'Run `{code}` now.') == []
+
+
+@pytest.mark.parametrize('name', ['My Notes.txt', 'docs/My Report.docx', 'deploy.sh'])
+def test_a_file_in_the_chats_folder_is_a_reference_even_with_spaces_or_as_a_script(name, tmp_path):
+    """Spaces and a program's extension mean a command only when no such
+    file is in the chat's folder: one that's there can be revealed or copied."""
+    path = tmp_path / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('x', encoding='utf-8')
+    assert [p for p, _, _ in links_in_text(f'I wrote `{name}` for you.', str(tmp_path))] == [
+        str(path)]
+
+
 def _link(path):
     return FoundLink(str(path), '', 'Claude', 0, True)
 

@@ -1304,10 +1304,13 @@ address is always what's opened or copied. A link in a code block or in inline c
 code". Local paths are listed as **file**: Windows drive paths, network paths and file: URLs,
 bare or in inline code, quotes, angle brackets or Markdown link targets. Paths containing spaces
 need one of those delimiters. A line suffix such as `:12` means the file itself. Clear relative
-file references use the session's working folder when it is known. In inline code, a command
-such as `winget install Kitware.CMake`, or a program named on its own such as `app.exe`, stays
-code rather than becoming a file in that folder; a full path such as `C:\Tools\app.exe` is still
-a file.
+file references use the session's working folder when it is known.
+
+In inline code, a command such as `winget install Kitware.CMake` stays code, and so does a
+program named on its own such as `app.exe`. So does a path among a command's words. Inline code
+is listed as a file only if a file of that name is in the chat's folder, even when its name has
+spaces, such as `My Notes.txt`. A full path such as `C:\Tools\app.exe` is still a file, unless an
+option or more words follow it.
 
 - **Open** opens an existing safe file in its default app.
 - **Open containing folder** selects the file in File Explorer or Finder. On Linux it uses the

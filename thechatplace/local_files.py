@@ -6,6 +6,7 @@ doesn't grant permission to open it: that policy is checked again on activation.
 from __future__ import annotations
 
 import ntpath
+import os
 import posixpath
 import re
 import unicodedata
@@ -153,20 +154,46 @@ class LocalReference:
     in_code: bool = False
 
 
-def inline_command(value: str) -> bool:
-    """Whether inline code that would only be a path relative to the chat's
-    folder is a command instead, and so stays code: one with a space
-    (`winget install Kitware.CMake`, whose ".CMake" looked like an extension),
-    or a bare program name (`directcut-rs.exe`). An absolute path, or a
-    file:// one, is still a reference, spaces and all."""
-    value = value.strip()
-    if value.lower().startswith('file:') or WINDOWS_ABSOLUTE.match(value) or value.startswith('/'):
+def _run_by_name(word: str) -> bool:
+    return ntpath.splitext(word.rstrip(' .'))[1].lower() in RUN_BY_NAME_SUFFIXES
+
+
+def _in_folder(value: str, cwd: str) -> bool:
+    """Whether ``value`` is a file in the chat's folder. Only a folder on
+    this computer is looked in: a network one can wait for the OS's timeout,
+    and is never touched while listing or drawing."""
+    if not cwd or network_path(cwd):
         return False
-    if re.search(r'\s', value):
-        return True
+    path = local_path(value, cwd)
+    try:
+        return bool(path) and os.path.isfile(path)
+    except (OSError, ValueError):
+        return False
+
+
+def inline_command(value: str, cwd: str = '') -> bool:
+    """Whether inline code is a command, and so stays code, whole, rather
+    than a file reference.
+
+    An absolute path (or a file:// one) is a reference, spaces and all
+    (`C:\\Program Files\\Tool\\tool.exe`), unless it reads as a command: a
+    program followed by more words (`C:\\Tools\\app.exe build`) or any option
+    (`/usr/bin/python3 -m pip`). Anything else with a space
+    (`winget install Kitware.CMake`, whose ".CMake" looked like an extension)
+    or a bare program name (`directcut-rs.exe`) is a command unless that file
+    is in the chat's folder (`My Notes.txt`, `deploy.sh`), where it's a file
+    to reveal or copy."""
+    value = value.strip()
+    if value.lower().startswith('file:'):
+        return False
+    words = value.split()
+    if WINDOWS_ABSOLUTE.match(value) or value.startswith('/'):
+        return len(words) > 1 and (_run_by_name(words[0])
+                                   or any(word.startswith('-') for word in words[1:]))
     name = _LINE.sub('', value)
-    return ('/' not in name and '\\' not in name
-            and ntpath.splitext(name.rstrip(' .'))[1].lower() in RUN_BY_NAME_SUFFIXES)
+    if len(words) > 1 or ('/' not in name and '\\' not in name and _run_by_name(name)):
+        return not _in_folder(value, cwd)
+    return False
 
 
 def local_references(text: str, cwd: str = '', *, markdown: bool = True):
@@ -181,7 +208,9 @@ def local_references(text: str, cwd: str = '', *, markdown: bool = True):
     def add(start, end, value, words='', code=False):
         if re.fullmatch(r'/[A-Za-z][\w:-]*', value):
             return False  # a closing HTML/XML tag, such as </h1>
-        if code and inline_command(value):
+        if code and inline_command(value, cwd):
+            # Kept whole as code: no later pass links a path among its words.
+            taken[start:end] = ' ' * (end - start)
             return False
         path = local_path(value, cwd)
         if not path:
