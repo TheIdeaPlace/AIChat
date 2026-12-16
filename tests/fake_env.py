@@ -506,6 +506,13 @@ class FakeRunner:
 
     def cancel(self):
         self.cancelled = True
+        # As TurnRunner: stopped with no turn running, kept open and idle.
+        # A test sets ``wakes_at_stop`` for a message that woke the chat
+        # just before Stop reached it: a turn stopped, not an idle chat.
+        if getattr(self, "wakes_at_stop", False):
+            self.waiting_for_waits = False
+        if self.waiting_for_waits:
+            self.idle_end = True
 
     def join(self, timeout=None):
         self.joined = timeout

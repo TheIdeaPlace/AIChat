@@ -45,7 +45,7 @@ stand. Reading the desktop app's sessions costs nothing.
 One window, three parts, in Tab order: the **session list**, the **messages** of the loaded
 session, and the **reply box** with Send and Stop. Shift+Tab goes back the same way, and the
 session list is always there. **F6** and **Shift+F6** move between those parts and the **status
-bar**, which holds whatever was said last ("12 sessions: 1 need you", "Claude is using Bash.") in
+bar**, which holds whatever was said last ("12 sessions: 1 needs you", "Claude is using Bash.") in
 a read-only box to read by line, word and character; **Ctrl+9** goes straight there. The status
 bar isn't a Tab stop, and your screen reader's own read-status-bar key still works (Orca's
 too).
@@ -66,7 +66,7 @@ too).
   whether discovery is still unavailable.
   **Filter Sessions** (Ctrl+Shift+V; View, Show Sessions, Filter Sessions, Alt+V, H, F) chooses
   which sessions are listed. Its dialog has one checked list per category, each one Tab stop:
-  arrows move through it and Space ticks or clears an item. In Tab order: **AI** (Alt+A:
+  arrows move through it and Space checks or clears an item. In Tab order: **AI** (Alt+A:
   Claude, Codex, GitHub Copilot, and any other AI whose chats are listed, such as Muse Code, whose
   chats are listed when it's installed as the app starts); **Session type**
   (Alt+T: Desktop app, Cowork, Chat Place, Terminal, plus any other kind a chat has, such as
@@ -76,15 +76,15 @@ too).
   and the desktop app's);
   and **Show** (Alt+W: Current chats, meaning not archived or hidden, Archived, Hidden). Then
   come a read-only **Count** box (Alt+C: "Shows 3 of 369 chats.", or "Shows 0 chats: nothing
-  ticked under AI."), **Reset** (Alt+R), OK and Cancel. A session is listed when it matches at
-  least one ticked item in every category: "any" within a category, "all" across them, so
+  checked under AI."), **Reset** (Alt+R), OK and Cancel. A session is listed when it matches at
+  least one checked item in every category: "any" within a category, "all" across them, so
   "Claude or Codex sessions that need you" can be asked, but not "Claude sessions that need me
-  and Codex sessions that are idle". Cowork is a type of its own: tick Desktop app and Cowork for
-  both. At first everything is ticked except Archived and Hidden, which lists every session that
+  and Codex sessions that are idle". Cowork is a type of its own: check Desktop app and Cowork for
+  both. At first everything is checked except Archived and Hidden, which lists every session that
   isn't archived or hidden; Reset puts the lists back to that, and **View, Show Sessions, Clear
   Filter** (Alt+V, H, C) applies it from anywhere. Archived is the AI app's own state (the
   desktop app's archive, say), which The Chat Place never changes; Hidden is The Chat Place's
-  own (Delete). Archived and hidden sessions are listed only when ticked under Show, in a group
+  own (Delete). Archived and hidden sessions are listed only when checked under Show, in a group
   as anywhere else. Enter keeps the choices, even from a list, and Escape cancels. After OK
   you're in the session list on its first session, and you hear what it shows ("Showing Claude
   or Codex, needs you: 5 of 369 chats, 357 archived or hidden not shown."). The list's name stays
@@ -95,7 +95,7 @@ too).
   a chat the filter leaves out says what was added and what's shown. Ctrl+F narrows whatever the
   filter shows ("matching …" in the description), and Escape clears only the Ctrl+F text.
   The filter is remembered. It remembers what you cleared, so a new AI, type or group starts
-  ticked; if a group the filter was showing by itself is deleted, it goes back to every group and
+  checked; if a group the filter was showing by itself is deleted, it goes back to every group and
   the status bar says so once. A view chosen in an older release becomes the matching filter the
   first time this one starts (Needs You becomes only Needs you under Status, a group only that
   group, Archived only Archived under Show, and so on). Opening a session the filter leaves out
@@ -229,7 +229,7 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   app or elsewhere in the window, and when you press Enter on the Express row. Whatever arrives,
   you stay on the same chat until it's hidden, archived or deleted, it leaves the group shown, or
   you change the filter or the Ctrl+F text. A chat that only its status takes out of the filter
-  (answered, with only Needs you ticked) stays while you're on it, in Express, a dialog or another app, or on the window's other
+  (answered, with only Needs you checked) stays while you're on it, in Express, a dialog or another app, or on the window's other
   controls (the note, the buttons, Show tool activity and the status bar). It goes when you move
   to another row, go back to the session list, or press F5 or the Refresh button. If your chat
   goes while you're elsewhere, you hear the row you're on as you come back to Express, and until
@@ -314,7 +314,8 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   (on Links, Enter or Open opens the link and closes Lists); Ctrl+C (or Copy)
   copies it (the code, the address, the file's path, the command or your answer), and on Links
   Ctrl+Shift+C (or Copy as Markdown) copies a Markdown link. Typing narrows the list (the letters go
-  to its Filter box); Down Arrow comes back. A kind with nothing says so ("No commands in this
+  to its Filter box); Down Arrow comes back. When what you type matches nothing, you hear so once
+  ("No links match."), which is also the list's one line. A kind with nothing says so ("No commands in this
   chat."). **Ctrl+Shift+C** copies the message's last code block straight away. A link reads as
   its words and then where it goes, a bare address as itself (a long one shortened to its site and
   its end), then who wrote it and roughly when, and "in code" for one in a code block or inline
@@ -420,7 +421,8 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
 - **Find** (Ctrl+F, View, Find). In the session list it asks for some text and shows only
   sessions whose title, folder or "needs you" note contains it, within what the filter shows; the
   list's description says so ("matching \"build\", 3 of 139") and Escape shows them
-  all again. In the messages it finds the next message containing the text, searching each
+  all again. A Find box that opens with the text you last looked for has it selected, so typing
+  replaces it. In the messages it finds the next message containing the text, searching each
   message's whole text, not just what its row shows; F3 and Shift+F3 find the next and
   previous, going round from the other end when they reach one (and saying so).
 - **Find in All Sessions** (Ctrl+Shift+S, View, Find in All Sessions) answers "which session did
@@ -443,7 +445,7 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   prompt or answering a question card in a desktop app session.
 - **Cowork sessions.** The desktop app's Cowork sessions are listed too, read-only, as desktop app
   sessions are. Each row says "Cowork session", and in place of a repo folder it names the folder
-  you gave Cowork to work on, or says "no folder" if there isn't one. Ticking only Cowork under
+  you gave Cowork to work on, or says "no folder" if there isn't one. Checking only Cowork under
   Session type in Filter Sessions (Ctrl+Shift+V) lists only them, and Ctrl+F in the list finds them by "Cowork". Enter reads the
   conversation, and Open in Claude switches the desktop app to it. Whether the list can tell that
   a Cowork session is working (and so announce its finished turn) depends on the version of
@@ -454,7 +456,7 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
 - **Terminal sessions.** Sessions you started by typing `claude` in a terminal are listed too,
   read-only, as desktop app sessions are. Each row says "terminal session" and names the folder
   you started it in. Its title is the name you gave it with `/rename`, or else the one Claude Code
-  gave it, or else the start of your first message. Ticking only Terminal under Session type in
+  gave it, or else the start of your first message. Checking only Terminal under Session type in
   Filter Sessions (Ctrl+Shift+V) lists only them, and Ctrl+F in the list finds them by "terminal". Enter reads the conversation.
   Claude often makes many tool calls in a terminal session: they're hidden unless you turn on Show
   Tool Activity (Ctrl+T), which also speaks each one as it happens, and Ctrl+T hides them again. The
@@ -1792,7 +1794,7 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   name for it. Renaming
   it to nothing (clear the box) goes back to the desktop app's name.
 - **Hide or delete a session.** **Delete** (Session, Hide Session) takes the selected session out of
-  the list without changing it, and says, for example, "Hid Fix the build. To bring it back, tick Hidden under Show
+  the list without changing it, and says, for example, "Hid Fix the build. To bring it back, check Hidden under Show
   in Filter Sessions (Ctrl+Shift+V), then choose Session, Bring Back Session." **Shift+Delete**
   (Session, Delete Session Permanently) deletes one of The Chat Place's own sessions for good,
   whatever the filter, hidden or not: after you confirm (No is the
@@ -1933,7 +1935,9 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   kept open ("Claude chats kept open at once", 3 at first); with none free, it goes offline
   after its turn as before, and a chat with a check Claude set takes the place of one that's only
   online, which goes offline. Turning Remote Control off for it, in Session, Remote Control or
-  Settings, takes it offline at once, and so does Stop; quitting or installing an update takes every chat offline without asking. Anything
+  Settings, takes it offline at once, and so does Stop, which says "<chat> is offline now."
+  (Remote Control stays on for its next turn); quitting or installing an update takes every
+  chat offline without asking. Anything
   Claude started in the chat (a dev server, say) ends when it goes offline, as the process's
   job ends it. The computer has to stay awake, with The Chat Place open. After that, it shows as
   offline until its next turn. The same Remote Control session is joined every turn, and
@@ -1957,15 +1961,21 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   message saying the build is ready". To reach one on another computer, both sessions need
   Remote Control on. A message from another session shows in the messages list as **From** and the
   session's name ("From Mac Hub: ..."), not as something you typed, and it's announced in
-  any open session. Other sessions reach a Chat Place session by its title, which stays the
+  any open session ("<chat>: message from Mac Hub", then the message). Other sessions reach a
+  Chat Place session by its title, which stays the
   same every turn, so rename it to something they can find. On Remote Control its name has
   "(The Chat Place)" after its title, and it keeps the name it first had there. A Chat Place
   session can take a message during one of its turns. After a turn it stays online with
   Remote Control on (above; 3 hours at first), unless too many chats are kept open. Once it's
-  offline, a message sent to it may not reach it, and an answer to a message it sent is turned
-  away. Whether a message from another session reaches one that's only online between turns
-  hasn't been confirmed yet. A chat on another computer can't be read from here; only what its
-  Claude sends back.
+  offline, a message sent to it may not reach it. A message from another session to one that's
+  only online between turns, or kept open for a check Claude set (with or without Remote
+  Control), reaches it and starts a turn there. It shows as From and the session's name, is
+  announced as a message from that session whether or not the chat is open, and its reply is
+  announced as any reply is. One that arrives mid-turn joins that turn: a From row, announced
+  only in the open chat. The answer gets back only if the session that asked is online too; if
+  it isn't, the answer doesn't arrive here, and Claude may leave it for that session on
+  claude.ai. (All checked with Claude Code 2.1.333.) A chat on another computer can't be read
+  from here; only what its Claude sends back.
 
 ### What AI knows about you
 
@@ -2014,7 +2024,7 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   contributed and maintained by Doug Lawlor.
 - **Muse Code history.** With Muse Code installed and its preview on, its stored conversations appear
   automatically in the session list. **Filter Sessions** (Ctrl+Shift+V) with only Muse Code
-  ticked under AI lists only those conversations. Open one with Enter and read, copy, find or export its
+  checked under AI lists only those conversations. Open one with Enter and read, copy, find or export its
   messages using the existing conversation controls. Conversations Muse Code
   started are read-only; reply in Muse Code.
   File, New Session offers Muse Code as the Provider to start a chat here.
@@ -2052,7 +2062,7 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   Chat, Ask Aside (Ctrl+Shift+Y) asks Muse Code a quick question about the chat in a
   read-only side chat that never asks you anything; the question and answer don't join
   the chat. Muse Code keeps each side chat in its own list, so The Chat Place hides it
-  from yours: Filter Sessions with Hidden ticked under Show lists them.
+  from yours: Filter Sessions with Hidden checked under Show lists them.
   Chat, Attach Files (Ctrl+Shift+F) attaches files to your next message: Muse Code sees
   an image, and reads any other file wherever it is. You can attach several screenshots at
   once. Muse Code takes about 10 MB in one message, so if the images are more than that
@@ -2411,7 +2421,7 @@ kept in `keys.json`. The user guide's "Changing keyboard shortcuts" has the deta
 | Messages | Ctrl+Shift+Z | Retry from Here: a new chat from just before your selected message, with it ready to change; Files only puts files back instead (Put Files Back) |
 | Messages | Alt+C, F | Branch from Here: a new chat whose history ends with the selected message |
 | Session list | F5 | Refresh the list now and put it in order |
-| Session list | Delete | Hide the selected session (tick Hidden under Show in Filter Sessions to list it; Session, Bring Back Session returns it) |
+| Session list | Delete | Hide the selected session (check Hidden under Show in Filter Sessions to list it; Session, Bring Back Session returns it) |
 | Session list | Shift+Delete | Delete a Claude or Codex chat started here permanently, conversation and all, after you confirm, or The Chat Place's copy of a restored or kept chat; on an agent conversation, delete the conversation and keep its chats |
 | Messages | Enter, or Applications key / Shift+F10 then Read Full Message | Read the whole message; Escape comes back to it |
 | Messages | Ctrl+C | Copy the whole message |

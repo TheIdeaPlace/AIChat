@@ -321,7 +321,7 @@ def archive_session(view: View, arguments: dict,
         return Result(f"Session {name} was not archived: {problem}", True)
     return Result(
         f"Archived session {name}: The Chat Place has hidden it, as Session, Hide Session "
-        "does. To list it, tick Hidden under Show in View, Show Sessions, Filter Sessions; "
+        "does. To list it, check Hidden under Show in View, Show Sessions, Filter Sessions; "
         "Session, Bring Back Session then returns it to the list.")
 
 

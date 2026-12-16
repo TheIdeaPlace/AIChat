@@ -337,7 +337,7 @@ def _show_words(flt: SessionFilter) -> str:
     if shown == {CURRENT, HIDDEN}:
         return "including hidden"
     if not shown:
-        return "nothing ticked under Show"
+        return "nothing checked under Show"
     return "only " + and_list([w for w in (ARCHIVED, HIDDEN) if w in shown], "and") + " chats"
 
 
@@ -354,7 +354,7 @@ def _categories_words(flt: SessionFilter, context: Context) -> List[str]:
         on = [i.spoken for i in items if i.id not in cleared]
         off = [i.bare or i.spoken for i in items if i.id in cleared]
         if not on:
-            parts.append(f"nothing ticked under {category.name}")
+            parts.append(f"nothing checked under {category.name}")
         elif len(on) <= max(len(off), 2):
             parts.append(and_list(on, "or"))
         else:
@@ -413,7 +413,7 @@ def said(flt: SessionFilter, context: Context, shown: int, matching: str = "") -
     Ctrl+F's text, if any."""
     parts = _categories_words(flt, context)
     show = _show_words(flt)
-    nothing = next((p for p in parts + [show] if p.startswith("nothing ticked")), "")
+    nothing = next((p for p in parts + [show] if p.startswith("nothing checked")), "")
     total = f"{len(context.sessions)} chat{'s' if len(context.sessions) != 1 else ''}"
     if nothing:
         return f"Nothing to show: {nothing}. 0 of {total}."
@@ -433,7 +433,7 @@ def count_line(flt: SessionFilter, context: Context) -> str:
     """The dialog's line under the lists, as the choices change."""
     for category in CATEGORIES:
         if not ticked(category, flt, context) and category.items(context):
-            return f"Shows 0 chats: nothing ticked under {category.name}."
+            return f"Shows 0 chats: nothing checked under {category.name}."
     shown = sum(1 for info in context.sessions if matches(info, flt))
     return f"Shows {shown} of {len(context.sessions)} chat{'s' if len(context.sessions) != 1 else ''}."
 

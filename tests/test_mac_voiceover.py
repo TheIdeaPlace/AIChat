@@ -309,6 +309,10 @@ def test_a_formatted_page_copies_what_you_select(active):
     try:
         _activate(dialog)
         assert fake_env.pump(lambda: dialog._loaded, timeout=10), "the page never loaded"
+        # Under wxPython 4.4.0 the page took the web view's first blank page
+        # for the message and turned the message away, and this test said
+        # only that nothing was copied (refs #922).
+        assert "The build passes." in dialog.view.GetPageText(), "the message isn't in the page"
         if wx.TheClipboard.Open():
             wx.TheClipboard.SetData(wx.TextDataObject("before"))
             wx.TheClipboard.Close()

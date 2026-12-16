@@ -40,7 +40,7 @@ the app checks your status again afterward. An older Muse build may need an
 update before the app can check its account. If Muse reports a stored API key,
 manage it in Muse Code first: it takes precedence over browser sign-in.
 With Muse Code installed and its preview on, its stored conversations appear automatically in the
-session list. **Filter Sessions** (Ctrl+Shift+V) with only Muse Code ticked under AI
+session list. **Filter Sessions** (Ctrl+Shift+V) with only Muse Code checked under AI
 shows only those chats.
 Press Enter to open one, then read, copy, find or export its messages using the
 existing conversation controls. The read-only reply area explains that replies
@@ -80,7 +80,7 @@ their earlier sub-agents are still listed, with how each went, as Muse Code says
 Chat, Ask Aside (Ctrl+Shift+Y) asks Muse Code a quick question about the chat in a
 read-only side chat that never asks you anything; the question and answer don't join
 the chat. Muse Code keeps each side chat in its own list, so The Chat Place hides it
-from yours: Filter Sessions with Hidden ticked under Show lists them.
+from yours: Filter Sessions with Hidden checked under Show lists them.
 Chat, Attach Files (Ctrl+Shift+F) attaches files to your next message: Muse Code sees
 an image, and reads any other file wherever it is. You can attach several screenshots at
 once. Muse Code takes about 10 MB in one message, so if the images are more than that
@@ -1075,7 +1075,8 @@ they are, so nothing moves under you; F5 puts the list back in order.
 
 To find one chat among many, press **Ctrl+F** in the list and type part of its title, its
 folder or what it needs. The list shows only the matches, you hear how many, and the list's
-description says so ("matching "build", 3 of 139"). Escape shows them all again.
+description says so ("matching "build", 3 of 139"). Escape shows them all again. Press Ctrl+F
+again while a find is on and the box holds that text, selected: type to replace it.
 
 ### Loading it
 
@@ -1328,7 +1329,8 @@ On Windows, sounds that happen on their own hold back during a presentation or w
 
 **Ctrl+F** in the messages (View, Find) finds the next message containing some text. It searches
 each message's whole text, not just what its line shows. **F3** and **Shift+F3** find the next
-and previous match, going round from the other end when they reach one, and saying so.
+and previous match, going round from the other end when they reach one, and saying so. The Find
+box opens with the text you last looked for selected, so typing replaces it.
 
 ### In every chat
 
@@ -1435,7 +1437,9 @@ For every kind:
   command, your answer, or a subagent's final report. You hear what was copied. For links, **Ctrl+Shift+C** (or Copy as
   Markdown) copies a Markdown link.
 - **Type** to narrow the list: the letters go into the Filter box (Alt+F), and the list's label
-  says how many match, such as "Links (2 of 12)". Down Arrow goes back to the list.
+  says how many match, such as "Links (2 of 12)". Down Arrow goes back to the list. When what
+  you type matches nothing, you hear so once, such as "No links match.", and the list holds
+  that one line.
 - **Escape** closes Lists and puts you back where you were.
 
 A kind with nothing to list says so, for example "No commands in this chat." Each link is listed
@@ -1628,9 +1632,9 @@ two programs both worked in one chat at the same time, its conversation would ge
 the reply box would be, a read-only chat has a short note saying where you reply, followed by
 the buttons that apply to it. **Ctrl+3** moves to that note.
 
-To list one kind, use Filter Sessions (Ctrl+Shift+V) and tick only it under Session type:
+To list one kind, use Filter Sessions (Ctrl+Shift+V) and check only it under Session type:
 **Desktop app**, **Cowork**, **Chat Place** or **Terminal**. Remote Control has a list of its
-own. For Code and Cowork together, tick both Desktop app and Cowork. Ctrl+F in
+own. For Code and Cowork together, check both Desktop app and Cowork. Ctrl+F in
 the session list also finds chats by "cowork" or "terminal".
 
 ### Desktop app sessions
@@ -1697,7 +1701,7 @@ here, as they do in the desktop app. Claude can list the sessions in The Chat Pl
 one up, and search their messages, like Find in All Sessions but across every chat.
 
 Archiving works for chats started here and for terminal sessions: it hides the chat, as
-Session, **Hide Session** does. It's then listed only when Hidden is ticked under Show in
+Session, **Hide Session** does. It's then listed only when Hidden is checked under Show in
 Filter Sessions, and Session, **Bring Back Session** returns it. A desktop app session is never changed from here: Claude is
 told to archive it in the desktop app's sidebar instead. A chat with a turn running, including
 the one you're asking from, isn't archived, and neither is the chat you have open, so nothing
@@ -1933,7 +1937,7 @@ option off, nothing else of Copilot's is read. Turn the option off and restart t
 chats again.
 
 Your Copilot CLI chats are then listed with your other chats. To list only them, use Filter
-Sessions (Ctrl+Shift+V) and tick only GitHub Copilot under AI. The Chat Place reads the chats
+Sessions (Ctrl+Shift+V) and check only GitHub Copilot under AI. The Chat Place reads the chats
 Copilot CLI keeps on this computer; reading never starts Copilot, so it uses none of your Copilot requests. Press Enter on
 a Copilot chat to load its messages; formatted reading, Find and export work too. Show Tool
 Activity also shows the commands and file changes Copilot ran, and a change you refused shows as
@@ -3286,29 +3290,30 @@ order:
 - **Group** (Alt+G): Ungrouped, then each group, yours and the desktop app's.
 - **Show** (Alt+W): Current chats (not archived or hidden), Archived and Hidden.
 
-Each list is one Tab stop. Use the arrow keys to move through it and Space to tick or clear an
+Each list is one Tab stop. Use the arrow keys to move through it and Space to check or clear an
 item. After the lists, the **Count** box (Alt+C) says how many chats your choices show, such as
-"Shows 3 of 369 chats.", or why there are none ("Shows 0 chats: nothing ticked under AI.").
-**Reset** (Alt+R) ticks everything again except Archived and Hidden. **Enter** keeps your
+"Shows 3 of 369 chats.", or why there are none ("Shows 0 chats: nothing checked under AI.").
+**Reset** (Alt+R) checks everything again except Archived and Hidden. **Enter** keeps your
 choices, even from inside a list, and **Escape** leaves the filter as it was.
 
-A chat is listed when it matches at least one ticked item in every list. So ticking Claude and
+A chat is listed when it matches at least one checked item in every list. So checking Claude and
 Codex under AI, and only Needs you under Status, lists the Claude and Codex chats that need you.
 A filter can't mix them further, such as Claude chats that need you together with Codex chats
-that are idle. To see Cowork chats with the other desktop app chats, tick both Desktop app and
-Cowork. For chats that need you or are working, tick both under Status.
+that are idle. To see Cowork chats with the other desktop app chats, check both Desktop app and
+Cowork. For chats that need you or are working, check both under Status.
 
-At first everything is ticked except Archived and Hidden, so the list shows every chat that
+At first everything is checked except Archived and Hidden, so the list shows every chat that
 isn't archived or hidden. **View, Show Sessions, Clear Filter** (Alt+V, H, C) goes back to that
 from anywhere. Archived means the AI's own app archived the chat, such as in the desktop app's
 sidebar; The Chat Place never changes that. Hidden means you hid it here (see "Renaming, hiding
-and deleting"). Archived and hidden chats are listed only when ticked under Show, in a group as
+and deleting"). Archived and hidden chats are listed only when checked under Show, in a group as
 anywhere else, and their lines say "archived" or "hidden".
 
 After OK you're in the session list on its first chat, and you hear what it shows, such as
 "Showing Claude or Codex, needs you: 5 of 369 chats, 357 archived or hidden not shown." The
 list's name stays "Session list". What it shows is its description (a hint, with VoiceOver),
-read after the name, such as "Codex, needs you, 3 of 369, 357 archived or hidden not shown".
+such as "Codex, needs you, 3 of 369, 357 archived or hidden not shown". NVDA reads it after the
+name. JAWS doesn't read a list's description, here or in Windows' own lists.
 With the first filter, and some chats archived or hidden, it's "12 of 369, 357 archived or
 hidden not shown", and when nothing is left out there's no description. Counts that change by
 themselves, as chats come and go, change the description without being said. A saved filter
@@ -3318,7 +3323,7 @@ filter shows, and the description adds "matching" and your words. Escape in the 
 only the Ctrl+F text, not the filter.
 
 The filter is remembered when you restart. A new AI, session type or group you haven't seen yet
-starts ticked, even if you cleared others. If you were showing one group by itself and delete
+starts checked, even if you cleared others. If you were showing one group by itself and delete
 it, the filter goes back to every group, and the status bar says so once. A view chosen in an
 older release, such as Needs You or one of your groups, becomes the matching filter the first
 time you start this one.
@@ -3410,7 +3415,7 @@ waiting to hear back on, so you can show just those.
   delete them. Deleting a group never deletes its chats.
 
 A chat can be in several groups, and its line in the list says which ("group Work"). To see
-one group, tick only it under Group in Filter Sessions (Ctrl+Shift+V). Ungrouped, in the same
+one group, check only it under Group in Filter Sessions (Ctrl+Shift+V). Ungrouped, in the same
 list, is for the chats that aren't in any group yet.
 
 The desktop app's own groups show here too: in Filter Sessions, in each chat's line, and in
@@ -3423,7 +3428,7 @@ makes a Chat Place group of the same name, which is shown together with the desk
   name shows only here, since its own files are never changed; clear the name to go back to its
   own.
 - **Delete** hides a chat without changing it (on a Mac, Fn+Delete), and you hear how to bring
-  it back. To see hidden chats, tick Hidden under Show in Filter Sessions (Ctrl+Shift+V); then
+  it back. To see hidden chats, check Hidden under Show in Filter Sessions (Ctrl+Shift+V); then
   select one and choose Session, Bring Back Session.
 - **Shift+Delete** deletes a Claude or Codex chat started here permanently, conversation and all,
   after you confirm (No is the default; on a Mac, Fn+Shift+Delete). Stop or finish its turn first.
@@ -3829,7 +3834,8 @@ chat in The Chat Place. Arrow down for the others:
 
 What was copied is said, such as "Copied a Markdown link to Fix the build, to open it in The
 Chat Place." Escape copies nothing. For a Codex or Copilot chat, Copy Session Link says it isn't
-available yet.
+available yet. Like anything you copy in The Chat Place, the link is still on the clipboard
+after The Chat Place closes (on Linux, only if your desktop runs a clipboard manager).
 
 **Following one.** A link that starts `thechatplace://session/` opens The Chat Place, or brings
 it forward if it's running, with that chat selected and its messages loaded, and you in the
@@ -3882,7 +3888,8 @@ goes on Remote Control.
 - When its time is up. Settings, "Hours a Remote Control chat stays online", sets how long
   (0 to 24 hours; 0 keeps none online after a turn).
 - When you turn Remote Control off for it, in Session, Remote Control or in Settings.
-- When you press Stop on it, quit The Chat Place, or install an update. Being online doesn't
+- When you press Stop on it, quit The Chat Place, or install an update. Stop says the chat's
+  title and "is offline now."; Remote Control stays on for its next turn. Being online doesn't
   hold up quitting; nothing asks first.
 - When the computer sleeps or The Chat Place isn't open. Keep both going while you're away.
 - When too many chats are kept open already. Settings, "Claude chats kept open at once", sets
@@ -3920,14 +3927,21 @@ example. To reach a chat on another computer, both chats need Remote Control on 
 Remote Control), and the other computer has to be awake.
 
 - **A message from another chat shows as "From"** and that chat's name, not as something you
-  typed, and it's announced. One that arrives while Claude is working shows up when it does.
+  typed.
+- **A message to a chat that's online starts a turn.** A chat started here stays online after
+  its turn with Remote Control on, for 3 hours at first, unless too many chats are kept open
+  (see Remote Control, above). A message another chat sends it then reaches it and starts a
+  turn. So does one sent to a chat that's waiting for a check Claude set, with or without
+  Remote Control. You hear the chat's title, "message from", the other chat's name, then the
+  message, whether or not that chat is open. Claude's reply is announced like any other reply.
+- **A message that arrives while Claude is working** joins that turn. It shows as "From" when
+  Claude takes it in, and it's announced only if that chat is open.
 - **A message may not reach a chat that's offline.** A chat started here is running while
-  Claude is working in it. After its turn it stays online with Remote Control on, for 3 hours
-  at first, unless too many chats are kept open (see Remote Control, above). An answer to a
-  message your chat sent is turned away if your chat has gone offline by then. Whether a
-  message from another chat reaches one that's only online between turns hasn't been
-  confirmed yet. A chat in the Claude desktop app or a terminal keeps running between turns
-  instead.
+  Claude is working in it, while it's online, and while it waits for a check. For the answer to
+  a message your chat sent to get back, your chat has to be online too. If it has gone offline,
+  the answer doesn't arrive here. The chat that was asked may say it couldn't reply, or may
+  leave its answer for your chat's claude.ai session. A chat in the Claude desktop app or a
+  terminal keeps running between turns instead.
 - **Other chats find yours by its name.** A chat started here keeps the same name every turn,
   so rename it (F2) to something easy to ask for. On Remote Control its name has
   "(The Chat Place)" after its title, and it keeps the name it first had there.
@@ -4021,7 +4035,7 @@ causes it and what to do.
 **I don't see a chat I expected.** The session list's description says what the filter shows
 and what it leaves out, such as "Codex, 3 of 369, 357 archived or hidden not shown".
 View, Show Sessions, Clear Filter (Alt+V, H, C) shows every chat that isn't archived or hidden;
-for those, tick Archived or Hidden under Show in Filter Sessions (Ctrl+Shift+V). A Find (Ctrl+F)
+for those, check Archived or Hidden under Show in Filter Sessions (Ctrl+Shift+V). A Find (Ctrl+F)
 also narrows the list; Escape in the list clears it. F5 refreshes the list at once. Only supported local chats are
 listed, not the desktop app's ordinary chats.
 

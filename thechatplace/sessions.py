@@ -28,7 +28,7 @@ from typing import Callable, Dict, Iterable, List, Optional, Set
 
 from . import platform_paths
 from .transcript import SessionFactsCache
-from .ui_text import cut_line
+from .ui_text import cut_line, end_sentence  # noqa: F401 - end_sentence is used from here too
 
 WORKING = "working"
 NEEDS_YOU = "needs you"
@@ -83,13 +83,6 @@ def state_with_detail(state: str, detail: str, joiner: str = ": ") -> str:
         detail = detail[:-1].rstrip()
     return f"{state}{joiner}{detail}" if detail else state
 
-
-def end_sentence(text: str) -> str:
-    """``text`` with a full stop after it, unless it already ends in one,
-    a question or exclamation mark or an ellipsis ("Claude asks: Which
-    file?" rather than "Which file?.", #291)."""
-    text = text.rstrip()
-    return text if text.endswith((".", "?", "!", "…")) else f"{text}."
 
 #: postTurnSummary.status_category values that mean "waiting on Kelly".
 _NEEDS_YOU_CATEGORIES = {"blocked", "review_ready", "needs_input", "waiting",

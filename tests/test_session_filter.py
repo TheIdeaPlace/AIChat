@@ -160,7 +160,7 @@ def test_describe_says_whichever_is_shorter():
     types = sf.DEFAULT.with_cleared(sf.TYPE, {"terminal"})
     assert sf.describe(types, CONTEXT) == "every session type except terminal"
     nothing = sf.DEFAULT.with_cleared(sf.AI, {"claude", "codex", "copilot"})
-    assert sf.describe(nothing, CONTEXT) == "nothing ticked under AI"
+    assert sf.describe(nothing, CONTEXT) == "nothing checked under AI"
     # Clearing something no chat or list has doesn't narrow anything.
     assert sf.describe(sf.DEFAULT.with_cleared(sf.AI, {"nobody"}), CONTEXT) == ""
 
@@ -179,7 +179,7 @@ def test_summary_said_and_what_was_left_out():
         f'Showing all chats except archived and hidden, matching "fix": 1 of {total} chats.')
     nothing = sf.DEFAULT.with_cleared(sf.AI, {"claude", "codex", "copilot"})
     assert sf.said(nothing, CONTEXT, 0) == (
-        f"Nothing to show: nothing ticked under AI. 0 of {total} chats.")
+        f"Nothing to show: nothing checked under AI. 0 of {total} chats.")
     assert sf.said(sf.EVERYTHING, CONTEXT, total) == (
         f"Showing all chats, including archived and hidden: {total} of {total} chats.")
     only_archived = sf.DEFAULT.with_cleared(sf.SHOW, {sf.CURRENT, sf.HIDDEN})
@@ -198,7 +198,7 @@ def test_summary_said_and_what_was_left_out():
 def test_count_line():
     assert sf.count_line(sf.DEFAULT, CONTEXT) == f"Shows 6 of {len(CHATS)} chats."
     nothing = sf.DEFAULT.with_cleared(sf.STATUS, {i for i, _n in sf.STATUSES})
-    assert sf.count_line(nothing, CONTEXT) == "Shows 0 chats: nothing ticked under Status."
+    assert sf.count_line(nothing, CONTEXT) == "Shows 0 chats: nothing checked under Status."
 
 
 def test_saved_filters_round_trip_and_keep_categories_this_release_does_not_know():

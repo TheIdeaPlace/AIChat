@@ -115,7 +115,8 @@ a release can take a file added after publishing; releases published in that win
   `__version__`, bumped right after the last release (above).
 - The order: a short intro (what it updates, pre-release or not, that it offers itself as an
   update), then **Added**, **Changed** and **Fixed** as needed (what's new is what most people
-  came to read), then the footers, copied from the last release: **Reporting Issues**, **Downloads**,
+  came to read), then **Known issues** if there are any (faults a user may meet in this release,
+  each citing its issue; from 0.6.7), then the footers, copied from the last release: **Reporting Issues**, **Downloads**,
   **Requirements**, and the independence line. That line credits "Kelly Ford and other
   contributors" (from 0.6.3 on, since contributions are now sizable); release notes up to 0.6.2
   say "Kelly Ford" alone, so don't copy it from those. The README, the user guide and the About
