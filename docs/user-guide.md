@@ -1444,10 +1444,7 @@ address is always what's opened or copied. A link in a code block or in inline c
 code". Local paths are listed as **file**: Windows drive paths, network paths and file: URLs,
 bare or in inline code, quotes, angle brackets or Markdown link targets. Paths containing spaces
 need one of those delimiters. A line suffix such as `:12` means the file itself. Clear relative
-file references use the session's working folder when it is known. In inline code, a command
-such as `winget install Kitware.CMake`, or a program named on its own such as `app.exe`, stays
-code rather than becoming a file in that folder; a full path such as `C:\Tools\app.exe` is still
-a file.
+file references use the session's working folder when it is known.
 
 - **Open** opens an existing safe file in its default app.
 - **Open containing folder** selects the file in File Explorer or Finder. On Linux it uses the
@@ -2569,12 +2566,6 @@ These are for Claude and Codex chats started here:
   Enter to choose: it goes at the start of the reply box, ready to finish and send. In a Codex
   chat, the same picker offers enabled skills and chat controls, such as `/plan` and `/compact`;
   see "More controls for Codex chats started here". Copilot doesn't have this picker yet.
-- **Console output you paste** (Ctrl+V), in the reply box or New Session's First message, goes
-  in as a code block, whichever AI the chat uses: output with a prompt such as `PS C:\work>`,
-  an error from PowerShell or Python, or lines padded with spaces as a console window copies
-  them. The padding is trimmed, and you hear "Pasted console output as a code block" with its
-  lines. It's in the box before you send, so you can change it; to send it as plain text,
-  delete the two lines of backticks around it. Other text pastes as it is.
 - **Ctrl+Shift+F** (or Attach Files) adds files and pictures to your next message, and **Ctrl+V**
   in the reply box attaches a picture on the clipboard, such as a screenshot, or files you
   copied. The attachments are

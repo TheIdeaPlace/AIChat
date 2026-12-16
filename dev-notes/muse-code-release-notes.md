@@ -1,12 +1,12 @@
 # Release notes waiting for Muse Code's release (#701)
 
 Muse Code ships as a preview, off by default, in the release after 0.6.9 at the
-earliest (Kelly on #701, 2026-12-13; the order is in #884). Its entries wait here, not
+earliest (the order is in #884). Its entries wait here, not
 in an open release's notes, so they don't conflict each time main's notes change. When
 the release is chosen, they go into its `release-notes/vX.Y.Z.md` under Added, Changed
 and Fixed, worded for the preview, and named as contributed and maintained by Doug
 Lawlor. Every change this branch makes that users notice is here, Muse Code's and
-the others it brought (Codex attachments, pasted console output, inline code).
+the others it brought (Codex attachments).
 
 ## Added
 
@@ -16,12 +16,6 @@ the others it brought (Codex attachments, pasted console output, inline code).
   installed; with it off, nothing of Muse Code's is looked for, started or read. Tools, Sign
   In, Muse Code still checks the installation and sign-in, and says how to turn it on. Muse
   Code support is contributed and maintained by Doug Lawlor. (#701)
-
-- **Console output you paste becomes a code block.** Paste (Ctrl+V) text copied from a
-  console window, such as a command and its error, into the reply box or New Session's First
-  message, and it goes in as a code block with the console's padding spaces trimmed, so it
-  reads as code in every view, whichever AI the chat uses. You hear that it was pasted as a
-  code block. Ordinary text pastes as it is.
 
 **Muse Code**
 
@@ -157,11 +151,6 @@ the others it brought (Codex attachments, pasted console output, inline code).
   reopening first, and a turn still stopping, which now say so rather than that the send
   couldn't be confirmed. If Codex may have had the message, only your text comes back, so
   the files aren't sent twice. (#701)
-
-- **A command in inline code shows as code, not a file link.** In a reply, a command in
-  backticks, such as `winget install Kitware.CMake`, or a program named on its own, such as
-  `app.exe`, was made a link to a file in the chat's folder that wasn't there. It now shows
-  as code. A full path, such as `C:\Tools\app.exe`, is still a file link. (#701)
 
 - **Git can reach GitHub from a Muse Code chat on Windows.** `git clone`,
   `pull` and `push` over HTTPS failed in Muse Code chats started here, before
