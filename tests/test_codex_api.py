@@ -1240,3 +1240,21 @@ def test_unpriced_disconnect_or_timeout_after_stop_keeps_stopping_flag(connect, 
     report = next(e.data for e in events if e.kind == 'finished')
     assert report['stopping'] is True and report['outcome'] == ''
     assert 'at least' in report['cost_words'] and 'allowance kept' in report['cost_words']
+
+
+
+def test_an_api_sign_in_not_verified_is_a_send_not_sent(monkeypatch):
+    """It says nothing was sent, so it's a refusal the window gives back
+    attachments for, not "may have gone" (#701)."""
+    from thechatplace.providers.codex_api import CodexApiConnection
+    from thechatplace.providers.codex_execution import CodexExecutionConnection
+    from thechatplace.providers.codex_rpc import CodexNotSent
+    monkeypatch.setattr(CodexExecutionConnection, "_initialize", lambda self: None)
+    connection = object.__new__(CodexApiConnection)
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("synthetic")
+    connection.request = broken
+    connection.close = lambda: None
+    with pytest.raises(CodexNotSent):
+        connection._initialize()

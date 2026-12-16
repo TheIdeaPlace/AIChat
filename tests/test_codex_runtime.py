@@ -1110,3 +1110,46 @@ def test_latched_runtime_problem_keeps_safe_actionable_reason(tmp_path):
         assert safe_reason(caught.value) == reason
     finally:
         service.close()
+
+
+@pytest.mark.parametrize("case", ["stopping", "reopening", "problem", "closing"])
+def test_a_send_refused_at_the_last_check_is_not_sent(case):
+    """Refused in the locked re-check before anything is written: a
+    CodexNotSent, so the window gives back the attachments (#701)."""
+    from types import SimpleNamespace
+    from thechatplace.providers.codex_rpc import CodexNotSent
+    service, _connection, _updates = runtime()
+    proof, executor = SimpleNamespace(native_id="n"), object()
+    service._context = lambda record, **kw: (proof, executor)
+    service._proofs["n"] = proof
+    service._executor = executor
+    if case == "stopping":
+        service._stopping.add("n")
+    elif case == "reopening":
+        service._reopening.add("n")
+    elif case == "problem":
+        service._problems["n"] = "A latched problem."
+    else:
+        service._stop.set()
+    try:
+        with pytest.raises(CodexNotSent):
+            service.send(object(), "Synthetic question")
+    finally:
+        service._stop.clear()
+        service.close()
+
+
+
+def test_a_chat_needing_reopening_says_so_for_stop_and_answers_too():
+    """The shared check is said for Stop and answers as well as for a send:
+    its words fit them all (#701)."""
+    from thechatplace.own_store import OwnSession
+    from thechatplace.providers.codex_rpc import CodexNotSent
+    service, _connection, _updates = runtime()
+    record = OwnSession("n", "Synthetic", "C:\\synthetic", provider="codex", started=True)
+    try:
+        with pytest.raises(CodexNotSent) as error:
+            service._context(record)
+        assert "send" not in str(error.value).lower()
+    finally:
+        service.close()
