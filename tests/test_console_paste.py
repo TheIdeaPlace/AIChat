@@ -40,9 +40,80 @@ def test_console_output_is_recognized(text):
     "~~~\nC:\\work>dir\n~~~",
     "Two padded lines" + PAD + "\nare not enough" + PAD + "\nfor a console",
     "> quoted\n> text",
+    # Prose that only looks like a prompt at the start of a line:
+    "kelly@example.com said prices rose 5% this year.\nCan you check?",
+    "kelly@example.com: the total was $ 40.\nCan you check?",
+    "C:\\Users\\me\\old.txt -> D:\\new.txt\nplease move these",
+    "PS the build takes > 5 minutes\nthanks",
 ])
 def test_ordinary_text_is_left_alone(text):
     assert not is_console(text)
+
+
+@pytest.mark.parametrize("text", [
+    "PS /home/me> ls\nnotes.txt",
+    "PS HKLM:\\> dir\nSoftware",
+    "C:\\Program Files\\Demo>dir /b\nreadme.txt",
+    "me@box:~/my-work$ ls\nnotes.txt",
+])
+def test_other_real_prompts_are_still_recognized(text):
+    assert is_console(text)
+
+
+class _Box:
+    """A text box as wx's rich box reads: Shift+Enter is a vertical tab."""
+
+    def __init__(self, text, start, end=None):
+        self.text, self.selection, self.edits = text, (start, start if end is None else end), []
+
+    def GetSelection(self):
+        return self.selection
+
+    def GetRange(self, start, end):
+        return self.text[start:end]
+
+    def GetLastPosition(self):
+        return len(self.text)
+
+    def Replace(self, start, end, value):
+        self.edits.append("Replace")
+        self.text = self.text[:start] + value + self.text[end:]
+
+    def Remove(self, start, end):
+        self.edits.append("Remove")
+        self.text = self.text[:start] + self.text[end:]
+
+    def SetInsertionPoint(self, at):
+        self.selection = (at, at)
+
+    def WriteText(self, value):
+        self.edits.append("WriteText")
+        at = self.selection[0]
+        self.text = self.text[:at] + value + self.text[at:]
+
+
+def _paste(monkeypatch, box, pasted):
+    pytest.importorskip("wx")
+    from thechatplace.ui import paste
+    monkeypatch.setattr(paste, "clipboard_text", lambda: pasted)
+    heard = []
+    assert paste.paste_console_as_code(box, heard.append)
+    return heard
+
+
+def test_after_shift_enter_no_blank_line_comes_before_the_block(monkeypatch):
+    """Shift+Enter leaves a vertical tab, which is a line break as you read it."""
+    box = _Box("It said:\v", 9)
+    _paste(monkeypatch, box, "C:\\work>dir /b\nnotes.txt")
+    assert box.text == "It said:\v```console\nC:\\work>dir /b\nnotes.txt\n```\n"
+
+
+def test_pasting_over_a_selection_is_one_edit(monkeypatch):
+    """One edit, as a native paste is, so one Ctrl+Z undoes it."""
+    box = _Box("Before. REPLACE ME", 8, 18)
+    _paste(monkeypatch, box, "C:\\work>dir /b\nnotes.txt")
+    assert box.edits == ["Replace"]
+    assert box.text == "Before. \n```console\nC:\\work>dir /b\nnotes.txt\n```\n"
 
 
 def test_the_block_is_trimmed_fenced_and_found_as_code():

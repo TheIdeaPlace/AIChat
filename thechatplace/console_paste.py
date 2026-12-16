@@ -17,11 +17,14 @@ import re
 #: The language a pasted block is given: "Code block, Console, 12 lines".
 LANGUAGE = "console"
 
+#: A prompt, and only a prompt: each starts with the place it's in, a path
+#: (or a PowerShell drive such as HKLM:), never words, so prose that happens
+#: to start with "PS", a path or an email address isn't taken for one.
 _PROMPT = re.compile(
-    r"^(?:PS [^\n>]{1,260}>"            # PowerShell: PS C:\dev>
-    r"|[A-Za-z]:\\[^\n>]{0,260}>"       # Command Prompt: C:\dev>
-    r"|[\w.-]+@[\w.-]+(?::[^\n$#]*)?[$#] "  # bash: me@host:~/dev$
-    r"|[\w.-]+@[\w.-]+ [^\n%]*% )")      # zsh on a Mac: me@host dev %
+    r"^(?:PS (?:[A-Za-z]:\\|[A-Za-z]{2,}:\\?|/|~|\\\\)[^\n<>|\"]{0,260}>"  # PowerShell: PS C:\dev>
+    r"|[A-Za-z]:\\[^\n<>|\"*?]{0,260}(?<![ -])>"  # Command Prompt: C:\dev>, not "x -> y"
+    r"|[\w.-]+@[\w.-]+:[^\s$#]*[$#](?: |$)"       # bash: me@host:~/dev$
+    r"|[\w.-]+@[\w.-]+ [^\s%]+ %(?: |$))")        # zsh on a Mac: me@host dev %
 _ERROR = re.compile(
     r"^(?:\s*\+ ~{3,}\s*$"              # PowerShell's underline
     r"|\s*\+ (?:CategoryInfo|FullyQualifiedErrorId)\s*:"

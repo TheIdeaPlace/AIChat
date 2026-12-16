@@ -6,6 +6,7 @@ from __future__ import annotations
 import wx
 
 from .. import console_paste
+from ..ui_text import typed_text
 
 
 def clipboard_text() -> str:
@@ -30,15 +31,15 @@ def paste_console_as_code(box: wx.TextCtrl, feedback) -> bool:
         return False
     block = console_paste.as_code_block(text)
     start, end = box.GetSelection()
-    before = box.GetRange(0, start)
-    after = box.GetRange(end, box.GetLastPosition())
-    if start != end:
-        box.Remove(start, end)
-    box.SetInsertionPoint(start)
+    # Read as you'd read them: Shift+Enter leaves a vertical tab in a rich
+    # box (TypingBox), which is a line break.
+    before = typed_text(box.GetRange(0, start))
+    after = typed_text(box.GetRange(end, box.GetLastPosition()))
     # The fences need lines of their own, and what you type next goes
-    # after the block, not inside it.
-    box.WriteText(("\n" if before and not before.endswith("\n") else "") + block
-                  + ("" if after.startswith("\n") else "\n"))
+    # after the block, not inside it. One edit, over any selection, as a
+    # native paste is, so one Ctrl+Z undoes it.
+    box.Replace(start, end, ("\n" if before and not before.endswith("\n") else "") + block
+                + ("" if after.startswith("\n") else "\n"))
     lines = console_paste.line_count(block)
     feedback(f"Pasted console output as a code block, {lines} line{'s' if lines != 1 else ''}.")
     return True
