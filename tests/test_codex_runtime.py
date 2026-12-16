@@ -1153,3 +1153,24 @@ def test_a_chat_needing_reopening_says_so_for_stop_and_answers_too():
         assert "send" not in str(error.value).lower()
     finally:
         service.close()
+
+
+def test_a_turn_start_refused_before_sending_is_not_sent_and_latches_nothing():
+    """A refusal raised before the request is written (the connection not
+    ready) stays a CodexNotSent, so the window gives back what was attached,
+    and the chat isn't marked as having an unconfirmed turn."""
+    from thechatplace.providers.codex_rpc import CodexNotSent
+    service, connection, _ = runtime()
+    try:
+        record = service.create('/workspace', 'New chat')
+        original = connection.request
+        def not_ready(method, params):
+            if method == 'turn/start':
+                raise CodexNotSent("Codex's connection is not initialized yet. Try again in a moment.")
+            return original(method, params)
+        connection.request = not_ready
+        with pytest.raises(CodexNotSent):
+            service.send(record, 'Not sent')
+        assert not service._problems.get(record.cli_session_id)
+    finally:
+        service.close()

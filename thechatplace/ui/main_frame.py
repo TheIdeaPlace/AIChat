@@ -8113,18 +8113,24 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 return
             if self._history_unknown():
                 return
-            if info.provider in ('codex', 'codex-api'):
-                try:
-                    message = self._codex_message(info, message)
-                except (ValueError, OSError) as error:
-                    self._feedback(str(error))
-                    return
+            if info.provider not in ('codex', 'codex-api'):
+                self.reply_text.SetValue("")
+                self._codex_drafts.pop(info.key, None)
+                self._steer_codex_owned(record, message)
+                return
+            typed = message
+            try:
+                message = self._codex_message(info, message)
+            except (ValueError, OSError) as error:
+                self._feedback(str(error))
+                return
+            attached = list(self._attachments.get(self._attachment_key(info), []))
             self.reply_text.SetValue("")
             self._codex_drafts.pop(info.key, None)
-            self._steer_codex_owned(record, message)
-            if info.provider in ('codex', 'codex-api'):
-                self._clear_attachments(self._attachment_key(info))
-                getattr(self, '_codex_skills', {}).pop(info.key, None)
+            # Cleared before it goes, as for Send: a refusal gives them back.
+            self._clear_attachments(self._attachment_key(info))
+            getattr(self, '_codex_skills', {}).pop(info.key, None)
+            self._steer_codex_owned(record, message, attached=attached, typed=typed)
             return
         if info.provider != "claude":
             self.on_send()

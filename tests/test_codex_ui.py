@@ -1677,4 +1677,86 @@ def test_a_codex_send_that_may_have_gone_gives_back_only_your_text():
     w._send_codex_owned(w.record, 'What is this?', attached=['/workspace/shot.png'], typed='What is this?')
     assert not w._attachments.get(w._open.key)
     assert w.reply_text.GetValue().startswith('What is this?')
-    assert "attachments weren't put back" in heard[-1]
+    assert "weren't attached again" in heard[-1] and 'names them' in heard[-1]
+
+
+def test_a_codex_send_that_may_have_gone_keeps_naming_its_files():
+    """The files aren't attached again, so the message comes back as it
+    was sent, with its line for each file: nothing you attached goes unnamed."""
+    w = Window()
+    w._attachments = {}
+
+    def run(action, done, **kw):
+        done('Codex could not confirm this send.', True)
+    w._codex_work = run
+    w.reply_text.SetValue('')
+    w._send_codex_owned(w.record, 'What is this?\n\nAttached image: /workspace/shot.png',
+                        attached=['/workspace/shot.png'], typed='What is this?')
+    assert 'Attached image: /workspace/shot.png' in w.reply_text.GetValue()
+    assert not w._attachments.get(w._open.key)
+
+
+def test_files_given_back_leave_room_for_the_skills_given_back(monkeypatch, tmp_path):
+    """Files and skills share one limit for a message: a refused message given
+    back can always be sent again, and what didn't fit is named."""
+    from thechatplace import attachments
+    from thechatplace.providers.codex_input import build_input
+    monkeypatch.setattr(attachments, "MAX_ATTACHMENTS", 2)
+    skill = tmp_path / "SKILL.md"
+    skill.write_text("synthetic", encoding="utf-8")
+    w = Window()
+    w._attachments = {w._open.key: ['/workspace/later.png']}
+    w._codex_skills = {}
+    message = build_input("Use $review", skills=[("review", str(skill))])
+    note = w._give_back_refused(w._open.key, "Use $review",
+                                ['/workspace/a.png', '/workspace/b.png'], message)
+    assert w._attachments[w._open.key] == ['/workspace/a.png']
+    assert w._codex_skills[w._open.key] == {"review": str(skill.resolve())}
+    assert 'b.png' in note and 'later.png' in note
+
+
+def _steer_window():
+    w = Window()
+    w._attachments = {}
+    w._codex_skills = {}
+    w._steer_row = lambda *a, **k: None
+    w._steer_status = lambda *a, **k: None
+
+    def run(action, done, **kw):
+        try:
+            done(action(), False)
+        except Exception as error:  # noqa: BLE001 - the worker's way
+            done(str(error), True)
+    w._codex_work = run
+    return w
+
+
+def test_a_refused_steer_gives_back_its_attachments_and_skills(tmp_path):
+    """Steering (Ctrl+Enter during a turn) as Send does: refused before it
+    went, what you typed, the files and the skill come back."""
+    from thechatplace.providers.codex_input import build_input
+    from thechatplace.providers.codex_rpc import CodexSteerRefused
+    skill = tmp_path / "SKILL.md"
+    skill.write_text("synthetic", encoding="utf-8")
+    w = _steer_window()
+
+    def refuse(*args, **kwargs):
+        raise CodexSteerRefused('The turn has just ended.')
+    w.sessions = SimpleNamespace(owned_action=refuse)
+    w.reply_text.SetValue('')
+    message = build_input("Use $review", skills=[("review", str(skill))])
+    w._steer_codex_owned(w.record, message, attached=['/workspace/shot.png'], typed='Use $review')
+    assert w.reply_text.GetValue() == 'Use $review'
+    assert w._attachments[w._open.key] == ['/workspace/shot.png']
+    assert w._codex_skills[w._open.key] == {"review": str(skill.resolve())}
+
+
+def test_a_steer_refused_for_api_credits_gives_back_its_attachments():
+    w = _steer_window()
+    w.record = OwnSession('owned', 'My chat', '/workspace', provider='codex-api')
+    w._open = w.record.to_info()
+    w._api_send_problem = lambda key, ask=True: 'Add an OpenAI key first.'
+    w.reply_text.SetValue('')
+    w._steer_codex_owned(w.record, 'What is this?', attached=['/workspace/shot.png'], typed='What is this?')
+    assert w._attachments[w._open.key] == ['/workspace/shot.png']
+    assert w.reply_text.GetValue() == 'What is this?'

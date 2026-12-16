@@ -940,9 +940,11 @@ class CodexChatRuntime:
                 stopping = native_id in self._stopping
             if stopping:
                 executor.interrupt(proof)
-        except (CodexTurnRejected, CodexMessageTooLong) as error:
+        except (CodexTurnRejected, CodexMessageTooLong, CodexNotSent) as error:
             # No prompt was sent, so a fresh verified retry is safe. Do not
             # latch an uncertain-turn problem or make this chat unrecoverable.
+            # CodexNotSent too: refused before the request was written (the
+            # connection not ready), so the window gives back what was attached.
             rejected = True
             rejection_reason = str(error)
             raise
