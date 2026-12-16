@@ -26,7 +26,7 @@ Build it from the connections' allowlists (Muse: `HistoryConnection.METHODS`,
 `ExecutionConnection.METHODS`, the account connection's) plus `initialize`.
 Run it once per surface (stable, experimental). A clean diff is necessary,
 not sufficient: then check the new build natively through the app's own code
-(SKILL.md, "When the agent updates itself").
+(README.md, "When the agent updates itself").
 
 If the agent's schema has another shape, change `SECTIONS` and `load()`.
 """

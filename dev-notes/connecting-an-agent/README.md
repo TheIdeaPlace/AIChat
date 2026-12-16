@@ -1,14 +1,16 @@
----
-name: connect-agent
-description: Connect a new third-party AI coding agent (a "provider", like Claude, Codex, Copilot or Muse Code) to The Chat Place, end to end: detection and sign-in, read-only history, chats of the app's own with native permissions, then every menu command. Use this whenever someone wants to add, import, integrate, support or "hook up" another agent, CLI or AI coding tool in The Chat Place, starts a new provider adapter under thechatplace/providers/, asks how Muse Code was integrated, or wants to enable another provider's menu commands, even if they don't say "provider".
----
+# Connecting another agent
 
-# Connect Agent
+How to bring another AI agent into The Chat Place, end to end: detection and
+sign-in, read-only history, chats of the app's own with native permissions,
+then every menu command. Distilled from integrating Muse Code (#701; notes in
+`dev-notes/muse-code-*.md`). Muse is the worked example throughout: when
+unsure how to do a step, read what Muse did, then check this provider's own
+protocol before copying it.
 
-How to bring another AI agent into The Chat Place, distilled from integrating
-Muse Code (branch `Muse_Code`, notes in `dev-notes/muse-code-*.md`). Muse is
-the worked example throughout: when unsure how to do a step, read what Muse
-did, then check this provider's own protocol before copying it.
+This is a dev note for people (and assistants) to read when connecting an
+agent. It began as a Claude Code skill and was kept as a note instead, so it
+isn't loaded into every session working in this repository. The scripts in
+`scripts/` are templates to copy, not part of the app or its tests.
 
 Read `CLAUDE.md` (or `AGENTS.md`, which points to it) first. Everything there still applies: accessibility is the
 point of the app, OS calls go in `platform_paths.py`, tests come first, the
@@ -100,11 +102,11 @@ other chat. Opening one never starts a turn, resumes, or asks for trust.
   `open_reader()`, `capabilities()` all read-only, keys `<agent>:<id>`.
 - A transcript mapper that never crashes on an unknown item: count it, show
   its fallback text, and warn only when something truly can't be read
-  (see references/lessons.md, "History display").
+  (see lessons.md, "History display").
 - Register in `SessionController`; add a view filter; say "reply in *Agent*"
   in the read-only reply area.
 - Status: an agent's "status" may be per process. Show "status unavailable"
-  for chats the app can't see rather than a guess (references/lessons.md).
+  for chats the app can't see rather than a guess (lessons.md).
 
 ### Phase 3: Chats of the app's own, with native permissions
 
@@ -216,7 +218,7 @@ from Phase 2:
   took 28 seconds, then 0.1 every time. Give the list its own limit, and each
   page only the time left before the list's deadline.
 
-references/lessons.md sections 9 and 10 have the details, including how to
+lessons.md sections 9 and 10 have the details, including how to
 tell an agent that returns empty replies from an app that loses them.
 
 ### Phase 5: Validation and docs (every phase)
@@ -225,9 +227,9 @@ tell an agent that returns empty replies from an app that loses them.
   (use a `.venv` that has wxPython; a worktree's may not). Tests that fail on
   unchanged code are usually the environment: compare pinned packages'
   commits (`direct_url.json`) and the Python version with CI's
-  (references/lessons.md section 8).
+  (lessons.md section 8).
 - **Security review** before handing over (`/security-review`). Hold the
-  provider to the checklist in references/lessons.md section 11: no shell,
+  provider to the checklist in lessons.md section 11: no shell,
   per-connection allowlists, ownership before any action, decisions only from
   the user, sanitized rendering, checked URLs, no agent text in logs.
 - README, `thechatplace/assets/user-guide.md` (then `python tools/make_docs.py`),
@@ -253,7 +255,7 @@ tell an agent that returns empty replies from an app that loses them.
   push once the run you need is done. Expect CI's slower runners to find
   timing bugs that pass locally every time: reproduce them with a fake clock
   before fixing, and never make a test sleep a fixed time for another
-  thread (references/lessons.md section 8).
+  thread (lessons.md section 8).
 - **Main keeps releasing.** Merge it often; move the branch's release notes to
   the open file each time a release tags yours.
 
@@ -270,10 +272,10 @@ outward-facing (filing an issue upstream, posting).
 
 ## References
 
-- `references/lessons.md`: every surprise from the Muse work, how it showed
+- `lessons.md`: every surprise from the Muse work, how it showed
   up, and the fix. Read before Phase 3 and whenever a probe disagrees with
   the docs.
-- `references/codebase-map.md`: the files and functions each phase touches,
+- `codebase-map.md`: the files and functions each phase touches,
   with the Muse equivalents to copy from.
 - `scripts/schema_check.py`: compare the methods and fields you send with a
   JSON schema export.

@@ -18,7 +18,7 @@ SENT.json maps each method the app calls to the parameter names it sends:
 
 It reports, per method: missing from the schema (watch the case), required
 fields not sent, and fields sent that the schema doesn't know. A clean report
-is necessary, not sufficient: probe the real agent too (SKILL.md).
+is necessary, not sufficient: probe the real agent too (README.md).
 
 If the agent's schema has another shape, change `methods()` and `params()`.
 """

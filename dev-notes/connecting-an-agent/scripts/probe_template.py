@@ -1,7 +1,7 @@
 """Native probe harness for a new agent: COPY this outside the repository.
 
 Every Muse Code feature was checked this way before (and after) it was built,
-and most of the surprises in references/lessons.md came from such a run.
+and most of the surprises in lessons.md came from such a run.
 
 How to run (from a throwaway folder, never the repo):
 
@@ -12,7 +12,7 @@ How to run (from a throwaway folder, never the repo):
         <path-to-the-worktree> "$(cygpath -w "$W")"
     cd /c; rm -rf "$W"
 
-Rules this harness keeps (see SKILL.md, "Privacy while probing"):
+Rules this harness keeps (see README.md, "Privacy while probing"):
 - synthetic prompts only, in a throwaway workspace that is deleted after;
 - log method names and response *shapes*, cut short, never your real chats;
 - when reading the user's real conversations, count kinds, print no content;
@@ -67,7 +67,7 @@ def raw(execution, method, params):
 
 def wait(poll, limit=240, every=2.0):
     """Poll until the agent itself says the turn ended. Never treat quiet
-    polls as completion (references/lessons.md, section 3)."""
+    polls as completion (lessons.md, section 3)."""
     deadline = time.time() + limit
     while time.time() < deadline:
         state = poll()
