@@ -7,7 +7,7 @@ from .codex_connection import ManagedCodexConnection
 from .codex_execution import CodexExecutionConnection, CodexTurnExecutor
 from .codex_owned import CodexOwnedThreads
 from .codex_policy import CodexPolicy
-from .codex_rpc import (CodexMessageTooLong, MAX_MESSAGE_CHARS, CodexNotSent, CodexRpcError, CodexTurnRejected, CodexConnectionFailure, CodexApprovalNotSent,
+from .codex_rpc import (CodexMessageTooLong, MAX_MESSAGE_CHARS, CodexRpcError, CodexTurnRejected, CodexConnectionFailure, CodexApprovalNotSent,
                         CodexRememberedApprovalError, CodexSteerRefused, CodexRuntimeProblem, STOP_TO_RECONNECT)
 from .codex_permissions import CodexPermissionStore, CodexReviewStore, candidate, matches
 from .codex_tokens import CodexTokenUsage
@@ -775,7 +775,7 @@ class CodexChatRuntime:
 
     def _context(self, record, *, allow_problem=False, allow_reopening=False):
         if not isinstance(record, OwnSession) or record.provider != self.provider_id or record.started is not True:
-            raise CodexNotSent('Only Codex chats started here can do this.')
+            raise CodexRpcError('Only owned Codex chats can send')
         with self._lock:
             proof, executor = self._proofs.get(record.cli_session_id), self._executor
             reopening = record.cli_session_id in self._reopening
@@ -784,8 +784,7 @@ class CodexChatRuntime:
             raise CodexRuntimeProblem(problem)
         if (record.provider != self.provider_id or proof is None or executor is None
                 or (reopening and not allow_reopening) or not proof.connection.owns_runtime(proof)):
-            # Said for Stop and answers too, not only a send (#701).
-            raise CodexNotSent('Reopen this Codex chat first.')
+            raise CodexRpcError('Reopen this Codex chat before sending')
         return proof, executor
 
     def selected_apps(self, native_id):
@@ -850,19 +849,15 @@ class CodexChatRuntime:
         proof, executor = self._context(record)
         native_id = proof.native_id
         with self._lock:
-            # _context's checks again, now under the lock: still refusals
-            # before anything is written, so the window gives back what was
-            # attached (#701).
             if self._stop.is_set():
-                raise CodexNotSent('Codex chats are closing, so nothing was sent.')
+                raise CodexRpcError('Codex chats are closing')
             if self._problems.get(native_id):
-                raise CodexRuntimeProblem(self._problems[native_id])
+                raise CodexRpcError(self._problems[native_id])
             if native_id in self._stopping:
-                raise CodexNotSent('This Codex turn is still stopping, so nothing was sent. '
-                                   'Send it again in a moment.')
+                raise CodexRpcError('This Codex turn is still stopping')
             if (native_id in self._reopening or self._proofs.get(native_id) is not proof
                     or self._executor is not executor):
-                raise CodexNotSent('Reopen this Codex chat before sending. Nothing was sent.')
+                raise CodexRpcError('Reopen this Codex chat before sending')
             active = executor.snapshot(proof).status == 'inProgress' or native_id in self._sending
             if active:
                 queue = self._queues.setdefault(native_id, [])

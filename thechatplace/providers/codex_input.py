@@ -6,7 +6,7 @@ file, so recovery to an ordinary draft never silently loses a reference.
 """
 from pathlib import Path
 
-from ..attachments import MAX_ATTACHMENTS, media_type, sniffed_type
+from ..attachments import media_type, sniffed_type
 
 
 class CodexInput(str):
@@ -62,8 +62,8 @@ def build_input(text, paths=(), *, skills=(), allow_long=False):
     ``allow_long``: an assembled message over the send limit (attachment
     lines included) comes back as a LongCodexInput instead of being
     refused, for the caller to hand over in a file."""
-    if not isinstance(text, str) or len(paths) + len(skills) > MAX_ATTACHMENTS:
-        raise ValueError(f'Choose at most {MAX_ATTACHMENTS} attachments.')
+    if not isinstance(text, str) or len(paths) + len(skills) > 20:
+        raise ValueError('Choose at most 20 attachments.')
     lines, parts = [text.strip()] if text.strip() else [], []
     for supplied in paths:
         path = Path(supplied).resolve(strict=True)

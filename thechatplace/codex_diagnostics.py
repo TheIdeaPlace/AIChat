@@ -38,9 +38,9 @@ def _copilot_error(error):
 
 
 def safe_reason(error):
-    from .providers.codex_rpc import ApiCreditsRefused, CodexNotSent, CodexRuntimeProblem
+    from .providers.codex_rpc import ApiCreditsRefused, CodexRuntimeProblem
     from .openai_prices import Unpriced
-    if type(error) in (ApiCreditsRefused, CodexRuntimeProblem, CodexNotSent, Unpriced):
+    if type(error) in (ApiCreditsRefused, CodexRuntimeProblem, Unpriced):
         from .billing import scrub
         return scrub(str(error))[:1000]
     from .providers.codex_features import CodexFeatureError

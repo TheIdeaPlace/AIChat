@@ -1169,20 +1169,20 @@ def test_one_check_says_whether_a_muse_chat_is_at_work():
         assert codex_chats.muse_working(runtime) is working
 
 
-def test_a_codex_chat_gives_back_as_many_attachments_as_a_message_takes(monkeypatch):
-    """One limit for every provider's messages, in one place (#701)."""
+def test_a_muse_chat_gives_back_as_many_attachments_as_a_message_takes(monkeypatch):
+    """One limit for a message's attachments, in one place (#701)."""
     from thechatplace import attachments
-    from thechatplace.providers import codex_input, muse_input
+    from thechatplace.providers import muse_input
     from thechatplace.ui.codex_chats import CodexChats
-    assert codex_input.MAX_ATTACHMENTS is attachments.MAX_ATTACHMENTS is muse_input.MAX_ATTACHMENTS
+    assert muse_input.MAX_ATTACHMENTS is attachments.MAX_ATTACHMENTS
     monkeypatch.setattr(attachments, "MAX_ATTACHMENTS", 2)
 
     class W(CodexChats):
         def __init__(self):
             self._attachments = {}
     w = W()
-    w._give_back_attachments("codex:owned", ["/a.png", "/b.png", "/c.png"])
-    assert w._attachments["codex:owned"] == ["/a.png", "/b.png"]
+    w._give_back_attachments("muse:owned", ["/a.png", "/b.png", "/c.png"])
+    assert w._attachments["muse:owned"] == ["/a.png", "/b.png"]
 
 
 # -- the attachment review, sixth round (#701): tests written before the fixes -------------
@@ -1314,32 +1314,6 @@ def test_updates_held_while_readying_wait_for_the_send_itself(world, tmp_path, m
     assert delivered == ["held"]
 
 
-def test_a_codex_send_refused_before_it_was_written_gives_back_its_attachments():
-    """The chat needed reopening, or its connection couldn't write: nothing
-    went, so the attachments come back (#701)."""
-    from types import SimpleNamespace
-    from test_codex_ui import Window
-    from thechatplace.providers.codex_rpc import CodexNotSent
-
-    w = Window()
-    w._attachments = {}
-
-    def run(action, done, **kw):
-        try:
-            done(action(), False)
-        except Exception as error:  # noqa: BLE001 - the worker's way
-            done(str(error), True)
-
-    def not_sent(*args, **kwargs):
-        raise CodexNotSent('Reopen this Codex chat before sending')
-    w._codex_work = run
-    w.sessions = SimpleNamespace(owned_action=not_sent)
-    w._send_codex_owned(w.record, 'What is this?', attached=['/workspace/shot.png'], typed='What is this?')
-    assert w._attachments[w._open.key] == ['/workspace/shot.png']
-
-
-# -- the attachment review, eighth round (#701) ---------------------------------------------
-
 def test_a_send_that_fails_to_start_still_ends_the_readying(world, tmp_path, monkeypatch):
     """Readying always ends: else every later send to the chat was refused
     as still getting the images ready (#701)."""
@@ -1373,34 +1347,6 @@ def test_stop_says_the_readied_message_came_back_even_when_the_chat_cant_be_foun
     world.frame._open = world.owned
     world.frame.on_stop()
     assert any("wasn't sent" in text for text in world.said)
-
-
-def test_a_refused_codex_send_gives_back_its_skills(tmp_path):
-    """The $review picked for it comes back too, so sending again uses the
-    skill, not the word (#701)."""
-    from test_codex_ui import Window
-    from types import SimpleNamespace
-    from thechatplace.providers.codex_input import build_input
-    from thechatplace.providers.codex_rpc import CodexNotSent
-    skill = tmp_path / "SKILL.md"
-    skill.write_text("synthetic", encoding="utf-8")
-    w = Window()
-    w._attachments = {}
-    w._codex_skills = {}
-
-    def run(action, done, **kw):
-        try:
-            done(action(), False)
-        except Exception as error:  # noqa: BLE001 - the worker's way
-            done(str(error), True)
-
-    def not_sent(*args, **kwargs):
-        raise CodexNotSent("Reopen this Codex chat before sending. Nothing was sent.")
-    w._codex_work = run
-    w.sessions = SimpleNamespace(owned_action=not_sent)
-    message = build_input("Use $review", skills=[("review", str(skill))])
-    w._send_codex_owned(w.record, message, typed="Use $review")
-    assert w._codex_skills[w._open.key] == {"review": str(skill.resolve())}
 
 
 def test_attaching_again_doesnt_read_the_files_already_attached(world, tmp_path, monkeypatch):
@@ -1660,10 +1606,14 @@ def test_no_attachments_given_means_none_come_back():
     """An empty list is "none", not "the message's own" (#701)."""
     from types import SimpleNamespace
     from test_codex_ui import Window
-    from thechatplace.providers.codex_rpc import CodexNotSent
+    from thechatplace.own_store import OwnSession
+    from thechatplace.providers.muse_connection import MuseHistoryError
     from thechatplace.providers.muse_input import MuseInput
     w = Window()
+    w.record = OwnSession("owned", "My chat", "/workspace", provider="muse", started=True)
+    w._open = w.record.to_info()
     w._attachments = {}
+    w._closing = True  # no turn monitor in this stand-in window
 
     def run(action, done, **kw):
         try:
@@ -1672,7 +1622,7 @@ def test_no_attachments_given_means_none_come_back():
             done(str(error), True)
 
     def not_sent(*args, **kwargs):
-        raise CodexNotSent("Reopen this Codex chat first.")
+        raise MuseHistoryError("Muse Code isn't ready. Nothing was sent.")
     w._codex_work = run
     w.sessions = SimpleNamespace(owned_action=not_sent)
     message = MuseInput("What is this?", attached=["/workspace/shot.png"])

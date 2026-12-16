@@ -5,8 +5,7 @@ earliest (the order is in #884). Its entries wait here, not
 in an open release's notes, so they don't conflict each time main's notes change. When
 the release is chosen, they go into its `release-notes/vX.Y.Z.md` under Added, Changed
 and Fixed, worded for the preview, and named as contributed and maintained by Doug
-Lawlor. Every change this branch makes that users notice is here, Muse Code's and
-the others it brought (Codex attachments).
+Lawlor. Every change this branch makes that users notice is here.
 
 ## Added
 
@@ -143,14 +142,6 @@ the others it brought (Codex attachments).
   the other app's own error text.
 
 ## Fixed
-
-- **A Codex message refused before it went gives back its attachments and skills.** Before,
-  your text came back to the reply box but the files you'd attached, and any skill you'd
-  picked with Insert Command or Skill, were gone, so they had to be added again. This
-  includes cancelling the question before a message on API credits, a chat that needed
-  reopening first, and a turn still stopping, which now say so rather than that the send
-  couldn't be confirmed. If Codex may have had the message, only your text comes back, so
-  the files aren't sent twice. (#701)
 
 - **Git can reach GitHub from a Muse Code chat on Windows.** `git clone`,
   `pull` and `push` over HTTPS failed in Muse Code chats started here, before

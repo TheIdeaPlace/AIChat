@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import wx
 
 from ..providers.codex_requests import QUESTIONS, ELICITATION
-from ..providers.codex_rpc import (MAX_MESSAGE_CHARS, CodexMessageTooLong, CodexNotSent, CodexRpcError,
+from ..providers.codex_rpc import (MAX_MESSAGE_CHARS, CodexMessageTooLong, CodexRpcError,
                                    CodexSteerRefused, CodexTurnRejected)
 from ..providers.muse_connection import MuseHistoryError, MuseSendUncertain
 from ..providers.codex_runtime import STOP_TO_RECHECK, CodexThreadGone
@@ -1621,6 +1621,11 @@ class CodexChats(SoundHost, CodexExtras):
         # window cleared as it went (#701).
         typed = getattr(text, 'typed', text) if typed is None else typed
         attached = getattr(text, 'attached', ()) if attached is None else attached
+        muse = record.provider == "muse"
+        if not muse:
+            # A Codex send gives back what was sent, as it always has: giving
+            # back its attachments and skills is a pull request of its own.
+            typed, attached = text, ()
         if not readied and self._is_readying(key):
             # From anywhere (the reply box, Express, an agent conversation, a
             # relay): none goes ahead of a message still being readied, which
@@ -1631,7 +1636,7 @@ class CodexChats(SoundHost, CodexExtras):
                 return False
             # The caller (an agent conversation) says it, once, if it can (#701).
             self._say_readying_refusal(
-                key, self._give_back_refused(key, typed, attached, text) if restore else "",
+                key, self._give_back_refused(key, typed, attached, text if muse else None) if restore else "",
                 say=restore or on_result is None)
             if on_result is not None:
                 on_result(problem, True)
@@ -1642,7 +1647,7 @@ class CodexChats(SoundHost, CodexExtras):
                 refused(problem)
                 return False
             if problem is not None:
-                note = self._give_back_refused(key, typed, attached, text) if restore else ""
+                note = self._give_back_refused(key, typed, attached, text if muse else None) if restore else ""
                 self._feedback((problem or "Not sent. Your message is in the reply box.") + note)
                 if on_result is not None:
                     on_result(problem or 'No message was sent.', True)
@@ -1678,7 +1683,7 @@ class CodexChats(SoundHost, CodexExtras):
                     note = (" Your attachments weren't put back, as it may have gone."
                             if attached else "")
                 else:
-                    note = self._give_back_refused(key, typed, attached, text)
+                    note = self._give_back_refused(key, typed, attached, text if muse else None)
                 self._feedback((queued or f'{provider_name(record.provider)} could not confirm this send. Check the chat history before sending again.') + note)
             elif record.provider == 'codex-api' and not queued:
                 self._sound(sound_events.SENT, key)
@@ -1746,9 +1751,9 @@ class CodexChats(SoundHost, CodexExtras):
                         unsaved.append(True)
                     return False
                 return self.sessions.owned_action('send', record, sendable)
-            except (CodexTurnRejected, CodexMessageTooLong, CodexNotSent, ValueError):
-                # Refusals before anything is sent (the chat needing reopening
-                # included, #701); any other error may have reached Codex, so
+            except (CodexTurnRejected, CodexMessageTooLong, ValueError):
+                # Refusals before anything is sent; any other error may have
+                # reached Codex, so
                 # its file is kept (until close). A failed write isn't one: it
                 # can follow the bytes, and fails the requests already sent.
                 refused.append(True)
