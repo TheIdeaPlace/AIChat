@@ -320,15 +320,9 @@ def environment(speech, counts: Dict[str, Dict[str, int]],
     # Whether Muse Code's preview is on, so "preview off" reads apart from
     # "not installed" (#464, #701).
     facts.append(("Muse Code", "preview on" if speech.muse_enabled else "preview off"))
-    # Muse Code chats' git options (Windows only, where they do anything):
-    # whether each is on, and whether a sign-in can be found, never the token.
-    # They explain git failing in a chat.
+    # Muse Code chats' git option (Windows only, where it does anything):
+    # it explains git failing in a chat.
     if sys.platform == "win32":
-        sign_in = "off"
-        if speech.muse_github_sign_in:
-            sign_in = ("on, sign-in found" if platform_paths.read_github_token()
-                       else "on, no sign-in found")
-        facts.append(("GitHub sign-in for Muse Code", sign_in))
         facts.append(("Git's OpenSSL in Muse Code chats",
                       "on" if speech.muse_git_openssl else "off"))
     facts += [

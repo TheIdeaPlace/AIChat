@@ -40,15 +40,9 @@ from .notify import SETTING_LABEL as NOTIFY_SETTING_LABEL, SETTING_NAME as NOTIF
 #: stock label is "&Cancel" on a Mac and Linux), so it's reached with Tab.
 CHROME_SETTING_LABEL = ("Let Claude use Chrome in Claude chats on your subscription (needs "
                         "the Claude in Chrome extension; from the next turn)")
-#: Settings' GitHub sign-in for Muse Code chats. Its access key, O, is free
-#: on Windows, the only place it's shown (GTK's OK button has O). It says
-#: plainly that the AI can read the token: Muse Code hides it in output, but
-#: not if a command encodes it.
 #: Settings' choice for Muse Code's preview (#701). Its access key, N, was
 #: free in Settings.
 MUSE_PREVIEW_SETTING_LABEL = "I&nclude Muse Code chats (preview; restart required)"
-MUSE_GITHUB_SETTING_LABEL = ("Let Muse Code chats use my GitHub sign-in from this c&omputer, "
-                             "for git and gh (the AI can read it; from the next restart)")
 #: Settings' OpenSSL choice for Muse Code chats' git. Its access key, C, is
 #: free on Windows, the only place it's shown (GTK's Cancel button has C).
 MUSE_OPENSSL_SETTING_LABEL = ("Use Git's OpenSSL &connection in Muse Code chats (needed in Muse "
@@ -2664,27 +2658,13 @@ class SettingsDialog(wx.Dialog):
         # can matter, or once off so it can be turned on again.
         self._muse_openssl_choice = speech.muse_git_openssl
         self.muse_git_openssl = None
-        # Looked for once, for both Muse Code check boxes.
-        muse_offered = sys.platform == "win32" and platform_paths.offers_muse_git_options()
-        if sys.platform == "win32" and (not speech.muse_git_openssl or muse_offered):
+        if sys.platform == "win32" and (not speech.muse_git_openssl
+                                         or platform_paths.offers_muse_git_options()):
             self.muse_git_openssl = wx.CheckBox(body, label=_wrapped(
                 self, MUSE_OPENSSL_SETTING_LABEL,
                 self.GetClientSize().width - 20 - _check_box_glyph(self)))
             self.muse_git_openssl.SetValue(speech.muse_git_openssl)
             outer.Add(self.muse_git_openssl, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
-
-        # Muse Code chats run commands as a sandbox account that can't see
-        # your Credential Manager, so this hands them your GitHub sign-in.
-        # Only where it can work (Windows, Muse Code installed), or once on
-        # so it can be turned off; Settings keeps its height for the rest.
-        self._muse_github_choice = speech.muse_github_sign_in
-        self.muse_github_sign_in = None
-        if sys.platform == "win32" and (speech.muse_github_sign_in or muse_offered):
-            self.muse_github_sign_in = wx.CheckBox(body, label=_wrapped(
-                self, MUSE_GITHUB_SETTING_LABEL,
-                self.GetClientSize().width - 20 - _check_box_glyph(self)))
-            self.muse_github_sign_in.SetValue(speech.muse_github_sign_in)
-            outer.Add(self.muse_github_sign_in, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
 
         # Agent conversations (#248): automatic hand-offs are off until
         # turned on here; each conversation then chooses it, and its limit.
@@ -2819,7 +2799,6 @@ class SettingsDialog(wx.Dialog):
             for box in (self.remote_control, self.task_list, self.chrome, self.suggestions,
                         self.codex_enabled,
                         self.copilot_enabled, self.muse_enabled, self.muse_git_openssl,
-                        self.muse_github_sign_in,
                         self.agent_auto):
                 if box is None:
                     continue
@@ -2870,10 +2849,6 @@ class SettingsDialog(wx.Dialog):
                                        self.muse_git_openssl.GetValue()
                                        if self.muse_git_openssl is not None
                                        else self._muse_openssl_choice),
-                                   muse_github_sign_in=(
-                                       self.muse_github_sign_in.GetValue()
-                                       if self.muse_github_sign_in is not None
-                                       else self._muse_github_choice),
                                    update_installed_notice=self.update_notice.GetValue(),
                                    check_updates_at_start=self.check_updates.GetValue(),
                                    agent_auto_mode=self.agent_auto.GetValue(),

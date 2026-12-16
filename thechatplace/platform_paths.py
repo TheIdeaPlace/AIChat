@@ -2861,93 +2861,23 @@ def muse_child_environment(environ=None) -> dict:
             if key.upper() not in MUSE_OVERRIDE_VARS}
 
 
-#: Where your GitHub sign-in is in Credential Manager, in the order tried:
-#: GitHub CLI's active account (``gh auth login``, UTF-8), then Git
-#: Credential Manager's (UTF-16). Checked on Windows 11, December 2026.
-GITHUB_CREDENTIAL_TARGETS = (("gh:github.com:", "utf-8"),
-                             ("git:https://github.com", "utf-16-le"))
-#: Only a token's own characters: it goes into a variable a shell function
-#: reads, so nothing else (a newline, a quote, a command) is passed on.
-#: Classic tokens from before 2021 are 40 hex digits, and still work.
-_GITHUB_TOKEN = re.compile(r"(?:gh[opusr]_[A-Za-z0-9]{30,250}|github_pat_[A-Za-z0-9_]{30,250}"
-                           r"|[0-9a-f]{40})")
-#: git's own settings for one process, added through GIT_CONFIG_COUNT so no
-#: config file is written. Scoped to github.com, so the token is never
-#: offered to another host a command names; it answers only git's "get".
-_GITHUB_GIT_HELPER = ('!f() { test "$1" = get || return 0; '
-                      'echo username=x-access-token; echo "password=${GH_TOKEN:-$GITHUB_TOKEN}"; }; f')
-
-
-def _read_windows_credential(target: str) -> Optional[bytes]:
-    """A generic credential's secret from your own Credential Manager, or
-    None. Read only: the app never adds, changes or removes one."""
-    if sys.platform != "win32":
-        return None
-    import ctypes
-    from ctypes import wintypes
-
-    class CREDENTIAL(ctypes.Structure):
-        _fields_ = [("Flags", wintypes.DWORD), ("Type", wintypes.DWORD),
-                    ("TargetName", wintypes.LPWSTR), ("Comment", wintypes.LPWSTR),
-                    ("LastWritten", wintypes.FILETIME), ("CredentialBlobSize", wintypes.DWORD),
-                    ("CredentialBlob", ctypes.POINTER(ctypes.c_ubyte)),
-                    ("Persist", wintypes.DWORD), ("AttributeCount", wintypes.DWORD),
-                    ("Attributes", ctypes.c_void_p), ("TargetAlias", wintypes.LPWSTR),
-                    ("UserName", wintypes.LPWSTR)]
-
-    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
-    read = advapi.CredReadW
-    read.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
-                     ctypes.POINTER(ctypes.POINTER(CREDENTIAL))]
-    read.restype = wintypes.BOOL
-    advapi.CredFree.argtypes = [ctypes.c_void_p]
-    found = ctypes.POINTER(CREDENTIAL)()
-    if not read(target, 1, 0, ctypes.byref(found)):  # 1: CRED_TYPE_GENERIC
-        return None
-    try:
-        credential = found.contents
-        return ctypes.string_at(credential.CredentialBlob, credential.CredentialBlobSize)
-    finally:
-        advapi.CredFree(found)
-
-
-def read_github_token(read_credential=None) -> str:
-    """Your GitHub token from Credential Manager, or "" if there's none the
-    app can use. Never logged or saved anywhere."""
-    read_credential = read_credential or _read_windows_credential
-    for target, encoding in GITHUB_CREDENTIAL_TARGETS:
-        try:
-            blob = read_credential(target)
-            token = blob.decode(encoding) if blob else ""
-        except Exception:
-            continue
-        if _GITHUB_TOKEN.fullmatch(token):
-            return token
-    return ""
-
-
 def offers_muse_git_options() -> bool:
-    """Settings' Git options for Muse Code chats (OpenSSL, GitHub sign-in):
-    Windows only, where the sandbox account has no profile, so Windows' own
-    TLS fails, and can't see the Credential Manager that holds the sign-in."""
+    """Settings' Git option for Muse Code chats (OpenSSL): Windows only,
+    where the sandbox account has no profile, so Windows' own TLS fails."""
     return sys.platform == "win32" and bool(find_muse().path)
 
 
-def muse_execution_environment(*, github_sign_in: bool = False, environ=None,
-                               windows: Optional[bool] = None, read_token=None,
+def muse_execution_environment(*, environ=None, windows: Optional[bool] = None,
                                git_openssl: bool = True) -> dict:
     """Environment for the Muse Code process that runs chats' commands.
 
     On Windows, Muse Code runs commands as a sandbox account with no Windows
     profile: git's Windows TLS (schannel) fails there before any sign-in, and
     OpenSSL works (checked with Muse Code 1.4.28, December 2026). So git gets
-    OpenSSL unless Settings turns it off (``git_openssl``). That account's Credential Manager is empty too, so with
-    Settings' option on, your own GitHub token goes in as GH_TOKEN (which gh
-    reads), with a git helper for github.com that reads it. A GH_TOKEN or
-    GITHUB_TOKEN you set yourself is kept, and used instead: gh reads GH_TOKEN
-    first, so setting it would override yours. The helper is added only if
-    the token in use looks like a GitHub token, as the helper writes it into
-    git's credential answer. History and sign-in checks never get any of this.
+    OpenSSL unless Settings turns it off (``git_openssl``). Your GitHub
+    sign-in is never passed on (#701): any command in any chat could read it.
+    A GH_TOKEN you set yourself reaches chats as any variable does. History
+    and sign-in checks never get any of this.
     """
     env = muse_child_environment(environ)
     if not (sys.platform == "win32" if windows is None else windows):
@@ -2955,14 +2885,6 @@ def muse_execution_environment(*, github_sign_in: bool = False, environ=None,
     # On unless turned off in Settings: off is for someone whose organisation's
     # certificates are only in Windows' store, running chats outside the sandbox.
     config = [("http.sslBackend", "openssl")] if git_openssl else []
-    if github_sign_in:
-        if not (env.get("GH_TOKEN") or env.get("GITHUB_TOKEN")):
-            token = (read_token or read_github_token)()
-            if token:
-                env["GH_TOKEN"] = token
-        if _GITHUB_TOKEN.fullmatch(env.get("GH_TOKEN") or env.get("GITHUB_TOKEN") or ""):
-            config += [("credential.https://github.com.helper", ""),
-                       ("credential.https://github.com.helper", _GITHUB_GIT_HELPER)]
     if not config:
         return env  # git's own settings, as you have them
     try:
@@ -3054,13 +2976,11 @@ def start_muse_history_server(executable: Optional[str] = None) -> CodexServerPr
 
 
 def start_muse_execution_server(executable: Optional[str] = None, *,
-                                github_sign_in: bool = False,
                                 git_openssl: bool = True) -> CodexServerProcess:
     """Start the Muse process that runs chats, verified as history's is, with
-    git's OpenSSL setting and your GitHub sign-in, each as chosen."""
+    git's OpenSSL setting as chosen."""
     selected = _verified_muse(executable)
-    return start_muse_server(selected, env=muse_execution_environment(
-        github_sign_in=github_sign_in, git_openssl=git_openssl))
+    return start_muse_server(selected, env=muse_execution_environment(git_openssl=git_openssl))
 
 
 # ---------------------------------------------------------------------------

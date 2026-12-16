@@ -416,15 +416,14 @@ Out of date since 2026-12-13: an "Include Muse Code chats (preview; restart requ
 check box (Alt+N) now comes before the two below, and hasn't been captured yet. The probe
 needs running on this surface in the test VM, and this description rewriting from it.
 
-No baseline yet: described from a capture on Doug's PC (Windows 11, 850 by 1020,
-light), 2026-12-09, to be retaken in the test VM. The same layout as Settings,
-which already scrolls at that size. Two check boxes sit between the Codex and
-agent-conversation check boxes: "Use Git's OpenSSL connection in Muse Code
-chats …", ticked, its label wrapped onto two lines with the C of "connection"
-underlined; then "Let Muse Code chats use my GitHub sign-in from this computer …",
-unticked, the last control before the body scrolls. They line up at the left with
-the other check boxes. Nothing was cut off or overlapping (the probe flagged no
-layout problems).
+No baseline yet: described from a capture on a contributor's PC (Windows 11, 850
+by 1020, light), 2026-12-09, to be retaken in the test VM. The same layout as
+Settings, which already scrolls at that size. One check box sits between the Codex
+and agent-conversation check boxes: "Use Git's OpenSSL connection in Muse Code
+chats …", checked, its label wrapped onto two lines with the C of "connection"
+underlined. It lines up at the left with the other check boxes. Nothing was cut
+off or overlapping (the probe flagged no layout problems). Described before the
+GitHub sign-in check box below it was removed (#701); retake to confirm.
 
 ## settings-speech-problem: Settings after an announcement wasn't spoken
 

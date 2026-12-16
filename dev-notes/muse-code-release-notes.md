@@ -139,15 +139,6 @@ the others it brought (Codex attachments, pasted console output, inline code).
   Code, says how to fix both: a virtual environment in the chat's folder, and
   Git's `safe.directory` setting. (#701)
 
-- **Muse Code chats can use your GitHub sign-in (Windows).** Muse Code runs
-  a chat's commands as a separate Windows account, which can't see the GitHub
-  sign-in that `gh` and Git keep in your Credential Manager. Turn on Tools,
-  Settings, **Let Muse Code chats use my GitHub sign-in from this computer**
-  (Alt+O), then restart, and `gh` and `git` in the Muse Code chats you start
-  here work on GitHub as you. It's off until you turn it on, because the AI
-  in those chats can then read your sign-in. The user guide says what that
-  means and how to give it less. (#701)
-
 ## Changed
 
 - **Bug reports say why chats couldn't be listed.** When the list says

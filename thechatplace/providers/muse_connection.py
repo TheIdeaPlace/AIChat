@@ -704,13 +704,12 @@ class ManagedMuseExecution(ManagedMuseConnection):
     """Lazy execution host: nothing starts until the first owned request."""
     METHODS = ExecutionConnection.METHODS
 
-    def __init__(self, executable=None, *, factory=None, github_sign_in=False,
-                 git_openssl=True):
-        """``github_sign_in``, ``git_openssl``: Settings' choices as the app
-        started, for every Muse process this starts; never for history's."""
+    def __init__(self, executable=None, *, factory=None, git_openssl=True):
+        """``git_openssl``: Settings' choice as the app started, for every
+        Muse process this starts; never for history's."""
         def start(exe):
             return platform_paths.start_muse_execution_server(
-                exe, github_sign_in=bool(github_sign_in), git_openssl=bool(git_openssl))
+                exe, git_openssl=bool(git_openssl))
         super().__init__(executable, factory=factory
                          or (lambda exe: ExecutionConnection(exe, initialize=False, start=start)))
 

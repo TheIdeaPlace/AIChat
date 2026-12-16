@@ -1399,7 +1399,7 @@ def d_settings_copilot(frame, env):
 
 def d_settings_muse(frame, env):
     """Settings on Windows with Muse Code installed: its preview check box
-    (#701) and its two git check boxes (OpenSSL, GitHub sign-in) show. Put
+    (#701) and its git check box (OpenSSL) show. Put
     back afterwards."""
     from thechatplace import platform_paths
 

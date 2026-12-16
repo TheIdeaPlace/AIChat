@@ -433,16 +433,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 from ..providers.muse_connection import ManagedMuseExecution
                 # History and execution stay on separate lazy hosts: neither
                 # starts Muse or requests authentication until first use.
-                # Your GitHub sign-in, only with Settings' option on, goes to
-                # the chats' Muse process (not history's). The choice is taken
-                # now, so a change counts from the next start, as Settings says.
-                # What the process has until the app restarts, which Settings'
-                # restart message compares with.
-                self._muse_git_started = (self.speech.muse_github_sign_in,
-                                          self.speech.muse_git_openssl)
+                # Git's OpenSSL choice goes to the chats' Muse process (not
+                # history's). It's taken now, so a change counts from the next
+                # start, as Settings says; Settings' restart message compares
+                # with what the process has.
+                self._muse_git_started = self.speech.muse_git_openssl
                 muse = MuseProvider(execution=ManagedMuseExecution(
-                    muse_exe, github_sign_in=self.speech.muse_github_sign_in,
-                    git_openssl=self.speech.muse_git_openssl))
+                    muse_exe, git_openssl=self.speech.muse_git_openssl))
                 muse.set_owned_persistence(lambda record: self.store.update(
                     record.cli_session_id, provider="muse",
                     provider_options=dict(record.provider_options)))
@@ -9971,25 +9968,15 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             outcome.hidden[:] = hidden   # the summary says only what was hidden
 
     def _muse_git_settings_note(self, before) -> str:
-        """What Settings' Muse Code git options need, said after saving. The
+        """What Settings' Muse Code git option needs, said after saving. The
         running Muse process keeps what it started with until the app restarts,
-        so a restart is asked for only when a choice now differs from that.
-        Turning the sign-in on when none can be found says so, or the option
-        would quietly do nothing."""
-        started = getattr(self, "_muse_git_started",
-                          (before.muse_github_sign_in, before.muse_git_openssl))
-        sign_in, openssl = self.speech.muse_github_sign_in, self.speech.muse_git_openssl
-        note = ""
-        if sign_in and not before.muse_github_sign_in and not platform_paths.read_github_token():
-            note += (" No GitHub sign-in was found in Credential Manager: sign in with "
-                     "gh auth login, or Git Credential Manager, first.")
-        if sign_in != before.muse_github_sign_in and sign_in != started[0]:
-            note += (" Restart The Chat Place for Muse Code chats to "
-                     + ("use" if sign_in else "stop using") + " your GitHub sign-in.")
-        if openssl != before.muse_git_openssl and openssl != started[1]:
-            note += (" Restart The Chat Place for Muse Code chats' git to "
-                     + ("use OpenSSL." if openssl else "stop using OpenSSL."))
-        return note
+        so a restart is asked for only when the choice now differs from that."""
+        started = getattr(self, "_muse_git_started", before.muse_git_openssl)
+        openssl = self.speech.muse_git_openssl
+        if openssl != before.muse_git_openssl and openssl != started:
+            return (" Restart The Chat Place for Muse Code chats' git to "
+                    + ("use OpenSSL." if openssl else "stop using OpenSSL."))
+        return ""
 
     def on_settings(self, _event=None):
         previous_providers = (self.speech.includes_codex(), self.speech.copilot_enabled,

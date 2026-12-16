@@ -2130,23 +2130,12 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   (Alt+C; Windows only, shown once Muse Code is installed), on unless you turn it off. Turn it
   off only if your organisation's certificates are in Windows alone and you run Muse Code
   chats Unrestricted, outside the sandbox: off, Git in sandboxed chats can't reach any site
-  over HTTPS. A change counts from the next restart. The account also can't see your Windows Credential Manager, where `gh` and
-  Git Credential Manager keep your GitHub sign-in. To let Muse Code chats use that sign-in,
-  turn on **Let Muse Code chats use my GitHub sign-in from this computer** in Tools,
-  Settings (Alt+O; Windows only, shown once Muse Code is installed), then restart The Chat
-  Place. It's off until you turn it on. The Chat Place then reads your GitHub CLI sign-in
-  (`gh auth login`), or else Git Credential Manager's, and gives it to the Muse Code chats
-  it starts, so `gh` and `git` work for github.com as you; Git gets it only for github.com,
-  never for another site. It never changes your Credential Manager, and it never sends
-  your sign-in to Muse Code's history or sign-in checks. A `GH_TOKEN` or `GITHUB_TOKEN` you've
-  set yourself is used instead. If no sign-in can be found, Settings says so when you turn it
-  on. A chat on Unrestricted runs outside the sandbox and can already use your own sign-in, so
-  it doesn't need this; with it on, though, `gh` and `git` there use the sign-in this passes
-  instead of your own Git Credential Manager. Know what you're allowing: anything that can use your sign-in can read it,
-  so the AI in a Muse Code chat can. Muse Code hides a token it sees in a command's output,
-  but not one a command disguises, so only turn this on for work you'd trust the AI to do
-  as you on GitHub. To give it less, sign `gh` in with a fine-grained token limited to the
-  repositories you want. Turning it off takes effect when you restart.
+  over HTTPS. A change counts from the next restart. The account also can't see your Windows
+  Credential Manager, where `gh` and Git Credential Manager keep your GitHub sign-in, and The
+  Chat Place doesn't pass that sign-in on: any command in any Muse Code chat could read it,
+  not only Git. To use `gh` or push to GitHub from a sandboxed chat, set a `GH_TOKEN` of your
+  own before starting The Chat Place, ideally a fine-grained token limited to the
+  repositories you want; it reaches the chats as any variable does, and the AI can read it.
   Chat, Chat Settings, Chat Permissions
   explains a Muse chat's permissions. Deleting Muse chats here is not available yet.
   Signing in to Muse Code does not create a saved conversation.

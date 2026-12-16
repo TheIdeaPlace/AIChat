@@ -284,9 +284,6 @@ class SpeechSettings:
     copilot_enabled: bool = False
     #: Muse Code, a preview: off until turned on, as Copilot's was (#701).
     muse_enabled: bool = False
-    #: Muse Code chats get your GitHub sign-in from Credential Manager
-    #: (Windows). Off until turned on: the AI can read the token.
-    muse_github_sign_in: bool = False
     #: Muse Code chats' git uses OpenSSL (Windows), which works in Muse's
     #: sandbox where Windows' own TLS doesn't. On unless turned off.
     muse_git_openssl: bool = True
@@ -404,7 +401,6 @@ class SpeechSettings:
         settings.codex_enabled = choice if type(choice) is bool else None
         settings.copilot_enabled = raw.get("copilot_enabled") is True
         settings.muse_enabled = raw.get("muse_enabled") is True
-        settings.muse_github_sign_in = raw.get("muse_github_sign_in") is True
         settings.muse_git_openssl = raw.get("muse_git_openssl") is not False
         settings.new_session_provider = (raw.get("new_session_provider")
                                          if raw.get("new_session_provider") in ("codex", "copilot")

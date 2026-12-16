@@ -7,7 +7,7 @@ Research and design for #701, December 2026. Checked against Muse Code 1.4.28
 
 `muse sandbox windows check` reports `backend=windows_elevated` and
 `sandbox_users_ready=true`. A chat's commands run as a local sandbox account
-(`whoami` said `doug_windows\muse-sbx-r1`), not as the user. Muse's own docs
+(`whoami` said `<computer>\muse-sbx-r1`), not as the user. Muse's own docs
 don't describe this; their sandbox page is a 404, and Permissions says only
 that Windows uses "a Windows sandbox". What we found by running commands in it:
 
@@ -60,15 +60,15 @@ All in `platform_paths` (`muse_execution_environment`,
   default): `http.sslBackend=openssl`, through `GIT_CONFIG_COUNT` /
   `GIT_CONFIG_KEY_n` / `GIT_CONFIG_VALUE_n` (added after any you've set), so no
   config file is written. Off, nothing is added.
-- **With Settings' option on** (`muse_github_sign_in`, off by default, shown on
-  Windows once Muse Code is installed): the token from `gh:github.com:`, else
-  `git:https://github.com`, goes in as `GH_TOKEN` unless you set one yourself.
-  Two git settings are scoped to `credential.https://github.com.helper`: an
-  empty one that clears Git Credential Manager (it can't work there), then a
-  shell function that answers only `get` with `$GH_TOKEN`. A helper for every
-  host would hand the GitHub token to any remote a command names. The token
-  must look like a GitHub token (`gh[opusr]_…` or `github_pat_…`), or nothing
-  is passed.
+- **Your GitHub sign-in is never passed on.** An earlier version of this
+  branch read it from Credential Manager and gave it to the chats' Muse
+  process as `GH_TOKEN`, with a git helper scoped to github.com, behind a
+  Settings option that was off by default. It was taken out at review (#701):
+  every command in every Muse Code chat gets that environment, so any of them
+  could read the token, not only git, and Muse Code's secret scanner hides a
+  token in output but not one a command encodes. A `GH_TOKEN` someone sets
+  themselves, ideally a fine-grained token, reaches the chats as any variable
+  does; the README and the user guide say so.
 - It's read each time the chats' Muse process starts. All the app's Muse chats
   share that one process, so the setting is for all of them, and a change
   counts from the next start (the label says "from the next restart").
@@ -80,33 +80,28 @@ Windows' installer default. In the sandbox schannel always fails, so the
 override is needed. Muse's Unrestricted profile runs commands as the user,
 outside the sandbox, where schannel works. Someone whose company's root
 certificate is only in the Windows certificate store could then lose git over
-HTTPS in an Unrestricted chat. Doug first chose to keep OpenSSL for every chat,
-then made it Settings' **Use Git's OpenSSL connection in Muse Code chats**
+HTTPS in an Unrestricted chat. So it's Settings' **Use Git's OpenSSL connection in Muse Code chats**
 (`muse_git_openssl`, Alt+C, on by default, Windows only, from the next start),
-so that person can turn it off (2026-12-09). Off, nothing is added to git's
+so that person can turn it off. Off, nothing is added to git's
 settings.
 
-Checked by hand on 2026-12-10 (Doug ran one `muse exec --permission-profile
+Checked by hand on 2026-12-10 (one `muse exec --permission-profile
 :unrestricted` turn; `--approval-mode` can't be combined with a profile, and
 Unrestricted approves everything anyway):
 
 | Check | Unrestricted | Sandboxed |
 |---|---|---|
-| Account | the user (`doug_windows\dougl`) | `muse-sbx-r1` |
+| Account | the user | `muse-sbx-r1` |
 | git with schannel | works | fails |
 | git with OpenSSL | works | works |
 | Credential Manager entries visible | all 40 of the user's | 0 |
 
-So in Unrestricted chats the GitHub sign-in option isn't needed: the user's own
-`gh` and Git Credential Manager sign-ins already work there. With it on,
-though, Unrestricted chats get it too (all the app's Muse chats share one
-process and one environment): `gh` uses the passed token, and the github.com
-helper replaces Git Credential Manager there, so git uses that token instead of
-the user's own sign-in. A command in an Unrestricted chat can reach every saved
+So Unrestricted chats can already use the user's own `gh` and Git Credential
+Manager sign-ins. A command in an Unrestricted chat can reach every saved
 credential the user has, not only GitHub's. That's Muse Code's design; the app
 asks before a chat switches to Unrestricted, and the question says so.
 
-## Later
+## If it's ever offered again
 
 - A per-chat choice needs a second Muse process for chats with the sign-in.
 - A helper that asks you before each use (a named pipe back to the app) would

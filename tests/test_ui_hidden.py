@@ -15689,28 +15689,22 @@ def test_copilot_setting_shows_once_copilot_has_sessions(frame, env, sessions, e
         dialog.Destroy()
 
 
-@pytest.mark.parametrize("offered, enabled, shown", [
-    (False, False, False), (True, False, True), (False, True, True), (True, True, True)])
-def test_muse_github_sign_in_setting_shows_where_it_can_work(frame, monkeypatch,
-                                                             offered, enabled, shown):
-    """Only on Windows with Muse Code installed, or already on so it can be
-    turned off; off until turned on, and its label says the AI can read it.
-    Never elsewhere: its access key (O) is GTK's OK button's there."""
+@pytest.mark.parametrize("offered", [False, True])
+def test_settings_has_no_github_sign_in_option_for_muse_code(frame, monkeypatch, offered):
+    """Muse Code chats never get your GitHub sign-in (#701): any command in
+    any chat could read it. Settings doesn't offer it, Muse Code installed or not."""
     from thechatplace.ui.dialogs import SettingsDialog
     monkeypatch.setattr(platform_paths, "offers_muse_git_options", lambda: offered)
-    shown = shown and sys.platform == "win32"
-    settings = speech.SpeechSettings()
-    settings.muse_github_sign_in = enabled
-    dialog = SettingsDialog(frame, settings, speech.default_options())
+    dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options())
     try:
-        box = dialog.muse_github_sign_in
-        assert (box is not None) == shown
-        assert dialog.get_settings().muse_github_sign_in == enabled
-        if shown:
-            label = box.GetLabel().replace("\n", " ")
-            assert "GitHub" in label and "Muse Code" in label and "can read" in label
-            box.SetValue(not enabled)
-            assert dialog.get_settings().muse_github_sign_in == (not enabled)
+        assert not hasattr(dialog, "muse_github_sign_in")
+        def boxes(window):
+            for child in window.GetChildren():
+                if isinstance(child, wx.CheckBox):
+                    yield child.GetLabel().replace("\n", " ")
+                yield from boxes(child)
+        labels = list(boxes(dialog))
+        assert labels and not any("GitHub sign-in" in label for label in labels)
     finally:
         dialog.Destroy()
 
@@ -15741,39 +15735,18 @@ def test_muse_openssl_setting_shows_where_it_can_work(frame, monkeypatch, offere
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="the option is Windows-only")
-def test_turning_on_muse_github_sign_in_with_none_found_says_so(frame, monkeypatch):
-    """Otherwise the option would quietly do nothing."""
-    from thechatplace.ui import main_frame
-    monkeypatch.setattr(platform_paths, "offers_muse_git_options", lambda: True)
-    monkeypatch.setattr(platform_paths, "read_github_token", lambda: "")
-    heard = []
-    monkeypatch.setattr(frame, "_feedback", lambda text, *a, **k: heard.append(text))
-
-    class Picks(main_frame.SettingsDialog):
-        def ShowModal(self):
-            self.muse_github_sign_in.SetValue(True)
-            return wx.ID_OK
-    monkeypatch.setattr(main_frame, "SettingsDialog", Picks)
-    frame.on_settings()
-    assert "No GitHub sign-in was found" in " ".join(heard)
-    assert "gh auth login" in " ".join(heard)
-
-
-@pytest.mark.skipif(sys.platform != "win32", reason="the option is Windows-only")
-def test_putting_muse_git_options_back_as_they_started_needs_no_restart(frame, monkeypatch):
+def test_putting_muse_openssl_back_as_it_started_needs_no_restart(frame, monkeypatch):
     """The restart message is about what the running Muse process has, not
     what was saved last: back to how it started, there's nothing to restart."""
     from thechatplace.ui import main_frame
     monkeypatch.setattr(platform_paths, "offers_muse_git_options", lambda: True)
-    frame.speech.muse_github_sign_in = True       # saved since the app started
-    frame.speech.muse_git_openssl = False
-    frame._muse_git_started = (False, True)       # what the Muse process got
+    frame.speech.muse_git_openssl = False         # saved since the app started
+    frame._muse_git_started = True                # what the Muse process got
     heard = []
     monkeypatch.setattr(frame, "_feedback", lambda text, *a, **k: heard.append(text))
 
     class Picks(main_frame.SettingsDialog):
         def ShowModal(self):
-            self.muse_github_sign_in.SetValue(False)
             self.muse_git_openssl.SetValue(True)
             return wx.ID_OK
     monkeypatch.setattr(main_frame, "SettingsDialog", Picks)
@@ -15798,27 +15771,6 @@ def test_changing_muse_openssl_says_it_needs_a_restart(frame, monkeypatch, chang
     frame.on_settings()
     said = " ".join(heard)
     assert ("OpenSSL" in said and "Restart" in said) is change
-
-
-@pytest.mark.skipif(sys.platform != "win32", reason="the option is Windows-only")
-@pytest.mark.parametrize("change", [False, True])
-def test_changing_muse_github_sign_in_says_it_needs_a_restart(frame, monkeypatch, change):
-    """Read when the app starts, so a change counts from the next start, and
-    you hear so (the label says it too)."""
-    from thechatplace.ui import main_frame
-    monkeypatch.setattr(platform_paths, "offers_muse_git_options", lambda: True)
-    heard = []
-    monkeypatch.setattr(frame, "_feedback", lambda text, *a, **k: heard.append(text))
-
-    class Picks(main_frame.SettingsDialog):
-        def ShowModal(self):
-            if change:
-                self.muse_github_sign_in.SetValue(not self.muse_github_sign_in.GetValue())
-            return wx.ID_OK
-    monkeypatch.setattr(main_frame, "SettingsDialog", Picks)
-    frame.on_settings()
-    said = " ".join(heard)
-    assert ("GitHub sign-in" in said and "Restart" in said) is change
 
 
 @pytest.mark.parametrize("enabled", [False, True])
