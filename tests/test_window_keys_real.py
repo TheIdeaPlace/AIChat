@@ -16,6 +16,7 @@ wx = pytest.importorskip("wx")
 
 from fake_env import pump  # noqa: E402
 from thechatplace.ui import mac_a11y  # noqa: E402
+from thechatplace.ui.a11y import set_accessible_name  # noqa: E402
 
 #: A Mac has no access keys, and its CI runner may not let a test post keys.
 real_alt_keys = pytest.mark.skipif(sys.platform == "darwin",
@@ -31,6 +32,10 @@ class Probe(wx.Frame):
         self.first = wx.ListBox(root, choices=["One", "Two"])
         self.list_label = wx.StaticText(root, label="&Zed list:")
         self.second = wx.ListBox(root, choices=["Three"])
+        # As the main window names its lists: on Linux this also points the
+        # label's mnemonic at the list's tree view, not its scroll pane (#786).
+        set_accessible_name(self.first, "One list")
+        set_accessible_name(self.second, "Zed list")
         reply = wx.Panel(root)
         box_label = wx.StaticText(reply, label="&Yours:")
         self.box = wx.TextCtrl(reply, value="draft", style=wx.TE_MULTILINE)
@@ -85,13 +90,22 @@ def _press_alt(frame, start, letter):
     and let the window take it in."""
     start.SetFocus()
     assert pump(lambda: wx.Window.FindFocus() is start), wx.Window.FindFocus()
-    done = {}
+    # From a timer in a running event loop, as test_ui_shift_enter.py found:
+    # pumped by hand, Windows' timers never fired and no key was pressed.
+    loop = wx.GUIEventLoop()
+    pressed = []
 
     def press():
         wx.UIActionSimulator().Char(ord(letter.upper()), wx.MOD_ALT)
-        wx.CallLater(400, lambda: done.setdefault("yes", True))
+        pressed.append(1)
+        wx.CallLater(400, loop.Exit)
     wx.CallLater(50, press)
-    assert pump(lambda: done.get("yes"), timeout=10)
+    guard = wx.CallLater(10000, loop.Exit)
+    try:
+        loop.Run()
+    finally:
+        guard.Stop()
+    assert pressed == [1]
 
 
 @real_alt_keys
