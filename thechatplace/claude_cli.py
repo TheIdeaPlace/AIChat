@@ -91,6 +91,10 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Callable, Collection, Dict, List, Optional, Tuple
 
+# The environment and API-key checks every claude child gets, shared with
+# Image Description Toolkit (#910).
+from theideaplace_appkit import cli_agents
+
 from . import platform_paths
 from .billing import (KEY_REFUSED, ROUTE_API, account_problem, budget_flags, failure_text,
                       key_refused, normalize_route, scrub, source_problem)
@@ -115,42 +119,20 @@ _MODE_ALIASES = {"default": "manual"}
 
 #: Set by a host Claude Code session (seen in the desktop app's terminal on
 #: Claude Code 2.1.289). They describe *that* session, and some of them make a
-#: child wait for the host to refresh its login.
-SESSION_INJECTED_VARS = frozenset({
-    "CLAUDECODE", "CLAUDE_PID", "CLAUDE_EFFORT", "CLAUDE_AGENT_SDK_VERSION",
-    "CLAUDE_PREVIEW_CLASSIFIER_FLOOR",
-    "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_HOST_SESSION_ID",
-    "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SESSION_ATTENDED",
-    "CLAUDE_CODE_SDK_HAS_HOST_AUTH_REFRESH", "CLAUDE_CODE_OAUTH_TOKEN",
-    "CLAUDE_CODE_OAUTH_REFRESH_TOKEN", "CLAUDE_CODE_OAUTH_SCOPES",
-    "CLAUDE_CODE_ACCOUNT_UUID", "CLAUDE_CODE_ORGANIZATION_UUID", "CLAUDE_CODE_USER_EMAIL",
-    "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN",
-    "CLAUDE_CODE_DESKTOP_APP_VERSION", "CLAUDE_CODE_EXECPATH",
-    "CLAUDE_CODE_EMIT_TOOL_USE_SUMMARIES", "CLAUDE_CODE_ENABLE_ASK_USER_QUESTION_TOOL",
-    "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING", "CLAUDE_CODE_REPORT_FINDINGS",
-    "CLAUDE_CODE_EAGER_FLUSH", "CLAUDE_CODE_DISABLE_CRON",
-    "CLAUDE_CODE_DISABLE_TERMINAL_TITLE", "CLAUDE_CODE_TERMINAL_MCP_TOOLS",
-})
+#: child wait for the host to refresh its login. app-kit's list (#910).
+SESSION_INJECTED_VARS = cli_agents.CLAUDE_SESSION_INJECTED_VARS
 
 #: Would take the turn off the subscription login (per-use billing or a cloud
-#: provider), or point it at another endpoint.
-BILLING_VARS = frozenset({
-    "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
-    "ANTHROPIC_CUSTOM_HEADERS", "ANTHROPIC_BEDROCK_BASE_URL", "ANTHROPIC_VERTEX_BASE_URL",
-    "ANTHROPIC_VERTEX_PROJECT_ID", "ANTHROPIC_FOUNDRY_API_KEY", "ANTHROPIC_FOUNDRY_BASE_URL",
-    "ANTHROPIC_FOUNDRY_RESOURCE",
-    "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
-})
+#: provider), or point it at another endpoint. app-kit's list (#910).
+BILLING_VARS = cli_agents.CLAUDE_BILLING_VARS
 
-_STRIP = SESSION_INJECTED_VARS | BILLING_VARS
 #: For a Terminal window on a Mac, which can't be given child_environment().
-STRIPPED_VARS = _STRIP
+STRIPPED_VARS = cli_agents.CLAUDE_STRIPPED_VARS
 
 #: Whole families a host session sets, including names newer Claude Code
 #: versions add. User settings (CLAUDE_CODE_GIT_BASH_PATH and the like) don't
 #: use these prefixes.
-SESSION_INJECTED_PREFIXES = ("CLAUDE_CODE_SDK_", "CLAUDE_CODE_HOST_",
-                             "CLAUDE_CODE_MESSAGING_")
+SESSION_INJECTED_PREFIXES = cli_agents.CLAUDE_SESSION_INJECTED_PREFIXES
 
 
 #: Turns Claude's task-list tools on for every model (#231).
@@ -184,11 +166,9 @@ class ResumeRefused(ValueError):
 
 
 def child_environment(base: Optional[Dict[str, str]] = None) -> Dict[str, str]:
-    """The environment for a ``claude`` child process (see module docstring)."""
-    base = dict(os.environ if base is None else base)
-    return {k: v for k, v in base.items()
-            if k.upper() not in _STRIP
-            and not k.upper().startswith(SESSION_INJECTED_PREFIXES)}
+    """The environment for a ``claude`` child process (see module docstring):
+    app-kit's ``cli_agents.claude_child_environment`` (#910)."""
+    return cli_agents.claude_child_environment(base)
 
 
 def normalize_permission_mode(mode: str) -> str:
@@ -1590,8 +1570,10 @@ def result_tokens(event: dict) -> Optional[tuple]:
 
 
 def api_key_problem(source: Optional[str]) -> Optional[str]:
-    """A message if the CLI is about to bill an API key instead of the subscription."""
-    if source is None or source in ("", "none"):
+    """A message if the CLI is about to bill an API key instead of the
+    subscription: any ``apiKeySource`` but "none" (app-kit's
+    ``cli_agents.claude_uses_api_key``, #910)."""
+    if not cli_agents.claude_uses_api_key(source):
         return None
     return (f"Claude would have used an API key ({source}) instead of your subscription "
             "login, so The Chat Place stopped the turn before anything was sent. Remove "

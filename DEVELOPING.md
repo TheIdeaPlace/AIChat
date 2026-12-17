@@ -37,10 +37,16 @@ tests on every platform, the visual probe and a screen reader pass before it mer
 for Updates says so, and names the newest release.
 
 One package comes from The Idea Place's own [app-kit](https://github.com/TheIdeaPlace/app-kit):
-`theideaplace-appkit`, which Changed Files and GHManage share (#174). `requirements.txt` pins
-it to an archive of one app-kit commit, so installing it needs no git. To take a newer app-kit,
-change that commit, then run the setup script again or `pip install -r requirements.txt`. An
-existing `.venv` made before #174 needs that too.
+`theideaplace-appkit`, which Changed Files and GHManage share (#174). Finding and running
+`claude` and `codex` is also app-kit's, shared with Image Description Toolkit (#910): its
+`cli_agents` (finding the native programs, the child environments, the sign-in checks and
+`ProcessTree`) and `codex_app_server` (`CodexServerProcess`, the account check and the model
+list). `platform_paths`, `claude_cli`, `signin`, `codex_signin` and `providers/codex_models` reach
+them through thin wrappers that keep The Chat Place's wording, so tests can still replace them
+there. `requirements.txt` pins app-kit to an archive of one commit (the one tag `python-v0.5.0` points
+to), so installing it needs no git. Moving it is a safety change: `tests/test_appkit_cli_agents.py`
+must pass and app-kit's diff gets a review. To take a newer app-kit, change that commit, then run the setup script again or
+`pip install -r requirements.txt`. An existing `.venv` made before #174 needs that too.
 
 ## Build it yourself
 

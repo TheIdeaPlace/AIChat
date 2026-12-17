@@ -4216,9 +4216,11 @@ def test_a_tree_lists_the_one_it_started_and_not_this_process(launcher):
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows jobs only")
 def test_a_list_too_small_for_a_job_is_tried_larger(launcher):
+    # app-kit's tree now (#910); it has no test of its own for this.
+    from theideaplace_appkit import cli_agents
     job = launcher.tree._job
-    assert platform_paths._job_process_ids(job, rooms=(1,))  == frozenset()
-    assert launcher.process.pid in platform_paths._job_process_ids(job, rooms=(1, 1024))
+    assert cli_agents._job_process_ids(job, rooms=(1,)) == frozenset()
+    assert launcher.process.pid in cli_agents._job_process_ids(job, rooms=(1, 1024))
 
 
 LAUNCHER_PATH = os.path.join(os.sep, "Code", "bin", "copilot-shim", "copilot.exe")
