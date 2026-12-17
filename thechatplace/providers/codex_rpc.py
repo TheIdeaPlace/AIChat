@@ -805,5 +805,7 @@ class ReadOnlyCodexConnection:
     def close(self):
         """Wait for process cleanup, including a failure on another worker."""
         self._fail("Codex connection closed")
-        if not self._cleanup_done.wait(10) or self._cleanup_failed:
+        # As long as app-kit's own client waits: a taskkill, two process
+        # waits and the reader's (#910).
+        if not self._cleanup_done.wait(codex_app_server.CLOSE_SECONDS) or self._cleanup_failed:
             raise CodexRpcError("Codex process cleanup failed")

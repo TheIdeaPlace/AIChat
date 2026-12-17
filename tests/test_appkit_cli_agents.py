@@ -7,8 +7,12 @@ the old copies that the move fixed. The rules this app still keeps in its
 own code (never ``--bare``, desktop sessions read-only, refusing a resume)
 keep their tests in test_claude_cli.py.
 """
+import json
 import subprocess
+import sys
 import threading
+import time
+from types import SimpleNamespace
 
 import pytest
 from theideaplace_appkit import cli_agents, codex_app_server
@@ -107,10 +111,65 @@ def _connection():
     return connection
 
 
-def test_1_a_waiting_request_still_gets_its_answer_after_many_timeouts():
+class _Wire:
+    """An app-server's pipes, in this process: what's written is kept, and
+    ``answer`` puts a line on its output."""
+
+    def __init__(self):
+        import queue
+        self.lines = queue.Queue()
+        self.stdin = SimpleNamespace(write=lambda data: None, flush=lambda: None)
+        self.stdout = SimpleNamespace(readline=lambda limit=-1: self.lines.get())
+
+    def answer(self, message):
+        self.lines.put((json.dumps(message) + "\n").encode())
+
+    def close(self):
+        self.lines.put(b"")
+
+
+def test_1_a_waiting_request_gets_its_answer_after_1100_timeouts():
     """The abandoned-id set was trimmed past 1024 into a watermark, and every
     answer at or below it was dropped: a request still waiting with a lower
-    id lost its real answer and hung until it timed out."""
+    id lost its real answer and hung until it timed out. Through the real
+    request path: one request waits while 1100 later ones time out."""
+    from concurrent.futures import ThreadPoolExecutor
+    from thechatplace.providers.codex_rpc import CodexRequestTimeout
+    wire = _Wire()
+    connection = ReadOnlyCodexConnection(start=lambda executable: wire, initialize=False,
+                                         timeout=60)
+    try:
+        with ThreadPoolExecutor(1) as pool:
+            first = pool.submit(connection._request, "thread/read", {"n": 1})
+            while connection._next_id < 1:
+                time.sleep(0.01)
+            connection._timeout = 0.001
+            for _ in range(1100):
+                with pytest.raises(CodexRequestTimeout):
+                    connection._request("thread/read", {})
+            wire.answer({"id": 1, "result": {"real": True}})
+            assert first.result(timeout=10) == {"real": True}
+        for late in range(2, 1102):
+            wire.answer({"id": late, "result": {"late": True}})
+        connection._timeout = 10
+        def answer_once_sent():
+            while connection._next_id < 1102:
+                time.sleep(0.01)
+            wire.answer({"id": 1102, "result": {}})
+        # Still usable: the next request gets its own answer.
+        request = threading.Thread(target=answer_once_sent)
+        request.start()
+        assert connection._request("thread/read", {}) == {}
+        request.join()
+        assert not connection.closed
+    finally:
+        try:
+            connection.close()
+        except CodexRpcError:
+            pass
+
+
+def test_1_late_and_unknown_answers():
     connection = _connection()
     waiting = _Pending()
     connection._pending[1] = waiting
@@ -200,6 +259,7 @@ def test_3_cleanup_finishes_even_when_the_fallback_kill_times_out():
     server.close()  # once only
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows resumes a suspended child")
 def test_4_a_child_that_cant_be_resumed_isnt_called_claude(monkeypatch):
     """The error said "Couldn't start claude" for codex and copilot too."""
     killed = []
@@ -210,7 +270,6 @@ def test_4_a_child_that_cant_be_resumed_isnt_called_claude(monkeypatch):
         def kill(self):
             killed.append(True)
 
-    monkeypatch.setattr(cli_agents.sys, "platform", "win32")
     monkeypatch.setattr(cli_agents, "_create_kill_on_close_job", lambda: None)
     monkeypatch.setattr(cli_agents, "_resume_process", lambda handle: False)
     tree = platform_paths.ProcessTree()

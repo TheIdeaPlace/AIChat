@@ -1486,9 +1486,10 @@ def find_claude(which=None, native_candidates=None) -> ClaudeLookup:
         return ClaudeLookup(found.path)
     if found.reason == cli_agents.CLAUDE_IS_SCRIPT:
         return ClaudeLookup(None, (
-            "The claude command on this computer is a script, such as an older npm install "
-            "of Claude Code, not the native claude program. The Chat Place needs the native "
-            "program, because a script would let a session title be read as a command. "
+            "The claude command on this computer isn't the native claude program (it may be "
+            "a script, such as an older npm install of Claude Code, or a program this user "
+            "can't run). The Chat Place needs the native program, because a script would let "
+            "a session title be read as a command. "
             f"({found.refused})"), claude_install_help())
     return ClaudeLookup(None, (
         "Claude Code isn't installed, or The Chat Place can't find it. The Claude desktop "
@@ -2302,13 +2303,16 @@ def _linux_drives_folder(root: Path) -> bool:
 
 
 #: The app-server process and its pipes, with forced cleanup: app-kit's
-#: ``codex_app_server.CodexServerProcess`` (#910). Its fallback kill never
-#: raises a bare TimeoutExpired, and ``close`` waits for a reader thread
-#: before closing the pipe it reads.
+#: ``codex_app_server.CodexServerProcess`` (#910). ``close`` always finishes
+#: cleanup (the tree, both pipes, a wait for the reader thread) and then
+#: raises the first failure, which may be a TimeoutExpired from the fallback
+#: kill's wait, so every caller catches it; ``_attached`` does for the starts.
 CodexServerProcess = codex_app_server.CodexServerProcess
 
 #: Would move Codex off the ChatGPT sign-in or to another endpoint.
 CODEX_BILLING_VARS = cli_agents.CODEX_BILLING_VARS
+#: Whole families removed for Codex too: every OpenAI and Azure OpenAI setting.
+CODEX_BILLING_PREFIXES = cli_agents.CODEX_BILLING_PREFIXES
 
 
 def codex_child_environment(environ=None) -> dict:
