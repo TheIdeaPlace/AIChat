@@ -172,7 +172,9 @@ def test_timeout_isolates_waiters_and_does_not_replay_requests(server):
         assert len(owned) == 1 and owned[0].process.poll() is None
         assert not connection.closed
         assert connection.request("thread/list", {}) == {"echo": {}}
-        for request_id in tuple(connection._abandoned):
+        # Late answers to the two that timed out (any id sent that nothing
+        # waits for) are dropped without ending the connection (#910).
+        for request_id in range(1, connection._next_id + 1):
             connection._receive({"id": request_id, "result": {"late": True}})
         assert not connection.closed
 

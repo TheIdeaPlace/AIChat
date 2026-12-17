@@ -10426,7 +10426,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 command, "sign-in-codex.command", "Signing in to Codex.",
                 env=platform_paths.codex_child_environment(),
                 clear=platform_paths.CODEX_BILLING_VARS,
-                clear_prefixes=("OPENAI_", "AZURE_OPENAI_"), export=("CODEX_HOME",))
+                clear_prefixes=platform_paths.CODEX_BILLING_PREFIXES, export=("CODEX_HOME",))
         except OSError as exc:
             wx.MessageBox(f"Couldn't start the sign-in: {exc}", APP_NAME,
                           wx.OK | wx.ICON_ERROR, self)
