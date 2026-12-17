@@ -2627,8 +2627,8 @@ highlight stays on the conversation's row while you're in an agent's chat, so En
 row takes you back too. While you're in an agent's own chat, Properties (Alt+Enter) and Turn Status (Ctrl+Shift+T)
 also say which conversation it belongs to.
 
-**Changing an agent's model or effort:** on the conversation, **Chat, Chat Settings, Change
-Model** and **Change Effort** first ask which agent ("Model for which agent?"), listing each
+**Changing an agent's model or effort:** on the conversation,
+**Chat, Chat Settings, Change Model** and **Change Effort** first ask which agent ("Model for which agent?"), listing each
 agent's name, chat title and current setting. Choose one, and that agent's usual model or
 effort list follows. When only one agent can take the setting, the question is skipped.
 Copilot agents are offered for model only. In an agent's own chat, the commands change that
