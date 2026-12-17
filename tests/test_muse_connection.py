@@ -775,9 +775,12 @@ def test_requests_given_up_on_are_forgotten_after_a_while(host, monkeypatch):
 def test_a_new_chat_is_waited_for_while_muse_code_answers_others(host):
     """Given up on, Muse Code would still make the chat, never recorded as
     the app's own: so it's waited for while the host answers others (#701)."""
-    later = _Later(host, {"session/start": .5}, {"session": {}})
+    # The new chat answers well past every other request's limit; the others
+    # have a whole second, so a slow CI runner's pause doesn't time one out
+    # (macOS, 2026-12-17).
+    later = _Later(host, {"session/start": 2.5}, {"session": {}})
     try:
-        with ExecutionConnection("fake", start=lambda exe: host, timeout=.1,
+        with ExecutionConnection("fake", start=lambda exe: host, timeout=1.,
                                  slow_requests={}) as connection:
             got = []
             maker = threading.Thread(target=lambda: got.append(connection.request("session/start", {})))
