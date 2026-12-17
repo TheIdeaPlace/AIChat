@@ -257,6 +257,11 @@ def test_finished_turn_needs_an_explicit_idle():
 def test_reading_only_and_routed_through_the_controller(tmp_path, monkeypatch):
     write_session(tmp_path, ONE, answered_turn())
     monkeypatch.setattr(platform_paths, "copilot_sessions_dir", lambda: tmp_path)
+    # The list waits only a moment for a provider before showing what it last
+    # had; a busy test machine (a virus scan of the new log) can take longer
+    # than that, and the first look would be empty. This is about routing.
+    from thechatplace.providers.discovery import DiscoveryRegistry
+    monkeypatch.setattr(DiscoveryRegistry, "PROVIDER_WAIT_SECONDS", 30)
     controller = SessionController([CopilotProvider()])
     snapshot = controller.collect(lambda: Snapshot(), "status")
     assert [s.key for s in snapshot.sessions] == [f"copilot:{ONE}"]
