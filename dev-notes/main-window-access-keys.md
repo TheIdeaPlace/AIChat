@@ -144,7 +144,7 @@ natively.
    question 3.)
 5. **When the key's target is hidden or disabled in this state,** the key is still the window's: it
    says in one line why there's nothing there and leaves focus where it is, as Alt+Y already does
-   (#794). For example: "No chat is open." or "This chat has no reply box: it can't be replied to
+   (#794). For example: "No session loaded." or "This chat has no reply box: it can't be replied to
    here. Ctrl+3 goes to About replying…" It never falls through to a list's type-ahead or the menu
    bar.
 6. **A letter that isn't one of the window's** is left alone: it goes on to the menus (F, S, C, V,
@@ -181,12 +181,12 @@ No key moves. The letters stay as they are; what changes is what they do and whe
 |---|---|---|---|
 | Alt+L | Session list | Focus to the list, on the open chat's row, selected (Express's row in Express); else the row you were on (#830) | always there |
 | Alt+M | Messages | Focus to the messages list, on its selected row | always there |
-| Alt+Y | Your message | Focus to the reply box | Read-only or kept chat: "This chat has no reply box…" (#794). No chat or Express: "No chat is open." Focus stays |
-| Alt+D | Send | Sends, as Ctrl+Enter; focus stays (in the reply box, you stay there) | "No chat is open." / the read-only line |
-| Alt+P | Stop | Stops the running turn, as Ctrl+Period; focus stays. Nothing running: "Nothing is running." | "No chat is open." / the read-only line |
-| Alt+O | Commands | Opens the command and skill picker; focus returns where you were | the read-only line / "No chat is open." / the provider's own "isn't available" line |
-| Alt+I | Attach Files (own chat) or Open in Claude (read-only desktop chat) | Opens the file dialog, or the desktop app; focus returns where you were | The capability's existing line ("Attachments are for…"), or a new one-line reason for Open in Claude (wording to agree) |
-| Alt+E | Continue Here | Opens Continue Here; focus returns where you were | A new one-line reason, such as "This chat can't be continued here." (wording to agree; the button shows only when the backend can fork) |
+| Alt+Y | Your message | Focus to the reply box | Read-only or kept chat: "This chat has no reply box…" (#794). No chat: "No session loaded.", the app's existing words (#933). Express: "Express has no reply box. Press R on a chat in Express to reply to it." Focus stays |
+| Alt+D | Send | Sends, as Ctrl+Enter; focus stays (in the reply box, you stay there) | "No session loaded." / the read-only line |
+| Alt+P | Stop | Stops the running turn, as Ctrl+Period; focus stays. Nothing running: "Nothing is running." | "No session loaded." / the read-only line |
+| Alt+O | Commands | Opens the command and skill picker; focus returns where you were | the read-only line / "No session loaded." / the provider's own "isn't available" line |
+| Alt+I | Attach Files (own chat) or Open in Claude (read-only desktop chat) | Opens the file dialog (cancelled: focus returns where you were; files attached: the reply box, with them), or opens the open chat in the desktop app | "Open in Claude isn't available for this chat." (as built in #933) |
+| Alt+E | Continue Here | Opens Continue Here for the open chat; focus returns where you were | "Continue Here isn't available for this chat." (as built in #933) |
 | Alt+A | Show tool activity | Toggles it in place and says "Tool activity shown in <chat>." or "…hidden in <chat>.", as Ctrl+T (#812) | No chat or Express: "No session loaded. Show Tool Activity is set for each session.", the box untouched, focus stays |
 | Alt+N | New Session | Opens New Session; focus returns where you were if it's cancelled | always there |
 | Alt+R | Refresh | Refreshes, as F5; focus stays | always there |
@@ -317,7 +317,7 @@ Add or update, after the existing "Alt+M from the message box" steps:
 - Alt+P with nothing running: expect "Nothing is running"; refuse "Stop button".
 - Load a read-only chat, Alt+Y from the session list: expect "no reply box".
 - With no chat open (Escape to the session list after unloading, or the start): Alt+Y, expect
-  "No chat is open".
+  "No session loaded".
 
 ### VM key walks (Windows, JAWS and NVDA, vmtest and sr-test)
 
