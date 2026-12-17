@@ -35,6 +35,10 @@ from .base import (IS_MAC, IS_WINDOWS, QUIET_REWRITE, ROW_OBJECTS, STEADY_IDS, B
 #: the last child id, and kept the gone row). For measuring in the VM:
 #: "list" (the default: focus on the list itself first), "reorder", "none".
 GOES = os.environ.get("LISTPROTO_GOES", "list")
+#: The moment between the list's focus report and the row's when your row
+#: goes (``_report_in_place``); NVDA takes its focus reports a burst at a
+#: time. For measuring in the VM: $LISTPROTO_GOES_GAP_MS.
+GOES_GAP_MS = int(os.environ.get("LISTPROTO_GOES_GAP_MS", "100"))
 
 LB_GETCARETINDEX = 0x019F
 LB_GETITEMRECT = 0x0198
@@ -159,18 +163,8 @@ class ListBoxBacking(Backing):
         if not plan.rows:
             self.fill([], None)
             return
-        if (plan.focus_moved_key and plan.focus is not None and plan.focus == before
-                and IS_WINDOWS and self.has_focus()):
-            # Your row went and the row now in its place has its child id: a
-            # focus report on it repeats the last one's child id, which NVDA
-            # ignores, keeping the row that went (its say-line read "blank").
-            # The list has the focus: said first, the row's report that
-            # follows is a new one. Before the delete: the list box reports
-            # focus on the row taking the place as it deletes yours (CI).
-            if GOES == "list":
-                notify(lb, wx.ACC_EVENT_OBJECT_FOCUS, 0)
-            elif GOES == "reorder":
-                notify(lb, wx.ACC_EVENT_OBJECT_REORDER, 0)
+        took_place = (plan.focus_moved_key and plan.focus is not None and plan.focus == before
+                      and IS_WINDOWS and self.has_focus())
         if plan.removed:
             self._delete(plan.removed)
             going = set(plan.removed)
@@ -199,7 +193,41 @@ class ListBoxBacking(Backing):
             if self.acc is not None:
                 self.acc.reported = plan.focus
             notify(lb, wx.ACC_EVENT_OBJECT_FOCUS, plan.focus + 1)
+        if took_place:
+            self._report_in_place(plan.focus, plan.focus_key)
         self._forget()
+
+    def _report_in_place(self, row: int, key) -> None:
+        """Your row went and the row now in its place has its child id. The
+        list box's own focus report on it repeats the last report's child id,
+        which NVDA ignores, keeping the row that went (bld04's acceptance:
+        silent, say-line "blank"). So the list itself is reported, then the
+        row again, a moment later.
+
+        Measured (VM and CI): a focus report sent for the list arrives after
+        the list box's own reports from the delete, on whichever side of the
+        delete it's sent; and NVDA acts only on the last focus report of a
+        burst, so with the list's last it stopped on the list ("Chats, list";
+        say-line "Chats"). The row's report needs its own moment, after
+        NVDA has taken the list's: ``GOES_GAP_MS``."""
+        lb = self.window
+        if GOES == "reorder":
+            notify(lb, wx.ACC_EVENT_OBJECT_REORDER, 0)
+            return
+        if GOES != "list":
+            return
+        notify(lb, wx.ACC_EVENT_OBJECT_FOCUS, 0)
+
+        def row_again():
+            # Only if you're still on that row: an arrow key in the gap has
+            # already reported where you are.
+            if (not lb or not self.has_focus() or self.focus_index() != row
+                    or row >= len(self.rows) or self.rows[row].key != key):
+                return
+            if self.acc is not None:
+                self.acc.reported = row
+            notify(lb, wx.ACC_EVENT_OBJECT_FOCUS, row + 1)
+        wx.CallLater(GOES_GAP_MS, row_again)
 
     def _forget(self):
         if self.acc is not None:

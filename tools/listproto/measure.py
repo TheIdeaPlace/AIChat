@@ -142,7 +142,7 @@ def run_step(frame, name: str) -> None:
             dialog.ShowModal()
         finally:
             dialog.Destroy()
-        pump(0.5)
+        pump(1.5)  # under Xvfb the window manager gives the window back late
     elif name == "yours-goes":
         frame._hide()
 

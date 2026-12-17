@@ -509,7 +509,9 @@ def test_a_list_in_a_modal_dialog_ends_its_capture(app):
 def test_your_row_going_reports_the_list_then_the_row_in_its_place(make):
     """bld04's acceptance: your chat went with no menu open, the row taking
     its place had its child id, and NVDA ignored that repeat (say-line read
-    "blank"). The list's own focus comes first, then the row's."""
+    "blank"). Windows delivers the list box's own report on the row first,
+    whatever is sent before the delete; then the list's, then the row's
+    again, a moment later, so NVDA takes each on its own (bld05)."""
     lst = make()
     lst.update(rows("a", "b", "c", "d"))
     on_row(lst, 2)
@@ -518,10 +520,32 @@ def test_your_row_going_reports_the_list_then_the_row_in_its_place(make):
         measure.pump(0.2)
         rec.heard.clear()
         lst.update(rows("a", "b", "d"))
+        measure.pump(0.05)
+        early = [e["child"] for e in rec.heard if e["event"] == "focus"]
         measure.pump(0.4)
     assert lst.focused_key == "d"
     focus = [e["child"] for e in rec.heard if e["event"] == "focus"]
-    assert focus == [0, 3], rec.heard
+    assert focus == [3, 0, 3], rec.heard
+    assert early == [3, 0], rec.heard  # the row's own report waits its moment
+
+
+@windows_only
+def test_your_row_going_then_arrowing_at_once_reports_only_where_you_are(make):
+    """An arrow key in the moment before the row's second report: that key's
+    own report says where you are, and the second report isn't sent."""
+    lst = make()
+    lst.update(rows("a", "b", "c", "d"))
+    on_row(lst, 2)
+    import win_events
+    with win_events.ProcessRecorder() as rec:
+        measure.pump(0.2)
+        rec.heard.clear()
+        lst.update(rows("a", "b", "d"))
+        move_to(lst, 1)
+        measure.pump(0.4)
+    assert lst.focused_key == "b"
+    focus = [e["child"] for e in rec.heard if e["event"] == "focus"]
+    assert focus == [3, 0, 2], rec.heard
 
 
 @windows_only
