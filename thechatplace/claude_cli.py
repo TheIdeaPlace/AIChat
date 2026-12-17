@@ -97,7 +97,8 @@ from .billing import (KEY_REFUSED, ROUTE_API, account_problem, budget_flags, fai
 from .chat_options import ChatChoices, ChatOptions, choices_from_init
 from . import scheduled_waits as waits_policy
 from .scheduled_waits import WaitBook, Wait, WaitSlots
-from .transcript import compaction_text
+from .transcript import compaction_text, peer_message
+from .ui_text import end_sentence
 
 #: (value passed to --permission-mode, label shown in the New Session dialog)
 PERMISSION_MODES = [
@@ -727,6 +728,11 @@ def remote_control_off_line() -> bytes:
 #: its stdin still open, comes as ``command_lifecycle`` "queued" and then
 #: "started" with no ``wakeup_source``, a fresh ``system/init``, the message
 #: (replayed with an ``origin``), the reply and ``result``, then "completed".
+#: A message another Claude session sends to the chat (SendMessage) while
+#: it's kept open starts a turn the same way (2.1.333): only the message's
+#: ``origin`` (``kind`` "peer", the sending chat's ``name``) tells the two
+#: apart, so the runner takes the turn as this until the message says
+#: otherwise ("peer" event), and its reply is then a plain reply's.
 REMOTE_WAKE = "remote_control"
 
 
@@ -968,7 +974,7 @@ class PermissionRequest:
         return self._shown(self._detail())
 
     def _detail(self) -> str:
-        lines = [self.summary() + "."]
+        lines = [end_sentence(self.summary())]
         # A Claude in Chrome description already is the summary; any other
         # (in words this doesn't know) is kept as the reason.
         if self.description and self.description not in lines[0] and not self._chrome_ask():
@@ -1435,9 +1441,21 @@ class StreamParser:
                 self.reply_uuid = record_id if isinstance(record_id, str) else ""
                 self.reply_message_id = message_id if isinstance(message_id, str) else ""
             return events
+        peer = peer_message(event) if etype == "user" else None
+        if peer is not None:
+            # A message from another Claude session, as Claude Code takes it
+            # in (#123): the transcript's record, with its ``origin``. Never
+            # one of ours, so "taken" finds none; for the runner it says
+            # what a turn Claude Code started by itself is answering.
+            echoed = event.get("uuid")
+            return [TurnEvent("taken", text=echoed if isinstance(echoed, str) else "",
+                              session_id=self.session_id,
+                              data={"peer": {"sender": peer[0], "text": peer[1]}})]
         if etype == "user" and event.get("isReplay"):
             # One of our own messages, echoed as Claude Code takes it in
-            # (--replay-user-messages). The transcript has it already.
+            # (--replay-user-messages). The transcript has it already. One
+            # sent over Remote Control is echoed the same way, with an
+            # ``origin`` that isn't another session's.
             echoed = event.get("uuid")
             return [TurnEvent("taken", text=echoed if isinstance(echoed, str) else "",
                               session_id=self.session_id)]
@@ -2078,6 +2096,17 @@ class TurnRunner:
         #: its "woke" until its reply is said: its wakeup_source, or
         #: REMOTE_WAKE for a message sent over Remote Control (#118).
         self._woke_source = ""
+        #: A turn a message started by itself (REMOTE_WAKE) whose message
+        #: hasn't come yet: the first taken in says whether it's another
+        #: chat's (#123) or one sent over Remote Control.
+        self._wake_undecided = False
+        #: Who sent the message a turn that started by itself is answering,
+        #: when it's another chat's (#123), until its reply is said.
+        self._woke_peer = ""
+        #: The process is ending, or has, from being kept open and idle
+        #: (its time online was up, Remote Control was turned off, a check
+        #: never came, or Stop): nothing was running, so nothing failed.
+        self.idle_end = False
         #: Remote Control said it's on for this process (#118): its answer
         #: had a claude.ai address and no error.
         self._rc_online = False
@@ -2096,7 +2125,26 @@ class TurnRunner:
         self._wait_timer: Optional[threading.Timer] = None
 
     def elapsed(self) -> float:
+        """How long this turn has run. A process kept open has a turn after
+        its first (a message sent to it while it waits, a check of Claude's,
+        one from claude.ai): each is timed from its own start
+        (``_turn_starts``), not from when the process did."""
         return self._clock() - self.started_at
+
+    def now(self) -> float:
+        """The time on this turn's clock, as ``started_at`` and a background
+        task's ``since`` are: one read, where ``started_at + elapsed()`` is
+        two, and ``started_at`` moves when a turn starts."""
+        return self._clock()
+
+    def _turn_starts(self) -> None:
+        """A new turn starts in a process kept open, idle (#749, #118). Not
+        once Stop has been pressed: what Stop found, a chat with no turn
+        running, is what it said and how the process ends, whatever reaches
+        the process before it's gone."""
+        self.started_at = self._clock()
+        if not self._cancelled:
+            self.idle_end = False
 
     def send_now(self, prompt: str) -> bool:
         """Send a message into the running turn at once, as the desktop app's
@@ -2152,6 +2200,8 @@ class TurnRunner:
                 return False
             ok = self._write_message("follow_up", prompt, images)
             if ok:
+                if self.waiting_for_waits:
+                    self._turn_starts()  # the turn before it was over
                 self.waiting_on_background = False
                 self.waiting_for_waits = False
                 self.last_activity = "starting on your new message"
@@ -2178,6 +2228,8 @@ class TurnRunner:
                 # Claude was idle, waiting on background work or for its
                 # waits: nothing to join, so it's simply the next message
                 # (#161, #749).
+                if self.waiting_for_waits:
+                    self._turn_starts()  # the turn before it was over
                 self.waiting_on_background = False
                 self.waiting_for_waits = False
                 self.last_activity = "starting on your new message"
@@ -2465,6 +2517,7 @@ class TurnRunner:
                     regrace = True
                 else:
                     self.waiting_for_waits = False
+                    self.idle_end = True
                     self._close_stdin_locked()
                     return
         if regrace:
@@ -2809,8 +2862,19 @@ class TurnRunner:
         would taking ``_lock`` while another write holds it. So the flag is
         set without the lock, the timer that ends the process starts
         first, and the interrupt is written on a thread of its own; the
-        kill is what frees a stuck write."""
+        kill is what frees a stuck write.
+
+        A process kept open, idle, for Remote Control or Claude's checks has
+        no turn to stop (``idle_end``): it ends as it does when its time is
+        up, rather than as a turn that failed."""
+        # The flag first: from here on no turn starting can undo
+        # ``idle_end`` (``_turn_starts``), so what the window reads once this
+        # returns is how the process ends. A turn that started before this
+        # (a message taken in, Claude at work again) has cleared
+        # ``waiting_for_waits``: that's a turn stopped, as ever.
         self._cancelled = True
+        if self.waiting_for_waits:
+            self.idle_end = True
         process = self._process
         graceful = (self.billing == ROUTE_API and not self._cost_known
                     and process is not None and process.poll() is None)
@@ -2849,7 +2913,17 @@ class TurnRunner:
         except Exception:  # noqa: BLE001
             pass
 
+    #: What a turn says of its work as it goes. From a process stopped while
+    #: it was only kept open, idle, these are late news of a turn that Stop
+    #: has already said isn't one: not passed on.
+    _WORK_EVENTS = frozenset(("woke", "peer", "tool", "text"))
+
     def _emit(self, event: TurnEvent) -> None:
+        if self._cancelled and self.idle_end and event.kind in self._WORK_EVENTS:
+            # Still in the pipe as the process was ended: a status bar line
+            # or a tool sound after "is offline now." Never the last event,
+            # usage, limits or costs, which aren't in the list.
+            return
         if self.billing == ROUTE_API:
             # On API credits, nothing the turn says may carry a key (#663):
             # Claude's own text can quote one (a <synthetic> error, a file
@@ -3139,6 +3213,8 @@ class TurnRunner:
                     data.update(self._waits_waiting_data())
                 if woke:
                     data["woke"] = woke
+                if (final_event.data or {}).get("peer"):
+                    data["peer"] = final_event.data["peer"]
                 waiting = TurnEvent("waiting", text=final_event.text,
                                     session_id=final_event.session_id,
                                     is_error=final_event.is_error,
@@ -3299,6 +3375,9 @@ class TurnRunner:
                             self._answered = False
                         self.allow_overage = False
                         self._woke_source = str((event.data or {}).get("source") or "")
+                        self._woke_peer = ""
+                        self._wake_undecided = remote
+                        self._turn_starts()  # timed as a turn of its own
                         self.last_activity = ("answering a message sent over Remote Control"
                                               if remote else "doing a scheduled check")
                         self.retry = None
@@ -3421,6 +3500,26 @@ class TurnRunner:
                             break
                     if event.kind == "taken":
                         taken = self._taken(event.text)
+                        peer = (event.data or {}).get("peer")
+                        if taken is None and self._wake_undecided:
+                            # The message that started this turn by itself:
+                            # another chat's (#123), not one sent over Remote
+                            # Control. Said as one, and its reply is then a
+                            # reply like any other. Only the first: one that
+                            # comes while Claude answers joins the turn.
+                            self._wake_undecided = False
+                            if isinstance(peer, dict):
+                                if self._woke_source == REMOTE_WAKE:
+                                    self._woke_source = ""
+                                # Another session's words: cut, as a wake's
+                                # source is.
+                                sender = str(peer.get("sender") or "")[:100]
+                                self._woke_peer = sender or "another session"
+                                self.last_activity = ("answering a message from "
+                                                      + self._woke_peer)
+                                self._emit(TurnEvent("peer", text=str(peer.get("text") or ""),
+                                                     session_id=self.parser.session_id,
+                                                     data={"sender": sender}))
                         if taken is not None and taken[0] == "steer":
                             self.last_activity = ("starting on your new message" if taken[2]
                                                   else "taking in your new message")
@@ -3568,6 +3667,16 @@ class TurnRunner:
                             # has counted yet (#658).
                             self._cost_known = False
                             with self._lock:
+                                if self.waiting_for_waits:
+                                    # Idle, and nothing of ours started this
+                                    # (ours clears the flag as it's sent): a
+                                    # turn of its own, timed from now. If the
+                                    # runner never hears what woke it (a
+                                    # message from another chat needs no
+                                    # Remote Control), the first message
+                                    # taken in may still say (#123).
+                                    self._turn_starts()
+                                    self._wake_undecided = True
                                 self.waiting_on_background = False
                                 # Running again (a wake, a watch's news):
                                 # not idle for the waits until its end (#749).
@@ -3643,6 +3752,13 @@ class TurnRunner:
                             # A timer's wake turn's answer (#749): said as one.
                             event.data = {**(event.data or {}), "woke": self._woke_source}
                             self._woke_source = ""
+                        self._wake_undecided = False  # answered: that turn's over
+                        if self._woke_peer:
+                            # The answer to another chat's message (#123):
+                            # nobody here asked for it, so it's said in the
+                            # chat's own name even in an agent conversation.
+                            event.data = {**(event.data or {}), "peer": self._woke_peer}
+                            self._woke_peer = ""
                         final = event
                         if not event.is_error:
                             self._unsaid_reply = event.text or ""
@@ -3688,7 +3804,17 @@ class TurnRunner:
                 detail = next((x for x in reversed(stderr_lines) if x.strip()), "")
                 final = TurnEvent("failed", text=exit_message(process.returncode, detail),
                                   is_error=True, session_id=self.parser.session_id)
-            if (said_while_waiting and final is not None and not self.stopped_mid_turn
+            if (self._cancelled and self.idle_end and not self.stopped_mid_turn
+                    and not self._stopped_for_key and not self.stopped_for_overage):
+                # Stop on a chat that was only kept open, idle (#118, #749):
+                # no turn was running, so none failed. It ends as it does
+                # when its time is up, whatever reached the process between
+                # Stop and its end: Stop said it had no turn to stop. But a
+                # refusal to go on usage credits that was already on its way
+                # (#722) is still said: that's about what you're charged.
+                final = TurnEvent("finished", session_id=self.parser.session_id,
+                                  data={"after_background": True, "idle_end": True})
+            elif (said_while_waiting and final is not None and not self.stopped_mid_turn
                     and not self._stopped_for_key):
                 # Over with no result since the reply was said, with the
                 # background work running (#161): don't say it again.
@@ -3704,7 +3830,8 @@ class TurnRunner:
                     # BACKGROUND_DONE_WAIT): nothing new to say.
                     final = TurnEvent("finished", session_id=final.session_id,
                                       raw_type=final.raw_type,
-                                      data={"after_background": True})
+                                      data={"after_background": True,
+                                            **({"idle_end": True} if self.idle_end else {})})
             if self._cancelled and final is not None and final.is_error \
                     and final.raw_type == "error_during_execution":
                 # The result Stop's interrupt brought (#658): the turn was

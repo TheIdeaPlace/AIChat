@@ -187,7 +187,7 @@ SHORTCUTS = [
                      "with it on)"),
         ("Ctrl+G", "Add the selected session to a group (or a new one); Remove from "
                    "Group and Manage Groups are on the Session menu"),
-        ("Delete", "Hide the selected session; tick Hidden under Show in Filter Sessions to "
+        ("Delete", "Hide the selected session; check Hidden under Show in Filter Sessions to "
                    "list hidden sessions, and Session, Bring Back Session returns one"),
         ("Shift+Delete", "Delete a Claude or Codex chat started here permanently, conversation and "
                          "all, after you confirm, or The Chat Place's copy of a restored or kept chat "
@@ -489,6 +489,36 @@ def one_line(text: str, limit: int = LAST_MESSAGE_LIMIT) -> str:
     text = _LINE_MARK.sub("", markdown_as_text(text))
     text = _SINGLE_EMPHASIS.sub(r"\2", text)
     return cut_line(text.replace("|", " "), limit)
+
+
+#: What already ends a sentence, so nothing is added after it: a full stop,
+#: a question or exclamation mark (and the full-width ones), an ellipsis, and
+#: a colon, which the next sentence follows well enough ("Pick a file:." is
+#: no better than "Which file?.").
+_SENTENCE_ENDS = ".?!…:。？！"
+#: A quote or bracket closing after one of those: 'He asked "which file?"'.
+_CLOSERS = "\"'”’»)]"
+
+
+def end_sentence(text: str) -> str:
+    """``text`` with a full stop after it, unless it already ends a
+    sentence: "Claude asks: Which file?" rather than "Which file?." (#291),
+    and a text cut short keeps its "…" rather than "….". Every line that puts
+    a sentence after someone else's words joins them with this (Turn Status
+    said "…on every push?. Ctrl+Shift+A answers.", 0.6.7 bld12's acceptance
+    test)."""
+    text = text.rstrip()
+    return text if text.rstrip(_CLOSERS).endswith(tuple(_SENTENCE_ENDS)) else f"{text}."
+
+
+def answer_words(asked: str) -> str:
+    """What a chat is waiting for, then the key that answers it: "Claude
+    asks: Which test? Ctrl+Shift+A answers." One wording for the line under
+    the reply box (which the status bar shows), Turn Status, the "needs you"
+    announcement and its notification, and "Next:" after an answer, for
+    every AI, so none of them puts a full stop after a question mark or
+    after the "…" of a command cut short, or leaves one out."""
+    return f"{end_sentence(asked)} {key_name(your_key('Ctrl+Shift+A'))} answers."
 
 
 def cut_line(text: str, limit: int = LAST_MESSAGE_LIMIT) -> str:

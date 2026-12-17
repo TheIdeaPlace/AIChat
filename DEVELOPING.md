@@ -19,12 +19,19 @@ Toolkit's do. Each replaces an existing `.venv`.
 | Mac | `./macsetup.sh`, or double-click `macsetup.command` | `.venv/bin/python -m thechatplace` | `.venv/bin/python -m pytest tests` |
 | Linux | `./linuxsetup.sh` | `.venv/bin/python -m thechatplace` | `.venv/bin/python -m pytest tests` |
 
-wxPython publishes no Linux wheels, and building it takes an hour or more (longer on an Arm
-board), so on Linux `.venv` uses your distribution's: `linuxsetup.sh` makes it with
+On Linux the app is tested and built on your distribution's wxPython (PyPI has Linux wheels
+only from 4.4.0, for x86_64, and building wxPython takes an hour or more, longer on an Arm
+board), so `.venv` uses it: `linuxsetup.sh` makes it with
 `--system-site-packages` from the system's Python, and says what to install first if it's missing
 (`sudo apt install python3-venv python3-wxgtk4.0 python3-wxgtk-webview4.0` on Debian and Ubuntu).
 The window tests need a display; without one, run them under `GDK_BACKEND=x11 xvfb-run -a` (the
 `GDK_BACKEND` keeps GTK off a Wayland desktop you're logged in to elsewhere).
+
+On Windows and the Mac, `requirements.txt` holds wxPython at one version (4.3.2), so the tests
+and a release build use the wxPython the app was last tested with, not whatever PyPI published
+that day. Dependabot leaves wxPython alone. To take a newer one, change that line and run the
+tests on every platform, the visual probe and a screen reader pass before it merges. 4.4.0 needs
+#922 done first: under it a formatted page opens empty on a Mac.
 
 `python -m thechatplace` works on Windows too. A copy run from source doesn't update itself; Help, Check
 for Updates says so, and names the newest release.
@@ -150,7 +157,7 @@ feed, and Linux copies stay on the release before.
   know its version before it's kept.
 
 Run by hand or for a pull request, it does everything but publish, and keeps the files as
-workflow artifacts; tick "sign" on a hand run, or label a pull request `sign-build`, to sign (and
+workflow artifacts; check "sign" on a hand run, or label a pull request `sign-build`, to sign (and
 notarize) and check them too.
 
 Releases come from tags named `v<version>`, and
@@ -467,6 +474,7 @@ the combined figure, because each skips the others' tests.
 | `thechatplace/rewind.py`, `thechatplace/ui/rewind_chats.py` | Retry from Here (named Rewind to Here until #596) and Branch from Here (#468): where to cut a Claude chat's history, what each choice does, putting files back with `--rewind-files` |
 | `thechatplace/express.py`, `thechatplace/ui/express.py` | Express (#737): which chats it lists and in what order, its rows' words, and the window's side: the pinned row, the list in the messages, its keys, Go to Express and back, and R's reply through the reply box's own sends |
 | `thechatplace/ui/typing_box.py` | `TypingBox` (#841), every rich edit box you type in (the reply box, a first message, a prompt's text, Ask Aside's question and the rest): a multi-line box whose text reads with a line break where Shift+Enter, in a Windows rich edit box, puts a vertical tab |
+| `thechatplace/ui/clipboard.py` | The one way text is put on the clipboard, so it's still there after the app quits: `wx.TheClipboard.Flush()` with each copy on Windows, once as the app quits on Linux (GTK waits on the clipboard manager), and not at all on a Mac, which needs none |
 | `thechatplace/ui/message_rows.py` | The rows of the messages list and of a subagent's conversation (#799): each message in words, its first line if Settings says so, and the row you're on held while its message grows |
 | `thechatplace/subagents.py`, `thechatplace/ui/subagent_host.py`, `thechatplace/ui/subagent_chat.py` | Subagents (#468): finding and reading them, keeping the loaded chat's up to date and saying when one ends, and the window that shows one's conversation |
 | `thechatplace/hub.py` | Gathering the list, noticing finished turns |

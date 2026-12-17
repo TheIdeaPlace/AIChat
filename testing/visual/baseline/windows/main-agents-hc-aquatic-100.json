@@ -18,7 +18,7 @@
   {
    "class": "Panel",
    "name": "panel",
-   "label": "panel",
+   "label": "",
    "rect": [
     0,
     0,
@@ -101,7 +101,7 @@
   {
    "class": "StaticText",
    "name": "staticText",
-   "label": "&Messages in Uploader fix (needs you: Claude 2's reply waiting to go to Claude 1, agent conversation):",
+   "label": "&Messages in Uploader fix:",
    "rect": [
     402,
     32,
@@ -119,7 +119,7 @@
   },
   {
    "class": "ListBox",
-   "name": "Messages in Uploader fix (needs you: Claude 2's reply waiting to go to Claude 1, agent conversation)",
+   "name": "Messages in Uploader fix",
    "label": "",
    "rect": [
     404,
@@ -147,7 +147,7 @@
   {
    "class": "Panel",
    "name": "panel",
-   "label": "panel",
+   "label": "",
    "rect": [
     402,
     379,

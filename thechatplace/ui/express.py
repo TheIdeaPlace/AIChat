@@ -374,7 +374,7 @@ class ExpressView:
         if info.key in self.hidden and not place.chat.hidden:
             # Hiding a chat that's open closes it, so it isn't opened again.
             self._express_back_to_list()
-            self._feedback(f"{info.title} is hidden now. To list it, tick Hidden under Show in "
+            self._feedback(f"{info.title} is hidden now. To list it, check Hidden under Show in "
                            "Filter Sessions.")
             return
         self.open_session(info, land=lambda load: self._express_land(place, load))

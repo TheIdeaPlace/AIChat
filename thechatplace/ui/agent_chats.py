@@ -24,7 +24,7 @@ from ..agents import AGENTS, MODE_APPROVE, MODE_AUTO, AgentConversation, Member,
 from ..claude_cli import (EFFORT_LABELS, describe_elapsed, is_pinned_model, model_label,
                           model_spoken, new_session_id)
 from ..own_store import OwnSession
-from ..sessions import NEEDS_YOU, RUNTIME_PROVIDERS, WORKING
+from ..sessions import NEEDS_YOU, RUNTIME_PROVIDERS, WORKING, end_sentence
 from ..ui_text import CODEX_DEFAULT, codex_effort_label, key_name, your_key
 from .dialogs import AgentConversationDialog, RelayDialog
 
@@ -1285,8 +1285,9 @@ class AgentChats:
             if member.provider == "claude":
                 runner = self._runners.get(member.native_id)
                 if runner is not None and self._pending.get(member.native_id):
-                    parts.append(f"{member.name} is waiting for you: "
-                                 f"{self._pending[member.native_id][0].summary()}.")
+                    parts.append(end_sentence(
+                        f"{member.name} is waiting for you: "
+                        f"{self._pending[member.native_id][0].summary()}"))
                 elif runner is not None:
                     parts.append(f"{member.name} is working ({describe_elapsed(runner.elapsed())}).")
                 else:

@@ -31,8 +31,11 @@ What the chat shows, and why:
   another one through Remote Control, are shown as from that session (#123),
   not as something you typed. One that arrives while Claude is working is an
   ``attachment`` record (``queued_command`` with ``origin.kind == "peer"``);
-  one that starts a turn is a user message wrapped in
-  ``<cross-session-message from="..." from-name="...">``.
+  one that starts a turn is a user record with a top-level ``origin`` of
+  that kind, ``isMeta`` and a line of Claude Code's before the
+  ``<cross-session-message from="..." from-name="...">`` wrapper (Claude
+  Code 2.1.333), or, from older versions, a plain user message that starts
+  with the wrapper.
 
 No wx imports: everything here is testable on its own.
 """
@@ -364,6 +367,11 @@ _ANY_TAG = re.compile(r"</?[A-Za-z][A-Za-z0-9_-]*>")
 _INTERRUPT = re.compile(r"^\[Request interrupted by user[^\]]*\]", re.IGNORECASE)
 _CROSS_SESSION = re.compile(r"^\s*<cross-session-message\b([^>]*)>(.*?)(?:</cross-session-message>\s*)?$",
                             re.DOTALL)
+#: The wrapper with Claude Code's own lines around it (2.1.333). Up to the
+#: last closing tag, as the wrapper alone is read: a message that quotes the
+#: tag, or holds another, isn't cut at the first.
+_CROSS_SESSION_INSIDE = re.compile(
+    r"<cross-session-message\b([^>]*)>(.*)</cross-session-message>", re.DOTALL)
 _ATTRIBUTE = re.compile(r'([A-Za-z][A-Za-z0-9_-]*)="([^"]*)"')
 
 # Tool input fields worth naming in a one-line activity summary, in order.
@@ -527,6 +535,12 @@ class TranscriptParser:
             added.append(self._add(CONTEXT, "Summary of the earlier conversation:\n"
                                    + _plain_text(content), record))
             return added
+        peer = peer_message(record)
+        if peer is not None:
+            # Another session's message that started this turn (#123), as
+            # Claude Code 2.1.333 writes it: marked isMeta, so looked for
+            # before that makes it hidden context.
+            return self._peer_turn(peer[0], peer[1], record)
         if record.get("isMeta"):
             text = _plain_text(content)
             if text.strip():
@@ -620,17 +634,20 @@ class TranscriptParser:
         item.sender = " ".join(sender.split()) or "another session"
         return [item]
 
+    def _peer_turn(self, sender: str, body: str, record: dict) -> List[ChatMessage]:
+        """Another session's message started this turn. It counts as a
+        turn, so the files Claude changes for it are listed with it."""
+        added = self._peer(sender, body, record)
+        if added:
+            self.transcript.turns += 1
+            for item in added:
+                item.turn = self.transcript.turns  # it starts the new turn
+        return added
+
     def _user_text(self, text: str, record: dict, new_turn: bool = True) -> List[ChatMessage]:
         peer = _cross_session(text)
         if peer is not None:
-            # Another session's message started this turn. It counts as a
-            # turn, so the files Claude changes for it are listed with it.
-            added = self._peer(peer[0], peer[1], record)
-            if added:
-                self.transcript.turns += 1
-                for item in added:
-                    item.turn = self.transcript.turns  # it starts the new turn
-            return added
+            return self._peer_turn(peer[0], peer[1], record)
         output = re.fullmatch(r"\s*<local-command-(stdout|stderr)>(.*?)</local-command-\1>\s*", text, re.DOTALL)
         if output:
             body = clean_command_output(_SYSTEM_REMINDER.sub("", output.group(2)))
@@ -955,15 +972,55 @@ def _chain_id(value) -> str:
 _CHAIN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,99}")
 
 
-def _cross_session(text: str) -> Optional[Tuple[str, str]]:
+def peer_message(record) -> Optional[Tuple[str, str]]:
+    """``(sender, body)`` if a user record is a message from another Claude
+    session (#123), or None: a top-level ``origin`` whose ``kind`` is
+    "peer", as Claude Code 2.1.333 writes one that starts a turn. The
+    record is marked ``isMeta``, and its text has a line of Claude Code's
+    before the ``<cross-session-message>`` wrapper and one after, so
+    neither the text's start nor ``isMeta`` says what it is. The same
+    shape comes on ``claude -p``'s output as the message is taken in, so
+    ``claude_cli`` asks here too.
+
+    The sender is the session's name, or "" when it has none (an address is
+    noise to listen to). Any other ``origin``, or a record that isn't one,
+    is None: it's read as it always was. Never raises."""
+    if not isinstance(record, dict):
+        return None
+    origin = record.get("origin")
+    if not isinstance(origin, dict) or origin.get("kind") != "peer":
+        return None
+    message = record.get("message")
+    text = _plain_text(message.get("content") if isinstance(message, dict) else None)
+    # A subagent's report coming back has the same origin (``_attachment``):
+    # Claude's own helper, not another session.
+    if (origin.get("handback") or origin.get("senderTaskId")
+            or text.lstrip().startswith("<agent-message")):
+        return None
+    parsed = _cross_session(text, anywhere=True)
+    body = origin.get("body")
+    if not isinstance(body, str) or not body.strip():
+        body = parsed[1] if parsed else ""
+    body = _SYSTEM_REMINDER.sub("", body).strip()
+    if not body:
+        return None
+    name = origin.get("name")
+    sender = name if isinstance(name, str) and name.strip() else (parsed[0] if parsed else "")
+    return " ".join(sender.split()), body
+
+
+def _cross_session(text: str, anywhere: bool = False) -> Optional[Tuple[str, str]]:
     """``(sender, body)`` from a ``<cross-session-message ...>`` wrapper, or None.
+    ``anywhere``: the wrapper may have text before and after it, for a
+    record already known to be another session's (``peer_message``).
 
     The sender is ``from-name`` (``name`` in older versions), or "" when the
     message doesn't name it. ``encoded="1"`` means the body is HTML-escaped.
     Claude Code always writes a ``from`` address, so text you typed that merely
     starts with the tag isn't taken for a message from another session.
     """
-    match = _CROSS_SESSION.match(text)
+    match = (_CROSS_SESSION_INSIDE.search(text) if anywhere
+             else _CROSS_SESSION.match(text))
     if not match:
         return None
     attributes = {k: html.unescape(v) for k, v in _ATTRIBUTE.findall(match.group(1))}

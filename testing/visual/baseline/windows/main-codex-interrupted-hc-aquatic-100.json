@@ -18,7 +18,7 @@
   {
    "class": "Panel",
    "name": "panel",
-   "label": "panel",
+   "label": "",
    "rect": [
     0,
     0,
@@ -102,7 +102,7 @@
   {
    "class": "StaticText",
    "name": "staticText",
-   "label": "&Messages in Codex history preview (working, on Codex):",
+   "label": "&Messages in Codex history preview:",
    "rect": [
     402,
     47,
@@ -120,7 +120,7 @@
   },
   {
    "class": "ListBox",
-   "name": "Messages in Codex history preview (working, on Codex)",
+   "name": "Messages in Codex history preview",
    "label": "",
    "rect": [
     404,
@@ -145,7 +145,7 @@
   {
    "class": "Panel",
    "name": "panel",
-   "label": "panel",
+   "label": "",
    "rect": [
     402,
     379,

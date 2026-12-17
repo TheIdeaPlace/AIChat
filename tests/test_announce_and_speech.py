@@ -57,6 +57,28 @@ def test_the_status_bar_cuts_at_a_word():
     assert cut[:-1].rsplit(" ", 1)[1] in {"A", "test", "covers", "a", "slow", "server"}
 
 
+def test_a_reply_cut_for_the_status_bar_ends_with_an_ellipsis_not_a_full_stop():
+    """0.6.7 bld12's acceptance test read "…A test covers a slow." in the
+    status bar, which sounds like the end of the reply. The app's text ended
+    "slow…": the test's log is plain ASCII, where "…" came out as "." (its
+    "Loading messages…" is "Loading messages." too). Pinned with that reply,
+    and that speech is given the "…" as it is."""
+    from thechatplace.speech import strip_for_speech
+    said = announce.reply_text(
+        "Shopping list", "## The fix\n\nThe timer now starts in `on_connect`, after the socket "
+        "opens. It starts after the socket opens. A test covers a slow server.\n\n"
+        "```python\ndef on_connect(self):\n    self.timer.start()\n    return True\n```\n",
+        ANNOUNCE_FULL)
+    assert said.endswith("A test covers a slow server. Code block, Python, 3 lines.")
+    cut = announce.status_text(said)
+    assert cut.endswith("A test covers a slow…") and len(cut) <= 150
+    assert strip_for_speech(cut) == cut
+    assert announce.status_text(said[:150]) == said[:150]  # not cut: its own ending
+    # Joined to a sentence after it, a cut text keeps the "…" and gets no full stop.
+    from thechatplace.ui_text import end_sentence
+    assert end_sentence(cut) == cut
+
+
 def test_a_reply_says_its_list_items_as_the_messages_list_does():
     """0.6.7 bld01: the status bar kept each list item's "-" ("Summary. - First
     point: …"); the messages list says them as sentences, without it."""
