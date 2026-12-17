@@ -559,7 +559,7 @@ Traced in the VM with the WinEvents a screen reader sees (`tools/listproto/vm/tr
   bld03 still shows it. It did; decided after bld03 (above): rows change live, and #826 is kept by the
   command acting on the chat captured as the menu opened.
 
-### Your row goes and the next takes its place (bld04's NVDA fault, open)
+### Your row goes and the next takes its place (bld04's NVDA fault, fixed in bld05)
 
 bld04's acceptance test: with no menu open, your chat goes and the next row takes its index (so its
 child id). JAWS reads the new row; NVDA on backing 2 says nothing, and its say-line reads "blank".
@@ -577,9 +577,18 @@ Measured for bld05 in the test VM (NVDA 2026.2, five runs each, all alike):
   - The list, then the row again 100 ms later. NVDA read the new row, but steps 14 and 23 to 25 gained
     "Chats, list" and the row a second time while the context menu was still open. It was also the
     third local patch on this symptom.
-- **Next:** find what backing 2's accessible answers to NVDA here (accChild, accFocus, the row object
-  for the gone key), with NVDA's own MSAA debug log. Fix that, so the list box's one report is enough,
-  as the contract says.
+- **The cause, in NVDA's source** (`NVDAObjects/IAccessible/__init__.py`, `isDuplicateIAccessibleEvent`,
+  release 2026.2). NVDA drops a focus report as a repeat when its window, object and child id match the
+  ones its focus came from. It never does that when what it holds is a simple MSAA child (child id above
+  0), "as a childID could be reused if an element was deleted". Backing 2 answered `accChild(n)` with a
+  row object, which NVDA holds with child id 0, so the report on the reused child id was a "repeat" and
+  dropped. NVDA kept the gone row's object, which then failed (say-line "blank"). The plain list box's
+  rows are simple children, so its report was read. bld01's finding (rows going above yours needed a
+  report at the new child id, or the next Down was dropped) is the same cause.
+- **The fix** (`accessible.ListAccessible.GetChild`): backing 2's rows are Windows' own child ids, as on
+  backing 1. accFocus answers the focused row's child id, so NVDA still goes on to the row when it's told
+  the list has focus. A row's name is its text as last given, so say-line stays right while a change is
+  held. No extra reports. Measured: NVDA reads the new row once and say-line reads it, 5 of 5.
 
 ## Recommendation (as made before the decision)
 
