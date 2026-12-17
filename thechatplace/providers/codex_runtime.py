@@ -993,8 +993,11 @@ class CodexChatRuntime:
                 del self._pending_dispatch[native_id]
             try:
                 self._start(proof, executor, text, automatic=True)
-            except CodexTurnRejected:
-                pass  # _start recovered this prompt plus its remaining queue FIFO
+            except (CodexTurnRejected, CodexMessageTooLong, CodexNotSent):
+                # _start recovered this prompt plus its remaining queue FIFO
+                # for every refusal it treats as one; giving it back here too
+                # returned it twice.
+                pass
             except Exception:
                 # An automatic queued dispatch has no send-result UI callback
                 # to recover its text. Return it for deliberate reconciliation,

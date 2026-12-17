@@ -1174,3 +1174,31 @@ def test_a_turn_start_refused_before_sending_is_not_sent_and_latches_nothing():
         assert not service._problems.get(record.cli_session_id)
     finally:
         service.close()
+
+
+def test_a_queued_message_refused_before_sending_comes_back_once():
+    """Refused before anything was written (the connection not ready): the
+    queued message and those behind it come back once each, not twice."""
+    from thechatplace.providers.codex_rpc import CodexNotSent
+    service, connection, updates = runtime()
+    deferred = []
+    service._launch_queued = deferred.append
+    try:
+        record = service.create('/workspace', 'Owned')
+        service.send(record, 'First')
+        service.send(record, 'Second')
+        service.send(record, 'Third')
+        original = connection.request
+        def not_ready(method, params):
+            if method == 'turn/start':
+                raise CodexNotSent("Codex's connection is not initialized yet. Try again in a moment.")
+            return original(method, params)
+        connection.request = not_ready
+        connection.events.append(CodexEvent('turn_completed', record.cli_session_id,
+                                            'turn-1', status='completed'))
+        wait(lambda: len(deferred) == 1)
+        deferred.pop()()
+        assert [text for state in updates for text in state.unsent] == ['Second', 'Third']
+        assert not service.snapshot(record.cli_session_id).problem
+    finally:
+        service.close()

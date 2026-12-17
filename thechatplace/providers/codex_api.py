@@ -14,7 +14,7 @@ from ..openai_prices import is_priced, valid_counters, estimate, PRICE_DATE
 from ..spend_ledger import default_ledger, SpendRefused
 from .codex import CodexProvider
 from .codex_execution import CodexExecutionConnection
-from .codex_rpc import CodexNotSent, CodexRpcError, CodexTurnRejected, ApiCreditsRefused
+from .codex_rpc import CodexConnectionFailure, CodexNotSent, CodexRpcError, CodexTurnRejected, ApiCreditsRefused
 from .codex_billing import account_matches, config_matches, route_config
 
 COUNTERS = ('inputTokens', 'cachedInputTokens', 'outputTokens', 'reasoningOutputTokens', 'cacheWriteInputTokens')
@@ -99,8 +99,7 @@ class CodexApiConnection(CodexExecutionConnection):
                 self._login_api()
         except Exception:
             self.close()
-            # Before anything's sent: a refusal, its attachments given back (#701).
-            raise CodexNotSent('OpenAI API-key sign-in could not be verified. Nothing was sent.') from None
+            raise CodexRpcError('OpenAI API-key sign-in could not be verified. Nothing was sent.') from None
 
     def _login_api(self):
         from ..openai_billing import key_generation
@@ -187,7 +186,18 @@ class CodexApiConnection(CodexExecutionConnection):
             # including automatically advanced queued messages.
             with credentials_lock:
                 if not self._api_logged_in or self._credential_generation != key_generation():
-                    self._login_api()
+                    try:
+                        self._login_api()
+                    except (CodexTurnRejected, CodexConnectionFailure):
+                        # No key, said in its own words; a lost connection, which
+                        # the executor closes.
+                        raise
+                    except Exception:
+                        # Signing in again (the key changed) failed before the
+                        # message was written: a refusal, so the window gives
+                        # back what was attached.
+                        raise CodexNotSent('OpenAI API-key sign-in could not be verified. '
+                                           'Nothing was sent.') from None
                 return self._request_api(method, params, on_sent, on_written)
         return self._request_api(method, params, on_sent, on_written)
 

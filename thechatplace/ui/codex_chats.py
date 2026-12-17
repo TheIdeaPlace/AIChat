@@ -180,20 +180,19 @@ class CodexChats(SoundHost, CodexExtras):
         does it, so none misses a part. Returns the note for attachments left
         out, said with the caller's own message."""
         self._restore_codex_text(key, (typed,))
-        if text is not None:
-            self._give_back_skills(key, text)
-        return self._give_back_attachments(key, attached)
+        skills = self._give_back_skills(key, text) if text is not None else 0
+        return self._give_back_attachments(key, attached, skills)
 
-    def _give_back_attachments(self, key, paths) -> str:
+    def _give_back_attachments(self, key, paths, skills=0) -> str:
         """A refused send's attachments, attached again, ahead of any you
-        attached since, up to as many as a message takes, less the skills
-        picked for it (files and skills share the limit, so it can be sent
-        again). What's left out is handed back as a note for the caller to
-        say with its own message, so neither talks over the other."""
+        attached since, up to as many as a message takes, less the ``skills``
+        it named (files and skills share the limit, so it can be sent again).
+        What's left out is handed back as a note for the caller to say with
+        its own message, so neither talks over the other."""
         if not paths or not hasattr(self, '_attachments'):
             return ""
         from ..attachments import MAX_ATTACHMENTS  # every provider's
-        room = max(MAX_ATTACHMENTS - len(getattr(self, '_codex_skills', {}).get(key, {})), 0)
+        room = max(MAX_ATTACHMENTS - skills, 0)
         since = [p for p in self._attachments.get(key, []) if p not in paths]
         back = list(dict.fromkeys(paths))
         kept = (back + since)[:room]
@@ -208,21 +207,32 @@ class CodexChats(SoundHost, CodexExtras):
         return (f" Not attached, as a message takes {MAX_ATTACHMENTS}: {names}. "
                 "Attach them again after this one goes.")
 
-    def _give_back_skills(self, key, text) -> None:
-        """A refused send's picked skills ($review), picked again, so sending
-        it once more uses the skill, not just its name. The window let go of
-        them as the message went."""
+    def _give_back_maybe_sent(self, key, text, attached) -> str:
+        """A send or steer that may have reached Codex, given back: the
+        message as it was sent, with its line for each file, so none goes
+        unnamed, and its skills. The files aren't attached again, as sent
+        again they'd go twice; the note returned says so."""
+        self._restore_codex_text(key, (text,))
+        self._give_back_skills(key, text)
+        return (" Your attachments weren't attached again, as it may have gone; "
+                "the message names them." if attached else "")
+
+    def _give_back_skills(self, key, text) -> int:
+        """A message's picked skills ($review), picked again, so sending it
+        once more uses the skill, not just its name. The window let go of them
+        as the message went. Returns how many it named."""
         parts = getattr(text, 'parts', None)
         if parts is None:
             parts = [dict(part) for part in getattr(text, '_parts', ())]
         skills = {part['name']: part['path'] for part in parts
                   if part.get('type') == 'skill' and part.get('name') and part.get('path')}
         if not skills:
-            return
+            return 0
         chosen = getattr(self, '_codex_skills', None)
         if chosen is None:
             chosen = self._codex_skills = {}
         chosen.setdefault(key, {}).update(skills)
+        return len(skills)
 
     def _restore_codex_text(self, key, texts):
         text = '\n\n'.join(texts)
@@ -861,9 +871,7 @@ class CodexChats(SoundHost, CodexExtras):
                 if refused:
                     note = self._give_back_refused(key, typed, attached, text)
                 else:
-                    self._restore_codex_text(key, (text,))
-                    note = (" Your attachments weren't attached again, as it may have gone; "
-                            "the message names them." if attached else "")
+                    note = self._give_back_maybe_sent(key, text, attached)
                 self._feedback((queued or f'{provider_name(record.provider)} could not confirm this send. Check the chat history before sending again.') + note)
             elif record.provider == 'codex-api' and not queued:
                 self._sound(sound_events.SENT, key)
@@ -1006,10 +1014,9 @@ class CodexChats(SoundHost, CodexExtras):
                     entry['mode'] = 'waiting'  # still queued (or back, as unsent)
             if error:
                 # Not known whether it arrived: back in the box, never resent.
-                if index is None:
-                    self._restore_codex_text(key, (text,))
+                note = self._give_back_maybe_sent(key, text, attached) if index is None else ""
                 self._feedback(f'{name} could not confirm your message. Check the chat '
-                               'history before sending again.')
+                               'history before sending again.' + note)
             elif refused:
                 reason, returned = refused
                 if index is None:

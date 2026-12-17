@@ -1243,12 +1243,12 @@ def test_unpriced_disconnect_or_timeout_after_stop_keeps_stopping_flag(connect, 
 
 
 
-def test_an_api_sign_in_not_verified_is_a_send_not_sent(monkeypatch):
-    """It says nothing was sent, so it's a refusal the window gives back
-    attachments for, not "may have gone" (#701)."""
+def test_an_api_sign_in_not_verified_when_opening_isnt_a_refused_send(monkeypatch):
+    """Opening a chat sends nothing: its sign-in failing is a plain error,
+    not a send refused, which the window would answer by giving back files."""
     from thechatplace.providers.codex_api import CodexApiConnection
     from thechatplace.providers.codex_execution import CodexExecutionConnection
-    from thechatplace.providers.codex_rpc import CodexNotSent
+    from thechatplace.providers.codex_rpc import CodexNotSent, CodexRpcError
     monkeypatch.setattr(CodexExecutionConnection, "_initialize", lambda self: None)
     connection = object.__new__(CodexApiConnection)
 
@@ -1256,5 +1256,40 @@ def test_an_api_sign_in_not_verified_is_a_send_not_sent(monkeypatch):
         raise RuntimeError("synthetic")
     connection.request = broken
     connection.close = lambda: None
-    with pytest.raises(CodexNotSent):
+    with pytest.raises(CodexRpcError) as error:
         connection._initialize()
+    assert not isinstance(error.value, CodexNotSent)
+
+
+@pytest.mark.parametrize("method", ["turn/start", "turn/steer"])
+def test_an_api_sign_in_failing_just_before_a_message_is_a_send_not_sent(monkeypatch, method):
+    """The key changed, and signing in again failed before the message was
+    written: nothing went, so the window gives back what was attached."""
+    from thechatplace.providers.codex_api import CodexApiConnection
+    from thechatplace.providers.codex_rpc import CodexNotSent, CodexRpcError
+    connection = object.__new__(CodexApiConnection)
+    connection._api_logged_in = False
+    connection._credential_generation = None
+    written = []
+    connection._request_api = lambda *a, **k: written.append(a)
+
+    def failed():
+        raise CodexRpcError('Codex could not confirm OpenAI API-key sign-in.')
+    connection._login_api = failed
+    with pytest.raises(CodexNotSent):
+        connection._request(method, {})
+    assert not written
+
+
+def test_no_api_key_just_before_a_message_stays_its_own_refusal(monkeypatch):
+    from thechatplace.providers.codex_api import CodexApiConnection
+    from thechatplace.providers.codex_rpc import ApiCreditsRefused
+    connection = object.__new__(CodexApiConnection)
+    connection._api_logged_in = False
+    connection._credential_generation = None
+
+    def no_key():
+        raise ApiCreditsRefused('Add an OpenAI API key in Tools, API Keys before sending. Nothing was sent.')
+    connection._login_api = no_key
+    with pytest.raises(ApiCreditsRefused):
+        connection._request('turn/start', {})

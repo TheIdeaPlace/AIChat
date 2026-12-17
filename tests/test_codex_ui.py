@@ -1760,3 +1760,51 @@ def test_a_steer_refused_for_api_credits_gives_back_its_attachments():
     w._steer_codex_owned(w.record, 'What is this?', attached=['/workspace/shot.png'], typed='What is this?')
     assert w._attachments[w._open.key] == ['/workspace/shot.png']
     assert w.reply_text.GetValue() == 'What is this?'
+
+
+def test_a_steer_that_may_have_gone_says_its_files_werent_attached_again():
+    """As for Send: the message comes back naming its files, and you hear why
+    they aren't attached again."""
+    w = _steer_window()
+    heard = []
+    w._feedback = heard.append
+
+    def unknown(*args, **kwargs):
+        raise RuntimeError('timed out')
+    w.sessions = SimpleNamespace(owned_action=unknown)
+    w.reply_text.SetValue('')
+    w._steer_codex_owned(w.record, 'What is this?\n\nAttached image: /workspace/shot.png',
+                         attached=['/workspace/shot.png'], typed='What is this?')
+    assert 'Attached image: /workspace/shot.png' in w.reply_text.GetValue()
+    assert not w._attachments.get(w._open.key)
+    assert "weren't attached again" in heard[-1]
+
+
+def test_a_send_that_may_have_gone_gives_back_its_skills(tmp_path):
+    """The message comes back naming $review, so the skill comes back with
+    it: sent again, it runs the skill, not the word."""
+    from thechatplace.providers.codex_input import build_input
+    skill = tmp_path / "SKILL.md"
+    skill.write_text("synthetic", encoding="utf-8")
+    w = Window()
+    w._attachments = {}
+    w._codex_skills = {}
+
+    def run(action, done, **kw):
+        done('Codex could not confirm this send.', True)
+    w._codex_work = run
+    message = build_input("Use $review", skills=[("review", str(skill))])
+    w._send_codex_owned(w.record, message, typed="Use $review")
+    assert w._codex_skills[w._open.key] == {"review": str(skill.resolve())}
+
+
+def test_only_the_skills_a_message_names_take_room_from_its_files(monkeypatch):
+    """Skills picked earlier in the chat that this message doesn't use don't
+    count against its files."""
+    from thechatplace import attachments
+    monkeypatch.setattr(attachments, "MAX_ATTACHMENTS", 2)
+    w = Window()
+    w._attachments = {}
+    w._codex_skills = {w._open.key: {"old": "/skills/old/SKILL.md", "other": "/skills/o/SKILL.md"}}
+    note = w._give_back_refused(w._open.key, "Look", ['/workspace/a.png', '/workspace/b.png'], "Look")
+    assert w._attachments[w._open.key] == ['/workspace/a.png', '/workspace/b.png'] and not note
