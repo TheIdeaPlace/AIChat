@@ -559,6 +559,28 @@ Traced in the VM with the WinEvents a screen reader sees (`tools/listproto/vm/tr
   bld03 still shows it. It did; decided after bld03 (above): rows change live, and #826 is kept by the
   command acting on the chat captured as the menu opened.
 
+### Your row goes and the next takes its place (bld04's NVDA fault, open)
+
+bld04's acceptance test: with no menu open, your chat goes and the next row takes its index (so its
+child id). JAWS reads the new row; NVDA on backing 2 says nothing, and its say-line reads "blank".
+Measured for bld05 in the test VM (NVDA 2026.2, five runs each, all alike):
+
+- **Events.** Backing 2 and the plain list box (wx's own accessible, `LISTPROTO_NO_ACC=1`) send the same
+  ones: destroy child 3, focus child 3, selection child 3.
+- **Plain list box:** NVDA reads the new row once, and say-line reads it. So NVDA does read a focus report
+  that repeats the last child id. The fault is in how the rows-as-objects accessible
+  (`backings/accessible.py`) answers for that child just after the delete, not in the reports.
+- **Two patches that were tried, now off** (`LISTPROTO_GOES`, kept for measuring):
+  - A focus report on the list itself. Windows delivers it after the list box's own reports, on
+    whichever side of the delete it's sent. A name change keeps its order; a focus report doesn't. NVDA
+    acts on the last focus report of a burst, so it said only "Chats, list", and say-line said "Chats".
+  - The list, then the row again 100 ms later. NVDA read the new row, but steps 14 and 23 to 25 gained
+    "Chats, list" and the row a second time while the context menu was still open. It was also the
+    third local patch on this symptom.
+- **Next:** find what backing 2's accessible answers to NVDA here (accChild, accFocus, the row object
+  for the gone key), with NVDA's own MSAA debug log. Fix that, so the list box's one report is enough,
+  as the contract says.
+
 ## Recommendation (as made before the decision)
 
 **Recommended: the list box with rows as objects** (`listbox-rows`): wx.ListBox everywhere, with
