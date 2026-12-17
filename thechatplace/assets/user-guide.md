@@ -2617,13 +2617,14 @@ list while it's in the conversation.
 
 1. To open one, choose **Session, Agent Conversation Members**, arrow to the agent and press
    Enter. You hear whose chat it is: "Claude 1's own chat, in Uploader fix."
-2. To get back, choose **Session, Agent Conversation Members** again. Its first entry,
-   **The whole conversation**, is already selected, so Enter takes you back to the
-   conversation and selects its row.
-3. The chat you're in is marked "(you're here)". The other agents are listed after it, to
-   go straight to theirs.
+2. To get back, choose **Session, Agent Conversation Members** again from the chat's
+   messages or reply box. Its first entry, **The whole conversation**, is already selected,
+   so Enter takes you back to the conversation and selects its row.
 
-While you're in an agent's own chat, Properties (Alt+Enter) and Turn Status (Ctrl+Shift+T)
+In that list, the agents follow The whole conversation, in order, with the chat you're in
+marked "(you're here)"; choose another agent to go straight to its chat. The session list's
+highlight stays on the conversation's row while you're in an agent's chat, so Enter on that
+row takes you back too. While you're in an agent's own chat, Properties (Alt+Enter) and Turn Status (Ctrl+Shift+T)
 also say which conversation it belongs to.
 
 **Changing an agent's model or effort:** on the conversation, **Chat, Chat Settings, Change
