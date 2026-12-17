@@ -212,20 +212,31 @@ class CodexChats(SoundHost, CodexExtras):
         message as it was sent, with its line for each file, so none goes
         unnamed, and its skills. The files aren't attached again, as sent
         again they'd go twice; the note returned says so."""
-        self._restore_codex_text(key, (text,))
+        skills = self._message_skills(text)
+        # The message ends with a "$name" line for each skill (build_input);
+        # given back with the skill, sending again adds it once more.
+        blocks = str(text).split('\n\n')
+        while len(blocks) > 1 and blocks[-1] in {'$' + name for name in skills}:
+            blocks.pop()
+        self._restore_codex_text(key, ('\n\n'.join(blocks),))
         self._give_back_skills(key, text)
         return (" Your attachments weren't attached again, as it may have gone; "
                 "the message names them." if attached else "")
+
+    @staticmethod
+    def _message_skills(text) -> dict:
+        """The skills a message carries, by name: {name: path}."""
+        parts = getattr(text, 'parts', None)
+        if parts is None:
+            parts = [dict(part) for part in getattr(text, '_parts', ())]
+        return {part['name']: part['path'] for part in parts
+                if part.get('type') == 'skill' and part.get('name') and part.get('path')}
 
     def _give_back_skills(self, key, text) -> int:
         """A message's picked skills ($review), picked again, so sending it
         once more uses the skill, not just its name. The window let go of them
         as the message went. Returns how many it named."""
-        parts = getattr(text, 'parts', None)
-        if parts is None:
-            parts = [dict(part) for part in getattr(text, '_parts', ())]
-        skills = {part['name']: part['path'] for part in parts
-                  if part.get('type') == 'skill' and part.get('name') and part.get('path')}
+        skills = self._message_skills(text)
         if not skills:
             return 0
         chosen = getattr(self, '_codex_skills', None)

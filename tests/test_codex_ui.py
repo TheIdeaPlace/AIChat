@@ -1794,8 +1794,12 @@ def test_a_send_that_may_have_gone_gives_back_its_skills(tmp_path):
         done('Codex could not confirm this send.', True)
     w._codex_work = run
     message = build_input("Use $review", skills=[("review", str(skill))])
+    w.reply_text.SetValue('')
     w._send_codex_owned(w.record, message, typed="Use $review")
     assert w._codex_skills[w._open.key] == {"review": str(skill.resolve())}
+    # The "$review" line the message added for the skill isn't given back
+    # too: sending again adds it, so it would be named twice.
+    assert w.reply_text.GetValue() == "Use $review"
 
 
 def test_only_the_skills_a_message_names_take_room_from_its_files(monkeypatch):

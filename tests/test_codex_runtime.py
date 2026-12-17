@@ -1202,3 +1202,22 @@ def test_a_queued_message_refused_before_sending_comes_back_once():
         assert not service.snapshot(record.cli_session_id).problem
     finally:
         service.close()
+
+
+def test_a_queued_steer_refused_before_sending_stays_queued():
+    """Signing in failed before turn/steer was written: nothing was taken,
+    so the queued message stays where it was, as the window says."""
+    from thechatplace.providers.codex_rpc import CodexNotSent
+    service, c, updates = steer_runtime()
+    try:
+        record = service.create('/workspace', 'Owned')
+        service.send(record, 'First')
+        service.send(record, 'Steer me')
+        c.steer_release.set()
+        c.steer_result = CodexNotSent('OpenAI API-key sign-in could not be verified. Nothing was sent.')
+        with pytest.raises(CodexNotSent):
+            service.steer(record, 'Steer me', index=0)
+        assert service.snapshot(record.cli_session_id).queued == ('Steer me',)
+        assert not any(u.unsent for u in updates)
+    finally:
+        service.close()

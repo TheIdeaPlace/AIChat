@@ -1045,8 +1045,10 @@ class CodexChatRuntime:
             turn_id = executor.steer(proof, text)
             accepted = True
             return turn_id
-        except (CodexSteerRefused, CodexTurnRejected) as error:
-            refused = error  # nothing was taken: safe to keep it queued
+        except (CodexSteerRefused, CodexTurnRejected, CodexNotSent) as error:
+            # Nothing was taken (CodexNotSent: refused before turn/steer was
+            # written, such as signing in again failing): safe to keep it queued.
+            refused = error
             raise
         except CodexConnectionFailure as error:
             with self._lock:
