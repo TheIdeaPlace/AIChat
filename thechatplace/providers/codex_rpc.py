@@ -26,8 +26,15 @@ class CodexRpcError(RuntimeError):
     """Public diagnostics never include raw RPC payloads or stderr."""
 
 
-class CodexRuntimeProblem(CodexRpcError):
-    """A latched, app-written runtime reason that may be shown to the user."""
+class CodexNotSent(CodexRpcError):
+    """Refused before anything was written: the chat needs reopening, or the
+    connection isn't ready. Nothing went, so the window gives back what was
+    attached (#701). Fixed, app-written words."""
+
+
+class CodexRuntimeProblem(CodexNotSent):
+    """A latched, app-written runtime reason that may be shown to the user.
+    Raised before anything is sent, so it's a CodexNotSent too (#701)."""
 
 
 class CodexApprovalNotSent(CodexRpcError):
@@ -405,7 +412,7 @@ class ReadOnlyCodexConnection:
         if method not in self.METHODS:
             raise ValueError("Method is not supported by the read-only Codex connection")
         if not self._initialized:
-            raise CodexRpcError("Codex connection is not initialized")
+            raise CodexNotSent("Codex's connection is not initialized yet. Try again in a moment.")
         return self._request(method, params, on_sent=on_sent)
 
     def pop_event(self):

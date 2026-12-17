@@ -14,7 +14,7 @@ from ..openai_prices import is_priced, valid_counters, estimate, PRICE_DATE
 from ..spend_ledger import default_ledger, SpendRefused
 from .codex import CodexProvider
 from .codex_execution import CodexExecutionConnection
-from .codex_rpc import CodexRpcError, CodexTurnRejected, ApiCreditsRefused
+from .codex_rpc import CodexNotSent, CodexRpcError, CodexTurnRejected, ApiCreditsRefused
 from .codex_billing import account_matches, config_matches, route_config
 
 COUNTERS = ('inputTokens', 'cachedInputTokens', 'outputTokens', 'reasoningOutputTokens', 'cacheWriteInputTokens')
@@ -111,7 +111,9 @@ class CodexApiConnection(CodexExecutionConnection):
         del key
         if result.get('type') != 'apiKey' or not account_matches(self, self.request('account/read', {})):
             self._api_logged_in = False
-            raise CodexRpcError('Codex could not confirm OpenAI API-key sign-in.')
+            # Answered, with another account: before any message is written,
+            # so a send it stops is refused and its attachments come back.
+            raise CodexNotSent('Codex could not confirm OpenAI API-key sign-in. Nothing was sent.')
         self._api_logged_in = True
         self._credential_generation = key_generation()
 
@@ -186,6 +188,10 @@ class CodexApiConnection(CodexExecutionConnection):
             # including automatically advanced queued messages.
             with credentials_lock:
                 if not self._api_logged_in or self._credential_generation != key_generation():
+                    # Its own refusals (no key; Codex answered with another
+                    # account) are raised before anything is written, as
+                    # refusals; anything else, a timeout say, is left as it is,
+                    # so the connection is closed and the cause recorded.
                     self._login_api()
                 return self._request_api(method, params, on_sent, on_written)
         return self._request_api(method, params, on_sent, on_written)

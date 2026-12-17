@@ -655,7 +655,10 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   under the reply box in the Attachments list, one file a row; Delete there removes one.
   Images go to the provider as images, so it can describe what's on screen; other files are named
   in the message for it to read. For Claude, this uses `@"path"`. A message can be
-  just attachments. Each session keeps its own until they're sent. Pasted pictures are saved
+  just attachments. Each session keeps its own until they're sent. A Codex message, sent or
+  steered, that's refused before it went gives back your text, its attachments and its skills;
+  if Codex may have had it, the message comes back as it was sent, naming its files, without
+  attaching them again, so they aren't sent twice. Pasted pictures are saved
   in `%APPDATA%\TheChatPlace\pasted images` (on a Mac,
   `~/Library/Application Support/TheChatPlace/pasted images`).
 
