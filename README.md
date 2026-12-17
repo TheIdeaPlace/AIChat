@@ -1634,17 +1634,25 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
     never answer or approve anything for the other. Rename (F2), Properties (Alt+Enter) and
     Delete (Shift+Delete) work on the row; deleting it keeps both chats and their histories
     and puts them back in the list. A member chat can't be deleted while it's in a conversation.
-  - **Session, Agent Conversation Members** opens a member's own chat and announces
-    whose chat it is and which conversation it belongs to. In that chat, the same
-    command offers **The whole conversation** first, selected so Enter goes back.
-    The member you're in is marked "(you're here)". Properties (Alt+Enter) and Turn
-    Status (Ctrl+Shift+T) also say which conversation it belongs to.
-  - **Chat, Chat Settings, Change Model** and **Change Effort** ask which agent to
-    change, showing each member's name, chat title and current setting. With only one
-    eligible agent, they go straight to its settings. Copilot offers model only.
-    Both commands also work in a member's own chat. Each provider keeps its usual
-    behavior for a running turn, and the message says when the change takes effect.
-    Properties on the whole conversation lists each member's model and effort.
+  - **Each agent's own chat, and getting back.** The conversation's row shows every
+    agent's messages together. Each agent also keeps a chat of its own, which isn't a
+    row in the session list while it's in the conversation. To open one, choose
+    **Session, Agent Conversation Members**, arrow to the agent and press Enter. You
+    hear whose chat it is: "Claude 1's own chat, in Uploader fix." To get back, choose
+    **Session, Agent Conversation Members** again. Its first entry, **The whole
+    conversation**, is already selected, so Enter takes you back to the conversation
+    and selects its row. The chat you're in is marked "(you're here)"; the other agents
+    are listed after it, to go straight to theirs. While you're in an agent's own chat,
+    Properties (Alt+Enter) and Turn Status (Ctrl+Shift+T) also say which conversation
+    it belongs to.
+  - **Changing an agent's model or effort.** On the conversation, **Chat, Chat Settings,
+    Change Model** and **Change Effort** first ask which agent ("Model for which
+    agent?"), listing each agent's name, chat title and current setting. Choose one,
+    and that agent's usual model or effort list follows. When only one agent can take
+    the setting, the question is skipped. Copilot agents are offered for model only.
+    In an agent's own chat, the commands change that agent directly. Each provider
+    keeps its usual behavior for a running turn, and the message says when the change
+    takes effect. Properties on the conversation lists each agent's model and effort.
 
 ### Speech, announcements and notifications
 

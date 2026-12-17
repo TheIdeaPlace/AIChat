@@ -2611,18 +2611,29 @@ The conversation is one row in the session list, with Provider "Claude + Codex" 
 conversation". Its chats leave the list while they're in it;
 **Session, Agent Conversation Members** goes to any of them.
 
-**Session, Agent Conversation Members** opens a member's own chat and announces
-whose chat it is and which conversation it belongs to. In that chat, the same
-command offers **The whole conversation** first, selected so Enter goes back.
-The member you're in is marked "(you're here)". Properties (Alt+Enter) and Turn
-Status (Ctrl+Shift+T) also say which conversation it belongs to.
+**Each agent's own chat, and getting back:** the conversation's row shows every agent's
+messages together. Each agent also keeps a chat of its own, which isn't a row in the session
+list while it's in the conversation.
 
-**Chat, Chat Settings, Change Model** and **Change Effort** ask which agent to
-change, showing each member's name, chat title and current setting. With only one
-eligible agent, they go straight to its settings. Copilot offers model only.
-Both commands also work in a member's own chat. Each provider keeps its usual
-behavior for a running turn, and the message says when the change takes effect.
-Properties on the whole conversation lists each member's model and effort.
+1. To open one, choose **Session, Agent Conversation Members**, arrow to the agent and press
+   Enter. You hear whose chat it is: "Claude 1's own chat, in Uploader fix."
+2. To get back, choose **Session, Agent Conversation Members** again. Its first entry,
+   **The whole conversation**, is already selected, so Enter takes you back to the
+   conversation and selects its row.
+3. The chat you're in is marked "(you're here)". The other agents are listed after it, to
+   go straight to theirs.
+
+While you're in an agent's own chat, Properties (Alt+Enter) and Turn Status (Ctrl+Shift+T)
+also say which conversation it belongs to.
+
+**Changing an agent's model or effort:** on the conversation, **Chat, Chat Settings, Change
+Model** and **Change Effort** first ask which agent ("Model for which agent?"), listing each
+agent's name, chat title and current setting. Choose one, and that agent's usual model or
+effort list follows. When only one agent can take the setting, the question is skipped.
+Copilot agents are offered for model only. In an agent's own chat, the commands change that
+agent directly. Each provider keeps its usual behavior for a running turn, and the message
+says when the change takes effect. Properties on the conversation lists each agent's model
+and effort.
 
 **Reading it:** the messages list has every agent's messages in order. Each starts with who said
 it: "Claude: …", "Codex: …", "You, to Codex: …". The relay's own lines start with "Relay", such as
