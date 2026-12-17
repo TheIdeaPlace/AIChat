@@ -73,6 +73,14 @@ def places(frame):
 
 
 @windows_and_linux
+def test_diagnose_held_state_of_made_up_keys(frame):
+    """Temporary (#795): which of the held-key checks varies on Linux CI."""
+    repeats = [wx.KeyEvent(wx.wxEVT_CHAR_HOOK).IsAutoRepeat() for _ in range(500)]
+    down = {chr(c): bool(wx.GetKeyState(c)) for c in range(ord("A"), ord("Z") + 1)}
+    assert not any(repeats) and not any(down.values()), (sum(repeats), down)
+
+
+@windows_and_linux
 def test_the_table_is_the_labels(frame):
     """Each letter is its control's own, so a screen reader is given the
     same key as its shortcut, and every labelled control in the window is
