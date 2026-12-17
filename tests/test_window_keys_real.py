@@ -85,18 +85,19 @@ def probe(app):
     pump(lambda: False, timeout=0.1)
 
 
-def _press_alt(frame, start, letter):
-    """Focus ``start``, wait until it has it, press Alt+``letter`` for real,
-    and let the window take it in."""
-    start.SetFocus()
-    assert pump(lambda: wx.Window.FindFocus() is start), wx.Window.FindFocus()
+def _press_alt(frame, start, letter, modifiers=wx.MOD_ALT):
+    """Focus ``start`` (None: leave the focus where it is), wait until it has
+    it, press Alt+``letter`` for real, and let the window take it in."""
+    if start is not None:
+        start.SetFocus()
+        assert pump(lambda: wx.Window.FindFocus() is start), wx.Window.FindFocus()
     # From a timer in a running event loop, as test_ui_shift_enter.py found:
     # pumped by hand, Windows' timers never fired and no key was pressed.
     loop = wx.GUIEventLoop()
     pressed = []
 
     def press():
-        wx.UIActionSimulator().Char(ord(letter.upper()), wx.MOD_ALT)
+        wx.UIActionSimulator().Char(ord(letter.upper()), modifiers)
         pressed.append(1)
         wx.CallLater(400, loop.Exit)
     wx.CallLater(50, press)
@@ -148,3 +149,75 @@ def test_left_alone_the_platform_presses_the_button(probe):
     """The baseline for the button: Alt+G from inside its own panel presses it."""
     _press_alt(probe, probe.box, "g")
     assert pump(lambda: probe.pressed == [1])
+
+
+# -- the main window itself ---------------------------------------------------------------------
+
+def _type(letter):
+    """Type ``letter`` for real, from a running event loop (see _press_alt)."""
+    loop = wx.GUIEventLoop()
+
+    def press():
+        wx.UIActionSimulator().Char(ord(letter.upper()), 0)
+        wx.CallLater(400, loop.Exit)
+    wx.CallLater(50, press)
+    guard = wx.CallLater(10000, loop.Exit)
+    try:
+        loop.Run()
+    finally:
+        guard.Stop()
+
+
+@real_alt_keys
+def test_the_windows_keys_with_real_keys_from_the_status_bar_and_the_reply_box(env, monkeypatch):
+    """The whole path in the app's window, with real keys (#795, #870, #812):
+    Alt+M and Alt+Y from the status bar, where they did nothing on Windows;
+    the focus proved by typing; Alt+A from the messages leaving the focus
+    there; Alt+L from the reply box on the open chat's row."""
+    from thechatplace.own_store import OwnSession, OwnSessionStore
+    from thechatplace.ui.main_frame import MainFrame
+    import fake_env
+    from fake_env import now_ms
+    folder = env["tmp"] / "Scratch"
+    folder.mkdir()
+    store = OwnSessionStore(env["tmp"] / "own.json")
+    store.add(OwnSession("own-1", "Keys probe", str(folder), last_activity_ms=now_ms()))
+    frame = MainFrame(store=store, check_updates_at_start=False)
+    try:
+        assert pump(lambda: frame.session_list.GetCount() == 1)
+        frame.Show()
+        frame.Raise()
+        mac_a11y.activate_app()
+        frame.session_list.SetSelection(0)
+        frame.on_open_session()
+        assert pump(lambda: frame.own_reply.IsShown())
+        # From the status bar: Alt+M, then back there and Alt+Y, then type.
+        frame.focus_status()
+        assert pump(lambda: frame.status_parts.contains(wx.Window.FindFocus()))
+        _press_alt(frame, None, "m")
+        assert pump(lambda: wx.Window.FindFocus() is frame.chat_list), wx.Window.FindFocus()
+        frame.focus_status()
+        assert pump(lambda: frame.status_parts.contains(wx.Window.FindFocus()))
+        _press_alt(frame, None, "y")
+        assert pump(lambda: wx.Window.FindFocus() is frame.reply_text), wx.Window.FindFocus()
+        _type("q")
+        assert pump(lambda: frame.reply_text.GetValue().lower() == "q"), frame.reply_text.GetValue()
+        # Alt+A from the messages: toggled, and the focus stays.
+        before = frame.activity_check.GetValue()
+        _press_alt(frame, frame.chat_list, "a")
+        assert pump(lambda: frame.activity_check.GetValue() is (not before))
+        assert wx.Window.FindFocus() is frame.chat_list
+        # Alt+L from the reply box: the session list, on the open chat's row.
+        _press_alt(frame, frame.reply_text, "l")
+        assert pump(lambda: wx.Window.FindFocus() is frame.session_list)
+        assert frame.session_list.GetSelection() == frame._list_keys.index(frame._open.key)
+        # Typing in the box was never touched by any of it.
+        assert frame.reply_text.GetValue().lower() == "q"
+    finally:
+        fake_env.close_frame(frame)
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch, app):
+    import fake_env
+    return fake_env.install(tmp_path, monkeypatch.setattr)
