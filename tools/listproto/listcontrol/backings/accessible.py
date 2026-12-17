@@ -3,11 +3,11 @@ which UI Automation reads through its MSAA proxy for these controls).
 
 - ``ListAccessible``: the list's own name, description, busy state and empty
   text; everything about the rows is left to Windows (child ids), except, with
-  ``row_objects``, accFocus answers the focused row and a row's name is its
-  text as last given (say-line while a change is held).
-- ``RowAccessible``: one row as an object of its own, found by its key. No
-  longer handed out (bld05, see ``ListAccessible.GetChild``); kept while the
-  prototype compares the two.
+  ``row_objects``, accFocus answers the focused row as an object, and a row's
+  name is its text as last given (say-line while a change is held).
+- ``RowAccessible``: one row as an object of its own, found by its key: what
+  accFocus answers with ``row_objects``. accChild doesn't hand it out
+  (bld05, see ``ListAccessible.GetChild``).
 
 Asked from another process the way JAWS and NVDA ask, every answer must be a
 string or a number: with None, wxPython can't build the answer and the screen
@@ -28,7 +28,8 @@ STATE_BUSY = getattr(wx, "ACC_STATE_SYSTEM_BUSY", 0x800)
 class ListAccessible(wx.Accessible):
     """The list's accessible. ``backing`` supplies the rows, the label and
     which row has focus; ``row_objects`` (backing 2) makes accFocus answer the
-    focused row and a row's name its given text. Rows are child ids."""
+    focused row as an object and a row's name its given text. accChild leaves
+    rows as child ids."""
 
     def __init__(self, window: wx.Window, backing, row_objects: bool = False,
                  focus_self: bool = False):
@@ -125,7 +126,7 @@ class ListAccessible(wx.Accessible):
 
         - The list itself while it has focus, so a screen reader arriving reads
           the row once, from the row's own focus event (#616, #647). Not with
-          ``row_objects``: then the focused row, as its child id.
+          ``row_objects``: then the focused row, as an object.
         - The row reported after a renumbering (P5), until the caret moves.
 
         wxPython takes (status, child id, child accessible)."""
@@ -134,9 +135,14 @@ class ListAccessible(wx.Accessible):
             return (wx.ACC_NOT_IMPLEMENTED, 0, None)
         index = self._backing.focus_index()
         if self._row_objects and index is not None and not self._empty():
-            # The focused row, as its child id (see GetChild): a screen
-            # reader told the list has focus goes on to the row.
-            return (wx.ACC_OK, index + 1, None)
+            # The focused row, as an object of its own: so a screen reader
+            # reads the row after a menu closes (#800), without following a
+            # child id here to the row the list box then reports again (bld05:
+            # answered as a child id, NVDA read the row twice on arriving and
+            # after a dialog). Rows asked by child id are simple (GetChild).
+            row = self._backing.row_at(index)
+            if row is not None:
+                return (wx.ACC_OK, 0, self.row_object(row.key))
         if self.reported is not None and index == self.reported:
             return (wx.ACC_OK, index + 1, None)
         self.reported = None

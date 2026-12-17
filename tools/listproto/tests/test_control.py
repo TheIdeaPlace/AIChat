@@ -393,18 +393,32 @@ def test_a_held_row_is_named_with_its_given_text(make):
 
 @windows_only
 def test_rows_are_child_ids_and_accfocus_answers_the_focused_row(make):
-    """bld05: no row is handed out as an object of its own. NVDA drops a
+    """bld05: accChild leaves rows as Windows' simple child ids. NVDA drops a
     focus report on a reused child id when it holds the row as an object
-    (bld04's acceptance: the row taking yours' place wasn't read); a simple
-    child id it never takes for a repeat."""
+    from accChild (bld04's acceptance: the row taking yours' place wasn't
+    read); a simple child id it never takes for a repeat. accFocus still
+    answers the focused row as an object (#800)."""
     lst = make()
     lst.update(rows("a", "b", "c"))
     on_row(lst, 2)
     acc = lst.backing.acc
     assert acc.GetChild(3)[0] == wx.ACC_NOT_IMPLEMENTED
-    assert acc.GetFocus()[:2] == (wx.ACC_OK, 3)
+    status, child, obj = acc.GetFocus()
+    assert status == wx.ACC_OK and child == 0 and obj is not None
     import win_events
-    assert win_events.acc_focus(lst.focus_window.GetHandle()).startswith("child 3: c")
+    assert win_events.acc_focus(lst.focus_window.GetHandle()) == "object: c"
+
+
+@windows_only
+def test_backing_1_leaves_row_names_to_windows(make):
+    """Only backing 2 names rows itself (their given text)."""
+    lst = make(backing="listbox")
+    lst.update(rows("a", "b"))
+    assert lst.backing.acc.GetName(1)[0] == wx.ACC_NOT_IMPLEMENTED
+    lst2 = make()
+    lst2.update(rows("a", "b"))
+    assert lst2.backing.acc.GetName(2) == (wx.ACC_OK, "b")
+    assert lst2.backing.acc.GetName(3)[0] == wx.ACC_NOT_IMPLEMENTED  # past the end
 
 
 @windows_only
@@ -524,9 +538,9 @@ def test_a_list_in_a_modal_dialog_ends_its_capture(app):
 def test_your_row_going_reports_the_row_in_its_place_once(make, backing):
     """Your row went and the next took its place (same child id): one focus
     report, the list box's own, as Windows' list box gives it (the contract).
-    bld04's acceptance found NVDA silent on backing 2 here; the plain list
-    box sends these same events and NVDA reads the row (bld05's measurement),
-    so the open fault is in the rows-as-objects accessible, not these."""
+    bld04's acceptance found NVDA silent on backing 2 here: it held the row
+    as an object from accChild, and took the report on the reused child id
+    for a repeat. Fixed in the accessible (bld05), not with more reports."""
     lst = make(backing=backing)
     lst.update(rows("a", "b", "c", "d"))
     on_row(lst, 2)
@@ -539,6 +553,8 @@ def test_your_row_going_reports_the_row_in_its_place_once(make, backing):
     assert lst.focused_key == "d"
     focus = [e["child"] for e in rec.heard if e["event"] == "focus"]
     assert focus == [3], rec.heard
+    # What a screen reader asking about that report gets: the new row.
+    assert win_events.name_from_event(lst.focus_window.GetHandle(), 3) == "d"
 
 
 @windows_only

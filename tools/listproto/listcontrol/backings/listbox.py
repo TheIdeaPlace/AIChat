@@ -40,10 +40,11 @@ from .base import (IS_MAC, IS_WINDOWS, QUIET_REWRITE, ROW_OBJECTS, STEADY_IDS, B
 #: bld04's acceptance: on backing 2 NVDA said nothing and its say-line read
 #: "blank". Measured for bld05: the same delete on the plain list box (wx's
 #: own accessible, LISTPROTO_NO_ACC=1) sends the same events, and NVDA
-#: reads the new row there (5 of 5). So the fault is in how the rows-as-
-#: objects accessible answers, not in the reports; "list" got NVDA to read
-#: the row but added speech while a context menu is open (steps 14, 23 to
-#: 25), and is a third patch on one symptom. Open (#876).
+#: reads the new row there (5 of 5). The fault was in backing 2's
+#: accessible (accChild handed out row objects: see
+#: ``accessible.ListAccessible.GetChild``), fixed there in bld05; "list" got
+#: NVDA to read the row but added speech while a context menu is open
+#: (steps 14, 23 to 25).
 GOES = os.environ.get("LISTPROTO_GOES", "none")
 #: The moment between the list's focus report and the row's when your row
 #: goes (``_report_in_place``); NVDA takes its focus reports a burst at a
@@ -188,9 +189,10 @@ class ListBoxBacking(Backing):
             if lb.GetString(i) != plan.rows[i].text:
                 rewrote_focus = rewrote_focus or (i == plan.focus and lb.GetSelection() == i)
                 announced = announce_focused and i == plan.focus
-                # An announced change keeps the row's object (NVDA held the
-                # old one and its say-line read "blank" when it was replaced,
-                # bld03) and is told as a name change on it.
+                # An announced change is told as a name change on the row
+                # (the owner's decision after bld03). It keeps the row's
+                # object, which accFocus may have handed out (bld03: a new
+                # one left NVDA's say-line reading "blank").
                 self._set_row_text(i, plan.rows[i].text, renew=not announced)
                 if announced:
                     notify(lb, wx.ACC_EVENT_OBJECT_NAMECHANGE, i + 1)
@@ -317,8 +319,9 @@ class ListBoxRowsBacking(ListBoxBacking):
     name = "listbox-rows"
     title = "wx.ListBox, rows as accessible objects"
     # Not STEADY_IDS: a row going above yours still needs its focus reported
-    # at the new child id. Without it (bld01's acceptance test), the next Down
-    # sent focus on the same child id as the last report, and NVDA dropped it
-    # as a repeat, so Down said nothing.
+    # at the new child id (P5), so a screen reader's say-line follows your row
+    # and not the neighbour now at the old child id. (bld01's acceptance test
+    # found NVDA dropping the next Down as a repeat: the same accChild cause
+    # as bld04's, fixed in bld05.)
     caps = ListBoxBacking.caps | {ROW_OBJECTS}
     row_objects = True
