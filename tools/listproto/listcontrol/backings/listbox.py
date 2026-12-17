@@ -15,8 +15,9 @@ on CI, #822, #870):
 - **The last row.** Rewriting a row above a selected last row drops the
   caret onto the row above; a spare row stops it (``_set_row_text``).
 
-``row_objects``: the "rows as objects" variant: accFocus and accChild answer
-with an object per row, found by key (``accessible.RowAccessible``).
+``row_objects``: the "rows as objects" variant (backing 2). Since bld05 its
+rows are Windows' own child ids, as on backing 1; accFocus answers the focused
+row, and a row's name is its text as last given (``accessible``).
 """
 from __future__ import annotations
 
@@ -307,10 +308,12 @@ class ListBoxBacking(Backing):
 
 
 class ListBoxRowsBacking(ListBoxBacking):
-    """The same list box, its rows answered as objects of their own (#800's
-    prototype): accFocus is the focused row's object, so NVDA reads the row
-    after a menu closes; and a row is found by key, so renumbering needs no
-    report."""
+    """The same list box (#800's prototype). accFocus answers the focused
+    row, so NVDA reads the row after a menu closes, and a row's name is its
+    text as last given, so say-line is right while a change is held. Its
+    rows were objects of their own until bld05; NVDA then dropped a focus
+    report on a reused child id (``accessible.ListAccessible.GetChild``).
+    The name and title are kept, as the owner knows the backing by them."""
     name = "listbox-rows"
     title = "wx.ListBox, rows as accessible objects"
     # Not STEADY_IDS: a row going above yours still needs its focus reported

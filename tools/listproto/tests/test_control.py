@@ -353,16 +353,15 @@ def test_an_announced_change_ends_a_hold_and_is_told_as_a_name_change(make):
 
 
 @windows_only
-def test_an_announced_rewrite_keeps_the_row_object_and_tells_its_name(make):
+def test_an_announced_rewrite_tells_its_name_once(make):
     """The owner's decision after bld03 (revising decision 2): an announced
-    rewrite keeps the row's object, so NVDA's say-line still reads it, and
-    sends a name change on it. The list box's own focus report for the
-    rewrite is at most one."""
+    rewrite is told as a name change on the row, so NVDA's say-line reads
+    the new text. The list box's own focus report for the rewrite is at
+    most one."""
     lst = make()
     lst.update([Row("a", "a"), Row("c", "c, idle"), Row("d", "d")])
     on_row(lst, 1)
     acc = lst.backing.acc
-    before = acc.GetChild(2)[1]
     import win_events
     with win_events.ProcessRecorder() as rec:
         measure.pump(0.2)
@@ -370,27 +369,42 @@ def test_an_announced_rewrite_keeps_the_row_object_and_tells_its_name(make):
         lst.update([Row("a", "a"), Row("c", "c, working"), Row("d", "d")], announce={"c"})
         measure.pump(0.4)
     assert lst.backing.window.GetString(1) == "c, working"
-    assert acc.GetChild(2)[1] is before
-    assert before.GetName(0)[1] == "c, working"
+    assert acc.GetName(2)[1] == "c, working"
     assert _names(rec).count(2) == 1, rec.heard
     assert len(_child_focus(rec)) <= 1, rec.heard
 
 
 @windows_only
-def test_an_unannounced_rewrite_gets_a_new_row_object(make):
-    """As Windows' own row does when the list box re-creates it: the held
-    row, written once you leave it, is a new object."""
+def test_a_held_row_is_named_with_its_given_text(make):
+    """While a change to your row is held on screen, its name is the text as
+    given (say-line is right); once you leave it, the screen catches up."""
     lst = make()
     lst.update([Row("a", "a"), Row("c", "c, idle"), Row("d", "d")])
     on_row(lst, 1)
     acc = lst.backing.acc
-    before = acc.GetChild(2)[1]
     lst.update([Row("a", "a"), Row("c", "c, working"), Row("d", "d")])
-    assert lst.held == "c"
+    assert lst.held == "c" and lst.backing.window.GetString(1) == "c, idle"
+    assert acc.GetName(2)[1] == "c, working"
     move_to(lst, 0)
     measure.pump(0.3)
     assert lst.held is None and lst.backing.window.GetString(1) == "c, working"
-    assert acc.GetChild(2)[1] is not before
+    assert acc.GetName(2)[1] == "c, working"
+
+
+@windows_only
+def test_rows_are_child_ids_and_accfocus_answers_the_focused_row(make):
+    """bld05: no row is handed out as an object of its own. NVDA drops a
+    focus report on a reused child id when it holds the row as an object
+    (bld04's acceptance: the row taking yours' place wasn't read); a simple
+    child id it never takes for a repeat."""
+    lst = make()
+    lst.update(rows("a", "b", "c"))
+    on_row(lst, 2)
+    acc = lst.backing.acc
+    assert acc.GetChild(3)[0] == wx.ACC_NOT_IMPLEMENTED
+    assert acc.GetFocus()[:2] == (wx.ACC_OK, 3)
+    import win_events
+    assert win_events.acc_focus(lst.focus_window.GetHandle()).startswith("child 3: c")
 
 
 @windows_only
