@@ -217,13 +217,17 @@ STEPS = [
     Step("Up from the open chat's row", ["Up"], expect=["Fix the flaky upload test"]),
     Step("Alt+L, the open chat's row once more", ["alt+l"], expect=["Visual probe"]),
     # The window's access keys from the status bar (#795, #870): they did
-    # nothing there on Windows.
-    Step("the status bar", ["ctrl+9"], expect=["Status"]),
+    # nothing there on Windows. Orca reads the status bar's text there: the
+    # last message, which is still the columns' from the steps above.
+    Step("the status bar", ["ctrl+9"], expect=["Message list columns saved"],
+         refuse=["Session list", "Messages in"]),
     Step("Alt+M from the status bar, the messages", ["alt+m"],
          expect=["Make the uploader flush before it signals"], refuse=["scroll pane"]),
-    Step("the status bar again", ["ctrl+9"], expect=["Status"]),
+    Step("the status bar again", ["ctrl+9"], expect=["Message list columns saved"],
+         refuse=["Messages in"]),
     Step("Alt+Y from the status bar, Your message", ["alt+y"], expect=["Your message"]),
-    Step("the status bar once more", ["ctrl+9"], expect=["Status"]),
+    Step("the status bar once more", ["ctrl+9"], expect=["Message list columns saved"],
+         refuse=["Your message"]),
     Step("Alt+L from the status bar, the open chat's row", ["alt+l"], expect=["Visual probe"],
          refuse=["scroll pane"]),
     # Show tool activity changes in place, as Ctrl+T does (#812): the check
