@@ -541,6 +541,9 @@ def test_your_row_going_then_arrowing_at_once_reports_only_where_you_are(make):
         measure.pump(0.2)
         rec.heard.clear()
         lst.update(rows("a", "b", "d"))
+        # A key is a message of its own, after the update's reports have gone
+        # (any report sent in the same moment arrives after the list box's).
+        measure.pump(0.03)
         move_to(lst, 1)
         measure.pump(0.4)
     assert lst.focused_key == "b"
