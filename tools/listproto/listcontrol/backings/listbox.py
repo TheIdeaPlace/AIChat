@@ -31,10 +31,19 @@ from .base import (IS_MAC, IS_WINDOWS, QUIET_REWRITE, ROW_OBJECTS, STEADY_IDS, B
                    mac_a11y, notify)
 
 #: How your row going is told when the row taking its place has the same
-#: child id (bld04's acceptance: NVDA ignored the focus report, a repeat of
-#: the last child id, and kept the gone row). For measuring in the VM:
-#: "list" (the default: focus on the list itself first), "reorder", "none".
-GOES = os.environ.get("LISTPROTO_GOES", "list")
+#: child id. "none" (the default, the contract): only the list box's own
+#: focus report on the row now in its place, as Windows' list box gives it.
+#: The others are kept for measuring in the VM, not used: "list" (the list,
+#: then the row again a moment later), "reorder".
+#:
+#: bld04's acceptance: on backing 2 NVDA said nothing and its say-line read
+#: "blank". Measured for bld05: the same delete on the plain list box (wx's
+#: own accessible, LISTPROTO_NO_ACC=1) sends the same events, and NVDA
+#: reads the new row there (5 of 5). So the fault is in how the rows-as-
+#: objects accessible answers, not in the reports; "list" got NVDA to read
+#: the row but added speech while a context menu is open (steps 14, 23 to
+#: 25), and is a third patch on one symptom. Open (#876).
+GOES = os.environ.get("LISTPROTO_GOES", "none")
 #: The moment between the list's focus report and the row's when your row
 #: goes (``_report_in_place``); NVDA takes its focus reports a burst at a
 #: time. For measuring in the VM: $LISTPROTO_GOES_GAP_MS.
@@ -198,11 +207,10 @@ class ListBoxBacking(Backing):
         self._forget()
 
     def _report_in_place(self, row: int, key) -> None:
-        """Your row went and the row now in its place has its child id. The
-        list box's own focus report on it repeats the last report's child id,
-        which NVDA ignores, keeping the row that went (bld04's acceptance:
-        silent, say-line "blank"). So the list itself is reported, then the
-        row again, a moment later.
+        """Only with LISTPROTO_GOES set, for measuring (see ``GOES``): the
+        row now at your index has your row's child id (your row went, or a
+        landing put another row there). The list itself is reported, then
+        the row again, a moment later.
 
         Measured (VM and CI): a focus report sent for the list arrives after
         the list box's own reports from the delete, on whichever side of the

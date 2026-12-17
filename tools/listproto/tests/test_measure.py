@@ -56,8 +56,10 @@ def test_every_scenario(app, backing, tmp_path):
     assert held["held"] is None, held
     if wx.Platform == "__WXMSW__" and backing.startswith("listbox"):
         if not held["focused_before"]:
-            # Everything else above was checked; this part needs the window
-            # back after the "dialog" step, which the test VM doesn't give.
+            # This part needs the window back after the "dialog" step. CI's
+            # runner gives it back, so there it's a failure; a process the
+            # test VM's harness starts doesn't get it, so there it's a skip.
+            assert not os.environ.get("CI"), ("no focus back after a dialog", held)
             pytest.skip("the window didn't get the focus back after a dialog here")
         # It really was held (a list box can't write it quietly), and it's
         # written now, with one focus report on your row at most.
