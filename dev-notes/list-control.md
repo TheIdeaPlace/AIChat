@@ -594,7 +594,20 @@ Measured for bld05 in the test VM (NVDA 2026.2, five runs each, all alike):
   focus report and took the list box's own report on the row as well: your row was read twice on Tab
   into the list (step 9) and after the Columns dialog (step 13), as on Windows' own list box.
 - **Measured on the fix (NVDA, the test VM):** your chat going, read once and say-line reads the new
-  row, 5 of 5; guide steps 1 to 25 word for word as bld04; step 26 now as the guide says.
+  row, 5 of 5, and 4 of 4 in a second run; guide steps 1 to 25 word for word as bld04; step 26 now as
+  the guide says. Steps 14 and 23 to 26 five times, twice: the same each time, as bld04, except one
+  run of step 24 in ten that read the new row a third time while the View menu was open. It didn't
+  come back in 34 more runs of step 24 with the WinEvent trace, including 26 that moved when the menu
+  opened against when the chat went, in steps down to 20 milliseconds; each of those showed one
+  list-box focus report for the new row. It's open, and noted in bld05's guide.
+- **JAWS 2027 on the fix** (the test VM, Speech History): guide steps 1 to 26 and the repeat runs
+  as bld04, except step 26 (now as the guide says) and two wording changes JAWS makes on its own
+  timing (step 12's "Leaving menus", step 6's "3 of 8" said a moment later). Your chat going, with
+  no menu or just after a context menu closed: the new row twice and "3 of 7", as bld04, and
+  say-line gives it.
+- **bld04's off-script checks under NVDA** (the Columns dialog, About, the Backing menu, Alt+Tab away
+  and back, Ctrl+9 twice, Shift+F10, Hide on a chat that stays, the held reset) and the Tab walk: as
+  bld04.
 
 ## Recommendation (as made before the decision)
 
@@ -613,7 +626,8 @@ Why, against the criteria above:
    This is #851's trade-off, unchanged; the alternative is announcing such changes (`announce`), which
    is a policy choice per list (question 2).
 3. **Standards.** The list and rows answer role, name, state and location as a list box's do; the
-   row object is a standard MSAA object returned from accFocus and accChild.
+   row object is a standard MSAA object returned from accFocus (and from accChild until bld05; see
+   "Your row goes and the next takes its place").
 4. **Every platform.** It's NSTableView on a Mac and GtkTreeView on Linux, both read (the row
    objects are Windows-only). The list view is silent on both.
 5. **Ours vs native.** The control is Windows' own list box; what's ours is the accessible over it,
