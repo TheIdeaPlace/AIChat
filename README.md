@@ -45,6 +45,15 @@ a read-only box to read by line, word and character; **Ctrl+9** goes straight th
 bar isn't a Tab stop, and your screen reader's own read-status-bar key still works (Orca's
 too).
 
+**Access keys** (Windows and Linux) work from anywhere in the window, the status bar included:
+**Alt+L** the session list, on the chat you have open; **Alt+M** the messages; **Alt+Y** your
+message. **Alt+D** sends and **Alt+P** stops. **Alt+O** is Commands and **Alt+I** Attach Files
+(Open in Claude in a desktop app chat), **Alt+E** Continue Here, **Alt+N** New Session and
+**Alt+R** Refresh; you stay where you were, and come back there when a dialog closes. **Alt+A**
+turns Show tool activity on or off, as Ctrl+T does, and you stay where you were. When a key's
+control isn't there, such as Alt+Y in a chat you can't reply to here, it says so and you stay
+where you are. On a Mac, use the Go to commands (Cmd+1, Cmd+2, Cmd+3, Cmd+9) instead.
+
 ### The session list
 
 - **Session list.** Each item reads its title, its repo folder, its state (needs you, working or
@@ -624,8 +633,8 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   the reply box. While a turn is running, Ctrl+Alt+Enter steers instead (see
   [Steering a running turn](#steering-a-running-turn)). For a desktop app or terminal session the same place holds a read-only note
   saying where you reply, with Open in Claude and Continue Here as they apply. In such a chat,
-  Alt+Y (from its messages, that note or its buttons) and Ctrl+Enter (from its messages or that
-  note) say it has no reply box, and that Ctrl+3 goes to the note; your focus stays where it is.
+  Alt+Y (from anywhere in the window) and Ctrl+Enter (from its messages or that note) say it
+  has no reply box, and that Ctrl+3 goes to the note; your focus stays where it is.
 - **Commands and skills** (Ctrl+/, the Commands button after Stop, or Chat, Insert Command
   or Skill), in The Chat Place's own Claude and Codex sessions (not yet for Copilot chats). Claude offers a searchable list of your skills and custom commands, then Claude Code's own
   (/compact, /context, /code-review and the rest), each with its description and what it
@@ -2216,6 +2225,9 @@ kept in `keys.json`. The user guide's "Changing keyboard shortcuts" has the deta
 | Anywhere | Ctrl+4 | Go to Express; in Express, back to where you were |
 | Anywhere | F6, Shift+F6 | Next or previous part: session list, messages, reply box, status bar |
 | Anywhere | Ctrl+9 | Go to the status bar; Left and Right move between its parts |
+| Anywhere, status bar included (Windows and Linux) | Alt+L, Alt+M, Alt+Y | Go to the session list (on the chat you have open), the messages, the reply box |
+| Anywhere, status bar included (Windows and Linux) | Alt+D, Alt+P, Alt+O, Alt+I, Alt+E, Alt+N, Alt+R | Send, Stop, Commands, Attach Files (Open in Claude in a desktop app chat), Continue Here, New Session, Refresh; you stay where you were |
+| Anywhere, status bar included (Windows and Linux) | Alt+A | Show or hide tool activity, as Ctrl+T does; you stay where you were |
 | Messages, reply box or status bar | Escape | Back to the session list, on the same session |
 | Messages | Backspace | Also back to the session list |
 | Session list | Enter | Load that session and move to its messages |

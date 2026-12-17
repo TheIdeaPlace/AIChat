@@ -25,7 +25,8 @@ Accessibility decisions, and why
 * **Mnemonics stay off the menu bar's letters.** Menus are File, Session,
   Chat, View, Tools and Help (#575), so no control in the window uses Alt+F,
   S, C, V, T or H (a panel mnemonic would take the letter away from the
-  menu). tests/test_commands.py's WINDOW_ACCESS_KEYS lists the controls'.
+  menu). window_keys.KEYS lists the controls', and the window takes them
+  itself from wherever the focus is (#795).
 * **Refreshes do not move the reader.** The list is only rewritten where it
   changed, and the selection follows the same session, not the same row.
 * **Announcements are spoken through the screen reader** (or a system
@@ -103,7 +104,7 @@ from ..sessions import (FIELD_ACTIVITY, FIELD_LAST_MESSAGE, FIELD_STARTED, IDLE,
 from .. import session_filter as sf
 from .filter_dialog import SessionFilterDialog
 from ..speech import API_NOTICE_SOUND, ANNOUNCE_FULL, NOTIFY_ALL, NOTIFY_OFF, SpeechSettings, default_options, list_speech_options, speaker, strip_for_speech
-from .. import workplaces
+from .. import window_keys, workplaces
 from ..message_columns import (DEFAULT_MESSAGE_FIELDS, MESSAGE_FIELDS, REQUIRED_MESSAGE_FIELDS,
                                clean_message_fields)
 from ..transcript import latest_relocation
@@ -1017,8 +1018,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # desktop ones, in the same place so the layout is the same.
         self.own_reply = wx.Panel(root)
         osizer = wx.BoxSizer(wx.VERTICAL)
-        osizer.Add(wx.StaticText(self.own_reply,
-                                 label=key_name("&Your message (Ctrl+Enter sends):")), 0, wx.BOTTOM, 4)
+        self.reply_label = wx.StaticText(self.own_reply,
+                                         label=key_name("&Your message (Ctrl+Enter sends):"))
+        osizer.Add(self.reply_label, 0, wx.BOTTOM, 4)
         # A rich edit box on purpose (TypingBox says why), whose text reads
         # with a line break for Shift+Enter (#841).
         self.reply_text = TypingBox(self.own_reply)
@@ -1032,7 +1034,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self.commands_btn = wx.Button(self.own_reply, label="C&ommands...")
         # Alt+I (#575): Alt+A is Show tool activity, and F, S, C, V, T and H
         # are the menus'. Open in Claude has I too; the two are never shown
-        # together. tests/test_commands.py's WINDOW_ACCESS_KEYS lists these.
+        # together. window_keys.KEYS lists every access key in the window.
         self.attach_btn = wx.Button(self.own_reply, label="Attach F&iles...")
         orow.Add(self.send_btn, 0, wx.RIGHT, 6)
         orow.Add(self.stop_btn, 0, wx.RIGHT, 6)
@@ -1101,7 +1103,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self.desktop_reply.SetSizer(dsizer)
         self.reply_claude_btn.Bind(wx.EVT_BUTTON, self.on_open_in_claude)
         self.continue_btn.Bind(wx.EVT_BUTTON, self.on_continue_here)
-        self._bind_reply_area_access_keys()
+        self._bind_no_reply_box_keys()
 
         # The reply area grows with the window (a third of what's spare):
         # held at its minimum, the reply box was about four lines however big
@@ -10663,17 +10665,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return
         # Before anything else, and without taking the key: it goes on as usual.
         self._list_end_cue(event, key, focus)
-        # From a reply area button or list (a text box passes it on as a
-        # character instead: _on_reply_area_char).
-        # Alt+Y is Your message's key; in a chat with no reply box it found
-        # nothing, and the letter went to the list's type-ahead (bld13).
-        # Before the reply area's access keys: from Open in Claude or
-        # Continue Here they'd take the letter (finding nothing) first.
-        if (key in (ord("Y"), ord("y")) and event.AltDown() and not ctrl
-                and not event.ShiftDown() and wx.Platform != "__WXMAC__"
-                and self._says_no_reply_box(focus, key)):
-            return
-        if not isinstance(focus, wx.TextCtrl) and self._access_key_from_reply_area(event, focus):
+        # The window's access keys, from anywhere in it (#795): before
+        # Windows' dialog manager, GTK or a list's type-ahead can have them.
+        if self._window_access_key(event):
             return
         if (self._express_open and focus is self.chat_list
                 and self._express_key(event, key, ctrl)):
@@ -10859,9 +10853,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 "and what you can do.")
 
     def _says_no_reply_box(self, focus, key: int) -> bool:
-        """Alt+Y or Ctrl+Enter in the open chat when it can't be replied to
-        here: say so, and leave focus where it is (bld13's acceptance test,
-        where Alt+Y went to the list's type-ahead and Ctrl+Enter did nothing).
+        """Ctrl+Enter in the open chat when it can't be replied to here: say
+        so, and leave focus where it is (bld13's acceptance test, where
+        Ctrl+Enter did nothing). Alt+Y says the same from anywhere in the
+        window, through the window's access keys (``_window_access_key``).
         Only from the chat itself, its messages list or the About replying
         area where the reply box would be: from the session list the row may
         be another chat. Not from a box you can type in, which may want the
@@ -10894,82 +10889,99 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if event is not None:
             event.Skip()
 
-    def _bind_reply_area_access_keys(self) -> None:
-        """The text boxes in the two reply areas pass on an access key their
-        own area doesn't have (``_on_reply_area_char``). Its buttons and list
-        are seen to in the window's key hook."""
-        self._passing_access_key = False
-        for panel in (self.own_reply, self.desktop_reply):
-            for control in panel.GetChildren():
-                if isinstance(control, wx.TextCtrl):
-                    control.Bind(wx.EVT_CHAR, self._on_reply_area_char)
-        # Letting go of a key lets the no-reply-box line be said again, as
-        # does focus moving or the window losing focus.
+    def _bind_no_reply_box_keys(self) -> None:
+        """Letting go of a key lets the no-reply-box line be said again
+        (``_says_no_reply_box``), as does focus moving or the window losing
+        focus."""
         for control in self.desktop_reply.GetChildren():
             control.Bind(wx.EVT_KEY_UP, self._on_list_key_up)
         # (The window losing focus is seen to in _on_activate.)
         for control in list(self.desktop_reply.GetChildren()) + [self.chat_list]:
             control.Bind(wx.EVT_KILL_FOCUS, self._forget_no_reply_box_key)
 
-    def _on_reply_area_char(self, event: wx.KeyEvent):
-        """Alt and a character that reached a reply area text box as a
-        character: the reply area's own dialog manager had no access key for
-        it, and passed it on, as it does to a box that wants every key. Asked
-        again of the whole window's (``_access_key_from_reply_area``); with
-        none there either, it comes back here and goes on as before, to the
-        menus."""
-        if self._passing_access_key or not self._access_key_from_reply_area(
-                event, event.GetEventObject()):
-            event.Skip()
+    # -- the window's access keys (#795) -------------------------------------
 
-    def _access_key_from_reply_area(self, event: wx.KeyEvent, focus) -> bool:
-        """Alt and a letter (or number or mark) from a control in the reply
-        area: Windows' dialog manager for the whole window takes it, as it
-        does from the lists, so Alt+L, Alt+M and the rest work from the reply
-        box, Send, Stop, Commands and Attach Files too (bld12's acceptance
-        test). The reply area is a panel of its own (one for chats started
-        here, one for the rest), and wx gave the key to that panel's dialog
-        manager, which knows only the panel's labels; a letter it didn't have
-        did nothing. What each key does is unchanged: the same labels, buttons
-        and menus answer it. True if the key was taken. Windows only: GTK
-        finds an access key anywhere in the window itself, and a Mac has none.
+    def _window_access_key(self, event: wx.KeyEvent) -> bool:
+        """Alt and one of the window's access keys (``window_keys.KEYS``),
+        from wherever the focus is in the window: the lists, the reply area,
+        the buttons and the status bar alike. Taken here, before Windows'
+        dialog manager or GTK see it: each found a label only from some
+        places (not from the reply area's own panel on Windows, #785, nor from
+        the status bar, #870), and a hidden one's letter went on to a list's
+        type-ahead (#794). dev-notes/main-window-access-keys.md has the design.
 
-        From a text box, asked only once the reply area's dialog manager has
-        passed the key on as a character (WM_SYSCHAR), never as the key goes
-        down: the key down still reaches the box, so Your message keeps its
-        own Alt keys (Alt+X turns a character code into the character). From a
-        button or the attachments list, which have no Alt keys of their own,
-        asked as the key goes down (the window's key hook): the reply area's
-        dialog manager keeps a character it has no access key for when the
-        control doesn't want characters, so it never comes back as one.
-        Checked in the test VM with real keys.
-        """
-        if wx.Platform != "__WXMSW__" or not event.AltDown() or event.ControlDown():
+        A label's key moves the focus to its control; Show tool activity's
+        changes it in place, as Ctrl+T does (#812); a button's presses it and
+        leaves the focus where it was. With its control not there now, the
+        key says why and the focus stays. A held key acts once. True if the
+        key was the window's (and so taken). A Mac has no access keys."""
+        if wx.Platform == "__WXMAC__":
             return False
-        char = event.GetUnicodeKey()
-        # Alt+Space is the window's menu, and Alt+Enter, Alt+Backspace, the
-        # arrows and the like aren't access keys: only printable characters are.
-        if (char == wx.WXK_NONE or char <= 32 or event.GetKeyCode() >= wx.WXK_START
-                or focus is None):
+        letter = window_keys.letter_for(event.GetKeyCode(), event.AltDown(),
+                                        event.ControlDown(), event.ShiftDown(),
+                                        wx.Platform == "__WXMSW__")
+        if letter is None:
             return False
-        if not any(self._is_within(focus, panel) for panel in (self.own_reply, self.desktop_reply)):
+        if event.IsAutoRepeat():
+            return True  # held down: it acted on the first press
+        live = [entry for entry in window_keys.entries(letter)
+                if self._window_key_live(entry)]
+        if not live:
+            self._feedback(window_keys.reason(letter, self._window_key_state(),
+                                              self.no_reply_box_text()))
+            return True
+        entry = live[0]
+        control = getattr(self, entry.control)
+        if entry.kind == window_keys.FOCUS:
+            if control is self.session_list:
+                self._select_open_row()
+                self.focus_sessions()
+            elif control is self.chat_list:
+                self.focus_messages()
+            else:
+                control.SetFocus()
+        elif entry.kind == window_keys.TOGGLE:
+            self._run_command("show_tool_activity")
+        else:
+            # The button's own handler, as a click would run it, without the
+            # click's moving the focus to it.
+            pressed = wx.CommandEvent(wx.wxEVT_BUTTON, control.GetId())
+            pressed.SetEventObject(control)
+            control.GetEventHandler().ProcessEvent(pressed)
+        return True
+
+    def _window_key_live(self, entry) -> bool:
+        """Whether ``entry``'s control is there to act on: shown, with every
+        panel it's in, and enabled. Not IsShownOnScreen: that's False for the
+        whole window while it's hidden, as in the tests."""
+        control = getattr(self, entry.control)
+        if not control.IsEnabled():
             return False
-        # wx itself won't ask the dialog manager with focus on a panel, or on a
-        # hidden or disabled control (or one in a hidden panel): it can loop
-        # for ever looking for the next control (MSWSafeIsDialogMessage). Then
-        # the key goes on to wx as before.
-        if isinstance(focus, wx.Panel) or not focus.IsShownOnScreen() or not focus.IsEnabled():
-            return False
-        # With no access key for it anywhere, the dialog manager hands the
-        # character straight back to the control, and so to
-        # _on_reply_area_char, which then lets it go on.
-        self._passing_access_key = True
-        try:
-            return platform_paths.press_access_key(self.session_view.GetHandle(),
-                                                   focus.GetHandle(), chr(char),
-                                                   event.GetRawKeyFlags())
-        finally:
-            self._passing_access_key = False
+        window = control
+        while window is not None and window is not self:
+            if not window.IsShown():
+                return False
+            window = window.GetParent()
+        return True
+
+    def _window_key_state(self) -> str:
+        """What the messages list holds, for ``window_keys.reason``."""
+        if self._open is None:
+            return window_keys.EXPRESS if self._express_open else window_keys.NO_CHAT
+        return window_keys.OWN if self.own_reply.IsShown() else window_keys.READ_ONLY
+
+    def _select_open_row(self) -> None:
+        """Alt+L lands on the open chat's row (#830): the session list's
+        selection, and Windows' caret or GTK's cursor, on it, or on Express's
+        row when Express is open, before the focus goes there. Nothing is
+        touched if they're there already, so the row isn't read twice, or if
+        the list doesn't have the row (no chat is open, or the view or filter
+        leaves it out): then it's the row you were on."""
+        key = EXPRESS_KEY if self._express_open else self._open.key if self._open else None
+        if key in self._list_keys:
+            row = self._list_keys.index(key)
+            select_row(self.session_list, row)
+            gtk_a11y.set_list_cursor(self.session_list, row)
 
     @staticmethod
     def _is_within(window, panel) -> bool:

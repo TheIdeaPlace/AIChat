@@ -205,7 +205,41 @@ STEPS = [
          refuse=["scroll pane"]),
     Step("Alt+L from the message box, the session list", ["alt+l"], expect=["Visual probe"],
          refuse=["scroll pane"]),
-    Step("back in the messages", ["ctrl+2"], expect=["Messages in Visual probe"]),
+    # On the open chat's row, whatever row you'd gone to (#830): from within
+    # the list, and from the message box. The arrow keys go on from that row.
+    Step("Up, another chat's row", ["Up"], expect=["Fix the flaky upload test"]),
+    Step("Alt+L in the list, the open chat's row", ["alt+l"], expect=["Visual probe"],
+         refuse=["Fix the flaky upload test", "scroll pane"]),
+    Step("Up again", ["Up"], expect=["Fix the flaky upload test"]),
+    Step("Your message, from another chat's row", ["ctrl+3"], expect=["Your message"]),
+    Step("Alt+L from the message box, the open chat's row", ["alt+l"], expect=["Visual probe"],
+         refuse=["Fix the flaky upload test", "scroll pane"]),
+    Step("Up from the open chat's row", ["Up"], expect=["Fix the flaky upload test"]),
+    Step("Alt+L, the open chat's row once more", ["alt+l"], expect=["Visual probe"]),
+    # The window's access keys from the status bar (#795, #870): they did
+    # nothing there on Windows.
+    Step("the status bar", ["ctrl+9"], expect=["Status"]),
+    Step("Alt+M from the status bar, the messages", ["alt+m"],
+         expect=["Make the uploader flush before it signals"], refuse=["scroll pane"]),
+    Step("the status bar again", ["ctrl+9"], expect=["Status"]),
+    Step("Alt+Y from the status bar, Your message", ["alt+y"], expect=["Your message"]),
+    Step("the status bar once more", ["ctrl+9"], expect=["Status"]),
+    Step("Alt+L from the status bar, the open chat's row", ["alt+l"], expect=["Visual probe"],
+         refuse=["scroll pane"]),
+    # Show tool activity changes in place, as Ctrl+T does (#812): the check
+    # box isn't focused, and the arrow keys still move in the messages.
+    Step("back in the messages for Alt+A", ["ctrl+2"], expect=["Messages in Visual probe"]),
+    Step("Alt+A, tool activity shown", ["alt+a"], refuse=["check box"],
+         expect_dbus=["Tool activity shown in Visual probe"]),
+    Step("Alt+A again, hidden", ["alt+a"], refuse=["check box"],
+         expect_dbus=["Tool activity hidden in Visual probe"]),
+    Step("still in the messages", ["Down"], expect=["What changed."]),
+    Step("and back up", ["Up"], expect=["Make the uploader flush before it signals"]),
+    # Stop with nothing running says so, and the focus stays (#795).
+    Step("Alt+P with nothing running", ["alt+p"], refuse=["push button"],
+         expect_dbus=["Nothing is running"]),
+    Step("still in the messages after Stop", ["Down"], expect=["What changed."]),
+    Step("and back up again", ["Up"], expect=["Make the uploader flush before it signals"]),
     Step("F10, the menu bar", ["F10"], expect=["File", "menu"]),
     Step("menu closed, back in the messages", ["Escape"], expect=["Messages in Visual probe"]),
     Step("Alt alone, the menu bar", ["alt"], expect=["File", "menu"]),
