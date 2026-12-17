@@ -5,8 +5,8 @@ nothing runs) and the status bar gap found by 0.6.7's acceptance test (#870, par
 comments). #618 (JAWS reads the status bar doubled) is in the same area and is covered where it
 touches this.
 
-This note is the design only. No app code changes with it. Nothing here is decided until the
-owner answers the open questions at the end.
+This note is the design. The app code follows it in a separate pull request. The open questions
+are decided (section 6, recorded on #795, 2026-12-17): every one went the recommended way.
 
 ## Why a design
 
@@ -193,12 +193,12 @@ No key moves. The letters stay as they are; what changes is what they do and whe
 
 **The status bar.** Every key in this table works with focus in the status bar, in every state,
 on Windows and Linux (rule 1). The status bar gets no letter of its own: it has no visible label to
-carry one, and Ctrl+9 and F6 already go there. (Open question 4.)
+carry one, and Ctrl+9 and F6 already go there. (Decision 4.)
 
-**Stop when nothing runs (#812).** Proposed: unchanged. Stop stays shown, enabled and a Tab stop
+**Stop when nothing runs (#812).** Decided: unchanged. Stop stays shown, enabled and a Tab stop
 in every own chat, and says "Nothing is running." when pressed with nothing to stop. Hiding or
 disabling it would move Commands and Attach Files in the Tab order between a running turn and an
-idle one, which is the reason it's always enabled today. (Open question 2.)
+idle one, which is the reason it's always enabled today. (Decision 2.)
 
 **#618.** This design doesn't change what the status bar shows or how its fields are read. Its one
 dependency: the key hook recognizes the status bar by `status_parts.contains(focus)`. Whatever #618's
@@ -212,8 +212,7 @@ must still be true for each focusable part. The two can ship separately.
 - Alt+A turns Show tool activity on or off and leaves you where you were, as Ctrl+T does.
 - Alt+L goes to the open chat's row in the session list, selected.
 - Alt+D, Alt+P and Alt+R act without moving you to the button. Alt+O, Alt+I, Alt+E and Alt+N open
-  their dialogs, and you come back to where you were, not to the button. (If open question 3 is
-  answered the other way, this bullet goes.)
+  their dialogs, and you come back to where you were, not to the button. (Decision 3.)
 - A key whose control isn't there now says why in one line and leaves you where you are. Today some
   beep and some say nothing.
 - No key moves to another letter. Nothing changes on a Mac.
@@ -265,7 +264,7 @@ platform doesn't have, and L needs the row chosen first. Taking the eleven lette
 makes every state and every focus the same code, testable without a screen. The cost is that focus
 moves through `SetFocus` rather than `WM_NEXTDLGCTL`. The focus event a screen reader gets is the
 same; one difference to check is that the dialog manager selects an edit box's text on arrival,
-which Alt+Y should not do (step 1). (Open question 1 has the alternative.)
+which Alt+Y should not do (step 1). (Decision 1, with the alternative that wasn't chosen.)
 
 ### Steps
 
@@ -297,7 +296,7 @@ Sizes: S is under half a day, M a day or so.
 3. **Alt+A as Ctrl+T (S).** The `toggle` entry runs `show_tool_activity`; the check box's own
    `EVT_CHECKBOX` stays for Space on the box. Tests: focus unchanged, value flipped, the line said,
    the menu item checked to match; no chat and Express leave the box unchecked and untouched.
-4. **Buttons press in place (S).** Depends on open question 3. Dialogs opened from a key restore
+4. **Buttons press in place (S).** Decision 3. Dialogs opened from a key restore
    focus to where you were (the same helper Go to Express uses). Tests per button.
 5. **Status bar (S, falls out of step 2).** Tests in step 2's matrix; add the parked patch's real
    Windows test reworked to the new path (focus on a status bar part, real `WM_SYSKEYDOWN` through
@@ -337,26 +336,19 @@ there, type a few letters and read them back from the box.
 - The status bar read with each screen reader's read-status-bar key, narrow and maximized, as a
   check that nothing here regressed #618 (not a fix for it).
 
-## 6. Open questions
+## 6. Decided
 
-1. **Who acts on the keys.**
-   - **The app, from one table (recommended).** One hook takes the window's eleven letters
-     everywhere; the labels keep their "&" for underline and the exposed shortcut.
-   - The platform, with exceptions. Windows' dialog manager and GTK keep moving focus (as #830's
-     text asked); the hook only adds the row for Alt+L, the toggle for Alt+A, the status bar routing
-     and the hidden-target lines. Smaller change, but it keeps the order-of-checks problem #795
-     was filed about.
-2. **Stop when nothing is running (#812).**
-   - **Leave it shown, enabled and a Tab stop; it says "Nothing is running." (recommended).**
-   - Disable it when nothing runs, so Tab skips it (Commands and Attach Files then shift by one
-     stop between idle and running).
-   - Hide it when nothing runs.
-3. **Buttons pressed by their access key.**
-   - **Press in place; focus stays, or comes back from the dialog to where you were (recommended).**
-   - As Windows dialogs do: focus moves to the button as it's pressed (today's behavior).
-4. **A key for the status bar.**
-   - **None; Ctrl+9 and F6 go there (recommended).**
-   - Give it one (a free letter such as Alt+B), which needs a visible label for it.
-5. **Hidden targets.**
-   - **Say one line and stay put (recommended),** as Alt+Y does since #794.
-   - Leave it to the platform: a beep on Windows, nothing on Linux.
+Recorded on #795, 2026-12-17. Each went the way the note recommended.
+
+1. **Who acts on the keys: the app, from one table.** One hook takes the window's eleven letters
+   everywhere; the labels keep their "&" for underline and the exposed shortcut. (Not chosen: the
+   platform keeps moving focus, with exceptions added for Alt+L, Alt+A, the status bar and hidden
+   targets. That keeps the order-of-checks problem #795 was filed about.)
+2. **Stop when nothing is running (#812): unchanged.** Shown, enabled and a Tab stop; it says
+   "Nothing is running." (Not chosen: disabling or hiding it.)
+3. **Buttons pressed by their access key: pressed in place.** Focus stays, or comes back from the
+   dialog to where you were. (Not chosen: focus moving to the button, as in Windows dialogs.)
+4. **A key for the status bar: none.** Ctrl+9 and F6 go there, and every window key works from it.
+5. **A key whose control isn't there: one line saying why, and focus stays,** as Alt+Y has since
+   #794. (Not chosen: a beep on Windows and nothing on Linux.)
+
