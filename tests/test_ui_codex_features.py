@@ -218,11 +218,15 @@ def test_direct_steering_keeps_image_and_skill_inputs(frame, env, monkeypatch):
     monkeypatch.setattr(frame, '_can_edit', lambda info: True)
     monkeypatch.setattr(frame, '_can_steer', lambda info: True)
     monkeypatch.setattr(frame, '_history_unknown', lambda: False)
-    steered = []
-    monkeypatch.setattr(frame, '_steer_codex_owned', lambda rec, text: steered.append(text))
+    steered, handed = [], []
+    monkeypatch.setattr(frame, '_steer_codex_owned',
+                        lambda rec, text, **given: (steered.append(text), handed.append(given)))
     frame.on_steer()
     assert [part['type'] for part in steered[0].items()] == ['text', 'localImage', 'skill']
     assert info.key not in frame._attachments and info.key not in frame._codex_skills
+    # What a refused steer gives back: the files, cleared as it went, and the
+    # text as typed (#928).
+    assert handed[0] == {'attached': [str(path)], 'typed': '$review this'}
 
 
 # -- pickers and dialogs that come back from Codex (#467) -------------------------------
