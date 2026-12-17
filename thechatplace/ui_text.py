@@ -161,10 +161,12 @@ SHORTCUTS = [
                "every few seconds, without moving rows while you're in it)"),
         ("Alt+V, O", "Sort Sessions: by status, newest first, oldest first, by title or "
                      "by folder; the choice is remembered"),
-        ("Alt+V, H", "Show Sessions: all, needs you or working, needs you, working, with a "
-                     "new reply, idle, desktop app, Cowork, The Chat Place, terminal, Remote "
-                     "Control, ungrouped (in no group), Claude chats, Codex chats, GitHub "
-                     "Copilot chats, archived, hidden, or one of your groups"),
+        ("Ctrl+Shift+V", "Filter Sessions: choose which sessions are listed, by AI, session "
+                         "type, status, new reply, Remote Control, group, and whether "
+                         "archived or hidden ones show; the "
+                         "choice is remembered"),
+        ("Alt+V, H", "Show Sessions: Filter Sessions (F), or Clear Filter (C) to list every "
+                     "session that isn't archived or hidden"),
         ("Alt+V, C", "Session List Columns: choose what each session's line says and in "
                      "what order, such as status first; in the dialog, Enter adds, Delete "
                      "removes, and Alt+Up, Alt+Down, Alt+Home and Alt+End move"),
@@ -185,8 +187,8 @@ SHORTCUTS = [
                      "with it on)"),
         ("Ctrl+G", "Add the selected session to a group (or a new one); Remove from "
                    "Group and Manage Groups are on the Session menu"),
-        ("Delete", "Hide the selected session; View, Show Sessions, Hidden lists hidden "
-                   "sessions, and Session, Bring Back Session returns one"),
+        ("Delete", "Hide the selected session; check Hidden under Show in Filter Sessions to "
+                   "list hidden sessions, and Session, Bring Back Session returns one"),
         ("Shift+Delete", "Delete a Claude or Codex chat started here permanently, conversation and "
                          "all, after you confirm, or The Chat Place's copy of a restored or kept chat "
                          "(other chats can only be hidden); on an agent "
@@ -274,9 +276,6 @@ SHORTCUTS = [
         ("Ctrl+V with a picture or files copied", "Attach the picture (a screenshot from Win+Shift+S, say), "
                                                   "or files copied in File Explorer or the Finder, to a "
                                                   "Claude or Codex message"),
-        ("Ctrl+Shift+M", "Other machines: list your sessions on other computers and send one "
-                         "a message, through Claude in the loaded Chat Place session (it needs "
-                         "Remote Control on)"),
         ("Ctrl+Shift+E", "Send Reply to Another Chat: the selected reply (or the latest one) "
                          "goes to another Chat Place chat, Claude, Codex or Copilot, or a new "
                          "one, labelled with who wrote it; read and change it first, then Enter "
@@ -490,6 +489,36 @@ def one_line(text: str, limit: int = LAST_MESSAGE_LIMIT) -> str:
     text = _LINE_MARK.sub("", markdown_as_text(text))
     text = _SINGLE_EMPHASIS.sub(r"\2", text)
     return cut_line(text.replace("|", " "), limit)
+
+
+#: What already ends a sentence, so nothing is added after it: a full stop,
+#: a question or exclamation mark (and the full-width ones), an ellipsis, and
+#: a colon, which the next sentence follows well enough ("Pick a file:." is
+#: no better than "Which file?.").
+_SENTENCE_ENDS = ".?!…:。？！"
+#: A quote or bracket closing after one of those: 'He asked "which file?"'.
+_CLOSERS = "\"'”’»)]"
+
+
+def end_sentence(text: str) -> str:
+    """``text`` with a full stop after it, unless it already ends a
+    sentence: "Claude asks: Which file?" rather than "Which file?." (#291),
+    and a text cut short keeps its "…" rather than "….". Every line that puts
+    a sentence after someone else's words joins them with this (Turn Status
+    said "…on every push?. Ctrl+Shift+A answers.", 0.6.7 bld12's acceptance
+    test)."""
+    text = text.rstrip()
+    return text if text.rstrip(_CLOSERS).endswith(tuple(_SENTENCE_ENDS)) else f"{text}."
+
+
+def answer_words(asked: str) -> str:
+    """What a chat is waiting for, then the key that answers it: "Claude
+    asks: Which test? Ctrl+Shift+A answers." One wording for the line under
+    the reply box (which the status bar shows), Turn Status, the "needs you"
+    announcement and its notification, and "Next:" after an answer, for
+    every AI, so none of them puts a full stop after a question mark or
+    after the "…" of a command cut short, or leaves one out."""
+    return f"{end_sentence(asked)} {key_name(your_key('Ctrl+Shift+A'))} answers."
 
 
 def cut_line(text: str, limit: int = LAST_MESSAGE_LIMIT) -> str:

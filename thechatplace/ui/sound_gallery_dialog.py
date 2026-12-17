@@ -185,6 +185,8 @@ class SoundGalleryDialog(wx.Dialog):
         if wx.Window.FindFocus() is self.add:
             self.list.SetFocus()
         self._busy = self._downloading = True
+        from .dialogs import running_loop
+        self._download_loop = running_loop()  # this dialog's own: Add was pressed in it
         self._show()
         text = f"Downloading {entry.name}…"
         self._set_status(text)
@@ -200,4 +202,6 @@ class SoundGalleryDialog(wx.Dialog):
             return
         self.result = (entry, data)
         if self.IsModal():
-            self.EndModal(wx.ID_OK)
+            # Not under a dialog that opened over this one meanwhile (#870).
+            from .dialogs import _end_modal_on_top
+            _end_modal_on_top(self, wx.ID_OK, getattr(self, "_download_loop", None))

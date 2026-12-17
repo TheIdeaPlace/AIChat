@@ -440,6 +440,22 @@ def test_stop_stops_running_members_and_the_relay(tmp_path):
     assert w.saved.stop_reason == 'Stopped.'
 
 
+def test_status_ends_what_a_member_asks_once(tmp_path):
+    """"Claude is waiting for you: Claude asks: Which test?." had a full
+    stop after the question mark (0.6.7 bld12's acceptance test)."""
+    from thechatplace.claude_cli import PermissionRequest
+    w = Window(tmp_path, mode=MODE_AUTO, auto_setting=True)
+    w._runners['c1'] = SimpleNamespace(elapsed=lambda: 75.0)
+    w._pending['c1'] = [PermissionRequest('q1', 'AskUserQuestion', {'questions': [
+        {'question': 'Which test should run on every push?'}]})]
+    text = w._agent_status_text(w._open)
+    assert ('Claude is waiting for you: Claude asks: Which test should run on every push? '
+            'Codex is idle.') in text
+    w._pending['c1'] = [PermissionRequest('r1', 'Bash', {'command': 'git push'})]
+    assert ('Claude is waiting for you: Claude wants to run git push. Codex is idle.'
+            in w._agent_status_text(w._open))
+
+
 def test_status_says_who_is_doing_what_and_where_your_words_go(tmp_path):
     w = Window(tmp_path, mode=MODE_AUTO, auto_setting=True)
     w._runners['c1'] = SimpleNamespace(elapsed=lambda: 75.0)
@@ -1011,7 +1027,7 @@ def test_hand_offs_offers_automatic_saying_only_stops(tmp_path, monkeypatch):
     w = Window(tmp_path, auto_setting=True)
     w._selected_session = lambda: None
     picks = iter([2, 2])  # automatic, only stops; then a limit of 3
-    w._choose = lambda title, prompt, choices, selection=None: next(picks)
+    w._choose = lambda title, prompt, choices, selection=None, **_: next(picks)
     w._agent_check_usage = lambda members, then: then()
     w.on_agent_mode()
     saved = w.saved
