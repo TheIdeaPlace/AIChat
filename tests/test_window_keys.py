@@ -151,8 +151,11 @@ def test_with_no_chat_open_the_reply_areas_keys_say_so(frame, env, monkeypatch, 
         for letter in "ydpoie":
             seen.clear()
             env["feedback"].clear()
+            held = frame._window_held
+            down = None if held is None else wx.GetKeyState(held)
             assert alt(frame, monkeypatch, place, letter)
-            assert seen == [] and env["feedback"] == ["No session loaded."], (place, letter)
+            assert seen == [] and env["feedback"] == ["No session loaded."], (
+                place.GetName(), letter, seen, env["feedback"], held, down, frame._window_held)
         # New Session and Refresh are always there.
         seen.clear()
         assert alt(frame, monkeypatch, place, "n")
@@ -209,6 +212,7 @@ def test_alt_a_with_no_chat_says_why_and_leaves_the_box(frame, env, monkeypatch,
 @windows_and_linux
 def test_keys_that_arent_the_windows_go_on(frame, env, monkeypatch, seen):
     open_chat(frame, "Hub probe")
+    seen.clear()  # opening it focused and selected its row
     for place in (frame.reply_text, frame.chat_list, frame.status_text):
         for code, keys in ((ord("X"), {"alt": True}),  # the reply box's own Alt+X
                            (ord("F"), {"alt": True}),  # the File menu
@@ -229,6 +233,7 @@ def test_shift_with_it_only_where_windows_takes_it(frame, env, monkeypatch, seen
 def test_a_held_key_acts_once(frame, env, monkeypatch, seen):
     open_chat(frame, "Blocked one")
     monkeypatch.setattr(wx.KeyEvent, "IsAutoRepeat", lambda self: True)
+    seen.clear()
     env["feedback"].clear()
     assert alt(frame, monkeypatch, frame.chat_list, "y")
     assert alt(frame, monkeypatch, frame.chat_list, "i")
@@ -326,10 +331,13 @@ def test_alt_l_lands_on_the_open_chats_row_from_everywhere(frame, env, monkeypat
     for place in places(frame):
         away(frame, seen, row)
         assert alt(frame, monkeypatch, place, "l"), place
-        # One selection, then the focus: it's read once, on that row. On
-        # Linux GTK's cursor selects it (gtk_a11y.set_list_cursor), not wx.
-        rows = [] if wx.Platform == "__WXGTK__" else [("row", row)]
-        assert seen == rows + [("focus", frame.session_list)], (place, seen)
+        # At most one selection, then the focus: it's read once, on that
+        # row. On Linux GTK's cursor may have selected it already
+        # (gtk_a11y.set_list_cursor), leaving wx nothing to select.
+        assert seen in ([("row", row), ("focus", frame.session_list)],
+                        [("focus", frame.session_list)]), (place, seen)
+        if wx.Platform != "__WXGTK__":
+            assert seen[0] == ("row", row), (place, seen)
         assert frame.session_list.GetSelection() == row
         seen.clear()
         # There already: nothing is selected again, so nothing's read again.
