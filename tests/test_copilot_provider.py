@@ -1033,3 +1033,26 @@ def test_auto_that_couldnt_come_back_is_turned_off_in_memory_too(monkeypatch):
     monkeypatch.setattr(provider, "_remember_models", lambda: None)
     provider.prepare_owned(SimpleNamespace(cli_session_id="x", cwd="c"))
     assert calls == [True, False]
+
+
+def test_a_row_says_when_its_latest_turn_began_not_when_its_log_was_written(tmp_path):
+    # #915: a resume or shutdown writes to the log as well as a turn does, so
+    # whether a turn ran after a Stop goes by its last message or turn start.
+    def at(item, stamp):
+        return dict(item, timestamp=stamp)
+    events = [at(e, "2026-01-02T03:04:05.000Z") for e in answered_turn()]
+    events += [at(event("user.message", 20, content="Again"), "2026-01-02T03:10:00.000Z"),
+               at(event("abort", 21), "2026-01-02T03:10:04.000Z"),
+               at(event("session.resume", 22), "2026-01-02T05:00:00.000Z"),
+               at(event("session.shutdown", 23), "2026-01-02T05:00:01.000Z")]
+    write_session(tmp_path, ONE, events)
+    session, = CopilotProvider(tmp_path).collect().sessions
+    assert session.state == IDLE  # Copilot logs a Stop as an abort
+    assert session.turn_started_ms == 1767323400000  # 03:10:00, the "Again" message
+    assert session.last_activity_ms > session.turn_started_ms
+
+
+def test_a_log_whose_tail_has_no_turn_start_began_it_no_later_than_written(tmp_path):
+    from thechatplace.providers.copilot import _turn_started_ms
+    assert _turn_started_ms([], 5) == 0
+    assert _turn_started_ms([json.dumps(event("assistant.message", 1))], 5) == 5

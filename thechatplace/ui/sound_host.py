@@ -23,8 +23,11 @@ from .sounds_dialog import SoundsDialog, SoundTutorialDialog
 #: A long command or long thinking sends no events, so without this the silence
 #: would be just when you'd wonder whether anything is happening.
 PULSE_SECONDS = 20.0
-#: How long after Stop a turn's being interrupted counts as what you did.
-STOP_COUNTS_SECONDS = 30.0
+#: What a Stop was pressed for (#915), kept per chat: the turn it stopped,
+#: by its id, or, when the window hadn't yet heard that the turn just sent
+#: had started, the first turn after the last one it knew of.
+STOP_TURN = "turn"
+STOP_AFTER = "after"
 
 
 class SoundHost:
@@ -36,7 +39,7 @@ class SoundHost:
     #: too, including after moving to another chat that's working.
     _sound_working_since: Optional[float] = None
     _sound_working_key: Optional[str] = None
-    #: Chat key -> when Stop was pressed.
+    #: Chat key -> (STOP_TURN or STOP_AFTER, turn id): the turn a Stop was pressed for.
     _sound_stops_asked: Optional[dict] = None
     #: How the turn counts stood when last seen: chat key -> (turn, tools, edits).
     _sound_counts: Optional[dict] = None
@@ -232,18 +235,59 @@ class SoundHost:
         elif tools > tools_before:
             self._sound(sound_events.TOOL, key)
 
-    def _sound_note_stop(self, key: str) -> None:
-        """You pressed Stop, so the turn's ending as interrupted is what you did."""
+    def _sound_note_stop(self, key: str, state=None, sending: bool = False) -> None:
+        """You pressed Stop in a Codex or Copilot chat (#915): tie it to the turn it was for, so
+        that turn ending as interrupted is what you did, and no other turn's is. ``state``: the
+        window's state for the chat as you pressed it; a turn running in it is the one. Else
+        ``sending``: a message was on its way, whose turn the window hadn't heard of yet, so
+        it's the first turn after the last one the window knew. Neither (an idle chat): there's
+        no turn to tie it to, so it marks nothing."""
         if self._sound_stops_asked is None:
             self._sound_stops_asked = {}
-        self._sound_stops_asked[key] = time.monotonic()
+        turn_id = getattr(state, "turn_id", "") or ""
+        running = turn_id and (getattr(state, "outcome", "") == "inProgress"
+                               or getattr(state, "state", "") == WORKING)
+        if running:
+            self._sound_stops_asked[key] = (STOP_TURN, turn_id)
+        elif sending:
+            self._sound_stops_asked[key] = (STOP_AFTER, turn_id)
+        else:
+            self._sound_stops_asked.pop(key, None)
 
-    def _sound_stop_was_asked(self, key: str) -> bool:
-        """Whether this ending is the Stop you pressed. By time rather than by turn: a state can
-        arrive late, so the turn you stopped can still be reported as starting after you pressed
-        it. Long enough for a slow stop, too short to label some later turn."""
-        asked = (self._sound_stops_asked or {}).pop(key, None)
-        return asked is not None and time.monotonic() - asked < STOP_COUNTS_SECONDS
+    def _sound_stop_for_turn(self, key: str, turn_id: str) -> None:
+        """The runtime said which turn its Stop stopped (Copilot's report, #915): tied to that
+        one. "" (it found nothing running): the Stop marks nothing."""
+        if self._sound_stops_asked is None:
+            self._sound_stops_asked = {}
+        if turn_id:
+            self._sound_stops_asked[key] = (STOP_TURN, turn_id)
+        else:
+            self._sound_stops_asked.pop(key, None)
+
+    def _sound_stop_was_asked(self, key: str, turn_id: str = "") -> bool:
+        """Whether turn ``turn_id``, just ended, is the one you pressed Stop for. Asked once
+        for each ending. A Stop for a turn that's still to end stays tied to it; one for "the
+        next turn" is used up by the first turn that ends after the one it followed."""
+        stops = self._sound_stops_asked or {}
+        asked = stops.get(key)
+        if asked is None:
+            return False
+        kind, stopped = asked
+        if kind == STOP_TURN:
+            if stopped != turn_id:
+                return False
+            stops.pop(key, None)
+            return True
+        if turn_id == stopped:
+            return False  # the turn before it, reported late
+        stops.pop(key, None)
+        return True
+
+    def _stop_pending_for(self, key: str, turn_id: str) -> bool:
+        """Whether a Stop is still tied to turn ``turn_id`` (not yet seen to end)."""
+        asked = (self._sound_stops_asked or {}).get(key)
+        return asked is not None and (asked == (STOP_TURN, turn_id)
+                                      or (asked[0] == STOP_AFTER and asked[1] != turn_id))
 
     def _sound_close(self) -> None:
         self._sound_closed = True

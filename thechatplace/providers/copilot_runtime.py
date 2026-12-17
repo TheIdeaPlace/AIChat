@@ -417,6 +417,9 @@ CANCELLED = "cancelled"
 ALREADY_ASKED = "already asked"
 #: The cancel couldn't be sent for a reason of this app's own.
 COULDNT_ASK = "couldn't ask"
+#: Reports where Stop reached a running turn, which then ends as
+#: interrupted (or is closed): the window ties the Stop to it (#915).
+STOPPED_A_TURN = (BEFORE_SENDING, CANCELLED, ALREADY_ASKED)
 
 
 def _stop_report(prompt: str, before: str, after: str) -> str:
@@ -443,6 +446,10 @@ class Stopped(NamedTuple):
     #: NOT_ANSWERING, CANCELLED, ALREADY_ASKED or COULDNT_ASK): the window
     #: says only this, through said().
     report: str = NOTHING_RUNNING
+    #: The turn it was for, as the chat's state names turns
+    #: (CopilotChatState.turn_id); "" when no turn was running. The window
+    #: ties the Stop to it, so only that turn's ending is "stopped" (#915).
+    turn_id: str = ""
 
     def said(self, title: str, name: str, waiting: tuple = ()) -> str:
         """The window's words for this Stop, for chat ``title`` on provider
@@ -2383,10 +2390,11 @@ class CopilotChatRuntime:
                               "Open the chat again to carry on.",
                               "Copilot was closed because another chat couldn't be stopped. "
                               "Open this chat again to carry on.")
+            turn_id = str(chat.turns)  # as snapshot() names it
         if close:
             connection.close()
         self._notify(chat)
-        return Stopped(waiting, report)
+        return Stopped(waiting, report, turn_id)
 
     def _closing(self, chat: _Chat, connection, notice: str, others: str) -> None:
         """With the lock held, before ``connection`` is closed to end

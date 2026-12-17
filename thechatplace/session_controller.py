@@ -11,7 +11,8 @@ import threading
 
 from .providers.base import ConversationProvider, ConversationReader, SessionCapabilities
 from .providers.discovery import DiscoveryRegistry
-from .sessions import IDLE, OWN, STATUS_UNAVAILABLE, STOPPED_DETAIL, SessionInfo, sort_sessions
+from .sessions import (IDLE, OWN, STATUS_UNAVAILABLE, STOPPED_DETAIL, SessionInfo,
+                       ran_since_stop, sort_sessions)
 from .own_store import OwnSession
 from .transcript import Transcript
 
@@ -118,10 +119,12 @@ class SessionController:
                 indexed[record.identity] = info
             info.source = OWN
             if (info.state == IDLE and not info.detail
-                    and record.detail == STOPPED_DETAIL):
+                    and record.detail == STOPPED_DETAIL
+                    and not ran_since_stop(record.stopped_ms,
+                                           info.turn_started_ms or info.last_activity_ms)):
                 # A turn you stopped (#915): the provider says only idle, so
                 # the row's "stopped" comes from our record, until the next
-                # turn starts or ends and clears it.
+                # turn, here or anywhere else, clears it.
                 info.detail = record.detail
             info.title = record.title
             info.unread = record.unread

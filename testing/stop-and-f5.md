@@ -35,35 +35,41 @@ speaks. Write down anything said differently, or not at all, against the step's 
    first thing you hear is "Stopping. 1 waiting message is back in the message box, unsent.",
    then "<chat title>: stopped." Its row reads "idle: stopped" too; if it still says
    "working" after a few seconds, write that down.
+9. If a Codex Stop is ever slow: 20 seconds after you pressed Stop, if the turn is still
+    running, you hear "Codex hasn't stopped yet. Press Stop again to check." once. You don't
+    hear it when the turn stops sooner, which is usual.
+10. Optional, if you use Claude Code in a terminal: stop a Claude turn as in step 2, then resume that chat
+    there (`claude --resume`) and send one short message. Back in The Chat Place, within a few
+    seconds its row no longer says "stopped".
 
 ## A turn that ends without Stop still says it failed (#915)
 
-9. Only if you can do it safely: start a long Claude turn, then end `claude.exe` from Task
+11. Only if you can do it safely: start a long Claude turn, then end `claude.exe` from Task
    Manager (Details tab, End task). You hear "<chat title>: the turn failed." followed by why,
    and the row says "needs you". This is the one case that should still say failed.
    If you'd rather not, mark this step "not run".
 
 ## Stop as the answer finishes (#915)
 
-10. Send `Say just the word: ready`, and press **Ctrl+Period** as soon as you hear it sent.
+12. Send `Say just the word: ready`, and press **Ctrl+Period** as soon as you hear it sent.
     Either the answer had already come, and you hear it ("<chat title> replied. ready."), or
     the Stop got there first, and you hear "<chat title>: stopped." Never both, and never
     "the turn failed".
 
 ## F5 with and without a filter (#908)
 
-11. In the session list, with no filter (View, Show Sessions, Clear Filter: Alt+V, H, C),
+13. In the session list, with no filter (View, Show Sessions, Clear Filter: Alt+V, H, C),
     press **F5**. You hear one line, such as "10 sessions: 2 need you, 0 working.", with no
     "Showing".
-12. Press **Ctrl+Shift+V** (Filter Sessions). Under Status, clear everything but Needs you,
+14. Press **Ctrl+Shift+V** (Filter Sessions). Under Status, clear everything but Needs you,
     then press Enter on OK. You hear "Showing needs you: 2 of 14 chats, 4 archived or hidden not
     shown." (what a filter says as you choose it is unchanged).
-13. Press **F5**. You hear "Showing needs you: 2 of 14. 2 need you, 0 working." The first
+15. Press **F5**. You hear "Showing needs you: 2 of 14. 2 need you, 0 working." The first
     number is how many rows the list has, the second how many chats there are in all, and the
     counts after it are only about the rows in the list. You don't hear "10 sessions" or
     "archived or hidden not shown".
-14. Press **Ctrl+F** in the list, type part of the title of one of the chats it shows, and
+16. Press **Ctrl+F** in the list, type part of the title of one of the chats it shows, and
     press Enter. Press **F5**.
     You hear "Showing needs you, matching "<what you typed>": 1 of 14. …" with the counts for
     that one row. Press Escape to clear the search.
-15. Clear the filter again (Alt+V, H, C) and press **F5**: you're back to step 11's line.
+17. Clear the filter again (Alt+V, H, C) and press **F5**: you're back to step 13's line.

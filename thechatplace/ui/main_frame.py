@@ -374,6 +374,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._codex_policy_pending = set()
         self._codex_delayed_updates = {}
         self._codex_finished = set()
+        # A Stop Codex hasn't confirmed yet (#915): its check, by chat.
+        self._codex_stop_watch = {}
         # Codex chats Delete Session Permanently is waiting on (#634): sends
         # and a second delete are refused until Codex answers.
         self._codex_deleting = set()
@@ -7377,13 +7379,17 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             # it, so it isn't unread, and its last activity is its reply's.
             self._going_offline.discard(session_id)
             idle_end = self._idle_end(event, denials)
+            # When it was stopped, so a turn run elsewhere after it clears
+            # the row's "stopped" (providers/claude.py).
+            stopped_ms = int(time.time() * 1000) if detail == STOPPED_DETAIL else 0
             if idle_end or stopped:
                 # Stopped, it stays where it was in the list (#915): you
                 # were there, and nothing new needs you in it.
-                self._store_write(self.store.update, session_id, state=state, detail=detail)
+                self._store_write(self.store.update, session_id, state=state, detail=detail,
+                                  stopped_ms=stopped_ms)
             else:
                 self._store_write(self.store.update, session_id, state=state, detail=detail,
-                                  unread=not is_open,
+                                  unread=not is_open, stopped_ms=stopped_ms,
                                   last_activity_ms=int(time.time() * 1000))
             # What it cost, as its reply's last line (#692), before the chat
             # is read again below.

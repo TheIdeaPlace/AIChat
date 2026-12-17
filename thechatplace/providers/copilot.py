@@ -488,6 +488,25 @@ def _log_state(lines: Iterable[str]) -> str:
     return state
 
 
+def _turn_started_ms(lines: List[str], written_ms: int) -> int:
+    """When the log's latest turn began (#915): its last message from you,
+    or Copilot's last turn start. A resume or shutdown writes to the log too,
+    so its time alone can't say a turn ran. A log whose end has neither (a
+    turn bigger than the tail read) began its turn no later than it was
+    written; an empty one, never (0)."""
+    started = None
+    for line in lines:
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict) and event.get("type") in ("user.message", _TURN_START):
+            started = _ms(event.get("timestamp"))
+    if started is None:
+        return written_ms if lines else 0
+    return started
+
+
 def _with_detail(state: str, written_ms: int, now_ms: Optional[int] = None) -> Tuple[str, str]:
     """The row's (state, detail): the log's state, saying so when a reply
     has been quiet for STALE_TURN_SECONDS, and unknown once it has been
@@ -692,7 +711,7 @@ class CopilotProvider:
         return SessionInfo(entry.source, f"{PROVIDER_ID}:{native_id}", entry.title,
                            entry.cwd, native_id, provider=PROVIDER_ID,
                            state=state, detail=detail, created_ms=entry.created_ms,
-                           last_activity_ms=entry.updated_ms)
+                           last_activity_ms=entry.updated_ms, turn_started_ms=entry.turn_ms)
 
     def _session(self, folder: Path, native_id: str, entries: dict) -> Optional[SessionInfo]:
         events = folder / EVENTS_FILE
@@ -1335,7 +1354,7 @@ class _Entry:
     """What one session's files said, and the stamp they said it at."""
 
     __slots__ = ("stamp", "source", "title", "title_from_prompt", "cwd", "created_ms",
-                 "updated_ms", "written_ms", "state", "last_line", "last_reply")
+                 "updated_ms", "written_ms", "turn_ms", "state", "last_line", "last_reply")
 
     def __init__(self, **values):
         for name in self.__slots__:
@@ -1372,6 +1391,7 @@ def _read_entry(native_id: str, events: Path, workspace_path: Path, stat,
     return _Entry(stamp=stamp, source=source, title=title,
                   title_from_prompt=from_prompt and title not in (None, "Untitled session"),
                   cwd=workspace.get("cwd", ""), created_ms=created, updated_ms=updated,
-                  written_ms=written_ms, state=_log_state(tail),
+                  written_ms=written_ms, turn_ms=_turn_started_ms(tail, written_ms),
+                  state=_log_state(tail),
                   # Worked out only if the column (or Express, #737) is shown.
                   last_line=None, last_reply="")
