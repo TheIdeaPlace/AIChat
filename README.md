@@ -49,7 +49,8 @@ too).
 **Alt+L** the session list, on the chat you have open; **Alt+M** the messages; **Alt+Y** your
 message. **Alt+D** sends and **Alt+P** stops. **Alt+O** is Commands and **Alt+I** Attach Files
 (Open in Claude in a desktop app chat), **Alt+E** Continue Here, **Alt+N** New Session and
-**Alt+R** Refresh; you stay where you were, and come back there when a dialog closes. **Alt+A**
+**Alt+R** Refresh; you stay where you were, and come back there when a dialog closes (after
+attaching files, you're in the reply box with them). **Alt+A**
 turns Show tool activity on or off, as Ctrl+T does, and you stay where you were. When a key's
 control isn't there, such as Alt+Y in a chat you can't reply to here, it says so and you stay
 where you are. On a Mac, use the Go to commands (Cmd+1, Cmd+2, Cmd+3, Cmd+9) instead.

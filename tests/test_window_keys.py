@@ -30,10 +30,23 @@ def seen(frame, monkeypatch):
         monkeypatch.setattr(control, "SetFocus", lambda c=control: told.append(("focus", c)))
         if isinstance(control, wx.Button):
             control.Bind(wx.EVT_BUTTON, lambda e, c=control: told.append(("pressed", c)))
+    # The three buttons whose keys call their handlers for the open chat
+    # rather than pressing them (#795's review): what each was given.
+    monkeypatch.setattr(frame, "on_open_in_claude", lambda _event=None, info=None: told.append(
+        ("pressed", frame.reply_claude_btn, info)))
+    monkeypatch.setattr(frame, "on_continue_here", lambda _event=None, source=None, **k: told.append(
+        ("pressed", frame.continue_btn, source)))
+    monkeypatch.setattr(frame, "on_attach_files", lambda return_to=None: told.append(
+        ("pressed", frame.attach_btn, return_to)))
     real = frame.session_list.SetSelection
     monkeypatch.setattr(frame.session_list, "SetSelection",
                         lambda row: (told.append(("row", row)), real(row)))
     return told
+
+
+def pressed(seen):
+    """The buttons pressed, without what they were given."""
+    return [s[:2] for s in seen if s[0] == "pressed"]
 
 
 def alt(frame, monkeypatch, focus, letter, **keys):
@@ -96,7 +109,13 @@ def test_a_buttons_key_presses_it_and_the_focus_stays(frame, env, monkeypatch, s
         for place in places(frame):
             seen.clear()
             assert alt(frame, monkeypatch, place, letter), (place, letter)
-            assert seen == [("pressed", button)], (place, letter, seen)
+            assert pressed(seen) == [("pressed", button)], (place, letter, seen)
+            assert not [s for s in seen if s[0] == "focus"], (place, letter, seen)
+    # Attach Files is told where the key was pressed, to go back there if
+    # the file picker is cancelled.
+    seen.clear()
+    assert alt(frame, monkeypatch, frame.status_text, "i")
+    assert seen == [("pressed", frame.attach_btn, frame.status_text)]
 
 
 @windows_and_linux
@@ -108,7 +127,8 @@ def test_a_read_only_chats_buttons_and_what_the_rest_say(frame, env, monkeypatch
         for letter, button in (("i", frame.reply_claude_btn), ("e", frame.continue_btn)):
             seen.clear()
             assert alt(frame, monkeypatch, place, letter)
-            assert seen == [("pressed", button)], (place, letter, seen)
+            # For the open chat, whatever row of the session list you're on.
+            assert seen == [("pressed", button, frame._open)], (place, letter, seen)
         for letter in "ydpo":
             seen.clear()
             env["feedback"].clear()
@@ -136,7 +156,7 @@ def test_with_no_chat_open_the_reply_areas_keys_say_so(frame, env, monkeypatch, 
         # New Session and Refresh are always there.
         seen.clear()
         assert alt(frame, monkeypatch, place, "n")
-        assert seen == [("pressed", frame.new_btn)]
+        assert pressed(seen) == [("pressed", frame.new_btn)]
 
 
 @windows_and_linux
@@ -157,7 +177,8 @@ def test_in_express_alt_m_is_its_list_and_alt_y_says_where_to_reply(frame, env, 
         next(i for i, key in enumerate(frame._list_keys) if key != EXPRESS_KEY))
     seen.clear()
     assert alt(frame, monkeypatch, frame.chat_list, "l")
-    assert ("row", frame._list_keys.index(EXPRESS_KEY)) in seen
+    assert frame.session_list.GetSelection() == frame._list_keys.index(EXPRESS_KEY)
+    assert seen[-1] == ("focus", frame.session_list)
 
 
 @windows_and_linux
@@ -215,6 +236,74 @@ def test_a_held_key_acts_once(frame, env, monkeypatch, seen):
 
 
 @windows_and_linux
+def test_a_held_key_acts_once_on_linux_where_wxgtk_never_says_it_repeats(
+        frame, env, monkeypatch, seen):
+    """#795's review: on GTK IsAutoRepeat is always False, and a held Alt+A
+    turned tool activity on and off at the repeat rate. The key is asked
+    after until it's let go, as Go to Express's is."""
+    from thechatplace.ui import gtk_a11y
+    open_chat(frame, "Hub probe")
+    monkeypatch.setattr(gtk_a11y, "IS_LINUX", True)
+    monkeypatch.setattr(frame, "_later", lambda ms, call, *args: None)
+    down = {"yes": True}
+    monkeypatch.setattr(wx, "GetKeyState", lambda code: down["yes"])
+    before = frame.activity_check.GetValue()
+    for _ in range(3):  # pressed, then two repeats with no word of it
+        assert alt(frame, monkeypatch, frame.chat_list, "a")
+    assert frame.activity_check.GetValue() is (not before)
+    down["yes"] = False  # let go
+    frame._window_check_held()
+    assert frame._window_held is None
+    assert alt(frame, monkeypatch, frame.chat_list, "a")
+    assert frame.activity_check.GetValue() is before
+    # Let go before the timer noticed: the next press still counts.
+    down["yes"] = False
+    assert alt(frame, monkeypatch, frame.chat_list, "a")
+    assert frame.activity_check.GetValue() is (not before)
+
+
+@windows_and_linux
+def test_alt_i_s_file_picker_cancelled_goes_back_where_you_were(frame, env, monkeypatch):
+    """#795's review: the picker's Cancel always went to the reply box."""
+    from thechatplace.ui import main_frame
+
+    class Cancelled:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def ShowModal(self):
+            return wx.ID_CANCEL
+
+        def Destroy(self):
+            pass
+    monkeypatch.setattr(main_frame.wx, "FileDialog", Cancelled)
+    open_chat(frame, "Hub probe")
+    focused = []
+    for control in (frame.chat_list, frame.reply_text):
+        monkeypatch.setattr(control, "SetFocus", lambda c=control: focused.append(c))
+    assert alt(frame, monkeypatch, frame.chat_list, "i")
+    assert focused == [frame.chat_list]
+    # Its button and Ctrl+Shift+F are as before: the reply box.
+    focused.clear()
+    frame.on_attach_files()
+    assert focused == [frame.reply_text]
+
+
+@windows_and_linux
+def test_alt_e_and_alt_i_are_the_open_chats_from_another_row(frame, env, monkeypatch, seen):
+    """#795's review: from the session list on another row, Continue Here
+    and Open in Claude took that row's chat, not the open one."""
+    open_chat(frame, "Blocked one")
+    blocked = frame._open
+    select(frame, "Hub probe")
+    seen.clear()
+    assert alt(frame, monkeypatch, frame.session_list, "e")
+    assert alt(frame, monkeypatch, frame.session_list, "i")
+    assert seen == [("pressed", frame.continue_btn, blocked),
+                    ("pressed", frame.reply_claude_btn, blocked)]
+
+
+@windows_and_linux
 def test_a_mac_has_none(frame, monkeypatch, seen):
     monkeypatch.setattr(wx, "Platform", "__WXMAC__")
     assert not alt(frame, monkeypatch, frame.chat_list, "l")
@@ -237,8 +326,10 @@ def test_alt_l_lands_on_the_open_chats_row_from_everywhere(frame, env, monkeypat
     for place in places(frame):
         away(frame, seen, row)
         assert alt(frame, monkeypatch, place, "l"), place
-        # One selection, then the focus: it's read once, on that row.
-        assert seen == [("row", row), ("focus", frame.session_list)], (place, seen)
+        # One selection, then the focus: it's read once, on that row. On
+        # Linux GTK's cursor selects it (gtk_a11y.set_list_cursor), not wx.
+        rows = [] if wx.Platform == "__WXGTK__" else [("row", row)]
+        assert seen == rows + [("focus", frame.session_list)], (place, seen)
         assert frame.session_list.GetSelection() == row
         seen.clear()
         # There already: nothing is selected again, so nothing's read again.

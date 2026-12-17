@@ -1011,6 +1011,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         #: (control, key) of the no-reply-box line last said and still held
         #: (_says_no_reply_box); cleared on key-up in the same way.
         self._no_reply_box_held = None
+        #: The window access key held down on Linux (_window_key_held), until
+        #: it's let go.
+        self._window_held = None
         for listing in (self.session_list, self.chat_list):
             listing.Bind(wx.EVT_KEY_UP, self._on_list_key_up)
 
@@ -4542,8 +4545,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._feedback(f"Exported {title}, {count} message{'s' if count != 1 else ''}, to "
                        f"{os.path.basename(path)} in {os.path.dirname(path)}.")
 
-    def on_open_in_claude(self, _event=None):
-        info = self._selected_session()
+    def on_open_in_claude(self, _event=None, info: Optional[SessionInfo] = None):
+        """Open the selected chat in the desktop app, or ``info`` (the open
+        chat, for its button's Alt+I from wherever the focus is, #795)."""
+        info = info if info is not None else self._selected_session()
         if info is None:
             self._feedback("No session selected.")
             return
@@ -6155,8 +6160,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
 
     # ------------------------------------------------- attachments (#22)
 
-    def on_attach_files(self):
-        """Attach files or images to the next message (Ctrl+Shift+F)."""
+    def on_attach_files(self, return_to: Optional[wx.Window] = None):
+        """Attach files or images to the next message (Ctrl+Shift+F).
+        Cancelled, the focus goes to the reply box, or to ``return_to``
+        (where Alt+I was pressed, #795); files attached are shown there."""
         info = self._open
         if info is not None and info.provider != "claude" and not self._require_capability("attachments", info):
             return
@@ -6170,7 +6177,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                                style=wx.FD_OPEN | wx.FD_MULTIPLE | wx.FD_FILE_MUST_EXIST)
         try:
             if dialog.ShowModal() != wx.ID_OK:
-                self.reply_text.SetFocus()
+                # Not one destroyed or hidden while the dialog was open (a
+                # status bar button that went).
+                back = (return_to if return_to and return_to.IsShown()
+                        else self.reply_text)
+                back.SetFocus()
                 return
             paths = list(dialog.GetPaths())
         finally:
@@ -10922,7 +10933,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                                         wx.Platform == "__WXMSW__")
         if letter is None:
             return False
-        if event.IsAutoRepeat():
+        if self._window_key_held(event):
             return True  # held down: it acted on the first press
         live = [entry for entry in window_keys.entries(letter)
                 if self._window_key_live(entry)]
@@ -10942,6 +10953,15 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 control.SetFocus()
         elif entry.kind == window_keys.TOGGLE:
             self._run_command("show_tool_activity")
+        elif control is self.reply_claude_btn:
+            # The open chat's, not the session list's row you may be on: the
+            # button's handler takes the selected row when the list has the
+            # focus, as it never did when a click had moved the focus to it.
+            self.on_open_in_claude(info=self._open)
+        elif control is self.continue_btn:
+            self.on_continue_here(source=self._open)
+        elif control is self.attach_btn:
+            self.on_attach_files(return_to=wx.Window.FindFocus())
         else:
             # The button's own handler, as a click would run it, without the
             # click's moving the focus to it.
@@ -10949,6 +10969,41 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             pressed.SetEventObject(control)
             control.GetEventHandler().ProcessEvent(pressed)
         return True
+
+    def _window_key_held(self, event: wx.KeyEvent) -> bool:
+        """Whether this press of a window key is a held key repeating. wxGTK
+        never says so (as Go to Express found, ``_express_key_held``), so on
+        Linux the key is asked after until it's let go; without this, a held
+        Alt+A turned tool activity on and off at the repeat rate."""
+        if event.IsAutoRepeat():
+            return True
+        if self._window_held is not None:
+            # Asked now too, not only by the timer: let go before it noticed,
+            # this is a new press.
+            if self._key_down(self._window_held):
+                return True
+            self._window_held = None
+        if gtk_a11y.IS_LINUX:
+            self._window_held = event.GetKeyCode()
+            self._later(50, self._window_check_held)
+        return False
+
+    def _window_check_held(self):
+        if self._gone():
+            return
+        if self._window_held is not None and self._key_down(self._window_held):
+            self._later(50, self._window_check_held)
+        else:
+            self._window_held = None
+
+    @staticmethod
+    def _key_down(key_code: int) -> bool:
+        """Whether ``key_code`` is down now; False when wx can't tell (under
+        Wayland), so each press counts."""
+        try:
+            return bool(wx.GetKeyState(key_code))
+        except Exception:  # noqa: BLE001 - wx can't tell here: taken as let go
+            return False
 
     def _window_key_live(self, entry) -> bool:
         """Whether ``entry``'s control is there to act on: shown, with every
@@ -10980,8 +11035,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         key = EXPRESS_KEY if self._express_open else self._open.key if self._open else None
         if key in self._list_keys:
             row = self._list_keys.index(key)
-            select_row(self.session_list, row)
+            # GTK's cursor first, which selects the row too: the selection
+            # moving with the cursor still on the old row could have Orca read
+            # that row, with the focus already in the list. Off Linux this
+            # does nothing, and select_row does it all.
             gtk_a11y.set_list_cursor(self.session_list, row)
+            select_row(self.session_list, row)
 
     @staticmethod
     def _is_within(window, panel) -> bool:

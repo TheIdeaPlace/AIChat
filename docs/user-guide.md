@@ -811,6 +811,7 @@ list, on the same chat.
 - **Alt+D** sends and **Alt+P** stops. **Alt+O** is Commands, **Alt+I** is Attach Files (Open in
   Claude in a desktop app chat), **Alt+E** is Continue Here, **Alt+N** is New Session and
   **Alt+R** is Refresh. You stay where you were, and come back there when a dialog closes.
+  After attaching files, you're in the reply box with them.
 - **Alt+A** turns Show tool activity on or off, as Ctrl+T does, and you stay where you were.
 - When a key's control isn't there, such as Alt+Y in a chat you can't reply to here, it says so
   and you stay where you are.

@@ -62,7 +62,7 @@ the **reply box** (Ctrl+3), the **status bar** (Ctrl+9, then Right to the second
 | Alt+D | Stays put | With text in the box: it sends, as Ctrl+Enter. With none: "Type a message first." |
 | Alt+P | Stays put | "Nothing is running." |
 | Alt+O | The command and skill list opens | Its list. Escape: back where you were, not on Commands |
-| Alt+I | The file picker opens | Escape: back where you were, not on Attach Files |
+| Alt+I | The file picker opens | Escape: back where you were, not on Attach Files. Pick a file instead: you're in the reply box, with the Attachments list after it |
 | Alt+E | Stays put | "Continue Here isn't available for this chat." |
 | Alt+A | Stays put | "Tool activity shown in Mine." Again: "Tool activity hidden in Mine." The check box is never focused; Down and Up still move where you were |
 | Alt+N | New Session opens | Escape: back where you were |
@@ -98,6 +98,9 @@ the session list:
 | Alt+I | Stays put | The chat opens in the Claude desktop app (come back with Alt+Tab: you're where you were) |
 | Alt+E | Continue Here opens | Escape: back where you were, not on Continue Here |
 | Alt+L, Alt+M, Alt+A, Alt+N, Alt+R | As in section 2 | As in section 2 |
+
+With the desktop chat still loaded, go to the session list and arrow to another chat's row. Alt+E
+and Alt+I still act on the loaded desktop chat, not on the row you're on.
 
 Then load the terminal chat, if you have one: Alt+I says "Open in Claude isn't available for
 this chat." and the focus stays.
