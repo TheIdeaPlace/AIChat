@@ -1,0 +1,121 @@
+{
+ "title": "Members: Uploader fix",
+ "class": "SingleChoiceDialog",
+ "size": [
+  432,
+  189
+ ],
+ "client": [
+  416,
+  150
+ ],
+ "dpi": [
+  96,
+  96
+ ],
+ "content_scale": 1.0,
+ "controls": [
+  {
+   "class": "StaticText",
+   "name": "staticText",
+   "label": "Go to the whole conversation, or another member's own chat?",
+   "rect": [
+    15,
+    15,
+    330,
+    16
+   ],
+   "best": [
+    330,
+    16
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "ListBox",
+   "name": "Members: Uploader fix",
+   "label": "",
+   "rect": [
+    17,
+    48,
+    386,
+    49
+   ],
+   "best": [
+    386,
+    49
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": [],
+   "items": [
+    "The whole conversation: Uploader fix",
+    "Claude 1: Uploader build (you're here), role: Build the uploader fix",
+    "Claude 2: Uploader review, role: Review each change"
+   ],
+   "selection": 0
+  },
+  {
+   "class": "Button",
+   "name": "button",
+   "label": "OK",
+   "rect": [
+    244,
+    117,
+    75,
+    23
+   ],
+   "best": [
+    75,
+    23
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "Button",
+   "name": "button",
+   "label": "Cancel",
+   "rect": [
+    327,
+    117,
+    75,
+    23
+   ],
+   "best": [
+    75,
+    23
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "StaticLine",
+   "name": "staticLine",
+   "label": "",
+   "rect": [
+    11,
+    106,
+    396,
+    2
+   ],
+   "best": [
+    -1,
+    2
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  }
+ ],
+ "capture": "PrintWindow"
+}
