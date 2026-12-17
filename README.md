@@ -1762,7 +1762,7 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   request ("Claude is retrying: the service is overloaded, attempt 2 of 10."). There's no
   time limit on a turn; Stop (Ctrl+Period) ends it, along with anything it started, such as a
   build. In a Claude, Codex or Copilot chat you hear "Stopping.", then "Fix the build: stopped."
-  The chat stays where it was in the list, its row says "idle: stopped", and it isn't counted as
+  The chat isn't moved to the top of the list or marked as new, its row says "idle: stopped", and it isn't counted as
   needing you. A turn that ends for a reason you didn't ask for (the AI's program closing, a
   charge refused, an error) says the turn failed, and needs you.
 - **Properties** (Alt+Enter, Session menu, or the session's and the message's context menus; Option+Return

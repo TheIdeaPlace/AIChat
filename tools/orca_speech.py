@@ -826,7 +826,7 @@ STEPS = [
     # many of the chats shown need you and are working; nothing about every
     # chat or what's left out. Without one, every chat's counts, as ever.
     Step("F5 with a filter on", ["F5"], trigger="filter-needs", after_trigger=True,
-         expect_dbus=["Showing needs you:", " of ", "working."],
+         expect_dbus=["Showing needs you:", "you, 0 working."],
          refuse=["archived or hidden not shown", "sessions:"]),
     Step("F5 with no filter", ["F5"], trigger="filter-clear", after_trigger=True,
          expect_dbus=["sessions:", "working."], refuse=["Showing"]),

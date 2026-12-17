@@ -901,6 +901,21 @@ def test_a_stopped_chat_reads_idle_stopped_and_isnt_counted_as_needing_you(frame
     assert env["feedback"][-1] == "3 sessions: 1 needs you, 0 working."
 
 
+def test_stopping_background_work_keeps_a_problem_already_said(frame, env, fake_runner):
+    # Claude answered with tools refused while background work kept the turn
+    # open (#161); Stop ends the work, not the problem, so it still needs you.
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    frame.reply_text.SetValue("long job")
+    frame.on_send()
+    session_id = frame._open.cli_session_id
+    frame._said_problems[session_id] = "2 tools were refused"
+    frame.on_stop()
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", stopped_event(session_id))
+    saved = frame.store.get(session_id)
+    assert (saved.state, saved.detail) == (NEEDS_YOU, "2 tools were refused")
+
+
 def test_a_turn_that_dies_without_stop_still_says_it_failed(frame, env, fake_runner):
     # #915: only a Stop you asked for is "stopped". Claude Code ending by
     # itself, or a refusal, still says the turn failed, and needs you.
@@ -16925,9 +16940,11 @@ def test_stopping_a_copilot_chat_gives_back_its_waiting_message(frame, env, monk
         frame.on_stop()
         assert pump(lambda: frame.reply_text.GetValue() == "Then this\n\nTyped later", timeout=COPILOT_WAIT)
         assert pump(lambda: any("back in the message box" in text for text in env["feedback"]))
-        # Built from CANCEL_GRACE_SECONDS, not written out by hand.
-        assert any("within 15 seconds" in text for text in env["feedback"])
+        # As every chat's Stop says (#915), then "stopped" once it has.
+        assert any(text.startswith("Stopping.") for text in env["feedback"])
         assert pump(lambda: _copilot_state(frame).outcome == "interrupted", timeout=COPILOT_WAIT)
+        assert pump(lambda: "Long Copilot: stopped." in env["feedback"])
+        assert not any("turn interrupted" in text for text in env["feedback"])
         assert _received_prompts(env) == ["Long job"]
     finally:
         runtime.close()
@@ -18185,7 +18202,7 @@ def test_stop_again_says_copilot_was_already_asked(frame, env, monkeypatch):
 def test_stop_is_worded_from_what_the_runtime_saw_not_the_windows_state(frame, env, monkeypatch):
     """Kelly's review of #372: the window's state can say Copilot has
     answered when the next waiting message has already started. Stop then
-    cancels it, and says so, with the 15-second warning."""
+    cancels it, and says so ("Stopping.", #915)."""
     from thechatplace.providers.copilot_runtime import CopilotChatState, Stopped
     from thechatplace.sessions import OWN, SessionInfo
     settle(frame)
@@ -18202,8 +18219,8 @@ def test_stop_is_worded_from_what_the_runtime_saw_not_the_windows_state(frame, e
     frame.reply_text.SetValue("")
     frame._stop_codex_owned(info)
     assert pump(lambda: frame.reply_text.GetValue() == "Three")
-    assert pump(lambda: any("within 15 seconds" in t and "1 waiting message is back" in t
-                            for t in env["feedback"]))
+    assert pump(lambda: "Stopping. 1 waiting message is back in the message box, unsent."
+                in env["feedback"])
     assert not any("already answered" in t for t in env["feedback"])
     frame._codex_states.clear()
 

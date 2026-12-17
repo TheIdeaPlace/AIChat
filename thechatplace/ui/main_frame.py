@@ -5043,12 +5043,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 self.session_list.SetSelection(row)
 
     def _sound_claude_turn_end(self, session_id, event, denials, runner, prompt, command_result,
-                               quiet=False):
-        """Mirrors what the turn's end says, and ``_notify_turn_end``'s reasons (#250)."""
+                               quiet=False, stopped=False):
+        """Mirrors what the turn's end says, and ``_notify_turn_end``'s reasons (#250).
+        ``stopped``: the turn's end is the Stop you asked for (#915); a reply
+        or a failure that came as Stop was pressed sounds as what it is."""
         key = self._own_key(session_id)
-        if runner is not None and runner.cancelled and (event.kind == "failed" or event.is_error):
-            # A reply that came in as Stop was pressed (#915) is said, and
-            # sounded, as the reply it is.
+        if stopped:
             self._sound(sound_events.STOPPED, key)
         elif event.kind == "failed" or event.is_error:
             self._sound(sound_events.FAILED, key)
@@ -7411,11 +7411,16 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             if not idle_end:
                 # Offline with no turn running: no turn's end to sound.
                 self._sound_claude_turn_end(session_id, event, denials, runner, prompt,
-                                            command_result, quiet)
+                                            command_result, quiet, stopped=stopped)
             if not quiet:
-                self._notify_turn_end(session_id, title, event, denials, detail,
-                                      stopped=runner is not None and runner.cancelled,
-                                      lost=lost)
+                # No notice for what you stopped, or for a reply that came as
+                # you pressed Stop; a failure that came then is still news
+                # (#915).
+                failed = event.kind == "failed" or event.is_error
+                self._notify_turn_end(
+                    session_id, title, event, denials, detail,
+                    stopped=stopped or (runner is not None and runner.cancelled and not failed),
+                    lost=lost)
             if quiet:
                 pass  # the agent conversation says what happened (#248)
             elif command_result:
@@ -7779,8 +7784,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         waiting on you. Quitting with a turn running isn't that: the chat
         says next time that it was stopped and needs you."""
         if stopped:
-            self._said_problems.pop(session_id, None)
-            return IDLE, STOPPED_DETAIL
+            # A problem Claude's answer already reported (refused tools, an
+            # error) while background work kept the turn open (#161) still
+            # needs you: Stop ended the work, not the problem.
+            said_problem = self._said_problems.pop(session_id, "")
+            return (NEEDS_YOU, said_problem) if said_problem else (IDLE, STOPPED_DETAIL)
         if event.kind == "failed" or event.is_error:
             state, detail = NEEDS_YOU, announce.status_text(event.text or "error", 120)
         elif denials:

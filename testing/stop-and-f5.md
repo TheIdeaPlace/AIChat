@@ -17,9 +17,9 @@ speaks. Write down anything said differently, or not at all, against the step's 
 1. Open your Claude chat. Send `Count slowly from 1 to 200, one number per line.`
 2. While it's answering, press **Ctrl+Period**. You hear "Stopping.", then
    "<chat title>: stopped." You never hear "the turn failed".
-3. Press **Ctrl+1** to go to the session list. The chat's row is where it was before you
-   pressed Stop (it hasn't jumped to the top), and it reads "<title>, Claude, …, idle: stopped,
-   …". It doesn't say "needs you".
+3. Press **Ctrl+1** to go to the session list. The chat's row hasn't jumped to the top (with
+   the default sort it's among the idle chats now, by when you sent the message), and it reads
+   "<title>, Claude, …, idle: stopped, …". It doesn't say "needs you" or "new reply".
 4. Press **F5**. The needs-you count is what it was in "Before you start", step 3: the stopped
    chat isn't counted.
 5. Send another message in the same chat and let it finish. Its row now says "idle" with no
@@ -30,10 +30,11 @@ speaks. Write down anything said differently, or not at all, against the step's 
 6. Open your Codex chat. Send the same counting message, and while it's answering press
    **Ctrl+Period**. You hear "Stopping.", then "<chat title>: stopped." You don't hear "Codex
    turn interrupted", or the part of the answer it had written.
-7. In the session list, its row reads "idle: stopped" and is where it was.
+7. In the session list, its row reads "idle: stopped", and it hasn't jumped to the top.
 8. Do the same in your Copilot chat. If you sent a second message while it was answering, the
    first thing you hear is "Stopping. 1 waiting message is back in the message box, unsent.",
-   then "<chat title>: stopped."
+   then "<chat title>: stopped." Its row reads "idle: stopped" too; if it still says
+   "working" after a few seconds, write that down.
 
 ## A turn that ends without Stop still says it failed (#915)
 

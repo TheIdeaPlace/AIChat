@@ -163,6 +163,16 @@ def test_stopping_is_stopped_and_not_failed(frame, env):
     assert env["sounds"] == [se.STOPPED]
 
 
+def test_a_failure_that_comes_as_stop_is_pressed_sounds_failed(frame, env):
+    # The runner was cancelled, but the turn ended with an error of its own
+    # (not the Stop's event): said as a failure, so it sounds as one (#915).
+    running(frame)
+    frame._runners["own-1"].cancelled = True
+    turn(frame, TurnEvent("failed", text="Your Claude API key has no credit left.",
+                          is_error=True))
+    assert env["sounds"] == [se.FAILED]
+
+
 def test_a_reply_that_beats_stop_sounds_as_a_reply(frame, env):
     # Stop pressed as Claude finished: the reply came first, and it's said as
     # one (#915), so it sounds as one.
@@ -494,7 +504,10 @@ def test_a_codex_stop_you_asked_for_says_stopped_and_stays_put(frame, env):
     frame._sound_note_stop("codex:cdx-1")
     frame._on_codex_update(codex("idle", "interrupted",
                                  replies=(("r1", "Half an answer."),)))
-    assert env["spoken"][-1] == "Codex one: stopped."
+    # Said after what's being said (queued), so it's in feedback.
+    assert "Codex one: stopped." in env["feedback"]
+    assert not any("Half an answer" in t or "interrupted" in t
+                   for t in env["feedback"] + env["spoken"])
     saved = frame.store.get("cdx-1", provider="codex")
     assert (saved.state, saved.detail) == ("idle", "stopped")
     assert saved.last_activity_ms == 5 and not saved.unread
@@ -508,7 +521,8 @@ def test_a_codex_turn_interrupted_without_stop_still_says_so(frame, env):
     # news, so the chat moves up.
     frame.store.update("cdx-1", provider="codex", last_activity_ms=5)
     frame._on_codex_update(codex("idle", "interrupted"))
-    assert env["spoken"][-1] == "Codex one: Codex turn interrupted."
+    assert "Codex one: Codex turn interrupted." in env["feedback"]
+    assert not any(t.endswith(": stopped.") for t in env["feedback"])
     saved = frame.store.get("cdx-1", provider="codex")
     assert saved.detail == "" and saved.last_activity_ms > 5
 
@@ -517,7 +531,8 @@ def test_a_codex_turn_that_fails_after_stop_still_says_it_failed(frame, env):
     # Stop pressed, but the turn failed rather than being interrupted.
     frame._sound_note_stop("codex:cdx-1")
     frame._on_codex_update(codex("idle", "failed"))
-    assert env["spoken"][-1] == "Codex one: Codex turn failed."
+    assert "Codex one: Codex turn failed." in env["feedback"]
+    assert env["sounds"] == [se.FAILED]
     assert frame.store.get("cdx-1", provider="codex").detail == ""
 
 

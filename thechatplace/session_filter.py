@@ -415,7 +415,7 @@ def said(flt: SessionFilter, context: Context, shown: int, matching: str = "",
     nothing = next((p for p in parts + [show] if p.startswith("nothing checked")), "")
     total = f"{len(context.sessions)} chat{'s' if len(context.sessions) != 1 else ''}"
     if nothing:
-        return f"Nothing to show: {nothing}. 0 of {total}."
+        return f"Nothing to show: {nothing}. 0 of {len(context.sessions) if brief else total}."
     rest = left_out(context.sessions, flt)
     if not parts and not show:
         parts, rest = ["all chats except archived and hidden"], ""

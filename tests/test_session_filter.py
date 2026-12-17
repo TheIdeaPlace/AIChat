@@ -206,6 +206,9 @@ def test_f5s_brief_line_has_one_total_and_nothing_left_out():
         f'Showing Codex, matching "fix": 2 of {total}.')
     assert sf.said(sf.DEFAULT, CONTEXT, 1, matching="fix", brief=True) == (
         f'Showing all chats except archived and hidden, matching "fix": 1 of {total}.')
+    nothing = sf.DEFAULT.with_cleared(sf.AI, {"claude", "codex", "copilot"})
+    assert sf.said(nothing, CONTEXT, 0, brief=True) == (
+        f"Nothing to show: nothing checked under AI. 0 of {total}.")
     # Not brief, as a filter is chosen: unchanged.
     assert sf.said(codex, CONTEXT, 2).endswith("archived or hidden not shown.")
 
