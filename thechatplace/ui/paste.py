@@ -45,8 +45,11 @@ def paste_console_as_code(box: wx.TextCtrl, feedback) -> bool:
     box.Replace(start, end, inserted)
     # Below the closing fence, past the line break that ends it, whether it
     # was there already or just added: typing on the fence's line would
-    # spoil it, and the block would run on to the end of the message.
-    box.SetInsertionPoint(start + len(inserted) + (1 if after.startswith("\n") else 0))
+    # spoil it, and the block would run on to the end of the message. From
+    # where the box left the caret, in its own positions: Windows' rich box
+    # and a Mac's count an emoji as two, not one as Python does.
+    if after.startswith("\n"):
+        box.SetInsertionPoint(box.GetInsertionPoint() + 1)
     lines = console_paste.line_count(block)
     feedback(f"Pasted console output as a code block, {lines} line{'s' if lines != 1 else ''}.")
     return True

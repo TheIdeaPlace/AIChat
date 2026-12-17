@@ -76,8 +76,15 @@ class _Box:
         return len(self.text)
 
     def Replace(self, start, end, value):
+        # As wx's box does: the caret ends after what went in, counted as the
+        # box counts (Windows' rich box and a Mac's count UTF-16 units).
         self.edits.append("Replace")
         self.text = self.text[:start] + value + self.text[end:]
+        at = start + len(value.encode("utf-16-le")) // 2
+        self.selection = (at, at)
+
+    def GetInsertionPoint(self):
+        return self.selection[0]
 
     def Remove(self, start, end):
         self.edits.append("Remove")
@@ -168,3 +175,33 @@ def test_pasting_inside_a_code_block_you_typed_pastes_as_it_is(monkeypatch):
     box = _Box("```\nmy code\n\n```", 13)
     assert not paste.paste_console_as_code(box, lambda _said: None)
     assert box.edits == []
+
+
+def test_the_caret_ends_below_the_block_with_emoji_in_it(monkeypatch):
+    """Positions are the box's own (an emoji is two there), not Python's."""
+    box = _Box("abc\ndef", 3)
+    _paste(monkeypatch, box, "PS C:\\work> npm run build\n\U0001F4E6 done\n\U0001F680 shipped")
+    after_fence = box.text.index("```\ndef") + 4
+    emoji = 2  # two characters outside the BMP: one place further each in the box
+    assert box.selection[0] == after_fence + emoji
+
+
+@pytest.mark.parametrize("draft, caret_after", [
+    ("- step\n    ```python\n    x = 1\n", "x = 1\n"),   # a block in a list item
+    ("Run this: ```python\nx = 1\n", "x = 1\n"),        # a fence after text
+])
+def test_pasting_inside_any_block_the_app_reads_as_open_pastes_as_it_is(monkeypatch, draft, caret_after):
+    pytest.importorskip("wx")
+    from thechatplace.ui import paste
+    monkeypatch.setattr(paste, "clipboard_text", lambda: "C:\\work>dir /b\nnotes.txt")
+    box = _Box(draft, draft.index(caret_after) + len(caret_after))
+    assert not paste.paste_console_as_code(box, lambda _said: None)
+    assert box.edits == []
+
+
+@pytest.mark.parametrize("text", [
+    "C:\\old\\a.txt => D:\\new\\a.txt\nplease move it",
+    "PS ~ is home, PS / is root> right?\nok",
+])
+def test_arrows_and_ps_notes_are_left_alone(text):
+    assert not is_console(text)

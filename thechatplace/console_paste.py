@@ -23,8 +23,10 @@ LANGUAGE = "console"
 #: Command Prompt's ">" ends the path, and what's typed after it is a
 #: command, never a number ("size>2GB").
 _PROMPT = re.compile(
-    r"^(?:PS (?:[A-Za-z]:\\|[A-Za-z]{2,}:\\|/|~|\\\\)[^\n<>|\"]{0,260}>"  # PowerShell: PS C:\dev>
-    r"|[A-Za-z]:\\[^\n<>|\"*?]{0,260}(?<![ -])>(?!\d)"  # Command Prompt: C:\dev>, not "x -> y"
+    # PowerShell: PS C:\dev>, PS ~/work>; a path goes on from its root
+    # without a space ("PS ~ is home" is prose).
+    r"^(?:PS (?:[A-Za-z]:\\|[A-Za-z]{2,}:\\|/|~|\\\\)(?:[^\s<>|\"][^\n<>|\"]{0,259})?>"
+    r"|[A-Za-z]:\\[^\n<>|\"*?]{0,260}(?<![ =-])>(?!\d)"  # Command Prompt: C:\dev>, not "->" or "=>"
     r"|[\w.-]+@[\w.-]+:[^\s$#]*[$#](?: |$)"       # bash: me@host:~/dev$
     r"|[\w.-]+@[\w.-]+ [^\s%]+ %(?: |$))")        # zsh on a Mac: me@host dev %
 _ERROR = re.compile(
@@ -40,19 +42,12 @@ _FENCE = re.compile(r"^ {0,3}(?:> ?)*(`{3,}|~{3,}(?![^\n]*\^))")
 
 def inside_fence(text: str) -> bool:
     """Whether the end of ``text`` is inside a code block it opened and
-    didn't close: a fence pasted there would close that block early."""
-    open_fence = ""
-    for line in (text or "").replace("\r\n", "\n").replace("\r", "\n").split("\n"):
-        match = _FENCE.match(line)
-        if not match:
-            continue
-        fence = match.group(1)
-        if not open_fence:
-            open_fence = fence
-        elif (fence[0] == open_fence[0] and len(fence) >= len(open_fence)
-              and not line.strip().lstrip("> ")[len(fence):].strip()):
-            open_fence = ""  # a closing fence has nothing after it
-    return bool(open_fence)
+    didn't close, read as the app reads code blocks everywhere else
+    (codeblocks): a fence pasted there would close that block early."""
+    from .codeblocks import ends_in_open_block
+    return ends_in_open_block(text)
+
+
 #: A console pads each line to the window's width: this many spaces at least.
 _PADDING = re.compile(r"\S {20,}$")
 
