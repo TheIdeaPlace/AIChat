@@ -585,10 +585,16 @@ Measured for bld05 in the test VM (NVDA 2026.2, five runs each, all alike):
   dropped. NVDA kept the gone row's object, which then failed (say-line "blank"). The plain list box's
   rows are simple children, so its report was read. bld01's finding (rows going above yours needed a
   report at the new child id, or the next Down was dropped) is the same cause.
-- **The fix** (`accessible.ListAccessible.GetChild`): backing 2's rows are Windows' own child ids, as on
-  backing 1. accFocus answers the focused row's child id, so NVDA still goes on to the row when it's told
-  the list has focus. A row's name is its text as last given, so say-line stays right while a change is
-  held. No extra reports. Measured: NVDA reads the new row once and say-line reads it, 5 of 5.
+- **The fix** (`accessible.ListAccessible.GetChild`): accChild no longer hands out row objects, so the
+  rows NVDA takes from focus reports are Windows' own simple child ids, as on backing 1. accFocus still
+  answers the focused row as an object (#800: NVDA reads the row after a menu closes). A row's name, asked
+  by child id, is its text as last given, so say-line stays right while a change is held. No extra
+  reports. Backing 2 keeps its name; its rows are objects only where accFocus answers.
+- **Tried first:** accFocus answering the row's child id too. NVDA then followed it from the list's
+  focus report and took the list box's own report on the row as well: your row was read twice on Tab
+  into the list (step 9) and after the Columns dialog (step 13), as on Windows' own list box.
+- **Measured on the fix (NVDA, the test VM):** your chat going, read once and say-line reads the new
+  row, 5 of 5; guide steps 1 to 25 word for word as bld04; step 26 now as the guide says.
 
 ## Recommendation (as made before the decision)
 

@@ -573,7 +573,7 @@ def _delete_connection():
     c._runtime_lock, c._lock, c._closed = threading.Lock(), threading.Lock(), False
     c._runtime_threads, c._pending, c._next_id, c._initialized = {}, {}, 0, True
     c._outgoing, c._timeout, c._failure = queue.Queue(), 5, None
-    c._abandoned, c._abandoned_before = set(), 0
+    # Late answers are told by id alone (#910): nothing more to set up.
     c.request = lambda method, params: {'account': {'type': 'chatgpt'}, 'requiresOpenaiAuth': True}
     return c
 
@@ -1385,7 +1385,7 @@ def test_the_connection_notes_an_unknown_method_without_keeping_codexs_words():
     from thechatplace.providers.codex_rpc import ReadOnlyCodexConnection, _Pending
     connection = object.__new__(ReadOnlyCodexConnection)
     connection._lock, connection._closed = threading.Lock(), False
-    connection._abandoned, connection._abandoned_before = set(), 0
+    connection._next_id = 1
 
     def answer(error):
         pending = _Pending()
@@ -1406,7 +1406,7 @@ def test_the_connection_notes_which_thread_codex_says_is_missing():
     from thechatplace.providers.codex_rpc import ReadOnlyCodexConnection, _Pending, missing_thread
     connection = object.__new__(ReadOnlyCodexConnection)
     connection._lock, connection._closed = threading.Lock(), False
-    connection._abandoned, connection._abandoned_before = set(), 0
+    connection._next_id = 1
 
     def answer(error):
         pending = _Pending()

@@ -11,10 +11,14 @@ wxPython==4.3.2; sys_platform != "linux"
 # fails (#328), or since 4.4.0, on x86_64, PyPI's own wheel in place of the distribution's.
 wxPython>=4.2; sys_platform == "linux"
 # Shared with GHManage: how Changed Files marks each changed line (difftext, #174). Also the
-# sound player (#250), whose WAV files are copied to thechatplace/assets/sounds.
-# A commit of TheIdeaPlace/app-kit's main, so builds don't move under us; an archive, so
-# no builder needs git.
-theideaplace-appkit @ https://github.com/TheIdeaPlace/app-kit/archive/9a23a6312068c71f0a4371c1ea80b9a20b81fdc6.zip#subdirectory=python
+# sound player (#250), whose WAV files are copied to thechatplace/assets/sounds, and, shared
+# with Image Description Toolkit, finding and running claude and codex (cli_agents and
+# codex_app_server, #910).
+# The commit TheIdeaPlace/app-kit's tag python-v0.5.0 points to, so builds don't move under
+# us even if a tag is moved; an archive, so no builder needs git. Moving this pin is a safety
+# change (see CLAUDE.md): test_appkit_cli_agents.py's full-list test must pass, and app-kit's
+# diff gets a review.
+theideaplace-appkit @ https://github.com/TheIdeaPlace/app-kit/archive/36351a1350082812f9dcb3d0a950390538e75e07.zip#subdirectory=python
 # Full messages as formatted pages (rendering.py, issue #190).
 markdown==3.11.4
 # Automatic updates (installed copies only; a source run ignores it).
