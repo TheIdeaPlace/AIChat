@@ -73,14 +73,6 @@ def places(frame):
 
 
 @windows_and_linux
-def test_diagnose_held_state_of_made_up_keys(frame):
-    """Temporary (#795): which of the held-key checks varies on Linux CI."""
-    repeats = [wx.KeyEvent(wx.wxEVT_CHAR_HOOK).IsAutoRepeat() for _ in range(500)]
-    down = {chr(c): bool(wx.GetKeyState(c)) for c in range(ord("A"), ord("Z") + 1)}
-    assert not any(repeats) and not any(down.values()), (sum(repeats), down)
-
-
-@windows_and_linux
 def test_the_table_is_the_labels(frame):
     """Each letter is its control's own, so a screen reader is given the
     same key as its shortcut, and every labelled control in the window is
@@ -239,7 +231,10 @@ def test_shift_with_it_only_where_windows_takes_it(frame, env, monkeypatch, seen
 
 @windows_and_linux
 def test_a_held_key_acts_once(frame, env, monkeypatch, seen):
+    """Windows says a key is repeating; Linux is the test below."""
+    from thechatplace.ui import gtk_a11y
     open_chat(frame, "Blocked one")
+    monkeypatch.setattr(gtk_a11y, "IS_LINUX", False)
     monkeypatch.setattr(wx.KeyEvent, "IsAutoRepeat", lambda self: True)
     seen.clear()
     env["feedback"].clear()
@@ -273,6 +268,12 @@ def test_a_held_key_acts_once_on_linux_where_wxgtk_never_says_it_repeats(
     down["yes"] = False
     assert alt(frame, monkeypatch, frame.chat_list, "a")
     assert frame.activity_check.GetValue() is (not before)
+    # wxGTK's repeat flag isn't asked: a first press that says it repeats
+    # (as made-up ones on CI now and then did) still acts.
+    frame._window_held = None
+    monkeypatch.setattr(wx.KeyEvent, "IsAutoRepeat", lambda self: True)
+    assert alt(frame, monkeypatch, frame.chat_list, "a")
+    assert frame.activity_check.GetValue() is before
 
 
 @windows_and_linux

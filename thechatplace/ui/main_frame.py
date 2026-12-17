@@ -10974,8 +10974,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         """Whether this press of a window key is a held key repeating. wxGTK
         never says so (as Go to Express found, ``_express_key_held``), so on
         Linux the key is asked after until it's let go; without this, a held
-        Alt+A turned tool activity on and off at the repeat rate."""
-        if event.IsAutoRepeat():
+        Alt+A turned tool activity on and off at the repeat rate. Nor is
+        IsAutoRepeat asked there: its flag is never set by wxGTK, and on CI
+        a first press now and then came back as a repeat and did nothing."""
+        if not gtk_a11y.IS_LINUX and event.IsAutoRepeat():
             return True
         if self._window_held is not None:
             # Asked now too, not only by the timer: let go before it noticed,
