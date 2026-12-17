@@ -80,6 +80,12 @@ baselines and `testing/visual/descriptions.md` need that change accepted. Run th
 using `tools/ui_review_prompt.md`. Record the result without accepting pictures
 that have not been reviewed.
 
-These VM checks and picture reviews were not performed in the implementation
-session: `vmtest` was unavailable. Cross-platform hidden-window tests and the Orca
-Members keyboard steps run in pull-request CI.
+Run on 2026-12-17 in the Windows test VM, on the probe's two-Claude conversation.
+With NVDA, Location and going back steps 1 to 6, 8 and 9 passed (9 with the
+conversation's own row highlighted, where Members lists the conversation's
+members), and so did Model and effort steps 1, 2, 4 and 5. Every typed phrase
+arrived in the reply box. The same keys and typing passed under JAWS; its speech
+couldn't be read in that VM. Not run by hand: Location steps 7 and 10, and Model
+and effort steps 3, 6 and 7 (Codex and Copilot members, a running turn, a
+hand-off, a removed chat), which the hidden-window tests cover. The pictures were
+reviewed and accepted.
