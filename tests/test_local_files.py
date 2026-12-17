@@ -24,8 +24,10 @@ from thechatplace.transcript import ASSISTANT, ChatMessage
     ('file:///C:/x/my%20notes.txt.', r'C:\x\my notes.txt', False),
     ('file:C:/x/notes.txt', r'C:\x\notes.txt', False),
     ('file://server/share/my%20notes.txt', r'\\server\share\my notes.txt', False),
-    (r'`C:\my folder\notes.txt`', r'C:\my folder\notes.txt', True),
-    (r'``C:\my folder\notes.txt``', r'C:\my folder\notes.txt', True),
+    # Spaces in inline code: a link only when it's on this computer (#253),
+    # in test_a_full_path_with_spaces_that_is_on_this_computer_is_a_link.
+    (r'`C:\x\notes.txt`', r'C:\x\notes.txt', True),
+    (r'``C:\x\notes.txt``', r'C:\x\notes.txt', True),
     (r'<C:\my folder\notes.txt>', r'C:\my folder\notes.txt', False),
     ('"C:\\my folder\\notes.txt".', r'C:\my folder\notes.txt', False),
     ("'C:\\my folder\\notes.txt'", r'C:\my folder\notes.txt', False),
@@ -89,10 +91,41 @@ def test_files_in_inline_code_are_still_references(tmp_path):
         str(tmp_path / 'tools' / 'build.bat'), str(tmp_path / 'bin' / 'app.exe')]
 
 
-@windows_paths
-def test_absolute_paths_in_inline_code_keep_their_spaces():
-    path = r'C:\Program Files\Tool\tool.exe'
-    assert links_in_text(f'`{path}`')[0][0] == path
+@pytest.fixture(autouse=True)
+def _fresh_folder_checks():
+    """Each test sees the disk as it is, not as an earlier one left it."""
+    from thechatplace import platform_paths
+    platform_paths.forget_files_in_folders()
+    yield
+    platform_paths.forget_files_in_folders()
+
+
+@pytest.mark.parametrize('name', [
+    'Program Files/Tool/tool.exe', 'Docs/Budget - 2026.xlsx', 'Notes -draft.txt',
+    'example.com backup/index.html', 'Application Support',
+])
+def test_a_full_path_with_spaces_that_is_on_this_computer_is_a_link(name, tmp_path):
+    """Spaces in inline code make it a link only when that file or folder is
+    there to open: a dash, ".com" or no extension at all changes nothing."""
+    path = tmp_path / name
+    if '.' in path.name:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('x', encoding='utf-8')
+    else:
+        path.mkdir(parents=True)
+    assert [p for p, _, _ in links_in_text(f'See `{path}`.')] == [str(path)]
+
+
+@pytest.mark.parametrize('name', ['Program Files/Tool/tool.exe', 'Docs/Budget - 2026.xlsx'])
+def test_a_full_path_with_spaces_that_isnt_here_stays_code(name, tmp_path):
+    """Not on this computer, it can't be told from a command, so it stays
+    code rather than a "File not found" link."""
+    assert links_in_text(f'See `{tmp_path / name}`.') == []
+
+
+def test_a_full_path_without_spaces_is_a_link_whether_or_not_it_is_here(tmp_path):
+    path = tmp_path / 'tool' / 'missing.exe'
+    assert [p for p, _, _ in links_in_text(f'See `{path}`.')] == [str(path)]
 
 
 @pytest.mark.parametrize('code', [
@@ -117,27 +150,21 @@ def test_a_command_starting_with_a_full_program_path_stays_code(code):
     assert links_in_text(f'Run `{code}` now.') == []
 
 
-@pytest.mark.parametrize('code', ['/usr/bin/git status', '/model opus', '/review 123'])
+@pytest.mark.parametrize('code', [
+    '/usr/bin/git status', '/model opus', '/review 123', '/usr/bin/python3 script.py',
+    '/bin/bash build.sh', '/review src/main.py',
+])
 def test_a_posix_program_or_slash_command_with_words_stays_code(code, tmp_path):
-    """A full path ending without a file extension, followed by words, is a
-    program run with arguments, or a slash command, not a file."""
+    """A program run with arguments, or a slash command, isn't a file."""
     assert links_in_text(f'Run `{code}` now.', str(tmp_path)) == []
 
 
-@pytest.mark.parametrize('path', [
-    pytest.param(r'C:\Users\me\Docs\Budget - 2026.xlsx', marks=windows_paths),
-    '/Users/me/Report - Final.pdf',
-])
-def test_a_full_path_with_a_dash_in_its_name_is_still_a_file(path):
-    """A lone '-' is part of a file name, not an option."""
-    assert [p for p, _, _ in links_in_text(f'See `{path}`.')] == [path]
-
-
-@pytest.mark.parametrize('code', ['./build.sh', '.\\setup.ps1'])
+@pytest.mark.parametrize('code', ['./build.sh', '.\\setup.ps1', './scripts/build.sh'])
 def test_a_script_run_from_the_folder_is_a_program_named_on_its_own(code, tmp_path):
     """`./build.sh` is how a script is run: code, unless it's in the folder."""
     assert links_in_text(f'Run `{code}` now.', str(tmp_path)) == []
     from thechatplace import platform_paths
+    (tmp_path / code[2:]).parent.mkdir(parents=True, exist_ok=True)
     (tmp_path / code[2:]).write_text('x', encoding='utf-8')
     platform_paths.forget_files_in_folders()  # found again only after a few seconds otherwise
     assert [p for p, _, _ in links_in_text(f'Run `{code}` now.', str(tmp_path))] == [
@@ -148,13 +175,21 @@ def test_the_folder_check_lives_in_platform_paths_and_is_remembered(tmp_path, mo
     """One look at the disk for a name, however often the page is drawn."""
     from thechatplace import platform_paths
     looks = []
-    real = platform_paths.os.path.isfile
-    monkeypatch.setattr(platform_paths.os.path, 'isfile',
+    real = platform_paths.os.path.exists
+    monkeypatch.setattr(platform_paths.os.path, 'exists',
                         lambda path: looks.append(path) or real(path))
     platform_paths.forget_files_in_folders()
     for _ in range(3):
         links_in_text('Open `My Notes.txt` now.', str(tmp_path))
     assert len(looks) == 1
+
+
+def _never_looked(monkeypatch):
+    from thechatplace import platform_paths
+
+    def touched(path):
+        raise AssertionError('looked in a network folder')
+    monkeypatch.setattr(platform_paths.os.path, 'exists', touched)
 
 
 @windows_paths
@@ -163,12 +198,31 @@ def test_a_folder_on_a_mapped_network_drive_is_never_looked_in(monkeypatch):
     network timeout: a mapped drive is treated as the network it is."""
     from thechatplace import platform_paths
     monkeypatch.setattr(platform_paths, '_drive_is_remote', lambda drive: drive.upper() == 'Z:')
-
-    def touched(path):
-        raise AssertionError('looked in a network folder')
-    monkeypatch.setattr(platform_paths.os.path, 'isfile', touched)
-    platform_paths.forget_files_in_folders()
+    _never_looked(monkeypatch)
     assert links_in_text('Open `My Notes.txt` now.', 'Z:\\work') == []
+
+
+@pytest.mark.parametrize('folder', ['/Volumes/NAS/project', '/mnt/share', '/media/me/usb', '/net/server/x'])
+def test_a_folder_on_a_mounted_network_share_is_never_looked_in(monkeypatch, folder):
+    """On a Mac and Linux a share is mounted under one of these: a server
+    that's gone would hold the window just the same."""
+    _never_looked(monkeypatch)
+    assert links_in_text('Open `My Notes.txt` now.', folder) == []
+
+
+@windows_paths
+def test_a_drive_mapped_later_is_noticed(monkeypatch):
+    """A drive letter's type is asked again after a while: one mapped to a
+    server since it was first checked is then treated as the network."""
+    from thechatplace import platform_paths
+    kinds = iter([3, 4])  # DRIVE_FIXED, then DRIVE_REMOTE once it's mapped
+    monkeypatch.setattr(platform_paths, '_drive_type', lambda root: next(kinds))
+    platform_paths._REMOTE_DRIVES.clear()
+    clock = [1000.0]
+    monkeypatch.setattr(platform_paths, '_now', lambda: clock[0])
+    assert not platform_paths._drive_is_remote('Q:')
+    clock[0] += platform_paths._DRIVE_TYPE_SECONDS + 1
+    assert platform_paths._drive_is_remote('Q:')
 
 
 @pytest.mark.parametrize('name', ['My Notes.txt', 'docs/My Report.docx', 'deploy.sh'])
@@ -361,7 +415,9 @@ def test_formatted_file_links_keep_text_and_accessible_state(tmp_path, wrap):
 @windows_paths
 def test_formatted_windows_path_keeps_backslashes_and_space():
     path = r'C:\folder with spaces\_notes.txt'
-    page = message_page('Reply', f'`{path}`')
+    # In angle brackets: in inline code, a path with spaces that isn't on
+    # this computer stays code (#253).
+    page = message_page('Reply', f'<{path}>')
     assert f'>{path}</a>' in page and f'href="{file_url(path)}"' in page
     assert 'not found' in page
 

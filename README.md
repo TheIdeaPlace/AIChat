@@ -318,12 +318,13 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   file: URLs, bare or inside inline code, quotes, angle brackets or Markdown links. Paths with
   spaces need one of those delimiters. A `:12` line number means the file itself. Clear relative
   file references, such as `[main.py](src/main.py)`, use the session's working folder when known.
-  A command in inline code, such as `winget install Kitware.CMake`, stays code, and so does a
-  path among its words, as in `pip install -r requirements/dev.txt`. A program named on its own,
-  such as `app.exe`, stays code too. Inline code is a file only if a file of that name is in the
-  session's folder, even with spaces, such as `My Notes.txt`. A full path is a file, spaces and
-  all (`C:\Program Files\Tool\tool.exe`), unless an option or more words follow it
-  (`C:\Tools\app.exe --help`).
+  Inline code with a space in it is a file only if that file or folder is on this computer,
+  such as `My Notes.txt` in the session's folder or `C:\Program Files\Tool`. Otherwise it can't
+  be told from a command, such as `winget install Kitware.CMake`, so it stays code, and so does
+  any path among its words. A program named on its own, such as `app.exe` or `./build.sh`,
+  stays code too, unless it's in the session's folder. A full path with no space, such as
+  `C:\Tools\app.exe`, is always a file. Folders on another computer, including mapped drives
+  and network shares, aren't looked in.
   **Open** opens an existing safe file in its default app. **Open containing folder** selects
   it in File Explorer or Finder (on Linux, the file manager or its folder). A folder offers
   **Open folder** and Copy. Executable, script and shortcut types offer folder access and Copy;

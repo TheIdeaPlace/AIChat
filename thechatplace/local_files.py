@@ -157,47 +157,38 @@ def _run_by_name(word: str) -> bool:
     return ntpath.splitext(word.rstrip(' .'))[1].lower() in RUN_BY_NAME_SUFFIXES
 
 
-def _in_folder(value: str, cwd: str) -> bool:
-    """Whether ``value`` is a file in the chat's folder (platform_paths
-    looks, never on another computer, and remembers it a few seconds)."""
-    if not cwd or network_path(cwd):
+def _exists_here(value: str, cwd: str) -> bool:
+    """Whether ``value`` (a full path, or one in the chat's folder) is a file
+    or folder on this computer. platform_paths looks, never on another
+    computer, and remembers the answer a few seconds."""
+    path = local_path(value, cwd)
+    if not path:
         return False
     from . import platform_paths
-    return platform_paths.file_in_folder(local_path(value, cwd))
-
-
-#: An option: -x, --name, or a Windows switch such as /S or /quiet. A lone
-#: "-" isn't one: it's part of a name ("Budget - 2026.xlsx").
-_OPTION = re.compile(r"--?[A-Za-z?][\w=:.-]*|/[A-Za-z?][\w:-]{0,15}")
+    return platform_paths.exists_here(path)
 
 
 def inline_command(value: str, cwd: str = '') -> bool:
     """Whether inline code is a command, and so stays code, whole, rather
     than a file reference.
 
-    An absolute path (or a file:// one) is a reference, spaces and all
-    (`C:\\Program Files\\Tool\\tool.exe`, `Budget - 2026.xlsx`), unless more
-    words follow that make it a command: an option (`/usr/bin/python3 -m pip`,
-    `tool.exe /S`), a program along the path (`...\\git.exe status`), or a
-    path ending without an extension (`/usr/bin/git status`, `/model opus`).
-    Anything else with a space (`winget install Kitware.CMake`, whose ".CMake"
-    looked like an extension) or a program named on its own (`directcut-rs.exe`,
-    `./build.sh`) is a command unless that file is in the chat's folder
-    (`My Notes.txt`, `deploy.sh`), where it's a file to reveal or copy."""
+    Inline code with a space is a reference only when that file or folder is
+    on this computer (`My Notes.txt`, `C:\\Program Files\\Tool`); otherwise it
+    can't be told from a command (`winget install Kitware.CMake`, whose
+    ".CMake" looked like an extension; `/usr/bin/python3 script.py`;
+    `/model opus`), so it stays code. So does a program named on its own
+    (`directcut-rs.exe`, `./build.sh`, `./scripts/build.sh`) unless it's
+    there. A file:// address, or one word that's a path, is a reference."""
     value = value.strip()
     if value.lower().startswith('file:'):
         return False
-    words = value.split()
-    if WINDOWS_ABSOLUTE.match(value) or value.startswith('/'):
-        if len(words) < 2:
-            return False
-        last = re.split(r'[/\\]', _LINE.sub('', value))[-1]
-        return (any(_OPTION.fullmatch(word) for word in words[1:])
-                or any(_run_by_name(' '.join(words[:i])) for i in range(1, len(words)))
-                or not ntpath.splitext(last)[1])
-    name = re.sub(r'^\.[/\\]', '', _LINE.sub('', value))
-    if len(words) > 1 or ('/' not in name and '\\' not in name and _run_by_name(name)):
-        return not _in_folder(value, cwd)
+    name = _LINE.sub('', value)
+    if len(value.split()) > 1:
+        return not _exists_here(value, cwd)
+    absolute = bool(WINDOWS_ABSOLUTE.match(name)) or name.startswith('/')
+    run_here = re.match(r'^\.[/\\]', name) or ('/' not in name and '\\' not in name)
+    if not absolute and run_here and _run_by_name(name):
+        return not _exists_here(value, cwd)
     return False
 
 

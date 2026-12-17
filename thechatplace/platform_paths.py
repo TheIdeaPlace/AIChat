@@ -1317,42 +1317,62 @@ def local_file_status(value: str, *, quick: bool = False):
 _FILES_IN_FOLDERS = {}
 _FILES_IN_FOLDERS_SECONDS = 10.0
 _FILES_IN_FOLDERS_LIMIT = 2048
+#: Each drive letter's type, asked again after a minute: a letter mapped to
+#: a server since it was first asked is then known as the network it is.
 _REMOTE_DRIVES = {}
+_DRIVE_TYPE_SECONDS = 60.0
+#: Where a Mac and Linux mount network shares (and removable drives): a
+#: share whose server is gone holds a call for the OS's network timeout.
+_POSIX_MOUNTS = ('/Volumes/', '/mnt/', '/media/', '/net/', '/run/user/', '/afs/')
+
+
+def _now() -> float:
+    import time
+    return time.monotonic()
+
+
+def _drive_type(root: str) -> int:
+    import ctypes
+    return ctypes.windll.kernel32.GetDriveTypeW(root)
 
 
 def _drive_is_remote(drive: str) -> bool:
     """Whether a Windows drive letter is mapped to another computer, which
-    can hold a call for the OS's network timeout. Asked once per drive."""
+    can hold a call for the OS's network timeout."""
     if sys.platform != 'win32':
         return False
     key = drive.upper()
-    if key not in _REMOTE_DRIVES:
+    known = _REMOTE_DRIVES.get(key)
+    now = _now()
+    if known is None or now - known[1] >= _DRIVE_TYPE_SECONDS:
         try:
-            import ctypes
-            _REMOTE_DRIVES[key] = ctypes.windll.kernel32.GetDriveTypeW(key + '\\') == 4  # DRIVE_REMOTE
+            remote = _drive_type(key + '\\') == 4  # DRIVE_REMOTE
         except (AttributeError, OSError):
-            _REMOTE_DRIVES[key] = True  # not known: treated as a network drive
-    return _REMOTE_DRIVES[key]
+            remote = True  # not known: treated as a network drive
+        known = _REMOTE_DRIVES[key] = (remote, now)
+    return known[0]
 
 
-def file_in_folder(path: str) -> bool:
-    """Whether ``path`` (in a chat's folder) is a file, for telling inline
-    code that names one from a command (#253). Never on another computer,
-    a \\\\server path or a mapped drive, as listing and drawing a page don't
-    touch the network; remembered for a few seconds."""
+def exists_here(path: str) -> bool:
+    """Whether ``path`` is a file or folder on this computer, for telling
+    inline code that names one from a command (#253). Never asked of
+    another computer (a \\\\server path, a mapped drive, or a share mounted
+    on a Mac or Linux), as listing and drawing a page don't touch the
+    network; remembered for a few seconds."""
     from .local_files import network_path
     if not path or network_path(path):
         return False
     drive = ntpath.splitdrive(path)[0]
     if re.fullmatch(r'[A-Za-z]:', drive or '') and _drive_is_remote(drive):
         return False
-    import time
-    now = time.monotonic()
+    if path.startswith('/') and (path + '/').startswith(_POSIX_MOUNTS):
+        return False
+    now = _now()
     known = _FILES_IN_FOLDERS.get(path)
     if known is not None and now - known[1] < _FILES_IN_FOLDERS_SECONDS:
         return known[0]
     try:
-        found = os.path.isfile(path)
+        found = os.path.exists(path)
     except (OSError, ValueError):
         found = False
     if len(_FILES_IN_FOLDERS) >= _FILES_IN_FOLDERS_LIMIT:
@@ -1362,7 +1382,7 @@ def file_in_folder(path: str) -> bool:
 
 
 def forget_files_in_folders() -> None:
-    """Forget what file_in_folder found (tests start afresh with it)."""
+    """Forget what exists_here found (tests start afresh with it)."""
     _FILES_IN_FOLDERS.clear()
 
 
