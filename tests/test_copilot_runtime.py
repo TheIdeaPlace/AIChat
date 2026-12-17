@@ -2679,8 +2679,8 @@ def test_what_stop_reports_comes_from_the_turns_record(prompt, before, after, re
     (Stopped(report=BEFORE_SENDING), (), "Chat: Stopped before your message went to Copilot."),
     (Stopped(report=ALREADY_ASKED), (),
      "Chat: Already asked Copilot to stop; The Chat Place closes it if it doesn't."),
-    (Stopped(report=CANCELLED), (),
-     "Stop requested. If Copilot does not stop within 15 seconds, The Chat Place closes it."),
+    # As every chat's Stop says (#915); "<chat>: stopped." follows.
+    (Stopped(report=CANCELLED), (), "Stopping."),
     (Stopped(report=COULDNT_ASK), (),
      "Chat: The Chat Place couldn't ask Copilot to stop. Press Stop to try again."),
 ])

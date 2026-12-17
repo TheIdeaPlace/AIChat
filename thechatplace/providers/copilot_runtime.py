@@ -459,8 +459,10 @@ class Stopped(NamedTuple):
         if self.report == ALREADY_ASKED:
             return f"{title}: Already asked {name} to stop; The Chat Place closes it if it doesn't."
         if self.report == CANCELLED:
-            return (f"Stop requested. If {name} does not stop within "
-                    f"{CANCEL_GRACE_SECONDS:g} seconds, The Chat Place closes it.")
+            # As every chat's Stop says (#915): "<chat>: stopped." follows
+            # when the turn ends. If Copilot doesn't stop within
+            # CANCEL_GRACE_SECONDS, The Chat Place closes it, and says so then.
+            return "Stopping."
         if self.report == COULDNT_ASK:
             return f"{title}: The Chat Place couldn't ask {name} to stop. Press Stop to try again."
         # NOTHING_RUNNING or NOT_ANSWERING: the turn ended meanwhile, Copilot

@@ -1147,6 +1147,22 @@ class TurnEvent:
     data: Optional[dict] = None
 
 
+def stopped_event(session_id: str = "") -> TurnEvent:
+    """How a turn ends when ``cancel`` ended it: still a "failed" event, so
+    every caller that waits for a turn's end sees one, but marked
+    ``stopped`` (#915). Only a cancel makes one; a turn that ends any other
+    way (Claude Code dying, a refusal, an error) never carries the mark."""
+    return TurnEvent("failed", text="Stopped.", is_error=True, session_id=session_id,
+                     data={"stopped": True})
+
+
+def is_stopped(event) -> bool:
+    """Whether ``event`` is the end of a turn a cancel stopped (#915)."""
+    data = getattr(event, "data", None)
+    return (getattr(event, "kind", "") == "failed" and isinstance(data, dict)
+            and data.get("stopped") is True)
+
+
 class StreamParser:
     """Turns ``claude -p --output-format stream-json --verbose`` lines into
     ``TurnEvent``s. Unknown event types are ignored; bad lines are counted."""
@@ -3824,15 +3840,14 @@ class TurnRunner:
                                   session_id=self.parser.session_id)
             if final is None:
                 if self._cancelled:
-                    final = TurnEvent("failed", text="Stopped.", is_error=True,
-                                      session_id=self.parser.session_id)
+                    final = stopped_event(self.parser.session_id)
                 else:
                     detail = next((x for x in reversed(stderr_lines) if x.strip()), "")
                     message = exit_message(process.returncode, detail)
                     final = TurnEvent("failed", text=message, is_error=True,
                                       session_id=self.parser.session_id)
         except _Cancelled:
-            final = TurnEvent("failed", text="Stopped.", is_error=True)
+            final = stopped_event()
         except _Refused as exc:
             # The ledger wouldn't give an API turn a budget (#658): nothing
             # started, and the message goes back to the reply box.

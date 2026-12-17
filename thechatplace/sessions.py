@@ -34,6 +34,9 @@ WORKING = "working"
 NEEDS_YOU = "needs you"
 IDLE = "idle"
 STATUS_UNAVAILABLE = "status unavailable"
+#: The detail of an idle chat whose last turn you stopped (#915): "idle,
+#: stopped". It isn't waiting on you, so it isn't NEEDS_YOU.
+STOPPED_DETAIL = "stopped"
 #: Backends whose chats come from the other app's own list (#184, #352): only
 #: an explicit idle finishes a turn there, and their history is read in that
 #: app's terms ("Reply in Copilot CLI"), never as a Claude transcript.

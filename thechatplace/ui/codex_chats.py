@@ -15,7 +15,7 @@ import wx
 from ..providers.codex_requests import QUESTIONS, ELICITATION
 from ..providers.codex_rpc import MAX_MESSAGE_CHARS, CodexMessageTooLong, CodexRpcError, CodexSteerRefused, CodexTurnRejected
 from ..providers.codex_runtime import STOP_TO_RECHECK, CodexThreadGone
-from ..sessions import IDLE, WORKING, STATUS_UNAVAILABLE, home_app
+from ..sessions import IDLE, STOPPED_DETAIL, WORKING, STATUS_UNAVAILABLE, home_app
 from ..agents import provider_name
 from .. import announce, sound_events
 from ..claude_cli import describe_elapsed
@@ -991,15 +991,16 @@ class CodexChats(SoundHost, CodexExtras):
             elif reconnected:
                 text = f'{name} chat reconnected after verifying its previous turn ended. No message was resent.'
             elif record.provider in ('codex', 'codex-api'):
-                text = f'Stop requested. If the turn does not finish, press Stop again to check whether {name} has ended it.'
+                # As a Claude chat's Stop says (#915); "<chat>: stopped."
+                # follows when the turn ends. Pressing Stop again checks a
+                # turn that stays open (README).
+                text = 'Stopping.'
             elif stopped is not None:
                 # Worded only from what the runtime's record of the turn said
                 # (copilot_runtime.Stopped.report, #758).
                 text = stopped.said(record.title, name, waiting)
             else:
-                from ..providers.copilot_runtime import CANCEL_GRACE_SECONDS
-                text = (f'Stop requested. If {name} does not stop within '
-                        f'{CANCEL_GRACE_SECONDS:g} seconds, The Chat Place closes it.')
+                text = 'Stopping.'
             self._feedback(text + back)
             self._update_send_state()
         def recover():
@@ -1232,6 +1233,11 @@ class CodexChats(SoundHost, CodexExtras):
         if (state.turn_id and state.outcome == 'inProgress' and not state.problem
                 and (previous is None or previous.turn_id != state.turn_id)):
             self._status(f'{record.title}: {name} is working.')
+            if getattr(record, 'detail', '') == STOPPED_DETAIL:
+                # A new turn: the last one's "stopped" no longer says how it
+                # stands (#915).
+                self._store_write(self.store.update, state.native_id, provider=provider,
+                                  detail='')
         from ..providers.copilot_runtime import MODE_PROBLEMS
         if (state.problem and (previous is None or previous.problem != state.problem)
                 and key not in getattr(self, '_codex_policy_pending', ())
@@ -1286,9 +1292,17 @@ class CodexChats(SoundHost, CodexExtras):
             # Taken whatever the ending, so a Stop that came too late can't label a later turn.
             stop_asked = self._sound_stop_was_asked(key)
             self._codex_finished.add(finished)
-            self._store_write(self.store.update, state.native_id, provider=provider,
-                              state=IDLE, unread=not loaded,
-                              last_activity_ms=int(time.time() * 1000))
+            # The turn you stopped (#915): "stopped", not a failure, and the
+            # row stays where it was, as a Claude chat's does. One the
+            # provider or its runtime ended without your Stop isn't this.
+            stopped = stop_asked and state.outcome == 'interrupted'
+            if stopped:
+                self._store_write(self.store.update, state.native_id, provider=provider,
+                                  state=IDLE, detail=STOPPED_DETAIL)
+            else:
+                self._store_write(self.store.update, state.native_id, provider=provider,
+                                  state=IDLE, detail='', unread=not loaded,
+                                  last_activity_ms=int(time.time() * 1000))
             reply = '\n\n'.join(text for _identity, text in state.replies)
             # /compact runs as a turn of its own, which answers nothing (#467).
             compacted = getattr(state, 'compaction', False) and state.outcome == 'completed'
@@ -1312,7 +1326,11 @@ class CodexChats(SoundHost, CodexExtras):
                     f'{record.title}: {name} answered.' if state.outcome == 'completed'
                     else f'{record.title}: {name} turn {state.outcome}.')
             # Use the same configured announcement level as Claude replies.
-            if reply and not compacted:
+            if stopped:
+                # What it wrote before Stop is in the chat; the ending says
+                # only that it stopped, as a Claude chat's does (#915).
+                text = announce.stopped_text(record.title)
+            elif reply and not compacted:
                 text = announce.reply_text(record.title, reply, self.speech.announce)
             if not quiet:  # an agent conversation says it, by its own name (#248)
                 self._say(text, interrupt=False)
