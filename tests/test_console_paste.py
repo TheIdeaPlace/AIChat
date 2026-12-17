@@ -132,3 +132,39 @@ def test_backticks_inside_never_close_the_block_early():
     block = as_code_block("PS C:\\work> echo ````\n````\nPS C:\\work>")
     assert block.startswith("`````console\n") and block.endswith("\n`````")
     assert len(find_code_blocks(block)) == 1
+
+
+def test_a_modern_python_traceback_is_console_output():
+    """Python 3.11 and later underline the failing code with ~ and ^, which
+    isn't a code fence."""
+    text = ('Traceback (most recent call last):\n  File "x.py", line 3, in <module>\n'
+            '    foo()["a"]\n    ~~~~~^^^^^\nKeyError: \'a\'')
+    assert is_console(text)
+
+
+@pytest.mark.parametrize("text", [
+    "Hi all, see you Friday.\nPS Note: tickets are > $20 now",
+    "Notes for today\nC:\\Users holds it all (size>2GB)",
+])
+def test_more_prose_is_left_alone(text):
+    assert not is_console(text)
+
+
+def test_what_you_type_after_a_paste_goes_after_the_block(monkeypatch):
+    """A line break already follows the caret: the caret still ends below
+    the closing fence, never on it, so typing doesn't spoil the fence."""
+    box = _Box("abc\ndef", 3)
+    _paste(monkeypatch, box, "C:\\work>dir /b\nnotes.txt")
+    assert box.text == "abc\n```console\nC:\\work>dir /b\nnotes.txt\n```\ndef"
+    assert box.selection[0] == box.text.index("```\ndef") + 4
+
+
+def test_pasting_inside_a_code_block_you_typed_pastes_as_it_is(monkeypatch):
+    """A fence inside an open block would close it early: the box pastes the
+    text itself instead."""
+    pytest.importorskip("wx")
+    from thechatplace.ui import paste
+    monkeypatch.setattr(paste, "clipboard_text", lambda: "C:\\work>dir /b\nnotes.txt")
+    box = _Box("```\nmy code\n\n```", 13)
+    assert not paste.paste_console_as_code(box, lambda _said: None)
+    assert box.edits == []

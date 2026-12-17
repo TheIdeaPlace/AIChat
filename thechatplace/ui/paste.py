@@ -29,17 +29,24 @@ def paste_console_as_code(box: wx.TextCtrl, feedback) -> bool:
     text = clipboard_text()
     if not console_paste.is_console(text):
         return False
-    block = console_paste.as_code_block(text)
     start, end = box.GetSelection()
     # Read as you'd read them: Shift+Enter leaves a vertical tab in a rich
     # box (TypingBox), which is a line break.
     before = typed_text(box.GetRange(0, start))
     after = typed_text(box.GetRange(end, box.GetLastPosition()))
+    if console_paste.inside_fence(before):
+        return False  # inside a code block you typed: its fence would close it
+    block = console_paste.as_code_block(text)
     # The fences need lines of their own, and what you type next goes
     # after the block, not inside it. One edit, over any selection, as a
     # native paste is, so one Ctrl+Z undoes it.
-    box.Replace(start, end, ("\n" if before and not before.endswith("\n") else "") + block
+    inserted = (("\n" if before and not before.endswith("\n") else "") + block
                 + ("" if after.startswith("\n") else "\n"))
+    box.Replace(start, end, inserted)
+    # Below the closing fence, past the line break that ends it, whether it
+    # was there already or just added: typing on the fence's line would
+    # spoil it, and the block would run on to the end of the message.
+    box.SetInsertionPoint(start + len(inserted) + (1 if after.startswith("\n") else 0))
     lines = console_paste.line_count(block)
     feedback(f"Pasted console output as a code block, {lines} line{'s' if lines != 1 else ''}.")
     return True
