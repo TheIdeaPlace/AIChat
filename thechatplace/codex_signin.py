@@ -24,6 +24,9 @@ class SignIn:
     problem: str = ""
     missing: bool = False
     settings_problem: bool = False
+    #: Codex answered, but the app-server started to ask couldn't be ended
+    #: (app-kit's ``cleanup_failed``): it may still be running.
+    cleanup_failed: bool = False
 
     @property
     def usable(self) -> bool:
@@ -43,8 +46,21 @@ def check(executable: Optional[str] = None, connection_factory=None) -> SignIn:
     if not executable:
         return SignIn(False, missing=True,
                       problem="Codex isn't installed. Install the Codex app or CLI, then restart.")
-    account = codex_app_server.check_account(
-        executable, connection_factory=connection_factory or _connect)
+    connections = []
+
+    def connect(executable):
+        connection = (connection_factory or _connect)(executable)
+        connections.append(connection)
+        return connection
+    status = _status(executable, codex_app_server.check_account(executable,
+                                                                connection_factory=connect))
+    # check_account keeps what it read even when closing then fails, so a
+    # server that couldn't be ended is said here, never hidden behind it.
+    status.cleanup_failed = any(getattr(c, "cleanup_failed", False) for c in connections)
+    return status
+
+
+def _status(executable: str, account) -> SignIn:
     if not account.known:
         if account.problem == codex_app_server.FAILED:
             # app-kit's and this app's errors are their own words, never Codex's.
@@ -62,6 +78,14 @@ def check(executable: Optional[str] = None, connection_factory=None) -> SignIn:
 
 
 def describe(status: SignIn) -> str:
+    text = _describe(status)
+    if status.cleanup_failed:
+        text += (" The Codex process The Chat Place started to check couldn't be ended, so it "
+                 "may still be running. If Codex keeps running, quit and restart The Chat Place.")
+    return text
+
+
+def _describe(status: SignIn) -> str:
     if status.missing:
         return status.problem
     if not status.known:

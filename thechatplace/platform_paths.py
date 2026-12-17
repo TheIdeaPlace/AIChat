@@ -1467,6 +1467,22 @@ def _native_candidates() -> List[Path]:
     return cli_agents.claude_native_candidates()
 
 
+def _not_native_reason(refused: str, platform: Optional[str] = None) -> str:
+    """Why a ``claude`` that isn't the native program isn't used, for this
+    system. Refused everywhere, as a second guard: a wrapper could set an
+    API key or another endpoint after the app has removed them (#910)."""
+    if (platform or sys.platform) == "win32":
+        return ("The claude command on this computer isn't the native claude program (it may "
+                "be a script, such as an older npm install of Claude Code). The Chat Place "
+                "needs the native program, because Windows runs a script through cmd.exe, "
+                f"which would let a session title be read as a command. ({refused})")
+    return ("The claude command on this computer isn't the Claude Code program itself: it's a "
+            "script or wrapper, such as an older npm install of Claude Code or a version "
+            "manager's shim, or a program you can't run. So The Chat Place can't be sure what "
+            "it runs. Install Claude Code with its native installer, which puts the program "
+            f"itself in ~/.local/bin. ({refused})")
+
+
 def find_claude(which=None, native_candidates=None) -> ClaudeLookup:
     """Find the native ``claude`` executable, through app-kit's
     ``cli_agents.find_claude`` (#910).
@@ -1485,12 +1501,7 @@ def find_claude(which=None, native_candidates=None) -> ClaudeLookup:
     if found.path:
         return ClaudeLookup(found.path)
     if found.reason == cli_agents.CLAUDE_IS_SCRIPT:
-        return ClaudeLookup(None, (
-            "The claude command on this computer isn't the native claude program (it may be "
-            "a script, such as an older npm install of Claude Code, or a program this user "
-            "can't run). The Chat Place needs the native program, because a script would let "
-            "a session title be read as a command. "
-            f"({found.refused})"), claude_install_help())
+        return ClaudeLookup(None, _not_native_reason(found.refused), claude_install_help())
     return ClaudeLookup(None, (
         "Claude Code isn't installed, or The Chat Place can't find it. The Claude desktop "
         "app's own copy isn't on the PATH and isn't meant for other programs."),

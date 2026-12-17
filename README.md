@@ -2362,8 +2362,10 @@ get no extra certificate authority either. Its message goes only once Claude Cod
   runs a `.cmd` through `cmd.exe`, which would let characters in a session title run a command.
   A newer npm install's `claude.cmd` only starts the same native `claude.exe` from
   `node_modules`, so that program is run directly instead; an old one that runs `cli.js` through
-  Node is refused. Only a real program is taken for Claude Code: a shell script that starts it, or
-  an empty file named `claude`, is not. Off the PATH, it looks in `~/.local/bin` (the native
+  Node is refused. Only the Claude Code program itself is used. A shell script or wrapper named
+  `claude` is refused on every system, including a version manager's shim (asdf's, for one), since
+  it could set a key or another address after the app removes them; so is an empty file. Install
+  Claude Code with its native installer instead. Off the PATH, it looks in `~/.local/bin` (the native
   installer) and WinGet's `Links` folder on Windows, and in `~/.local/bin`, `/opt/homebrew/bin`,
   `/usr/local/bin` and `~/.npm-global/bin` on a Mac, where an app started from the Finder doesn't
   get your shell's PATH.

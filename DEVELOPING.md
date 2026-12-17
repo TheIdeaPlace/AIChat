@@ -43,8 +43,9 @@ One package comes from The Idea Place's own [app-kit](https://github.com/TheIdea
 `ProcessTree`) and `codex_app_server` (`CodexServerProcess`, the account check and the model
 list). `platform_paths`, `claude_cli`, `signin`, `codex_signin` and `providers/codex_models` reach
 them through thin wrappers that keep The Chat Place's wording, so tests can still replace them
-there. `requirements.txt` pins app-kit to an archive of one tag (`python-v0.5.0`), so installing
-it needs no git. To take a newer app-kit, change that tag, then run the setup script again or
+there. `requirements.txt` pins app-kit to an archive of one commit (the one tag `python-v0.5.0` points
+to), so installing it needs no git. Moving it is a safety change: `tests/test_appkit_cli_agents.py`
+must pass and app-kit's diff gets a review. To take a newer app-kit, change that commit, then run the setup script again or
 `pip install -r requirements.txt`. An existing `.venv` made before #174 needs that too.
 
 ## Build it yourself
