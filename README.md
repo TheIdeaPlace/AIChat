@@ -1764,8 +1764,9 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   build. In a Claude, Codex or Copilot chat you hear "Stopping.", then "Fix the build: stopped."
   The chat isn't moved to the top of the list or marked as new, its row says "idle: stopped", and it isn't counted as
   needing you. A turn that ends for a reason you didn't ask for (the AI's program closing, a
-  charge refused, an error) says the turn failed, and needs you. If Codex hasn't stopped 20
-  seconds after you pressed Stop, you hear "Codex hasn't stopped yet. Press Stop again to check."
+  charge refused, an error) says the turn failed, and needs you. If Codex still hasn't
+  stopped about 20 seconds later, you hear "Fix the build: Codex hasn't stopped yet. Press Stop
+  again to check."
   Once the chat has a turn somewhere else, such as in a terminal, its row no longer says "stopped".
 - **Properties** (Alt+Enter, Session menu, or the session's and the message's context menus; Option+Return
   on a Mac) opens a list of "Property: value" lines, read and copied like Usage and Context. In the

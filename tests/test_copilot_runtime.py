@@ -271,6 +271,8 @@ def test_stop_cancels_and_gives_back_waiting_messages_unsent(make, tmp_path):
     # Tied to the turn it cancelled, as the chat's state names it (#915).
     assert stopped.turn_id == runtime.snapshot(chat).turn_id == "1"
     assert wait(lambda: runtime.snapshot(chat).outcome == "interrupted")
+    # And its state says so, so the window needn't guess which arrived first.
+    assert runtime.snapshot(chat).stopped_turn == "1"
     assert runtime.snapshot(chat).state == IDLE
     prompts = [m for m in received(tmp_path) if m.get("method") == "session/prompt"]
     assert len(prompts) == 1  # never resent, and the queued one never sent
@@ -509,6 +511,8 @@ def test_messages_held_by_an_automatic_stop_always_come_back(make, tmp_path):
     assert runtime.stop(chat, hold=True)[:2] == ((), CANCELLED)  # kept, not returned
     assert wait(lambda: runtime.snapshot(chat).outcome == "interrupted")
     assert runtime.snapshot(chat).unsent == ("Waiting",)
+    # Not a Stop you pressed: its ending isn't marked as yours (#915).
+    assert runtime.snapshot(chat).stopped_turn == ""
 
 
 def test_a_late_record_from_elsewhere_stops_everything_on_reopening(make, tmp_path):

@@ -671,6 +671,11 @@ class CopilotChatState:
     running: bool = False
     #: One runs in the background: commands ask too, until it ends.
     background: bool = False
+    #: The turn a Stop you pressed ended (#915), as turn_id names it; "" if
+    #: none. Set by the runtime under its lock, so the window needn't guess
+    #: from its own copy of the state, which can lag. An automatic stop
+    #: (hold) isn't yours, and doesn't set it.
+    stopped_turn: str = ""
 
 
 def _text(value, limit: int = MAX_TEXT_CHARS) -> str:
@@ -1194,6 +1199,8 @@ class _Chat:
         self.problem = ""
         self.notice = ""
         self.outcome = ""
+        #: The turn a Stop you pressed ended (CopilotChatState.stopped_turn).
+        self.stopped_turn = ""
         self.activity = ""
         self.tools_started = 0
         self.edits_made = 0
@@ -2391,6 +2398,8 @@ class CopilotChatRuntime:
                               "Copilot was closed because another chat couldn't be stopped. "
                               "Open this chat again to carry on.")
             turn_id = str(chat.turns)  # as snapshot() names it
+            if not hold and report in STOPPED_A_TURN:
+                chat.stopped_turn = turn_id
         if close:
             connection.close()
         self._notify(chat)
@@ -2747,6 +2756,7 @@ class CopilotChatRuntime:
             location_changed=chat.location_changed, answering=chat.answering or chat.auto,
             running=any(folder.live() for folder in self._related(chat)),
             background=any(folder.live_background() for folder in self._related(chat)),
+            stopped_turn=chat.stopped_turn,
             changed_paths=chat.changed_paths, model=chat.model, models=chat.models,
             tools_started=chat.tools_started, edits_made=chat.edits_made,
             token_usage=(ContextReport(min(1.0, chat.context[0] / chat.context[1]), chat.context[1])

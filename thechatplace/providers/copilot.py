@@ -488,13 +488,18 @@ def _log_state(lines: Iterable[str]) -> str:
     return state
 
 
-def _turn_started_ms(lines: List[str], written_ms: int) -> int:
+#: A turn start that can't be dated: long ago, so a Stop's "stopped" is kept
+#: rather than cleared by the log's other writes (#915).
+LONG_AGO_MS = 1
+
+
+def _turn_started_ms(lines: List[str]) -> int:
     """When the log's latest turn began (#915): its last message from you,
     or Copilot's last turn start. A resume or shutdown writes to the log too,
-    so its time alone can't say a turn ran. A log whose end has neither (a
-    turn bigger than the tail read) began its turn no later than it was
-    written; an empty one, never (0)."""
-    started = None
+    so its time alone can't say a turn ran. One that can't be dated (none in
+    the tail read, or no readable time) is LONG_AGO_MS: keeping a "stopped"
+    that's out of date costs less than clearing one that isn't."""
+    started = 0
     for line in lines:
         try:
             event = json.loads(line)
@@ -502,9 +507,7 @@ def _turn_started_ms(lines: List[str], written_ms: int) -> int:
             continue
         if isinstance(event, dict) and event.get("type") in ("user.message", _TURN_START):
             started = _ms(event.get("timestamp"))
-    if started is None:
-        return written_ms if lines else 0
-    return started
+    return started or LONG_AGO_MS
 
 
 def _with_detail(state: str, written_ms: int, now_ms: Optional[int] = None) -> Tuple[str, str]:
@@ -1391,7 +1394,7 @@ def _read_entry(native_id: str, events: Path, workspace_path: Path, stat,
     return _Entry(stamp=stamp, source=source, title=title,
                   title_from_prompt=from_prompt and title not in (None, "Untitled session"),
                   cwd=workspace.get("cwd", ""), created_ms=created, updated_ms=updated,
-                  written_ms=written_ms, turn_ms=_turn_started_ms(tail, written_ms),
+                  written_ms=written_ms, turn_ms=_turn_started_ms(tail),
                   state=_log_state(tail),
                   # Worked out only if the column (or Express, #737) is shown.
                   last_line=None, last_reply="")

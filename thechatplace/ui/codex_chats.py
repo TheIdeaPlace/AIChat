@@ -795,6 +795,9 @@ class CodexChats(SoundHost, CodexExtras):
                 del self._codex_send_pending[key]
             if saved and error and refused:
                 self._drop_long_message(key, saved)
+            if error and not remaining:
+                # A Stop waiting for this send's turn: none is coming (#915).
+                self._sound_stop_drop_after(key)
             if error and not restore:
                 self._sound(sound_events.NOT_SENT, key, on_its_own=True)
             elif error:
@@ -975,10 +978,15 @@ class CodexChats(SoundHost, CodexExtras):
         # (Kelly, #372, #386).
         def done(result, error):
             if error:
+                self._sound_stop_for_turn(info.key, '')  # nothing was stopped
                 self._feedback(result or f'Could not stop or recover this {name} chat. Check its state in {name}.')
                 self._update_send_state()
                 return
             reconnected, waiting, stopped = result
+            if reconnected:
+                # Recovered, not stopped: no turn was running to tie it to,
+                # and none is coming (#915).
+                self._sound_stop_for_turn(info.key, '')
             if waiting and take_back is not None:
                 waiting = tuple(take_back(waiting))
             if waiting:
@@ -1003,17 +1011,10 @@ class CodexChats(SoundHost, CodexExtras):
                 # Worded only from what the runtime's record of the turn said
                 # (copilot_runtime.Stopped.report, #758).
                 text = stopped.said(record.title, name, waiting)
-                # And the turn the Stop is for is the one the runtime
-                # stopped, whatever the window's state said (#915).
-                # It found none running: the Stop marks nothing.
-                from ..providers.copilot_runtime import STOPPED_A_TURN
-                if stopped.report not in STOPPED_A_TURN:
-                    self._sound_stop_for_turn(info.key, '')
-                elif (getattr(stopped, 'turn_id', '')
-                      and (record.provider, record.cli_session_id, stopped.turn_id)
-                      not in self._codex_finished):
-                    # (Its ending, heard first, has already used the Stop.)
-                    self._sound_stop_for_turn(info.key, stopped.turn_id)
+                # Which turn it ended, the runtime's state says itself
+                # (stopped_turn, #915), whichever reaches the window first.
+                # The window's own tie is dropped: its state can lag.
+                self._sound_stop_for_turn(info.key, '')
             else:
                 text = 'Stopping.'
             self._feedback(text + back)
@@ -1052,7 +1053,7 @@ class CodexChats(SoundHost, CodexExtras):
         from ..providers.codex_rpc import REQUEST_SECONDS
         token = object()
         self._codex_stop_watch[key] = token
-        wx.CallLater(int(REQUEST_SECONDS * 1000), self._codex_stop_unconfirmed, key, name, token)
+        self._later(int(REQUEST_SECONDS * 1000), self._codex_stop_unconfirmed, key, name, token)
 
     def _codex_stop_unconfirmed(self, key, name, token=None):
         """The wait's end: said only if this is still the latest Stop's wait,
@@ -1064,7 +1065,10 @@ class CodexChats(SoundHost, CodexExtras):
         if (state is None or state.outcome != 'inProgress'
                 or not self._stop_pending_for(key, state.turn_id)):
             return
-        self._feedback(f"{name} hasn't stopped yet. Press Stop again to check.")
+        record = self.store.get(state.native_id, provider=key.split(':', 1)[0])
+        title = f'{record.title}: ' if record is not None else ''
+        # Named, as it may come once you've moved to another chat.
+        self._feedback(f"{title}{name} hasn't stopped yet. Press Stop again to check.")
 
     def _usage_check_slot(self, provider):
         """Each provider's own pending/again pair, so one provider's check
@@ -1329,6 +1333,10 @@ class CodexChats(SoundHost, CodexExtras):
             # Taken whatever the ending, so a Stop that came too late can't label a later turn.
             # Only the turn the Stop was pressed for (#915), never a later one.
             stop_asked = self._sound_stop_was_asked(key, state.turn_id)
+            # Copilot's runtime says itself which turn your Stop ended, so
+            # it doesn't matter whether this ending or the Stop's answer
+            # reaches the window first.
+            stop_asked = stop_asked or getattr(state, 'stopped_turn', '') == state.turn_id
             self._codex_finished.add(finished)
             getattr(self, '_codex_stop_watch', {}).pop(key, None)
             # The turn you stopped (#915): "stopped", not a failure, and the

@@ -823,17 +823,50 @@ def test_a_codex_stop_marks_nothing_when_the_chat_is_idle(frame, env, monkeypatc
         frame._codex_states.clear()
 
 
-def test_a_copilot_stop_is_tied_to_the_turn_the_runtime_stopped(frame, env):
-    from thechatplace.providers.copilot_runtime import Stopped
-    key = "copilot:cop-1"
-    frame._sound_note_stop(key, None)  # the window hadn't heard of the turn
-    frame._sound_stop_for_turn(key, Stopped(report="cancelled", turn_id="2").turn_id)
-    assert not frame._sound_stop_was_asked(key, "1")
-    assert frame._sound_stop_was_asked(key, "2")
-    # The runtime found nothing running: the Stop marks nothing.
-    frame._sound_note_stop(key, CodexChatState("cop-1", "working", "3", "inProgress"))
-    frame._sound_stop_for_turn(key, "")
-    assert not frame._sound_stop_was_asked(key, "3")
+def test_a_copilot_stop_is_known_from_the_runtime_whichever_arrives_first(frame, env):
+    # #915: Copilot's runtime names the turn your Stop ended (stopped_turn),
+    # so its ending says "stopped" even when the window had tied nothing,
+    # its own state having lagged behind.
+    from thechatplace.providers.copilot_runtime import CopilotChatState
+    frame.store.add(OwnSession("cop-1", "Copilot one", "C:\\G\\Scratch", provider="copilot",
+                               last_activity_ms=fake_env.now_ms()))
+    frame._on_owned_update("copilot", CopilotChatState("cop-1", "idle", "1", "interrupted",
+                                                        stopped_turn="1"))
+    assert env["sounds"] == [se.STOPPED]
+    assert "Copilot one: stopped." in env["feedback"]
+    assert frame.store.get("cop-1", provider="copilot").detail == "stopped"
+    # A later turn's interruption, or an automatic stop's, isn't yours.
+    frame._on_owned_update("copilot", CopilotChatState("cop-1", "idle", "2", "interrupted",
+                                                        stopped_turn="1"))
+    assert env["sounds"] == [se.STOPPED, se.TROUBLE]
+    assert frame.store.get("cop-1", provider="copilot").detail == ""
+
+
+def test_a_stop_waiting_on_a_send_that_failed_marks_nothing(frame, env, monkeypatch):
+    # #915: the send a Stop was waiting on went nowhere, so no turn is coming
+    # for it; a much later interruption is news, not your Stop.
+    record = frame.store.get("cdx-1", provider="codex")
+    idle = CodexChatState("cdx-1", "idle", "turn0", "completed")
+    frame._on_codex_update(idle)
+
+    def work(action, done):
+        frame._sound_note_stop("codex:cdx-1", idle, sending=True)
+        done("Codex refused it.", True)
+    monkeypatch.setattr(frame, "_codex_work", work)
+    frame._send_codex_owned(record, "hi", announce_send=False, restore=False)
+    frame._on_codex_update(CodexChatState("cdx-1", "idle", "turn1", "interrupted"))
+    assert env["sounds"][-1] == se.TROUBLE
+
+
+def test_a_stop_that_recovers_a_chat_marks_nothing(frame, env, monkeypatch):
+    frame._codex_states["codex:cdx-1"] = codex()
+    monkeypatch.setattr(frame, "_codex_work",
+                        lambda action, done: done(("rechecked", (), None), None))
+    try:
+        frame._stop_codex_owned(frame.store.get("cdx-1", provider="codex").to_info())
+        assert "codex:cdx-1" not in frame._sound_stops_asked
+    finally:
+        frame._codex_states.clear()
 
 
 def test_codex_says_once_when_it_has_not_stopped_yet(frame, env, monkeypatch):
@@ -852,7 +885,8 @@ def test_codex_says_once_when_it_has_not_stopped_yet(frame, env, monkeypatch):
         for _ms, fn, args in later:
             fn(*args)
         said = [t for t in env["feedback"] if "hasn't stopped" in t]
-        assert said == ["Codex hasn't stopped yet. Press Stop again to check."]
+        # Named, as you may have moved to another chat by then.
+        assert said == ["Codex one: Codex hasn't stopped yet. Press Stop again to check."]
         # Not when the turn has ended, or it's a later turn running.
         for state in (codex("idle", "interrupted"),
                       CodexChatState("cdx-1", "working", "turn2", "inProgress")):

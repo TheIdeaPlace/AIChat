@@ -1052,7 +1052,12 @@ def test_a_row_says_when_its_latest_turn_began_not_when_its_log_was_written(tmp_
     assert session.last_activity_ms > session.turn_started_ms
 
 
-def test_a_log_whose_tail_has_no_turn_start_began_it_no_later_than_written(tmp_path):
-    from thechatplace.providers.copilot import _turn_started_ms
-    assert _turn_started_ms([], 5) == 0
-    assert _turn_started_ms([json.dumps(event("assistant.message", 1))], 5) == 5
+def test_a_turn_start_that_cant_be_dated_is_taken_as_long_ago():
+    # Keeping "stopped" a while too long costs less than clearing it when no
+    # turn ran (#915): a resume's or shutdown's write mustn't stand in.
+    from thechatplace.providers.copilot import LONG_AGO_MS, _turn_started_ms
+    assert _turn_started_ms([]) == LONG_AGO_MS
+    assert _turn_started_ms([json.dumps(event("assistant.message", 1))]) == LONG_AGO_MS
+    undated = dict(event("user.message", 2, content="Hi"), timestamp="not a time")
+    assert _turn_started_ms([json.dumps(undated)]) == LONG_AGO_MS
+    assert _turn_started_ms([json.dumps(event("user.message", 3, content="Hi"))]) == 1767323045000

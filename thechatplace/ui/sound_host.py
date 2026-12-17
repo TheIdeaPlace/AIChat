@@ -264,6 +264,13 @@ class SoundHost:
         else:
             self._sound_stops_asked.pop(key, None)
 
+    def _sound_stop_drop_after(self, key: str) -> None:
+        """The send a Stop was waiting on went nowhere: no turn is coming for
+        it, so it mustn't wait for a later one, perhaps hours on."""
+        asked = (self._sound_stops_asked or {}).get(key)
+        if asked is not None and asked[0] == STOP_AFTER:
+            self._sound_stops_asked.pop(key, None)
+
     def _sound_stop_was_asked(self, key: str, turn_id: str = "") -> bool:
         """Whether turn ``turn_id``, just ended, is the one you pressed Stop for. Asked once
         for each ending. A Stop for a turn that's still to end stays tied to it; one for "the

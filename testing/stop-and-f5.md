@@ -35,9 +35,9 @@ speaks. Write down anything said differently, or not at all, against the step's 
    first thing you hear is "Stopping. 1 waiting message is back in the message box, unsent.",
    then "<chat title>: stopped." Its row reads "idle: stopped" too; if it still says
    "working" after a few seconds, write that down.
-9. If a Codex Stop is ever slow: 20 seconds after you pressed Stop, if the turn is still
-    running, you hear "Codex hasn't stopped yet. Press Stop again to check." once. You don't
-    hear it when the turn stops sooner, which is usual.
+9. Observe only, if it happens; there's no way to make it happen. If a Codex turn is still
+   running about 20 seconds after a Stop, you hear "<chat title>: Codex hasn't stopped yet.
+   Press Stop again to check." once. Usually the turn stops sooner, and you don't hear it.
 10. Optional, if you use Claude Code in a terminal: stop a Claude turn as in step 2, then resume that chat
     there (`claude --resume`) and send one short message. Back in The Chat Place, within a few
     seconds its row no longer says "stopped".
