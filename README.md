@@ -2362,10 +2362,11 @@ get no extra certificate authority either. Its message goes only once Claude Cod
   runs a `.cmd` through `cmd.exe`, which would let characters in a session title run a command.
   A newer npm install's `claude.cmd` only starts the same native `claude.exe` from
   `node_modules`, so that program is run directly instead; an old one that runs `cli.js` through
-  Node is refused. Off the PATH, it looks in `~/.local/bin` (the native installer) and WinGet's
-  `Links` folder on Windows, and in `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` and
-  `~/.npm-global/bin` on a Mac, where an app started from the Finder doesn't get your shell's
-  PATH.
+  Node is refused. Only a real program is taken for Claude Code: a shell script that starts it, or
+  an empty file named `claude`, is not. Off the PATH, it looks in `~/.local/bin` (the native
+  installer) and WinGet's `Links` folder on Windows, and in `~/.local/bin`, `/opt/homebrew/bin`,
+  `/usr/local/bin` and `~/.npm-global/bin` on a Mac, where an app started from the Finder doesn't
+  get your shell's PATH.
 - Before starting `claude` it removes two named sets of environment variables, and keeps the rest
   (your `CLAUDE_CODE_GIT_BASH_PATH`, `CLAUDE_CONFIG_DIR`, proxy and timeout settings). The first set
   is what a Claude session puts in the environment of anything started inside it: started from

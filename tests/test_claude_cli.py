@@ -284,10 +284,18 @@ def test_child_environment_strips_session_and_billing_vars_only():
 # -- finding claude ----------------------------------------------------------------------
 
 
+def _native(path: Path) -> Path:
+    """A file with a Windows program's header that this user may run."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"MZ\x90\x00")
+    path.chmod(0o755)
+    return path
+
+
 def test_find_claude_prefers_native_exe(tmp_path):
-    lookup = platform_paths.find_claude(which=lambda n: "C:\\x\\claude.exe",
-                                        native_candidates=[])
-    assert lookup.path == "C:\\x\\claude.exe"
+    exe = _native(tmp_path / "x" / "claude.exe")
+    lookup = platform_paths.find_claude(which=lambda n: str(exe), native_candidates=[])
+    assert lookup.path == str(exe)
 
 
 @pytest.mark.parametrize("script", ["C:\\npm\\claude.CMD", "C:\\npm\\claude.bat",
@@ -295,10 +303,39 @@ def test_find_claude_prefers_native_exe(tmp_path):
 def test_find_claude_refuses_scripts(script, tmp_path):
     lookup = platform_paths.find_claude(which=lambda n: script, native_candidates=[])
     assert lookup.path is None and "native" in lookup.problem
-    native = tmp_path / "claude.exe"
-    native.write_bytes(b"")
+    native = _native(tmp_path / "claude.exe")
     lookup = platform_paths.find_claude(which=lambda n: script, native_candidates=[native])
     assert lookup.path == str(native)
+
+
+@pytest.mark.parametrize("content", [b"#!/bin/sh\nexec /opt/claude/claude \"$@\"\n", b"",
+                                     b"not a program"])
+def test_find_claude_never_takes_a_wrapper_or_an_empty_file_for_claude(content, tmp_path):
+    """#910's second bug: any file that wasn't a .cmd, .bat, .ps1 or Node
+    script was taken for claude, a shell-script wrapper or an empty file
+    included. Only a native program is, now (app-kit's find_claude)."""
+    wrapper = tmp_path / "bin" / "claude"
+    wrapper.parent.mkdir()
+    wrapper.write_bytes(content)
+    wrapper.chmod(0o755)
+    lookup = platform_paths.find_claude(which=lambda n: str(wrapper), native_candidates=[])
+    assert lookup.path is None and "script" in lookup.problem and str(wrapper) in lookup.problem
+    assert "claude.ai/install" in lookup.install_help
+    # Nor is one off the PATH, where an installer might have put claude.
+    lookup = platform_paths.find_claude(which=lambda n: None, native_candidates=[wrapper])
+    assert lookup.path is None and "isn't installed" in lookup.problem
+    native = _native(tmp_path / "native" / "claude")
+    lookup = platform_paths.find_claude(which=lambda n: str(wrapper),
+                                        native_candidates=[wrapper, native])
+    assert lookup.path == str(native)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no execute permission")
+def test_find_claude_refuses_a_program_this_user_cant_run(tmp_path):
+    exe = _native(tmp_path / "claude")
+    exe.chmod(0o644)
+    lookup = platform_paths.find_claude(which=lambda n: str(exe), native_candidates=[exe])
+    assert lookup.path is None
 
 
 def test_find_claude_missing():
@@ -315,9 +352,7 @@ def test_find_claude_uses_the_native_program_behind_an_npm_shim(tmp_path):
     """A newer npm install's claude.cmd starts the native claude.exe, which
     is used directly, never through cmd.exe."""
     npm = tmp_path / "npm"
-    exe = npm / "node_modules" / "@anthropic-ai" / "claude-code" / "bin" / "claude.exe"
-    exe.parent.mkdir(parents=True)
-    exe.write_bytes(b"")
+    exe = _native(npm / "node_modules" / "@anthropic-ai" / "claude-code" / "bin" / "claude.exe")
     shim = npm / "claude.cmd"
     shim.write_text("@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n"
                     ":start\r\nSETLOCAL\r\nCALL :find_dp0\r\n"
@@ -347,6 +382,7 @@ def test_find_claude_refuses_a_node_script(tmp_path):
     script.write_text("#!/usr/bin/env node\nrequire('./cli.js')\n")
     native = tmp_path / "native-claude"
     native.write_bytes(b"\xcf\xfa\xed\xfe")
+    native.chmod(0o755)
     lookup = platform_paths.find_claude(which=lambda n: str(script), native_candidates=[])
     assert lookup.path is None and "older npm install" in lookup.problem
     lookup = platform_paths.find_claude(which=lambda n: str(script),
