@@ -109,9 +109,66 @@ def test_no_path_inside_a_command_becomes_a_link(code, tmp_path):
 
 
 @windows_paths
-@pytest.mark.parametrize('code', [r'C:\Tools\app.exe --help', r'C:\Tools\app.exe build'])
+@pytest.mark.parametrize('code', [
+    r'C:\Tools\app.exe --help', r'C:\Tools\app.exe build',
+    r'C:\Program Files\Git\bin\git.exe status', r'C:\Program Files\Tool\tool.exe /S',
+])
 def test_a_command_starting_with_a_full_program_path_stays_code(code):
     assert links_in_text(f'Run `{code}` now.') == []
+
+
+@pytest.mark.parametrize('code', ['/usr/bin/git status', '/model opus', '/review 123'])
+def test_a_posix_program_or_slash_command_with_words_stays_code(code, tmp_path):
+    """A full path ending without a file extension, followed by words, is a
+    program run with arguments, or a slash command, not a file."""
+    assert links_in_text(f'Run `{code}` now.', str(tmp_path)) == []
+
+
+@pytest.mark.parametrize('path', [
+    pytest.param(r'C:\Users\me\Docs\Budget - 2026.xlsx', marks=windows_paths),
+    '/Users/me/Report - Final.pdf',
+])
+def test_a_full_path_with_a_dash_in_its_name_is_still_a_file(path):
+    """A lone '-' is part of a file name, not an option."""
+    assert [p for p, _, _ in links_in_text(f'See `{path}`.')] == [path]
+
+
+@pytest.mark.parametrize('code', ['./build.sh', '.\\setup.ps1'])
+def test_a_script_run_from_the_folder_is_a_program_named_on_its_own(code, tmp_path):
+    """`./build.sh` is how a script is run: code, unless it's in the folder."""
+    assert links_in_text(f'Run `{code}` now.', str(tmp_path)) == []
+    from thechatplace import platform_paths
+    (tmp_path / code[2:]).write_text('x', encoding='utf-8')
+    platform_paths.forget_files_in_folders()  # found again only after a few seconds otherwise
+    assert [p for p, _, _ in links_in_text(f'Run `{code}` now.', str(tmp_path))] == [
+        str(tmp_path / code[2:])]
+
+
+def test_the_folder_check_lives_in_platform_paths_and_is_remembered(tmp_path, monkeypatch):
+    """One look at the disk for a name, however often the page is drawn."""
+    from thechatplace import platform_paths
+    looks = []
+    real = platform_paths.os.path.isfile
+    monkeypatch.setattr(platform_paths.os.path, 'isfile',
+                        lambda path: looks.append(path) or real(path))
+    platform_paths.forget_files_in_folders()
+    for _ in range(3):
+        links_in_text('Open `My Notes.txt` now.', str(tmp_path))
+    assert len(looks) == 1
+
+
+@windows_paths
+def test_a_folder_on_a_mapped_network_drive_is_never_looked_in(monkeypatch):
+    """Z: mapped to a server that's gone would hold the window for the OS's
+    network timeout: a mapped drive is treated as the network it is."""
+    from thechatplace import platform_paths
+    monkeypatch.setattr(platform_paths, '_drive_is_remote', lambda drive: drive.upper() == 'Z:')
+
+    def touched(path):
+        raise AssertionError('looked in a network folder')
+    monkeypatch.setattr(platform_paths.os.path, 'isfile', touched)
+    platform_paths.forget_files_in_folders()
+    assert links_in_text('Open `My Notes.txt` now.', 'Z:\\work') == []
 
 
 @pytest.mark.parametrize('name', ['My Notes.txt', 'docs/My Report.docx', 'deploy.sh'])

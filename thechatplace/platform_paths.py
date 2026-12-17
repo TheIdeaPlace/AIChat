@@ -1311,6 +1311,61 @@ def local_file_status(value: str, *, quick: bool = False):
         return FileStatus(path)
 
 
+#: Whether a file was in a chat's folder, for a few seconds (#253): inline
+#: code is checked each time a page is drawn and Links is read, and a file the
+#: AI has just written should be found soon after.
+_FILES_IN_FOLDERS = {}
+_FILES_IN_FOLDERS_SECONDS = 10.0
+_FILES_IN_FOLDERS_LIMIT = 2048
+_REMOTE_DRIVES = {}
+
+
+def _drive_is_remote(drive: str) -> bool:
+    """Whether a Windows drive letter is mapped to another computer, which
+    can hold a call for the OS's network timeout. Asked once per drive."""
+    if sys.platform != 'win32':
+        return False
+    key = drive.upper()
+    if key not in _REMOTE_DRIVES:
+        try:
+            import ctypes
+            _REMOTE_DRIVES[key] = ctypes.windll.kernel32.GetDriveTypeW(key + '\\') == 4  # DRIVE_REMOTE
+        except (AttributeError, OSError):
+            _REMOTE_DRIVES[key] = True  # not known: treated as a network drive
+    return _REMOTE_DRIVES[key]
+
+
+def file_in_folder(path: str) -> bool:
+    """Whether ``path`` (in a chat's folder) is a file, for telling inline
+    code that names one from a command (#253). Never on another computer,
+    a \\\\server path or a mapped drive, as listing and drawing a page don't
+    touch the network; remembered for a few seconds."""
+    from .local_files import network_path
+    if not path or network_path(path):
+        return False
+    drive = ntpath.splitdrive(path)[0]
+    if re.fullmatch(r'[A-Za-z]:', drive or '') and _drive_is_remote(drive):
+        return False
+    import time
+    now = time.monotonic()
+    known = _FILES_IN_FOLDERS.get(path)
+    if known is not None and now - known[1] < _FILES_IN_FOLDERS_SECONDS:
+        return known[0]
+    try:
+        found = os.path.isfile(path)
+    except (OSError, ValueError):
+        found = False
+    if len(_FILES_IN_FOLDERS) >= _FILES_IN_FOLDERS_LIMIT:
+        _FILES_IN_FOLDERS.clear()
+    _FILES_IN_FOLDERS[path] = (found, now)
+    return found
+
+
+def forget_files_in_folders() -> None:
+    """Forget what file_in_folder found (tests start afresh with it)."""
+    _FILES_IN_FOLDERS.clear()
+
+
 def open_local_file(value: str, *, containing: bool = False) -> None:
     """Act only on the item the user chose; recheck it immediately (#253)."""
     status = local_file_status(value)

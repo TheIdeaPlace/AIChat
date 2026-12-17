@@ -6,7 +6,6 @@ doesn't grant permission to open it: that policy is checked again on activation.
 from __future__ import annotations
 
 import ntpath
-import os
 import posixpath
 import re
 import unicodedata
@@ -159,16 +158,17 @@ def _run_by_name(word: str) -> bool:
 
 
 def _in_folder(value: str, cwd: str) -> bool:
-    """Whether ``value`` is a file in the chat's folder. Only a folder on
-    this computer is looked in: a network one can wait for the OS's timeout,
-    and is never touched while listing or drawing."""
+    """Whether ``value`` is a file in the chat's folder (platform_paths
+    looks, never on another computer, and remembers it a few seconds)."""
     if not cwd or network_path(cwd):
         return False
-    path = local_path(value, cwd)
-    try:
-        return bool(path) and os.path.isfile(path)
-    except (OSError, ValueError):
-        return False
+    from . import platform_paths
+    return platform_paths.file_in_folder(local_path(value, cwd))
+
+
+#: An option: -x, --name, or a Windows switch such as /S or /quiet. A lone
+#: "-" isn't one: it's part of a name ("Budget - 2026.xlsx").
+_OPTION = re.compile(r"--?[A-Za-z?][\w=:.-]*|/[A-Za-z?][\w:-]{0,15}")
 
 
 def inline_command(value: str, cwd: str = '') -> bool:
@@ -176,21 +176,26 @@ def inline_command(value: str, cwd: str = '') -> bool:
     than a file reference.
 
     An absolute path (or a file:// one) is a reference, spaces and all
-    (`C:\\Program Files\\Tool\\tool.exe`), unless it reads as a command: a
-    program followed by more words (`C:\\Tools\\app.exe build`) or any option
-    (`/usr/bin/python3 -m pip`). Anything else with a space
-    (`winget install Kitware.CMake`, whose ".CMake" looked like an extension)
-    or a bare program name (`directcut-rs.exe`) is a command unless that file
-    is in the chat's folder (`My Notes.txt`, `deploy.sh`), where it's a file
-    to reveal or copy."""
+    (`C:\\Program Files\\Tool\\tool.exe`, `Budget - 2026.xlsx`), unless more
+    words follow that make it a command: an option (`/usr/bin/python3 -m pip`,
+    `tool.exe /S`), a program along the path (`...\\git.exe status`), or a
+    path ending without an extension (`/usr/bin/git status`, `/model opus`).
+    Anything else with a space (`winget install Kitware.CMake`, whose ".CMake"
+    looked like an extension) or a program named on its own (`directcut-rs.exe`,
+    `./build.sh`) is a command unless that file is in the chat's folder
+    (`My Notes.txt`, `deploy.sh`), where it's a file to reveal or copy."""
     value = value.strip()
     if value.lower().startswith('file:'):
         return False
     words = value.split()
     if WINDOWS_ABSOLUTE.match(value) or value.startswith('/'):
-        return len(words) > 1 and (_run_by_name(words[0])
-                                   or any(word.startswith('-') for word in words[1:]))
-    name = _LINE.sub('', value)
+        if len(words) < 2:
+            return False
+        last = re.split(r'[/\\]', _LINE.sub('', value))[-1]
+        return (any(_OPTION.fullmatch(word) for word in words[1:])
+                or any(_run_by_name(' '.join(words[:i])) for i in range(1, len(words)))
+                or not ntpath.splitext(last)[1])
+    name = re.sub(r'^\.[/\\]', '', _LINE.sub('', value))
     if len(words) > 1 or ('/' not in name and '\\' not in name and _run_by_name(name)):
         return not _in_folder(value, cwd)
     return False
