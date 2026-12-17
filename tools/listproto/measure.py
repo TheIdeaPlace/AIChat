@@ -127,6 +127,12 @@ def run_step(frame, name: str) -> None:
         frame.dialog_closes_after = 1600
         frame.s_dialog()
     elif name == "held-dialog":
+        # A row is held only while you're on it in the active window. In the
+        # test VM a process started by the harness doesn't get its window
+        # back after the "dialog" step's modal closes (CI's runner does), so
+        # whether this step could hold at all is recorded for the test.
+        pump(0.3)
+        frame._focused_before = frame.lst.has_focus() and frame.IsActive()
         frame.s_status()  # held where the backing can't write it quietly
         pump(0.3)
         frame._held_before = frame.lst.held
@@ -306,6 +312,7 @@ def measure(backing: str) -> List[Dict]:
             got.update({"step": name, "what": what, "backing": backing, "in_front": in_front,
                         "hold_state": lst.menus.state, "queued": lst._queued is not None,
                         "held_before": getattr(frame, "_held_before", None),
+                        "focused_before": getattr(frame, "_focused_before", None),
                         "focused_key": lst.focused_key, "selected_key": lst.selected_key,
                         "held": lst.held,
                         "focused_text": (lst.backing.row_at(lst.backing.focus_index()).text
