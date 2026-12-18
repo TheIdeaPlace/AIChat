@@ -414,8 +414,11 @@ STEPS = [
     # A question of check boxes may be sent with none checked (#943): Send
     # Answers closes the dialog rather than asking for a choice.
     Step("Claude asks which checks", [], trigger="question-checks", expect=["needs you"]),
-    Step("answer the check boxes", ["ctrl+shift+a"], expect=["Question", "Which checks"]),
-    Step("Tab to the first check box", ["Tab"], expect=["Lint", "check box"]),
+    # The Question box is read from its first line: what Claude wrote.
+    Step("answer the check boxes", ["ctrl+shift+a"], expect=["Question", "Before the release"]),
+    # Orca hears the group's label for the first check box, not "Lint" (#945).
+    Step("Tab to the first check box", ["Tab"], expect=["check box"],
+         expect_nvda=["Lint", "check box"]),
     Step("Send Answers with none checked", ["alt+s"], expect=["Messages in Visual probe"],
          refuse=["Choose an answer"], expect_dbus=["Answer sent"]),
     # Claude's plan: Answer opens on the Plan box, and Enter there presses
