@@ -2822,7 +2822,7 @@ class SettingsDialog(wx.Dialog):
                 box.SetLabel(_wrapped(self, box.GetLabel().replace("\n", " "), wider))
             for page in self.pages.values():
                 page.Layout()
-            size_book()
+        size_book()  # again: the tallest tab may be shorter now, and _fit_height needs it
         _fit_height(self)
         self.book.SetMinSize((-1, -1))
         self.Layout()
