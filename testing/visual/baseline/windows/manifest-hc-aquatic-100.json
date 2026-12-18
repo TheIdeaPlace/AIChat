@@ -2330,6 +2330,48 @@
    "capture": "PrintWindow",
    "problems": [],
    "about": "View, Message List Columns"
+  },
+  "agent-members-own": {
+   "kind": "dialog",
+   "png": "agent-members-own-hc-aquatic-100.png",
+   "json": "agent-members-own-hc-aquatic-100.json",
+   "title": "Members: Uploader fix",
+   "class": "SingleChoiceDialog",
+   "size": [
+    432,
+    189
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Members from a member's own chat"
+  },
+  "agent-model": {
+   "kind": "dialog",
+   "png": "agent-model-hc-aquatic-100.png",
+   "json": "agent-model-hc-aquatic-100.json",
+   "title": "Change Model: Uploader fix",
+   "class": "SingleChoiceDialog",
+   "size": [
+    446,
+    189
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Choose an agent's model"
+  },
+  "agent-effort": {
+   "kind": "dialog",
+   "png": "agent-effort-hc-aquatic-100.png",
+   "json": "agent-effort-hc-aquatic-100.json",
+   "title": "Change Effort: Uploader fix",
+   "class": "SingleChoiceDialog",
+   "size": [
+    346,
+    189
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Choose an agent's effort"
   }
  },
  "seconds": 280.2,

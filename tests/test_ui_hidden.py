@@ -20,7 +20,7 @@ from thechatplace.ui_text import key_name
 wx = pytest.importorskip("wx")
 
 from thechatplace import announce, hub, platform_paths, speech  # noqa: E402
-from thechatplace.claude_cli import REMOTE_WAKE, TurnEvent  # noqa: E402
+from thechatplace.claude_cli import REMOTE_WAKE, TurnEvent, stopped_event  # noqa: E402
 from thechatplace.own_store import OwnSession, OwnSessionStore  # noqa: E402
 from thechatplace.providers import copilot_runtime  # noqa: E402
 from thechatplace.scheduled_waits import Wait  # noqa: E402
@@ -869,11 +869,105 @@ def test_stop_cancels_and_stopped_turn_is_reported(frame, env, fake_runner):
     runner = fake_runner.instances[0]
     assert runner.cancelled
     assert env["feedback"][-1] == "Stopping."
-    frame._on_turn_event({"id": "own-1"}, "Hub probe",
-                         TurnEvent("failed", text="Stopped.", is_error=True))
-    assert env["spoken"][-1] == "Hub probe: the turn failed. Stopped."
+    session_id = frame._open.cli_session_id
+    frame.store.update(session_id, last_activity_ms=5, unread=False)
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", stopped_event(session_id))
+    # #915: a Stop you asked for isn't a failure. The chat is idle,
+    # "stopped", stays where it was, and doesn't need you.
+    assert env["spoken"][-1] == "Hub probe: stopped."
+    assert not any("failed" in text for text in env["spoken"])
+    saved = frame.store.get(session_id)
+    assert (saved.state, saved.detail) == (IDLE, "stopped")
+    assert saved.last_activity_ms == 5 and not saved.unread
     assert frame.reply_text.GetValue() == ""  # Kelly stopped it: don't refill the box
     assert frame.send_btn.IsEnabled()
+
+
+def test_a_stopped_chat_reads_idle_stopped_and_isnt_counted_as_needing_you(frame, env,
+                                                                          fake_runner):
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    frame.reply_text.SetValue("long job")
+    frame.on_send()
+    session_id = frame._open.cli_session_id
+    frame.on_stop()
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", stopped_event(session_id))
+    frame.refresh_sessions(force=True, resort=True)
+    settle(frame)
+    row = next(frame.session_list.GetString(i) for i in range(frame.session_list.GetCount())
+               if frame.session_list.GetString(i).startswith("Hub probe"))
+    assert "idle" in row and "stopped" in row and "needs you" not in row
+    # Only Blocked one needs you, as before the Stop.
+    assert env["feedback"][-1] == "3 sessions: 1 needs you, 0 working."
+
+
+def test_stopping_background_work_keeps_a_problem_already_said(frame, env, fake_runner):
+    # Claude answered with tools refused while background work kept the turn
+    # open (#161); Stop ends the work, not the problem, so it still needs you.
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    frame.reply_text.SetValue("long job")
+    frame.on_send()
+    session_id = frame._open.cli_session_id
+    frame._said_problems[session_id] = "2 tools were refused"
+    frame.on_stop()
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", stopped_event(session_id))
+    saved = frame.store.get(session_id)
+    assert (saved.state, saved.detail) == (NEEDS_YOU, "2 tools were refused")
+
+
+def test_a_turn_that_dies_without_stop_still_says_it_failed(frame, env, fake_runner):
+    # #915: only a Stop you asked for is "stopped". Claude Code ending by
+    # itself, or a refusal, still says the turn failed, and needs you.
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    frame.reply_text.SetValue("long job")
+    frame.on_send()
+    session_id = frame._open.cli_session_id
+    frame.store.update(session_id, last_activity_ms=5)
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "failed", text="Claude Code ended unexpectedly (exit code 1).", is_error=True,
+        session_id=session_id))
+    assert any(text.startswith("Hub probe: the turn failed.") for text in env["spoken"])
+    saved = frame.store.get(session_id)
+    assert saved.state == NEEDS_YOU and saved.detail != "stopped"
+    assert saved.last_activity_ms > 5
+
+
+def test_a_failure_that_comes_as_stop_is_pressed_still_says_it_failed(frame, env, fake_runner):
+    # The runner was cancelled, but the turn ended with an error of its own
+    # (a refusal already on its way): not the Stop's event, so it's said as
+    # the failure it is (#915).
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    frame.reply_text.SetValue("long job")
+    frame.on_send()
+    session_id = frame._open.cli_session_id
+    frame.on_stop()
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "failed", text="Your Claude API key has no credit left.", is_error=True,
+        session_id=session_id))
+    assert any(text.startswith("Hub probe: the turn failed.") for text in env["spoken"])
+    assert frame.store.get(session_id).state == NEEDS_YOU
+
+
+def test_a_reply_that_wins_the_race_with_stop_is_said_as_a_reply(frame, env, fake_runner):
+    # Stop pressed just as Claude finished: the reply came first, so the
+    # turn finished, and is said and sounded as a reply, not as stopped
+    # (#915).
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    frame.reply_text.SetValue("long job")
+    frame.on_send()
+    session_id = frame._open.cli_session_id
+    frame.on_stop()
+    assert env["feedback"][-1] == "Stopping."
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "finished", text="All done.", session_id=session_id))
+    assert any("All done" in text for text in env["spoken"])
+    assert not any(text.endswith(": stopped.") or "failed" in text for text in env["spoken"])
+    saved = frame.store.get(session_id)
+    assert (saved.state, saved.detail) == (IDLE, "")
 
 
 def test_close_during_turn_asks_and_stops(frame, env, fake_runner):
@@ -1854,8 +1948,7 @@ def test_stop_gives_the_queued_message_back(frame, env, fake_runner):
     assert frame.reply_text.GetValue() == "queued words\n\nhalf typed"
     assert frame.reply_text.GetInsertionPoint() == frame.reply_text.GetLastPosition()
     assert env["feedback"][-1] == "Stopping. Your queued message is back in the message box."
-    frame._on_turn_event({"id": "own-1"}, "Hub probe",
-                         TurnEvent("failed", text="Stopped.", is_error=True))
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", stopped_event("own-1"))
     assert len(fake_runner.instances) == 1  # nothing sent after a stop
 
 
@@ -1867,8 +1960,7 @@ def test_send_while_stopping_keeps_the_text(frame, env, fake_runner):
     assert frame._queued == {}
     assert frame.reply_text.GetValue() == "do this instead"
     assert env["feedback"][-1] == "Still stopping. Send again in a moment."
-    frame._on_turn_event({"id": "own-1"}, "Hub probe",
-                         TurnEvent("failed", text="Stopped.", is_error=True))
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", stopped_event("own-1"))
     frame.on_send()
     assert fake_runner.instances[-1].prompt == "do this instead"
 
@@ -4360,8 +4452,8 @@ def test_the_saved_filter_is_described_before_the_first_read_and_said_after(env)
         assert pump(lambda: not window._first_snapshot and window.session_list.GetCount() == 1)
         assert window.session_list_description == "needs you, 1 of 2"
         assert env["feedback"][-1] == "Showing needs you: 1 of 2 chats."
-        # The status bar keeps its whole line, not just what was said.
-        assert window._status_latest.startswith("2 sessions: 1 needs you")
+        # The status bar has F5's line, whose counts are the list's (#908).
+        assert window._status_latest == "Showing needs you: 1 of 2. 1 needs you, 0 working."
     finally:
         fake_env.close_frame(window)
 
@@ -4415,7 +4507,28 @@ def test_a_refresh_keeps_the_filter(frame, env):
     frame.refresh_sessions(force=True, resort=True)
     settle(frame)
     assert _titles(frame) == ["Hub probe"]
-    assert env["feedback"][-1].endswith("Showing Chat Place: 1 of 3 chats.")
+    # Every count is about the chats in the list (#908).
+    assert env["feedback"][-1] == "Showing Chat Place: 1 of 3. 0 need you, 0 working."
+
+
+def test_f5_with_a_filter_counts_only_the_chats_shown(frame, env):
+    # #908: one total and the filter's line, then how many of the chats
+    # shown need you and are working; not every chat's counts too.
+    show_view(frame, "needs")
+    frame.refresh_sessions(force=True, resort=True)
+    settle(frame)
+    assert _titles(frame) == ["Blocked one"]
+    assert env["feedback"][-1] == "Showing needs you: 1 of 3. 1 needs you, 0 working."
+    show_view(frame, "own")
+    frame.refresh_sessions(force=True, resort=True)
+    settle(frame)
+    assert env["feedback"][-1] == "Showing Chat Place: 1 of 3. 0 need you, 0 working."
+
+
+def test_f5_without_a_filter_says_every_chats_counts(frame, env):
+    frame.refresh_sessions(force=True, resort=True)
+    settle(frame)
+    assert env["feedback"][-1] == "3 sessions: 1 needs you, 0 working."
 
 
 def test_add_to_a_new_group_then_show_it_then_remove(frame, env, monkeypatch):
@@ -5254,7 +5367,8 @@ def test_f5_mentions_the_filter(frame, env, monkeypatch):
     frame._set_session_search("quiet")
     frame.refresh_sessions(force=True, resort=True)
     settle(frame)
-    assert env["feedback"][-1].endswith('Showing all chats except archived and hidden, matching "quiet": 1 of 3 chats.')
+    assert env["feedback"][-1] == ('Showing all chats except archived and hidden, matching '
+                                   '"quiet": 1 of 3. 0 need you, 0 working.')
 
 
 def _load_code(frame, env):
@@ -5956,8 +6070,7 @@ def test_notifications_for_permissions_desktop_sessions_and_stops(frame, env, mo
     # Stopping it yourself isn't news.
     runner = frame._runners["own-1"]
     runner.cancelled = True
-    frame._on_turn_event({"id": "own-1"}, "Hub probe",
-                         TurnEvent("failed", text="Stopped.", is_error=True))
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", stopped_event("own-1"))
     assert len(env["notified"]) == 1
     # A desktop session that starts needing you, and the loaded one finishing.
     quiet = next(s for s in frame._snapshot.sessions if s.title == "Quiet one")
@@ -11348,9 +11461,8 @@ def test_stop_as_a_message_wakes_an_online_chat_is_a_turn_stopped(frame, env, fa
     assert env["feedback"][-1] == "Stopping."
     assert not any("offline now" in text for text in env["feedback"])
     assert frame._going_offline == set()
-    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
-        "failed", text="Stopped.", is_error=True))
-    assert env["spoken"][-1] == "Hub probe: the turn failed. Stopped."
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", stopped_event("own-1"))
+    assert env["spoken"][-1] == "Hub probe: stopped."  # asked for, not failed (#915)
 
 
 def test_a_chat_woken_as_remote_control_is_turned_off_isnt_shown_idle(frame, env, fake_runner,
@@ -11463,10 +11575,10 @@ def test_stop_during_a_turn_in_a_chat_on_remote_control_is_still_stopped(frame, 
     runner = _start(frame, fake_runner)
     frame.on_stop()
     assert env["feedback"][-1] == "Stopping."
-    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
-        "failed", text="Stopped.", is_error=True))
-    assert env["spoken"][-1] == "Hub probe: the turn failed. Stopped."
-    assert frame.store.get("own-1").state == NEEDS_YOU and runner.cancelled
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", stopped_event("own-1"))
+    assert env["spoken"][-1] == "Hub probe: stopped."
+    saved = frame.store.get("own-1")
+    assert (saved.state, saved.detail) == (IDLE, "stopped") and runner.cancelled
 
 
 def test_a_chat_whose_time_online_is_up_isnt_left_unread_or_moved(frame, env, fake_runner,
@@ -13237,6 +13349,10 @@ def test_opt_in_startup_lists_and_opens_synthetic_codex_history(env, monkeypatch
             assert method == "thread/items/list"
             return {"data": [{"turnId": "turn", "item": thread["turns"][0]["items"][0]}]}
 
+    # Imported first: codex_api subclasses CodexProvider when it's first
+    # imported, and the window imports it as it starts. Run on its own, this
+    # test made it subclass the stand-in below and fail.
+    from thechatplace.providers import codex_api  # noqa: F401
     monkeypatch.setattr(codex, "CodexProvider", lambda **kwargs: real_provider(Connection()))
     monkeypatch.setattr(platform_paths, "find_codex", lambda: "synthetic-codex" if installed else None)
     effective = installed and enabled is not False
@@ -13659,7 +13775,7 @@ def test_stop_of_an_active_codex_turn_with_a_problem_does_not_attempt_reopen(fra
         reopened = []
         monkeypatch.setattr(runtime, '_reopen', lambda record: reopened.append(record))  # reopen and recover
         frame._stop_codex_owned(record.to_info())
-        assert pump(lambda: any('Stop requested' in text for text in env['feedback']))
+        assert pump(lambda: 'Stopping.' in env['feedback'])  # as every chat's Stop (#915)
         assert any(method == 'turn/interrupt' for method, _ in connection.calls)
         assert reopened == []
         assert not runtime.ready(record)
@@ -16775,7 +16891,11 @@ def _answer_copilot_in_the_list(frame, env, monkeypatch, fail=False, second=Fals
             handled.append(True)
             return None
         if shown:
-            handled.append(True)
+            # What the window made of the answer, read as it goes: the
+            # made-up second request is the window's alone, so the turn
+            # Copilot then finishes clears it, and read later the label
+            # was sometimes "idle".
+            handled.append(messages_state(frame))
         return original(action, done)
     monkeypatch.setattr(frame, "_codex_work", work)
     monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: False)
@@ -16792,7 +16912,7 @@ def _answer_copilot_in_the_list(frame, env, monkeypatch, fail=False, second=Fals
     monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: True)  # back in the list
     frame.on_answer()
     assert pump(lambda: handled, timeout=COPILOT_WAIT)
-    return runtime, messages_state(frame)
+    return runtime, handled[0] if second else messages_state(frame)
 
 
 def test_a_runtime_answer_that_fails_puts_needs_you_back(frame, env, monkeypatch):
@@ -16828,9 +16948,11 @@ def test_stopping_a_copilot_chat_gives_back_its_waiting_message(frame, env, monk
         frame.on_stop()
         assert pump(lambda: frame.reply_text.GetValue() == "Then this\n\nTyped later", timeout=COPILOT_WAIT)
         assert pump(lambda: any("back in the message box" in text for text in env["feedback"]))
-        # Built from CANCEL_GRACE_SECONDS, not written out by hand.
-        assert any("within 15 seconds" in text for text in env["feedback"])
+        # As every chat's Stop says (#915), then "stopped" once it has.
+        assert any(text.startswith("Stopping.") for text in env["feedback"])
         assert pump(lambda: _copilot_state(frame).outcome == "interrupted", timeout=COPILOT_WAIT)
+        assert pump(lambda: "Long Copilot: stopped." in env["feedback"])
+        assert not any("turn interrupted" in text for text in env["feedback"])
         assert _received_prompts(env) == ["Long job"]
     finally:
         runtime.close()
@@ -18088,7 +18210,7 @@ def test_stop_again_says_copilot_was_already_asked(frame, env, monkeypatch):
 def test_stop_is_worded_from_what_the_runtime_saw_not_the_windows_state(frame, env, monkeypatch):
     """Kelly's review of #372: the window's state can say Copilot has
     answered when the next waiting message has already started. Stop then
-    cancels it, and says so, with the 15-second warning."""
+    cancels it, and says so ("Stopping.", #915)."""
     from thechatplace.providers.copilot_runtime import CopilotChatState, Stopped
     from thechatplace.sessions import OWN, SessionInfo
     settle(frame)
@@ -18105,8 +18227,8 @@ def test_stop_is_worded_from_what_the_runtime_saw_not_the_windows_state(frame, e
     frame.reply_text.SetValue("")
     frame._stop_codex_owned(info)
     assert pump(lambda: frame.reply_text.GetValue() == "Three")
-    assert pump(lambda: any("within 15 seconds" in t and "1 waiting message is back" in t
-                            for t in env["feedback"]))
+    assert pump(lambda: "Stopping. 1 waiting message is back in the message box, unsent."
+                in env["feedback"])
     assert not any("already answered" in t for t in env["feedback"])
     frame._codex_states.clear()
 
@@ -18145,8 +18267,7 @@ def test_a_steer_never_taken_in_comes_back_when_the_turn_ends(frame, env, fake_r
     frame.on_steer()
     frame.reply_text.SetValue("half typed")
     frame.on_stop()
-    frame._on_turn_event({"id": "own-1"}, "Hub probe",
-                         TurnEvent("failed", text="Stopped.", is_error=True))
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", stopped_event("own-1"))
     assert frame.reply_text.GetValue() == "Also update the README\n\nhalf typed"
     # Said once the turn's ending has been, so that doesn't cut it off (#663).
     assert pump(lambda: any("steered message for Hub probe wasn't taken in" in text
@@ -20445,3 +20566,464 @@ def test_message_list_columns_preview_names_the_selected_chats_provider(frame, e
     from thechatplace.ui import main_frame as mf
     assert mf._sample_message("codex").label == "Codex"
     assert mf._sample_message("").label == "Claude"
+
+
+# -- finding and changing agent members (#885) -----------------------------------------
+
+
+def test_agent_members_announce_location_and_offer_whole_conversation(frame, env, monkeypatch):
+    conversation = _agent_conversation(frame, env)
+    asked = []
+
+    def choose(title, prompt, choices, selection=None, **_):
+        asked.append((title, prompt, choices, selection))
+        return 0
+
+    monkeypatch.setattr(frame, "_choose", choose)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+    frame.on_agent_members()
+    assert pump(lambda: frame._chat_loaded and frame._open.cli_session_id == "own-2")
+    sentence = "Claude 1's own chat, in Fix 247."
+    assert any(text.startswith(sentence) for text in env["feedback"])
+    assert asked[0][2] == ["Claude 1: Builder, role: Build", "Claude 2: Hub probe, role: Review"]
+    frame.on_turn_status()
+    assert env["feedback"][-1].startswith(sentence + " ")
+    shown = []
+    monkeypatch.setattr(frame, "_show_properties", lambda title, lines, *a, **k: shown.extend(lines))
+    frame.on_properties()
+    assert pump(lambda: "Agent conversation: Fix 247, as Claude 1." in shown)
+    # With what kind of chat it is, near the top.
+    assert shown[shown.index("Agent conversation: Fix 247, as Claude 1.") - 1].startswith("Kind: ")
+    frame.on_agent_members()
+    assert asked[-1] == (
+        "Members: Fix 247", "Go to the whole conversation, or another member's own chat?",
+        ["The whole conversation: Fix 247", "Claude 1: Builder (you're here), role: Build",
+         "Claude 2: Hub probe, role: Review"], None)
+    assert pump(lambda: frame._chat_loaded and frame._open.key == conversation.key)
+    assert frame._list_keys[frame.session_list.GetSelection()] == conversation.key
+
+
+@pytest.mark.parametrize("place", ["session_list", "chat_list", "reply_text"])
+@pytest.mark.parametrize("what", ["model", "effort"])
+def test_agent_setting_question_changes_chosen_claude(frame, env, monkeypatch, place, what):
+    conversation = _agent_conversation(frame, env)
+    frame.store.update("own-2", model="sonnet", effort="high")
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: getattr(frame, place)))
+    asked = []
+
+    def choose(title, prompt, choices, **_):
+        asked.append((title, prompt, choices))
+        if prompt.endswith("for which agent?"):
+            # A hand-off advances during the question. It must not change the target.
+            conversation.next_index = 1
+            frame.agents.put(conversation)
+            return 0
+        return next(i for i, label in enumerate(choices)
+                    if label.split(" (")[0] == ("Haiku" if what == "model" else "Low"))
+
+    monkeypatch.setattr(frame, "_choose", choose)
+    getattr(frame, "on_change_" + what)()
+    assert asked[0][0:2] == (f"Change {what.title()}: Fix 247", f"{what.title()} for which agent?")
+    assert asked[0][2] == [
+        "Claude 1: Builder, now " + ("Sonnet, high" if what == "model" else "high"),
+        "Claude 2: Hub probe, now " + ("the default model, the default effort" if what == "model"
+                                       else "the default effort")]
+    assert getattr(frame.store.get("own-2"), what) == ("haiku" if what == "model" else "low")
+    assert getattr(frame.store.get("own-1"), what) == ""
+    assert "Builder" in env["feedback"][-1]
+    assert frame._open.key == conversation.key
+
+
+@pytest.mark.parametrize("what", ["model", "effort"])
+@pytest.mark.parametrize("cancel_at", [0, 1])
+def test_agent_setting_cancel_at_either_question(frame, env, monkeypatch, what, cancel_at):
+    _agent_conversation(frame, env)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+    asked = []
+
+    def choose(*a, **k):
+        asked.append(a)
+        return None if len(asked) == cancel_at + 1 else 0
+
+    monkeypatch.setattr(frame, "_choose", choose)
+    getattr(frame, "on_change_" + what)()
+    assert len(asked) == cancel_at + 1
+    assert getattr(frame.store.get("own-2"), what) == ""
+    assert getattr(frame.store.get("own-1"), what) == ""
+
+
+@pytest.mark.parametrize("what", ["model", "effort"])
+def test_agent_setting_missing_chat(frame, env, monkeypatch, what):
+    _agent_conversation(frame, env)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+
+    def choose(*a, **k):
+        frame.store.remove("own-2")
+        return 0
+
+    monkeypatch.setattr(frame, "_choose", choose)
+    getattr(frame, "on_change_" + what)()
+    assert env["feedback"][-1] == "That chat is gone."
+
+
+@pytest.mark.parametrize("accepted", [True, False])
+def test_agent_change_model_reaches_running_member(frame, env, fake_runner, monkeypatch, accepted):
+    _agent_conversation(frame, env)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+    frame.reply_text.SetValue("Check the synthetic change.")
+    frame.on_send()
+    runner = fake_runner.instances[-1]
+    runner.live, runner.live_ok = True, accepted
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, **k:
+                        0 if prompt.endswith("for which agent?") else
+                        next(i for i, c in enumerate(choices) if c.split(" (")[0] == "Sonnet"))
+    frame.on_change_model()
+    assert runner.controls == [("set_model", "sonnet")]
+    expected = ("Builder now uses Sonnet, now and for later turns." if accepted else
+                "Builder now uses Sonnet, from its next turn; the turn running now carries on as it started.")
+    assert pump(lambda: env["feedback"][-1] == expected)
+
+
+@pytest.mark.parametrize("what", ["model", "effort"])
+def test_settings_work_in_members_own_chat(frame, env, monkeypatch, what):
+    _agent_conversation(frame, env)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+    monkeypatch.setattr(frame, "_choose", lambda *a, **k: 0)
+    frame.on_agent_members()
+    assert pump(lambda: frame._chat_loaded and frame._open.cli_session_id == "own-2")
+    calls = []
+
+    def change(title, prompt, choices, now, **k):
+        calls.append(prompt)
+        return "sonnet" if what == "model" else "high"
+
+    monkeypatch.setattr(frame, "_change_setting", change)
+    getattr(frame, "on_change_" + what)()
+    assert len(calls) == 1 and "Builder" in calls[0]
+    assert getattr(frame.store.get("own-2"), what) == ("sonnet" if what == "model" else "high")
+
+
+def _agent_three_providers(frame, env):
+    from thechatplace import agents
+    conversation = _agent_conversation(frame, env)
+    frame.store.add(OwnSession("cx-885", "Synthetic review", "C:/w", provider="codex",
+                               provider_options={"model": "gpt-test", "effort": "high"}))
+    frame.store.add(OwnSession("cp-885", "Synthetic check", "C:/w", provider="copilot"))
+    conversation.members = [conversation.members[0], agents.Member("codex", "cx-885", "Codex"),
+                            agents.Member("copilot", "cp-885", "Copilot")]
+    frame.agents.put(conversation)
+    return conversation
+
+
+def test_agent_setting_three_providers_and_properties(frame, env, monkeypatch):
+    conversation = _agent_three_providers(frame, env)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+    asked, reached = [], []
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, **k:
+                        asked.append((prompt, choices)) or 1)
+    monkeypatch.setattr(frame, "_change_codex_settings", lambda info, what: reached.append((info, what)))
+    frame.on_change_model()
+    frame.on_change_effort()
+    assert len(asked[0][1]) == 3 and len(asked[1][1]) == 2
+    assert asked[0][1][1] == "Codex: Synthetic review, now gpt-test, high"
+    assert asked[1][1][1] == "Codex: Synthetic review, now high"
+    assert [(info.key, what) for info, what in reached] == [("codex:cx-885", "model"), ("codex:cx-885", "effort")]
+    rows = frame._agent_properties(frame._open)
+    assert "Claude 1: the default model, the default effort" in rows
+    assert "Codex: gpt-test, effort high" in rows
+    assert "Copilot: not known" in rows  # Copilot hasn't reported on this chat
+    # Only one agent has effort now; its question is skipped.
+    conversation.members = conversation.members[1:]
+    frame.agents.put(conversation)
+    frame.on_change_effort()
+    assert len(asked) == 2
+    assert reached[-1][0].key == "codex:cx-885"
+    conversation.members = conversation.members[1:]
+    frame.agents.put(conversation)
+    frame.on_change_effort()
+    assert env["feedback"][-1] == "No agent in Fix 247 has an effort setting."
+
+
+@pytest.mark.parametrize("unavailable", [False, True])
+def test_copilot_model_from_conversation_prepares_without_leaving(frame, env, monkeypatch, unavailable):
+    from thechatplace.providers.copilot_runtime import CopilotChatState
+    conversation = _agent_three_providers(frame, env)
+    conversation.members = conversation.members[2:]
+    frame.agents.put(conversation)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+    monkeypatch.setattr(frame, "_can_edit", lambda info: not unavailable)
+    calls = []
+
+    def action(what, record, *args):
+        calls.append((what, record.cli_session_id, args))
+        if what == "prepare":
+            # A runtime update arrives before prepare completes, as the real runtime does.
+            wx.CallAfter(frame._codex_states.__setitem__, "copilot:cp-885", CopilotChatState(
+                "cp-885", "idle", model="auto", models=(("auto", "Auto"), ("test", "Test model"))))
+
+    monkeypatch.setattr(frame.sessions, "owned_action", action)
+    monkeypatch.setattr(frame, "_change_setting", lambda *a, **k: "test")
+    frame.on_change_model()
+    if unavailable:
+        assert "Copilot isn't available here now" in env["feedback"][-1]
+        assert calls == []
+    else:
+        assert pump(lambda: len(calls) == 2 and "now uses Test model" in env["feedback"][-1])
+        assert calls == [("prepare", "cp-885", ()), ("set_model", "cp-885", ("test",))]
+        assert "Getting Copilot's models." in env["feedback"]  # said before the wait
+    assert frame._open.key == conversation.key
+    frame._codex_states.clear()
+
+
+def test_copilot_member_with_no_models_after_preparing_says_so(frame, env, monkeypatch):
+    """Never the list for a new chat, which isn't this chat's."""
+    conversation = _agent_three_providers(frame, env)
+    conversation.members = conversation.members[2:]
+    frame.agents.put(conversation)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+    monkeypatch.setattr(frame, "_can_edit", lambda info: True)
+    calls = []
+    monkeypatch.setattr(frame.sessions, "owned_action",
+                        lambda what, record, *args: calls.append(what))
+    monkeypatch.setattr(frame, "_copilot_models", lambda: (("new", "A new chat's model"),))
+    monkeypatch.setattr(frame, "_change_setting", lambda *a, **k: pytest.fail("no list to show"))
+    frame.on_change_model()
+    assert pump(lambda: "isn't open in Copilot yet" in env["feedback"][-1])
+    assert calls == ["prepare"]
+    assert "Getting Copilot's models." in env["feedback"]
+
+
+def test_agent_settings_are_said_as_the_app_says_them(frame, env):
+    from thechatplace.providers.copilot_runtime import CopilotChatState
+    conversation = _agent_three_providers(frame, env)
+    claude, codex, copilot = conversation.members
+    said = frame._agent_setting
+    # Claude: nothing chosen is the default, and an effort by its name.
+    assert said(claude, "model") == "the default model, the default effort"
+    frame.store.update("own-2", effort="xhigh")
+    assert said(claude, "model") == "the default model, extra high"
+    assert said(claude, "effort") == "extra high"
+    assert said(claude, "model", properties=True) == "the default model, effort extra high"
+    # Codex: the model chosen, never the one last used.
+    frame.store.update("cx-885", provider="codex", provider_options={"effort": "xhigh"})
+    assert said(codex, "model") == "Codex's default, extra high"
+    frame.store.update("cx-885", provider="codex", provider_options={})
+    assert said(codex, "model") == "Codex's default, Codex's default effort"
+    assert said(codex, "effort") == "Codex's default"
+    # Copilot: a model only; its own until one is chosen.
+    assert said(copilot, "model") == "not known"
+    frame._codex_states[copilot.key] = CopilotChatState(
+        "cp-885", "idle", model="", models=(("test", "Test model"),))
+    assert said(copilot, "model") == "Copilot's own"
+    frame._codex_states[copilot.key] = CopilotChatState(
+        "cp-885", "idle", model="test", models=(("test", "Test model"),))
+    assert said(copilot, "model", properties=True) == "Test model"
+    frame._codex_states.clear()
+    # A chat that's gone is the one thing the app can't say.
+    frame.store.remove("own-2")
+    assert said(claude, "model") == "not known"
+    assert said(claude, "effort") == "not known"
+
+
+def test_codex_model_list_opens_after_the_which_agent_question(frame, env, monkeypatch):
+    """The real question and the real Codex path, with no stand-in for where
+    the focus is: the model list must open, not "you've moved on" (#885)."""
+    from thechatplace.providers.codex_models import CodexModel
+    _agent_three_providers(frame, env)
+    monkeypatch.setattr(frame.sessions, "model_choices", lambda provider: (
+        CodexModel("gpt-test", "GPT Test", ("high",), "high", True),), raising=False)
+    shown = []
+
+    def modal(dialog):
+        shown.append(dialog.GetTitle())
+        if len(shown) == 1:
+            dialog.SetSelection(1)  # Codex
+            return wx.ID_OK
+        return wx.ID_CANCEL
+
+    monkeypatch.setattr(wx.SingleChoiceDialog, "ShowModal", modal)
+    frame.on_change_model()
+    assert pump(lambda: len(shown) == 2), env["feedback"][-3:]
+    assert shown == ["Change Model: Fix 247", "Change Model"]
+    assert not any("moved on" in text for text in env["feedback"])
+
+
+def test_which_agent_question_puts_the_focus_back_before_the_next_list(frame, env, monkeypatch):
+    """GTK and macOS give the focus back a moment after a dialog closes, and
+    the Codex and Copilot lists open only if it's where it was when they were
+    asked for. So the question puts it back itself (#885)."""
+    _agent_three_providers(frame, env)
+    focus = {"on": frame.reply_text}
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: focus["on"]))
+    monkeypatch.setattr(frame.reply_text, "SetFocus", lambda: focus.update(on=frame.reply_text))
+
+    def choose(title, prompt, choices, **_):
+        focus["on"] = None  # the question has closed, and the focus isn't back yet
+        return 1
+
+    monkeypatch.setattr(frame, "_choose", choose)
+    marks = []
+    monkeypatch.setattr(frame, "_change_codex_settings",
+                        lambda info, what: marks.append(frame._codex_mark()[0]))
+    frame.on_change_model()
+    assert marks == [frame.reply_text]
+
+
+def test_members_from_another_row_while_a_members_chat_is_loaded(frame, env, monkeypatch):
+    conversation = _agent_conversation(frame, env)
+    focus = {"on": frame.reply_text}
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: focus["on"]))
+    monkeypatch.setattr(frame, "_choose", lambda *a, **k: 0)
+    frame.on_agent_members()
+    assert pump(lambda: frame._chat_loaded and frame._open.cli_session_id == "own-2")
+    # In the session list, on a row that is neither the conversation nor a member.
+    other = next(i for i, key in enumerate(frame._list_keys)
+                 if key != conversation.key and frame._current_info(key) is not None)
+    frame.session_list.SetSelection(other)
+    focus["on"] = frame.session_list
+    asked = []
+    monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, **k: asked.append(choices))
+    frame.on_agent_members()
+    assert asked == [["The whole conversation: Fix 247",
+                      "Claude 1: Builder (you're here), role: Build",
+                      "Claude 2: Hub probe, role: Review"]]
+
+
+def test_members_choosing_the_chat_you_are_in_stays_put(frame, env, monkeypatch):
+    _agent_conversation(frame, env)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+    monkeypatch.setattr(frame, "_choose", lambda *a, **k: 0)
+    frame.on_agent_members()
+    assert pump(lambda: frame._chat_loaded and frame._open.cli_session_id == "own-2")
+    monkeypatch.setattr(frame, "_choose", lambda *a, **k: 1)  # "(you're here)"
+    frame.on_agent_members()
+    assert env["feedback"][-1] == "You're already in Claude 1's own chat."
+    assert frame._chat_loaded and frame._open.cli_session_id == "own-2"  # not loaded again
+
+
+def test_find_in_all_sessions_says_whose_chat_it_landed_in(frame, env, monkeypatch):
+    from thechatplace.search import Match
+    _agent_conversation(frame, env)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+    monkeypatch.setattr(frame, "_choose", lambda *a, **k: 0)
+    frame.on_agent_members()
+    assert pump(lambda: frame._chat_loaded and frame._open.cli_session_id == "own-2")
+    match = Match(frame._open.key, "Builder", frame._chat_messages[0].key, "You", "", "", 0)
+    frame._select_match(match, loaded=True)
+    assert env["feedback"][-1].startswith("Claude 1's own chat, in Fix 247. Loaded Builder. ")
+
+
+@pytest.mark.parametrize("provider", ["claude", "codex", "copilot"])
+def test_empty_member_chat_announces_location(frame, env, monkeypatch, provider):
+    from thechatplace import agents
+    _agent_conversation(frame, env)
+    conversation = frame.agents.all()[0]
+    record = OwnSession("empty-885", "Empty synthetic chat", "C:/w", provider=provider)
+    frame.store.add(record)
+    conversation.members.append(agents.Member(provider, record.cli_session_id, "Empty agent"))
+    frame.agents.put(conversation)
+    info = record.to_info()
+    # Exercise the actual missing-transcript load path without starting a provider.
+    frame._open = info
+    frame._chat_loaded = False
+    frame._announce_load = True
+    frame._show_missing_transcript(info)
+    assert env["feedback"][-1].startswith("Empty agent's own chat, in Fix 247. Loaded Empty synthetic chat.")
+    monkeypatch.setattr(frame, "_can_edit", lambda info: True)
+    frame.on_turn_status()
+    assert env["feedback"][-1].startswith("Empty agent's own chat, in Fix 247.")
+
+
+def test_members_native_dialog_selects_whole_conversation(frame, env, monkeypatch):
+    conversation = _agent_conversation(frame, env)
+    frame.open_session(frame._agent_member_info(conversation.members[0]))
+    assert pump(lambda: frame._chat_loaded)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+    seen = []
+
+    def modal(dialog):
+        # The row the list itself has selected, which is what a screen reader
+        # reads when the dialog opens. wx fills the dialog's own
+        # GetStringSelection only once it's accepted, so before then it's
+        # empty on every platform.
+        box = next(c for c in dialog.GetChildren() if isinstance(c, wx.ListBox))
+        seen.append((dialog.GetSelection(), box.GetSelection(), box.GetString(box.GetSelection())))
+        return wx.ID_OK
+
+    monkeypatch.setattr(wx.SingleChoiceDialog, "ShowModal", modal)
+    frame.on_agent_members()
+    assert seen == [(0, 0, "The whole conversation: Fix 247")]
+    assert pump(lambda: frame._chat_loaded and frame._open.key == conversation.key)
+
+
+@pytest.mark.parametrize("what", ["model", "effort"])
+def test_setting_target_survives_automatic_handoff(frame, env, fake_runner, monkeypatch, what):
+    _agent_conversation(frame, env, mode="auto")
+    frame.speech.agent_auto_mode = True
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+    frame.reply_text.SetValue("Check this synthetic change.")
+    frame.on_send()
+    asked = []
+
+    def choose(title, prompt, choices, **_):
+        asked.append(prompt)
+        if prompt == f"{what.title()} for which agent?":
+            # Claude 1's reply goes to Claude 2 while the question is open.
+            _finish(frame, "own-2", "Synthetic review is ready.")
+            assert frame._runners.get("own-1") is not None
+            return 0
+        return next(i for i, c in enumerate(choices)
+                    if c.split(" (")[0] == ("Sonnet" if what == "model" else "Low"))
+
+    monkeypatch.setattr(frame, "_choose", choose)
+    getattr(frame, "on_change_" + what)()
+    assert len(asked) == 2
+    assert getattr(frame.store.get("own-2"), what) == ("sonnet" if what == "model" else "low")
+    assert getattr(frame.store.get("own-1"), what) == ""
+
+
+def test_members_choice_survives_automatic_handoff(frame, env, fake_runner, monkeypatch):
+    _agent_conversation(frame, env, mode="auto")
+    frame.speech.agent_auto_mode = True
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+    frame.reply_text.SetValue("Check this synthetic change.")
+    frame.on_send()
+    asked = []
+
+    def choose(title, prompt, choices, **_):
+        asked.append(choices)
+        # Claude 1's reply goes to Claude 2 while the Members dialog is open.
+        _finish(frame, "own-2", "Synthetic review is ready.")
+        assert frame._runners.get("own-1") is not None
+        return 0
+
+    monkeypatch.setattr(frame, "_choose", choose)
+    frame.on_agent_members()
+    assert asked == [["Claude 1: Builder, role: Build", "Claude 2: Hub probe, role: Review"]]
+    assert pump(lambda: frame._chat_loaded and frame._open.cli_session_id == "own-2")
+    assert any(text.startswith("Claude 1's own chat, in Fix 247.") for text in env["feedback"])
+
+
+def test_members_cancel_in_a_members_own_chat_stays_there(frame, env, monkeypatch):
+    _agent_conversation(frame, env)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+    monkeypatch.setattr(frame, "_choose", lambda *a, **k: 0)
+    frame.on_agent_members()
+    assert pump(lambda: frame._chat_loaded and frame._open.cli_session_id == "own-2")
+    said = len(env["feedback"])
+    monkeypatch.setattr(frame, "_choose", lambda *a, **k: None)
+    frame.on_agent_members()
+    settle(frame)
+    assert frame._open.cli_session_id == "own-2"
+    assert env["feedback"][said:] == []
+
+
+@pytest.mark.parametrize("provider", ["codex", "copilot"])
+def test_unavailable_member_turn_status_still_says_where_you_are(frame, env, monkeypatch, provider):
+    conversation = _agent_three_providers(frame, env)
+    member = next(m for m in conversation.members if m.provider == provider)
+    frame._open = frame._agent_member_info(member)
+    monkeypatch.setattr(frame, "_can_edit", lambda info: False)
+    frame.on_turn_status()
+    assert env["feedback"][-1].startswith(f"{member.name}'s own chat, in Fix 247.")
+    assert "isn't available here now" in env["feedback"][-1]
