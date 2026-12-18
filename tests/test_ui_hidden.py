@@ -6889,11 +6889,11 @@ def test_check_boxes_left_unchecked_are_an_answer(frame, monkeypatch):
         (_k1, first, t1), (kind, multi, t2), (_k3, third, t3), (_k4, fourth, _t4) = dialog._controls
         assert kind == "multi" and all(isinstance(c, wx.CheckBox) for c in multi)
         send = _send_presser(dialog, monkeypatch)
-        # A radio question with nothing chosen still needs a choice (the
-        # dialog starts that way, so no radio button is unchosen by hand:
-        # wxGTK can't).
-        sent, warning, focus = send()
-        assert not sent and warning == "Choose an answer for: First?" and focus is first[0]
+        # A radio question with nothing chosen still needs a choice. Not on
+        # wxGTK, where a group of radio buttons always has one chosen (#429).
+        if wx.Platform != "__WXGTK__":
+            sent, warning, focus = send()
+            assert not sent and warning == "Choose an answer for: First?" and focus is first[0]
         # And its Other, chosen with nothing typed, is the empty Other.
         first[-1].SetValue(True)
         sent, warning, focus = send()
@@ -6961,8 +6961,9 @@ def test_a_codex_question_is_never_check_boxes_and_still_needs_an_answer(frame, 
         ((kind, controls, other_text),) = dialog._controls
         assert kind == "single" and all(isinstance(c, wx.RadioButton) for c in controls)
         send = _send_presser(dialog, monkeypatch)
-        sent, warning, _focus = send()
-        assert not sent and warning == "Choose an answer for: Which mode?"
+        if wx.Platform != "__WXGTK__":  # a radio group always has one chosen (#429)
+            sent, warning, _focus = send()
+            assert not sent and warning == "Choose an answer for: Which mode?"
         controls[-1].SetValue(True)  # Other, nothing typed
         sent, warning, focus = send()
         assert not sent and focus is other_text and warning.startswith("Your Other answer is empty")
