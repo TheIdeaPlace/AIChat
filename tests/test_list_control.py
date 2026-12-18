@@ -573,10 +573,17 @@ def test_an_announced_change_ends_a_hold_and_is_told_as_a_name_change(make):
             done = lst.update([Row("a", "a"), Row("c", "c, needs you"), Row("d", "d")],
                               announce={"c"})
             heard = rec.take(None)
-            everything = [e for e in watcher.take() if e[0] == lst.window.GetHandle()]
+            everything = watcher.take()
+            if names(heard) != [2]:
+                # Diagnosis: a name change sent by hand, now.
+                wx.Accessible.NotifyEvent(wx.ACC_EVENT_OBJECT_NAMECHANGE, lst.window,
+                                          wx.OBJID_CLIENT, 2)
+                by_hand = (rec.take(None), watcher.take())
+            else:
+                by_hand = None
     assert lst.held is None
     assert told == [1], (told, done, before)
-    assert names(heard) == [2], (heard, everything, before)
+    assert names(heard) == [2], (heard, everything, by_hand, lst.window.GetHandle(), before)
     assert focus_reports(heard) == [], heard
 
 
