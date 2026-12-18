@@ -13,7 +13,7 @@ on:
     inputs:
       repeat:
         description: Run the whole step list this many times
-        default: '3'
+        default: '5'
   pull_request:
     paths:
       - tools/nvda_speech.py
@@ -46,9 +46,18 @@ jobs:
       - name: Install NVDA
         shell: pwsh
         run: ./tools/nvda_ci_install.ps1
+      - name: Keep a dump if Python crashes
+        # Windows Error Reporting writes a minidump of a crashed python.exe,
+        # so a crash in the app shows where, not just that it happened.
+        shell: pwsh
+        run: |
+          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\python.exe'
+          New-Item -Force $key | Out-Null
+          New-ItemProperty -Force $key -Name DumpFolder -PropertyType ExpandString -Value "$env:GITHUB_WORKSPACE\nvda-logs\dumps" | Out-Null
+          New-ItemProperty -Force $key -Name DumpType -PropertyType DWord -Value 1 | Out-Null
       - name: What NVDA says
         shell: pwsh
-        run: python tools/nvda_speech.py check --repeat ${{ inputs.repeat || '3' }} --json nvda-speech.json --keep nvda-logs
+        run: python tools/nvda_speech.py check --repeat ${{ inputs.repeat || '5' }} --json nvda-speech.json --keep nvda-logs
       - name: A picture of the desktop at the end
         if: always()
         shell: pwsh

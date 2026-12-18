@@ -120,6 +120,16 @@ def _reply_text(frame, root: Path) -> None:
 def serve(root: Path) -> int:
     """orca_speech.py's app, with one more trigger: the reply box's text."""
     orca_speech.TRIGGERS["reply-text"] = lambda frame, env: _reply_text(frame, root)
+    # Not faulthandler, which orca_speech.serve turns on for GTK crashes. On
+    # Windows it dumps every thread's stack on each first-chance SEH
+    # exception, even one COM then handles (0x8001010d, as NVDA queries the
+    # window while the speech thread imports comtypes), and a dump read a
+    # thread's frames as they changed: an access violation mid-dump killed
+    # the app in two runs of three (the spike's second CI run). The app never
+    # turns it on. A real crash is caught by Windows Error Reporting instead
+    # (the workflow's LocalDumps).
+    import faulthandler
+    faulthandler.enable = lambda *a, **k: None
     return orca_speech.serve(root)
 
 
@@ -402,18 +412,26 @@ def run_once(log: NvdaLog, steps: List[NvdaStep], record: bool, world: Path,
             refused = [] if record else [r for r in step.refuse if _found(r, spoken)]
             reply_ok = record or step.reply_is is None or reply == step.reply_is
             in_front = foreground_pid() == app.pid
+            exited = app.poll()
             results.append({"step": step.name, "keys": step.keys, "spoken": spoken,
                             "missing": missing, "refused": refused, "reply": reply,
                             "reply_expected": step.reply_is,
-                            "app_in_front": in_front,
+                            "app_in_front": in_front, "app_exited": exited,
                             "brought_forward_at_start": forced if index == 0 else None,
-                            "passed": not missing and not refused and reply_ok,
+                            "passed": (not missing and not refused and reply_ok
+                                       and exited is None),
                             "seconds": round(time.time() - started, 1)})
             r = results[-1]
             extra = "" if reply is None else f" [reply box: {reply!r}]"
             print(f"{index + 1}/{len(steps)} {'ok' if r['passed'] else 'FAIL'} "
                   f"[{r['seconds']}s{'' if in_front else ', app NOT in front'}] {step.name}: "
                   f"{' | '.join(spoken)[:240] or '(nothing)'}{extra}", flush=True)
+            if exited is not None:
+                # 0xC0000005 is an access violation; the workflow keeps a dump.
+                print(f"::error::The app exited with {exited} (0x{exited & 0xFFFFFFFF:08X}) "
+                      f"during {step.name!r}; the rest of this run is skipped. "
+                      f"Its output is in {app_log.name}.", flush=True)
+                break
     finally:
         app.terminate()
         try:
