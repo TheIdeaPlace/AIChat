@@ -800,7 +800,7 @@ question, cost setting and API-credit labels also apply to Codex:
   something, and an Ask Aside answer say what they cost too; "at least 6 cents" means Claude
   Code didn't say what the last part cost, and "cost not known" that it isn't known at all
   (the cost is still counted toward your limits).
-  Settings (Ctrl+Comma) has the question and the cost under **API credits**: "Ask before the
+  Settings (Ctrl+Comma) has the question and the cost on its **API Credits** tab: "Ask before the
   first API-credit message in each chat" (Alt+B) and "Give the cost of each API-credit reply"
   (Alt+V), both on at first. The cost is said even when announcements are off, unless you turn
   that setting off.
@@ -2309,6 +2309,19 @@ takes a menu's letter.
 
 On a Mac, Ctrl is the Command key, the menus are in the menu bar (VO+M) rather than on Alt, and
 Settings is in the app menu.
+
+**Settings** (Ctrl+Comma) is in six tabs: **Speech** (announcements, the speech engine and
+rate, and notifications), **Reading** (full messages as a formatted page, whole messages in the
+list, and how Changed Files marks lines), **Chats** (Express, New Session's recent folders, which
+providers' chats are listed, agent conversations' hand-offs, and history retention), **Claude**
+(Remote Control and its hours, the chats kept open for Claude's checks, the task list, Claude
+in Chrome and prompt suggestions), **API Credits** (what's said for each send, the question
+before a chat's first one, and each reply's cost) and **Updates**. It opens on Speech, on
+Announcements. Ctrl+Tab and Ctrl+Shift+Tab, or Ctrl+Page Down and Ctrl+Page Up, go to the next
+or previous tab from anywhere in it, and Ctrl+1 to Ctrl+6 straight to one; each leaves you on
+the tab, so your screen reader says which, and Tab goes on into it. A setting's Alt letter works
+on its own tab. On a Mac, Cmd+Shift+] and Cmd+Shift+[ (or Cmd+Page Down and Cmd+Page Up) change
+tab and leave you on its first setting.
 On Linux, Alt opens the menu bar as on Windows, and so does F10, as in other GTK programs.
 
 ## How it works

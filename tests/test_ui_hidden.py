@@ -2050,11 +2050,104 @@ def test_settings_dialog_lines_up_its_check_boxes(frame):
     dialog = SettingsDialog(frame, speech.SpeechSettings(copilot_enabled=True),
                             speech.default_options())
     try:
-        dialog._body.Layout()  # the check boxes live in the scrolled body, not the dialog
+        for page in dialog.pages.values():
+            page.Layout()  # the check boxes live in each tab's scrolling page, not the dialog
         boxes = [dialog.own_messages, dialog.remote_control, dialog.task_list, dialog.chrome,
                  dialog.codex_enabled, dialog.copilot_enabled, dialog.agent_auto,
-                 dialog.update_notice]
+                 dialog.update_notice, dialog.check_updates, dialog.api_confirm]
         assert {box.GetPosition().x for box in boxes} == {10}
+    finally:
+        dialog.Destroy()
+
+
+def test_settings_are_in_tabs_each_setting_on_its_own(frame):
+    """Settings in tabs, as QuickMail's are: each setting on the tab its
+    subject belongs to, and the dialog opening on Speech's Announcements."""
+    from thechatplace.ui.dialogs import SETTINGS_PAGES, SettingsDialog
+    dialog = SettingsDialog(frame, speech.SpeechSettings(copilot_enabled=True),
+                            speech.default_options(), clear_recent=lambda: None)
+    try:
+        assert [dialog.book.GetPageText(i) for i in range(dialog.book.GetPageCount())] == [
+            "Speech", "Reading", "Chats", "Claude", "API Credits", "Updates"]
+        assert [key for key, _title in SETTINGS_PAGES] == list(dialog.pages)
+        on = {
+            "speech": [dialog.level, dialog.all_sessions, dialog.own_messages,
+                       dialog.engine_choice, dialog.rate_choice, dialog.notify_choice],
+            "reading": [dialog.formatted, dialog.whole_in_list, dialog.marks_choice],
+            "chats": [dialog.express, dialog.express_count, dialog.recent_limit,
+                      dialog.clear_recent_btn, dialog.codex_enabled, dialog.copilot_enabled,
+                      dialog.agent_auto, dialog.retention, dialog.retention_settings],
+            "claude": [dialog.remote_control, dialog.online_hours, dialog.wait_limit,
+                       dialog.task_list, dialog.chrome, dialog.suggestions],
+            "api-credits": [dialog.api_confirm, dialog.api_cost],
+            "updates": [dialog.check_updates, dialog.update_notice],
+        }
+        for key, controls in on.items():
+            for control in controls:
+                assert control.GetParent() is dialog.pages[key], (key, control.GetName())
+        # In each tab, in the order Tab reaches them.
+        for key, controls in on.items():
+            children = list(dialog.pages[key].GetChildren())
+            assert [children.index(c) for c in controls] == sorted(
+                children.index(c) for c in controls), key
+        assert dialog.current_page() == "speech"
+    finally:
+        dialog.Destroy()
+
+
+def test_settings_keys_change_tab_and_land_on_it(frame):
+    """Ctrl+Tab, Ctrl+Shift+Tab and Ctrl+Page Down / Up go round the tabs from
+    anywhere, as in Lists, and Ctrl+1 to Ctrl+6 straight to one; on a Mac,
+    Cmd+Shift+] / [ (Control+Tab is the system's). The focus lands on the tab,
+    or on a Mac, whose tab strip takes none, on the tab's first control."""
+    from thechatplace.ui.dialogs import SettingsDialog
+    dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options(),
+                            clear_recent=lambda: None)
+    landed = []
+    dialog.show_page = (lambda original: lambda index: (original(index), landed.append(index)))(
+        dialog.show_page)
+    dialog.platform = "win32"
+    try:
+        _tab_key(dialog, wx.WXK_TAB, command=True)  # Ctrl+Tab
+        assert dialog.current_page() == "reading"
+        _tab_key(dialog, wx.WXK_TAB, command=True, shift=True)
+        _tab_key(dialog, wx.WXK_TAB, command=True, shift=True)  # wraps to the last
+        assert dialog.current_page() == "updates"
+        _tab_key(dialog, wx.WXK_PAGEDOWN, control=False, command=True)  # Ctrl+Page Down
+        assert dialog.current_page() == "speech"
+        _tab_key(dialog, wx.WXK_PAGEUP, control=False, command=True)
+        assert dialog.current_page() == "updates"
+        _tab_key(dialog, ord("4"), control=False, command=True)  # Ctrl+4
+        assert dialog.current_page() == "claude"
+        _tab_key(dialog, ord("7"), control=False, command=True)  # no seventh tab: typing
+        _tab_key(dialog, ord("2"), control=False)  # a plain digit is just typing
+        assert dialog.current_page() == "claude" and len(landed) == 6
+        dialog.platform = "darwin"
+        _tab_key(dialog, wx.WXK_TAB, command=True)  # Control+Tab is left to macOS
+        assert dialog.current_page() == "claude"
+        _tab_key(dialog, ord("}"), control=False, command=True, shift=True)  # Cmd+Shift+]
+        assert dialog.current_page() == "api-credits"
+        assert wx.Window.FindFocus() in (None, dialog.api_confirm)  # hidden: may take none
+        _tab_key(dialog, ord("["), control=False, command=True, shift=True)
+        assert dialog.current_page() == "claude"
+    finally:
+        dialog.Destroy()
+
+
+def test_settings_opens_on_a_tab_and_keeps_what_the_others_hold(frame):
+    from thechatplace.ui.dialogs import SettingsDialog
+    dialog = SettingsDialog(frame, speech.SpeechSettings(task_list=True, express_count=7),
+                            speech.default_options(), page="claude")
+    try:
+        assert dialog.current_page() == "claude"
+        got = dialog.get_settings()
+        assert got.task_list is True and got.express_count == 7
+    finally:
+        dialog.Destroy()
+    dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options(),
+                            page="no such tab")
+    try:
+        assert dialog.current_page() == "speech"
     finally:
         dialog.Destroy()
 
@@ -6813,13 +6906,13 @@ def test_settings_reading_messages_options_follow_their_group_box(frame):
     dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options())
     try:
         dialog.Layout()
+        page = dialog.pages["reading"]
         groups = dict((box.GetLabel(), controls)
-                      for box, controls in _boxes_and_their_controls(dialog._body,
-                                                                     dialog._body.GetSizer()))
+                      for box, controls in _boxes_and_their_controls(page, page.GetSizer()))
         reading = groups["Reading messages"]
         assert dialog.formatted in reading and dialog.whole_in_list in reading
-        # The settings live in the scrolling body (#231), as the box's siblings.
-        assert all(c.GetParent() is dialog._body for c in (dialog.formatted, dialog.whole_in_list))
+        # The settings live in the Reading tab's scrolling page (#231), as the box's siblings.
+        assert all(c.GetParent() is page for c in (dialog.formatted, dialog.whole_in_list))
     finally:
         dialog.Destroy()
 
@@ -8914,7 +9007,7 @@ def test_settings_says_why_the_last_announcement_was_not_spoken(frame, monkeypat
                                   "the text.")
         assert box.GetName() == "Speech problem" and box.IsEditable() is False
         assert box.AcceptsFocusFromKeyboard()
-        children = list(dialog._body.GetChildren())
+        children = list(dialog.pages["speech"].GetChildren())
         assert children.index(box) == children.index(dialog.rate_choice) + 2  # after the note
     finally:
         dialog.Destroy()
@@ -9184,7 +9277,7 @@ def test_settings_has_the_startup_update_check_choice(frame, env):
         assert box.GetLabel() == "Check for up&dates when The Chat Place starts"
         assert box.GetValue() is True
         # Just before the update-installed choice, so Tab goes from one to the other.
-        boxes = [c for c in dialog._body.GetChildren() if isinstance(c, wx.CheckBox)]
+        boxes = [c for c in dialog.pages["updates"].GetChildren() if isinstance(c, wx.CheckBox)]
         assert boxes.index(dialog.update_notice) == boxes.index(box) + 1
         box.SetValue(False)
         assert dialog.get_settings().check_updates_at_start is False
