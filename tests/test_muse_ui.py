@@ -380,19 +380,37 @@ def test_muse_question_opens_and_says_a_typed_answer_is_too_long(app, monkeypatc
         dialog.Destroy()
 
 
+def _stepped_monitor(frame):
+    """The frame's one Muse monitor, run step by step on a made-up clock: no
+    thread, no waiting. Returns (step, waits): ``step()`` runs every check due
+    until none is left, and ``waits`` has each gap the monitor asked for."""
+    from thechatplace.muse_monitor import MuseMonitor
+    clock, waits = [0.0], []
+    monitor = frame._muse_monitor_thread = MuseMonitor(
+        frame._check_muse_owned,
+        lambda record, update, token: wx.CallAfter(frame._apply_muse_owned_update,
+                                                   record, update, token),
+        clock=lambda: clock[0], start=False)
+
+    def step():
+        while True:
+            monitor.run_due()
+            due = monitor.next_due()
+            if due is None:
+                return
+            waits.append(due - clock[0])
+            clock[0] = due
+    return step, waits
+
+
 def test_muse_monitor_survives_selection_changes_and_quiet_polls(frame, monkeypatch):
-    import threading
     from thechatplace.own_store import OwnSession
-    from thechatplace.ui import codex_chats
     record = OwnSession("synthetic-muse", "Synthetic Muse", "C:\\work", provider="muse")
     frame.store.add(record)
-    queued, callbacks, reads = [], [], []
-    monkeypatch.setattr(frame._pool, "submit", lambda fn: queued.append(fn))
+    callbacks, reads, submitted = [], [], []
+    monkeypatch.setattr(frame._pool, "submit", lambda fn: submitted.append(fn))
     monkeypatch.setattr(wx, "CallAfter", lambda fn, *args: callbacks.append((fn, args)))
-    class InstantEvent:
-        def is_set(self): return False
-        def wait(self, timeout): return False
-    monkeypatch.setattr(codex_chats.threading, "Event", InstantEvent)
+    step, _waits = _stepped_monitor(frame)
     def poll(action, current):
         assert action == "poll" and current is record
         reads.append(True)
@@ -400,11 +418,11 @@ def test_muse_monitor_survives_selection_changes_and_quiet_polls(frame, monkeypa
         return {"state": "idle" if len(reads) == 5 else "running", "pending": ()}
     monkeypatch.setattr(frame.sessions, "owned_action", poll)
     frame._poll_muse_owned(record)
-    frame._poll_muse_owned(record)
-    assert len(queued) == 1  # one monitor per native chat
-    queued.pop()()
+    frame._poll_muse_owned(record)  # one watch per native chat
+    step()
+    assert not submitted  # never one of the window's workers (#701)
     assert len(reads) == 5  # no settlement after three quiet polls
-    assert frame._muse_runtime == {}  # worker never updates UI state
+    assert frame._muse_runtime == {}  # the monitor never updates UI state
     for callback, args in callbacks:
         callback(*args)
     assert frame._muse_runtime[record.cli_session_id]["state"] == "idle"
@@ -454,17 +472,12 @@ def test_muse_monitor_keeps_watching_background_work_until_the_reply(frame, monk
     permission afterwards, and Muse replies in a turn of its own. The monitor
     keeps going through all of that, and says "finished" only after the reply."""
     from thechatplace.own_store import OwnSession
-    from thechatplace.ui import codex_chats
     record = OwnSession("synthetic-muse", "Synthetic Muse", r"C:\work", provider="muse")
     frame.store.add(record)
-    queued, callbacks, waits, spoken = [], [], [], []
-    monkeypatch.setattr(frame._pool, "submit", lambda fn: queued.append(fn))
+    callbacks, spoken = [], []
     monkeypatch.setattr(wx, "CallAfter", lambda fn, *args: callbacks.append((fn, args)))
     monkeypatch.setattr(frame, "_say", lambda text, **kwargs: spoken.append(text))
-    class InstantEvent:
-        def is_set(self): return False
-        def wait(self, timeout): waits.append(timeout); return False
-    monkeypatch.setattr(codex_chats.threading, "Event", InstantEvent)
+    step, waits = _stepped_monitor(frame)
     updates = iter([
         {"state": "running", "pending": ()},
         {"state": "idle", "pending": (), "background": True, "terminal": "completed"},
@@ -475,7 +488,7 @@ def test_muse_monitor_keeps_watching_background_work_until_the_reply(frame, monk
     ])
     monkeypatch.setattr(frame.sessions, "owned_action", lambda action, current: next(updates))
     frame._poll_muse_owned(record)
-    queued.pop()()
+    step()
     assert next(updates, None) is None  # every update was polled, then it stopped
     assert waits == [2.5, 5, 5, 5, 2.5]  # less often while only background work runs
     for callback, args in callbacks:

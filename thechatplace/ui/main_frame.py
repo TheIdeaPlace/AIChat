@@ -11780,6 +11780,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         for cancelled in self._muse_monitors.values():
             cancelled.set()
         self._muse_monitors.clear()
+        monitor = getattr(self, "_muse_monitor_thread", None)
+        if monitor is not None:
+            monitor.close()  # its thread ends; nothing more is delivered
         runners = list(self._runners.values())
         for runner in runners:
             runner.cancel()

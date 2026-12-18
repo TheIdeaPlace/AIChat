@@ -141,6 +141,19 @@ Helicon (HarjjotSinghh/helicon) starts the same `muse serve`, with the project
 as `cwd` and `MUSE_RELEASE_INFO` set; neither mattered here. It offers
 `--disable-sandbox` as a setting instead.
 
+### One monitor for every chat (review, December 2026)
+
+Each chat with a turn running used to keep one of the window's three shared
+workers (`MainFrame._pool`) for the whole turn, checking Muse Code every 2.5
+seconds (5 while background work ran). The session list, Stop and permission
+answers use the same three, so three busy Muse Code chats stopped all of
+them. `thechatplace/muse_monitor.py` now watches every chat on one thread of
+its own, taking turns checking each when it's due, and the window's
+`_check_muse_owned` does one check. Each check is bounded by the provider's
+time limits, so a slow chat delays the others' next check, never the window.
+`tests/test_muse_monitor.py` drives it on a made-up clock, and has three
+chats waiting while the window's workers still take work.
+
 ### Blockers found at the 2026-11-14 review, and how each was resolved
 
 - The execution host inherited the history-only request gate. Resolved:

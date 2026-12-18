@@ -7,7 +7,6 @@ rules, plans and creation stay Codex's own."""
 import os
 import tempfile
 import time
-import threading
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -500,54 +499,54 @@ class CodexChats(SoundHost, CodexExtras):
 
         The provider decides whether a turn ended; quiet history is not proof.
         Only callbacks on the UI thread publish requests or touch controls.
+        Every chat is watched by one monitor thread of its own (#701), never
+        the window's shared workers, which the session list, Stop and
+        permission answers need: three busy chats used to take all of them.
         """
         ident = record.cli_session_id
-        if self._closing or ident in self._muse_monitors:
+        monitor = self._muse_monitor()
+        if self._closing or (ident in self._muse_monitors and monitor.watching(ident)):
             return
-        cancelled = threading.Event()
-        self._muse_monitors[ident] = cancelled
+        token = monitor.watch(record)
+        if token is not None:
+            # Replaces a token whose turn the monitor already let go of: its
+            # last update, still on its way, is then ignored (_apply checks).
+            self._muse_monitors[ident] = token
+
+    def _muse_monitor(self):
+        """The one monitor for every Muse Code chat, made when first needed."""
+        monitor = getattr(self, "_muse_monitor_thread", None)
+        if monitor is None:
+            from ..muse_monitor import MuseMonitor
+            monitor = self._muse_monitor_thread = MuseMonitor(
+                self._check_muse_owned,
+                lambda record, update, token: wx.CallAfter(
+                    self._apply_muse_owned_update, record, update, token))
+        return monitor
+
+    def _check_muse_owned(self, record, notes):
+        """One check of a Muse Code chat, on the monitor's thread (never the
+        window's). A failure is said as unknown by the monitor."""
+        update = self.sessions.owned_action("poll", record)
+        # An agent conversation's member hands its reply on (#701): read here,
+        # off the window's thread, once when the turn ends and once when it
+        # leaves work running in the background. A workflow or background
+        # command outlives its turn (Muse 1.4.24), so the monitor keeps
+        # asking, less often, while it runs.
         conversations = getattr(self, "agents", None)
-        def work():
-            replied = False  # the reply was read when background work began
-            while not cancelled.is_set():
-                try:
-                    update = self.sessions.owned_action("poll", record)
-                except Exception:  # noqa: BLE001 - private transport details stay out of UI
-                    update = {"state": "unknown", "notice":
-                        "Muse Code's running state could not be confirmed. "
-                        "Check the chat before sending again."}
-                # An agent conversation's member hands its reply on (#701):
-                # read here, off the window's thread, once when the turn ends
-                # and once when it leaves work running in the background.
-                ended = update.get("state") == "idle"
-                if (ended and not (update.get("background") and replied)
-                        and conversations is not None
-                        and conversations.containing("muse", ident) is not None):
-                    try:
-                        turn = self.sessions.owned_action("turn_reply", record)
-                        update["reply"] = turn.get("reply", "") if isinstance(turn, dict) else ""
-                        # The files the turn changed go on with it (#701).
-                        update["files"] = tuple(turn.get("files", ())) if isinstance(turn, dict) else ()
-                    except Exception:  # noqa: BLE001 - the conversation says none came
-                        update["reply"], update["files"] = "", ()
-                    replied = bool(update.get("background"))
-                wx.CallAfter(self._apply_muse_owned_update, record, update, cancelled)
-                if update.get("background"):
-                    # A workflow or a background command outlives its turn
-                    # (Muse 1.4.24): keep asking, less often, so the chat
-                    # stays Working, sub-agents' permission requests and
-                    # Muse's reply with the results still reach you.
-                    if cancelled.wait(5):
-                        return
-                    continue
-                if update.get("state") in ("idle", "completed", "failed", "unknown"):
-                    return
-                if cancelled.wait(2.5):
-                    return
-        try:
-            self._pool.submit(work)
-        except RuntimeError:  # shutdown has already stopped accepting work
-            self._muse_monitors.pop(ident, None)
+        ended = update.get("state") == "idle"
+        if (ended and not (update.get("background") and notes.get("replied"))
+                and conversations is not None
+                and conversations.containing("muse", record.cli_session_id) is not None):
+            try:
+                turn = self.sessions.owned_action("turn_reply", record)
+                update["reply"] = turn.get("reply", "") if isinstance(turn, dict) else ""
+                # The files the turn changed go on with it (#701).
+                update["files"] = tuple(turn.get("files", ())) if isinstance(turn, dict) else ()
+            except Exception:  # noqa: BLE001 - the conversation says none came
+                update["reply"], update["files"] = "", ()
+            notes["replied"] = bool(update.get("background"))
+        return update
 
     def _apply_muse_owned_update(self, record, update, token):
         """Publish one native state read; callbacks never reopen or focus a chat."""
