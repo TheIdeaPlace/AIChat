@@ -61,7 +61,7 @@ _SPOKEN = re.compile(r"SPEECH OUTPUT: '(.*?)'(?:[ \t][^\n]*)?(?:\n(?=\d\d:\d\d:\
 #: Orca echoing a key you pressed: not what the app said.
 _KEY_ECHO = {"tab", "escape", "return", "enter", "down", "up", "left", "right", "space",
              "left control", "right control", "left alt", "right alt", "left shift",
-             "right shift", "f1", "f10", "home", "end"}
+             "right shift", "f1", "f5", "f10", "home", "end"}
 #: Quiet this long after a key, and its speech is taken as finished.
 SETTLE = 1.2
 #: The longest a step waits for what it expects to be said.
@@ -117,6 +117,30 @@ class Step:
     #: then. Not for one that opens a dialog, which finishes only when the
     #: dialog closes.
     after_trigger: bool = False
+    #: What NVDA must say instead (tools/nvda_speech.py), when it isn't
+    #: ``expect`` plus ``expect_dbus`` (the app's own announcements, which
+    #: reach NVDA through its controller client): a role in NVDA's words
+    #: ("button", not Orca's "push button"), or [] for a step whose speech is
+    #: GTK's and only its keys matter on Windows. Say why beside it.
+    expect_nvda: Optional[List[str]] = None
+    #: What NVDA mustn't say, when it isn't ``refuse``.
+    refuse_nvda: Optional[List[str]] = None
+    #: The keys on Windows, where its own controls take different ones: an
+    #: open menu that Escape closes back to the menu bar, which takes another
+    #: Escape; OK before Cancel; an editable dropdown that's one Tab stop.
+    keys_nvda: Optional[List[str]] = None
+    #: After the keys, the reply box must hold exactly this, read from the
+    #: app (the "reply-text" trigger): typing landing there proves the focus
+    #: was there, which speech alone doesn't.
+    reply_is: Optional[str] = None
+    #: The issue that explains something said twice in a row in this step,
+    #: under NVDA; anywhere else that fails the step (tools/nvda_speech.py).
+    doubles_ok: str = ""
+    #: Which screen readers run the step. A step one of them can't check is
+    #: left out of its run only where that leaves the app as the next step
+    #: expects (a Tab walk inside a dialog that's closed by Escape after it).
+    orca: bool = True
+    nvda: bool = True
 
 
 #: The probe's sessions (tools/ui_probe.py build_world): "Fix the flaky upload
@@ -140,16 +164,19 @@ STEPS = [
     Step("Message List Columns", ["alt+v", "u"], expect=["Message List Columns", "Who"],
          refuse=["unlabeled", "unlabelled"]),
     Step("Delete, Who off", ["Delete"], expect=["Who removed"]),
-    Step("Shift+Tab round to OK, columns", ["shift+Tab"] * 3,
-         expect=["OK push button"], refuse=["Cancel push button"]),
+    # Windows puts Cancel after OK: back from Available it's Cancel, then OK.
+    Step("Shift+Tab round to OK, columns", ["shift+Tab"] * 3, keys_nvda=["shift+Tab"] * 4,
+         expect=["OK push button"], refuse=["Cancel push button"],
+         refuse_nvda=[]),
     Step("OK, the message without who", ["Return"],
          expect=["What changed", "Message list columns saved"],
          refuse=["Claude: What changed", "Claude What changed"]),
     Step("Message List Columns, to put it back", ["alt+v", "u"],
          expect=["Message List Columns"]),
     Step("Alt+E, Reset to Default, columns", ["alt+e"], expect=["Columns reset to the default"]),
-    Step("Shift+Tab round to OK, columns again", ["shift+Tab"] * 3,
-         expect=["OK push button"], refuse=["Cancel push button"]),
+    Step("Shift+Tab round to OK, columns again", ["shift+Tab"] * 3, keys_nvda=["shift+Tab"] * 4,
+         expect=["OK push button"], refuse=["Cancel push button"],
+         refuse_nvda=[]),
     Step("OK, the message with who again", ["Return"],
          expect=["Claude", "What changed", "Message list columns saved"]),
     Step("previous message", ["Up"], expect=["Make the uploader flush before it signals"]),
@@ -214,9 +241,11 @@ STEPS = [
     # Into a submenu and back out: Escape must still close the menu, not go
     # back to the session list (#230).
     Step("View menu", ["alt+v"], expect=["Go to Sessions"]),
-    Step("Sort Sessions submenu", ["o"], expect=["radio menu item"]),
+    Step("Sort Sessions submenu", ["o"], expect=["radio menu item"],
+         expect_nvda=["By Status", "re:(?<!not )checked"]),
     Step("back to View", ["Left"], expect=["Sort Sessions"]),
-    Step("View closed, back in the messages", ["Escape"], expect=["Messages in Visual probe"],
+    Step("View closed, back in the messages", ["Escape"], keys_nvda=["Escape"] * 2,
+         expect=["Messages in Visual probe"],
          refuse=["Session list"]),
     # View, Show Sessions, Filter Sessions (#548): it opens on the AI list, and
     # Escape changes nothing, back where you were. Space ticking a row and Tab
@@ -224,18 +253,36 @@ STEPS = [
     # steps come back with its fix.
     Step("Filter Sessions", ["ctrl+shift+v"], expect=["Filter Sessions", "AI", "Claude"],
          refuse=["unlabeled", "unlabelled"]),
+    # Its Tab order all the way round (README, Filter Sessions), under NVDA
+    # only until GTK's checked list is heard (#873). Each list is said with
+    # its row; NVDA says that row twice, now and then (#938).
+    Step("Filter, Session type", ["Tab"], expect=["Session type", "Desktop app"],
+         orca=False, doubles_ok="#938"),
+    Step("Filter, Status", ["Tab"], expect=["Status", "Needs you"], orca=False, doubles_ok="#938"),
+    Step("Filter, New reply", ["Tab"], expect=["New reply", "With a new reply"],
+         orca=False, doubles_ok="#938"),
+    Step("Filter, Remote Control", ["Tab"], expect=["Remote Control", "On Remote Control"],
+         orca=False, doubles_ok="#938"),
+    Step("Filter, Group", ["Tab"], expect=["Group", "Ungrouped"], orca=False, doubles_ok="#938"),
+    Step("Filter, Show", ["Tab"], expect=["Show", "Current chats"], orca=False, doubles_ok="#938"),
+    Step("Filter, Count", ["Tab"], expect=["Count", "Shows 4 of 4 chats"], orca=False),
+    Step("Filter, Reset", ["Tab"], expect=["Reset button"], orca=False),
+    Step("Filter, OK", ["Tab"], expect=["OK button"], orca=False),
+    Step("Filter, Cancel", ["Tab"], expect=["Cancel button"], orca=False),
+    Step("Filter, round to AI", ["Tab"], expect=["AI", "Claude"], orca=False, doubles_ok="#938"),
+    Step("Filter, Shift+Tab back to Cancel", ["shift+Tab"], expect=["Cancel"], orca=False),
     Step("Filter Sessions closed, back in the messages", ["Escape"],
          expect=["Messages in Visual probe"]),
     # The three menus #575 added, each by its own letter: none is taken by a
     # control in the window, so each opens on its first item.
     Step("Session menu", ["alt+s"], expect=["Load Session"]),
-    Step("Session closed, back in the messages", ["Escape"],
+    Step("Session closed, back in the messages", ["Escape"], keys_nvda=["Escape"] * 2,
          expect=["Messages in Visual probe"], refuse=["Session list"]),
     Step("Chat menu", ["alt+c"], expect=["Answer"]),
-    Step("Chat closed, back in the messages", ["Escape"],
+    Step("Chat closed, back in the messages", ["Escape"], keys_nvda=["Escape"] * 2,
          expect=["Messages in Visual probe"], refuse=["Session list"]),
     Step("Tools menu", ["alt+t"], expect=["Lists"]),
-    Step("Tools closed, back in the messages", ["Escape"],
+    Step("Tools closed, back in the messages", ["Escape"], keys_nvda=["Escape"] * 2,
          expect=["Messages in Visual probe"], refuse=["Session list"]),
     # Customize Keyboard Shortcuts (#635): the list starts on New Session;
     # Change Key starts in the Key box, a pressed key is said with what
@@ -244,7 +291,8 @@ STEPS = [
          expect=["Customize Keyboard Shortcuts", "New Session, Ctrl+N, File menu"]),
     # Orca names the box by its visible label (GTK's labelled-by), so "Key:"
     # then the text role is what shows focus reached the box, not the title.
-    Step("Change Key", ["Return"], expect=["Change Key: New Session", "Key: text"]),
+    Step("Change Key", ["Return"], expect=["Change Key: New Session", "Key: text"],
+         expect_nvda=["Change Key: New Session", r"re:\bKey\b[\w ,]* edit\b"]),
     Step("a key pressed in Change Key", ["ctrl+shift+q"],
          expect=["Ctrl+Shift+Q", "Nobody has it"]),
     Step("Change Key closed, back in the list", ["Escape"],
@@ -457,6 +505,16 @@ STEPS = [
     # description is, through ATK and for the Answer dialog.
     Step("Ctrl+Enter sends the answer", ["ctrl+Return"], expect=["Messages in Visual probe"],
          refuse=["needs you"], expect_dbus=["Answer sent"]),
+    # A question of check boxes may be sent with none checked (#943): Send
+    # Answers closes the dialog rather than asking for a choice.
+    Step("Claude asks which checks", [], trigger="question-checks", expect=["needs you"]),
+    # The Question box is read from its first line: what Claude wrote.
+    Step("answer the check boxes", ["ctrl+shift+a"], expect=["Question", "Before the release"]),
+    # Orca hears the group's label for the first check box, not "Lint" (#945).
+    Step("Tab to the first check box", ["Tab"], expect=["check box"],
+         expect_nvda=["Lint", "check box"]),
+    Step("Send Answers with none checked", ["alt+s"], expect=["Messages in Visual probe"],
+         refuse=["Choose an answer"], expect_dbus=["Answer sent"]),
     # Claude's plan: Answer opens on the Plan box, and Enter there presses
     # Keep Planning, the default button, even after a round of the buttons
     # (Shift+Tab to Answer Later and back), as in Windows' own dialogs
@@ -504,8 +562,13 @@ STEPS = [
          expect=["Messages in Visual probe"]),
     # Chat, Chat Settings (#596), by its access key: the submenu opens on
     # Change Model. On GTK one Escape closes it and the Chat menu together.
-    Step("Chat, Chat Settings", ["alt+c", "n"], expect=["Chat Settings", "Change Model"]),
-    Step("Chat Settings closed, back in the messages", ["Escape"],
+    # NVDA names the submenu only when Windows' focus event for the Chat
+    # Settings item reaches it before the submenu's: one pass in three on CI
+    # it said just "Change Model" (#936). The native menu is the same either
+    # way, so under NVDA the submenu's first item is what proves it opened.
+    Step("Chat, Chat Settings", ["alt+c", "n"], expect=["Chat Settings", "Change Model"],
+         expect_nvda=["Change Model"]),
+    Step("Chat Settings closed, back in the messages", ["Escape"], keys_nvda=["Escape"] * 3,
          expect=["Messages in Visual probe"], refuse=["Session list"]),
     # Change Permission Mode for a Codex chat (#596, decision 17): Plan is its
     # last choice. It starts on the chat's own mode, marked "(now)"; in Plan,
@@ -532,7 +595,8 @@ STEPS = [
          expect=["Chat Options: Codex review", "Instructions for this chat"]),
     # Its hint is its description: JAWS and NVDA read it after the name, and
     # Orca, as for a native GTK list, reads the name and the row only (bld13).
-    Step("Codex more folders", ["Tab"], expect=["More folders"], refuse=["Delete removes one"]),
+    Step("Codex more folders", ["Tab"], expect=["More folders"], refuse=["Delete removes one"],
+         refuse_nvda=[]),
     Step("Codex add folder", ["Tab"], expect=["Add Folder"]),
     Step("Close Codex Chat Options", ["Escape"]),
     Step("Chat Options", [], trigger="chat-options", expect=["Chat Options: Visual probe", "Run as agent"],
@@ -552,6 +616,9 @@ STEPS = [
     Step("Mute All Sounds again", ["ctrl+shift+x"], expect=["Sounds not muted"]),
     Step("Sounds", [], trigger="sounds", expect=["Sounds", "Play sounds"],
          refuse=["unlabeled", "unlabelled"]),
+    Step("Sounds, Windows notification sound", ["Tab"],
+         expect=["Disable Windows sound for The Chat Place's notifications", "check box"],
+         orca=False),
     Step("Sounds, volume", ["Tab"], expect=["Volume"]),
     Step("Sounds, scheme", ["Tab"], expect=["Sound scheme"]),
     Step("Sounds, tool sounds", ["Tab"], expect=["Tool sounds play for"]),
@@ -569,7 +636,8 @@ STEPS = [
     Step("Sounds, Scheme Actions menu", ["alt+a"], expect=["menu"]),
     Step("Scheme Actions menu closed, focus where it was", ["Escape"], expect=["Choose File"]),
     Step("Sound Scheme Gallery", ["alt+b"], expect=["Sound Scheme Gallery"],
-         refuse=["unlabeled", "unlabelled"]),
+         refuse=["unlabeled", "unlabelled"],
+         doubles_ok="#938"),
     Step("Gallery closed, back on Browse Gallery", ["Escape"], expect=["Browse Gallery"]),
     # The Sound Tutorial from Sounds (#596), and back on its button.
     Step("Sound Tutorial from Sounds", ["alt+u"], expect=["Sound Tutorial", "Tool ran"],
@@ -594,20 +662,21 @@ STEPS = [
     # GTK's file picker is announced by its file list, not its title, and
     # its access key chooses the item without Orca reading it (#575), so
     # the Backup submenu it came from is what's checked.
-    Step("Restore from Backup", ["alt+f", "b", "r"],
+    Step("Restore from Backup", ["alt+f", "b", "r"], expect_nvda=["Restore which backup?"],
          expect=["Backup menu", "Files"]),
     Step("restore's file question closed, back in the messages", ["Escape"],
          expect=["Messages in Visual probe"]),
     # Lands on the chat list, none chosen: its first row starts "Skip".
     Step("Export Chats", ["alt+f", "h"],
          expect=["Export Chats", "Skip"]),
-    Step("Space chooses the chat", ["space"], expect=["Export", "1 of"]),
+    Step("Space chooses the chat", ["space"], expect=["Export", "1 of"],
+         doubles_ok="#938"),
     Step("Export Chats closed, back in the messages", ["Escape"],
          expect=["Messages in Visual probe"]),
     # Chat, Stop Background Task (#468, #596), opened by the trigger once the
     # open chat's turn has background work, which only the trigger can make.
     Step("Stop Background Task", [], trigger="background",
-         expect=["Stop Background Task", "Windows build, running"]),
+         expect=["Stop Background Task", "Windows build, running"], doubles_ok="#938"),
     Step("the next task", ["Down"], expect=["Watch CI"]),
     Step("Stop Background Task closed, back in the messages", ["Escape"],
          expect=["Messages in Visual probe"]),
@@ -623,6 +692,11 @@ STEPS = [
     # steps before left needing you. (Ctrl+F in a GTK list is the list's own
     # type-ahead search, not Find.) "A session whose title goes on…" is first.
     Step("back to the session list", ["ctrl+1"], expect=["Session list"]),
+    # F5 says the list's counts (announce.session_counts). NVDA only: Orca 46
+    # has the announcement only from the active window, if at all, and the
+    # sort that follows puts the list in the same order either way.
+    Step("F5, the counts", ["F5"], expect=[r"re:4 sessions: \d+ needs? you, \d+ working"],
+         orca=False),
     Step("sort by title", ["alt+v", "o", "t"], expect=["Sessions sorted by title"]),
     Step("the session with subagents", ["Home", "Down"], expect=["Fix the flaky upload test"]),
     Step("open the session with subagents", ["Return"],
@@ -653,7 +727,8 @@ STEPS = [
     Step('Codex commands, into the list', ['Tab'], expect=['Codex']),
     Step('Codex commands closed', ['Escape'], expect=['Fix the flaky upload test']),
     Step('Codex temporary side question', [], trigger='codex-aside',
-         expect=['Ask Aside about Visual probe', 'Your question']),
+         expect=['Ask Aside about Visual probe', 'Your question'],
+         doubles_ok="the probe asks two questions to set it up"),
     # The probe's second question is still being answered: the first Escape
     # stops it and stays, as the guide says, and the next closes the dialog.
     Step('Codex side question stopped', ['Escape'], expect_dbus=['Stopped asking']),
@@ -696,14 +771,18 @@ STEPS = [
     Step("Codex permanent deletion confirmation", [], trigger="codex-delete",
          expect=["permanently?", "subagent chats", "No push button"],
          refuse=["unlabeled", "unlabelled"]),
-    Step("Cancel Codex deletion", ["Escape"], expect=["Fix the flaky upload test"]),
+    # Windows' Yes/No box has no Cancel, so Escape does nothing there, as in
+    # every Windows app; Return takes the default, No.
+    Step("Cancel Codex deletion", ["Escape"], expect=["Fix the flaky upload test"],
+         keys_nvda=["Return"]),
     # New Session's Start from (#561), on a made-up repository whose remote
     # has a main branch, with A new worktree chosen and a new branch typed.
     Step("New Session, a new branch in a new worktree", [], trigger="start-from",
          expect=["Branch", "fix/orca"]),
     # GTK gives an editable dropdown two Tab stops, its text and its button,
     # so Start from is two Tabs on from Branch's text (CI on #562).
-    Step("Start from", ["Tab", "Tab"], expect=["Start from", "origin/main, fetched first"]),
+    Step("Start from", ["Tab", "Tab"], expect=["Start from", "origin/main, fetched first"],
+         keys_nvda=["Tab"]),
     Step("Start from, the current branch", ["Down"], expect=["work, what the folder has"]),
     # Start begins work, so Enter in About permissions doesn't press it: it
     # says where to go, and New Session stays open (Kelly, on #785).
@@ -739,7 +818,8 @@ STEPS = [
          after_trigger=True, expect=["Session list"]),
     Step("Home, the Express row", ["Home"], expect=["Express", "chats"]),
     Step("Enter opens Express", ["Return"], expect=["Messages in Express"],
-         refuse=["No session loaded"]),
+         refuse=["No session loaded"],
+         doubles_ok="#938"),
     Step("Down, the next chat", ["Down"], expect=["active"]),
     # Tab reaches the one-line note in the reply box's place, and comes back.
     Step("Tab, the note on replying", ["Tab"], expect=["About replying", "Press R"],
@@ -747,7 +827,9 @@ STEPS = [
     Step("Shift+Tab, back to the chat", ["shift+Tab"], expect=["active"]),
     Step("View, Sort Express", ["alt+v", "p"], expect=["Same as the Session List"],
          refuse=["unlabeled", "unlabelled"]),
-    Step("By Folder, the last order", ["End"], expect=["By Folder"]),
+    # End did nothing in Windows' menu under NVDA (CI on #936); Up from the
+    # first item wraps to the last, as in any Windows menu.
+    Step("By Folder, the last order", ["End"], expect=["By Folder"], keys_nvda=["Up"]),
     Step("choosing it sorts Express", ["Return"], expect_dbus=["Express sorted by folder"]),
     Step("R, the reply box for that chat", ["r"], expect=["Reply to", "Ctrl+Enter sends"],
          refuse=["unlabeled", "unlabelled"]),
@@ -773,16 +855,20 @@ STEPS = [
     Step("Express Columns again", ["alt+v", "c"], expect=["Express Columns"]),
     Step("End and Delete, Last activity off", ["End", "Delete"],
          expect=["Last activity removed"]),
-    Step("Shift+Tab round to OK", ["shift+Tab"] * 3, expect=["OK push button"]),
+    Step("Shift+Tab round to OK", ["shift+Tab"] * 3, expect=["OK push button"],
+         keys_nvda=["shift+Tab"] * 4),
     Step("OK, the row without its age", ["Return"],
          expect=["Fix the flaky upload test", "Express columns saved"],
-         refuse=["active", "Last activity"]),
+         refuse=["active", "Last activity"],
+         doubles_ok="#938"),
     Step("Express Columns, to put it back", ["alt+v", "c"], expect=["Express Columns"]),
     Step("Alt+E, Reset to Default", ["alt+e"],
          expect=["Columns reset to the default"]),
-    Step("Shift+Tab round to OK again", ["shift+Tab"] * 3, expect=["OK push button"]),
+    Step("Shift+Tab round to OK again", ["shift+Tab"] * 3, expect=["OK push button"],
+         keys_nvda=["shift+Tab"] * 4),
     Step("OK, the row with its age", ["Return"],
-         expect=["Fix the flaky upload test", "active", "Express columns saved"]),
+         expect=["Fix the flaky upload test", "active", "Express columns saved"],
+         doubles_ok="#938"),
     Step("Escape, back on the Express row", ["Escape"], expect=["Express", "chats"]),
     Step("Express Columns, from the session list", ["alt+v", "c"], expect=["Express Columns"],
          refuse=["unlabeled", "unlabelled"]),
@@ -793,8 +879,9 @@ STEPS = [
     # The button itself: on GTK, Enter in Shown columns also removes the column.
     # GTK puts OK last, after Cancel, and only OK says "unchanged", so this
     # can't pass on Cancel.
-    Step("Shift+Tab round to OK", ["shift+Tab"] * 3,
-         expect=["OK push button"], refuse=["Cancel push button"]),
+    Step("Shift+Tab round to OK", ["shift+Tab"] * 3, keys_nvda=["shift+Tab"] * 4,
+         expect=["OK push button"], refuse=["Cancel push button"],
+         refuse_nvda=[]),
     Step("OK, back on the Express row", ["Return"],
          expect=["Express", "chats", "Express columns unchanged"],
          refuse=["Messages in Express", "removed", "columns saved"]),
@@ -807,19 +894,26 @@ STEPS = [
     # the next key's row is what shows you're in the right place (#825).
     Step("Down, a chat's row", ["Down"], expect=["A session whose title goes on"]),
     Step("Ctrl+4, Express from the session list", ["ctrl+4"],
-         expect=["Messages in Express", "active"], refuse=["No session loaded"]),
+         expect=["Messages in Express", "active"], refuse=["No session loaded"],
+         doubles_ok="#938"),
     Step("Ctrl+4, back to the session list", ["ctrl+4"],
          expect=["A session whose title goes on"], refuse=["Messages in", "Loading messages"]),
     Step("Up, the Express row above it", ["Up"], expect=["Express", "chats"]),
-    Step("Ctrl+4, Express again", ["ctrl+4"], expect=["Messages in Express"]),
+    Step("Ctrl+4, Express again", ["ctrl+4"], expect=["Messages in Express"],
+         doubles_ok="#938"),
     Step("End, the app's own chat", ["End"], expect=["Visual probe"]),
+    # NVDA doesn't read a window's new title, as Orca 46 does; in one list
+    # the app's own "Loaded" says the chat opened, and into Express from a
+    # message only the row is said yet (#940).
     Step("Enter opens it", ["Return"], expect=["Visual probe — The Chat Place"],
-         expect_dbus=["Loaded Visual probe"]),
+         expect_dbus=["Loaded Visual probe"],
+         expect_nvda=["Loaded Visual probe", "Claude: What changed"]),
     # From the first message Up has nothing to read: it was on the newest.
     Step("Up, the message above the newest", ["Up"],
          expect=["Make the uploader flush before it signals"]),
     Step("Ctrl+4, Express from a message", ["ctrl+4"], expect=["Express — The Chat Place"],
-         refuse=["No session loaded", "Loading"]),
+         refuse=["No session loaded", "Loading"],
+         expect_nvda=["Fix the flaky upload test", "needs you"]),
     Step("Down, Express's second chat", ["Down"], expect=["Visual probe", "active"]),
     # GTK's list turns every Enter, and Space, into a double-click. Space does
     # nothing, as on Windows; the dialogs' own titles say what the others did.
@@ -832,31 +926,38 @@ STEPS = [
          refuse=["Loaded Visual probe", "Latest reply"]),
     Step("properties closed, back in Express", ["Escape"], expect=["Express — The Chat Place"]),
     Step("Ctrl+4, back on that message", ["ctrl+4"], expect=["Visual probe — The Chat Place"],
-         expect_dbus=["Loaded Visual probe"]),
+         expect_dbus=["Loaded Visual probe"],
+         expect_nvda=["Loaded Visual probe", "Make the uploader flush before it signals"]),
     Step("Down, the message after it", ["Down"], expect=["What changed"]),
     # Held, its repeats don't flip to and fro: one way, so Express is where it
     # ends, then back. A letter held in the reply box shows that keys held
     # this way do repeat here.
+    # Only the row, under NVDA, as for Ctrl+4 above (#940).
     Step("Ctrl+4 held, Express once", ["hold:ctrl+4"], expect=["Express — The Chat Place"],
+         expect_nvda=["Fix the flaky upload test", "needs you"],
          refuse=["Loaded Visual probe", "Visual probe — The Chat Place"]),
     Step("Down, Express's second chat again", ["Down"], expect=["Visual probe", "active"]),
     Step("Ctrl+4 held, back once", ["hold:ctrl+4"], expect=["Visual probe — The Chat Place"],
-         expect_dbus=["Loaded Visual probe"], refuse=["Express — The Chat Place"]),
+         expect_dbus=["Loaded Visual probe"], refuse=["Express — The Chat Place"],
+         expect_nvda=["Loaded Visual probe", "Claude: What changed"],
+         refuse_nvda=["Fix the flaky upload test"]),
     Step("Up, the message above", ["Up"], expect=["Make the uploader flush before it signals"]),
     Step("Ctrl+3, the reply box", ["ctrl+3"], expect=["Your message"]),
     Step("a letter held", ["hold:x"]),
     # Left and come back to, as Orca reads what's in the box then.
     Step("it repeated", ["ctrl+2", "ctrl+3"], expect=["Your message", "xxx"]),
-    Step("the letters deleted", ["ctrl+a", "Delete"], expect=["Selection deleted"]),
-    Step("a draft typed", ["q", "z"], expect=[]),
+    Step("the letters deleted", ["ctrl+a", "Delete"], expect=["Selection deleted"],
+         reply_is="", expect_nvda=["selected"]),  # "Selection deleted" is Orca's
+    # What's typed lands in the reply box: the focus was really there.
+    Step("a draft typed", ["q", "z"], expect=[], reply_is="qz"),
     Step("Ctrl+4, Express from the reply box", ["ctrl+4"],
          expect=["Messages in Express", "Fix the flaky upload test"],
-         refuse=["No session loaded", "Show tool activity"]),
+         refuse=["No session loaded", "Show tool activity"], doubles_ok="#938"),
     Step("Ctrl+4, back in the reply box", ["ctrl+4"],
          expect=["Your message"], expect_dbus=["Loaded Visual probe"],
-         refuse=["Show tool activity", "Loading messages", "Messages in"]),
+         refuse=["Show tool activity", "Loading messages", "Messages in"], reply_is="qz"),
     Step("Left, in the draft, before the z", ["Left"], expect=["z"]),
-    Step("the draft cleared", ["ctrl+a", "Delete"], expect=[]),
+    Step("the draft cleared", ["ctrl+a", "Delete"], expect=[], reply_is=""),
     Step("Escape, the session list", ["Escape"], expect=["Session list", "Visual probe"]),
     Step("Express off", [], trigger="express-off", after_trigger=True,
          expect_dbus=["Express is off"]),
@@ -865,7 +966,8 @@ STEPS = [
     # mode, with Copilot asking to run npm test and npm run lint already
     # allowed for the chat.
     # Orca 46 reads the row the focus lands on, not the list's name.
-    Step("a Copilot chat", [], trigger="copilot", expect=["What changed"]),
+    Step("a Copilot chat", [], trigger="copilot", expect=["What changed"],
+         doubles_ok="copilot_chat opens the chat twice"),
     # Orca 46 says it too, from the window, as the chat is in front.
     Step("it asks to run a command", [], trigger="copilot-asks",
          expect=["Copilot needs your answer", "npm test"]),
@@ -879,7 +981,8 @@ STEPS = [
     # Orca 46 reads the choice the list starts on, not the dialog's title
     # (CI on #426: worth a look for the choice dialog in general).
     Step("Change Permission Mode", ["ctrl+shift+o"],
-         expect=["Agent: asks before running commands", "(now)"]),
+         expect=["Agent: asks before running commands", "(now)"],
+         doubles_ok="#938"),
     Step("Auto", ["Down", "Down"], expect=["Auto: reads, and changes files"]),
     # The warning is a Yes/No message box, No the default.
     Step("the Auto warning", ["Return"],
@@ -891,8 +994,11 @@ STEPS = [
     # Answer opens on the Request box; Tab goes to Allow for This Chat, whose
     # name says what it keeps.
     Step("answer Copilot", ["ctrl+shift+a"], expect=["Copilot needs permission", "Request"]),
+    # On Windows a button's name is its label, so NVDA doesn't hear the
+    # command it keeps that Orca does (#941).
     Step("Tab to Allow for This Chat", ["Tab"],
-         expect=["Allow for this chat", "exactly this command: npm test"]),
+         expect=["Allow for this chat", "exactly this command: npm test"],
+         expect_nvda=["Allow for This Chat", "button"]),
     # Copilot carries on (#596); its state is the list's description (#870).
     Step("Alt+C allows it for this chat", ["alt+c"],
          expect=[f"Messages in {COPILOT_TITLE}"], refuse=["needs you"],
@@ -916,6 +1022,14 @@ STEPS = [
     # Back on the row it left, which Orca 46 reads without the list's name.
     Step("Chat Permissions closed, back in the messages", ["Escape"],
          expect=[f"{COPILOT_TITLE} — The Chat Place", "What changed"]),
+    # F5 (#908): with a filter on, the filter's line with one total, then how
+    # many of the chats shown need you and are working; nothing about every
+    # chat or what's left out. Without one, every chat's counts, as ever.
+    Step("F5 with a filter on", ["F5"], trigger="filter-needs", after_trigger=True,
+         expect_dbus=["Showing needs you:", "you, 0 working."],
+         refuse=["archived or hidden not shown", "sessions:"]),
+    Step("F5 with no filter", ["F5"], trigger="filter-clear", after_trigger=True,
+         expect_dbus=["sessions:", "working."], refuse=["Showing"]),
     Step("Members from an agent's own chat", [], trigger="agent-members-own",
          expect=["Members: Uploader fix", "The whole conversation: Uploader fix"]),
     Step("Enter returns to the whole conversation", ["Return"],
@@ -929,14 +1043,31 @@ QUESTION = {"questions": [{
                  "preview": "Linux (preview). The Chat Place now runs on Linux."},
                 {"label": "Shorter", "description": "Just the essentials"}]}]}
 
+#: The question "question-checks" asks: one of check boxes (#943).
+QUESTION_CHECKS = {"questions": [{
+    "header": "Checks", "question": "Which checks should run first?", "multiSelect": True,
+    "options": [{"label": "Lint", "description": "Style only"},
+                {"label": "Tests", "description": "The whole suite"}]}]}
+
 
 # -- the app --------------------------------------------------------------------------------
 
 def serve(root: Path) -> int:
     """The app on the probe's made-up sessions, shown and focused, until it's
     closed. Its speech is real, so Orca gets the announcements."""
-    import faulthandler
-    faulthandler.enable()  # a crash in GTK or ATK says where, in app.log
+    if sys.platform != "win32":
+        # A crash in GTK or ATK says where, in app.log. Not on Windows: there
+        # faulthandler dumps every thread's stack on each first-chance SEH
+        # exception, even one COM goes on to handle (0x8001010d, as NVDA asks
+        # the window something while the speech thread imports comtypes), and
+        # a dump reading a thread's frames as they changed hit an access
+        # violation that killed the app in two NVDA runs of three (#936). The
+        # app itself never turns it on; the NVDA job keeps Windows Error
+        # Reporting's crash dumps instead.
+        import faulthandler
+        faulthandler.enable()
+    global _WORLD
+    _WORLD = root
     sys.path.insert(0, str(ROOT))
     sys.path.insert(0, str(ROOT / "tests"))
     sys.path.insert(0, str(HERE))
@@ -972,17 +1103,17 @@ def serve(root: Path) -> int:
     return 0
 
 
-def ask_question(frame) -> None:
+def ask_question(frame, question=None, said="Here's the draft release note for Linux.") -> None:
     """Claude, in the probe's own session (open by then), writes a line and
-    asks QUESTION, as a turn reports them (tools/ui_probe.py's _waiting)."""
+    asks QUESTION (or ``question``), as a turn reports them
+    (tools/ui_probe.py's _waiting)."""
     import fake_env
     from thechatplace.claude_cli import PermissionRequest, TurnEvent
     frame._pending.clear()
     frame._runners["own-1"] = fake_env.FakeRunner([], "", "", None)
-    for kind, text in [("text", "Here's the draft release note for Linux."),
-                       ("tool", "AskUserQuestion")]:
+    for kind, text in [("text", said), ("tool", "AskUserQuestion")]:
         frame._on_turn_event({"id": "own-1"}, "Visual probe", TurnEvent(kind, text=text))
-    request = PermissionRequest("q1", "AskUserQuestion", QUESTION, suggestions=[])
+    request = PermissionRequest("q1", "AskUserQuestion", question or QUESTION, suggestions=[])
     frame._on_turn_event({"id": "own-1"}, "Visual probe",
                          TurnEvent("permission", text=request.summary(), request=request))
 
@@ -1408,6 +1539,37 @@ def suggestion_done(frame) -> None:
     frame.chat_list.SetFocus()
 
 
+#: The world ``serve`` is running on, for triggers that write a file back.
+_WORLD: Optional[Path] = None
+
+
+def reply_text(frame) -> None:
+    """The reply box's text, written for a step's ``reply_is`` to read."""
+    (_WORLD / "reply-text.value").write_text(frame.reply_text.GetValue(), encoding="utf-8")
+
+
+def read_reply(world: Path) -> Optional[str]:
+    """What's in the reply box now, asked of ``serve`` through its trigger,
+    or None if it didn't answer within the step timeout."""
+    value, done = world / "reply-text.value", world / "reply-text.done"
+    value.unlink(missing_ok=True)
+    done.unlink(missing_ok=True)
+    (world / "reply-text.trigger").write_text("", encoding="utf-8")
+    end = time.time() + STEP_TIMEOUT
+    while not done.exists() and time.time() < end:
+        time.sleep(0.1)
+    return value.read_text("utf-8") if value.exists() else None
+
+
+def filter_needs(frame, on: bool) -> None:
+    """The list narrowed to chats that need you (on), or every chat but
+    archived and hidden (off), as Filter Sessions and Clear Filter leave it,
+    without saying anything: the step's F5 says it (#908)."""
+    from thechatplace import session_filter as sf
+    frame._apply_filter(sf.DEFAULT.with_cleared(sf.STATUS, {"working", "idle"}) if on
+                        else sf.DEFAULT)
+
+
 #: What each step's trigger does in ``serve`` (Step.trigger).
 TRIGGERS = {
     "muse-real-notice": muse_real_notice,
@@ -1424,6 +1586,9 @@ TRIGGERS = {
     "muse-permissions": muse_permissions,
     "muse-mode-auto-review": muse_mode_warning(":auto-review"),
     "muse-mode-unrestricted": muse_mode_warning(":unrestricted"),
+    "reply-text": lambda frame, env: reply_text(frame),
+    "filter-needs": lambda frame, env: filter_needs(frame, True),
+    "filter-clear": lambda frame, env: filter_needs(frame, False),
     "agent-members-own": lambda frame, env: _codex_dialog("d_agent_members_own", frame, env),
     "suggestion": lambda frame, env: suggestion(frame),
     "suggestion-done": lambda frame, env: suggestion_done(frame),
@@ -1431,6 +1596,8 @@ TRIGGERS = {
     'openai-unpriced-confirm': lambda frame, env: _codex_dialog('d_openai_unpriced', frame, env),
     "usage-credits": lambda frame, env: usage_credits(frame),
     "question": lambda frame, env: ask_question(frame),
+    "question-checks": lambda frame, env: ask_question(
+        frame, QUESTION_CHECKS, said="Before the release, some checks."),
     "elicitation": lambda frame, env: ask_elicitation(frame),
     "background": lambda frame, env: stop_background_task(frame),
     "codex-change-mode": lambda frame, env: _codex_dialog("d_codex_mode", frame, env),
@@ -1650,15 +1817,19 @@ def run_steps(log: OrcaLog, steps: List[Step], version: tuple, record: bool,
             settled = log.wait_idle(from_now=step.after_trigger)
         press(step.keys)
         spoken = log.wait_quiet(done, timeout=START_TIMEOUT if index == 0 else STEP_TIMEOUT)
+        reply = read_reply(world) if step.reply_is is not None else None
         took = time.time() - started
         said = [s for s in spoken if s.casefold().rstrip(".") not in _KEY_ECHO]
         missing = [] if record else [e for e in expect if not _found(e, said)]
         refused = [] if record else [r for r in step.refuse if _found(r, said)]
+        reply_ok = record or step.reply_is is None or reply == step.reply_is
         results.append({"step": step.name, "keys": step.keys, "spoken": said, "heard": spoken,
                          "missing": missing, "refused": refused,
+                         "reply": reply, "reply_expected": step.reply_is,
                          # Keys pressed before Orca caught up prove nothing
                          # either way, so the step fails, saying why.
-                         "passed": not missing and not refused and (settled or record),
+                         "passed": (not missing and not refused and reply_ok
+                                    and (settled or record)),
                          "started": time.strftime("%H:%M:%S", time.localtime(started)),
                          "seconds": round(took, 1),
                          "corrected": log.count_since(before, CORRECTED),
@@ -1683,6 +1854,9 @@ def report(results: List[dict], version: tuple, record: bool) -> str:
             lines.append(f"       not said: {m!r}")
         for m in r["refused"]:
             lines.append(f"       said, and shouldn't be: {m!r}")
+        if r.get("reply_expected") is not None and r.get("reply") != r["reply_expected"]:
+            lines.append(f"       the reply box holds {r.get('reply')!r}, "
+                         f"not {r['reply_expected']!r}: the keys didn't land there")
         if not r.get("settled", True):
             lines.append(f"       {UNSETTLED}")
     if not record:
@@ -1751,7 +1925,8 @@ def check(args) -> int:
                             str(work / "world")], cwd=str(ROOT),
                            stdout=open(app_log, "w"), stderr=subprocess.STDOUT)
     try:
-        results = run_steps(log, STEPS, version, record=args.record, world=work / "world")
+        results = run_steps(log, [s for s in STEPS if s.orca], version, record=args.record,
+                            world=work / "world")
     finally:
         app.terminate()
         try:

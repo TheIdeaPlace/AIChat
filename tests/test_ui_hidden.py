@@ -20,7 +20,7 @@ from thechatplace.ui_text import key_name
 wx = pytest.importorskip("wx")
 
 from thechatplace import announce, hub, platform_paths, speech  # noqa: E402
-from thechatplace.claude_cli import REMOTE_WAKE, TurnEvent  # noqa: E402
+from thechatplace.claude_cli import REMOTE_WAKE, TurnEvent, stopped_event  # noqa: E402
 from thechatplace.own_store import OwnSession, OwnSessionStore  # noqa: E402
 from thechatplace.providers import copilot_runtime  # noqa: E402
 from thechatplace.scheduled_waits import Wait  # noqa: E402
@@ -869,11 +869,105 @@ def test_stop_cancels_and_stopped_turn_is_reported(frame, env, fake_runner):
     runner = fake_runner.instances[0]
     assert runner.cancelled
     assert env["feedback"][-1] == "Stopping."
-    frame._on_turn_event({"id": "own-1"}, "Hub probe",
-                         TurnEvent("failed", text="Stopped.", is_error=True))
-    assert env["spoken"][-1] == "Hub probe: the turn failed. Stopped."
+    session_id = frame._open.cli_session_id
+    frame.store.update(session_id, last_activity_ms=5, unread=False)
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", stopped_event(session_id))
+    # #915: a Stop you asked for isn't a failure. The chat is idle,
+    # "stopped", stays where it was, and doesn't need you.
+    assert env["spoken"][-1] == "Hub probe: stopped."
+    assert not any("failed" in text for text in env["spoken"])
+    saved = frame.store.get(session_id)
+    assert (saved.state, saved.detail) == (IDLE, "stopped")
+    assert saved.last_activity_ms == 5 and not saved.unread
     assert frame.reply_text.GetValue() == ""  # Kelly stopped it: don't refill the box
     assert frame.send_btn.IsEnabled()
+
+
+def test_a_stopped_chat_reads_idle_stopped_and_isnt_counted_as_needing_you(frame, env,
+                                                                          fake_runner):
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    frame.reply_text.SetValue("long job")
+    frame.on_send()
+    session_id = frame._open.cli_session_id
+    frame.on_stop()
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", stopped_event(session_id))
+    frame.refresh_sessions(force=True, resort=True)
+    settle(frame)
+    row = next(frame.session_list.GetString(i) for i in range(frame.session_list.GetCount())
+               if frame.session_list.GetString(i).startswith("Hub probe"))
+    assert "idle" in row and "stopped" in row and "needs you" not in row
+    # Only Blocked one needs you, as before the Stop.
+    assert env["feedback"][-1] == "3 sessions: 1 needs you, 0 working."
+
+
+def test_stopping_background_work_keeps_a_problem_already_said(frame, env, fake_runner):
+    # Claude answered with tools refused while background work kept the turn
+    # open (#161); Stop ends the work, not the problem, so it still needs you.
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    frame.reply_text.SetValue("long job")
+    frame.on_send()
+    session_id = frame._open.cli_session_id
+    frame._said_problems[session_id] = "2 tools were refused"
+    frame.on_stop()
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", stopped_event(session_id))
+    saved = frame.store.get(session_id)
+    assert (saved.state, saved.detail) == (NEEDS_YOU, "2 tools were refused")
+
+
+def test_a_turn_that_dies_without_stop_still_says_it_failed(frame, env, fake_runner):
+    # #915: only a Stop you asked for is "stopped". Claude Code ending by
+    # itself, or a refusal, still says the turn failed, and needs you.
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    frame.reply_text.SetValue("long job")
+    frame.on_send()
+    session_id = frame._open.cli_session_id
+    frame.store.update(session_id, last_activity_ms=5)
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "failed", text="Claude Code ended unexpectedly (exit code 1).", is_error=True,
+        session_id=session_id))
+    assert any(text.startswith("Hub probe: the turn failed.") for text in env["spoken"])
+    saved = frame.store.get(session_id)
+    assert saved.state == NEEDS_YOU and saved.detail != "stopped"
+    assert saved.last_activity_ms > 5
+
+
+def test_a_failure_that_comes_as_stop_is_pressed_still_says_it_failed(frame, env, fake_runner):
+    # The runner was cancelled, but the turn ended with an error of its own
+    # (a refusal already on its way): not the Stop's event, so it's said as
+    # the failure it is (#915).
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    frame.reply_text.SetValue("long job")
+    frame.on_send()
+    session_id = frame._open.cli_session_id
+    frame.on_stop()
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "failed", text="Your Claude API key has no credit left.", is_error=True,
+        session_id=session_id))
+    assert any(text.startswith("Hub probe: the turn failed.") for text in env["spoken"])
+    assert frame.store.get(session_id).state == NEEDS_YOU
+
+
+def test_a_reply_that_wins_the_race_with_stop_is_said_as_a_reply(frame, env, fake_runner):
+    # Stop pressed just as Claude finished: the reply came first, so the
+    # turn finished, and is said and sounded as a reply, not as stopped
+    # (#915).
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    frame.reply_text.SetValue("long job")
+    frame.on_send()
+    session_id = frame._open.cli_session_id
+    frame.on_stop()
+    assert env["feedback"][-1] == "Stopping."
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
+        "finished", text="All done.", session_id=session_id))
+    assert any("All done" in text for text in env["spoken"])
+    assert not any(text.endswith(": stopped.") or "failed" in text for text in env["spoken"])
+    saved = frame.store.get(session_id)
+    assert (saved.state, saved.detail) == (IDLE, "")
 
 
 def test_close_during_turn_asks_and_stops(frame, env, fake_runner):
@@ -1854,8 +1948,7 @@ def test_stop_gives_the_queued_message_back(frame, env, fake_runner):
     assert frame.reply_text.GetValue() == "queued words\n\nhalf typed"
     assert frame.reply_text.GetInsertionPoint() == frame.reply_text.GetLastPosition()
     assert env["feedback"][-1] == "Stopping. Your queued message is back in the message box."
-    frame._on_turn_event({"id": "own-1"}, "Hub probe",
-                         TurnEvent("failed", text="Stopped.", is_error=True))
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", stopped_event("own-1"))
     assert len(fake_runner.instances) == 1  # nothing sent after a stop
 
 
@@ -1867,8 +1960,7 @@ def test_send_while_stopping_keeps_the_text(frame, env, fake_runner):
     assert frame._queued == {}
     assert frame.reply_text.GetValue() == "do this instead"
     assert env["feedback"][-1] == "Still stopping. Send again in a moment."
-    frame._on_turn_event({"id": "own-1"}, "Hub probe",
-                         TurnEvent("failed", text="Stopped.", is_error=True))
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", stopped_event("own-1"))
     frame.on_send()
     assert fake_runner.instances[-1].prompt == "do this instead"
 
@@ -4360,8 +4452,8 @@ def test_the_saved_filter_is_described_before_the_first_read_and_said_after(env)
         assert pump(lambda: not window._first_snapshot and window.session_list.GetCount() == 1)
         assert window.session_list_description == "needs you, 1 of 2"
         assert env["feedback"][-1] == "Showing needs you: 1 of 2 chats."
-        # The status bar keeps its whole line, not just what was said.
-        assert window._status_latest.startswith("2 sessions: 1 needs you")
+        # The status bar has F5's line, whose counts are the list's (#908).
+        assert window._status_latest == "Showing needs you: 1 of 2. 1 needs you, 0 working."
     finally:
         fake_env.close_frame(window)
 
@@ -4415,7 +4507,28 @@ def test_a_refresh_keeps_the_filter(frame, env):
     frame.refresh_sessions(force=True, resort=True)
     settle(frame)
     assert _titles(frame) == ["Hub probe"]
-    assert env["feedback"][-1].endswith("Showing Chat Place: 1 of 3 chats.")
+    # Every count is about the chats in the list (#908).
+    assert env["feedback"][-1] == "Showing Chat Place: 1 of 3. 0 need you, 0 working."
+
+
+def test_f5_with_a_filter_counts_only_the_chats_shown(frame, env):
+    # #908: one total and the filter's line, then how many of the chats
+    # shown need you and are working; not every chat's counts too.
+    show_view(frame, "needs")
+    frame.refresh_sessions(force=True, resort=True)
+    settle(frame)
+    assert _titles(frame) == ["Blocked one"]
+    assert env["feedback"][-1] == "Showing needs you: 1 of 3. 1 needs you, 0 working."
+    show_view(frame, "own")
+    frame.refresh_sessions(force=True, resort=True)
+    settle(frame)
+    assert env["feedback"][-1] == "Showing Chat Place: 1 of 3. 0 need you, 0 working."
+
+
+def test_f5_without_a_filter_says_every_chats_counts(frame, env):
+    frame.refresh_sessions(force=True, resort=True)
+    settle(frame)
+    assert env["feedback"][-1] == "3 sessions: 1 needs you, 0 working."
 
 
 def test_add_to_a_new_group_then_show_it_then_remove(frame, env, monkeypatch):
@@ -5254,7 +5367,8 @@ def test_f5_mentions_the_filter(frame, env, monkeypatch):
     frame._set_session_search("quiet")
     frame.refresh_sessions(force=True, resort=True)
     settle(frame)
-    assert env["feedback"][-1].endswith('Showing all chats except archived and hidden, matching "quiet": 1 of 3 chats.')
+    assert env["feedback"][-1] == ('Showing all chats except archived and hidden, matching '
+                                   '"quiet": 1 of 3. 0 need you, 0 working.')
 
 
 def _load_code(frame, env):
@@ -5956,8 +6070,7 @@ def test_notifications_for_permissions_desktop_sessions_and_stops(frame, env, mo
     # Stopping it yourself isn't news.
     runner = frame._runners["own-1"]
     runner.cancelled = True
-    frame._on_turn_event({"id": "own-1"}, "Hub probe",
-                         TurnEvent("failed", text="Stopped.", is_error=True))
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", stopped_event("own-1"))
     assert len(env["notified"]) == 1
     # A desktop session that starts needing you, and the loaded one finishing.
     quiet = next(s for s in frame._snapshot.sessions if s.title == "Quiet one")
@@ -6743,6 +6856,121 @@ def test_a_secret_answer_stays_one_line(frame, monkeypatch):
         note.SetValue("First line\nSecond line")
         pin.SetValue("1234")
         assert dialog.answers() == {"pin": "1234", "note": "First line\nSecond line"}
+    finally:
+        dialog.Destroy()
+
+
+def _send_presser(dialog, monkeypatch):
+    """send() -> (closed, the warning shown or None, what was focused)."""
+    shown, focused, closed = [], [], []
+    monkeypatch.setattr(wx, "MessageBox", lambda message, *a, **k: shown.append(message))
+    monkeypatch.setattr(dialog, "EndModal", lambda code: closed.append(code))
+    for _kind, controls, other_text in dialog._controls:
+        for window in [*controls, other_text]:
+            monkeypatch.setattr(window, "SetFocus", lambda w=window: focused.append(w))
+
+    def send():
+        for recorded in (shown, focused, closed):
+            recorded.clear()
+        dialog._on_send(None)
+        return bool(closed), (shown[0] if shown else None), (focused[0] if focused else None)
+    return send
+
+
+def test_check_boxes_left_unchecked_are_an_answer(frame, monkeypatch):
+    """#943: a question of check boxes with none checked was refused as
+    unanswered. Nothing checked is an answer, sent in words; a question of
+    radio buttons still needs a choice, and Other chosen with nothing typed
+    is still asked about."""
+    from thechatplace.ui.dialogs import NONE_CHECKED, QuestionDialog
+    assert NONE_CHECKED == "None of these"
+    dialog = QuestionDialog(frame, "Probe", _Questions())
+    try:
+        (_k1, first, t1), (kind, multi, t2), (_k3, third, t3), (_k4, fourth, _t4) = dialog._controls
+        assert kind == "multi" and all(isinstance(c, wx.CheckBox) for c in multi)
+        send = _send_presser(dialog, monkeypatch)
+        # A radio question with nothing chosen still needs a choice. Not on
+        # wxGTK, where a group of radio buttons always has one chosen (#429).
+        if wx.Platform != "__WXGTK__":
+            sent, warning, focus = send()
+            assert not sent and warning == "Choose an answer for: First?" and focus is first[0]
+        # And its Other, chosen with nothing typed, is the empty Other.
+        first[-1].SetValue(True)
+        sent, warning, focus = send()
+        assert not sent and focus is t1
+        assert warning == ("Your Other answer is empty for: First?\n\n"
+                           "Type your answer, or choose another answer.")
+        first[0].SetValue(True)
+        t3.SetValue("Third")
+        fourth[0].SetValue(True)
+        # Nothing checked in Second: it goes, as "None of these".
+        assert send() == (True, None, None)
+        assert dialog.answers() == {"First?": "Red", "Second?": NONE_CHECKED,
+                                    "Third?": "Third", "Fourth?": "S"}
+        # Other checked with its box empty (or only spaces) is refused, with
+        # focus in the box, whether or not another choice is checked too.
+        multi[-1].SetValue(True)
+        t2.SetValue("   ")
+        for also_m in (False, True):
+            multi[0].SetValue(also_m)
+            sent, warning, focus = send()
+            assert not sent and focus is t2
+            assert warning == ("Your Other answer is empty for: Second?\n\n"
+                               "Type your answer, or uncheck Other.")
+        multi[-1].SetValue(False)
+        multi[0].SetValue(False)
+        assert send()[0] and dialog.answers()["Second?"] == NONE_CHECKED
+    finally:
+        dialog.Destroy()
+    # An option Claude itself calls "Other" is its own answer, not the
+    # dialog's Other with an empty box.
+    from types import SimpleNamespace
+    own = SimpleNamespace(questions=lambda: [
+        {"question": "Which?", "multiSelect": True, "options": [{"label": "Other"},
+                                                                {"label": "Plain"}]}])
+    dialog = QuestionDialog(frame, "Probe", own)
+    try:
+        ((_kind, controls, _text),) = dialog._controls
+        controls[0].SetValue(True)
+        assert _send_presser(dialog, monkeypatch)() == (True, None, None)
+        assert dialog.answers() == {"Which?": "Other"}
+    finally:
+        dialog.Destroy()
+
+
+def test_a_codex_question_is_never_check_boxes_and_still_needs_an_answer(frame, monkeypatch):
+    """#943 for Codex: request_user_input has no several-choice questions
+    (CodexQuestion carries no multiSelect), so every Codex question is radio
+    buttons and nothing chosen is still refused."""
+    from types import SimpleNamespace
+    from thechatplace.providers.codex_requests import QUESTIONS, decode_request
+    from thechatplace.ui.dialogs import QuestionDialog
+    request = decode_request(7, QUESTIONS, {
+        "threadId": "t", "turnId": "u", "itemId": "i", "isBlocking": True,
+        "questions": [{"id": "mode", "header": "Mode", "question": "Which mode?",
+                       "isOther": True, "isSecret": False,
+                       "options": [{"label": "Fast", "description": ""},
+                                   {"label": "Full", "description": ""}]}]})
+    # As codex_chats builds them for the dialog.
+    questions = [dict(id=q.question_id, header=q.header, question=q.text,
+                      options=[dict(label=l, description=d) for l, d in q.options],
+                      isOther=q.allow_other, isSecret=q.secret) for q in request.questions]
+    dialog = QuestionDialog(frame, "Probe", SimpleNamespace(questions=lambda: questions),
+                            provider="Codex")
+    try:
+        ((kind, controls, other_text),) = dialog._controls
+        assert kind == "single" and all(isinstance(c, wx.RadioButton) for c in controls)
+        send = _send_presser(dialog, monkeypatch)
+        if wx.Platform != "__WXGTK__":  # a radio group always has one chosen (#429)
+            sent, warning, _focus = send()
+            assert not sent and warning == "Choose an answer for: Which mode?"
+        controls[-1].SetValue(True)  # Other, nothing typed
+        sent, warning, focus = send()
+        assert not sent and focus is other_text and warning.startswith("Your Other answer is empty")
+        other_text.SetValue("Medium")
+        assert send()[0]
+        assert request.question_answer(dialog.answers()) == {
+            "answers": {"mode": {"answers": ["Medium"]}}}
     finally:
         dialog.Destroy()
 
@@ -11349,9 +11577,8 @@ def test_stop_as_a_message_wakes_an_online_chat_is_a_turn_stopped(frame, env, fa
     assert env["feedback"][-1] == "Stopping."
     assert not any("offline now" in text for text in env["feedback"])
     assert frame._going_offline == set()
-    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
-        "failed", text="Stopped.", is_error=True))
-    assert env["spoken"][-1] == "Hub probe: the turn failed. Stopped."
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", stopped_event("own-1"))
+    assert env["spoken"][-1] == "Hub probe: stopped."  # asked for, not failed (#915)
 
 
 def test_a_chat_woken_as_remote_control_is_turned_off_isnt_shown_idle(frame, env, fake_runner,
@@ -11464,10 +11691,10 @@ def test_stop_during_a_turn_in_a_chat_on_remote_control_is_still_stopped(frame, 
     runner = _start(frame, fake_runner)
     frame.on_stop()
     assert env["feedback"][-1] == "Stopping."
-    frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent(
-        "failed", text="Stopped.", is_error=True))
-    assert env["spoken"][-1] == "Hub probe: the turn failed. Stopped."
-    assert frame.store.get("own-1").state == NEEDS_YOU and runner.cancelled
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", stopped_event("own-1"))
+    assert env["spoken"][-1] == "Hub probe: stopped."
+    saved = frame.store.get("own-1")
+    assert (saved.state, saved.detail) == (IDLE, "stopped") and runner.cancelled
 
 
 def test_a_chat_whose_time_online_is_up_isnt_left_unread_or_moved(frame, env, fake_runner,
@@ -13238,6 +13465,10 @@ def test_opt_in_startup_lists_and_opens_synthetic_codex_history(env, monkeypatch
             assert method == "thread/items/list"
             return {"data": [{"turnId": "turn", "item": thread["turns"][0]["items"][0]}]}
 
+    # Imported first: codex_api subclasses CodexProvider when it's first
+    # imported, and the window imports it as it starts. Run on its own, this
+    # test made it subclass the stand-in below and fail.
+    from thechatplace.providers import codex_api  # noqa: F401
     monkeypatch.setattr(codex, "CodexProvider", lambda **kwargs: real_provider(Connection()))
     monkeypatch.setattr(platform_paths, "find_codex", lambda: "synthetic-codex" if installed else None)
     effective = installed and enabled is not False
@@ -13660,7 +13891,7 @@ def test_stop_of_an_active_codex_turn_with_a_problem_does_not_attempt_reopen(fra
         reopened = []
         monkeypatch.setattr(runtime, '_reopen', lambda record: reopened.append(record))  # reopen and recover
         frame._stop_codex_owned(record.to_info())
-        assert pump(lambda: any('Stop requested' in text for text in env['feedback']))
+        assert pump(lambda: 'Stopping.' in env['feedback'])  # as every chat's Stop (#915)
         assert any(method == 'turn/interrupt' for method, _ in connection.calls)
         assert reopened == []
         assert not runtime.ready(record)
@@ -16918,7 +17149,11 @@ def _answer_copilot_in_the_list(frame, env, monkeypatch, fail=False, second=Fals
             handled.append(True)
             return None
         if shown:
-            handled.append(True)
+            # What the window made of the answer, read as it goes: the
+            # made-up second request is the window's alone, so the turn
+            # Copilot then finishes clears it, and read later the label
+            # was sometimes "idle".
+            handled.append(messages_state(frame))
         return original(action, done)
     monkeypatch.setattr(frame, "_codex_work", work)
     monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: False)
@@ -16935,7 +17170,7 @@ def _answer_copilot_in_the_list(frame, env, monkeypatch, fail=False, second=Fals
     monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: True)  # back in the list
     frame.on_answer()
     assert pump(lambda: handled, timeout=COPILOT_WAIT)
-    return runtime, messages_state(frame)
+    return runtime, handled[0] if second else messages_state(frame)
 
 
 def test_a_runtime_answer_that_fails_puts_needs_you_back(frame, env, monkeypatch):
@@ -16971,9 +17206,11 @@ def test_stopping_a_copilot_chat_gives_back_its_waiting_message(frame, env, monk
         frame.on_stop()
         assert pump(lambda: frame.reply_text.GetValue() == "Then this\n\nTyped later", timeout=COPILOT_WAIT)
         assert pump(lambda: any("back in the message box" in text for text in env["feedback"]))
-        # Built from CANCEL_GRACE_SECONDS, not written out by hand.
-        assert any("within 15 seconds" in text for text in env["feedback"])
+        # As every chat's Stop says (#915), then "stopped" once it has.
+        assert any(text.startswith("Stopping.") for text in env["feedback"])
         assert pump(lambda: _copilot_state(frame).outcome == "interrupted", timeout=COPILOT_WAIT)
+        assert pump(lambda: "Long Copilot: stopped." in env["feedback"])
+        assert not any("turn interrupted" in text for text in env["feedback"])
         assert _received_prompts(env) == ["Long job"]
     finally:
         runtime.close()
@@ -18231,7 +18468,7 @@ def test_stop_again_says_copilot_was_already_asked(frame, env, monkeypatch):
 def test_stop_is_worded_from_what_the_runtime_saw_not_the_windows_state(frame, env, monkeypatch):
     """Kelly's review of #372: the window's state can say Copilot has
     answered when the next waiting message has already started. Stop then
-    cancels it, and says so, with the 15-second warning."""
+    cancels it, and says so ("Stopping.", #915)."""
     from thechatplace.providers.copilot_runtime import CopilotChatState, Stopped
     from thechatplace.sessions import OWN, SessionInfo
     settle(frame)
@@ -18248,8 +18485,8 @@ def test_stop_is_worded_from_what_the_runtime_saw_not_the_windows_state(frame, e
     frame.reply_text.SetValue("")
     frame._stop_codex_owned(info)
     assert pump(lambda: frame.reply_text.GetValue() == "Three")
-    assert pump(lambda: any("within 15 seconds" in t and "1 waiting message is back" in t
-                            for t in env["feedback"]))
+    assert pump(lambda: "Stopping. 1 waiting message is back in the message box, unsent."
+                in env["feedback"])
     assert not any("already answered" in t for t in env["feedback"])
     frame._codex_states.clear()
 
@@ -18288,8 +18525,7 @@ def test_a_steer_never_taken_in_comes_back_when_the_turn_ends(frame, env, fake_r
     frame.on_steer()
     frame.reply_text.SetValue("half typed")
     frame.on_stop()
-    frame._on_turn_event({"id": "own-1"}, "Hub probe",
-                         TurnEvent("failed", text="Stopped.", is_error=True))
+    frame._on_turn_event({"id": "own-1"}, "Hub probe", stopped_event("own-1"))
     assert frame.reply_text.GetValue() == "Also update the README\n\nhalf typed"
     # Said once the turn's ending has been, so that doesn't cut it off (#663).
     assert pump(lambda: any("steered message for Hub probe wasn't taken in" in text

@@ -1115,6 +1115,11 @@ By default, chats that need you come first, then the ones that are working, then
 newest first. The list refreshes itself every few seconds. While you're in it, rows stay where
 they are, so nothing moves under you; F5 puts the list back in order.
 
+F5 also says how many chats there are: "10 sessions: 2 need you, 0 working." With a filter on,
+every count is about the chats in the list: what the filter shows and how many of all your chats
+that is, then how many of those need you and are working, such as "Showing needs you: 2 of 14. 2
+need you, 0 working."
+
 To find one chat among many, press **Ctrl+F** in the list and type part of its title, its
 folder or what it needs. The list shows only the matches, you hear how many, and the list's
 description says so ("matching "build", 3 of 139"). Escape shows them all again. Press Ctrl+F
@@ -2498,8 +2503,15 @@ tests." When the AI finishes, its answer is announced.
 While the AI is working, you can still send. Your message is **queued** ("Queued for Fix the
 build: …"), shown at the end of the messages as "Queued: …", and sent once the current turn
 finishes. **Stop** (Ctrl+Period) ends the turn, and anything it started, such as a build; queued
-messages then go back into the reply box, to change and send again. What else you can do with a
-queued message depends on the provider:
+messages then go back into the reply box, to change and send again. You hear "Stopping.", then
+"Fix the build: stopped." once it has. The chat isn't moved to the top of the list or marked as new, its row says
+"idle: stopped", and it isn't counted as needing you. A turn that ends for a reason you didn't ask
+for, such as the AI's program closing or a charge being refused, says the turn failed, and needs
+you. If the answer finishes just as you press Stop, you hear the answer instead. If Codex still hasn't
+stopped about 20 seconds later, you hear "Fix the build: Codex hasn't stopped yet. Press Stop again
+to check." Once the chat has a turn somewhere else, such as in a terminal, its row no longer says
+"stopped". What else you
+can do with a queued message depends on the provider:
 
 - **Claude:** on a queued message, Ctrl+Enter sends it now, and Claude answers it straight away,
   in the same turn. Its menu can also edit or remove it, and Delete removes it (on a Mac,
@@ -2950,6 +2962,9 @@ What each provider offers:
   preview of the choice you're on. Send Answers, or Don't Answer. A question with one answer is a
   single Tab stop, on your choice, or on its first choice until you've made one (the arrow keys
   move between choices); in a question with several answers, each choice is a stop.
+  A question with several answers has check boxes, and you can leave them all unchecked: Claude
+  is told "None of these". A question with one answer needs a choice. If you choose or check
+  Other and type nothing, you're asked to type your answer before anything is sent.
 - **Claude, a plan:** read it (Read Formatted shows it as a page, by heading), then **Approve**,
   choosing how Claude carries on; **Approve, Don't Start** (Alt+D), when the plan is right but
   you'll build it another day, so Claude stays in plan mode, makes no changes and stops; or

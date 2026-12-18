@@ -63,7 +63,9 @@ too).
   and a new one is added at the end. F5, or a refresh while you're elsewhere, puts it back in
   order, keeping you on the same session. If discovery becomes unavailable, the last
   known chats stay listed and a notice warns that they may be out of date. F5 reports
-  whether discovery is still unavailable.
+  whether discovery is still unavailable. F5 also says the list's counts: "10 sessions: 2 need
+  you, 0 working." With a filter on, every count is about the chats in the list: "Showing needs
+  you: 2 of 14. 2 need you, 0 working."
   **Filter Sessions** (Ctrl+Shift+V; View, Show Sessions, Filter Sessions, Alt+V, H, F) chooses
   which sessions are listed. Its dialog has one checked list per category, each one Tab stop:
   arrows move through it and Space checks or clears an item. In Tab order: **AI** (Alt+A:
@@ -923,7 +925,10 @@ Copilot chats don't have these yet.
     with their descriptions, with Other and a box to type your own answer; a Preview box when
     an option has a preview, showing the one for the option you're on (#415); Send Answers, or
     Don't Answer. A question with one answer is a single Tab stop, on its chosen option, or its
-    first while none is chosen. Your own answer can have several lines: Enter starts a new
+    first while none is chosen. A question that takes several answers has check boxes, and you
+    can leave them all unchecked: the chat is told "None of these" (#943). A question with one
+    answer needs a choice. If you choose or check Other and type nothing, you're asked to type
+    your answer before anything is sent. Your own answer can have several lines: Enter starts a new
     line and Ctrl+Enter sends the answers, as in the reply box. A secret answer is a one-line
     box, where Enter sends and Shift+Enter does nothing but beep: Shift+Enter never sends an
     answer.
@@ -1788,7 +1793,13 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   chats, it also reports background work still running, and whether Claude Code is retrying a
   request ("Claude is retrying: the service is overloaded, attempt 2 of 10."). There's no
   time limit on a turn; Stop (Ctrl+Period) ends it, along with anything it started, such as a
-  build.
+  build. In a Claude, Codex or Copilot chat you hear "Stopping.", then "Fix the build: stopped."
+  The chat isn't moved to the top of the list or marked as new, its row says "idle: stopped", and it isn't counted as
+  needing you. A turn that ends for a reason you didn't ask for (the AI's program closing, a
+  charge refused, an error) says the turn failed, and needs you. If Codex still hasn't
+  stopped about 20 seconds later, you hear "Fix the build: Codex hasn't stopped yet. Press Stop
+  again to check."
+  Once the chat has a turn somewhere else, such as in a terminal, its row no longer says "stopped".
 - **Properties** (Alt+Enter, Session menu, or the session's and the message's context menus; Option+Return
   on a Mac) opens a list of "Property: value" lines, read and copied like Usage and Context. In the
   session list it's the selected session; in the messages, the selected message; anywhere else,

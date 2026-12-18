@@ -4489,6 +4489,10 @@ class ChatPermissionsDialog(wx.Dialog):
 
 
 OTHER = "Other"
+#: The answer to a question of check boxes left with none checked (#943).
+#: Claude Code documents no answer for that case (only labels joined with
+#: ", "), and an empty string reads as no answer, so it goes in words.
+NONE_CHECKED = "None of these"
 # How far each arrow key moves in a group of radio buttons (#121).
 RADIO_ARROW_STEPS = {wx.WXK_UP: -1, wx.WXK_LEFT: -1, wx.WXK_DOWN: 1, wx.WXK_RIGHT: 1}
 
@@ -4573,6 +4577,9 @@ class QuestionDialog(wx.Dialog):
                                            style=0 if controls else wx.RB_GROUP)
                     other.SetValue(False)
                 other._hub_label = OTHER
+                # Known by this, not its label: Claude may offer an option
+                # called "Other" of its own.
+                other._hub_is_other = True
                 other.Bind(wx.EVT_SET_FOCUS, self._on_option_focus)
                 controls.append(other)
                 box.Add(other, 0, wx.ALL, 4)
@@ -4753,30 +4760,60 @@ class QuestionDialog(wx.Dialog):
         self.EndModal(wx.ID_OK)
 
     def _on_send(self, _event):
-        for (_kind, _controls, other_text), question in zip(self._controls, self._questions):
-            if not self._answer_for(_controls, other_text):
-                wx.MessageBox(f"Choose an answer for: {question['question']}",
-                              self.GetTitle(), wx.OK | wx.ICON_WARNING, self)
-                (_controls[0] if _controls else other_text).SetFocus()
+        for (kind, controls, other_text), question in zip(self._controls, self._questions):
+            problem = self._problem_with(kind, controls, other_text, question["question"])
+            if problem:
+                message, focus = problem
+                wx.MessageBox(message, self.GetTitle(), wx.OK | wx.ICON_WARNING, self)
+                focus.SetFocus()
                 return
         self.EndModal(wx.ID_OK)
 
+    @classmethod
+    def _problem_with(cls, kind, controls, other_text, question):
+        """(message, control to focus) when a question can't be sent as it
+        is, else None. Other chosen with nothing typed is asked about, for
+        both kinds (#943): it's an answer begun and not finished. A question
+        of check boxes may otherwise be left with none checked; one of
+        radio buttons needs a choice."""
+        other = next((c for c in controls if getattr(c, "_hub_is_other", False)), None)
+        if other is not None and other.GetValue() and not cls._typed(other_text):
+            undo = "uncheck Other" if kind == "multi" else "choose another answer"
+            return (f"Your Other answer is empty for: {question}\n\n"
+                    f"Type your answer, or {undo}.", other_text)
+        if not cls._answer_for(kind, controls, other_text):
+            return (f"Choose an answer for: {question}",
+                    controls[0] if controls else other_text)
+        return None
+
     @staticmethod
-    def _answer_for(controls, other_text) -> str:
+    def _typed(other_text) -> str:
+        """What's typed in a question's own answer box. Claude's is tidied,
+        a line at a time: the lines typed with Shift+Enter stay lines.
+        Codex's goes as typed."""
+        if getattr(other_text, "_preserve_answer", False):
+            return other_text.GetValue() if other_text.GetValue().strip() else ""
+        return "\n".join(" ".join(line.split())
+                         for line in other_text.GetValue().splitlines()).strip()
+
+    @classmethod
+    def _answer_for(cls, kind, controls, other_text) -> str:
         chosen = []
         for control in controls:
             if not control.GetValue():
                 continue
-            if control._hub_label == OTHER:
-                # Claude's is tidied, a line at a time: the lines typed with
-                # Shift+Enter stay lines. Codex's goes as typed.
-                typed = (other_text.GetValue() if getattr(other_text, "_preserve_answer", False)
-                         else "\n".join(" ".join(line.split())
-                                        for line in other_text.GetValue().splitlines()).strip())
+            if getattr(control, "_hub_is_other", False):
+                typed = cls._typed(other_text)
                 if typed:
                     chosen.append(typed)
             else:
                 chosen.append(control._hub_label)
+        if (not chosen and kind == "multi"
+                and any(not getattr(c, "_hub_is_other", False) for c in controls)):
+            # Nothing checked is an answer to a question of check boxes
+            # (#943), and it goes in words, since an empty answer reads
+            # as no answer at all.
+            return NONE_CHECKED
         # Choices are joined with commas; an answer of several lines goes on
         # lines of its own, rather than starting after a comma (#591).
         joined = ""
@@ -4788,10 +4825,11 @@ class QuestionDialog(wx.Dialog):
 
     def answers(self):
         """{question text: answer} as Claude Code expects it; several
-        choices are joined with commas, and an answer of several lines
-        starts a line of its own."""
-        return {question[self._answer_key]: self._answer_for(controls, other_text)
-                for (_kind, controls, other_text), question
+        choices are joined with commas, an answer of several lines starts a
+        line of its own, and a question of check boxes with none checked is
+        answered NONE_CHECKED."""
+        return {question[self._answer_key]: self._answer_for(kind, controls, other_text)
+                for (kind, controls, other_text), question
                 in zip(self._controls, self._questions)}
 
 

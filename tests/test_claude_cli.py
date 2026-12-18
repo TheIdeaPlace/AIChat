@@ -691,6 +691,77 @@ def test_runner_reports_exit_without_result(tmp_path):
     assert [e.kind for e in events] == ["failed"]
     assert "exit code 1" in events[0].text and "not logged in" in events[0].text
     assert not runner.session_started
+    # Claude Code ending by itself isn't a Stop (#915): never marked stopped.
+    assert not cli.is_stopped(events[0])
+
+
+def test_a_refusal_is_never_marked_as_a_stop(tmp_path):
+    # #915: a turn the runner ends for you (here an API key that would be
+    # billed) still fails, unmarked, so the window says it failed.
+    process = FakeProcess([
+        ev(type="system", subtype="init", session_id="s1", apiKeySource="ANTHROPIC_API_KEY"),
+        ev(type="result", subtype="success", result="billed!"),
+    ])
+    _runner, events, _ = run_turn(process, tmp_path)
+    assert events[-1].kind == "failed" and not cli.is_stopped(events[-1])
+
+
+def test_a_reply_already_in_the_pipe_when_stop_comes_finishes_unmarked(tmp_path):
+    # Stop racing the turn's natural end (#915): the result was already
+    # written when Stop came, so the turn finished with its reply, and
+    # that's how it ends, not as stopped.
+    process = FakeProcess([
+        ev(type="system", subtype="init", session_id="s1", apiKeySource="none"),
+        ev(type="assistant", message={"content": [{"type": "text", "text": "pong"}]}),
+        ev(type="result", subtype="success", result="pong", session_id="s1"),
+    ])
+    events = []
+    done = threading.Event()
+    holder = {}
+
+    def on_event(event):
+        events.append(event)
+        if event.kind == "text":
+            holder["runner"].cancel()  # Stop, as the reply arrives
+        if event.kind in ("finished", "failed"):
+            done.set()
+    runner = TurnRunner(["claude", "-p"], str(tmp_path), "hi", on_event,
+                        popen=lambda *a, **k: process, env={"PATH": "x"})
+    holder["runner"] = runner
+    runner.start()
+    assert done.wait(5)
+    runner.join(5)
+    assert runner.cancelled
+    assert events[-1].kind == "finished" and events[-1].text == "pong"
+    assert not cli.is_stopped(events[-1])
+
+
+def test_the_interrupts_own_error_result_is_a_stop(tmp_path):
+    # Stop's interrupt brings an error_during_execution result: that's the
+    # Stop, so it's marked stopped, not a failure (#658, #915).
+    process = FakeProcess([
+        ev(type="system", subtype="init", session_id="s1", apiKeySource="none"),
+        ev(type="assistant", message={"content": [{"type": "text", "text": "half"}]}),
+        ev(type="result", subtype="error_during_execution", is_error=True, result="",
+           session_id="s1"),
+    ])
+    events = []
+    done = threading.Event()
+    holder = {}
+
+    def on_event(event):
+        events.append(event)
+        if event.kind == "text":
+            holder["runner"].cancel()
+        if event.kind in ("finished", "failed"):
+            done.set()
+    runner = TurnRunner(["claude", "-p"], str(tmp_path), "hi", on_event,
+                        popen=lambda *a, **k: process, env={"PATH": "x"})
+    holder["runner"] = runner
+    runner.start()
+    assert done.wait(5)
+    runner.join(5)
+    assert events[-1].kind == "failed" and cli.is_stopped(events[-1])
 
 
 def test_runner_missing_folder(tmp_path):
@@ -743,6 +814,7 @@ def test_cancel_during_popen_kills_at_once(tmp_path):
     assert done.wait(5)
     assert process.killed
     assert events[-1].kind == "failed" and events[-1].text == "Stopped."
+    assert cli.is_stopped(events[-1])  # the Stop you asked for (#915)
 
 
 def test_cancel_before_start_never_launches(tmp_path):
@@ -754,7 +826,7 @@ def test_cancel_before_start_never_launches(tmp_path):
     runner.cancel()
     runner.start()
     assert done.wait(5)
-    assert events[0].text == "Stopped."
+    assert events[0].text == "Stopped." and cli.is_stopped(events[0])
 
 
 def test_runner_survives_a_broken_callback(tmp_path):
@@ -854,6 +926,7 @@ def test_real_child_process_pipes_bytes_exactly(tmp_path):
 def test_real_child_process_cancel_kills_the_tree(tmp_path):
     events, seen = run_real(tmp_path, "wait", mode="hang", cancel_when_started=True)
     assert events[-1].kind == "failed" and events[-1].text == "Stopped."
+    assert cli.is_stopped(events[-1])
     grandchild = int((tmp_path / "grandchild.pid").read_text())
     import time
     deadline = time.time() + 5
