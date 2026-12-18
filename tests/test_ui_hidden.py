@@ -13349,6 +13349,10 @@ def test_opt_in_startup_lists_and_opens_synthetic_codex_history(env, monkeypatch
             assert method == "thread/items/list"
             return {"data": [{"turnId": "turn", "item": thread["turns"][0]["items"][0]}]}
 
+    # Imported first: codex_api subclasses CodexProvider when it's first
+    # imported, and the window imports it as it starts. Run on its own, this
+    # test made it subclass the stand-in below and fail.
+    from thechatplace.providers import codex_api  # noqa: F401
     monkeypatch.setattr(codex, "CodexProvider", lambda **kwargs: real_provider(Connection()))
     monkeypatch.setattr(platform_paths, "find_codex", lambda: "synthetic-codex" if installed else None)
     effective = installed and enabled is not False
@@ -16887,7 +16891,11 @@ def _answer_copilot_in_the_list(frame, env, monkeypatch, fail=False, second=Fals
             handled.append(True)
             return None
         if shown:
-            handled.append(True)
+            # What the window made of the answer, read as it goes: the
+            # made-up second request is the window's alone, so the turn
+            # Copilot then finishes clears it, and read later the label
+            # was sometimes "idle".
+            handled.append(messages_state(frame))
         return original(action, done)
     monkeypatch.setattr(frame, "_codex_work", work)
     monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: False)
@@ -16904,7 +16912,7 @@ def _answer_copilot_in_the_list(frame, env, monkeypatch, fail=False, second=Fals
     monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: True)  # back in the list
     frame.on_answer()
     assert pump(lambda: handled, timeout=COPILOT_WAIT)
-    return runtime, messages_state(frame)
+    return runtime, handled[0] if second else messages_state(frame)
 
 
 def test_a_runtime_answer_that_fails_puts_needs_you_back(frame, env, monkeypatch):
