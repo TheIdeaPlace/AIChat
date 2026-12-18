@@ -4,12 +4,12 @@ probe surface for one left named by wx. This asks Windows, as a screen reader
 does. These tests construct windows: run them in the VM or CI only."""
 import ctypes
 import threading
+import time
 
 import pytest
 
 wx = pytest.importorskip("wx")
 
-from fake_env import pump  # noqa: E402
 from markers import msaa  # noqa: E402
 from test_ui_hidden import env, frame  # noqa: F401,E402
 from thechatplace.ui.a11y import set_accessible_name  # noqa: E402
@@ -43,9 +43,29 @@ def _asked_from_outside(hwnds):
             failed.append(repr(exc))
     worker = threading.Thread(target=ask, daemon=True)
     worker.start()
-    assert pump(lambda: not worker.is_alive(), timeout=60), "Windows didn't answer"
+    assert _dispatch_until(lambda: not worker.is_alive(), timeout=60), "Windows didn't answer"
     assert failed == []
     return found
+
+
+def _dispatch_until(condition, timeout):
+    """Run every Windows message for this thread until ``condition()``.
+    ``pump``'s wx yield left COM's own messages waiting: a page with an
+    accessible object of its own (a property page, #939) answers through COM,
+    whose call to this thread then never arrived, and the asking thread hung
+    in ``AccessibleObjectFromWindow``. The app's event loop runs them."""
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+    message = wintypes.MSG()
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        while user32.PeekMessageW(ctypes.byref(message), None, 0, 0, 1):  # PM_REMOVE
+            user32.TranslateMessage(ctypes.byref(message))
+            user32.DispatchMessageW(ctypes.byref(message))
+        if condition():
+            return True
+        time.sleep(0.01)
+    return condition()
 
 
 CLIENT, PANE = 10, 50033  # ROLE_SYSTEM_CLIENT, UIA_PaneControlTypeId
