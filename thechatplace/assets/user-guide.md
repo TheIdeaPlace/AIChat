@@ -3423,7 +3423,7 @@ hear "Settings saved."; they count straight away unless it says otherwise. **Can
 leaves everything as it was, except Clear Recent Folders.
 
 Settings is in six tabs: Speech, Reading, Chats, Claude, API Credits and Updates. It opens on
-the Speech tab, on Announcements.
+the Speech tab, on Announcements. On Windows, your screen reader says the tab's name as it opens.
 
 - **Ctrl+Tab** and **Ctrl+Shift+Tab** go to the next or previous tab from anywhere in Settings,
   and so do **Ctrl+Page Down** and **Ctrl+Page Up**. **Ctrl+1** to **Ctrl+6** go straight to one.

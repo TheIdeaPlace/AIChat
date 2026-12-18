@@ -59,6 +59,24 @@ def test_the_main_windows_panels_have_no_name_in_msaa_or_ui_automation(frame):
 
 
 @msaa
+def test_settings_tabs_pages_are_named_as_their_tabs(frame):
+    """A tab's page is named as its tab, so opening Settings says which is
+    showing ("Speech"), as a property sheet's page is (#939), and never
+    "panel" (#829). Its role stays a plain window's."""
+    from thechatplace import speech
+    from thechatplace.ui.dialogs import SETTINGS_PAGES, SettingsDialog
+    dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options(),
+                            clear_recent=lambda: None)
+    try:
+        pages = [dialog.pages[key] for key, _title in SETTINGS_PAGES]
+        found = _asked_from_outside([page.GetHandle() for page in pages])
+        assert [found[page.GetHandle()] for page in pages] == [
+            (CLIENT, title, PANE, title) for _key, title in SETTINGS_PAGES]
+    finally:
+        dialog.Destroy()
+
+
+@msaa
 def test_naming_a_box_unnames_every_panel_around_it_but_not_the_dialog(app):
     dialog = wx.Dialog(None, title="Panels probe")
     try:
