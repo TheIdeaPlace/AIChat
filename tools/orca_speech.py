@@ -386,6 +386,16 @@ STEPS = [
     Step("Claude asks a question", [], trigger="question", expect=["needs you"]),
     # Orca reads the Question box's first line as it lands there.
     Step("answer it", ["ctrl+shift+a"], expect=["Question", "Here's the draft"]),
+    # Send Answers with nothing chosen asks for a choice, and OK goes back to
+    # the question's line in the Question box, not to an option, which
+    # Windows would choose as it got the focus (#946). Not under Orca: on
+    # wxGTK a group of radio buttons always has one chosen (#429), so Send
+    # Answers would send it.
+    Step("Send Answers with nothing chosen", ["alt+s"],
+         expect=["Choose an answer for: How should it read?"], orca=False),
+    Step("OK goes back to the question, nothing chosen", ["Return"],
+         expect=["Question", "How should it read?"], refuse=["radio button", "Keep it as is"],
+         orca=False),
     Step("Tab to the choices", ["Tab"], expect=["Keep it as is"],
          refuse=["your own answer"]),
     # The own answer is a multi-line box now (Enter starts a new line): Tab

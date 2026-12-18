@@ -6860,14 +6860,19 @@ def test_a_secret_answer_stays_one_line(frame, monkeypatch):
         dialog.Destroy()
 
 
-def _send_presser(dialog, monkeypatch):
-    """send() -> (closed, the warning shown or None, what was focused)."""
+def _send_presser(dialog, monkeypatch, has_focus=None):
+    """send() -> (closed, the warning shown or None, what was focused).
+    ``has_focus``: what has the focus as the warning closes (Windows gives
+    it back to where it was)."""
     shown, focused, closed = [], [], []
     monkeypatch.setattr(wx, "MessageBox", lambda message, *a, **k: shown.append(message))
     monkeypatch.setattr(dialog, "EndModal", lambda code: closed.append(code))
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: has_focus))
     for _kind, controls, other_text in dialog._controls:
         for window in [*controls, other_text]:
             monkeypatch.setattr(window, "SetFocus", lambda w=window: focused.append(w))
+    monkeypatch.setattr(dialog.question_text, "SetFocus",
+                        lambda: focused.append(dialog.question_text))
 
     def send():
         for recorded in (shown, focused, closed):
@@ -6875,6 +6880,76 @@ def _send_presser(dialog, monkeypatch):
         dialog._on_send(None)
         return bool(closed), (shown[0] if shown else None), (focused[0] if focused else None)
     return send
+
+
+def _radio_values(dialog):
+    return [c.GetValue() for kind, controls, _t in dialog._controls if kind == "single"
+            for c in controls]
+
+
+def test_choose_an_answer_goes_to_the_question_not_an_option(frame, monkeypatch):
+    """#946: after "Choose an answer", focus went to the question's first
+    radio button, which Windows chooses as it gets the focus, so one more
+    Enter sent an answer nobody picked. It goes to the question's own line
+    in the Question box instead, nothing is chosen, and one Tab reaches that
+    question's options."""
+    from types import SimpleNamespace
+    from thechatplace.ui.dialogs import QuestionDialog
+    request = SimpleNamespace(said="Here's the draft.\nIt has two lines.", questions=lambda: [
+        {"header": "Mode", "question": "Which mode?",
+         "options": [{"label": "Fast"}, {"label": "Full"}]},
+        # Check boxes with only Other: nothing checked has no answer, on any
+        # platform (a radio group on wxGTK always has one chosen, #429).
+        {"header": "Notes", "question": "Anything else?", "multiSelect": True, "options": []}])
+    dialog = QuestionDialog(frame, "Probe", request)
+    try:
+        (_k1, mode, mode_text), (_k2, notes, notes_text) = dialog._controls
+        box = dialog.question_text
+        send = _send_presser(dialog, monkeypatch)
+
+        def line_at_caret():
+            return box.GetRange(box.GetInsertionPoint(), box.GetLastPosition()).split("\n")[0]
+        if wx.Platform != "__WXGTK__":
+            before = _radio_values(dialog)
+            assert not any(before)
+            assert send() == (False, "Choose an answer for: Which mode?", box)
+            assert _radio_values(dialog) == before  # nothing chosen for you
+            assert line_at_caret() == "Mode: Which mode?"
+            press = _tab_presser(dialog, monkeypatch)
+            assert press(box) is mode[0]
+            send = _send_presser(dialog, monkeypatch)
+            mode[1].SetValue(True)
+        values = _radio_values(dialog)
+        assert send() == (False, "Choose an answer for: Anything else?", box)
+        assert _radio_values(dialog) == values and not notes[0].GetValue()
+        assert line_at_caret() == "Notes: Anything else?"
+        # One Tab goes to that question's options, not the first question's;
+        # only once, and only Tab from the Question box.
+        press = _tab_presser(dialog, monkeypatch)
+        assert press(box) is notes[0]
+        assert press(box) is not notes[0]
+        send = _send_presser(dialog, monkeypatch)
+        send()
+        press = _tab_presser(dialog, monkeypatch)
+        assert press(box, shift=True) is dialog._buttons[-1]
+        assert press(box) is not notes[0]
+        # Focus already back on the box as the warning closes (Send pressed
+        # from there): it isn't set again, which JAWS read twice.
+        send = _send_presser(dialog, monkeypatch, has_focus=box)
+        assert send() == (False, "Choose an answer for: Anything else?", None)
+        # An empty Other still goes to its box (#943), the caret left alone.
+        box.SetInsertionPoint(0)
+        send = _send_presser(dialog, monkeypatch)
+        notes[0].SetValue(True)
+        sent, warning, focus = send()
+        assert not sent and focus is notes_text and warning.startswith("Your Other answer is empty")
+        assert box.GetInsertionPoint() == 0
+        press = _tab_presser(dialog, monkeypatch)
+        assert press(box) is not notes[0]
+        notes_text.SetValue("Ship it")
+        assert send()[0]
+    finally:
+        dialog.Destroy()
 
 
 def test_check_boxes_left_unchecked_are_an_answer(frame, monkeypatch):
@@ -6893,7 +6968,8 @@ def test_check_boxes_left_unchecked_are_an_answer(frame, monkeypatch):
         # wxGTK, where a group of radio buttons always has one chosen (#429).
         if wx.Platform != "__WXGTK__":
             sent, warning, focus = send()
-            assert not sent and warning == "Choose an answer for: First?" and focus is first[0]
+            assert not sent and warning == "Choose an answer for: First?"
+            assert focus is dialog.question_text and not first[0].GetValue()  # #946
         # And its Other, chosen with nothing typed, is the empty Other.
         first[-1].SetValue(True)
         sent, warning, focus = send()
