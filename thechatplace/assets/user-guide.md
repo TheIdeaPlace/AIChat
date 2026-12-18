@@ -2665,6 +2665,31 @@ The conversation is one row in the session list, with Provider "Claude + Codex" 
 conversation". Its chats leave the list while they're in it;
 **Session, Agent Conversation Members** goes to any of them.
 
+**Each agent's own chat, and getting back:** the conversation's row shows every agent's
+messages together. Each agent also keeps a chat of its own, which isn't a row in the session
+list while it's in the conversation.
+
+1. To open one, choose **Session, Agent Conversation Members**, arrow to the agent and press
+   Enter. You hear whose chat it is: "Claude 1's own chat, in Uploader fix."
+2. To get back, choose **Session, Agent Conversation Members** again from the chat's
+   messages or reply box. Its first entry, **The whole conversation**, is already selected,
+   so Enter takes you back to the conversation and selects its row.
+
+In that list, the agents follow The whole conversation, in order, with the chat you're in
+marked "(you're here)"; choose another agent to go straight to its chat. The session list's
+highlight stays on the conversation's row while you're in an agent's chat, so Enter on that
+row takes you back too. While you're in an agent's own chat, Properties (Alt+Enter) and Turn Status (Ctrl+Shift+T)
+also say which conversation it belongs to.
+
+**Changing an agent's model or effort:** on the conversation,
+**Chat, Chat Settings, Change Model** and **Change Effort** first ask which agent ("Model for which agent?"), listing each
+agent's name, chat title and current setting. Choose one, and that agent's usual model or
+effort list follows. When only one agent can take the setting, the question is skipped.
+Copilot agents are offered for model only. In an agent's own chat, the commands change that
+agent directly. Each provider keeps its usual behavior for a running turn, and the message
+says when the change takes effect. Properties on the conversation lists each agent's model
+and effort.
+
 **Reading it:** the messages list has every agent's messages in order. Each starts with who said
 it: "Claude: …", "Codex: …", "You, to Codex: …". The relay's own lines start with "Relay", such as
 "Relay: Claude's reply passed to Codex." If you changed a reply before handing it on, that line

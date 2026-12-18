@@ -830,6 +830,10 @@ STEPS = [
          refuse=["archived or hidden not shown", "sessions:"]),
     Step("F5 with no filter", ["F5"], trigger="filter-clear", after_trigger=True,
          expect_dbus=["sessions:", "working."], refuse=["Showing"]),
+    Step("Members from an agent's own chat", [], trigger="agent-members-own",
+         expect=["Members: Uploader fix", "The whole conversation: Uploader fix"]),
+    Step("Enter returns to the whole conversation", ["Return"],
+         expect=["Messages in Uploader fix"]),
 ]
 
 #: The question "question" asks (STEPS above).
@@ -1198,6 +1202,7 @@ def filter_needs(frame, on: bool) -> None:
 TRIGGERS = {
     "filter-needs": lambda frame, env: filter_needs(frame, True),
     "filter-clear": lambda frame, env: filter_needs(frame, False),
+    "agent-members-own": lambda frame, env: _codex_dialog("d_agent_members_own", frame, env),
     "suggestion": lambda frame, env: suggestion(frame),
     "suggestion-done": lambda frame, env: suggestion_done(frame),
     'local-file-links': lambda frame, env: _codex_dialog('d_local_file_links', frame, env),

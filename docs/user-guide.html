@@ -2690,6 +2690,29 @@ It's Send Reply to Another Chat done for you, turn after turn.</p>
 <p>The conversation is one row in the session list, with Provider "Claude + Codex" and Kind "agent
 conversation". Its chats leave the list while they're in it;
 <strong>Session, Agent Conversation Members</strong> goes to any of them.</p>
+<p><strong>Each agent's own chat, and getting back:</strong> the conversation's row shows every agent's
+messages together. Each agent also keeps a chat of its own, which isn't a row in the session
+list while it's in the conversation.</p>
+<ol>
+<li>To open one, choose <strong>Session, Agent Conversation Members</strong>, arrow to the agent and press
+   Enter. You hear whose chat it is: "Claude 1's own chat, in Uploader fix."</li>
+<li>To get back, choose <strong>Session, Agent Conversation Members</strong> again from the chat's
+   messages or reply box. Its first entry, <strong>The whole conversation</strong>, is already selected,
+   so Enter takes you back to the conversation and selects its row.</li>
+</ol>
+<p>In that list, the agents follow The whole conversation, in order, with the chat you're in
+marked "(you're here)"; choose another agent to go straight to its chat. The session list's
+highlight stays on the conversation's row while you're in an agent's chat, so Enter on that
+row takes you back too. While you're in an agent's own chat, Properties (Alt+Enter) and Turn Status (Ctrl+Shift+T)
+also say which conversation it belongs to.</p>
+<p><strong>Changing an agent's model or effort:</strong> on the conversation,
+<strong>Chat, Chat Settings, Change Model</strong> and <strong>Change Effort</strong> first ask which agent ("Model for which agent?"), listing each
+agent's name, chat title and current setting. Choose one, and that agent's usual model or
+effort list follows. When only one agent can take the setting, the question is skipped.
+Copilot agents are offered for model only. In an agent's own chat, the commands change that
+agent directly. Each provider keeps its usual behavior for a running turn, and the message
+says when the change takes effect. Properties on the conversation lists each agent's model
+and effort.</p>
 <p><strong>Reading it:</strong> the messages list has every agent's messages in order. Each starts with who said
 it: "Claude: …", "Codex: …", "You, to Codex: …". The relay's own lines start with "Relay", such as
 "Relay: Claude's reply passed to Codex." If you changed a reply before handing it on, that line
