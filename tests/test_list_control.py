@@ -258,7 +258,10 @@ def test_without_menus_the_command_key_is_the_row_you_are_on(make):
     lst = make()
     lst.update(rows("a", "b"))
     move_to(lst, 1)
-    menu_opened(lst)
+    # A menu opening on its window, as wx sends it: a list without menus
+    # isn't watching.
+    lst.window.GetTopLevelParent().GetEventHandler().ProcessEvent(
+        wx.MenuEvent(wx.wxEVT_MENU_OPEN))
     assert not lst.target.active and lst.command_key() == "b"
 
 
@@ -560,10 +563,12 @@ def test_an_announced_change_ends_a_hold_and_is_told_as_a_name_change(make):
     assert lst.held == "c"
     with recorder(lst) as rec:
         rec.take(None)
+        before = (lst.has_focus(), lst.window.GetTopLevelParent().IsActive(), lst.held,
+                  lst.focused_key, [r.text for r in lst.shown_rows()])
         lst.update([Row("a", "a"), Row("c", "c, needs you"), Row("d", "d")], announce={"c"})
         heard = rec.take(None)
     assert lst.held is None
-    assert names(heard) == [2], heard
+    assert names(heard) == [2], (heard, before)
     assert focus_reports(heard) == [], heard
 
 
