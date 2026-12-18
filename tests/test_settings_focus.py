@@ -65,8 +65,20 @@ def _focus_text(dialog) -> str:
             f"Windows: {name.value} {hwnd}; dialog active: {dialog.IsActive()}")
 
 
+def _on(target) -> bool:
+    """The focus is on ``target``: for a radio box, on one of its buttons,
+    which wx gives as a window of their own."""
+    focus = wx.Window.FindFocus()
+    if focus is target:
+        return True
+    if isinstance(target, wx.RadioBox) and isinstance(focus, wx.RadioButton):
+        return (focus.GetParent() in (target, target.GetParent())
+                and focus.GetLabel() in [target.GetString(i) for i in range(target.GetCount())])
+    return False
+
+
 def _lands(dialog, target) -> None:
-    assert pump(lambda: wx.Window.FindFocus() is target), _focus_text(dialog)
+    assert pump(lambda: _on(target)), _focus_text(dialog)
 
 
 @windows_dialogs
