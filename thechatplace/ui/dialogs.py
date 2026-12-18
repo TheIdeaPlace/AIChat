@@ -2351,25 +2351,27 @@ class SettingsDialog(wx.Dialog):
             return self._first_control(self.pages[page]) or self.level
         return self.level
 
-    def _settle_focus(self):
+    def _settle_focus(self, activated: bool = False):
         """Put the focus where Settings opens, unless a key has been pressed
         or the tab changed since: a late activation (a slow window manager)
         mustn't pull it off where you've gone."""
         if not self or self._keyed or self.book.GetCurrentPage() is not self._start.GetParent():
             return
-        # Only where the toolkit put it: the dialog's own restore on
-        # activation, nothing, or the tab strip. A click that activated it
-        # on a setting stays there (#939's second review).
         focus = wx.Window.FindFocus()
         if focus is self._start:
             return
-        if focus is None or focus is self.book or wx.GetTopLevelParent(focus) is not self:
-            self._focus(self._start)
+        # On activation, only where the toolkit put it: nothing, the tab
+        # strip, or another window. A click that brought Settings to the
+        # front on a setting stays there (#939's second review).
+        if (activated and focus is not None and focus is not self.book
+                and wx.GetTopLevelParent(focus) is self):
+            return
+        self._focus(self._start)
 
     def _on_activate(self, event):
         if event.GetActive() and not self._activated:
             self._activated = True
-            wx.CallAfter(self._settle_focus)
+            wx.CallAfter(self._settle_focus, True)
         event.Skip()
 
     def _focus(self, window):

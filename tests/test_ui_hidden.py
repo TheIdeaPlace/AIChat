@@ -2289,12 +2289,12 @@ def test_settings_starting_focus_leaves_a_clicked_setting_alone(frame, monkeypat
         focus = {"on": dialog.all_sessions}
         monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: focus["on"]))
         dialog.focus_asked = None
-        dialog._settle_focus()
+        dialog._settle_focus(activated=True)
         assert dialog.focus_asked is None  # the clicked check box keeps it
         for where in (None, dialog.book, frame):
             focus["on"] = where
             dialog.focus_asked = None
-            dialog._settle_focus()
+            dialog._settle_focus(activated=True)
             assert dialog.focus_asked is dialog.level, where
     finally:
         monkeypatch.undo()  # before the dialog goes, so nothing is set on a dead one
