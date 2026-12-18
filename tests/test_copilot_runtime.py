@@ -210,7 +210,7 @@ def test_stop_when_copilot_has_gone_cancels_nothing(make, tmp_path):
     runtime.send(chat, "Then this")
     assert wait(lambda: runtime.snapshot(chat).replies)
     runtime._connection._closed = True  # as _fail_all marks it, before the turn ends
-    assert runtime.stop(chat) == Stopped(("Then this",), NOT_ANSWERING)
+    assert runtime.stop(chat)[:2] == (("Then this",), NOT_ANSWERING)
     assert runtime._chats[chat].turn.timer is None
     assert runtime._chats[chat].turn.stop == copilot_runtime.CANCEL_NOT_SENT
     assert not [m for m in received(tmp_path) if m.get("method") == "session/cancel"]
@@ -255,7 +255,7 @@ def test_stop_doesnt_warn_of_a_close_when_copilot_answers_before_the_cancel(make
             runtime._chats[chat].turn.prompt = copilot_runtime.RETURNED
         return real_respond(request_id, result)
     connection.respond = answered_meanwhile
-    assert runtime.stop(chat) == Stopped((), CHECKING)
+    assert runtime.stop(chat)[:2] == ((), CHECKING)
     assert runtime._chats[chat].turn.timer is None
     assert not [m for m in received(tmp_path) if m.get("method") == "session/cancel"]
 
@@ -266,8 +266,13 @@ def test_stop_cancels_and_gives_back_waiting_messages_unsent(make, tmp_path):
     runtime.send(chat, "Long job")
     runtime.send(chat, "Then this")
     assert wait(lambda: runtime.snapshot(chat).replies)
-    assert runtime.stop(chat) == Stopped(("Then this",), CANCELLED)
+    stopped = runtime.stop(chat)
+    assert stopped[:2] == (("Then this",), CANCELLED)
+    # Tied to the turn it cancelled, as the chat's state names it (#915).
+    assert stopped.turn_id == runtime.snapshot(chat).turn_id == "1"
     assert wait(lambda: runtime.snapshot(chat).outcome == "interrupted")
+    # And its state says so, so the window needn't guess which arrived first.
+    assert runtime.snapshot(chat).stopped_turn == "1"
     assert runtime.snapshot(chat).state == IDLE
     prompts = [m for m in received(tmp_path) if m.get("method") == "session/prompt"]
     assert len(prompts) == 1  # never resent, and the queued one never sent
@@ -503,9 +508,11 @@ def test_messages_held_by_an_automatic_stop_always_come_back(make, tmp_path):
     runtime.send(chat, "Long job")
     runtime.send(chat, "Waiting")
     assert wait(lambda: runtime.snapshot(chat).replies)
-    assert runtime.stop(chat, hold=True) == Stopped((), CANCELLED)  # kept, not returned
+    assert runtime.stop(chat, hold=True)[:2] == ((), CANCELLED)  # kept, not returned
     assert wait(lambda: runtime.snapshot(chat).outcome == "interrupted")
     assert runtime.snapshot(chat).unsent == ("Waiting",)
+    # Not a Stop you pressed: its ending isn't marked as yours (#915).
+    assert runtime.snapshot(chat).stopped_turn == ""
 
 
 def test_a_late_record_from_elsewhere_stops_everything_on_reopening(make, tmp_path):
@@ -728,7 +735,7 @@ def test_a_stop_as_the_prompt_goes_out_reaches_copilot_after_it(tmp_path):
         runtime.send(chat, "Long job")
         assert wait(lambda: runtime.snapshot(chat).outcome == "interrupted"), \
             runtime.snapshot(chat)
-        assert stopped(stopping) == Stopped((), CANCELLED)  # its cancel follows the prompt
+        assert stopped(stopping)[:2] == ((), CANCELLED)  # its cancel follows the prompt
         assert cancels == [("copilot-stop", copilot_runtime.CANCEL_SENT)]  # the Stop's own
         order = [m["method"] for m in received(tmp_path)
                  if m.get("method") in ("session/prompt", "session/cancel")]
@@ -1768,9 +1775,9 @@ def test_stop_while_an_answer_is_checked_takes_back_the_waiting_message(make, tm
     assert wait(lambda: any(u.checking for u in updates))
     # Not cancelled: the window words Stop from this, not its own state,
     # which can lag behind (Kelly, #372).
-    assert runtime.stop(chat) == Stopped(("Two",), CHECKING)
+    assert runtime.stop(chat)[:2] == (("Two",), CHECKING)
     assert wait(lambda: not runtime._chats[chat].busy)
-    assert runtime.stop(chat) == Stopped()  # nothing running
+    assert runtime.stop(chat) == Stopped()  # nothing running: no turn to tie it to
     assert prompts_sent(tmp_path) == ["One"]
     assert not [m for m in received(tmp_path) if m.get("method") == "session/cancel"]
     assert runtime.snapshot(chat).unsent == ()  # given back once, by Stop, not again
@@ -2227,7 +2234,8 @@ def test_a_stop_before_the_turn_sends_warns_of_no_close(make, tmp_path):
     runtime.send(chat, "Hello")
     assert wait(lambda: runtime.snapshot(chat).outcome == "interrupted"
                 and not runtime._chats[chat].busy)
-    assert stops == [Stopped((), BEFORE_SENDING)] * 2
+    assert [s[:2] for s in stops] == [((), BEFORE_SENDING)] * 2
+    assert stops[0].turn_id == runtime.snapshot(chat).turn_id  # the turn it held back
     assert runtime.snapshot(chat).unsent == ("Hello",)
     assert runtime._chats[chat].turn.timer is None
     assert not [m for m in received(tmp_path)
@@ -2372,7 +2380,7 @@ def test_a_stop_just_after_the_prompt_is_written_cancels_after_it(tmp_path):
         runtime.send(chat, "Long job")
         assert wait(lambda: runtime.snapshot(chat).outcome == "interrupted"), \
             runtime.snapshot(chat)
-        assert stopped(stopping) == Stopped((), CANCELLED)
+        assert stopped(stopping)[:2] == ((), CANCELLED)
         # The Stop sent the cancel itself, once, and started the clock on it.
         assert cancels == [("copilot-stop", copilot_runtime.CANCEL_SENT)]
         order = [m["method"] for m in received(tmp_path)
@@ -2405,7 +2413,7 @@ def test_a_stop_whose_cancel_meets_copilot_closing_doesnt_warn_of_a_close(tmp_pa
             return pending
         connection.begin = close_once_written
         runtime.send(chat, "Long job")
-        assert stopped(stopping) == Stopped((), NOT_ANSWERING)
+        assert stopped(stopping)[:2] == ((), NOT_ANSWERING)
         assert wait(lambda: not runtime._chats[chat].busy), runtime.snapshot(chat)
         turn = runtime._chats[chat].turn
         assert turn.stop == copilot_runtime.CANCEL_NOT_SENT and turn.timer is None
@@ -2433,7 +2441,7 @@ def test_a_stop_whose_prompt_never_goes_doesnt_warn_of_a_close(tmp_path):
             return real_begin(method, params)
         connection.begin = close_first
         runtime.send(chat, "Long job")
-        assert stopped(stopping) == Stopped((), NOT_ANSWERING)
+        assert stopped(stopping)[:2] == ((), NOT_ANSWERING)
         assert wait(lambda: not runtime._chats[chat].busy), runtime.snapshot(chat)
         assert runtime._chats[chat].turn.stop == copilot_runtime.ASKED
         assert runtime.snapshot(chat).unsent == ("Long job",)
@@ -2517,12 +2525,12 @@ def test_a_cancel_that_breaks_says_stop_couldnt_ask_and_can_be_pressed_again(mak
     def broken(*args):
         raise RuntimeError("no thread for the timer")
     runtime._cancel = broken
-    assert runtime.stop(chat) == Stopped(("Then this",), COULDNT_ASK)
+    assert runtime.stop(chat)[:2] == (("Then this",), COULDNT_ASK)
     turn = runtime._chats[chat].turn
     assert turn.stop == copilot_runtime.CANCEL_FAILED and turn.timer is None
     assert runtime._chats[chat].busy  # nothing stopped it
     del runtime._cancel  # working again
-    assert runtime.stop(chat) == Stopped((), CANCELLED)
+    assert runtime.stop(chat)[:2] == ((), CANCELLED)
     assert wait(lambda: runtime.snapshot(chat).outcome == "interrupted")
     assert runtime.snapshot(chat).unsent == ()  # "Then this" came back with the first Stop
 
@@ -2544,7 +2552,7 @@ def test_a_clock_that_cant_start_sends_no_cancel(make, tmp_path, monkeypatch):
         def start(self):
             raise RuntimeError("can't start new thread")
     monkeypatch.setattr(copilot_runtime, "_Timer", NoClock)
-    assert runtime.stop(chat) == Stopped((), COULDNT_ASK)
+    assert runtime.stop(chat)[:2] == ((), COULDNT_ASK)
     assert notified == []
     assert runtime._chats[chat].turn.timer is None
 
@@ -2568,7 +2576,7 @@ def test_a_cancel_that_breaks_as_it_goes_leaves_no_clock(make, tmp_path, monkeyp
     def broken(method, params):
         raise RuntimeError("something else")
     runtime._connection.notify = broken
-    assert runtime.stop(chat) == Stopped((), COULDNT_ASK)
+    assert runtime.stop(chat)[:2] == ((), COULDNT_ASK)
     turn = runtime._chats[chat].turn
     assert turn.stop == copilot_runtime.CANCEL_FAILED and turn.timer is None
     assert len(clocks) == 1 and clocks[0].finished.is_set()  # called off
@@ -2589,7 +2597,7 @@ def test_an_automatic_stop_that_cant_ask_closes_copilot(make, tmp_path):
     def broken(*args):
         raise RuntimeError("no thread for the timer")
     runtime._cancel = broken
-    assert runtime.stop(chat, hold=True) == Stopped((), COULDNT_ASK)
+    assert runtime.stop(chat, hold=True)[:2] == ((), COULDNT_ASK)
     assert connection.closed
     assert wait(lambda: not runtime._chats[chat].busy)
     assert "couldn't ask Copilot to stop, so it closed it" in runtime.snapshot(chat).notice
@@ -2679,8 +2687,8 @@ def test_what_stop_reports_comes_from_the_turns_record(prompt, before, after, re
     (Stopped(report=BEFORE_SENDING), (), "Chat: Stopped before your message went to Copilot."),
     (Stopped(report=ALREADY_ASKED), (),
      "Chat: Already asked Copilot to stop; The Chat Place closes it if it doesn't."),
-    (Stopped(report=CANCELLED), (),
-     "Stop requested. If Copilot does not stop within 15 seconds, The Chat Place closes it."),
+    # As every chat's Stop says (#915); "<chat>: stopped." follows.
+    (Stopped(report=CANCELLED), (), "Stopping."),
     (Stopped(report=COULDNT_ASK), (),
      "Chat: The Chat Place couldn't ask Copilot to stop. Press Stop to try again."),
 ])

@@ -399,20 +399,23 @@ def summary(flt: SessionFilter, context: Context, shown: int, matching: str = ""
     return ", ".join(parts)
 
 
-def said(flt: SessionFilter, context: Context, shown: int, matching: str = "") -> str:
-    """What's said when a filter is chosen or cleared, and on F5: "Showing
-    Claude or Codex, needs you: 5 of 369 chats, 357 archived or hidden not
-    shown." With nothing narrowed but Show, it says what Show lets through
-    ("all chats, including archived and hidden", "only archived chats");
-    with nothing narrowed at all, that it's every chat but archived and
-    hidden, without saying again that they're left out. ``matching``:
-    Ctrl+F's text, if any."""
+def said(flt: SessionFilter, context: Context, shown: int, matching: str = "",
+         brief: bool = False) -> str:
+    """What's said when a filter is chosen or cleared: "Showing Claude or
+    Codex, needs you: 5 of 369 chats, 357 archived or hidden not shown."
+    With nothing narrowed but Show, it says what Show lets through ("all
+    chats, including archived and hidden", "only archived chats"); with
+    nothing narrowed at all, that it's every chat but archived and hidden,
+    without saying again that they're left out. ``matching``: Ctrl+F's
+    text, if any. ``brief``: F5's form (#908), "Showing needs you: 2 of
+    14.", one total and nothing about what's left out, so the counts said
+    after it are the only others."""
     parts = _categories_words(flt, context)
     show = _show_words(flt)
     nothing = next((p for p in parts + [show] if p.startswith("nothing checked")), "")
     total = f"{len(context.sessions)} chat{'s' if len(context.sessions) != 1 else ''}"
     if nothing:
-        return f"Nothing to show: {nothing}. 0 of {total}."
+        return f"Nothing to show: {nothing}. 0 of {len(context.sessions) if brief else total}."
     rest = left_out(context.sessions, flt)
     if not parts and not show:
         parts, rest = ["all chats except archived and hidden"], ""
@@ -422,6 +425,8 @@ def said(flt: SessionFilter, context: Context, shown: int, matching: str = "") -
         parts.append(show)
     if matching:
         parts.append(f'matching "{matching}"')
+    if brief:
+        return f"Showing {', '.join(parts)}: {shown} of {len(context.sessions)}."
     return f"Showing {', '.join(parts)}: {shown} of {total}" + (f", {rest}" if rest else "") + "."
 
 
