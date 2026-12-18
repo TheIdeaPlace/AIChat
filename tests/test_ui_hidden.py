@@ -2162,6 +2162,11 @@ def test_settings_are_in_tabs_each_setting_on_its_own(frame):
         assert [dialog.book.GetPageText(i) for i in range(dialog.book.GetPageCount())] == [
             "Speech", "Reading", "Chats", "Claude", "API Credits", "Updates"]
         assert [key for key, _title in SETTINGS_PAGES] == list(dialog.pages)
+        if wx.Platform == "__WXMSW__":
+            # Each page has its tab's name, so it's said as Settings opens,
+            # and never wx's "panel" (#829, #939's second review).
+            assert [page.GetLabel() for page in dialog.pages.values()] == [
+                title for _key, title in SETTINGS_PAGES]
         on = {
             "speech": [dialog.level, dialog.all_sessions, dialog.own_messages,
                        dialog.engine_choice, dialog.rate_choice, dialog.notify_choice],

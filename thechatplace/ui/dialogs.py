@@ -2273,8 +2273,11 @@ class SettingsDialog(wx.Dialog):
             tab = wx.ScrolledWindow(self.book, style=wx.VSCROLL)
             tab.SetScrollRate(0, 20)
             if wx.Platform == "__WXMSW__":
-                # No name: the tab names it. wx's "panel" would be read (#829).
-                tab.SetLabel("")
+                # The tab's own name, so a screen reader says which tab is
+                # showing as Settings opens ("Settings dialog, tab control,
+                # Speech"), as a Windows property sheet's page does (Kelly,
+                # #939's second review). Never wx's "panel" (#829).
+                tab.SetLabel(title)
             self.book.AddPage(tab, title)
             self.pages[key] = tab
         #: The room the tabs take around a page: the tab strip and border.

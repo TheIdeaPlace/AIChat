@@ -201,8 +201,12 @@ STEPS = [
          expect=["Conversation only"]),
     Step("retry closed, back in the messages", ["Escape"],
          expect=["Messages in Visual probe"]),
+    # On Windows each tab's page has the tab's name, so NVDA says which tab
+    # is showing as Settings opens (#939's second review), never "panel".
     Step("settings", ["ctrl+comma"], expect=["Settings", "Announcements", "Full"],
-         refuse=["unlabeled", "unlabelled"]),
+         expect_nvda=["Settings", "Speech", "Announcements", "Full"],
+         refuse=["unlabeled", "unlabelled"],
+         refuse_nvda=["unlabeled", "unlabelled", "panel"]),
     Step("settings, tab", ["Tab"], expect=["Announce when any listed session", "check box"]),
     # An access key reaches only the tab showing: Alt+U is Remote Control's,
     # on Claude, so on Speech it does nothing, where Windows' dialog keys
