@@ -460,7 +460,7 @@ class MuseProvider:
         the app's own host. Unknown when that host isn't available."""
         if self._owned is None or not self._owned.available():
             return STATUS_UNAVAILABLE
-        return self._owned.last_status(record.cli_session_id)
+        return self._owned.last_status(record)
 
     def execution_available(self):
         return self._owned is not None and self._owned.available()
@@ -800,6 +800,16 @@ def _tiers(entry) -> tuple:
 #: a full read, for a long chat that isn't open (#701).
 STATUS_OUTSIDE_SECONDS = 60.
 
+#: A chat's turn states, as poll reports them: the one list the Status
+#: column, the monitor and the window read (#701). Busy: a turn being sent,
+#: running, waiting for you or being stopped. Ended: nothing running (with no
+#: background work). "unknown" is neither: the monitor keeps asking.
+BUSY_STATES = ("running", "waiting", "submitting", "cancelling")
+ENDED_STATES = ("idle", "completed", "failed")
+#: A send the last run left in one of these was never settled: its outcome
+#: is unknown until the chat is opened again.
+UNSETTLED_COMMANDS = ("submitting", "running", "cancelling", "unknown")
+
 
 class MuseSaveError(MuseHistoryError):
     """The app couldn't save a turn's state. Said as itself, not as Muse
@@ -860,20 +870,29 @@ class MuseOwnedChats:
         # each chat in turn (#701).
         self._statuses = {}
 
-    def last_status(self, native_id: str) -> str:
+    def last_status(self, record: OwnSession) -> str:
         """The chat's Status as last found, without asking Muse Code. Not
-        checked since the app started, it's idle: its turns run only in the
-        app's own host, which started with no turn running."""
+        checked since the app started, it's idle (its turns run only in the
+        app's own host, which started with no turn running), unless the last
+        run left a send unsettled: then its outcome is unknown, as Send says."""
         with self._lock:
-            return self._statuses.get(native_id, IDLE)
+            status = self._statuses.get(record.cli_session_id)
+            if status is not None:
+                return status
+            saved = self._saved(record)
+        return (STATUS_UNAVAILABLE if saved and saved.get("state") in UNSETTLED_COMMANDS
+                else IDLE)
 
     def _note_status(self, native_id: str, update: dict) -> None:
+        """Note a chat's Status from a check, a send, Stop or an answer.
+        Muse Code chats can't be deleted here, so nothing is left behind for
+        a chat that's gone."""
         state = update.get("state")
         if state == "unknown":
             status = STATUS_UNAVAILABLE
         elif state == "waiting":
             status = NEEDS_YOU
-        elif state in ("running", "submitting", "cancelling") or update.get("background"):
+        elif state in BUSY_STATES or update.get("background"):
             status = WORKING
         else:
             status = IDLE
@@ -1140,6 +1159,7 @@ class MuseOwnedChats:
             command = {"command_id": key, "turn_id": "", "state": "submitting"}
             self._remember(record, command, required=True)
             self._in_flight[record.cli_session_id] = command
+            self._note_status(record.cli_session_id, command)  # Working as it goes
             try:
                 result = self.execution.request("turn/start", {
                     "sessionId": record.cli_session_id, "commandId": key, "input": parts})
@@ -1160,6 +1180,7 @@ class MuseOwnedChats:
                 command = {**command, "state": "unknown"}
                 self._in_flight[record.cli_session_id] = command
                 self._keep(record, command)
+                self._note_status(record.cli_session_id, command)
                 raise MuseSendUncertain() from error
             if (not isinstance(result, dict) or result.get("commandId") != key
                     or result.get("status") != "accepted" or not _identity(result.get("turnId"))
@@ -1167,6 +1188,7 @@ class MuseOwnedChats:
                 command = {**command, "state": "unknown"}
                 self._in_flight[record.cli_session_id] = command
                 self._keep(record, command)
+                self._note_status(record.cli_session_id, command)
                 raise MuseSendUncertain()  # it went: what came of it isn't known
             command = {**command, "state": "running", "turn_id": result["turnId"]}
             self._in_flight[record.cli_session_id] = command
@@ -1192,6 +1214,7 @@ class MuseOwnedChats:
         unknown (#701). Its reason is said even if this can't be saved."""
         self._in_flight.pop(record.cli_session_id, None)
         self._keep(record, {**command, "state": "rejected"})
+        self._note_status(record.cli_session_id, {"state": "idle"})
 
     @_starts_turn
     def steer(self, record: OwnSession, text: str) -> str:
@@ -1819,8 +1842,11 @@ class MuseOwnedChats:
                 # No host has it open and nothing of ours is unsettled, so it
                 # runs nothing: opening a long chat to find that took 20
                 # seconds (#701).
+                self._note_status(record.cli_session_id, {"state": "idle"})
                 return "idle"
-            return self._stop_open(record, self.prepare(record, stopping=True, read=first))
+            said = self._stop_open(record, self.prepare(record, stopping=True, read=first))
+            self._note_status(record.cli_session_id, {"state": said})  # as Stop says it
+            return said
 
     def _stop_open(self, record: OwnSession, result: dict) -> str:
         with self._lock:
@@ -1886,8 +1912,15 @@ class MuseOwnedChats:
         self._pending_events = kept
 
     def poll(self, record: OwnSession) -> dict:
-        self._check(record)
-        native_id = record.cli_session_id
+        native_id = getattr(record, "cli_session_id", "")
+        try:
+            self._check(record)
+        except MuseHistoryError:
+            # Refused as it stands: the Status column says unknown rather
+            # than keep what it last said (#701).
+            if isinstance(native_id, str) and native_id:
+                self._note_status(native_id, {"state": "unknown"})
+            raise
         with self._lock:
             # What a failure below is about: a send or Stop that starts (or
             # ends) a turn while a read is in flight leaves this behind, and
@@ -1946,13 +1979,14 @@ class MuseOwnedChats:
             with self._lock:
                 if self._in_flight.get(native_id) is before:
                     # Nothing started (or ended) meanwhile, so the failure is
-                    # about this turn: its outcome is unknown (#701).
+                    # about this turn: its outcome is unknown (#701). A send
+                    # or Stop meanwhile noted its own state, which stays.
                     command = self._in_flight.get(native_id) or self._saved(record)
                     if command and command.get("state") not in ("completed", "rejected"):
                         self._in_flight[native_id] = {**command, "state": "unknown"}
+                    self._note_status(native_id, {"state": "unknown"})
             notice = (str(error) if isinstance(error, MuseSaveError) else
                       "Muse Code execution is unavailable. Existing messages remain readable; try refreshing.")
-            self._note_status(native_id, {"state": "unknown"})
             return {"state": "unknown", "pending": (), "turn_id": "", "notice": notice}
 
     def _answers(self, approval: MuseApproval, answers: list) -> list:
@@ -2044,6 +2078,9 @@ class MuseOwnedChats:
             if (not isinstance(result, dict) or result.get("commandId") != params["commandId"]
                     or result.get("status") != "accepted" or result.get(ident_name) != approval.request_id):
                 raise MuseHistoryError("Muse Code didn't confirm the decision. Check the chat before deciding again.")
+            # Answered, the turn goes on: Working, until the next check says
+            # otherwise (another request, or the end).
+            self._note_status(record.cli_session_id, {"state": "running"})
             return result
 
 

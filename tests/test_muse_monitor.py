@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from thechatplace.muse_monitor import BACKGROUND_SECONDS, POLL_SECONDS, MuseMonitor
+from thechatplace.muse_monitor import BACKGROUND_SECONDS, POLL_SECONDS, UNKNOWN_SECONDS, MuseMonitor
 
 
 class Chat:
@@ -65,7 +65,7 @@ def test_running_chats_are_checked_often_and_background_work_less_often():
     assert ("bg", "idle") in delivered
 
 
-@pytest.mark.parametrize("state", ["idle", "completed", "failed", "unknown"])
+@pytest.mark.parametrize("state", ["idle", "completed", "failed"])
 def test_a_turn_that_ended_is_no_longer_watched(state):
     clock, delivered = [0.0], []
     m = monitor({"a": [{"state": state}]}, delivered, clock)
@@ -83,17 +83,34 @@ def test_a_cancelled_chat_is_dropped_without_another_check():
     assert delivered == [] and not m.watching("a")
 
 
-def test_a_check_that_fails_reads_as_unknown_and_ends_the_watch():
+def test_a_check_that_fails_reads_as_unknown_and_is_asked_again_later():
+    """One failed check isn't the end of the turn: the chat stays watched,
+    checked less often, so its status comes right once Muse Code answers."""
     clock, delivered = [0.0], []
+    answers = [RuntimeError("synthetic"), {"state": "running"}]
 
-    def broken(record, entry):
-        raise RuntimeError("synthetic")
-    m = MuseMonitor(broken, lambda record, update, token: delivered.append(update),
+    def flaky(record, entry):
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+    m = MuseMonitor(flaky, lambda record, update, token: delivered.append(update),
                     clock=lambda: clock[0], start=False)
     m.watch(Chat("a"))
     m.run_due()
     assert delivered[0]["state"] == "unknown" and "notice" in delivered[0]
-    assert not m.watching("a")
+    assert m.watching("a") and m.next_due() == UNKNOWN_SECONDS
+    clock[0] = UNKNOWN_SECONDS
+    m.run_due()
+    assert delivered[-1]["state"] == "running"
+
+
+def test_an_unknown_turn_is_still_watched():
+    clock, delivered = [0.0], []
+    m = monitor({"a": [{"state": "unknown"}]}, delivered, clock)
+    m.watch(Chat("a"))
+    m.run_due()
+    assert m.watching("a") and m.next_due() == UNKNOWN_SECONDS
 
 
 def test_closing_cancels_every_chat_and_refuses_new_ones():

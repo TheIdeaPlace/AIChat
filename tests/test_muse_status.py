@@ -131,3 +131,120 @@ def test_an_idle_chat_with_background_work_is_working_until_it_ends(owned):
     owned.execution.items = [workflow_item("completed", revision=5)]
     owned.poll(own)
     assert provider.owned_state(own) == IDLE
+
+
+# -- the review of the status change: every way a chat's state changes is noted --
+
+
+def test_a_failed_check_is_put_right_by_the_next(owned):
+    own = record(owned)
+    provider = provider_for(owned)
+    owned.send(own, "Synthetic question")
+    owned.execution.error = ("session/read", MuseHistoryError("synthetic outage"))
+    owned.poll(own)
+    assert provider.owned_state(own) == STATUS_UNAVAILABLE
+    owned.execution.error = None
+    owned.poll(own)
+    assert provider.owned_state(own) == WORKING
+
+
+def test_a_check_that_fails_while_a_send_goes_doesnt_hide_the_send(owned, monkeypatch):
+    """The send started a turn while the check was reading: its failure is
+    about what was there before, not the new turn, which stays Working."""
+    own = record(owned)
+    provider = provider_for(owned)
+    real = owned._read
+
+    def read_then_fail(record_, outside=False):
+        monkeypatch.setattr(owned, "_read", real)  # the send reads as usual
+        owned.send(own, "Synthetic question")  # a send lands meanwhile
+        raise MuseHistoryError("synthetic outage")
+    monkeypatch.setattr(owned, "_read", read_then_fail)
+    owned.poll(own)
+    assert provider.owned_state(own) == WORKING
+
+
+def test_a_chat_that_fails_its_own_check_reads_as_unavailable(owned, monkeypatch):
+    own = record(owned)
+    provider = provider_for(owned)
+    owned.send(own, "Synthetic question")
+
+    def refused(record_):
+        raise MuseHistoryError("Not a Muse Code chat started here.")
+    monkeypatch.setattr(owned, "_check", refused)
+    with pytest.raises(MuseHistoryError):
+        owned.poll(own)
+    monkeypatch.undo()
+    assert provider.owned_state(own) == STATUS_UNAVAILABLE
+
+
+@pytest.mark.parametrize("saved", ["submitting", "running", "unknown", "cancelling"])
+def test_a_send_left_unsettled_by_the_last_run_isnt_said_idle(owned, saved):
+    """After a restart, a chat whose last send wasn't settled shows its
+    outcome is unknown, as Send then says, not Idle."""
+    own = record(owned)
+    own.provider_options["muse_command"] = {"command_id": "c-1", "turn_id": "t-1", "state": saved}
+    fresh = MuseProvider(connection=Connection(), execution=owned.execution)
+    assert fresh.owned_state(own) == STATUS_UNAVAILABLE
+
+
+@pytest.mark.parametrize("saved", ["completed", "rejected"])
+def test_a_send_settled_by_the_last_run_is_idle(owned, saved):
+    own = record(owned)
+    own.provider_options["muse_command"] = {"command_id": "c-1", "turn_id": "t-1", "state": saved}
+    assert MuseProvider(connection=Connection(), execution=owned.execution).owned_state(own) == IDLE
+
+
+def test_a_send_that_may_have_gone_reads_as_unavailable(owned):
+    from thechatplace.providers.muse_connection import MuseSendUncertain
+    own = record(owned)
+    provider = provider_for(owned)
+    forward = owned.execution.request
+
+    def lost(method, params, *, limit=None):
+        if method == "turn/start":
+            assert provider.owned_state(own) == WORKING  # said as it goes
+            raise RuntimeError("the connection went")
+        return forward(method, params)
+    owned.execution.request = lost
+    with pytest.raises(MuseSendUncertain):
+        owned.send(own, "Synthetic question")
+    assert provider.owned_state(own) == STATUS_UNAVAILABLE
+
+
+def test_a_send_muse_code_refused_is_idle_again(owned):
+    from thechatplace.providers.muse_connection import MuseRequestNotSent
+    own = record(owned)
+    provider = provider_for(owned)
+    forward = owned.execution.request
+
+    def closed(method, params, *, limit=None):
+        if method == "turn/start":
+            raise MuseRequestNotSent()
+        return forward(method, params)
+    owned.execution.request = closed
+    with pytest.raises(MuseHistoryError):
+        owned.send(own, "Synthetic question")
+    assert provider.owned_state(own) == IDLE
+
+
+def test_stop_says_in_the_list_what_it_says_aloud(owned):
+    own = record(owned)
+    provider = provider_for(owned)
+    assert owned.stop(own) == "idle"
+    assert provider.owned_state(own) == IDLE
+    owned.send(own, "Synthetic question")
+    assert owned.stop(own) == "cancelling"
+    assert provider.owned_state(own) == WORKING
+
+
+def test_an_answered_request_is_working_again(owned):
+    own = record(owned)
+    provider = provider_for(owned)
+    owned.send(own, "Synthetic question")
+    owned.execution.approvals = [approval()]
+    owned.poll(own)
+    assert provider.owned_state(own) == NEEDS_YOU
+    pending = owned.pending_approvals(own)
+    owned.answer(own, pending[0], "allow")
+    assert provider.owned_state(own) == WORKING

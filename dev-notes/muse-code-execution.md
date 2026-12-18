@@ -159,7 +159,13 @@ last_status`), never Muse Code: `owned_state` used to read each chat's
 session and pending requests in turn on every refresh, and a slow or stuck
 Muse Code held up the whole list. A send says Working at once, each check
 records its state, and a chat not checked since the app started is Idle,
-as its turns run only in the app's own host. `tests/test_muse_status.py`
+as its turns run only in the app's own host, unless the last run left a send
+unsettled (unknown, as Send then says). Stop and answers note theirs too. A
+failed check reads as unknown but doesn't end the watch: the monitor asks
+again every 15 seconds, so the status comes right once Muse Code answers. A
+check that fails while a send or Stop lands leaves their state alone. The
+busy and ended states are one list (`BUSY_STATES`, `ENDED_STATES` in
+`providers/muse.py`), shared by the column, the monitor and the window. `tests/test_muse_status.py`
 has a Muse Code that never answers while the list still comes at once.
 
 ### Blockers found at the 2026-11-14 review, and how each was resolved

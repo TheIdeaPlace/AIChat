@@ -429,7 +429,10 @@ def test_muse_monitor_survives_selection_changes_and_quiet_polls(frame, monkeypa
     assert record.cli_session_id not in frame._muse_monitors
 
 
-def test_muse_unknown_state_is_persistent_and_late_callbacks_are_ignored(frame, monkeypatch):
+def test_muse_unknown_state_is_put_right_by_a_later_check_and_stale_tokens_are_ignored(frame, monkeypatch):
+    """Unknown isn't the end of a turn: the monitor keeps asking, and its
+    next answer counts (#701). An update for a watch that's been replaced
+    is still ignored."""
     import threading
     from thechatplace.own_store import OwnSession
     record = OwnSession("synthetic-muse", "Synthetic Muse", "C:\\work", provider="muse")
@@ -439,8 +442,11 @@ def test_muse_unknown_state_is_persistent_and_late_callbacks_are_ignored(frame, 
     update = {"state": "unknown", "notice": "Muse Code's state is unknown."}
     frame._apply_muse_owned_update(record, update, token)
     assert frame._muse_runtime[record.cli_session_id] == update
+    assert frame._muse_monitors.get(record.cli_session_id) is token  # still watched
     frame._apply_muse_owned_update(record, {"state": "idle"}, token)
-    assert frame._muse_runtime[record.cli_session_id] == update
+    assert frame._muse_runtime[record.cli_session_id] == {"state": "idle"}
+    frame._apply_muse_owned_update(record, {"state": "running"}, threading.Event())
+    assert frame._muse_runtime[record.cli_session_id] == {"state": "idle"}
 
 
 @pytest.mark.parametrize("terminal,said", [

@@ -15,6 +15,7 @@ import wx
 from ..providers.codex_requests import QUESTIONS, ELICITATION
 from ..providers.codex_rpc import (MAX_MESSAGE_CHARS, CodexMessageTooLong, CodexRpcError,
                                    CodexSteerRefused, CodexTurnRejected)
+from ..providers.muse import BUSY_STATES as MUSE_BUSY, ENDED_STATES as MUSE_ENDED
 from ..providers.muse_connection import MuseHistoryError, MuseSendUncertain
 from ..providers.codex_runtime import STOP_TO_RECHECK, CodexThreadGone
 from ..sessions import IDLE, WORKING, STATUS_UNAVAILABLE, home_app
@@ -58,8 +59,7 @@ def muse_working(runtime) -> bool:
     work it left running in the background. One check, so Stop, agent
     conversations and relays don't disagree (#701)."""
     runtime = runtime or {}
-    return bool(runtime.get("background")) or runtime.get("state") in (
-        "running", "waiting", "submitting", "cancelling")
+    return bool(runtime.get("background")) or runtime.get("state") in MUSE_BUSY
 
 
 class CodexChats(SoundHost, CodexExtras):
@@ -579,13 +579,15 @@ class CodexChats(SoundHost, CodexExtras):
             self._say(f"{record.title}: {notice}", interrupt=False)
             self._status(f"{record.title}: {notice}")
         background = bool(update.get("background"))
-        if state in ("idle", "completed", "failed", "unknown") and not background:
+        # Unknown isn't an end: the monitor keeps asking, so its next
+        # update still counts (#701).
+        if state in MUSE_ENDED and not background:
             self._muse_monitors.pop(ident, None)
         # A turn an agent conversation started: the conversation says it, by
         # its own name, as for its other members (#701).
         agent_quiet = getattr(self, "_agent_quiet", None)
         quiet = agent_quiet is not None and agent_quiet("muse", ident)
-        busy_before = previous.get("state") in ("running", "waiting", "submitting", "cancelling")
+        busy_before = previous.get("state") in MUSE_BUSY
         began_background = (background and state == "idle" and not previous.get("background")
                             and update.get("terminal", "") not in ("cancelled", "failed"))
         turn_ended = (state in ("idle", "completed") and not background
@@ -599,8 +601,7 @@ class CodexChats(SoundHost, CodexExtras):
                           "You'll hear its reply when the work is done.", interrupt=False)
         elif quiet and state in ("idle", "completed") and busy_before:
             pass  # the conversation says how it ended
-        elif state in ("idle", "completed") and previous.get("state") in (
-                "running", "waiting", "submitting", "cancelling"):
+        elif state in ("idle", "completed") and previous.get("state") in MUSE_BUSY:
             # Say how Muse says it ended: Stop gives "cancelled" (seen on
             # installed 1.4.20), which mustn't sound like a finished reply.
             ended = {"cancelled": "Muse Code stopped.",

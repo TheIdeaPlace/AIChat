@@ -25,11 +25,19 @@ POLL_SECONDS = 2.5
 #: background command) runs after its turn: it can be long, and its
 #: sub-agents' requests still need to reach you.
 BACKGROUND_SECONDS = 5.0
+#: How often a chat is checked while its state is unknown (a check failed,
+#: or a send's outcome isn't known): still watched, so its status comes
+#: right once Muse Code answers, but not pressed.
+UNKNOWN_SECONDS = 15.0
 #: Said when a check fails: the provider's own words stay out of the window.
 UNKNOWN = {"state": "unknown", "notice": "Muse Code's running state could not be confirmed. "
                                          "Check the chat before sending again."}
-#: Once a check says one of these, with no background work, the turn is over.
-ENDED = ("idle", "completed", "failed", "unknown")
+
+
+def _ended_states():
+    # The provider's list, shared with the Status column and the window.
+    from .providers.muse import ENDED_STATES
+    return ENDED_STATES
 
 
 class MuseMonitor:
@@ -116,12 +124,16 @@ class MuseMonitor:
             return
         self._deliver(record, update, token)
         background = bool(update.get("background"))
-        if not background and update.get("state") in ENDED:
+        if not background and update.get("state") in _ended_states():
             self._forget(ident, chat)
             return
+        if update.get("state") == "unknown":
+            wait = UNKNOWN_SECONDS
+        else:
+            wait = BACKGROUND_SECONDS if background else POLL_SECONDS
         with self._condition:
             if self._chats.get(ident) is chat:
-                chat["due"] = self._clock() + (BACKGROUND_SECONDS if background else POLL_SECONDS)
+                chat["due"] = self._clock() + wait
 
     def _forget(self, ident, chat) -> None:
         with self._condition:
