@@ -73,3 +73,23 @@ speaks. Write down anything said differently, or not at all, against the step's 
     You hear "Showing needs you, matching "<what you typed>": 1 of 14. …" with the counts for
     that one row. Press Escape to clear the search.
 17. Clear the filter again (Alt+V, H, C) and press **F5**: you're back to step 13's line.
+
+## Run in the test VM, 2026-12-17 (commit 91786bd2)
+
+This was run in a test VM, with real keys and no harness bringing the window forward. Focus was
+proved by typing after each step. The world was the visual probe's. Claude turns came from
+`tests/fake_claude.py`, Codex from a scripted stand-in, and Copilot from the real runtime with
+`tests/fake_copilot_acp.py`. Speech is in `OneDrive\testing\tcp\moreaudio\sr-932-2026-12-17`.
+
+| Steps | NVDA | JAWS |
+|---|---|---|
+| 1-5: Claude Stop, three times; F5 three times; a normal turn after | passed, 19 of 19 checks | not run |
+| 6-9: Codex Stop three times; the 20-second line once; Copilot Stop three times | passed, 28 of 28 | not run |
+| 10: a turn elsewhere after Stop | passed | not run |
+| 11: claude.exe ends mid-turn | passed ("the turn failed", needs you) | not run |
+| 12: Stop as the answer finishes, three times | passed (stopped each time, never both, never failed) | not run |
+| 13-17: F5 without a filter, with one, and with a search, three times at each stage | passed, 17 of 17 | not run |
+
+Not run with this data: "archived or hidden not shown" (the probe has no archived chats) and a
+real `claude --resume` in a terminal (step 10 wrote the terminal's turn into the transcript).
+The JAWS pass is still to be run.
