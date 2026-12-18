@@ -322,7 +322,9 @@ class NvdaLog:
 def start_nvda(log_path: Path) -> None:
     if not NVDA_EXE.exists():
         raise SystemExit(f"NVDA isn't installed at {NVDA_EXE} (tools/nvda_ci_install.ps1).")
-    subprocess.Popen([str(NVDA_EXE), "--log-level=12", "-f", str(log_path)])
+    # Installed NVDA's manifest asks for uiAccess, which CreateProcess refuses
+    # (error 740, "requires elevation"); ShellExecute starts it as a user would.
+    os.startfile(str(NVDA_EXE), arguments=f'--log-level=12 -f "{log_path}"')
     end = time.time() + 90
     while time.time() < end:
         if log_path.exists() and "NVDA initialized" in log_path.read_text("utf-8", "replace"):
@@ -334,7 +336,8 @@ def start_nvda(log_path: Path) -> None:
 
 def stop_nvda() -> None:
     if NVDA_EXE.exists():
-        subprocess.run([str(NVDA_EXE), "-q"], timeout=60)
+        os.startfile(str(NVDA_EXE), arguments="-q")
+        time.sleep(5)
 
 
 # -- the check ------------------------------------------------------------------------------
