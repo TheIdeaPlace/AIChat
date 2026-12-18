@@ -724,7 +724,7 @@ class CodexChats(SoundHost, CodexExtras):
         if state is not None and state.problem and not message:
             self._say(f'{record.title}: {with_stop_key(state.problem)}', interrupt=False)
 
-    def _change_copilot_model(self, info):
+    def _change_copilot_model(self, info, prepared=False):
         """Chat, Chat Settings, Change Model for a Copilot chat: the models Copilot offers
         that chat, each with the premium requests a message costs. From its
         next turn (what a turn already running does is Copilot's; unchecked)."""
@@ -744,6 +744,24 @@ class CodexChats(SoundHost, CodexExtras):
             return
         state = self._codex_states.get(info.key)
         models = tuple(getattr(state, 'models', ()) or ())
+        if not models and not prepared and self._agent_membership(info) is not None:
+            # Asked for from its agent conversation (#885): the chat may not
+            # be open in Copilot yet, and opening it can take a while.
+            mark = self._codex_mark()
+            self._feedback("Getting Copilot's models.")
+
+            def ready(result, error):
+                if error:
+                    self._feedback(result or "Copilot model choices are unavailable.")
+                    return
+                if self.store.get(info.cli_session_id, provider='copilot') is not record:
+                    self._feedback("That chat is gone.")
+                    return
+                if self._codex_may_open(mark, "Copilot's models are"):
+                    self._change_copilot_model(info, prepared=True)
+
+            self._codex_work(lambda: self.sessions.owned_action('prepare', record), ready)
+            return
         if not models:
             self._feedback(f"{info.title} isn't open in Copilot yet, so its models aren't known. "
                            "Select it, wait until it's ready, then change its model.")

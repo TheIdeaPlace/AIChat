@@ -152,11 +152,20 @@ formats are undocumented, and it never writes to them:
 - `own_store.py`, `groups.py`: the app's own state in `%APPDATA%\TheChatPlace` (`~/.config/TheChatPlace`
   on Linux; the only place it writes, apart from the AppImage's desktop entry).
   `desktop_groups.py` reads the desktop app's groups without changing them.
-- `platform_paths.py`: **every** path and OS call (`win32`, `darwin` and Linux branches; Linux is
-  `sys.platform.startswith("linux")`) (Windows job objects, pid checks, opening URLs,
-  finding `claude.exe`). OS-specific code goes here, so a port changes only this file and the speech
-  scripts. Tests monkeypatch its functions (`desktop_sessions_dirs`, `projects_dir`,
-  `app_data_dir`, …) to point at `tmp_path`.
+- `platform_paths.py`: every path and OS call of the app's own (`win32`, `darwin` and Linux
+  branches; Linux is `sys.platform.startswith("linux")`): pid checks, opening URLs, data folders,
+  and the entry points for finding and starting `claude` and `codex`, which call app-kit (below).
+  OS-specific code goes here or in app-kit, so a port changes only those and the speech scripts.
+  Tests monkeypatch its functions (`desktop_sessions_dirs`, `projects_dir`, `app_data_dir`,
+  `find_claude`, `start_codex_server`, …) to point at `tmp_path` or a fake.
+
+**Shared with app-kit (#910).** The program finders (`find_claude`, `find_codex`, the native-program
+check), job objects and process trees (`ProcessTree`), the child environment strip lists and the
+API-key checks live in app-kit's `theideaplace_appkit.cli_agents`, and the Codex app-server process,
+sign-in check and model list in `codex_app_server`. `platform_paths`, `claude_cli`, `billing`,
+`signin`, `codex_signin` and `codex_models` wrap them in this app's words. Bumping the app-kit pin
+in `requirements.txt` is a safety change: `tests/test_appkit_cli_agents.py` (which names every
+stripped variable itself) must pass, and app-kit's diff since the old pin needs a review.
 
 **Running turns (`claude_cli.py`).** Builds the `claude -p` command lines, runs a turn in a
 kill-on-close Windows job (started suspended, then assigned to the job), parses stream-json into

@@ -1642,6 +1642,27 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
     never answer or approve anything for the other. Rename (F2), Properties (Alt+Enter) and
     Delete (Shift+Delete) work on the row; deleting it keeps both chats and their histories
     and puts them back in the list. A member chat can't be deleted while it's in a conversation.
+  - **Each agent's own chat, and getting back.** The conversation's row shows every
+    agent's messages together. Each agent also keeps a chat of its own, which isn't a
+    row in the session list while it's in the conversation. To open one, choose
+    **Session, Agent Conversation Members**, arrow to the agent and press Enter. You
+    hear whose chat it is: "Claude 1's own chat, in Uploader fix." To get back, choose
+    **Session, Agent Conversation Members** again from the chat's messages or reply
+    box. Its first entry, **The whole conversation**, is already selected, so Enter
+    takes you back to the conversation and selects its row. The agents follow, in
+    order, with the chat you're in marked "(you're here)"; choose another agent to go
+    straight to its chat. The session list's highlight stays on the conversation's
+    row, so Enter on that row takes you back too. While you're in an agent's own chat,
+    Properties (Alt+Enter) and Turn Status (Ctrl+Shift+T) also say which conversation
+    it belongs to.
+  - **Changing an agent's model or effort.** On the conversation, **Chat, Chat Settings,
+    Change Model** and **Change Effort** first ask which agent ("Model for which
+    agent?"), listing each agent's name, chat title and current setting. Choose one,
+    and that agent's usual model or effort list follows. When only one agent can take
+    the setting, the question is skipped. Copilot agents are offered for model only.
+    In an agent's own chat, the commands change that agent directly. Each provider
+    keeps its usual behavior for a running turn, and the message says when the change
+    takes effect. Properties on the conversation lists each agent's model and effort.
 
 ### Speech, announcements and notifications
 
@@ -2529,10 +2550,13 @@ get no extra certificate authority either. Its message goes only once Claude Cod
   runs a `.cmd` through `cmd.exe`, which would let characters in a session title run a command.
   A newer npm install's `claude.cmd` only starts the same native `claude.exe` from
   `node_modules`, so that program is run directly instead; an old one that runs `cli.js` through
-  Node is refused. Off the PATH, it looks in `~/.local/bin` (the native installer) and WinGet's
-  `Links` folder on Windows, and in `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` and
-  `~/.npm-global/bin` on a Mac, where an app started from the Finder doesn't get your shell's
-  PATH.
+  Node is refused. Only the Claude Code program itself is used. A shell script or wrapper named
+  `claude` is refused on every system, including a version manager's shim (asdf's, for one), since
+  it could set a key or another address after the app removes them; so is an empty file. Install
+  Claude Code with its native installer instead. Off the PATH, it looks in `~/.local/bin` (the native
+  installer) and WinGet's `Links` folder on Windows, and in `~/.local/bin`, `/opt/homebrew/bin`,
+  `/usr/local/bin` and `~/.npm-global/bin` on a Mac, where an app started from the Finder doesn't
+  get your shell's PATH.
 - Before starting `claude` it removes two named sets of environment variables, and keeps the rest
   (your `CLAUDE_CODE_GIT_BASH_PATH`, `CLAUDE_CONFIG_DIR`, proxy and timeout settings). The first set
   is what a Claude session puts in the environment of anything started inside it: started from

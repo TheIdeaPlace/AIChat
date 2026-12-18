@@ -488,6 +488,9 @@ def test_rename_and_properties(tmp_path):
                          'Turn limit: 3 exchanges (0 so far)']
     assert 'Claude: Builder chat; role: Build' in lines
     assert 'Codex: Reviewer chat; role: Review' in lines
+    # Each agent's settings, in the app's usual words (#885).
+    assert 'Claude: the default model, the default effort' in lines
+    assert "Codex: Codex's default, Codex's default effort" in lines
 
 
 def test_the_mixin_never_answers_a_request(tmp_path):

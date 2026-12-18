@@ -3224,7 +3224,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                     "in Claude's settings).")
         if self._announce_load:
             self._announce_load = False
-            self._feedback(f"Loaded {info.title}. {line}")
+            where = self._agent_own_chat_sentence(info)
+            self._feedback((where + " " if where else "") + f"Loaded {info.title}. {line}")
         if list(self.chat_list.GetStrings()) == [line]:
             return  # already showing it: don't make the reader re-read every tick
         self.chat_list.Set([line])
@@ -3393,7 +3394,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             count = sum(1 for m in self._visible_messages() if m.kind not in TAIL_KINDS)
             if self._announce_load:
                 self._announce_load = False
-                self._feedback(f"Loaded {self._open.title}, {count} "
+                where = self._agent_own_chat_sentence(self._open)
+                self._feedback((where + " " if where else "") + f"Loaded {self._open.title}, {count} "
                                f"message{'s' if count != 1 else ''}.{note}")
             return
         fresh_compactions = [m for m in messages if m.key not in before_keys and m.kind == COMPACTION]
@@ -4199,6 +4201,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 api_spent=api_spent, api_cost=api_cost, waits=waits)
         except Exception as exc:  # noqa: BLE001 - a dialog that says so, not a traceback
             lines = [f"Error: couldn't list this session's properties ({exc})"]
+        membership = self._agent_membership(info)
+        if membership is not None:
+            # With what kind of chat it is, not after everything else (#885).
+            conversation, member = membership
+            after = next((i + 1 for i, line in enumerate(lines) if line.startswith("Kind: ")),
+                         len(lines))
+            lines.insert(after, f"Agent conversation: {conversation.title}, as {member.name}.")
         lines = properties.with_branch_facts(lines, branch_facts)
         self._show_properties(f"Properties of {info.title or 'Untitled session'}", lines,
                               returning_to, codex_info=info if info.provider in ('codex', 'codex-api') else None)
@@ -5587,10 +5596,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         chat to change, when it isn't the selected one ("Use usage
         credits?" offers it for the chat it's about, #722)."""
         selected = info if info is not None else self._selected_session()
-        if selected is not None and selected.provider in ('codex', 'codex-api'):
+        selected = self._agent_setting_target(selected, "model")
+        if selected is None:
+            return
+        if selected.provider in ('codex', 'codex-api'):
             self._change_codex_settings(selected, 'model')
             return
-        if selected is not None and selected.provider == "copilot":
+        if selected.provider == "copilot":
             self._change_copilot_model(selected)
             return
         if selected is not None and selected.provider == "muse":
@@ -5795,14 +5807,16 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
     def on_change_effort(self):
         """Chat, Chat Settings, Change Effort (#189): how hard Claude thinks in this
         session's next turns, given as ``--effort`` on every turn."""
-        selected = self._selected_session()
-        if selected is not None and selected.provider in ('codex', 'codex-api'):
+        selected = self._agent_setting_target(self._selected_session(), "effort")
+        if selected is None:
+            return
+        if selected.provider in ('codex', 'codex-api'):
             self._change_codex_settings(selected, 'effort')
             return
-        if selected is not None and selected.provider == "muse":
+        if selected.provider == "muse":
             self._change_muse_effort(selected)
             return
-        found = self._own_for_setting("effort")
+        found = self._own_for_setting("effort", selected)
         if found is None:
             return
         info, own = found
@@ -5888,9 +5902,18 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
 
     def on_turn_status(self, _event=None):
         """How long the running turn has taken, and what it is doing."""
+        prefix = self._agent_own_chat_sentence(self._open)
+
+        def feedback(text):
+            self._feedback((prefix + " " if prefix else "") + text)
+
         info = self._open
         if info is not None and info.provider == AGENTS:
-            self._feedback(self._agent_status_text(info))
+            feedback(self._agent_status_text(info))
+            return
+        if (prefix and info.provider in RUNTIME_PROVIDERS and not self._can_edit(info)):
+            feedback(f"{info.title}: {provider_name(info.provider)} isn't available here now, "
+                     "so this chat is read-only.")
             return
         if info is not None and info.provider == "muse" and self._can_edit(info):
             # Muse's state is its own (_muse_runtime), not Codex's.
@@ -5902,7 +5925,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             working = state is not None and state.outcome == 'inProgress'
             if self._chat_tasks and (working or tasklist.is_current(self._chat_tasks, self._chat_turns)):
                 text += ' ' + tasklist.progress(self._chat_tasks, working)
-            self._feedback(f"{info.title}: {text}")
+            feedback(f"{info.title}: {text}")
             return
         if info is not None and info.provider != "claude" and not self._require_capability("send", info):
             return
@@ -5913,23 +5936,23 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         tasks = f" {progress}" if progress else ""
         if runner is not None and self._pending.get(info.cli_session_id):
             request = self._pending[info.cli_session_id][0]
-            self._feedback(f"{info.title} is waiting for you: "
-                           f"{answer_words(request.summary())}{tasks}")
+            feedback(f"{info.title} is waiting for you: "
+                     f"{answer_words(request.summary())}{tasks}")
             return
         if runner is not None and getattr(runner, "waiting_on_background", False):
-            self._feedback(f"{info.title}: Claude answered. "
+            feedback(f"{info.title}: Claude answered. "
                            f"{announce.background_text(runner.background_tasks)} "
                            f"The turn has run for {describe_elapsed(runner.elapsed())}; "
                            f"Claude carries on when the work finishes.{tasks}")
             return
         if runner is not None and self._online_only(runner):
             # Kept open only to stay online for Remote Control (#118).
-            self._feedback(f"{info.title}: Claude answered. {self._waits_words(runner)} "
+            feedback(f"{info.title}: Claude answered. {self._waits_words(runner)} "
                            f"What you send here goes to Claude now too.{tasks}")
             return
         if runner is not None and getattr(runner, "waiting_for_waits", False):
             # Kept open for Claude's checks for later (#749).
-            self._feedback(f"{info.title}: Claude answered. {self._waits_words(runner)} "
+            feedback(f"{info.title}: Claude answered. {self._waits_words(runner)} "
                            "The chat stays open for it, and what you send goes to Claude "
                            f"now.{tasks}")
             return
@@ -5937,7 +5960,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             count = len(self._queued.get(info.cli_session_id, []))
             waiting = f"{self._queued_words(count)} " if count else ""
             waiting += self._steering_words(len(getattr(runner, "steering", ())))
-            self._feedback(f"{info.title}: {waiting}Claude has been working for "
+            feedback(f"{info.title}: {waiting}Claude has been working for "
                            f"{describe_elapsed(runner.elapsed())}, last {runner.last_activity}."
                            f"{self._retry_words(runner)}{tasks}")
             return
@@ -5951,7 +5974,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             if working or tasklist.is_current(self._chat_tasks, self._chat_turns):
                 loaded = f" {info.title}: {tasklist.progress(self._chat_tasks, working)}"
         if not self._runners:
-            self._feedback(f"No turns are running.{loaded}")
+            feedback(f"No turns are running.{loaded}")
             return
         parts, kept, online = [], [], []
         for session_id, other in self._runners.items():
@@ -5975,7 +5998,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             said.append("Waiting for checks Claude set: " + "; ".join(kept) + ".")
         if online:
             said.append("Online for Remote Control: " + "; ".join(online) + ".")
-        self._feedback(" ".join(said) + loaded)
+        feedback(" ".join(said) + loaded)
 
     # ------------------------------------------- answering Claude (#187, #188)
 
@@ -9296,6 +9319,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         visible = self._visible_messages()
         row = self._row_of_message(match.index, match.message_key)
         where = f"Loaded {match.title}. " if loaded else ""
+        if loaded:
+            own_chat = self._agent_own_chat_sentence(self._open)  # as any load says (#885)
+            where = (own_chat + " " if own_chat else "") + where
         if row is None or row >= self.chat_list.GetCount():
             count = sum(1 for m in visible if m.kind not in TAIL_KINDS)
             self._feedback(f"{where}{count} message{('s' if count != 1 else '')}. The message found isn't in the list now; if it was a tool call, {key_name(your_key('Ctrl+T'))} shows them.")
@@ -10915,7 +10941,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 command, "sign-in-codex.command", "Signing in to Codex.",
                 env=platform_paths.codex_child_environment(),
                 clear=platform_paths.CODEX_BILLING_VARS,
-                clear_prefixes=("OPENAI_", "AZURE_OPENAI_"), export=("CODEX_HOME",))
+                clear_prefixes=platform_paths.CODEX_BILLING_PREFIXES, export=("CODEX_HOME",))
         except OSError as exc:
             wx.MessageBox(f"Couldn't start the sign-in: {exc}", APP_NAME,
                           wx.OK | wx.ICON_ERROR, self)

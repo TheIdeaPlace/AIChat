@@ -1,6 +1,8 @@
 """Read advertised model choices without starting a chat or inference (#184)."""
 from dataclasses import dataclass
 
+from theideaplace_appkit import codex_app_server
+
 from .codex_rpc import CodexRpcError
 
 
@@ -21,58 +23,52 @@ def _text(value, limit=256):
             and not any(ord(c) < 32 or ord(c) == 127 for c in value))
 
 
+class _Pages:
+    """Passes app-kit's ``model/list`` requests to ``connection`` and keeps
+    each answer, for what app-kit's ``CodexModel`` doesn't carry: Codex's
+    description of a model, and whether it said what the model takes."""
+
+    def __init__(self, connection):
+        self.connection, self.rows = connection, {}
+
+    def request(self, method, params):
+        page = self.connection.request(method, params)
+        # Only kept: whether the page is any good is app-kit's to say.
+        rows = page.get('data') if isinstance(page, dict) else None
+        for row in rows if isinstance(rows, list) else ():
+            if isinstance(row, dict) and isinstance(row.get('model'), str):
+                self.rows.setdefault(row['model'], row)
+        return page
+
+
 def read_models(connection):
     """Return a complete, bounded catalog; partial pages never become choices.
+
+    app-kit's ``codex_app_server.read_models`` (#910) reads and checks every
+    page: a bad field, a repeated model or cursor, or too many of either
+    fails the whole list. Its errors become this app's CodexRpcError, which
+    the callers handle.
 
     Discovery advertises choices, not account entitlement. Lifecycle and turn
     billing checks still run independently before any prompt is submitted.
     """
-    models, cursors, names, ids = [], set(), set(), set()
-    cursor = None
-    for _ in range(100):
-        page = connection.request('model/list', {'cursor': cursor, 'limit': 100,
-                                                'includeHidden': False})
-        if not isinstance(page, dict) or not isinstance(page.get('data'), list):
-            raise CodexRpcError('Codex model catalog could not be verified')
-        for row in page['data']:
-            if (not isinstance(row, dict) or not _text(row.get('id'))
-                    or not _text(row.get('model')) or not _text(row.get('displayName'), 512)
-                    or type(row.get('hidden')) is not bool
-                    or type(row.get('isDefault')) is not bool
-                    or not isinstance(row.get('supportedReasoningEfforts'), list)
-                    or (row.get('defaultReasoningEffort') not in (None, '')
-                        and not _text(row.get('defaultReasoningEffort')))):
-                raise CodexRpcError('Codex model catalog could not be verified')
-            if row['id'] in ids or row['model'] in names:
-                raise CodexRpcError('Codex model catalog contains duplicate choices')
-            ids.add(row['id'])
-            names.add(row['model'])
-            if len(ids) > 1000:
-                raise CodexRpcError('Codex model catalog exceeds the supported size')
-            efforts = []
-            for option in row['supportedReasoningEfforts']:
-                if (not isinstance(option, dict) or not _text(option.get('reasoningEffort'))
-                        or option['reasoningEffort'] in efforts or len(efforts) >= 64):
-                    raise CodexRpcError('Codex model efforts could not be verified')
-                efforts.append(option['reasoningEffort'])
-            if efforts and row.get('defaultReasoningEffort') not in efforts:
-                raise CodexRpcError('Codex default model effort could not be verified')
-            modalities = row.get('inputModalities', ['text', 'image'])
-            if (not isinstance(modalities, list)
-                    or not all(_text(value) for value in modalities)):
-                raise CodexRpcError('Codex model input support could not be verified')
-            if not row['hidden'] and 'text' in modalities:
-                models.append(CodexModel(row['model'], row['displayName'], tuple(efforts),
-                                         row.get('defaultReasoningEffort') or '', row['isDefault'],
-                                         row.get('description', '') if _text(row.get('description'), 8000) else '',
-                                         tuple(row.get('inputModalities', ()))))
-        cursor = page.get('nextCursor')
-        if cursor is None:
-            return tuple(models)
-        if not _text(cursor, 4096) or cursor in cursors:
-            raise CodexRpcError('Codex model catalog pagination could not be verified')
-        cursors.add(cursor)
-    raise CodexRpcError('Codex model catalog pagination exceeds the supported size')
+    pages = _Pages(connection)
+    try:
+        found = codex_app_server.read_models(pages)
+    except codex_app_server.CodexRpcError as error:
+        raise CodexRpcError(str(error)) from None
+    models = []
+    for model in found:
+        row = pages.rows.get(model.model, {})
+        description = row.get('description')
+        stated = row.get('inputModalities')
+        models.append(CodexModel(
+            model.model, model.display_name, model.efforts, model.default_effort,
+            model.is_default, description if _text(description, 8000) else '',
+            # Only what Codex said: Model Details says what a model takes
+            # only when Codex does.
+            tuple(stated) if isinstance(stated, list) else ()))
+    return tuple(models)
 
 
 def read_picker_models(connection):

@@ -27,6 +27,10 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '22'
+      # platform_paths finds and starts codex through app-kit (#910): the pin in requirements.txt.
+      - name: Install app-kit
+        shell: bash
+        run: python -m pip install "$(grep '^theideaplace-appkit' requirements.txt)"
       - run: npm install -g @openai/codex@${{ matrix.codex }}
       - name: Exercise real Codex with a local synthetic model
         shell: bash

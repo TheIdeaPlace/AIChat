@@ -823,7 +823,7 @@ This is a 620 by 460 dialog. "Name:" heads a single-line box holding "Review". "
 
 ## main-agents: An agent conversation loaded, a reply waiting to be handed on (#248)
 
-The main window with the agent conversation "Uploader fix" loaded. Its row in the session list reads "Uploader fix, Claude, Scratch, needs you: Claude 2's reply waiting to go to Claude 1..." and is selected; its two member chats aren't in the list. The heading reads "Uploader fix, Scratch, needs you: Claude 2's reply waiting to go to Claude 1. Agent conversation, Claude." The messages list is labelled "Messages in Uploader fix:" and has five rows: "You, to Claude 1: Make the uploader flush before it signals.", "Claude 1: What changed. The upload test failed one run in ten because…" cut off at the list's edge, "Relay: Setup sent to Claude 2: who the other agent is, the roles, and to end with DONE when the work is finished." (cut off at the right edge, as long rows are), "Relay: Claude 1's reply passed to Claude 2, with your changes. Enter reads what went." (the probe's hand-off differs from Claude 1's reply), and, selected, "Claude 2: One problem: close() can run twice when the upload is cancelled. Guard it with a flag." Under Send and Stop the status line reads "Claude 2's reply is waiting to go to Claude 1. Ctrl+Shift+E hands it on." Measured contrast: 4.53:1 for the light selected row (Windows' highlight), 7.89:1 in High Contrast, 16:1 or more for the rest.
+The main window with the agent conversation "Uploader fix" loaded. Its row, the fifth in the session list, reads "Uploader fix, Claude, Scratch, needs you: Claude 2's reply waiting to go..." and is selected; its two member chats ("Uploader build" and "Uploader review", the conversation's own since #885) aren't in the list, and "Visual probe" stays there as the second row. The heading reads "Uploader fix, Scratch, needs you: Claude 2's reply waiting to go to Claude 1. Agent conversation, Claude." The messages list is labelled "Messages in Uploader fix:" and has five rows: "You, to Claude 1: Make the uploader flush before it signals.", "Claude 1: What changed. The upload test failed one run in ten because…" cut off at the list's edge, "Relay: Setup sent to Claude 2: who the other agent is, the roles, and to end with DONE when the work is finished." (cut off at the right edge, as long rows are), "Relay: Claude 1's reply passed to Claude 2, with your changes. Enter reads what went." (the probe's hand-off differs from Claude 1's reply), and, selected, "Claude 2: One problem: close() can run twice when the upload is cancelled. Guard it with a flag." Under Send and Stop the status line reads "Claude 2's reply is waiting to go to Claude 1. Ctrl+Shift+E hands it on." Measured contrast: 4.53:1 for the light selected row (Windows' highlight), 7.89:1 in High Contrast, 16:1 or more for the rest.
 
 **What looks off:** Nothing new: long rows run off the list's right edge, as everywhere in the messages list.
 
@@ -853,9 +853,27 @@ The same dialog, filled in by "Builder and reviewer" and with a third agent. The
 
 ## agent-hand-off: An agent conversation's hand-off, Ctrl+Shift+E (#248)
 
-The Send Reply to Another Chat dialog with its own title, "Hand Off: Uploader fix", 700 by 560. "Send to:" lists one row, "Claude 1, Visual probe", selected. "Message:" holds "From Claude 2 (agent conversation "Uploader fix"):", a blank line, and "One problem: close() can run twice when the upload is cancelled. Guard it with a flag." "Send" (default) and "Cancel" are at the bottom right. In High Contrast Aquatic the boxes are dark with white text, and the selected row and Send are cyan with dark text.
+The Send Reply to Another Chat dialog with its own title, "Hand Off: Uploader fix", 700 by 560. "Send to:" lists one row, "Claude 1, Uploader build", selected. "Message:" holds "From Claude 2 (agent conversation "Uploader fix"):", a blank line, and "One problem: close() can run twice when the upload is cancelled. Guard it with a flag." "Send" (default) and "Cancel" are at the bottom right. In High Contrast Aquatic the boxes are dark with white text, and the selected row and Send are cyan with dark text.
 
 **What looks off:** Nothing; with one possible target the list is mostly empty, as in the relay surface.
+
+## agent-members-own: Agent Conversation Members from an agent's own chat (#885)
+
+wx's own single-choice dialog, 432 by 189, titled "Members: Uploader fix". "Go to the whole conversation, or another member's own chat?" sits above a list 386 by 49 with three rows: "The whole conversation: Uploader fix" (selected), "Claude 1: Uploader build (you're here), role: Build the uploader fix" and "Claude 2: Uploader review, role: Review each change". The list is just tall enough for the three rows; the third sits on its bottom edge. A divider, then "OK" and "Cancel" at the bottom right. In High Contrast Aquatic the list is white on near-black with the selected row aqua, and the list shows a scroll bar's arrows. System colors throughout, as in the app's other single-choice questions. Seen in light-100 and hc-aquatic-100 at commit 1b2618a0.
+
+**What looks off:** Nothing; the list fits its rows with no room to spare.
+
+## agent-model: Change Model on an agent conversation asks which agent (#885)
+
+The same kind of dialog, 446 by 189, titled "Change Model: Uploader fix", with "Model for which agent?" above a 400 by 49 list: "Claude 1: Uploader build, now the default model, the default effort" (selected) and "Claude 2: Uploader review, now the default model, the default effort". Both rows fit. "OK" and "Cancel" at the bottom right; High Contrast Aquatic as in agent-members-own. Seen in light-100 and hc-aquatic-100 at commit 1b2618a0.
+
+**What looks off:** Nothing.
+
+## agent-effort: Change Effort on an agent conversation asks which agent (#885)
+
+The same kind of dialog, 346 by 189, titled "Change Effort: Uploader fix", with "Effort for which agent?" above a 300 by 49 list: "Claude 1: Uploader build, now the default effort" (selected) and "Claude 2: Uploader review, now the default effort". "OK" and "Cancel" at the bottom right; High Contrast Aquatic as in agent-members-own. Seen in light-100 and hc-aquatic-100 at commit 1b2618a0.
+
+**What looks off:** Nothing.
 
 ## main-express: Express open: what each chat is doing (#737)
 

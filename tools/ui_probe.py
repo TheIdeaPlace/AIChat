@@ -570,19 +570,29 @@ def s_main_own(frame, env):
 
 
 def _agents_world(frame, env, pending=True):
-    """An agent conversation (#248): the probe's own session and a second
-    one that reviewed it, with a reply waiting to be handed on."""
+    """An agent conversation (#248): a chat that built a fix and a second
+    one that reviewed it, with a reply waiting to be handed on. Both are its
+    own, not the probe's "Visual probe", so a surface or an Orca step with it
+    can come anywhere among the others, and it can be asked for twice (#885)."""
     import fake_env
     from records import assistant_block, text_block, user_text
     from thechatplace import agents
     from thechatplace.own_store import OwnSession
+    made = next((c for c in frame.agents.all() if c.title == "Uploader fix"), None)
+    if made is not None:
+        return made
     cwd = env["folders"]["Scratch"]
-    probe = agents.Member("claude", "own-1", "Claude", "Build the uploader fix")
+    builder = agents.Member("claude", "probe-builder", "Claude", "Build the uploader fix")
     reviewer = agents.Member("claude", "probe-review", "Claude 2", "Review each change")
-    members = [probe, reviewer]
+    members = [builder, reviewer]
     members[0].name, members[1].name = agents.member_names(members)
     conversation = agents.new_conversation("Uploader fix", members)
     conversation.briefed = [0, 1]
+    fake_env.add_transcript(env, cwd, "probe-builder", [
+        user_text("Make the uploader flush before it signals."),
+        assistant_block(text_block(LONG_MESSAGE), "b1")])
+    frame.store.add(OwnSession("probe-builder", "Uploader build", cwd,
+                               last_activity_ms=fake_env.now_ms()))
     fake_env.add_transcript(env, cwd, "probe-review", [
         user_text(agents.outgoing(agents.new_conversation("Uploader fix", members), 1,
                                   agents.relay_text(conversation, 0, "Flushed before signalling."))),
@@ -597,6 +607,16 @@ def _agents_world(frame, env, pending=True):
     frame.refresh_sessions(force=True)
     fake_env.pump(lambda: any(k.startswith("agents:") for k in frame._list_keys), timeout=10)
     return conversation
+
+
+def _keep_agent_conversations(frame):
+    """A session controller a surface made for itself reads agent
+    conversations too, as the window's own does (MainFrame.__init__): without
+    them a conversation couldn't be opened after a Codex or Copilot surface
+    (#885, found by the Orca steps)."""
+    from thechatplace.providers.agents import AgentConversations
+    frame.sessions.add_provider(AgentConversations(
+        frame.agents, frame._agent_member_info, frame.sessions.open_reader))
 
 
 def s_main_agents(frame, env):
@@ -681,6 +701,27 @@ def d_agent_new_muse(frame, env):
 def d_agent_hand_off(frame, env):
     s_main_agents(frame, env)
     return frame.on_send_reply_to
+
+
+def d_agent_members_own(frame, env):
+    import fake_env
+    conversation = _agents_world(frame, env)
+    frame.open_session(frame._agent_member_info(conversation.members[0]))
+    fake_env.pump(lambda: frame._chat_loaded)
+    frame.reply_text.SetFocus()
+    return frame.on_agent_members
+
+
+def d_agent_model(frame, env):
+    s_main_agents(frame, env)
+    frame.reply_text.SetFocus()
+    return frame.on_change_model
+
+
+def d_agent_effort(frame, env):
+    s_main_agents(frame, env)
+    frame.reply_text.SetFocus()
+    return frame.on_change_effort
 
 
 def s_main_compacted(frame, env):
@@ -828,6 +869,7 @@ def s_main_codex(frame, env, *, file_changes=False):
 
     frame._list_timer.Stop()  # keep the injected fixture, never enable live discovery
     frame.sessions = SessionController([ClaudeConversations(), CodexProvider(Connection())])
+    _keep_agent_conversations(frame)
     snapshot = dataclasses.replace(frame._snapshot,
                                    sessions=[*frame._snapshot.sessions, session_from_thread(thread, False)])
     frame._apply_snapshot(snapshot, [], {}, False)
@@ -1055,6 +1097,7 @@ def s_main_copilot(frame, env, events=None, title="Copilot history preview", cli
     frame._list_timer.Stop()  # keep the injected fixture, never enable live discovery
     provider = CopilotProvider(root)
     frame.sessions = SessionController([ClaudeConversations(), provider])
+    _keep_agent_conversations(frame)
     snapshot = dataclasses.replace(frame._snapshot,
                                    sessions=[*frame._snapshot.sessions,
                                              *provider.collect().sessions])
@@ -2974,6 +3017,9 @@ def d_rename(frame, env):
 #: name -> (kind, function, what it shows). Order is the order photographed:
 #: main-window states first, then dialogs.
 SURFACES = {
+    "agent-members-own": ("dialog", d_agent_members_own, "Members from a member's own chat"),
+    "agent-model": ("dialog", d_agent_model, "Choose an agent's model"),
+    "agent-effort": ("dialog", d_agent_effort, "Choose an agent's effort"),
     "about-models": ("dialog", d_model_details, "New Session, About models, Claude"),
     "about-models-codex": ("dialog", d_model_details_codex, "About models, Codex provider descriptions"),
     "about-models-copilot-empty": ("dialog", d_model_details_copilot_empty, "About models before Copilot has saved choices"),
@@ -3252,6 +3298,9 @@ NOT_PHOTOGRAPHED = {
 #: Which of our dialog classes each dialog surface shows. "rename" shows
 #: wx's own TextEntryDialog.
 DIALOG_CLASSES = {
+    "agent-members-own": "SingleChoiceDialog",
+    "agent-model": "SingleChoiceDialog",
+    "agent-effort": "SingleChoiceDialog",
     "about-models": "ModelDetailsDialog",
     "about-models-codex": "ModelDetailsDialog",
     "about-models-copilot": "ModelDetailsDialog",
