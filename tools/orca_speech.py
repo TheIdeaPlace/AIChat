@@ -627,6 +627,14 @@ STEPS = [
     Step("Ctrl+T again", ["ctrl+t"], expect=["Hiding tool activity"]),
     Step("conversation closed, back in Lists", ["Escape"],
          expect=["code-reviewer: Review the retry change"]),
+    # The next kind and back, from the list: each lands on its list, with no
+    # stop on the kind's Filter box on the way, as Settings' tabs once had on
+    # Windows (#939).
+    Step("Lists, the next kind", ["ctrl+Tab"], expect=["Auto Approvals"],
+         refuse=["Filter auto approvals", "Filter subagents"]),
+    Step("Lists, back to Subagents", ["ctrl+shift+Tab"],
+         expect=["Subagents", "code-reviewer: Review the retry change"],
+         refuse=["Filter subagents", "Filter auto approvals"]),
     # Orca says the window and the message you were on, not the list's name.
     Step("Lists closed, back in the messages", ["Escape"],
          expect=["Fix the flaky upload test", "Which branch name should the release use"]),

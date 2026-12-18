@@ -291,6 +291,45 @@ def test_voiceover_follows_every_go_to_command_and_f6(active, tmp_path, monkeypa
         ui_probe.close_frame(frame)
 
 
+def test_settings_tab_keys_land_on_each_tabs_first_setting(active, tmp_path, monkeypatch):
+    # Cmd+Shift+] round every tab of Settings (#939): a Mac's tab strip takes
+    # no focus, so each lands on its tab's first setting, which VoiceOver
+    # reads, never on nothing or a control on a tab that's hidden.
+    from thechatplace import speech
+    from thechatplace.ui import mac_a11y
+    from thechatplace.ui.dialogs import SETTINGS_PAGES, SettingsDialog
+    fake_env.install(tmp_path, monkeypatch.setattr)
+    owner = wx.Frame(None)
+    dialog = SettingsDialog(owner, speech.SpeechSettings(), speech.default_options(),
+                            clear_recent=lambda: None)
+    try:
+        _activate(owner)
+        _activate(dialog)
+        problems = []
+        for step in range(len(SETTINGS_PAGES)):
+            before = mac_a11y.focused_element()
+            event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+            event.SetKeyCode(ord("]"))
+            event.SetControlDown(True)  # Command
+            event.SetShiftDown(True)
+            dialog._on_char_hook(event)
+            page = dialog.book.GetCurrentPage()
+            first = dialog._first_control(page)
+            if not fake_env.pump(lambda: wx.Window.FindFocus() is first, timeout=2):
+                focus = wx.Window.FindFocus()
+                problems.append(f"{dialog.current_page()}: focus on "
+                                f"{focus and _describe(focus)}, not {_describe(first)}")
+                continue
+            problem = _problem(_landed(before and before["id"]))
+            if problem:
+                problems.append(f"{dialog.current_page()}: {problem}")
+        assert dialog.current_page() == "speech"  # round to the first again
+        assert problems == []
+    finally:
+        dialog.Destroy()
+        owner.Destroy()
+
+
 def test_a_formatted_page_copies_what_you_select(active):
     # Command+C in the page runs wx's Copy, a script it runs through eval,
     # which the page's rules refused: nothing copied, an error shown (#725).
