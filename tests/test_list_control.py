@@ -568,12 +568,15 @@ def test_an_announced_change_ends_a_hold_and_is_told_as_a_name_change(make):
         told = []
         real = lst._backing.announce_row
         lst._backing.announce_row = lambda index: (told.append(index), real(index))
-        done = lst.update([Row("a", "a"), Row("c", "c, needs you"), Row("d", "d")],
-                          announce={"c"})
-        heard = rec.take(None)
+        import win_events
+        with win_events.Watcher() as watcher:
+            done = lst.update([Row("a", "a"), Row("c", "c, needs you"), Row("d", "d")],
+                              announce={"c"})
+            heard = rec.take(None)
+            everything = [e for e in watcher.take() if e[0] == lst.window.GetHandle()]
     assert lst.held is None
     assert told == [1], (told, done, before)
-    assert names(heard) == [2], (heard, before)
+    assert names(heard) == [2], (heard, everything, before)
     assert focus_reports(heard) == [], heard
 
 
