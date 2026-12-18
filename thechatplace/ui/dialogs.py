@@ -2330,14 +2330,16 @@ class SettingsDialog(wx.Dialog):
         start = list(self.pages.values()).index(self._start.GetParent())
         if start:
             self.book.ChangeSelection(start)
-        # Where focus starts has one owner, _settle_focus: now, before the
-        # dialog shows, and once more when it's first activated, which is
+        # Where focus starts: here, before the dialog shows, and once more
+        # (_settle_focus) when it's first activated, which is
         # after GTK has given it to its first control (now the tab strip, so
         # Orca said only "Settings", #939) and Windows has restored its own.
         # Once a key is pressed or the tab changes, it does nothing.
         self._keyed = False
         self._activated = False
-        self._settle_focus()
+        # Before it shows, wherever the toolkit has put focus so far (GTK may
+        # already have chosen a control of its own): its start, always.
+        self._focus(self._start)
         self.Bind(wx.EVT_ACTIVATE, self._on_activate)
 
     def _start_control(self, page, focus):
@@ -2351,7 +2353,7 @@ class SettingsDialog(wx.Dialog):
             return self._first_control(self.pages[page]) or self.level
         return self.level
 
-    def _settle_focus(self, activated: bool = False):
+    def _settle_focus(self):
         """Put the focus where Settings opens, unless a key has been pressed
         or the tab changed since: a late activation (a slow window manager)
         mustn't pull it off where you've gone."""
@@ -2360,10 +2362,12 @@ class SettingsDialog(wx.Dialog):
         focus = wx.Window.FindFocus()
         if focus is self._start:
             return
-        # On activation, only where the toolkit put it: nothing, the tab
-        # strip, or another window. A click that brought Settings to the
-        # front on a setting stays there (#939's second review).
-        if (activated and focus is not None and focus is not self.book
+        # Only where the toolkit put it: nothing, the dialog or a tab's page
+        # itself, the tab strip, or another window. A click that brought
+        # Settings to the front on a setting stays there (#939's second
+        # review).
+        if (focus is not None and focus is not self and focus is not self.book
+                and focus not in self.pages.values()
                 and wx.GetTopLevelParent(focus) is self):
             return
         self._focus(self._start)
@@ -2371,7 +2375,7 @@ class SettingsDialog(wx.Dialog):
     def _on_activate(self, event):
         if event.GetActive() and not self._activated:
             self._activated = True
-            wx.CallAfter(self._settle_focus, True)
+            wx.CallAfter(self._settle_focus)
         event.Skip()
 
     def _focus(self, window):
