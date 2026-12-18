@@ -565,9 +565,14 @@ def test_an_announced_change_ends_a_hold_and_is_told_as_a_name_change(make):
         rec.take(None)
         before = (lst.has_focus(), lst.window.GetTopLevelParent().IsActive(), lst.held,
                   lst.focused_key, [r.text for r in lst.shown_rows()])
-        lst.update([Row("a", "a"), Row("c", "c, needs you"), Row("d", "d")], announce={"c"})
+        told = []
+        real = lst._backing.announce_row
+        lst._backing.announce_row = lambda index: (told.append(index), real(index))
+        done = lst.update([Row("a", "a"), Row("c", "c, needs you"), Row("d", "d")],
+                          announce={"c"})
         heard = rec.take(None)
     assert lst.held is None
+    assert told == [1], (told, done, before)
     assert names(heard) == [2], (heard, before)
     assert focus_reports(heard) == [], heard
 
