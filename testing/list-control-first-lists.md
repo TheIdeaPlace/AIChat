@@ -34,12 +34,12 @@ such as "Build, Claude, yesterday 10:42: ...the database migration ran...".
 
 | # | Press | JAWS should say | NVDA should say | Compared with before |
 |---|---|---|---|---|
-| 1 | Ctrl+Shift+S, type `the`, Enter | "Searching N sessions", then the dialog's title ("The Chat Place: N results for "the", Find in All Sessions"), "Results list", the first row, "1 of N". The row once | The title, "Results list", the summary (description), the first row, "1 of N". The row once | NVDA: the summary is new. JAWS: the same |
+| 1 | Ctrl+Shift+S, type `the`, Enter | "Searching N sessions", then the dialog's title ("The Chat Place: N results for "the", Find in All Sessions dialog"), "Results List box", the first row, "1 of N". The row once | The title, "Results list", the summary (description), the first row. The row once | NVDA: the summary is new. JAWS: "Results" where it said "Results:" |
 | 2 | Down, Down | Each row once, with its position | Each row once | The same |
 | 3 | End, then Home | The last row, then the first, once each | The same | The same |
 | 4 | Insert+Up (JAWS), NVDA+Up (NVDA) | The row you're on | The row you're on | The same |
-| 5 | Insert+Tab (JAWS), NVDA+Tab (NVDA) | "Results list", the row, its position | "Results list", the summary, the row | NVDA: the summary is new |
-| 6 | Tab | "Searched", read-only edit, the summary | The same | The same |
+| 5 | Insert+Tab (JAWS), NVDA+Tab (NVDA) | "Results List box", the row, its position, "To move to an item press the Arrow keys." | The row, "list item focused selected" | The same |
+| 6 | Tab | "Searched: edit Read Only", "Contains text" (not the summary) | "Searched edit read only multi line", the summary | The same |
 | 7 | Shift+Tab | "Results list", the row you were on, once | "Results list", the summary, the row, once | NVDA: the summary is new |
 | 8 | Tab, then Alt+R | Back in the list: "Results list", your row, once | The same, with the summary | As step 7 |
 | 9 | Tab, Tab (to Go to Message), Shift+Tab, Shift+Tab | Each control once; back in the list, your row once | The same | The same |
@@ -53,10 +53,32 @@ such as "Build, Claude, yesterday 10:42: ...the database migration ran...".
 
 - Any row read twice, or not read, and the count of runs it happened in.
 - Any "not selected", "blank" or "unknown".
-- Whether NVDA speaks the summary on arriving (steps 1, 5, 7). If it's too much to hear each time,
+- Whether NVDA speaks the summary on arriving (steps 1, 7, 8, 13). If it's too much to hear each time,
   that's a question for the owner: the description could be dropped, as the Searched box has it.
 
-## Not run
+## Run in the test VM
 
-Nothing above has been run under JAWS or NVDA yet: the test VM was busy. The control's tests and
-Orca's steps for this dialog run on CI for pull request #937; see its checks for their results.
+Run in the test VM on 2026-12-18 with NVDA and JAWS (40-minute mode). The app ran from source on the
+visual probe's made-up chats (`nvda_speech.py serve`), for this pull request and for main before it.
+Every step was pressed as real keys, with nothing brought to the front between keys.
+
+- **NVDA**: 3 runs of each build. Every step said the same in every run, except step 12 on main,
+  where the window title and "No messages contain ..." came in either order. The table above is what
+  was said.
+- **JAWS**: 4 full runs of each build, 2 more of the first 22 steps on this pull request, and the
+  open, Down and Enter steps 5 more times on this pull request and 6 more on main.
+  - Steps 1 to 9 and 11 to 14 said the same in every run, apart from "Searching N sessions"
+    coming before or after the dialog.
+  - Step 10 varied on both builds. Usually JAWS said the session list, then "Loaded ...", then the
+    message. Sometimes it said the message list, then "Loaded ...", then the message list again (2
+    runs on this pull request, 1 on main). Once on main it skipped the session list.
+- **A native list**: a Windows Forms dialog of the same shape. Its list has the summary as its
+  description, followed by a read-only Searched box.
+  - NVDA read it the same way as this pull request's list: "Results: list", the summary, the row.
+  - JAWS didn't read the description either. JAWS read that dialog's Searched box text, where in The
+    Chat Place it says only "Contains text".
+
+Tab and Shift+Tab went Results, Searched, Go to Message, Close and back, with nothing skipped. A
+letter in the list moved to the next row starting with it, under both screen readers. Not run: the
+steps with a backup of real chats, and the steps on a Mac or Linux. Orca's steps for this dialog run
+on CI.
