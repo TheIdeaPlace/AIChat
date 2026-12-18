@@ -68,6 +68,10 @@ class CodexConnectionFailure(CodexRpcError):
 
 #: One Codex message, at most; longer is refused before anything is sent.
 MAX_MESSAGE_CHARS = 32_000
+#: How long The Chat Place waits for Codex to answer a request, Stop's
+#: turn/interrupt included, before treating it as unanswered. Also how long
+#: after a Stop Codex may take to end the turn before that's said (#915).
+REQUEST_SECONDS = 20.0
 
 #: Every source a chat can come from, for thread/list (it defaults to
 #: interactive sources only).
@@ -328,7 +332,7 @@ class ReadOnlyCodexConnection:
     MAX_PENDING = 32
     MAX_EVENTS = 32
 
-    def __init__(self, executable=None, *, timeout=20.0, start=None, initialize=True,
+    def __init__(self, executable=None, *, timeout=REQUEST_SECONDS, start=None, initialize=True,
                  receive_events=False, receive_requests=False):
         if timeout <= 0:
             raise ValueError("Codex request timeout must be positive")

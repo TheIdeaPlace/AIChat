@@ -61,7 +61,7 @@ _SPOKEN = re.compile(r"SPEECH OUTPUT: '(.*?)'(?:[ \t][^\n]*)?(?:\n(?=\d\d:\d\d:\
 #: Orca echoing a key you pressed: not what the app said.
 _KEY_ECHO = {"tab", "escape", "return", "enter", "down", "up", "left", "right", "space",
              "left control", "right control", "left alt", "right alt", "left shift",
-             "right shift", "f1", "f10", "home", "end"}
+             "right shift", "f1", "f5", "f10", "home", "end"}
 #: Quiet this long after a key, and its speech is taken as finished.
 SETTLE = 1.2
 #: The longest a step waits for what it expects to be said.
@@ -860,6 +860,18 @@ STEPS = [
     # Back on the row it left, which Orca 46 reads without the list's name.
     Step("Chat Permissions closed, back in the messages", ["Escape"],
          expect=[f"{COPILOT_TITLE} — The Chat Place", "What changed"]),
+    # F5 (#908): with a filter on, the filter's line with one total, then how
+    # many of the chats shown need you and are working; nothing about every
+    # chat or what's left out. Without one, every chat's counts, as ever.
+    Step("F5 with a filter on", ["F5"], trigger="filter-needs", after_trigger=True,
+         expect_dbus=["Showing needs you:", "you, 0 working."],
+         refuse=["archived or hidden not shown", "sessions:"]),
+    Step("F5 with no filter", ["F5"], trigger="filter-clear", after_trigger=True,
+         expect_dbus=["sessions:", "working."], refuse=["Showing"]),
+    Step("Members from an agent's own chat", [], trigger="agent-members-own",
+         expect=["Members: Uploader fix", "The whole conversation: Uploader fix"]),
+    Step("Enter returns to the whole conversation", ["Return"],
+         expect=["Messages in Uploader fix"]),
 ]
 
 #: The question "question" asks (STEPS above).
@@ -1215,8 +1227,20 @@ def suggestion_done(frame) -> None:
     frame.chat_list.SetFocus()
 
 
+def filter_needs(frame, on: bool) -> None:
+    """The list narrowed to chats that need you (on), or every chat but
+    archived and hidden (off), as Filter Sessions and Clear Filter leave it,
+    without saying anything: the step's F5 says it (#908)."""
+    from thechatplace import session_filter as sf
+    frame._apply_filter(sf.DEFAULT.with_cleared(sf.STATUS, {"working", "idle"}) if on
+                        else sf.DEFAULT)
+
+
 #: What each step's trigger does in ``serve`` (Step.trigger).
 TRIGGERS = {
+    "filter-needs": lambda frame, env: filter_needs(frame, True),
+    "filter-clear": lambda frame, env: filter_needs(frame, False),
+    "agent-members-own": lambda frame, env: _codex_dialog("d_agent_members_own", frame, env),
     "suggestion": lambda frame, env: suggestion(frame),
     "suggestion-done": lambda frame, env: suggestion_done(frame),
     'local-file-links': lambda frame, env: _codex_dialog('d_local_file_links', frame, env),

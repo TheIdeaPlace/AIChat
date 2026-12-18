@@ -67,7 +67,7 @@ from ..claude_cli import (DEFAULT_PERMISSION_MODE, EFFORT_NOTE, EFFORTS, FILE_ED
                           TurnRunner, allow_response, answer_questions_response,
                           build_fork_command, build_new_command, build_resume_command,
                           SESSION_INJECTED_PREFIXES, STRIPPED_VARS, child_environment,
-                          deny_response, plan_held_response,
+                          deny_response, plan_held_response, is_stopped,
                           fetch_chat_choices, fetch_commands, usable_commands,
                           describe_elapsed, effort_label, mode_label, model_label,
                           model_matches, model_spoken, models_for, new_session_id,
@@ -97,7 +97,7 @@ from ..links import claude_link
 from ..titles import MAX_TITLE, TitleStore, clean_title
 from ..sessions import (FIELD_ACTIVITY, FIELD_LAST_MESSAGE, FIELD_STARTED, IDLE,
                         NEEDS_YOU, OWN, SORT_ORDERS,
-                        SORT_SPOKEN,
+                        SORT_SPOKEN, STOPPED_DETAIL,
                         WORKING, STATUS_UNAVAILABLE,
                         SessionInfo, field_short_name, end_sentence, LISTED_PROVIDERS, RUNTIME_PROVIDERS, home_app,
                         sort_sessions, state_with_detail)
@@ -375,6 +375,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._codex_policy_pending = set()
         self._codex_delayed_updates = {}
         self._codex_finished = set()
+        # A Stop Codex hasn't confirmed yet (#915): its check, by chat.
+        self._codex_stop_watch = {}
         # Codex chats Delete Session Permanently is waiting on (#634): sends
         # and a second delete are refused until Codex answers.
         self._codex_deleting = set()
@@ -1527,6 +1529,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         keep_order = (not resort and not first
                       and wx.Window.FindFocus() is self.session_list)
         shown = self._in_current_view(snap.sessions)
+        in_view = list(shown)  # the filter's own rows, for the counts F5 says (#908)
         if keep_order:
             # A session leaving the view (it stopped needing you) stays while
             # you're on it, so the row under you doesn't change; F5 or leaving
@@ -1586,14 +1589,21 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 self._open = current
                 self._update_heading()
         if first or force:
-            current = [s for s in snap.sessions if not s.archived and not s.hidden]
-            waiting = sum(1 for s in current if s.state == NEEDS_YOU)
-            working = sum(1 for s in current if s.state == WORKING)
-            text = announce.session_counts(len(current), waiting, working)
             flt = self._current_filter()
             if not flt.is_default or self._session_search:
-                text += " " + sf.said(flt, sf.Context(snap.sessions, self._group_names()),
-                                      len(shown), matching=self._session_search)
+                # Every count is about the chats the list shows (#908): the
+                # filter's line, with one total, then how many of those need
+                # you and are working.
+                text = (sf.said(flt, sf.Context(snap.sessions, self._group_names()),
+                                len(in_view), matching=self._session_search, brief=True)
+                        + " " + announce.state_counts(
+                            sum(1 for s in in_view if s.state == NEEDS_YOU),
+                            sum(1 for s in in_view if s.state == WORKING)))
+            else:
+                current = [s for s in snap.sessions if not s.archived and not s.hidden]
+                waiting = sum(1 for s in current if s.state == NEEDS_YOU)
+                working = sum(1 for s in current if s.state == WORKING)
+                text = announce.session_counts(len(current), waiting, working)
             if snap.unreadable_files:
                 text += (" Couldn't read "
                          f"{announce.counted(snap.unreadable_files, 'session file')}.")
@@ -3112,7 +3122,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                     "in Claude's settings).")
         if self._announce_load:
             self._announce_load = False
-            self._feedback(f"Loaded {info.title}. {line}")
+            where = self._agent_own_chat_sentence(info)
+            self._feedback((where + " " if where else "") + f"Loaded {info.title}. {line}")
         if list(self.chat_list.GetStrings()) == [line]:
             return  # already showing it: don't make the reader re-read every tick
         self.chat_list.Set([line])
@@ -3248,7 +3259,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             count = sum(1 for m in self._visible_messages() if m.kind not in TAIL_KINDS)
             if self._announce_load:
                 self._announce_load = False
-                self._feedback(f"Loaded {self._open.title}, {count} "
+                where = self._agent_own_chat_sentence(self._open)
+                self._feedback((where + " " if where else "") + f"Loaded {self._open.title}, {count} "
                                f"message{'s' if count != 1 else ''}.{note}")
             return
         fresh_compactions = [m for m in messages if m.key not in before_keys and m.kind == COMPACTION]
@@ -4035,6 +4047,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 api_spent=api_spent, api_cost=api_cost, waits=waits)
         except Exception as exc:  # noqa: BLE001 - a dialog that says so, not a traceback
             lines = [f"Error: couldn't list this session's properties ({exc})"]
+        membership = self._agent_membership(info)
+        if membership is not None:
+            # With what kind of chat it is, not after everything else (#885).
+            conversation, member = membership
+            after = next((i + 1 for i, line in enumerate(lines) if line.startswith("Kind: ")),
+                         len(lines))
+            lines.insert(after, f"Agent conversation: {conversation.title}, as {member.name}.")
         lines = properties.with_branch_facts(lines, branch_facts)
         self._show_properties(f"Properties of {info.title or 'Untitled session'}", lines,
                               returning_to, codex_info=info if info.provider in ('codex', 'codex-api') else None)
@@ -5042,10 +5061,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 self.session_list.SetSelection(row)
 
     def _sound_claude_turn_end(self, session_id, event, denials, runner, prompt, command_result,
-                               quiet=False):
-        """Mirrors what the turn's end says, and ``_notify_turn_end``'s reasons (#250)."""
+                               quiet=False, stopped=False):
+        """Mirrors what the turn's end says, and ``_notify_turn_end``'s reasons (#250).
+        ``stopped``: the turn's end is the Stop you asked for (#915); a reply
+        or a failure that came as Stop was pressed sounds as what it is."""
         key = self._own_key(session_id)
-        if runner is not None and runner.cancelled:
+        if stopped:
             self._sound(sound_events.STOPPED, key)
         elif event.kind == "failed" or event.is_error:
             self._sound(sound_events.FAILED, key)
@@ -5419,10 +5440,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         chat to change, when it isn't the selected one ("Use usage
         credits?" offers it for the chat it's about, #722)."""
         selected = info if info is not None else self._selected_session()
-        if selected is not None and selected.provider in ('codex', 'codex-api'):
+        selected = self._agent_setting_target(selected, "model")
+        if selected is None:
+            return
+        if selected.provider in ('codex', 'codex-api'):
             self._change_codex_settings(selected, 'model')
             return
-        if selected is not None and selected.provider == "copilot":
+        if selected.provider == "copilot":
             self._change_copilot_model(selected)
             return
         found = self._own_for_setting("model", selected)
@@ -5611,11 +5635,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
     def on_change_effort(self):
         """Chat, Chat Settings, Change Effort (#189): how hard Claude thinks in this
         session's next turns, given as ``--effort`` on every turn."""
-        selected = self._selected_session()
-        if selected is not None and selected.provider in ('codex', 'codex-api'):
+        selected = self._agent_setting_target(self._selected_session(), "effort")
+        if selected is None:
+            return
+        if selected.provider in ('codex', 'codex-api'):
             self._change_codex_settings(selected, 'effort')
             return
-        found = self._own_for_setting("effort")
+        found = self._own_for_setting("effort", selected)
         if found is None:
             return
         info, own = found
@@ -5682,9 +5708,18 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
 
     def on_turn_status(self, _event=None):
         """How long the running turn has taken, and what it is doing."""
+        prefix = self._agent_own_chat_sentence(self._open)
+
+        def feedback(text):
+            self._feedback((prefix + " " if prefix else "") + text)
+
         info = self._open
         if info is not None and info.provider == AGENTS:
-            self._feedback(self._agent_status_text(info))
+            feedback(self._agent_status_text(info))
+            return
+        if (prefix and info.provider in RUNTIME_PROVIDERS and not self._can_edit(info)):
+            feedback(f"{info.title}: {provider_name(info.provider)} isn't available here now, "
+                     "so this chat is read-only.")
             return
         if info is not None and info.provider in RUNTIME_PROVIDERS and self._can_edit(info):
             state = self._codex_states.get(info.key)
@@ -5692,7 +5727,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             working = state is not None and state.outcome == 'inProgress'
             if self._chat_tasks and (working or tasklist.is_current(self._chat_tasks, self._chat_turns)):
                 text += ' ' + tasklist.progress(self._chat_tasks, working)
-            self._feedback(f"{info.title}: {text}")
+            feedback(f"{info.title}: {text}")
             return
         if info is not None and info.provider != "claude" and not self._require_capability("send", info):
             return
@@ -5703,23 +5738,23 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         tasks = f" {progress}" if progress else ""
         if runner is not None and self._pending.get(info.cli_session_id):
             request = self._pending[info.cli_session_id][0]
-            self._feedback(f"{info.title} is waiting for you: "
-                           f"{answer_words(request.summary())}{tasks}")
+            feedback(f"{info.title} is waiting for you: "
+                     f"{answer_words(request.summary())}{tasks}")
             return
         if runner is not None and getattr(runner, "waiting_on_background", False):
-            self._feedback(f"{info.title}: Claude answered. "
+            feedback(f"{info.title}: Claude answered. "
                            f"{announce.background_text(runner.background_tasks)} "
                            f"The turn has run for {describe_elapsed(runner.elapsed())}; "
                            f"Claude carries on when the work finishes.{tasks}")
             return
         if runner is not None and self._online_only(runner):
             # Kept open only to stay online for Remote Control (#118).
-            self._feedback(f"{info.title}: Claude answered. {self._waits_words(runner)} "
+            feedback(f"{info.title}: Claude answered. {self._waits_words(runner)} "
                            f"What you send here goes to Claude now too.{tasks}")
             return
         if runner is not None and getattr(runner, "waiting_for_waits", False):
             # Kept open for Claude's checks for later (#749).
-            self._feedback(f"{info.title}: Claude answered. {self._waits_words(runner)} "
+            feedback(f"{info.title}: Claude answered. {self._waits_words(runner)} "
                            "The chat stays open for it, and what you send goes to Claude "
                            f"now.{tasks}")
             return
@@ -5727,7 +5762,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             count = len(self._queued.get(info.cli_session_id, []))
             waiting = f"{self._queued_words(count)} " if count else ""
             waiting += self._steering_words(len(getattr(runner, "steering", ())))
-            self._feedback(f"{info.title}: {waiting}Claude has been working for "
+            feedback(f"{info.title}: {waiting}Claude has been working for "
                            f"{describe_elapsed(runner.elapsed())}, last {runner.last_activity}."
                            f"{self._retry_words(runner)}{tasks}")
             return
@@ -5741,7 +5776,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             if working or tasklist.is_current(self._chat_tasks, self._chat_turns):
                 loaded = f" {info.title}: {tasklist.progress(self._chat_tasks, working)}"
         if not self._runners:
-            self._feedback(f"No turns are running.{loaded}")
+            feedback(f"No turns are running.{loaded}")
             return
         parts, kept, online = [], [], []
         for session_id, other in self._runners.items():
@@ -5765,7 +5800,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             said.append("Waiting for checks Claude set: " + "; ".join(kept) + ".")
         if online:
             said.append("Online for Remote Control: " + "; ".join(online) + ".")
-        self._feedback(" ".join(said) + loaded)
+        feedback(" ".join(said) + loaded)
 
     # ------------------------------------------- answering Claude (#187, #188)
 
@@ -7361,25 +7396,36 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 note = announce.untaken_text(title, [kind for kind, _text in untaken],
                                              sure=bool(getattr(runner, "untaken_sure",
                                                                getattr(runner, "echoes", True))))
-                # Said after the turn's own ending ("…: the turn failed.
-                # Stopped."), which interrupts and would otherwise cut it
+                # Said after the turn's own ending ("…: stopped."), which
+                # interrupts and would otherwise cut it
                 # off; and the last announcement then, so Repeat brings it
                 # back (#663 review 5).
                 wx.CallAfter(self._say_untaken, note)
             queued = self._take_queued(session_id, sending=True)
             if queued and is_open:
                 self._rebuild_chat_list()  # sent, or given back: no longer queued
-            state, detail = self._turn_end_state(session_id, event, denials)
+            # A turn you stopped (#915): Stop, or Chat Options taking a
+            # folder away, ended it, not a failure. Only the event a cancel
+            # makes counts: a turn that ended some other way as Stop was
+            # pressed (its reply, or an error) is said as it ended.
+            stopped = runner is not None and runner.cancelled and is_stopped(event)
+            state, detail = self._turn_end_state(session_id, event, denials, stopped=stopped)
             # A chat only kept open, idle, that went offline (its time was
             # up, Remote Control was turned off, Stop): nothing happened in
             # it, so it isn't unread, and its last activity is its reply's.
             self._going_offline.discard(session_id)
             idle_end = self._idle_end(event, denials)
-            if idle_end:
-                self._store_write(self.store.update, session_id, state=state, detail=detail)
+            # When it was stopped, so a turn run elsewhere after it clears
+            # the row's "stopped" (providers/claude.py).
+            stopped_ms = int(time.time() * 1000) if detail == STOPPED_DETAIL else 0
+            if idle_end or stopped:
+                # Stopped, it stays where it was in the list (#915): you
+                # were there, and nothing new needs you in it.
+                self._store_write(self.store.update, session_id, state=state, detail=detail,
+                                  stopped_ms=stopped_ms)
             else:
                 self._store_write(self.store.update, session_id, state=state, detail=detail,
-                                  unread=not is_open,
+                                  unread=not is_open, stopped_ms=stopped_ms,
                                   last_activity_ms=int(time.time() * 1000))
             # What it cost, as its reply's last line (#692), before the chat
             # is read again below.
@@ -7407,11 +7453,16 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             if not idle_end:
                 # Offline with no turn running: no turn's end to sound.
                 self._sound_claude_turn_end(session_id, event, denials, runner, prompt,
-                                            command_result, quiet)
+                                            command_result, quiet, stopped=stopped)
             if not quiet:
-                self._notify_turn_end(session_id, title, event, denials, detail,
-                                      stopped=runner is not None and runner.cancelled,
-                                      lost=lost)
+                # No notice for what you stopped, or for a reply that came as
+                # you pressed Stop; a failure that came then is still news
+                # (#915).
+                failed = event.kind == "failed" or event.is_error
+                self._notify_turn_end(
+                    session_id, title, event, denials, detail,
+                    stopped=stopped or (runner is not None and runner.cancelled and not failed),
+                    lost=lost)
             if quiet:
                 pass  # the agent conversation says what happened (#248)
             elif command_result:
@@ -7444,8 +7495,15 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 if lost:
                     spoken, lost_said = announce.then(spoken, lost), True
                 self._say(spoken, interrupt=False, about=session_id)
+            elif stopped:
+                # You asked for it (#915): said as stopped, not failed, with
+                # what it cost (#663).
+                spoken = self._with_cost(announce.stopped_text(title), cost)
+                if lost:
+                    spoken, lost_said = announce.then(spoken, lost), True
+                self._say_turn_end(spoken, cost, title, session_id)
             elif event.kind == "failed" or event.is_error:
-                # A Stop or a failure says what it cost too (#663).
+                # A failure says what it cost too (#663).
                 spoken = self._with_cost(
                     f"{title}: the turn failed. {usage.friendly_error(event.text)}", cost)
                 if lost:
@@ -7761,8 +7819,18 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._say(text + ".", interrupt=False)  # news, after the reply
         self.refresh_sessions()
 
-    def _turn_end_state(self, session_id: str, event: TurnEvent, denials) -> tuple:
-        """The state and detail a chat is left in when its turn ends."""
+    def _turn_end_state(self, session_id: str, event: TurnEvent, denials,
+                        stopped: bool = False) -> tuple:
+        """The state and detail a chat is left in when its turn ends.
+        ``stopped``: you stopped it (#915), so it's idle, "stopped", and not
+        waiting on you. Quitting with a turn running isn't that: the chat
+        says next time that it was stopped and needs you."""
+        if stopped:
+            # A problem Claude's answer already reported (refused tools, an
+            # error) while background work kept the turn open (#161) still
+            # needs you: Stop ended the work, not the problem.
+            said_problem = self._said_problems.pop(session_id, "")
+            return (NEEDS_YOU, said_problem) if said_problem else (IDLE, STOPPED_DETAIL)
         if event.kind == "failed" or event.is_error:
             state, detail = NEEDS_YOU, announce.status_text(event.text or "error", 120)
         elif denials:
@@ -8813,6 +8881,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         visible = self._visible_messages()
         row = self._row_of_message(match.index, match.message_key)
         where = f"Loaded {match.title}. " if loaded else ""
+        if loaded:
+            own_chat = self._agent_own_chat_sentence(self._open)  # as any load says (#885)
+            where = (own_chat + " " if own_chat else "") + where
         if row is None or row >= self.chat_list.GetCount():
             count = sum(1 for m in visible if m.kind not in TAIL_KINDS)
             self._feedback(f"{where}{count} message{('s' if count != 1 else '')}. The message found isn't in the list now; if it was a tool call, {key_name(your_key('Ctrl+T'))} shows them.")
