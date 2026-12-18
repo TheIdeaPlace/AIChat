@@ -1,0 +1,702 @@
+"""The one list control (ui/list_control.py, #876) in a real window: what it
+writes, where the focus stays, the chat a menu command acts on, held rows,
+announced changes, loading, and what Windows tells a screen reader (counted
+with win_events, as in the prototype's contract tests on #875). These build
+windows: CI or the test VM only. Menus are driven through the control's own
+handlers (wx's menu events, Windows' menu mode, PopupMenu)."""
+import sys
+import time
+
+import pytest
+
+wx = pytest.importorskip("wx")
+
+from markers import atk, msaa, voiceover  # noqa: E402
+from thechatplace import platform_paths  # noqa: E402
+from thechatplace.list_model import Landing, ListState, Row  # noqa: E402
+from thechatplace.ui.list_control import AccessibleList, Policy  # noqa: E402
+
+IS_WINDOWS = sys.platform == "win32"
+IS_MAC = sys.platform == "darwin"
+not_mac_menu_bar = pytest.mark.skipif(IS_MAC, reason="a Mac's menu bar isn't watched")
+
+
+def rows(*keys):
+    return [Row(k, k) for k in keys]
+
+
+def keys(lst):
+    return [r.key for r in lst.shown_rows()]
+
+
+def pump(seconds=0.25):
+    """Windows' messages (a WinEvent hook's included) and wx's pending calls,
+    with no main loop running."""
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if IS_WINDOWS:
+            import ctypes
+            from ctypes import wintypes
+            user32 = ctypes.WinDLL("user32")
+            message = wintypes.MSG()
+            while user32.PeekMessageW(ctypes.byref(message), None, 0, 0, 1):
+                user32.TranslateMessage(ctypes.byref(message))
+                user32.DispatchMessageW(ctypes.byref(message))
+        wx.GetApp().ProcessPendingEvents()
+        wx.YieldIfNeeded()
+        time.sleep(0.01)
+
+
+@pytest.fixture
+def make(app):
+    made = []
+
+    def build(policy=None, **kwargs):
+        frame = wx.Frame(None, size=(400, 300))
+        lst = AccessibleList(frame, ListState("Chats"), policy or Policy(), **kwargs)
+        sizer = wx.BoxSizer(wx.VERTICAL)
+        sizer.Add(lst.window, 1, wx.EXPAND)
+        frame.SetSizer(sizer)
+        frame.Show()
+        frame.Raise()
+        pump(0.3)
+        made.append(frame)
+        return lst
+    yield build
+    for frame in made:
+        if frame:
+            frame.Destroy()
+    pump(0.2)
+
+
+def move_to(lst, row):
+    """The user arrowing to ``row``."""
+    lb = lst.window
+    lb.SetSelection(row)
+    evt = wx.CommandEvent(wx.wxEVT_LISTBOX, lb.GetId())
+    evt.SetInt(row)
+    evt.SetEventObject(lb)
+    lb.GetEventHandler().ProcessEvent(evt)
+
+
+def on_row(lst, row):
+    """Focus in the list, on ``row``; skips where the window can't be in front."""
+    lst.focus()
+    move_to(lst, row)
+    pump(0.3)
+    if not (lst.has_focus() and lst.window.GetTopLevelParent().IsActive()):
+        pytest.skip("the window couldn't take the focus here")
+
+
+def menu_opened(lst):
+    lst._menu_opened(wx.MenuEvent(wx.wxEVT_MENU_OPEN))
+
+
+def menu_closed(lst):
+    lst._menu_closed(wx.MenuEvent(wx.wxEVT_MENU_CLOSE))
+
+
+def menu_mode(lst, on):
+    lst._menu_mode(on, lst.window.GetTopLevelParent().GetHandle())
+
+
+def recorder(lst):
+    import win_events
+    return win_events.Recorder(lambda: (lst.window.GetHandle(),))
+
+
+def focus_reports(heard):
+    return [child for event, child in heard if event == "focus" and child]
+
+
+def names(heard):
+    return [child for event, child in heard if event == "name"]
+
+
+# -- what it shows and where you stay ------------------------------------------------
+
+
+def test_rows_are_written_by_key_and_you_stay_on_yours(make):
+    lst = make()
+    lst.update(rows("a", "b", "c", "d"))
+    move_to(lst, 2)
+    lst.update(rows("x", "a", "c", "d"))     # one above goes, one above comes
+    assert keys(lst) == ["x", "a", "c", "d"] and lst.focused_key == "c"
+    lst.update(rows("x", "a", "d"))          # yours goes: its neighbour
+    assert lst.focused_key == "d"
+    lst.update(rows("x", "a", "d"), landing=Landing.on("a"))
+    assert lst.focused_key == "a" and lst.selected_key == "a"
+    assert lst.index_of("d") == 2 and lst.row("d").text == "d"
+
+
+def test_moves_are_told_once_by_key(make):
+    moved = []
+    lst = make(on_move=moved.append)
+    lst.update(rows("a", "b", "c"))
+    move_to(lst, 1)
+    lst.update(rows("a", "b", "c", "d"))     # nothing moved
+    lst.update(rows("a", "c", "d"))          # yours went
+    assert moved == ["a", "b", "c"]
+
+
+def test_enter_and_a_double_click_activate_by_key_but_not_an_inert_row(make):
+    activated = []
+    lst = make(on_activate=activated.append)
+    lst.update([Row("a", "a"), Row("none", "Nothing here", inert=True)])
+    move_to(lst, 0)
+    key = wx.KeyEvent(wx.wxEVT_KEY_DOWN)
+    key.SetKeyCode(wx.WXK_RETURN)
+    lst._backing._key(key)
+    move_to(lst, 1)
+    lst._backing._key(key)
+    lst.window.GetEventHandler().ProcessEvent(
+        wx.CommandEvent(wx.wxEVT_LISTBOX_DCLICK, lst.window.GetId()))
+    assert activated == ["a"]
+
+
+def test_update_is_for_the_windows_thread_and_post_is_for_any(make):
+    import threading
+    lst = make()
+    failed = []
+
+    def worker():
+        try:
+            lst.update(rows("a"))
+        except RuntimeError:
+            failed.append(True)
+        lst.post(rows("a", "b"))
+        lst.post(rows("a", "b", "c"), announce={"b"})
+    thread = threading.Thread(target=worker)
+    thread.start()
+    thread.join()
+    pump(0.2)
+    assert failed == [True] and keys(lst) == ["a", "b", "c"]
+
+
+def test_a_reload_is_busy_with_no_rows_and_any_update_ends_it(make):
+    lst = make()
+    lst.update(rows("a", "b"))
+    lst.set_busy("Loading…")
+    assert keys(lst) == [] and lst.state.busy_text == "Loading…"
+    assert lst._backing.description() == "Loading…"
+    lst.update([])
+    assert not lst.state.busy_text and keys(lst) == []
+    lst.set_busy("Loading…")
+    lst.update(rows("x", "y"))
+    assert keys(lst) == ["x", "y"] and lst.selected_key == "x"
+
+
+def test_the_list_is_named_by_its_label_and_never_its_state(make):
+    lst = make()
+    lst.set_description("2 working")
+    assert lst.window.GetName() == "Chats"
+    assert lst.state.description == "2 working"
+
+
+@pytest.mark.parametrize("n", [3000])
+def test_a_long_list_with_large_rows_updates_in_reasonable_time(make, n):
+    """R13: thousands of rows, a few kilobytes each. A routine refresh with
+    one row changed must not cost a rewrite of the list."""
+    lst = make()
+    big = "x" * 4000
+    first = [Row(i, f"{i} {big}") for i in range(n)]
+    lst.update(first)
+    move_to(lst, n // 2)
+    changed = list(first)
+    changed[10] = Row(10, f"10 changed {big}")
+    start = time.monotonic()
+    for _ in range(5):
+        lst.update(changed)
+        lst.update(first)
+    took = time.monotonic() - start
+    assert lst.focused_key == n // 2
+    assert took < 10, took
+
+
+# -- the chat a menu command acts on (Policy.menus) ----------------------------------
+
+
+def test_without_menus_the_command_key_is_the_row_you_are_on(make):
+    lst = make()
+    lst.update(rows("a", "b"))
+    move_to(lst, 1)
+    menu_opened(lst)
+    assert not lst.target.active and lst.command_key() == "b"
+
+
+def test_a_menu_bar_command_acts_on_the_chat_you_opened_the_menu_on(make, monkeypatch):
+    """#826 with live rows: Alt+V, your chat goes while the menu is open; the
+    row you're on is now another chat, and the command still acts on yours.
+    The tick after the command ends it."""
+    lst = make(Policy(menus=True))
+    lst.update(rows("a", "b", "c", "d"))
+    on_row(lst, 2)
+    assert lst.command_key() == "c"
+    monkeypatch.setattr(platform_paths, "in_menu_mode", lambda: True)
+    if IS_WINDOWS:
+        menu_mode(lst, True)          # Alt: the menu bar
+    else:
+        menu_opened(lst)              # no menu mode to read: the first drop-down
+    lst.update(rows("a", "b", "d"))
+    menu_opened(lst)                  # a drop-down opened after the rows moved
+    if IS_MAC:
+        return                        # a Mac's menu bar isn't watched
+    assert lst.focused_key != "c"
+    assert lst.command_key() == "c"
+    menu_closed(lst)
+    if not IS_WINDOWS:
+        menu_closed(lst)
+    monkeypatch.setattr(platform_paths, "in_menu_mode", lambda: False)
+    menu_mode(lst, False)
+    assert lst.command_key() == "c"   # the command runs now
+    lst._tick(None)
+    assert lst.command_key() == lst.focused_key and not lst.target.active
+
+
+@not_mac_menu_bar
+def test_a_dialog_the_command_opens_keeps_the_chat_it_acts_on(make):
+    """A command that asks first: the list loses the focus to the dialog,
+    your chat goes under it, and after the dialog the command still acts on
+    yours."""
+    lst = make(Policy(menus=True))
+    lst.update(rows("a", "b", "c", "d"))
+    on_row(lst, 1)
+    menu_opened(lst)                  # a menu item's shortcut key
+    frame = lst.window.GetTopLevelParent()
+    dialog = wx.Dialog(frame, title="Hide this chat?")
+    seen = []
+
+    def inside():
+        lst.update(rows("a", "c", "d"))
+        seen.append(lst.command_key())
+        wx.CallLater(300, dialog.EndModal, wx.ID_OK)  # ticks run meanwhile
+    wx.CallLater(300, inside)
+    dialog.ShowModal()
+    seen.append(lst.command_key())
+    dialog.Destroy()
+    menu_closed(lst)                  # the shortcut's menu-close, after its command
+    assert seen == ["b", "b"]
+    pump(0.4)
+    if lst.window.GetTopLevelParent().IsActive():
+        assert not lst.target.active
+
+
+def test_arrowing_ends_a_capture(make):
+    lst = make(Policy(menus=True))
+    lst.update(rows("a", "b", "c", "d"))
+    move_to(lst, 1)
+    menu_mode(lst, True)
+    menu_mode(lst, False)
+    if IS_WINDOWS:
+        assert lst.target.active and lst.command_key() == "b"
+    move_to(lst, 3)
+    assert not lst.target.active and lst.command_key() == "d"
+
+
+def test_a_context_menu_command_acts_on_the_chat_you_opened_it_on(make, monkeypatch):
+    lst = make(Policy(menus=True))
+    lst.update(rows("a", "b", "c", "d"))
+    on_row(lst, 1)
+    seen = []
+
+    def popup(_menu):
+        lst.update(rows("a", "c", "d"))  # "b" goes while the menu is up
+        seen.append((lst.focused_key, lst.command_key()))
+        return True
+    monkeypatch.setattr(lst.window, "PopupMenu", popup)
+    lst.popup_menu(wx.Menu())
+    assert len(seen) == 1 and seen[0][1] == "b" and seen[0][0] != "b"
+    assert not lst.target.active      # ended as PopupMenu returned
+
+
+def test_a_reload_during_a_menu_keeps_the_chat_a_command_acts_on(make):
+    """Emptying the list isn't arrowing."""
+    lst = make(Policy(menus=True))
+    lst.update(rows("a", "b", "c"))
+    move_to(lst, 1)
+    menu_mode(lst, True)
+    lst.set_busy("Loading…")
+    if IS_WINDOWS:
+        assert lst.target.active and lst.command_key() == "b"
+
+
+def test_a_list_in_a_modal_dialog_ends_its_capture(app):
+    """The list's own modal window isn't a dialog of the command's."""
+    dialog = wx.Dialog(None, title="Columns")
+    lst = AccessibleList(dialog, ListState("Columns"), Policy(menus=True))
+    sizer = wx.BoxSizer(wx.VERTICAL)
+    sizer.Add(lst.window, 1, wx.EXPAND)
+    dialog.SetSizer(sizer)
+    lst.update(rows("a", "b"))
+    ended = []
+
+    def inside():
+        menu_mode(lst, True)
+        menu_mode(lst, False)
+        lst._top.IsActive = lambda: True  # in front or not, on CI
+        lst._tick(None)
+        ended.append(not lst.target.active)
+        dialog.EndModal(wx.ID_OK)
+    wx.CallLater(300, inside)
+    dialog.ShowModal()
+    dialog.Destroy()
+    pump(0.1)
+    assert ended == [True]
+
+
+def test_the_menu_watch_ends_with_the_list(make):
+    lst = make(Policy(menus=True))
+    callback = lst._menu_mode
+    if IS_WINDOWS:
+        assert callback in platform_paths._menu_watchers
+    lst.window.GetTopLevelParent().Destroy()
+    pump(0.2)
+    assert callback not in platform_paths._menu_watchers
+    assert lst.update(rows("a")) is None and lst.focused_key is None
+
+
+# -- re-sorts ----------------------------------------------------------------------
+
+
+def test_a_re_sort_that_leaves_your_row_in_place_tells_nothing(make):
+    lst = make()
+    lst.update(rows("a", "b", "c", "d", "e"))
+    on_row(lst, 2)
+    if IS_WINDOWS:
+        with recorder(lst) as rec:
+            rec.take(None)
+            lst.update(rows("b", "a", "c", "e", "d"))
+            assert focus_reports(rec.take(None)) == []
+    else:
+        lst.update(rows("b", "a", "c", "e", "d"))
+    lb = lst.window
+    assert lst.focused_key == "c" and lb.GetSelection() == 2
+    assert [lb.GetString(i) for i in range(5)] == ["b", "a", "c", "e", "d"]
+
+
+@msaa
+def test_a_re_sort_that_moves_your_row_tells_once(make):
+    lst = make()
+    lst.update(rows("a", "b", "c", "d", "e"))
+    on_row(lst, 2)
+    with recorder(lst) as rec:
+        rec.take(None)
+        lst.update(rows("c", "a", "b", "d", "e"))
+        assert focus_reports(rec.take(None)) == [1]
+    assert lst.focused_key == "c"
+
+
+# -- held rows and announced changes (Windows' list box) ----------------------------
+
+
+@msaa
+def test_a_change_to_your_row_is_held_until_you_leave_it(make):
+    """While held, the row's name is its text as given (say-line is right);
+    once you leave it, the screen catches up."""
+    lst = make()
+    lst.update([Row("a", "a"), Row("c", "c, idle"), Row("d", "d")])
+    on_row(lst, 1)
+    acc = lst._backing.acc
+    with recorder(lst) as rec:
+        rec.take(None)
+        lst.update([Row("a", "a"), Row("c", "c, working"), Row("d", "d")])
+        assert rec.take(None) == []
+    assert lst.held == "c" and lst.window.GetString(1) == "c, idle"
+    assert acc.GetName(2)[1] == "c, working"
+    move_to(lst, 0)
+    pump(0.3)
+    assert lst.held is None and lst.window.GetString(1) == "c, working"
+
+
+@msaa
+def test_a_held_row_is_written_as_its_window_comes_back(make):
+    """A dialog over the list closed: the held row written before focus is back."""
+    lst = make()
+    lst.update(rows("a", "b"))
+    on_row(lst, 1)
+    lst.update([Row("a", "a"), Row("b", "b, new")])
+    assert lst.held == "b"
+    event = wx.ActivateEvent(wx.wxEVT_ACTIVATE, True)
+    lst._activated_window(event)
+    assert lst.held is None and lst.window.GetString(1) == "b, new"
+
+
+@msaa
+def test_a_menu_command_that_moves_a_held_row_writes_it_once(make):
+    """Your row's change is held, then a menu command moves the rows. The
+    command's own update writes your row, by key, at its new place, with its
+    new text, reported once."""
+    lst = make(Policy(menus=True))
+    lst.update(rows("a", "b", "c", "d", "e"))
+    on_row(lst, 2)
+    lst.update([Row(k, f"{k}, new" if k == "c" else k) for k in "abcde"])
+    assert lst.held == "c"
+    with recorder(lst) as rec:
+        rec.take(None)
+        menu_mode(lst, True)          # Alt+V
+        menu_mode(lst, False)         # a command chosen: the menu is over
+        lst.update([Row(k, f"{k}, new" if k == "c" else k) for k in "ace"])
+        assert lst.held is None and lst.window.GetString(1) == "c, new"
+        lst._tick(None)
+        assert focus_reports(rec.take(None)) == [2]
+    assert lst.focused_key == "c" and not lst.target.active
+
+
+@msaa
+def test_a_held_row_is_written_when_a_real_menu_ends_with_no_command(make):
+    lst = make(Policy(menus=True))
+    lst.update(rows("a", "b", "c"))
+    on_row(lst, 1)
+    lst.update([Row("a", "a"), Row("b", "b, new"), Row("c", "c")])
+    menu_mode(lst, True)
+    menu_mode(lst, False)
+    assert lst.held == "b"
+    lst._tick(None)
+    assert lst.held is None and lst.window.GetString(1) == "b, new"
+
+
+@msaa
+def test_a_shortcut_key_alone_doesnt_write_a_held_row(make):
+    lst = make(Policy(menus=True))
+    lst.update(rows("a", "b", "c"))
+    on_row(lst, 1)
+    lst.update([Row("a", "a"), Row("b", "b, new"), Row("c", "c")])
+    menu_opened(lst)
+    lst._tick(None)
+    assert lst.held == "b" and not lst.target.active
+
+
+@msaa
+def test_after_a_real_menu_only_the_first_update_writes_the_held_row(make):
+    lst = make(Policy(menus=True))
+    lst.update(rows("a", "b", "c"))
+    on_row(lst, 1)
+    lst.update([Row("a", "a"), Row("b", "b, 1"), Row("c", "c")])
+    menu_mode(lst, True)
+    menu_mode(lst, False)
+    lst.update([Row("a", "a"), Row("b", "b, 2"), Row("c", "c")])
+    assert lst.held is None and lst.window.GetString(1) == "b, 2"
+    lst.update([Row("a", "a"), Row("b", "b, 3"), Row("c", "c")])
+    assert lst.held == "b" and lst.window.GetString(1) == "b, 2"
+
+
+@msaa
+def test_a_context_menu_command_that_moves_a_held_row_writes_it_once(make, monkeypatch):
+    lst = make(Policy(menus=True))
+    lst.update(rows("a", "b", "c", "d", "e"))
+    on_row(lst, 2)
+    lst.update([Row(k, f"{k}, new" if k == "c" else k) for k in "abcde"])
+
+    def popup(_menu):
+        lst.update([Row(k, f"{k}, new" if k == "c" else k) for k in "acde"])
+        return True
+    monkeypatch.setattr(lst.window, "PopupMenu", popup)
+    with recorder(lst) as rec:
+        rec.take(None)
+        lst.popup_menu(wx.Menu())
+        assert focus_reports(rec.take(None)) == [2]
+    assert lst.held is None and lst.window.GetString(1) == "c, new"
+
+
+@msaa
+def test_an_announced_change_ends_a_hold_and_is_told_as_a_name_change(make):
+    lst = make()
+    lst.update([Row("a", "a"), Row("c", "c, needs you"), Row("d", "d")])
+    on_row(lst, 1)
+    lst.update([Row("a", "a"), Row("c", "c, idle"), Row("d", "d")])
+    assert lst.held == "c"
+    with recorder(lst) as rec:
+        rec.take(None)
+        lst.update([Row("a", "a"), Row("c", "c, needs you"), Row("d", "d")], announce={"c"})
+        heard = rec.take(None)
+    assert lst.held is None
+    assert names(heard) == [2], heard
+    assert focus_reports(heard) == [], heard
+
+
+@msaa
+def test_an_announced_rewrite_tells_its_name_once(make):
+    lst = make()
+    lst.update([Row("a", "a"), Row("c", "c, idle"), Row("d", "d")])
+    on_row(lst, 1)
+    acc = lst._backing.acc
+    with recorder(lst) as rec:
+        rec.take(None)
+        lst.update([Row("a", "a"), Row("c", "c, working"), Row("d", "d")], announce={"c"})
+        heard = rec.take(None)
+    assert lst.window.GetString(1) == "c, working"
+    assert acc.GetName(2)[1] == "c, working"
+    assert names(heard).count(2) == 1, heard
+    assert len(focus_reports(heard)) <= 1, heard
+
+
+# -- what a screen reader is told (Windows) -------------------------------------------
+
+
+@msaa
+def test_rows_are_child_ids_and_accfocus_answers_the_focused_row(make):
+    """bld05: accChild leaves rows as Windows' simple child ids; accFocus
+    answers the focused row as an object (#800)."""
+    import win_events
+    lst = make()
+    lst.update(rows("a", "b", "c"))
+    on_row(lst, 2)
+    acc = lst._backing.acc
+    assert acc.GetChild(3)[0] == wx.ACC_NOT_IMPLEMENTED
+    status, child, obj = acc.GetFocus()
+    assert status == wx.ACC_OK and child == 0 and obj is not None
+    assert win_events.acc_focus(lst.window.GetHandle()) == "object: c"
+    assert acc.GetName(0) == (wx.ACC_OK, "Chats")
+    assert acc.GetName(2) == (wx.ACC_OK, "b")
+    assert acc.GetName(4)[0] == wx.ACC_NOT_IMPLEMENTED  # past the end
+
+
+@msaa
+def test_your_row_going_reports_the_row_in_its_place_once(make):
+    """Your row went and the next took its place (the same child id): one
+    focus report, the list box's own, and what a screen reader asking about
+    it gets is the new row."""
+    import win_events
+    lst = make()
+    lst.update(rows("a", "b", "c", "d"))
+    on_row(lst, 2)
+    with recorder(lst) as rec:
+        rec.take(None)
+        lst.update(rows("a", "b", "d"))
+        heard = rec.take(None)
+    assert lst.focused_key == "d"
+    assert [c for e, c in heard if e == "focus"] == [3], heard
+    assert win_events.name_from_event(lst.window.GetHandle(), 3) == "d"
+
+
+@msaa
+def test_a_row_gone_above_yours_reports_your_new_place_once(make):
+    """P5: the caret stays on your row, and focus is reported once at its new
+    child id, so the next report isn't taken for a repeat."""
+    lst = make()
+    lst.update(rows("a", "b", "c", "d"))
+    on_row(lst, 2)
+    with recorder(lst) as rec:
+        rec.take(None)
+        lst.update(rows("b", "c", "d"))
+        heard = rec.take(None)
+    assert lst.focused_key == "c"
+    assert focus_reports(heard) == [2], heard
+    assert platform_paths.list_box_caret(lst.window.GetHandle()) == 1
+
+
+@msaa
+def test_busy_is_the_lists_state_and_no_row(make):
+    lst = make()
+    lst.update(rows("a"))
+    on_row(lst, 0)
+    acc = lst._backing.acc
+    with recorder(lst) as rec:
+        rec.take(None)
+        lst.set_busy("Reading…")
+        heard = rec.take(None)
+    assert focus_reports(heard) == [], heard
+    assert ("state", 0) in heard
+    status, state = acc.GetState(0)
+    assert status == wx.ACC_OK and state & 0x800  # busy
+    assert acc.GetDescription(0) == (wx.ACC_OK, "Reading…")
+    assert acc.GetName(1) == (wx.ACC_OK, "Reading…")  # the row Windows says is there
+
+
+@msaa
+def test_a_gone_list_answers_without_asking_its_window(make):
+    """A screen reader can hold a row after the dialog closed: it answers as
+    gone, and nothing raises."""
+    lst = make()
+    lst.update(rows("a", "b"))
+    on_row(lst, 1)
+    acc = lst._backing.acc
+    row = acc.GetFocus()[2]
+    lst.window.GetTopLevelParent().Destroy()
+    pump(0.2)
+    assert acc.dead
+    assert row.GetState(0) == (wx.ACC_OK, wx.ACC_STATE_SYSTEM_UNAVAILABLE)
+    assert row.GetName(0) == (wx.ACC_OK, "")
+    assert acc.GetFocus()[0] == wx.ACC_NOT_IMPLEMENTED
+    assert acc.GetName(1) == (wx.ACC_OK, "")
+
+
+# -- names on a Mac and Linux -----------------------------------------------------------
+
+
+@voiceover
+def test_voiceover_gets_the_label_and_the_description(make):
+    from thechatplace.ui import mac_a11y
+    lst = make()
+    lst.set_description("3 of 9")
+    assert mac_a11y.get_label(lst.window) == "Chats"
+    assert mac_a11y.get_help(lst.window) == "3 of 9"
+
+
+@atk
+def test_orca_gets_the_label_and_the_description(make):
+    from thechatplace.ui import gtk_a11y
+    lst = make()
+    lst.set_description("3 of 9")
+    assert gtk_a11y.get_label(lst.window) == "Chats"
+    assert gtk_a11y.get_description(lst.window) == "3 of 9"
+
+
+# -- the first list on it: Find in All Sessions' results -------------------------------
+
+
+def _results(n=3):
+    from thechatplace.search import Match, Results
+    matches = [Match(f"s{i}", f"Chat {i}", f"m{i}", "You", "", f"needle {i}", i)
+               for i in range(n)]
+    return Results("needle", matches, searched=4, total=4, sessions=n)
+
+
+def test_find_results_is_on_the_list_control(app):
+    from thechatplace.ui.dialogs import FindResultsDialog
+    frame = wx.Frame(None)
+    dialog = FindResultsDialog(frame, _results())
+    try:
+        assert dialog.list is dialog.results.window
+        assert dialog.list.GetName() == "Results"   # the label, never the summary (#797)
+        assert dialog.results.state.description == dialog.summary.GetValue()
+        assert list(dialog.list.GetStrings()) == ["Chat 0, You: needle 0",
+                                                  "Chat 1, You: needle 1",
+                                                  "Chat 2, You: needle 2"]
+        assert dialog.list.GetSelection() == 0
+        move_to(dialog.results, 2)
+        key = wx.KeyEvent(wx.wxEVT_KEY_DOWN)
+        key.SetKeyCode(wx.WXK_RETURN)
+        dialog.results._backing._key(key)
+        assert dialog.chosen.message_key == "m2" and dialog.GetReturnCode() == wx.ID_OK
+    finally:
+        dialog.Destroy()
+        frame.Destroy()
+        pump(0.1)
+
+
+@msaa
+def test_find_results_tells_a_screen_reader_its_label_and_summary(app):
+    from thechatplace.ui.dialogs import FindResultsDialog
+    frame = wx.Frame(None)
+    dialog = FindResultsDialog(frame, _results(1))
+    try:
+        acc = dialog.list.GetAccessible()
+        assert acc.GetName(0) == (wx.ACC_OK, "Results")
+        assert acc.GetDescription(0) == (wx.ACC_OK, dialog.summary.GetValue())
+        assert acc.GetName(1) == (wx.ACC_OK, "Chat 0, You: needle 0")
+    finally:
+        dialog.Destroy()
+        frame.Destroy()
+        pump(0.1)
+
+
+@atk
+def test_orca_gets_a_rows_description_after_its_text(make):
+    from thechatplace.ui import gtk_a11y
+    lst = make()
+    lst.update([Row("a", "You: hi", description="sent, not in the chat yet"), Row("b", "b")])
+    move_to(lst, 0)
+    assert gtk_a11y.get_row_description(lst.window, 0) == "sent, not in the chat yet"
+    lst.update([Row("a", "You: hi"), Row("b", "b")])
+    assert gtk_a11y.get_row_description(lst.window, 0) == ""

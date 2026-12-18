@@ -1,0 +1,268 @@
+"""The MSAA accessible over the one list control's list box on Windows
+(``list_control``, dev-notes/list-control.md, #876). UI Automation reads a list
+box through its MSAA proxy, so this is what Narrator gets too.
+
+- ``ListAccessible``: the list's own name (its label), description, busy state
+  and empty text. Rows are Windows' own simple children (child ids): accChild
+  never hands out a row object (see ``GetChild``). accFocus answers the focused
+  row as an object of its own (``RowAccessible``), so a screen reader reads the
+  row after a menu closes (#800, #854), and a row's name is its text as last
+  given, so say-line is right while a change to the row you're on is held on
+  screen.
+- ``RowAccessible``: one row, found by key, what accFocus answers.
+
+This is the prototype's backing 2 ("the list box with rows as objects"), as
+approved by ear in bld05.
+
+Asked from another process the way JAWS and NVDA ask, every answer must be a
+string or a number: with None, wxPython can't build the answer and the screen
+reader gets an error (0x80010105) instead of the row. And an answer must never
+raise: the list box can be gone (its dialog closed) while a screen reader
+still holds a row, so every answer checks ``dead`` first.
+"""
+from __future__ import annotations
+
+from typing import Dict, Hashable, Optional
+
+import wx
+
+#: MSAA's busy state, which wx doesn't name.
+STATE_BUSY = getattr(wx, "ACC_STATE_SYSTEM_BUSY", 0x800)
+
+
+class ListAccessible(wx.Accessible):
+    """The list's accessible. ``backing`` (``list_control._ListBox``) supplies
+    the rows, the label and which row has focus."""
+
+    def __init__(self, window: wx.Window, backing):
+        super().__init__(window)
+        self._backing = backing
+        self._objects: Dict[Hashable, RowAccessible] = {}
+        #: The list box is gone: every answer says so, and asks nothing of it.
+        self.dead = False
+        #: After rows above yours went or came with no focus event from
+        #: Windows, the row the focus was reported on (0.6.7 P5), until the
+        #: focus leaves the list or the caret moves.
+        self.reported: Optional[int] = None
+
+    # -- the list -----------------------------------------------------------------
+
+    def _alive(self) -> bool:
+        return not self.dead and bool(self._backing.window)
+
+    def _has_focus(self) -> bool:
+        return self._alive() and wx.Window.FindFocus() is self._backing.window
+
+    def _empty(self) -> bool:
+        return not self._backing.rows
+
+    def _empty_row(self, child: int) -> bool:
+        """Child 1 of an empty list: Windows' list box reports focus on it, and
+        says it has focus, though it isn't there (#621, #648). It answers as a
+        list item named the list's busy or empty text."""
+        return child == 1 and self._empty()
+
+    def GetName(self, childId):
+        if self.dead:
+            return (wx.ACC_OK, "")
+        if not childId:
+            return (wx.ACC_OK, self._backing.state.label)
+        if self._empty_row(childId):
+            state = self._backing.state
+            return (wx.ACC_OK, state.busy_text or state.empty_text)
+        row = self._backing.row_at(childId - 1)
+        if row is not None:
+            # The row's text as last given: while a change to the row you're on
+            # is held on screen, say-line still gets it as it is now.
+            return (wx.ACC_OK, self._backing.given_text(row))
+        return (wx.ACC_NOT_IMPLEMENTED, "")
+
+    def GetDescription(self, childId):
+        if self.dead:
+            return (wx.ACC_NOT_IMPLEMENTED, "")
+        if not childId:
+            text = self._backing.description()
+            return (wx.ACC_OK, text) if text else (wx.ACC_NOT_IMPLEMENTED, "")
+        row = self._backing.row_at(childId - 1)
+        if row is not None and row.description:
+            return (wx.ACC_OK, row.description)
+        return (wx.ACC_NOT_IMPLEMENTED, "")
+
+    def GetRole(self, childId):
+        if not self.dead and self._empty_row(childId):
+            return (wx.ACC_OK, wx.ROLE_SYSTEM_LISTITEM)
+        return (wx.ACC_NOT_IMPLEMENTED, wx.ROLE_NONE)
+
+    def GetState(self, childId):
+        if self.dead:
+            return (wx.ACC_NOT_IMPLEMENTED, 0)
+        if self._empty_row(childId):
+            return (wx.ACC_OK, wx.ACC_STATE_SYSTEM_FOCUSED if self._has_focus() else 0)
+        if not childId and self._backing.state.busy_text:
+            state = wx.ACC_STATE_SYSTEM_FOCUSABLE | STATE_BUSY
+            if self._has_focus():
+                state |= wx.ACC_STATE_SYSTEM_FOCUSED
+            return (wx.ACC_OK, state)
+        return (wx.ACC_NOT_IMPLEMENTED, 0)
+
+    def GetLocation(self, elementId):
+        if not self.dead and self._empty_row(elementId) and self._alive():
+            return (wx.ACC_OK, self._backing.window.GetScreenRect())
+        return (wx.ACC_NOT_IMPLEMENTED, wx.Rect())
+
+    def GetChild(self, childId):
+        """Rows are Windows' own simple children (child ids), never objects
+        (bld05). A screen reader holding a row as an object of its own can't
+        tell a new row at the same child id from the one it holds: NVDA takes
+        a focus report on a reused child id as a repeat of the object it has,
+        unless what it holds is a simple child, "as a childID could be reused
+        if an element was deleted" (NVDA's IAccessible.isDuplicateIAccessibleEvent).
+        With row objects here, the row taking your row's place, and your row's
+        new child id after rows went above it, weren't read."""
+        return (wx.ACC_NOT_IMPLEMENTED, None)
+
+    def GetFocus(self):
+        """Who has focus, as accFocus answers it. wxPython takes (status,
+        child id, child accessible).
+
+        - The focused row, as an object of its own: a screen reader reads the
+          row after a menu closes (#800), without following a child id here to
+          the row the list box then reports again (answered as a child id,
+          NVDA read the row twice on arriving and after a dialog, bld05).
+        - An empty list: Windows' own answer (child 1, which ``_empty_row``
+          answers)."""
+        if not self._has_focus():
+            self.reported = None  # the focus left
+            return (wx.ACC_NOT_IMPLEMENTED, 0, None)
+        index = self._backing.focus_index()
+        if index is not None and not self._empty():
+            row = self._backing.row_at(index)
+            if row is not None:
+                return (wx.ACC_OK, 0, self.row_object(row.key))
+        if self.reported is not None and index == self.reported:
+            return (wx.ACC_OK, index + 1, None)
+        self.reported = None
+        return (wx.ACC_NOT_IMPLEMENTED, 0, None)
+
+    # -- rows as objects ------------------------------------------------------------
+
+    def row_object(self, key: Hashable) -> "RowAccessible":
+        found = self._objects.get(key)
+        if found is None:
+            found = self._objects[key] = RowAccessible(self, key)
+        return found
+
+    def renew(self, key: Hashable) -> None:
+        """The row for ``key`` was re-created (Windows' list box rewrites a row
+        by deleting and inserting it): the next question gets a new object, as
+        Windows' own list box gives a new row. Kept, NVDA took the rewritten
+        row for the one it had and said nothing (bld02, step 6). Not for an
+        announced rewrite, which keeps its object and is told as a name change
+        (a new one left NVDA's say-line reading "blank", bld03)."""
+        self._objects.pop(key, None)
+
+    def forget_rows(self, keys) -> None:
+        """Row objects for keys no longer shown are let go. One a screen
+        reader still holds answers as gone."""
+        keep = set(keys)
+        for key in [k for k in self._objects if k not in keep]:
+            del self._objects[key]
+
+
+class RowAccessible(wx.Accessible):
+    """One row, by key. Every answer looks the key up now, so it follows the
+    row wherever it is, and says unavailable once it's gone."""
+
+    def __init__(self, parent: ListAccessible, key: Hashable):
+        super().__init__(None)
+        self._parent = parent
+        self._key = key
+
+    def _index(self) -> Optional[int]:
+        if not self._parent._alive():
+            return None
+        return self._parent._backing.index_of(self._key)
+
+    def _row(self):
+        index = self._index()
+        return None if index is None else self._parent._backing.row_at(index)
+
+    def GetName(self, childId):
+        """The row's text as last given (see ``ListAccessible.GetName``)."""
+        row = self._row()
+        return (wx.ACC_OK, "" if row is None else self._parent._backing.given_text(row))
+
+    def GetDescription(self, childId):
+        row = self._row()
+        return (wx.ACC_OK, row.description if row is not None else "")
+
+    def GetRole(self, childId):
+        return (wx.ACC_OK, wx.ROLE_SYSTEM_LISTITEM)
+
+    def GetValue(self, childId):
+        """Empty, as Windows' list box answers for its rows."""
+        return (wx.ACC_OK, "")
+
+    def GetState(self, childId):
+        index = self._index()
+        if index is None:
+            return (wx.ACC_OK, wx.ACC_STATE_SYSTEM_UNAVAILABLE)
+        state = wx.ACC_STATE_SYSTEM_SELECTABLE | wx.ACC_STATE_SYSTEM_FOCUSABLE
+        backing = self._parent._backing
+        if backing.selected_index() == index:
+            state |= wx.ACC_STATE_SYSTEM_SELECTED
+        if backing.focus_index() == index and self._parent._has_focus():
+            state |= wx.ACC_STATE_SYSTEM_FOCUSED
+        if not backing.row_visible(index):
+            state |= wx.ACC_STATE_SYSTEM_INVISIBLE | wx.ACC_STATE_SYSTEM_OFFSCREEN
+        return (wx.ACC_OK, state)
+
+    def GetLocation(self, elementId):
+        index = self._index()
+        if index is None:
+            return (wx.ACC_FAIL, wx.Rect())
+        return (wx.ACC_OK, self._parent._backing.row_rect(index))
+
+    def GetParent(self):
+        return (wx.ACC_OK, self._parent)
+
+    def GetChildCount(self):
+        return (wx.ACC_OK, 0)
+
+    def GetChild(self, childId):
+        if not childId:
+            return (wx.ACC_OK, self)
+        return (wx.ACC_INVALID_ARG, None)
+
+    def GetDefaultAction(self, childId):
+        return (wx.ACC_OK, "Double Click")
+
+    def DoDefaultAction(self, childId):
+        if self._index() is None:
+            return wx.ACC_FAIL
+        backing = self._parent._backing
+        wx.CallAfter(backing.activate_if_alive)
+        return wx.ACC_OK
+
+    def GetFocus(self):
+        if self._parent._has_focus() and self._parent._backing.focus_index() == self._index():
+            return (wx.ACC_OK, 0, self)
+        return (wx.ACC_FALSE, 0, None)
+
+
+def install(window: wx.Window, backing) -> Optional[ListAccessible]:
+    """``window``'s ListAccessible, on Windows; None elsewhere, or where wx
+    has no accessibles."""
+    if wx.Platform != "__WXMSW__":
+        return None
+    try:
+        accessible = ListAccessible(window, backing)
+        window.SetAccessible(accessible)
+    except (NotImplementedError, AttributeError):
+        return None
+    # Kept alive, and where a11y's tie_label finds the list's name (#616).
+    window._hub_accessible = accessible
+    return accessible
+
+
+__all__ = ["ListAccessible", "RowAccessible", "install", "STATE_BUSY"]
