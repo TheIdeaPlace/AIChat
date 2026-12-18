@@ -451,36 +451,16 @@ class MuseProvider:
             return list(self._plan)
 
     def owned_state(self, record):
-        """The Status column for a chat started here, from The Chat Place's
-        own Muse host (reads; nothing is loaded or resumed). Muse's status
-        there is notLoaded, idle, running or needsInput: notLoaded means no
-        turn of it is running in this host, where chats started here run.
-        Unknown if Muse can't be asked.
-
-        Idle isn't the whole story (1.4.24): after a turn starts a workflow,
-        Muse calls the chat idle while its sub-agents work, and while they
-        wait for you, with their requests listed on this chat. So an idle
-        chat's pending requests are read (it is loaded here, so they can
-        exist), and one with background work is Working."""
+        """The Status column for a chat started here: what its last check
+        found (MuseOwnedChats.last_status), asking Muse Code nothing. The
+        monitor checks every chat with a turn running, and a send says
+        Working at once; asking each chat in turn on every refresh held up
+        the whole list, Claude's and Codex's rows included (#701). Not
+        checked since the app started, a chat is idle: its turns run only in
+        the app's own host. Unknown when that host isn't available."""
         if self._owned is None or not self._owned.available():
             return STATUS_UNAVAILABLE
-        try:
-            result = self._owned.execution.request("session/read", {
-                "sessionId": record.cli_session_id, "excludeItems": True},
-                limit=STATUS_OUTSIDE_SECONDS)  # not under the shared lock (#701)
-            status = self._owned._session(result, record.cli_session_id).get("status")
-            if status == "idle":
-                pending = self._owned.execution.request("approval/listPending",
-                                                        {"sessionId": record.cli_session_id})
-                if (isinstance(pending, dict)
-                        and (_request_array(pending, "approvals") or _request_array(pending, "userInputs"))):
-                    return NEEDS_YOU
-                if self._owned.has_background_work(record.cli_session_id):
-                    return WORKING
-        except Exception:  # noqa: BLE001 - the row says unknown rather than guess
-            return STATUS_UNAVAILABLE
-        return {"running": WORKING, "needsInput": NEEDS_YOU, "idle": IDLE,
-                "notLoaded": IDLE}.get(status, STATUS_UNAVAILABLE)
+        return self._owned.last_status(record.cli_session_id)
 
     def execution_available(self):
         return self._owned is not None and self._owned.available()
@@ -875,6 +855,30 @@ class MuseOwnedChats:
         # Chats whose last poll found a workflow still running: their turn
         # has ended, so Muse calls them idle (1.4.24), but they're working.
         self._background = set()
+        # Each chat's Status column, as its last check (or send) found it:
+        # the list reads this, never Muse Code, so a refresh doesn't wait on
+        # each chat in turn (#701).
+        self._statuses = {}
+
+    def last_status(self, native_id: str) -> str:
+        """The chat's Status as last found, without asking Muse Code. Not
+        checked since the app started, it's idle: its turns run only in the
+        app's own host, which started with no turn running."""
+        with self._lock:
+            return self._statuses.get(native_id, IDLE)
+
+    def _note_status(self, native_id: str, update: dict) -> None:
+        state = update.get("state")
+        if state == "unknown":
+            status = STATUS_UNAVAILABLE
+        elif state == "waiting":
+            status = NEEDS_YOU
+        elif state in ("running", "submitting", "cancelling") or update.get("background"):
+            status = WORKING
+        else:
+            status = IDLE
+        with self._lock:
+            self._statuses[native_id] = status
 
     def set_persistence(self, callback) -> None:
         if not callable(callback):
@@ -1166,6 +1170,7 @@ class MuseOwnedChats:
                 raise MuseSendUncertain()  # it went: what came of it isn't known
             command = {**command, "state": "running", "turn_id": result["turnId"]}
             self._in_flight[record.cli_session_id] = command
+            self._note_status(record.cli_session_id, {"state": "running"})  # the list says so at once
             # Muse Code confirmed it: a send, even if it can't be saved now.
             # Kept here, it's saved with the turn's next change; said as
             # uncertain, its text came back to be sent twice. Not saved,
@@ -1930,11 +1935,13 @@ class MuseOwnedChats:
                     self._background.discard(native_id)
                 if pending and state not in ("unknown", "cancelling"):
                     state = "waiting"
-                return {"state": state, "pending": pending, "background": background,
+                update = {"state": state, "pending": pending, "background": background,
                         "turn_id": result["session"].get("activeTurnId") or "",
                         "terminal": self._saved(record).get("terminal", "") if state == "idle" else "",
                         "failure": _failure_kind(result) if state == "idle" else "",
                         "notice": "" if state != "unknown" else "Muse Code's turn outcome is unknown. Refresh before sending again."}
+                self._note_status(native_id, update)
+                return update
         except Exception as error:
             with self._lock:
                 if self._in_flight.get(native_id) is before:
@@ -1945,6 +1952,7 @@ class MuseOwnedChats:
                         self._in_flight[native_id] = {**command, "state": "unknown"}
             notice = (str(error) if isinstance(error, MuseSaveError) else
                       "Muse Code execution is unavailable. Existing messages remain readable; try refreshing.")
+            self._note_status(native_id, {"state": "unknown"})
             return {"state": "unknown", "pending": (), "turn_id": "", "notice": notice}
 
     def _answers(self, approval: MuseApproval, answers: list) -> list:

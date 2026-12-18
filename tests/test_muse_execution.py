@@ -1440,9 +1440,10 @@ def test_status_reads_outside_the_lock_ask_for_the_longer_limit_through_any_wrap
     assert execution.limits[0] == STATUS_OUTSIDE_SECONDS
 
 
-def test_polling_and_the_status_column_read_a_chats_status_with_the_longer_limit():
-    """Reading the status of a long chat that isn't open may take a while;
-    neither read is under the shared lock (#701)."""
+def test_polling_reads_a_chats_status_with_the_longer_limit_and_the_list_reads_none():
+    """Reading the status of a long chat that isn't open may take a while,
+    so a poll's read isn't under the shared lock; the Status column reads
+    nothing at all, only what the last poll found (#701)."""
     from thechatplace.providers.muse import MuseProvider, STATUS_OUTSIDE_SECONDS
     execution = Limits()
     chats = MuseOwnedChats(execution)
@@ -1455,7 +1456,7 @@ def test_polling_and_the_status_column_read_a_chats_status_with_the_longer_limit
     provider._owned = chats
     execution.limits.clear()
     provider.owned_state(own)
-    assert execution.limits[0] == (True, STATUS_OUTSIDE_SECONDS)
+    assert execution.limits == []
 
 
 def test_prepare_hands_back_what_it_read_and_keeps_no_record_list(owned):

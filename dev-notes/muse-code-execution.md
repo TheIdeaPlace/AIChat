@@ -154,6 +154,14 @@ time limits, so a slow chat delays the others' next check, never the window.
 `tests/test_muse_monitor.py` drives it on a made-up clock, and has three
 chats waiting while the window's workers still take work.
 
+The Status column reads what the last check found (`MuseOwnedChats.
+last_status`), never Muse Code: `owned_state` used to read each chat's
+session and pending requests in turn on every refresh, and a slow or stuck
+Muse Code held up the whole list. A send says Working at once, each check
+records its state, and a chat not checked since the app started is Idle,
+as its turns run only in the app's own host. `tests/test_muse_status.py`
+has a Muse Code that never answers while the list still comes at once.
+
 ### Blockers found at the 2026-11-14 review, and how each was resolved
 
 - The execution host inherited the history-only request gate. Resolved:

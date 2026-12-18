@@ -1,10 +1,17 @@
 """The Status column for Muse Code chats.
 
 A chat started here runs in The Chat Place's own Muse host, which knows its
-state: Muse's session status there is notLoaded, idle, running or needsInput
-(installed 1.4.20). A chat started in Muse Code runs in another process,
-which this host can't see. Synthetic only.
+state. The list shows what the last check of the chat found (the monitor
+checks every chat with a turn running), and asks Muse Code nothing itself:
+asking each chat in turn, on every refresh, held up the whole list, Claude
+and Codex rows included (#701). A chat not checked since the app started has
+no turn running, as its turns run only in the app's own host. A chat started
+in Muse Code runs in another process, which this host can't see. Synthetic
+only.
 """
+import threading
+import time
+
 import pytest
 
 from test_muse_execution import NATIVE_ID, Execution, approval, owned, question, record, workflow_item  # noqa: F401
@@ -17,42 +24,86 @@ from thechatplace.session_controller import SessionController
 from thechatplace.sessions import IDLE, NEEDS_YOU, SORT_STATUS, STATUS_UNAVAILABLE, WORKING
 
 
-@pytest.mark.parametrize("status,state", [
-    ("running", WORKING), ("needsInput", NEEDS_YOU), ("idle", IDLE),
-    # Not loaded in the app's host: nothing of this chat is running here.
-    ("notLoaded", IDLE),
-])
-def test_a_chat_started_here_has_its_status_from_the_apps_own_host(owned, status, state):
-    own = record(owned)
-    owned.execution.session["status"] = status
+def provider_for(owned):
     provider = MuseProvider(connection=Connection(), execution=owned.execution)
-    assert provider.owned_state(own) == state
+    provider._owned = owned
+    return provider
 
 
-def test_reading_the_status_never_loads_or_resumes_the_chat(owned):
+def test_a_chat_started_here_shows_what_its_last_check_found(owned):
+    own = record(owned)
+    provider = provider_for(owned)
+    owned.send(own, "Synthetic question")
+    owned.poll(own)
+    assert provider.owned_state(own) == WORKING
+    owned.execution.complete("completed")
+    owned.poll(own)
+    assert provider.owned_state(own) == IDLE
+
+
+def test_reading_the_status_asks_muse_code_nothing(owned):
+    own = record(owned)
+    provider = provider_for(owned)
+    owned.poll(own)
+    owned.execution.messages.clear()
+    provider.owned_state(own)
+    assert owned.execution.messages == []
+
+
+def test_a_chat_not_checked_since_the_app_started_is_idle(owned):
     own = record(owned)
     owned.execution.messages.clear()
-    owned.execution.session["status"] = "notLoaded"
-    MuseProvider(connection=Connection(), execution=owned.execution).owned_state(own)
-    assert [m for m, _ in owned.execution.messages] == ["session/read"]
-    assert owned.execution.messages[0][1] == {"sessionId": NATIVE_ID, "excludeItems": True}
+    assert provider_for(owned).owned_state(own) == IDLE
+    assert owned.execution.messages == []
 
 
-def test_an_unreadable_status_stays_unavailable(owned):
+def test_a_chat_is_working_as_soon_as_a_message_goes(owned):
     own = record(owned)
+    provider = provider_for(owned)
+    owned.send(own, "Synthetic question")
+    assert provider.owned_state(own) == WORKING
+
+
+def test_a_check_that_failed_reads_as_unavailable(owned):
+    own = record(owned)
+    provider = provider_for(owned)
     owned.execution.error = ("session/read", MuseHistoryError("synthetic outage"))
-    assert MuseProvider(connection=Connection(), execution=owned.execution).owned_state(own) == STATUS_UNAVAILABLE
+    owned.poll(own)
+    assert provider.owned_state(own) == STATUS_UNAVAILABLE
 
 
 def test_the_list_shows_a_chat_started_heres_status_and_not_another_processes(owned):
     own = record(owned)
-    owned.execution.session["status"] = "running"
     history = Connection(pages=[{"sessions": [session(), session(sessionId="external-1")], "nextCursor": None}])
-    controller = SessionController([MuseProvider(connection=history, execution=owned.execution)])
+    provider = MuseProvider(connection=history, execution=owned.execution)
+    provider._owned = owned
+    owned.send(own, "Synthetic question")
+    owned.poll(own)
+    controller = SessionController([provider])
     snapshot = controller.collect(lambda: Snapshot(), SORT_STATUS, owned=[own])
     states = {info.cli_session_id: info.state for info in snapshot.sessions}
     assert states[NATIVE_ID] == WORKING
     assert states["external-1"] == STATUS_UNAVAILABLE  # another process: not seen from here
+
+
+def test_the_list_doesnt_wait_for_a_muse_code_that_doesnt_answer(owned):
+    """Muse Code's host stuck: the list (Claude's rows with it) still comes
+    straight away, showing what was last found."""
+    own = record(owned)
+    stuck = threading.Event()
+
+    def never(method, params, *, limit=None):
+        stuck.wait(10)
+        return {}
+    owned.execution.request = never
+    history = Connection(pages=[{"sessions": [session()], "nextCursor": None}])
+    controller = SessionController([MuseProvider(connection=history, execution=owned.execution)])
+    started = time.monotonic()
+    try:
+        controller.collect(lambda: Snapshot(), SORT_STATUS, owned=[own])
+        assert time.monotonic() - started < 2
+    finally:
+        stuck.set()
 
 
 @pytest.mark.parametrize("waiting", ["approval", "question"])
@@ -64,7 +115,9 @@ def test_an_idle_chat_with_a_sub_agent_waiting_needs_you(owned, waiting):
     raw = approval() if waiting == "approval" else question()
     raw["subagentOrigin"] = {"subagentId": "sub-1", "childSessionId": "child-1", "childRunId": "run-1"}
     setattr(owned.execution, "approvals" if waiting == "approval" else "questions", [raw])
-    assert MuseProvider(connection=Connection(), execution=owned.execution).owned_state(own) == NEEDS_YOU
+    provider = provider_for(owned)
+    owned.poll(own)
+    assert provider.owned_state(own) == NEEDS_YOU
 
 
 def test_an_idle_chat_with_background_work_is_working_until_it_ends(owned):
@@ -72,18 +125,9 @@ def test_an_idle_chat_with_background_work_is_working_until_it_ends(owned):
     owned.send(own, "Synthetic review request")
     owned.execution.items = [workflow_item("inProgress")]
     owned.execution.complete("completed")
-    provider = MuseProvider(connection=Connection(), execution=owned.execution)
-    provider._owned = owned
+    provider = provider_for(owned)
     owned.poll(own)
     assert provider.owned_state(own) == WORKING
     owned.execution.items = [workflow_item("completed", revision=5)]
     owned.poll(own)
     assert provider.owned_state(own) == IDLE
-
-
-def test_a_chat_not_loaded_here_is_idle_without_asking_for_requests(owned):
-    own = record(owned)
-    owned.execution.messages.clear()
-    owned.execution.session["status"] = "notLoaded"
-    assert MuseProvider(connection=Connection(), execution=owned.execution).owned_state(own) == IDLE
-    assert [m for m, _ in owned.execution.messages] == ["session/read"]
