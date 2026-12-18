@@ -2732,8 +2732,10 @@ class SettingsDialog(wx.Dialog):
         index %= self.book.GetPageCount()
         if (self.platform == "win32" and self.IsShown()
                 and self.book.GetSelection() != index
-                and wx.Window.FindFocus() is not self.book):
-            platform_paths.tab_strip_select(self.book.GetHandle(), index)
+                and wx.Window.FindFocus() is not self.book
+                # Only once the strip shows the new tab: on the old one, the
+                # old tab would be said first.
+                and platform_paths.tab_strip_select(self.book.GetHandle(), index)):
             self._focus(self.book)
         if self.book.GetSelection() != index:
             self.book.SetSelection(index)

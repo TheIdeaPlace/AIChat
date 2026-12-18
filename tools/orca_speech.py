@@ -222,7 +222,7 @@ STEPS = [
     Step("settings, Chats tab", ["ctrl+Tab", "ctrl+Tab"], expect=["Chats", "page tab"],
          expect_nvda=["Chats", "tab"],
          refuse=["unlabeled", "unlabelled", "Open full messages", "Show Express",
-                 "Speech tab"]),
+                 "Speech tab", "Speech page tab"]),
     Step("settings, recent folders", ["alt+f"], expect=["Recent folders New Session offers"]),
     Step("settings, history retention", ["alt+y"],
          expect=["History retention and kept copies"]),
@@ -230,7 +230,8 @@ STEPS = [
     # (#749) and how long a Remote Control chat stays online (#118) have no
     # access keys: Tab reaches them after Remote Control's check box.
     Step("settings, Claude tab", ["ctrl+Page_Down"], expect=["Claude", "page tab"],
-         expect_nvda=["Claude", "tab"], refuse=["Turn on Remote Control", "Chats tab"]),
+         expect_nvda=["Claude", "tab"],
+         refuse=["Turn on Remote Control", "Chats tab", "Chats page tab"]),
     Step("settings, chats kept open at once", ["Tab", "Tab"],
          expect=["Claude chats kept open at once"],
          refuse=["unlabeled", "unlabelled"]),
@@ -238,7 +239,8 @@ STEPS = [
          expect=["Hours a Remote Control chat stays online"],
          refuse=["unlabeled", "unlabelled"]),
     Step("settings, Updates tab", ["ctrl+6"], expect=["Updates", "page tab"],
-         expect_nvda=["Updates", "tab"], refuse=["Check for updates when", "Claude tab"]),
+         expect_nvda=["Updates", "tab"],
+         refuse=["Check for updates when", "Claude tab", "Claude page tab"]),
     # Its access key may also toggle it (GTK clicks a check box's mnemonic);
     # Escape below cancels Settings, so nothing is kept either way.
     Step("settings, startup update check", ["alt+d"],
