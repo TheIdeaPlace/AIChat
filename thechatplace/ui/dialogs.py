@@ -2354,7 +2354,13 @@ class SettingsDialog(wx.Dialog):
         mustn't pull it off where you've gone."""
         if not self or self._keyed or self.book.GetCurrentPage() is not self._start.GetParent():
             return
-        if wx.Window.FindFocus() is not self._start:
+        # Only where the toolkit put it: the dialog's own restore on
+        # activation, nothing, or the tab strip. A click that activated it
+        # on a setting stays there (#939's second review).
+        focus = wx.Window.FindFocus()
+        if focus is self._start:
+            return
+        if focus is None or focus is self.book or wx.GetTopLevelParent(focus) is not self:
             self._focus(self._start)
 
     def _on_activate(self, event):
@@ -2704,8 +2710,21 @@ class SettingsDialog(wx.Dialog):
     def show_page(self, index: int):
         """Show tab ``index`` (wrapping around) and go to it: to the tab
         itself, so a screen reader says which, or on a Mac, whose tab strip
-        takes no focus (#280), to its first control."""
+        takes no focus (#280), to its first control.
+
+        On Windows the tab strip takes focus before the page changes: wxMSW
+        gives the new page's first control focus when focus was inside the
+        old page, and NVDA read that control, a whole check box label at
+        times, before "Reading tab selected" (#939's second review). The
+        strip is set to the new tab first, so it's the new tab that's said
+        when focus lands. Not on Linux, where GTK leaves focus alone and
+        Orca would then say the old tab too."""
         index %= self.book.GetPageCount()
+        if (self.platform == "win32" and self.IsShown()
+                and self.book.GetSelection() != index
+                and wx.Window.FindFocus() is not self.book):
+            platform_paths.tab_strip_select(self.book.GetHandle(), index)
+            self._focus(self.book)
         if self.book.GetSelection() != index:
             self.book.SetSelection(index)
         if self.platform != "darwin":

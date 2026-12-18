@@ -204,12 +204,21 @@ STEPS = [
     Step("settings", ["ctrl+comma"], expect=["Settings", "Announcements", "Full"],
          refuse=["unlabeled", "unlabelled"]),
     Step("settings, tab", ["Tab"], expect=["Announce when any listed session", "check box"]),
+    # An access key reaches only the tab showing: Alt+U is Remote Control's,
+    # on Claude, so on Speech it does nothing, where Windows' dialog keys
+    # could find it on the hidden tab (#939's second review).
+    Step("settings, another tab's access key does nothing", ["alt+u"], expect=[],
+         refuse=["Remote Control"]),
     # Settings is in tabs: Ctrl+Tab (or Ctrl+Page Down, or Ctrl+1 to Ctrl+6)
     # goes to the next from anywhere, and lands on the tab itself, so it's
-    # said; an access key reaches only the tab showing.
+    # said. Not the new tab's first setting first, nor the old tab, which
+    # NVDA said on Windows before the tab strip took focus first (#939's
+    # second review): Reading's and Chats' first settings, and Speech's tab.
     # NVDA says a tab as "Chats tab, 3 of 6", where Orca says "page tab".
     Step("settings, Chats tab", ["ctrl+Tab", "ctrl+Tab"], expect=["Chats", "page tab"],
-         expect_nvda=["Chats", "tab"], refuse=["unlabeled", "unlabelled"]),
+         expect_nvda=["Chats", "tab"],
+         refuse=["unlabeled", "unlabelled", "Open full messages", "Show Express",
+                 "Speech tab"]),
     Step("settings, recent folders", ["alt+f"], expect=["Recent folders New Session offers"]),
     Step("settings, history retention", ["alt+y"],
          expect=["History retention and kept copies"]),
@@ -217,7 +226,7 @@ STEPS = [
     # (#749) and how long a Remote Control chat stays online (#118) have no
     # access keys: Tab reaches them after Remote Control's check box.
     Step("settings, Claude tab", ["ctrl+Page_Down"], expect=["Claude", "page tab"],
-         expect_nvda=["Claude", "tab"]),
+         expect_nvda=["Claude", "tab"], refuse=["Turn on Remote Control", "Chats tab"]),
     Step("settings, chats kept open at once", ["Tab", "Tab"],
          expect=["Claude chats kept open at once"],
          refuse=["unlabeled", "unlabelled"]),
@@ -225,7 +234,7 @@ STEPS = [
          expect=["Hours a Remote Control chat stays online"],
          refuse=["unlabeled", "unlabelled"]),
     Step("settings, Updates tab", ["ctrl+6"], expect=["Updates", "page tab"],
-         expect_nvda=["Updates", "tab"]),
+         expect_nvda=["Updates", "tab"], refuse=["Check for updates when", "Claude tab"]),
     # Its access key may also toggle it (GTK clicks a check box's mnemonic);
     # Escape below cancels Settings, so nothing is kept either way.
     Step("settings, startup update check", ["alt+d"],

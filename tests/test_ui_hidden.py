@@ -2257,12 +2257,85 @@ def test_settings_starting_focus_waits_for_no_one_who_has_moved(frame):
     try:
         assert dialog.focus_asked is dialog.level
         dialog.focus_asked = None
+        # A plain Tab on the same tab: the key alone holds it back.
+        _tab_key(dialog, wx.WXK_TAB, control=False)
+        dialog._settle_focus()  # what a late activation does
+        assert dialog.focus_asked is None and dialog.current_page() == "speech"
+    finally:
+        dialog.Destroy()
+    dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options())
+    try:
         dialog.platform = "win32"
         _tab_key(dialog, wx.WXK_TAB, command=True)  # Ctrl+Tab, to Reading
         asked = dialog.focus_asked
-        dialog._settle_focus()  # what a late activation does
+        dialog._settle_focus()
         assert dialog.focus_asked is asked and dialog.current_page() == "reading"
     finally:
+        dialog.Destroy()
+
+
+def test_settings_starting_focus_leaves_a_clicked_setting_alone(frame, monkeypatch):
+    """The activation's correction is only for where the toolkit put the
+    focus (nothing, the tab strip, or another window): a click that brought
+    Settings to the front on a setting stays there (#939's second review)."""
+    from thechatplace.ui.dialogs import SettingsDialog
+    dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options())
+    try:
+        focus = {"on": dialog.all_sessions}
+        monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: focus["on"]))
+        dialog.focus_asked = None
+        dialog._settle_focus()
+        assert dialog.focus_asked is None  # the clicked check box keeps it
+        for where in (None, dialog.book, frame):
+            focus["on"] = where
+            dialog.focus_asked = None
+            dialog._settle_focus()
+            assert dialog.focus_asked is dialog.level, where
+    finally:
+        monkeypatch.undo()  # before the dialog goes, so nothing is set on a dead one
+        dialog.Destroy()
+
+
+def test_settings_tab_keys_on_windows_take_the_tab_strip_first(frame, monkeypatch):
+    """On Windows the tab strip is set to the new tab and takes focus before
+    the page changes: wxMSW gives the new page's first control focus when
+    focus was in the old page, and NVDA read it before the tab (#939's
+    second review)."""
+    from thechatplace import platform_paths
+    from thechatplace.ui.dialogs import SettingsDialog
+    dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options(),
+                            clear_recent=lambda: None)
+    try:
+        done, focus = [], {"on": dialog.all_sessions}
+        monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: focus["on"]))
+        monkeypatch.setattr(dialog, "IsShown", lambda: True)
+        monkeypatch.setattr(platform_paths, "tab_strip_select",
+                            lambda hwnd, index: done.append(("strip", index)) or True)
+
+        def focus_on(window):
+            done.append(("focus", window))
+            focus["on"] = window
+        monkeypatch.setattr(dialog, "_focus", focus_on)
+        set_selection = dialog.book.SetSelection
+        monkeypatch.setattr(dialog.book, "SetSelection",
+                            lambda index: (done.append(("page", index)), set_selection(index))[1])
+        dialog.platform = "win32"
+        _tab_key(dialog, wx.WXK_TAB, command=True)  # Ctrl+Tab, from Speech
+        assert done == [("strip", 1), ("focus", dialog.book), ("page", 1),
+                        ("focus", dialog.book)]
+        assert dialog.current_page() == "reading"
+        done.clear()  # from the tab strip itself, nothing to move first
+        _tab_key(dialog, wx.WXK_TAB, command=True)
+        assert done == [("page", 2), ("focus", dialog.book)]
+        for platform in ("linux", "darwin"):
+            focus["on"] = dialog.express
+            done.clear()
+            dialog.platform = platform
+            _tab_key(dialog, wx.WXK_PAGEDOWN, control=False, command=True)
+            assert ("strip", 3) not in done and done[0][0] == "page"
+            dialog.show_page(2)
+    finally:
+        monkeypatch.undo()  # before the dialog goes, so nothing is set on a dead one
         dialog.Destroy()
 
 
@@ -2286,8 +2359,19 @@ def test_settings_access_keys_of_hidden_tabs_do_nothing_on_windows(frame):
         assert alt("u") and alt("l")  # Remote Control, Clear Recent Folders
         assert not alt("m")  # Read your own messages back, on Speech
         assert not alt("u", "linux") and not alt("u", "darwin")
+
+        def pressed(letter):
+            """Through the dialog's own key handler: True if the key went on
+            (skipped), False if it was dropped there."""
+            dialog.platform = "win32"
+            event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+            event.SetKeyCode(ord(letter.upper()))
+            event.SetAltDown(True)
+            dialog._on_char_hook(event)
+            return event.GetSkipped()
+        assert not pressed("u") and pressed("m")
         dialog.show_page(3)  # Claude
-        assert not alt("u")
+        assert not alt("u") and pressed("u")
     finally:
         dialog.Destroy()
 
@@ -12718,6 +12802,9 @@ def _settings_page_room(dialog) -> wx.Size:
     once the dialog shows, so there it's the tabs less their strip."""
     dialog.Layout()
     size = dialog.book.GetCurrentPage().GetSize()
+    if sys.platform in ("win32", "darwin"):
+        assert size.width > 50 and size.height > 50, size  # the page, never the code's sums
+        return size
     if size.width > 50 and size.height > 50:
         return size
     return wx.Size(dialog.book.GetSize().width - dialog._frame.width,
