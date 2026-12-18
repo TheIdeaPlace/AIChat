@@ -2077,7 +2077,7 @@ def test_settings_are_in_tabs_each_setting_on_its_own(frame):
             "chats": [dialog.express, dialog.express_count, dialog.recent_limit,
                       dialog.clear_recent_btn, dialog.codex_enabled, dialog.copilot_enabled,
                       dialog.agent_auto, dialog.retention, dialog.retention_settings],
-            "claude": [dialog.remote_control, dialog.online_hours, dialog.wait_limit,
+            "claude": [dialog.remote_control, dialog.wait_limit, dialog.online_hours,
                        dialog.task_list, dialog.chrome, dialog.suggestions],
             "api-credits": [dialog.api_confirm, dialog.api_cost],
             "updates": [dialog.check_updates, dialog.update_notice],
@@ -9302,7 +9302,9 @@ def test_settings_access_keys_are_all_different(frame, env, monkeypatch):
     try:
         # GTK's stock OK and Cancel take O and C (on Windows they have none).
         keys = ["o", "c"] if wx.Platform == "__WXGTK__" else []
-        for control in dialog._body.GetChildren():
+        # Across every tab, as when they were one page: none is shared.
+        controls = [control for page in dialog.pages.values() for control in page.GetChildren()]
+        for control in controls:
             if isinstance(control, (wx.CheckBox, wx.Button, wx.StaticText, wx.RadioBox)):
                 found = re.search(r"&(\w)", control.GetLabel())
                 if found:
@@ -10126,9 +10128,9 @@ def test_settings_sets_how_many_recent_folders_and_clears_them(frame, env, monke
         assert dialog.get_settings().recent_folder_limit == 3
         button = dialog.clear_recent_btn
         assert button.GetLabel() == "C&lear Recent Folders"
-        children = list(dialog._body.GetChildren())
+        children = list(dialog.pages["chats"].GetChildren())
         assert children.index(dialog.recent_limit) < children.index(button) < \
-            children.index(dialog.remote_control)
+            children.index(dialog.codex_enabled)
         # Asked first: No leaves them.
         button.GetEventHandler().ProcessEvent(
             wx.CommandEvent(wx.wxEVT_BUTTON, button.GetId()))
@@ -12536,7 +12538,6 @@ def test_remote_control_wraps_but_says_all_it_says(frame):
     from thechatplace.ui.dialogs import SettingsDialog
     dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options())
     try:
-        dialog.Layout()
         label = dialog.remote_control.GetLabel()
         # Several lines, so it fits; the same words, so it's read the same.
         assert label.count("\n") >= 1
@@ -12544,9 +12545,11 @@ def test_remote_control_wraps_but_says_all_it_says(frame):
             "T&urn on Remote Control for The Chat Place's sessions, so you can reach them "
             "from claude.ai and other devices. Their conversations are copied to claude.ai "
             "and kept there. (Session, Remote Control changes one session.)")
+        # It fits in its tab: the tabs' width less their own frame (the page
+        # itself isn't sized until the dialog shows, on GTK).
         box = dialog.remote_control
-        assert box.GetBestSize().width <= box.GetSize().width + 1
-        assert box.GetRect().GetRight() <= dialog.GetClientSize().width
+        page_width = dialog.book.GetSize().width - dialog._frame.width
+        assert box.GetBestSize().width + 10 <= page_width
     finally:
         dialog.Destroy()
 
@@ -12570,11 +12573,12 @@ def test_settings_is_no_taller_than_its_controls(frame):
     dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options())
     try:
         dialog.Layout()
-        # There is no empty band above the buttons. A shorter body scrolls
-        # when the current display cannot fit all settings (#231, #438).
-        body = dialog._body
-        spare = body.GetClientSize().height - body.GetSizer().GetMinSize().height
-        assert spare <= 2
+        # There is no empty band above the buttons: the tabs are as tall as
+        # the tallest tab needs. A shorter one scrolls when the current
+        # display cannot fit it (#231, #438).
+        room = dialog.book.GetSize().height - dialog._frame.height
+        tallest = max(page.GetSizer().GetMinSize().height for page in dialog.pages.values())
+        assert room - tallest <= 2
     finally:
         dialog.Destroy()
 
@@ -15212,9 +15216,11 @@ def test_settings_scroll_on_a_short_screen_and_keep_ok_and_cancel_whole(frame, m
         for button in (dialog.FindWindowById(wx.ID_OK), dialog.FindWindowById(wx.ID_CANCEL)):
             assert button.GetSize().height >= button.GetBestSize().height
             assert button.GetPosition().y + button.GetSize().height <= client
-        body = dialog._body
-        assert body.GetVirtualSize().height > body.GetClientSize().height  # it scrolls
-        assert dialog.task_list.GetParent() is body
+        room = dialog.book.GetSize().height - dialog._frame.height
+        tallest = max(dialog.pages.values(), key=lambda page: page.GetSizer().GetMinSize().height)
+        assert tallest.GetSizer().GetMinSize().height > room  # it scrolls
+        assert tallest.GetScrollPixelsPerUnit()[1] > 0
+        assert dialog.task_list.GetParent() is dialog.pages["claude"]
     finally:
         dialog.Destroy()
 
@@ -15225,8 +15231,9 @@ def test_settings_that_fit_dont_scroll(frame, monkeypatch):
     monkeypatch.setattr(dialogs, 'screen_area', lambda window: wx.Rect(0, 0, 1920, 1200))
     dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options())
     try:
-        body = dialog._body
-        assert body.GetVirtualSize().height <= body.GetClientSize().height
+        room = dialog.book.GetSize().height - dialog._frame.height
+        for key, page in dialog.pages.items():
+            assert page.GetSizer().GetMinSize().height <= room, key
     finally:
         dialog.Destroy()
 

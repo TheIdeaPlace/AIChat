@@ -2529,29 +2529,27 @@ class SettingsDialog(wx.Dialog):
         self.remote_control.SetValue(speech.remote_control)
         outer.Add(self.remote_control, 0, wx.ALL, 10)
 
-        # #118: how long a chat on Remote Control stays online after each
-        # turn, so a message from claude.ai or the Claude app starts one.
-        # 0 keeps none online between turns. Its label is its name on
-        # Windows; set again for the Mac's text box and stepper.
-        online_row = wx.BoxSizer(wx.HORIZONTAL)
-        online_row.Add(wx.StaticText(page, label=ONLINE_HOURS_LABEL), 0,
-                       wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
-        self.online_hours = number_box(page, min=0, max=scheduled_waits.MAX_ONLINE_HOURS,
-                                       initial=speech.online_hours)
-        set_accessible_name(self.online_hours, ONLINE_HOURS_LABEL.replace("&", "").rstrip(":"))
-        online_row.Add(self.online_hours, 0)
-        outer.Add(online_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
-
         # #749: how many Claude chats may stay open at once for the checks
-        # Claude sets for later, or online for Remote Control. Named as the
-        # hours' box is.
+        # Claude sets for later, or online for Remote Control. Its label is
+        # its name on Windows; set again for the Mac's text box and stepper.
         waits_row = wx.BoxSizer(wx.HORIZONTAL)
         waits_row.Add(wx.StaticText(page, label=WAIT_LIMIT_LABEL), 0,
                       wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
         self.wait_limit = number_box(page, min=0, max=scheduled_waits.MAX_WAIT_LIMIT,
                                      initial=speech.wait_limit)
         set_accessible_name(self.wait_limit, WAIT_LIMIT_LABEL.replace("&", "").rstrip(":"))
-        waits_row.Add(self.wait_limit, 0)
+        waits_row.Add(self.wait_limit, 0, wx.RIGHT, 16)
+        # #118: how long a chat on Remote Control stays online after each
+        # turn, so a message from claude.ai or the Claude app starts one.
+        # 0 keeps none online between turns. On the limit's row, as before
+        # the tabs, so Tab goes from one to the other. Named as the limit's
+        # box is.
+        waits_row.Add(wx.StaticText(page, label=ONLINE_HOURS_LABEL), 0,
+                      wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
+        self.online_hours = number_box(page, min=0, max=scheduled_waits.MAX_ONLINE_HOURS,
+                                       initial=speech.online_hours)
+        set_accessible_name(self.online_hours, ONLINE_HOURS_LABEL.replace("&", "").rstrip(":"))
+        waits_row.Add(self.online_hours, 0)
         outer.Add(waits_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
 
         # #231: Claude Code gives newer models no task list unless asked.

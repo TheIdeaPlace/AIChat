@@ -241,12 +241,12 @@ def settings_chats(frame):
 
 
 def settings_claude(frame):
-    """Settings' Claude tab: Remote Control, then its hours and the chats
-    kept open at once, then the task list's check box."""
+    """Settings' Claude tab: Remote Control, then the chats kept open at
+    once and the hours online, on one row, then the task list's check box."""
     from thechatplace.ui.dialogs import SettingsDialog
     dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options(),
                             page="claude")
-    return dialog, [dialog.remote_control, dialog.online_hours, dialog.wait_limit,
+    return dialog, [dialog.remote_control, dialog.wait_limit, dialog.online_hours,
                     dialog.task_list]
 
 
