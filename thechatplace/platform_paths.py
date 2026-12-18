@@ -1732,6 +1732,23 @@ def list_box_caret(hwnd: int):
     return user32.SendMessageW(hwnd, 0x019F, 0, 0)  # LB_GETCARETINDEX
 
 
+def notify_win_event(event: int, hwnd: int, object_id: int, child: int) -> None:
+    """Tell screen readers of a change to ``hwnd``'s part ``object_id``,
+    child ``child`` (NotifyWinEvent). Windows only; nothing elsewhere.
+    Called directly: a name change sent through wx.Accessible.NotifyEvent
+    never reached a WinEvent hook on CI (#876)."""
+    if sys.platform != "win32" or not hwnd:
+        return
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.WinDLL("user32")  # its own, so these types are no one else's
+    user32.NotifyWinEvent.restype = None
+    user32.NotifyWinEvent.argtypes = (wintypes.DWORD, wintypes.HWND, wintypes.LONG,
+                                      wintypes.LONG)
+    user32.NotifyWinEvent(event, hwnd, object_id, child)
+
+
 def list_box_item_rect(hwnd: int, index: int):
     """Row ``index`` of Windows' list box ``hwnd`` as (left, top, right,
     bottom) in the list's client coordinates (LB_GETITEMRECT), or None: a

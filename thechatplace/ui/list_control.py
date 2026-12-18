@@ -79,10 +79,7 @@ def notify(window: wx.Window, event: int, child: int) -> None:
     rows 1 up). Windows only."""
     if not IS_WINDOWS or not window:
         return
-    try:
-        wx.Accessible.NotifyEvent(event, window, wx.OBJID_CLIENT, child)
-    except (NotImplementedError, AttributeError):
-        pass
+    platform_paths.notify_win_event(event, window.GetHandle(), wx.OBJID_CLIENT, child)
 
 
 class _ListBox:
