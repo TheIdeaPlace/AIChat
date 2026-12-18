@@ -2306,20 +2306,27 @@ class SettingsDialog(wx.Dialog):
         start = keys.index(page) if page in keys else 0
         if start:
             self.book.ChangeSelection(start)
-        self._focus_start()
+        self._focus_start(now=True)
         # Once the dialog is up, too: GTK gives focus to its first control
         # as it's shown, which is now the tab strip, so Settings opened
         # saying only its title (Orca's CI walk).
         self._started = False
         self.Bind(wx.EVT_ACTIVATE, self._on_first_activate)
 
-    def _focus_start(self):
-        """Go, once the dialog is ready, to Announcements on Speech, or to
-        the first setting on the tab Settings opened on."""
-        if self.book.GetSelection() == 0:
-            wx.CallAfter(lambda: self and self.level.SetFocus())
-        else:
-            wx.CallAfter(lambda: self and self._focus_first(self.book.GetCurrentPage()))
+    def _focus_start(self, now: bool = False):
+        """Go to Announcements on Speech, or to the first setting on the tab
+        Settings opened on: once the dialog is ready, and with ``now`` at
+        once as well, so it's there before the dialog shows and GTK never
+        gives the tab strip focus first (Orca said only "Speech page tab")."""
+        def go():
+            if self:
+                if self.book.GetSelection() == 0:
+                    self.level.SetFocus()
+                else:
+                    self._focus_first(self.book.GetCurrentPage())
+        if now:
+            go()
+        wx.CallAfter(go)
 
     def _on_first_activate(self, event):
         if event.GetActive() and not self._started:
