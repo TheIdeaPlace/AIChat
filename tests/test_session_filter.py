@@ -1,7 +1,7 @@
 """View, Filter Sessions (#548): the model, without wx."""
 import pytest
 
-from thechatplace import session_filter as sf
+from thechatplace import announce, session_filter as sf
 from thechatplace.sessions import (DESKTOP, IDLE, KEPT, NEEDS_YOU, OWN, STATUS_UNAVAILABLE,
                                    TERMINAL, WORKING, SessionInfo)
 
@@ -193,6 +193,30 @@ def test_summary_said_and_what_was_left_out():
     assert sf.summary(sf.DEFAULT, plain, 1) == ""
     assert sf.left_out(CHATS, sf.DEFAULT.with_cleared(sf.SHOW, {sf.HIDDEN})) == \
         "2 hidden not shown"
+
+
+def test_f5s_brief_line_has_one_total_and_nothing_left_out():
+    # #908: F5 says the filter's line with one total, then the list's own
+    # counts, so it doesn't add what's left out as a third.
+    total = len(CHATS)
+    needs = sf.DEFAULT.with_cleared(sf.STATUS, {"working", "idle"})
+    assert sf.said(needs, CONTEXT, 2, brief=True) == f"Showing needs you: 2 of {total}."
+    codex = sf.DEFAULT.with_cleared(sf.AI, {"claude", "copilot"})
+    assert sf.said(codex, CONTEXT, 2, matching="fix", brief=True) == (
+        f'Showing Codex, matching "fix": 2 of {total}.')
+    assert sf.said(sf.DEFAULT, CONTEXT, 1, matching="fix", brief=True) == (
+        f'Showing all chats except archived and hidden, matching "fix": 1 of {total}.')
+    nothing = sf.DEFAULT.with_cleared(sf.AI, {"claude", "codex", "copilot"})
+    assert sf.said(nothing, CONTEXT, 0, brief=True) == (
+        f"Nothing to show: nothing checked under AI. 0 of {total}.")
+    # Not brief, as a filter is chosen: unchanged.
+    assert sf.said(codex, CONTEXT, 2).endswith("archived or hidden not shown.")
+
+
+def test_state_counts_agree_in_number():
+    assert announce.state_counts(1, 0) == "1 needs you, 0 working."
+    assert announce.state_counts(2, 3) == "2 need you, 3 working."
+    assert announce.session_counts(10, 2, 0) == "10 sessions: 2 need you, 0 working."
 
 
 def test_count_line():

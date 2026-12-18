@@ -70,3 +70,35 @@ def test_native_identity_never_uses_presentation_key():
     assert info.identity == ('claude', 'local_native')
     info.desktop_session_id = ''
     assert info.identity == ('claude', '')
+
+
+def test_a_stopped_claude_chat_stops_saying_so_once_a_turn_runs_elsewhere(tmp_path, monkeypatch):
+    # #915: Stop leaves an own Claude chat "idle: stopped". Resumed in a
+    # terminal afterwards, its transcript is written after the Stop was
+    # recorded, so the row no longer says "stopped"; the stopped turn's own
+    # last write, just before or as it was recorded, doesn't count.
+    import os
+    from thechatplace import platform_paths
+    from thechatplace.sessions import IDLE, STOPPED_SLACK_MS
+
+    projects = tmp_path / "projects"
+    monkeypatch.setattr(platform_paths, "projects_dir", lambda: projects)
+    cwd = str(tmp_path / "repo")
+    transcript = projects / platform_paths.encode_cwd(cwd) / "mine.jsonl"
+    transcript.parent.mkdir(parents=True)
+    transcript.write_text("", encoding="utf-8")
+    stopped_ms = 1_800_000_000_000
+    own = OwnSession("mine", "My chat", cwd, state=IDLE, detail="stopped",
+                     stopped_ms=stopped_ms)
+
+    def row(written_ms):
+        os.utime(transcript, ns=(written_ms * 1_000_000, written_ms * 1_000_000))
+        info, = hub.collect([own], set(), desktop_dir=tmp_path / "desktop",
+                            live_dir=tmp_path / "live").sessions
+        return info.state, info.detail
+
+    assert row(stopped_ms - 1000) == (IDLE, "stopped")
+    assert row(stopped_ms + STOPPED_SLACK_MS) == (IDLE, "stopped")
+    assert row(stopped_ms + 60_000) == (IDLE, "")
+    own.stopped_ms = 0  # kept by a release before #915's fix: nothing to go by
+    assert row(stopped_ms + 60_000) == (IDLE, "stopped")
