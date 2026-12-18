@@ -1,37 +1,39 @@
 """What NVDA says as you use The Chat Place (Windows), checked a key at a time.
 
-EXPERIMENTAL (a spike): can the speech checks tools/orca_speech.py runs on
-Linux CI also run on a GitHub-hosted Windows runner, with real NVDA, so not
-every speech pass has to wait for the one test VM?
+The Windows counterpart of tools/orca_speech.py, run by CI's non-blocking
+"NVDA (Windows)" job on a GitHub-hosted runner (#936), so a speech pass with
+NVDA needn't wait for the test VM. It runs the same steps: orca_speech.py's
+``STEPS``, every one with ``nvda=True``, each checked against
+``expect_nvda``/``refuse_nvda`` where NVDA's words differ from Orca's.
 
     python tools/nvda_speech.py check [--repeat 3] [--json out.json] [--keep DIR] [--record]
-    python tools/nvda_speech.py desktop     what this machine's desktop is (session, input desktop)
+    python tools/nvda_speech.py check --steps 2 --mismatch   the self-test: must exit 1
+    python tools/nvda_speech.py desktop     what desktop this process is on
 
 It runs the app from source on the visual probe's made-up sessions, through
 orca_speech.py's own ``serve`` (no real sessions, settings or claude), with
 NVDA already installed (tools/nvda_ci_install.ps1) and started here with its
 input/output log (``--log-level=12``), which has every utterance NVDA sends to
-its synthesizer as text: "Speaking ['Session list', 'list', ...]". The synth
-is NVDA's "silence" driver, so a runner with no sound card still logs it all.
-The app's own announcements reach NVDA through its controller client, as for
-a user.
+its synthesizer as text: "Speaking ['Session list', 'list', ...]", the same
+log the sr-test rig reads in the VM. The synth is NVDA's "silence" driver, so
+a runner with no sound card still logs it all. The app's own announcements
+reach NVDA through its controller client, as for a user.
 
-Keys are real keyboard input (SendInput), to whatever window has the focus.
+Keys are real keyboard input (SendInput) to whatever window has the focus.
 The app's window is brought to the front once, at the start, only if Windows
-didn't give it the focus as it opened (the report says so). Never between
-keys: that would hide the very focus bugs this is for.
+didn't give it the focus as it opened (the report says so); never between
+keys, which would hide the very focus bugs this is for. A step with
+``reply_is`` reads the reply box's text back from the app after its keys:
+typing landing there is what proves the focus was there.
 
-The steps are orca_speech.py's ``Step``s, many of them its own, picked by
-name, so one list can drive both screen readers (``STEPS`` below). A step
-passes when everything it expects was said, in any order, once NVDA went
-quiet. "re:" before an expectation makes it a regular expression. A step
-with ``reply_is`` also reads the reply box's text back from the app after its
-keys: typing reaching the box is what proves the focus was there.
-
+A step passes when everything it expects was said, in any order, once NVDA
+went quiet. "re:" before an expectation makes it a regular expression.
 ``--repeat N`` runs the whole list N times, a fresh app each time, and fails
 on any step whose result changed between runs, even if it passed once.
+Something said twice in a row is a warning, not a failure (#938 is one).
 
-Never on Kelly's PC: it presses keys into whatever window is in front.
+Never on Kelly's PC: it presses keys into whatever window is in front. In
+the test VM, or on a runner.
 """
 from __future__ import annotations
 
@@ -46,98 +48,87 @@ import sys
 import tempfile
 import time
 from ctypes import wintypes
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from pathlib import Path
 from typing import Dict, List, Optional
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
-import orca_speech  # noqa: E402  (its Step, STEPS, serve and TRIGGERS)
+import orca_speech  # noqa: E402  (its Step, STEPS and serve)
 from orca_speech import Step  # noqa: E402
 
+#: Quiet this long after a key, with all a step expects said, ends the step.
 SETTLE = 1.0
+#: The longest a step waits for what it expects.
 STEP_TIMEOUT = 15.0
+#: A step expecting nothing waits only this long for any speech to finish.
+QUIET_STEP = 2.5
+#: The first step waits for the app to start.
 START_TIMEOUT = 60.0
+#: No key until NVDA's log has been quiet this long: it has said what the
+#: last step's events made it say, as anyone would have heard by then.
+BEFORE_KEYS = 0.4
 NVDA_EXE = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "NVDA" / "nvda.exe"
 
 
-@dataclass
-class NvdaStep(Step):
-    #: After the keys, the reply box must hold exactly this (read from the app).
-    reply_is: Optional[str] = None
+def steps() -> List[Step]:
+    """The steps NVDA runs, in order."""
+    return [s for s in orca_speech.STEPS if s.nvda]
 
 
-def _orca(name: str, **changes) -> NvdaStep:
-    """orca_speech.py's step of that name, as it is unless ``changes`` say
-    otherwise for NVDA. Its D-Bus expectations are the app's own
-    announcements, which reach NVDA through its controller client."""
-    step = next(s for s in orca_speech.STEPS if s.name == name)
-    base = NvdaStep(step.name, list(step.keys), list(step.expect) + list(step.expect_dbus),
-                    list(step.refuse), trigger=step.trigger, after_trigger=step.after_trigger)
-    return replace(base, **changes)
+def expected(step: Step) -> List[str]:
+    """What NVDA must say for ``step``: its own list if it has one, else
+    what Orca must say plus the app's announcements (Orca 50's extras are
+    Orca's own)."""
+    if step.expect_nvda is not None:
+        return list(step.expect_nvda)
+    return list(step.expect) + list(step.expect_dbus)
 
 
-#: A handful of the Orca steps, and the Tab walk and typing proof only this
-#: one has so far. Expectations are the app's words, not NVDA's.
-STEPS: List[NvdaStep] = [
-    _orca("start"),
-    _orca("next session"),
-    _orca("open it"),
-    _orca("back to the session list", expect=["Session list", "Visual probe"]),
-    NvdaStep("F5, the counts", ["F5"],
-             expect=[r"re:\d+ sessions?: \d+ needs? you, \d+ working"]),
-    _orca("Filter Sessions"),
-    # Filter Sessions' Tab order, all the way round (README, Filter Sessions).
-    NvdaStep("Filter, Session type", ["Tab"], expect=["Session type"]),
-    NvdaStep("Filter, Status", ["Tab"], expect=["Status"]),
-    NvdaStep("Filter, New reply", ["Tab"], expect=["New reply"]),
-    NvdaStep("Filter, Remote Control", ["Tab"], expect=["Remote Control"]),
-    NvdaStep("Filter, Group", ["Tab"], expect=["Group"]),
-    NvdaStep("Filter, Show", ["Tab"], expect=["Show"]),
-    NvdaStep("Filter, Count", ["Tab"], expect=["Count", "Shows"]),
-    NvdaStep("Filter, Reset", ["Tab"], expect=["Reset"]),
-    NvdaStep("Filter, OK", ["Tab"], expect=["OK"]),
-    NvdaStep("Filter, Cancel", ["Tab"], expect=["Cancel"]),
-    NvdaStep("Filter, round to AI", ["Tab"], expect=["AI", "Claude"]),
-    NvdaStep("Filter, Shift+Tab back to Cancel", ["shift+Tab"], expect=["Cancel"]),
-    NvdaStep("Filter closed, back in the session list", ["Escape"], expect=["Visual probe"],
-             refuse=["Filter Sessions"]),
-    _orca("Your message"),
-    # Focus proven by typing: the letters must land in the reply box.
-    NvdaStep("type in the reply box", ["z", "e", "b", "r", "a"], reply_is="zebra"),
-    NvdaStep("the letters deleted", ["ctrl+a", "Delete"], reply_is=""),
-    NvdaStep("Ctrl+1, the session list again", ["ctrl+1"], expect=["Session list"]),
-]
+def refused(step: Step) -> List[str]:
+    return list(step.refuse_nvda if step.refuse_nvda is not None else step.refuse)
 
 
-# -- the app --------------------------------------------------------------------------------
+# -- keys -----------------------------------------------------------------------------------
 
-def _reply_text(frame, root: Path) -> None:
-    (root / "reply-text.value").write_text(frame.reply_text.GetValue(), encoding="utf-8")
-
-
-def serve(root: Path) -> int:
-    """orca_speech.py's app, with one more trigger: the reply box's text."""
-    orca_speech.TRIGGERS["reply-text"] = lambda frame, env: _reply_text(frame, root)
-    # Not faulthandler, which orca_speech.serve turns on for GTK crashes. On
-    # Windows it dumps every thread's stack on each first-chance SEH
-    # exception, even one COM then handles (0x8001010d, as NVDA queries the
-    # window while the speech thread imports comtypes), and a dump read a
-    # thread's frames as they changed: an access violation mid-dump killed
-    # the app in two runs of three (the spike's second CI run). The app never
-    # turns it on. A real crash is caught by Windows Error Reporting instead
-    # (the workflow's LocalDumps).
-    import faulthandler
-    faulthandler.enable = lambda *a, **k: None
-    return orca_speech.serve(root)
+MODIFIERS = {"ctrl": 0x11, "control": 0x11, "shift": 0x10, "alt": 0x12, "super": 0x5B}
+#: xdotool's key names (orca_speech.py's steps) as virtual keys.
+NAMED = {"return": 0x0D, "enter": 0x0D, "tab": 0x09, "escape": 0x1B, "space": 0x20,
+         "backspace": 0x08, "delete": 0x2E, "insert": 0x2D, "home": 0x24, "end": 0x23,
+         "prior": 0x21, "next": 0x22, "page_up": 0x21, "page_down": 0x22,
+         "left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28, "comma": 0xBC,
+         "period": 0xBE, "apps": 0x5D, "menu": 0x5D}
+NAMED.update({f"f{n}": 0x6F + n for n in range(1, 13)})
+#: Keys Windows sends with the extended flag (the arrows' own block and so on).
+EXTENDED = {0x2E, 0x2D, 0x24, 0x23, 0x21, 0x22, 0x25, 0x26, 0x27, 0x28, 0x5B, 0x5D}
+#: A held key's repeats, as a keyboard sends them: after half a second, about
+#: 30 a second. SendInput's own key-down doesn't repeat.
+HOLD_SECONDS, REPEAT_DELAY, REPEAT_EVERY = 1.2, 0.5, 0.033
 
 
-# -- Windows: the desktop, windows and keys -------------------------------------------------
+def vk(name: str) -> int:
+    """The virtual key for one of xdotool's key names."""
+    low = name.lower()
+    if low in MODIFIERS:
+        return MODIFIERS[low]
+    if low in NAMED:
+        return NAMED[low]
+    if len(name) == 1 and name.isascii() and name.isalnum():
+        return ord(name.upper())
+    raise ValueError(f"No virtual key for {name!r}")
+
+
+def chord(key: str) -> List[int]:
+    """A step's key ("ctrl+shift+v", "hold:ctrl+4") as its virtual keys,
+    modifiers first."""
+    if key.startswith("hold:"):
+        key = key[len("hold:"):]
+    return [vk(part) for part in key.split("+")]
+
 
 user32 = ctypes.WinDLL("user32", use_last_error=True) if sys.platform == "win32" else None
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True) if sys.platform == "win32" else None
-
 ULONG_PTR = ctypes.c_size_t
 
 
@@ -161,48 +152,41 @@ class INPUT(ctypes.Structure):
 
 
 KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP = 0x1, 0x2
-MODIFIERS = {"ctrl": 0x11, "control": 0x11, "shift": 0x10, "alt": 0x12, "super": 0x5B}
-#: xdotool's key names (orca_speech.py's steps) as virtual keys.
-NAMED = {"return": 0x0D, "enter": 0x0D, "tab": 0x09, "escape": 0x1B, "space": 0x20,
-         "backspace": 0x08, "delete": 0x2E, "insert": 0x2D, "home": 0x24, "end": 0x23,
-         "prior": 0x21, "next": 0x22, "page_up": 0x21, "page_down": 0x22,
-         "left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28, "comma": 0xBC,
-         "period": 0xBE, "apps": 0x5D, "menu": 0x5D}
-NAMED.update({f"f{n}": 0x6F + n for n in range(1, 13)})
-EXTENDED = {0x2E, 0x2D, 0x24, 0x23, 0x21, 0x22, 0x25, 0x26, 0x27, 0x28, 0x5B, 0x5D}
 
 
-def _vk(name: str) -> int:
-    low = name.lower()
-    if low in MODIFIERS:
-        return MODIFIERS[low]
-    if low in NAMED:
-        return NAMED[low]
-    if len(name) == 1 and name.isalnum():
-        return ord(name.upper())
-    raise SystemExit(f"No virtual key for {name!r}")
+def _event(code: int, up: bool) -> INPUT:
+    flags = (KEYEVENTF_KEYUP if up else 0) | (KEYEVENTF_EXTENDEDKEY if code in EXTENDED else 0)
+    scan = user32.MapVirtualKeyW(code, 0)
+    return INPUT(type=1, u=_INPUTUNION(ki=KEYBDINPUT(code, scan, flags, 0, 0)))
 
 
-def _event(vk: int, up: bool) -> INPUT:
-    flags = (KEYEVENTF_KEYUP if up else 0) | (KEYEVENTF_EXTENDEDKEY if vk in EXTENDED else 0)
-    scan = user32.MapVirtualKeyW(vk, 0)
-    return INPUT(type=1, u=_INPUTUNION(ki=KEYBDINPUT(vk, scan, flags, 0, 0)))
+def _send(events: List[INPUT], what: str) -> None:
+    array = (INPUT * len(events))(*events)
+    sent = user32.SendInput(len(events), array, ctypes.sizeof(INPUT))
+    if sent != len(events):
+        raise SystemExit(f"SendInput sent {sent} of {len(events)} events for {what!r} "
+                         f"(error {ctypes.get_last_error()}): is there an input desktop?")
 
 
 def press(keys: List[str]) -> None:
     for key in keys:
+        codes = chord(key)
         if key.startswith("hold:"):
-            raise SystemExit("hold: keys aren't supported here yet")
-        parts = key.split("+")
-        vks = [_vk(p) for p in parts]
-        events = [_event(v, False) for v in vks] + [_event(v, True) for v in reversed(vks)]
-        array = (INPUT * len(events))(*events)
-        sent = user32.SendInput(len(events), array, ctypes.sizeof(INPUT))
-        if sent != len(events):
-            raise SystemExit(f"SendInput sent {sent} of {len(events)} events for {key!r} "
-                             f"(error {ctypes.get_last_error()}): is there an input desktop?")
+            *mods, main = codes
+            _send([_event(c, False) for c in mods] + [_event(main, False)], key)
+            time.sleep(REPEAT_DELAY)
+            end = time.time() + HOLD_SECONDS - REPEAT_DELAY
+            while time.time() < end:
+                _send([_event(main, False)], key)
+                time.sleep(REPEAT_EVERY)
+            _send([_event(main, True)] + [_event(c, True) for c in reversed(mods)], key)
+        else:
+            _send([_event(c, False) for c in codes] + [_event(c, True) for c in reversed(codes)],
+                  key)
         time.sleep(0.3)
 
+
+# -- windows --------------------------------------------------------------------------------
 
 def foreground_pid() -> int:
     hwnd = user32.GetForegroundWindow()
@@ -218,7 +202,7 @@ def window_text(hwnd) -> str:
 
 
 def app_window(pid: int) -> int:
-    """The app's visible top-level window, or 0."""
+    """The app's visible main window, or 0."""
     found = []
     proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 
@@ -234,15 +218,15 @@ def app_window(pid: int) -> int:
 
 
 def bring_forward_once(hwnd) -> None:
-    """The one time the window is brought to the front: Windows' foreground
-    lock lets a process do it just after it has had a key itself."""
-    alt = [_event(0x12, False), _event(0x12, True)]
-    user32.SendInput(2, (INPUT * 2)(*alt), ctypes.sizeof(INPUT))
+    """The one time the window may be brought to the front: Windows'
+    foreground lock lets a process do it just after it has sent a key."""
+    _send([_event(0x12, False), _event(0x12, True)], "alt")
     user32.SetForegroundWindow(hwnd)
 
 
 def desktop() -> Dict[str, object]:
-    """What kind of desktop this process is on: what a hosted runner gives."""
+    """What kind of desktop this process is on (a hosted runner's: session 2,
+    input desktop "Default", 1024x768)."""
     session = wintypes.DWORD()
     kernel32.ProcessIdToSessionId(os.getpid(), ctypes.byref(session))
     name = "(none)"
@@ -292,6 +276,12 @@ def speech_strings(seq: str) -> List[str]:
 _SPEAKING = re.compile(r"^Speaking (\[.*\])\s*$", re.M)
 
 
+def spoken_in(text: str) -> List[str]:
+    """Each utterance in a stretch of NVDA's log, its strings joined."""
+    said = [" ".join(speech_strings(m.group(1))) for m in _SPEAKING.finditer(text)]
+    return [s for s in said if s]
+
+
 class NvdaLog:
     def __init__(self, path: Path):
         self.path = path
@@ -303,20 +293,16 @@ class NvdaLog:
     def mark(self) -> None:
         self.offset = self.size()
 
-    def text_since(self, offset: int) -> str:
-        if not self.path.exists():
-            return ""
-        with self.path.open("rb") as log:
-            log.seek(offset)
-            return log.read().decode("utf-8", "replace")
-
     def since_mark(self) -> List[str]:
-        said = []
-        for m in _SPEAKING.finditer(self.text_since(self.offset)):
-            said.append(" ".join(speech_strings(m.group(1))))
-        return [s for s in said if s]
+        if not self.path.exists():
+            return []
+        with self.path.open("rb") as log:
+            log.seek(self.offset)
+            return spoken_in(log.read().decode("utf-8", "replace"))
 
     def wait_quiet(self, done, timeout: float) -> List[str]:
+        """Speech since the mark, once ``done(speech)`` and NVDA has been
+        quiet for SETTLE seconds, or at ``timeout``."""
         end = time.time() + timeout
         seen, quiet_since = [], time.time()
         while time.time() < end:
@@ -327,6 +313,18 @@ class NvdaLog:
                 break
             time.sleep(0.1)
         return seen
+
+    def wait_idle(self, quiet: float = BEFORE_KEYS, timeout: float = STEP_TIMEOUT) -> bool:
+        """Until the log hasn't grown for ``quiet`` seconds."""
+        end, size, since = time.time() + timeout, self.size(), time.time()
+        while time.time() < end:
+            if time.time() - since >= quiet:
+                return True
+            time.sleep(0.05)
+            now = self.size()
+            if now != size:
+                size, since = now, time.time()
+        return False
 
 
 def start_nvda(log_path: Path) -> None:
@@ -352,20 +350,34 @@ def stop_nvda() -> None:
 
 # -- the check ------------------------------------------------------------------------------
 
-def _found(needle: str, spoken: List[str]) -> bool:
+def found(needle: str, spoken: List[str]) -> bool:
     text = " ".join(" ".join(spoken).split())
     if needle.startswith("re:"):
         return re.search(needle[3:], text, re.I) is not None
     return " ".join(needle.split()).casefold() in text.casefold()
 
 
-def run_once(log: NvdaLog, steps: List[NvdaStep], record: bool, world: Path,
-             app_log: Path, app_pid_out: list) -> List[dict]:
+def doubled(spoken: List[str]) -> List[str]:
+    """What was said again straight after itself."""
+    return sorted({a for a, b in zip(spoken, spoken[1:]) if a == b})
+
+
+def changed_between_runs(runs: List[dict], names: List[str]) -> List[str]:
+    """The steps whose result wasn't the same in every run they ran in."""
+    out = []
+    for i, name in enumerate(names):
+        outcomes = {r["steps"][i]["passed"] for r in runs if i < len(r["steps"])}
+        if len(outcomes) > 1:
+            out.append(name)
+    return out
+
+
+def run_once(log: NvdaLog, run_steps: List[Step], record: bool, world: Path,
+             app_log: Path) -> List[dict]:
     log.mark()
     app = subprocess.Popen([sys.executable, str(Path(__file__)), "serve", "--root", str(world)],
                            cwd=str(ROOT), stdout=open(app_log, "w"), stderr=subprocess.STDOUT,
                            creationflags=0x08000000)  # CREATE_NO_WINDOW: no console to take focus
-    app_pid_out.append(app.pid)
     results = []
     try:
         hwnd, end = 0, time.time() + START_TIMEOUT
@@ -375,16 +387,19 @@ def run_once(log: NvdaLog, steps: List[NvdaStep], record: bool, world: Path,
         if not hwnd:
             raise SystemExit(f"The app's window never appeared; see {app_log}")
         time.sleep(1.0)
-        forced = False
-        if foreground_pid() != app.pid:
-            forced = True
+        forced = foreground_pid() != app.pid
+        if forced:
             bring_forward_once(hwnd)
-        for index, step in enumerate(steps):
-            def done(spoken, expect=step.expect):
+        for index, step in enumerate(run_steps):
+            expect, refuse = expected(step), refused(step)
+
+            def done(spoken, expect=expect):
                 if expect and not record:
-                    return all(_found(e, spoken) for e in expect)
-                return bool(spoken) or not step.keys
+                    return all(found(e, spoken) for e in expect)
+                return True
+            settled = True
             if index:
+                settled = log.wait_idle() if step.keys else True
                 log.mark()
             started = time.time()
             if step.trigger:
@@ -394,43 +409,39 @@ def run_once(log: NvdaLog, steps: List[NvdaStep], record: bool, world: Path,
                 t_end = time.time() + STEP_TIMEOUT
                 while step.after_trigger and not done_file.exists() and time.time() < t_end:
                     time.sleep(0.1)
+                if step.after_trigger and step.keys:
+                    log.wait_idle()
             press(step.keys)
-            timeout = START_TIMEOUT if index == 0 else (
-                STEP_TIMEOUT if step.expect or record else SETTLE + 1.5)
+            if index == 0:
+                timeout = START_TIMEOUT
+            elif expect or record:
+                timeout = STEP_TIMEOUT
+            else:
+                timeout = QUIET_STEP
             spoken = log.wait_quiet(done, timeout=timeout)
-            reply = None
-            if step.reply_is is not None:
-                value = world / "reply-text.value"
-                value.unlink(missing_ok=True)
-                (world / "reply-text.done").unlink(missing_ok=True)
-                (world / "reply-text.trigger").write_text("", encoding="utf-8")
-                t_end = time.time() + STEP_TIMEOUT
-                while not (world / "reply-text.done").exists() and time.time() < t_end:
-                    time.sleep(0.1)
-                reply = value.read_text("utf-8") if value.exists() else None
-            missing = [] if record else [e for e in step.expect if not _found(e, spoken)]
-            refused = [] if record else [r for r in step.refuse if _found(r, spoken)]
+            reply = orca_speech.read_reply(world) if step.reply_is is not None else None
+            missing = [] if record else [e for e in expect if not found(e, spoken)]
+            said_wrong = [] if record else [r for r in refuse if found(r, spoken)]
             reply_ok = record or step.reply_is is None or reply == step.reply_is
             in_front = foreground_pid() == app.pid
             exited = app.poll()
             results.append({"step": step.name, "keys": step.keys, "spoken": spoken,
-                            "missing": missing, "refused": refused, "reply": reply,
+                            "missing": missing, "refused": said_wrong, "reply": reply,
                             "reply_expected": step.reply_is,
                             "app_in_front": in_front, "app_exited": exited,
+                            "settled": settled,
                             "brought_forward_at_start": forced if index == 0 else None,
-                            "passed": (not missing and not refused and reply_ok
+                            "passed": (not missing and not said_wrong and reply_ok
                                        and exited is None),
-                            # Said again straight after itself: not a failure,
-                            # but what no expectation asks about (sr-test).
-                            "doubled": sorted({a for a, b in zip(spoken, spoken[1:]) if a == b}),
+                            "doubled": doubled(spoken),
                             "seconds": round(time.time() - started, 1)})
             r = results[-1]
             extra = "" if reply is None else f" [reply box: {reply!r}]"
-            print(f"{index + 1}/{len(steps)} {'ok' if r['passed'] else 'FAIL'} "
+            print(f"{index + 1}/{len(run_steps)} {'ok' if r['passed'] else 'FAIL'} "
                   f"[{r['seconds']}s{'' if in_front else ', app NOT in front'}] {step.name}: "
                   f"{' | '.join(spoken)[:240] or '(nothing)'}{extra}", flush=True)
             if exited is not None:
-                # 0xC0000005 is an access violation; the workflow keeps a dump.
+                # 0xC0000005 is an access violation; the job keeps a dump.
                 print(f"::error::The app exited with {exited} (0x{exited & 0xFFFFFFFF:08X}) "
                       f"during {step.name!r}; the rest of this run is skipped. "
                       f"Its output is in {app_log.name}.", flush=True)
@@ -444,6 +455,16 @@ def run_once(log: NvdaLog, steps: List[NvdaStep], record: bool, world: Path,
     return results
 
 
+def why(s: dict) -> str:
+    parts = ([f"not said: {m!r}" for m in s["missing"]]
+             + [f"said, and shouldn't be: {m!r}" for m in s["refused"]])
+    if s["reply_expected"] is not None and s["reply"] != s["reply_expected"]:
+        parts.append(f"the reply box holds {s['reply']!r}, not {s['reply_expected']!r}")
+    if s["app_exited"] is not None:
+        parts.append(f"the app exited with {s['app_exited']}")
+    return "; ".join(parts)
+
+
 def check(args) -> int:
     info = desktop()
     print(f"Desktop: {json.dumps(info)}", flush=True)
@@ -455,69 +476,68 @@ def check(args) -> int:
     start_nvda(log_path)
     print(f"NVDA started in {time.time() - began:.1f}s", flush=True)
     log = NvdaLog(log_path)
-    steps = list(STEPS[:args.steps] if args.steps else STEPS)
+    run_steps = steps()[:args.steps] if args.steps else steps()
     if args.mismatch:
-        # The harness's own test: an expectation the app never says must fail.
-        steps = [replace(s, expect=["re:99 sessions"]) if s.name == "F5, the counts" else s
-                 for s in steps]
+        # The check's own test: something the app never says must fail it.
+        run_steps[-1] = replace(run_steps[-1], expect_nvda=["Nothing The Chat Place ever says"])
     runs = []
     try:
         for n in range(args.repeat):
             print(f"\n== Run {n + 1} of {args.repeat} ==", flush=True)
             run_began = time.time()
-            pids: list = []
-            results = run_once(log, steps, args.record, work / f"world{n}",
-                               logs / f"app{n}.log", pids)
+            results = run_once(log, run_steps, args.record, work / f"world{n}",
+                               logs / f"app{n}.log")
             runs.append({"run": n + 1, "seconds": round(time.time() - run_began, 1),
                          "steps": results})
     finally:
         stop_nvda()
-    # A step whose result changed between runs is a failure whatever it did.
-    changed = []
-    for i, step in enumerate(steps):
-        outcomes = [r["steps"][i]["passed"] for r in runs if i < len(r["steps"])]
-        if len(set(outcomes)) > 1:
-            changed.append(step.name)
+    names = [s.name for s in run_steps]
+    changed = changed_between_runs(runs, names)
     failed = sum(not s["passed"] for r in runs for s in r["steps"])
     total = sum(len(r["steps"]) for r in runs)
-    print(f"\n{total - failed} of {total} step runs passed over {len(runs)} runs.")
-    for name in changed:
-        print(f"::error::{name}: its result changed between runs")
-    for r in runs:
-        for s in r["steps"]:
-            if not s["passed"]:
-                why = "; ".join([f"not said: {m!r}" for m in s["missing"]]
-                                + [f"said, and shouldn't be: {m!r}" for m in s["refused"]]
-                                + ([f"reply box {s['reply']!r}, not {s['reply_expected']!r}"]
-                                   if s["reply_expected"] is not None
-                                   and s["reply"] != s["reply_expected"] else []))
-                print(f"::error::run {r['run']}, {s['step']}: {why}")
-    for i, step in enumerate(steps):
-        doubled = [r["run"] for r in runs if i < len(r["steps"]) and r["steps"][i]["doubled"]]
-        if doubled:
-            print(f"::warning::{step.name}: something was said twice in a row in run(s) "
-                  f"{', '.join(map(str, doubled))} of {len(runs)}")
+    print(f"\n{total - failed} of {total} step runs passed over {len(runs)} runs "
+          f"({', '.join(str(r['seconds']) + 's' for r in runs)}).")
+    if not args.record:
+        for name in changed:
+            print(f"::error::{name}: its result changed between runs")
+        for r in runs:
+            for s in r["steps"]:
+                if not s["passed"]:
+                    print(f"::error::run {r['run']}, {s['step']}: {why(s)}")
+    for i, name in enumerate(names):
+        twice = [r["run"] for r in runs if i < len(r["steps"]) and r["steps"][i]["doubled"]]
+        if twice:
+            print(f"::warning::{name}: something was said twice in a row in run(s) "
+                  f"{', '.join(map(str, twice))} of {len(runs)}")
     report = {"desktop": info, "runs": runs, "changed_between_runs": changed}
     if args.json:
         Path(args.json).write_text(json.dumps(report, indent=2), encoding="utf-8")
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary and not args.mismatch:
-        lines = ["## NVDA speech (experimental)", "",
+        lines = ["## What NVDA said", "",
                  f"{total - failed} of {total} step runs passed over {len(runs)} runs. "
                  f"Desktop: session {info['session']}, input desktop {info['input_desktop']}, "
-                 f"screen {info['screen'][0]}x{info['screen'][1]}.", "",
-                 "| Step | " + " | ".join(f"Run {r['run']}" for r in runs) + " | Said (run 1) |",
-                 "|---|" + "---|" * len(runs) + "---|"]
-        for i, step in enumerate(steps):
-            cells = [(("ok" if r["steps"][i]["passed"] else "FAIL")
-                      + (" (said twice)" if r["steps"][i]["doubled"] else ""))
-                     if i < len(r["steps"]) else "-" for r in runs]
-            said = " / ".join(runs[0]["steps"][i]["spoken"])[:150].replace("|", "/") \
-                if i < len(runs[0]["steps"]) else ""
-            lines.append(f"| {step.name} | " + " | ".join(cells) + f" | {said} |")
+                 f"screen {info['screen'][0]}x{info['screen'][1]}.", ""]
+        noted = [i for i, name in enumerate(names)
+                 if name in changed or any(i < len(r["steps"]) and
+                                           (not r["steps"][i]["passed"] or r["steps"][i]["doubled"])
+                                           for r in runs)]
+        if noted:
+            lines += ["Steps that failed, changed between runs, or said something twice:", "",
+                      "| Step | " + " | ".join(f"Run {r['run']}" for r in runs) + " |",
+                      "|---|" + "---|" * len(runs)]
+            for i in noted:
+                cells = [(("ok" if r["steps"][i]["passed"] else "FAIL")
+                          + (" (said twice)" if r["steps"][i]["doubled"] else ""))
+                         if i < len(r["steps"]) else "-" for r in runs]
+                lines.append(f"| {names[i]} | " + " | ".join(cells) + " |")
         with open(summary, "a", encoding="utf-8") as out:
             out.write("\n".join(lines) + "\n")
     return 0 if args.record or (not failed and not changed) else 1
+
+
+def serve(root: Path) -> int:
+    return orca_speech.serve(root)
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -532,7 +552,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     c.add_argument("--keep", help="write NVDA's log and the app's output here")
     c.add_argument("--steps", type=int, default=0, help="only the first this many steps")
     c.add_argument("--mismatch", action="store_true",
-                   help="self-test: give F5 a count it never says, so the check must fail")
+                   help="self-test: the last step expects what the app never says; exits 1")
     sub.add_parser("desktop", help="print what desktop this process is on")
     args = parser.parse_args(argv)
     if args.command == "serve":

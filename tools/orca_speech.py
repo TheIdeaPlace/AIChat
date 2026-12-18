@@ -117,6 +117,23 @@ class Step:
     #: then. Not for one that opens a dialog, which finishes only when the
     #: dialog closes.
     after_trigger: bool = False
+    #: What NVDA must say instead (tools/nvda_speech.py), when it isn't
+    #: ``expect`` plus ``expect_dbus`` (the app's own announcements, which
+    #: reach NVDA through its controller client): a role in NVDA's words
+    #: ("button", not Orca's "push button"), or [] for a step whose speech is
+    #: GTK's and only its keys matter on Windows. Say why beside it.
+    expect_nvda: Optional[List[str]] = None
+    #: What NVDA mustn't say, when it isn't ``refuse``.
+    refuse_nvda: Optional[List[str]] = None
+    #: After the keys, the reply box must hold exactly this, read from the
+    #: app (the "reply-text" trigger): typing landing there proves the focus
+    #: was there, which speech alone doesn't.
+    reply_is: Optional[str] = None
+    #: Which screen readers run the step. A step one of them can't check is
+    #: left out of its run only where that leaves the app as the next step
+    #: expects (a Tab walk inside a dialog that's closed by Escape after it).
+    orca: bool = True
+    nvda: bool = True
 
 
 #: The probe's sessions (tools/ui_probe.py build_world): "Fix the flaky upload
@@ -224,6 +241,22 @@ STEPS = [
     # steps come back with its fix.
     Step("Filter Sessions", ["ctrl+shift+v"], expect=["Filter Sessions", "AI", "Claude"],
          refuse=["unlabeled", "unlabelled"]),
+    # Its Tab order all the way round (README, Filter Sessions), under NVDA
+    # only until GTK's checked list is heard (#873). Each list is said with
+    # its row; NVDA says that row twice, now and then (#938).
+    Step("Filter, Session type", ["Tab"], expect=["Session type", "Desktop app"], orca=False),
+    Step("Filter, Status", ["Tab"], expect=["Status", "Needs you"], orca=False),
+    Step("Filter, New reply", ["Tab"], expect=["New reply", "With a new reply"], orca=False),
+    Step("Filter, Remote Control", ["Tab"], expect=["Remote Control", "On Remote Control"],
+         orca=False),
+    Step("Filter, Group", ["Tab"], expect=["Group", "Ungrouped"], orca=False),
+    Step("Filter, Show", ["Tab"], expect=["Show", "Current chats"], orca=False),
+    Step("Filter, Count", ["Tab"], expect=["Count", "Shows 4 of 4 chats"], orca=False),
+    Step("Filter, Reset", ["Tab"], expect=["Reset", "button"], orca=False),
+    Step("Filter, OK", ["Tab"], expect=["OK", "button"], orca=False),
+    Step("Filter, Cancel", ["Tab"], expect=["Cancel", "button"], orca=False),
+    Step("Filter, round to AI", ["Tab"], expect=["AI", "Claude"], orca=False),
+    Step("Filter, Shift+Tab back to Cancel", ["shift+Tab"], expect=["Cancel"], orca=False),
     Step("Filter Sessions closed, back in the messages", ["Escape"],
          expect=["Messages in Visual probe"]),
     # The three menus #575 added, each by its own letter: none is taken by a
@@ -529,6 +562,10 @@ STEPS = [
     # steps before left needing you. (Ctrl+F in a GTK list is the list's own
     # type-ahead search, not Find.) "A session whose title goes on…" is first.
     Step("back to the session list", ["ctrl+1"], expect=["Session list"]),
+    # F5 says the list's counts (announce.session_counts). NVDA only: Orca 46
+    # has the announcement only from the active window, if at all, and the
+    # sort that follows puts the list in the same order either way.
+    Step("F5, the counts", ["F5"], expect=["4 sessions: 1 needs you, 0 working"], orca=False),
     Step("sort by title", ["alt+v", "o", "t"], expect=["Sessions sorted by title"]),
     Step("the session with subagents", ["Home", "Down"], expect=["Fix the flaky upload test"]),
     Step("open the session with subagents", ["Return"],
@@ -753,16 +790,18 @@ STEPS = [
     Step("a letter held", ["hold:x"]),
     # Left and come back to, as Orca reads what's in the box then.
     Step("it repeated", ["ctrl+2", "ctrl+3"], expect=["Your message", "xxx"]),
-    Step("the letters deleted", ["ctrl+a", "Delete"], expect=["Selection deleted"]),
-    Step("a draft typed", ["q", "z"], expect=[]),
+    Step("the letters deleted", ["ctrl+a", "Delete"], expect=["Selection deleted"],
+         reply_is=""),
+    # What's typed lands in the reply box: the focus was really there.
+    Step("a draft typed", ["q", "z"], expect=[], reply_is="qz"),
     Step("Ctrl+4, Express from the reply box", ["ctrl+4"],
          expect=["Messages in Express", "Fix the flaky upload test"],
          refuse=["No session loaded", "Show tool activity"]),
     Step("Ctrl+4, back in the reply box", ["ctrl+4"],
          expect=["Your message"], expect_dbus=["Loaded Visual probe"],
-         refuse=["Show tool activity", "Loading messages", "Messages in"]),
+         refuse=["Show tool activity", "Loading messages", "Messages in"], reply_is="qz"),
     Step("Left, in the draft, before the z", ["Left"], expect=["z"]),
-    Step("the draft cleared", ["ctrl+a", "Delete"], expect=[]),
+    Step("the draft cleared", ["ctrl+a", "Delete"], expect=[], reply_is=""),
     Step("Escape, the session list", ["Escape"], expect=["Session list", "Visual probe"]),
     Step("Express off", [], trigger="express-off", after_trigger=True,
          expect_dbus=["Express is off"]),
@@ -837,8 +876,19 @@ QUESTION = {"questions": [{
 def serve(root: Path) -> int:
     """The app on the probe's made-up sessions, shown and focused, until it's
     closed. Its speech is real, so Orca gets the announcements."""
-    import faulthandler
-    faulthandler.enable()  # a crash in GTK or ATK says where, in app.log
+    if sys.platform != "win32":
+        # A crash in GTK or ATK says where, in app.log. Not on Windows: there
+        # faulthandler dumps every thread's stack on each first-chance SEH
+        # exception, even one COM goes on to handle (0x8001010d, as NVDA asks
+        # the window something while the speech thread imports comtypes), and
+        # a dump reading a thread's frames as they changed hit an access
+        # violation that killed the app in two NVDA runs of three (#936). The
+        # app itself never turns it on; the NVDA job keeps Windows Error
+        # Reporting's crash dumps instead.
+        import faulthandler
+        faulthandler.enable()
+    global _WORLD
+    _WORLD = root
     sys.path.insert(0, str(ROOT))
     sys.path.insert(0, str(ROOT / "tests"))
     sys.path.insert(0, str(HERE))
@@ -1177,8 +1227,31 @@ def suggestion_done(frame) -> None:
     frame.chat_list.SetFocus()
 
 
+#: The world ``serve`` is running on, for triggers that write a file back.
+_WORLD: Optional[Path] = None
+
+
+def reply_text(frame) -> None:
+    """The reply box's text, written for a step's ``reply_is`` to read."""
+    (_WORLD / "reply-text.value").write_text(frame.reply_text.GetValue(), encoding="utf-8")
+
+
+def read_reply(world: Path) -> Optional[str]:
+    """What's in the reply box now, asked of ``serve`` through its trigger,
+    or None if it didn't answer within the step timeout."""
+    value, done = world / "reply-text.value", world / "reply-text.done"
+    value.unlink(missing_ok=True)
+    done.unlink(missing_ok=True)
+    (world / "reply-text.trigger").write_text("", encoding="utf-8")
+    end = time.time() + STEP_TIMEOUT
+    while not done.exists() and time.time() < end:
+        time.sleep(0.1)
+    return value.read_text("utf-8") if value.exists() else None
+
+
 #: What each step's trigger does in ``serve`` (Step.trigger).
 TRIGGERS = {
+    "reply-text": lambda frame, env: reply_text(frame),
     "suggestion": lambda frame, env: suggestion(frame),
     "suggestion-done": lambda frame, env: suggestion_done(frame),
     'local-file-links': lambda frame, env: _codex_dialog('d_local_file_links', frame, env),
@@ -1404,15 +1477,19 @@ def run_steps(log: OrcaLog, steps: List[Step], version: tuple, record: bool,
             settled = log.wait_idle(from_now=step.after_trigger)
         press(step.keys)
         spoken = log.wait_quiet(done, timeout=START_TIMEOUT if index == 0 else STEP_TIMEOUT)
+        reply = read_reply(world) if step.reply_is is not None else None
         took = time.time() - started
         said = [s for s in spoken if s.casefold().rstrip(".") not in _KEY_ECHO]
         missing = [] if record else [e for e in expect if not _found(e, said)]
         refused = [] if record else [r for r in step.refuse if _found(r, said)]
+        reply_ok = record or step.reply_is is None or reply == step.reply_is
         results.append({"step": step.name, "keys": step.keys, "spoken": said, "heard": spoken,
                          "missing": missing, "refused": refused,
+                         "reply": reply, "reply_expected": step.reply_is,
                          # Keys pressed before Orca caught up prove nothing
                          # either way, so the step fails, saying why.
-                         "passed": not missing and not refused and (settled or record),
+                         "passed": (not missing and not refused and reply_ok
+                                    and (settled or record)),
                          "started": time.strftime("%H:%M:%S", time.localtime(started)),
                          "seconds": round(took, 1),
                          "corrected": log.count_since(before, CORRECTED),
@@ -1437,6 +1514,9 @@ def report(results: List[dict], version: tuple, record: bool) -> str:
             lines.append(f"       not said: {m!r}")
         for m in r["refused"]:
             lines.append(f"       said, and shouldn't be: {m!r}")
+        if r.get("reply_expected") is not None and r.get("reply") != r["reply_expected"]:
+            lines.append(f"       the reply box holds {r.get('reply')!r}, "
+                         f"not {r['reply_expected']!r}: the keys didn't land there")
         if not r.get("settled", True):
             lines.append(f"       {UNSETTLED}")
     if not record:
@@ -1505,7 +1585,8 @@ def check(args) -> int:
                             str(work / "world")], cwd=str(ROOT),
                            stdout=open(app_log, "w"), stderr=subprocess.STDOUT)
     try:
-        results = run_steps(log, STEPS, version, record=args.record, world=work / "world")
+        results = run_steps(log, [s for s in STEPS if s.orca], version, record=args.record,
+                            world=work / "world")
     finally:
         app.terminate()
         try:
