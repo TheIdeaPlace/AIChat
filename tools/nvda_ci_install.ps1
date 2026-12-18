@@ -46,6 +46,7 @@ $ini = @(
     "`taskedAllowUsageStats = True",
     '[speech]',
     "`tsynth = silence",
+    "`treportNotSupportedLanguage = off",
     '[keyboard]',
     "`tspeakTypedCharacters = 0",
     "`tspeakTypedWords = 0"

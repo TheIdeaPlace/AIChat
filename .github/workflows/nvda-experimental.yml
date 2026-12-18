@@ -58,6 +58,14 @@ jobs:
       - name: What NVDA says
         shell: pwsh
         run: python tools/nvda_speech.py check --repeat ${{ inputs.repeat || '5' }} --json nvda-speech.json --keep nvda-logs
+      - name: The check fails on a mismatch (self-test)
+        # F5 given a count the app never says: the check must exit 1.
+        shell: pwsh
+        run: |
+          python tools/nvda_speech.py check --steps 5 --mismatch --keep nvda-logs/self-test
+          if ($LASTEXITCODE -ne 1) { Write-Error "The check exited $LASTEXITCODE on a wrong expectation, not 1."; exit 1 }
+          "The check failed on the wrong expectation, as it should."
+          exit 0
       - name: A picture of the desktop at the end
         if: always()
         shell: pwsh

@@ -46,7 +46,7 @@ import sys
 import tempfile
 import time
 from ctypes import wintypes
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -420,6 +420,9 @@ def run_once(log: NvdaLog, steps: List[NvdaStep], record: bool, world: Path,
                             "brought_forward_at_start": forced if index == 0 else None,
                             "passed": (not missing and not refused and reply_ok
                                        and exited is None),
+                            # Said again straight after itself: not a failure,
+                            # but what no expectation asks about (sr-test).
+                            "doubled": sorted({a for a, b in zip(spoken, spoken[1:]) if a == b}),
                             "seconds": round(time.time() - started, 1)})
             r = results[-1]
             extra = "" if reply is None else f" [reply box: {reply!r}]"
@@ -452,13 +455,18 @@ def check(args) -> int:
     start_nvda(log_path)
     print(f"NVDA started in {time.time() - began:.1f}s", flush=True)
     log = NvdaLog(log_path)
+    steps = list(STEPS[:args.steps] if args.steps else STEPS)
+    if args.mismatch:
+        # The harness's own test: an expectation the app never says must fail.
+        steps = [replace(s, expect=["re:99 sessions"]) if s.name == "F5, the counts" else s
+                 for s in steps]
     runs = []
     try:
         for n in range(args.repeat):
             print(f"\n== Run {n + 1} of {args.repeat} ==", flush=True)
             run_began = time.time()
             pids: list = []
-            results = run_once(log, STEPS, args.record, work / f"world{n}",
+            results = run_once(log, steps, args.record, work / f"world{n}",
                                logs / f"app{n}.log", pids)
             runs.append({"run": n + 1, "seconds": round(time.time() - run_began, 1),
                          "steps": results})
@@ -466,7 +474,7 @@ def check(args) -> int:
         stop_nvda()
     # A step whose result changed between runs is a failure whatever it did.
     changed = []
-    for i, step in enumerate(STEPS):
+    for i, step in enumerate(steps):
         outcomes = [r["steps"][i]["passed"] for r in runs if i < len(r["steps"])]
         if len(set(outcomes)) > 1:
             changed.append(step.name)
@@ -484,20 +492,26 @@ def check(args) -> int:
                                    if s["reply_expected"] is not None
                                    and s["reply"] != s["reply_expected"] else []))
                 print(f"::error::run {r['run']}, {s['step']}: {why}")
+    for i, step in enumerate(steps):
+        doubled = [r["run"] for r in runs if i < len(r["steps"]) and r["steps"][i]["doubled"]]
+        if doubled:
+            print(f"::warning::{step.name}: something was said twice in a row in run(s) "
+                  f"{', '.join(map(str, doubled))} of {len(runs)}")
     report = {"desktop": info, "runs": runs, "changed_between_runs": changed}
     if args.json:
         Path(args.json).write_text(json.dumps(report, indent=2), encoding="utf-8")
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
-    if summary:
+    if summary and not args.mismatch:
         lines = ["## NVDA speech (experimental)", "",
                  f"{total - failed} of {total} step runs passed over {len(runs)} runs. "
                  f"Desktop: session {info['session']}, input desktop {info['input_desktop']}, "
                  f"screen {info['screen'][0]}x{info['screen'][1]}.", "",
                  "| Step | " + " | ".join(f"Run {r['run']}" for r in runs) + " | Said (run 1) |",
                  "|---|" + "---|" * len(runs) + "---|"]
-        for i, step in enumerate(STEPS):
-            cells = [("ok" if r["steps"][i]["passed"] else "FAIL") if i < len(r["steps"]) else "-"
-                     for r in runs]
+        for i, step in enumerate(steps):
+            cells = [(("ok" if r["steps"][i]["passed"] else "FAIL")
+                      + (" (said twice)" if r["steps"][i]["doubled"] else ""))
+                     if i < len(r["steps"]) else "-" for r in runs]
             said = " / ".join(runs[0]["steps"][i]["spoken"])[:150].replace("|", "/") \
                 if i < len(runs[0]["steps"]) else ""
             lines.append(f"| {step.name} | " + " | ".join(cells) + f" | {said} |")
@@ -516,6 +530,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     c.add_argument("--repeat", type=int, default=1, help="run the whole list this many times")
     c.add_argument("--json", help="save every step's speech here")
     c.add_argument("--keep", help="write NVDA's log and the app's output here")
+    c.add_argument("--steps", type=int, default=0, help="only the first this many steps")
+    c.add_argument("--mismatch", action="store_true",
+                   help="self-test: give F5 a count it never says, so the check must fail")
     sub.add_parser("desktop", help="print what desktop this process is on")
     args = parser.parse_args(argv)
     if args.command == "serve":
