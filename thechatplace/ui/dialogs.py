@@ -2303,9 +2303,26 @@ class SettingsDialog(wx.Dialog):
         start = keys.index(page) if page in keys else 0
         if start:
             self.book.ChangeSelection(start)
-            wx.CallAfter(self._focus_first, self.book.GetPage(start))
+        self._focus_start()
+        # Once the dialog is up, too: GTK gives focus to its first control
+        # as it's shown, which is now the tab strip, so Settings opened
+        # saying only its title (Orca's CI walk).
+        self._started = False
+        self.Bind(wx.EVT_ACTIVATE, self._on_first_activate)
+
+    def _focus_start(self):
+        """Go, once the dialog is ready, to Announcements on Speech, or to
+        the first setting on the tab Settings opened on."""
+        if self.book.GetSelection() == 0:
+            wx.CallAfter(lambda: self and self.level.SetFocus())
         else:
-            wx.CallAfter(self.level.SetFocus)
+            wx.CallAfter(lambda: self and self._focus_first(self.book.GetCurrentPage()))
+
+    def _on_first_activate(self, event):
+        if event.GetActive() and not self._started:
+            self._started = True
+            self._focus_start()
+        event.Skip()
 
     def _wrapping_check_box(self, page, text: str) -> wx.CheckBox:
         """A check box whose long label wraps onto several lines: as one it
