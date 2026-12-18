@@ -13,7 +13,8 @@ from pathlib import Path
 from ..transcript import TranscriptReader, TranscriptParser, split_jsonl
 from .. import platform_paths
 from ..desktop_groups import load_desktop_groups
-from ..sessions import (IDLE, KEPT, NEEDS_YOU, TERMINAL, WORKING, SessionInfo, DesktopLoadResult,
+from ..sessions import (IDLE, KEPT, NEEDS_YOU, STOPPED_DETAIL, TERMINAL, WORKING, SessionInfo,
+                        DesktopLoadResult, ran_since_stop,
                         load_desktop_sessions, load_terminal_sessions)
 from .base import Snapshot
 
@@ -73,6 +74,11 @@ class ClaudeProvider:
                   and live[item.cli_session_id].status == "busy"):
                 # Someone resumed it elsewhere (a terminal); it is busy there.
                 info.state, info.detail = WORKING, "running outside The Chat Place"
+            elif (info.detail == STOPPED_DETAIL
+                  and ran_since_stop(getattr(item, 'stopped_ms', 0), info.transcript_written_ms())):
+                # Stopped here, then carried on elsewhere (#915): its
+                # "stopped" no longer says how it stands.
+                info.detail = ""
             sessions.append(info)
         listed = desktop.desktop_cli_ids | desktop.cowork_cli_ids | {o.cli_session_id for o in own}
         sessions.extend(load_terminal_sessions(self.projects_dir(), live, listed, self.terminal_facts))

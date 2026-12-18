@@ -124,6 +124,11 @@ class OwnSession:
     #: Code's files; only the newest ``scheduled_waits.MAX_NOTES``. Older
     #: releases ignore it.
     reply_notes: Dict[str, str] = field(default_factory=dict)
+    #: When its ``detail`` became "stopped" (#915), in ms; 0 otherwise. A
+    #: turn run elsewhere after it (the transcript or thread written later)
+    #: means the row no longer says how it stands, so "stopped" isn't shown
+    #: then. Older releases ignore it.
+    stopped_ms: int = 0
 
     @property
     def identity(self) -> tuple[str, str]:

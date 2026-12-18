@@ -479,11 +479,15 @@ def test_stop_and_failures_say_what_they_cost(frame, env, monkeypatch):
     asked(frame, monkeypatch)
     open_chat(frame, "api-1")
     _send(frame)
-    ended(frame, kind="failed", text="Stopped.", cost_usd=0.02)
-    assert env["spoken"][-1] == "Paid: the turn failed. Stopped. It cost 2 cents."
+    frame.on_stop()
+    ended(frame, kind="failed", text="Stopped.", cost_usd=0.02, stopped=True)
+    # A Stop you asked for isn't a failure (#915), and still says its cost.
+    assert env["spoken"][-1] == "Paid: stopped. It cost 2 cents."
     _send(frame)
-    ended(frame, kind="failed", text="Stopped.", cost_usd=0.02, cost_complete=False)
-    assert env["spoken"][-1].endswith("It cost at least 2 cents.")
+    frame.on_stop()
+    ended(frame, kind="failed", text="Stopped.", cost_usd=0.02, cost_complete=False,
+          stopped=True)
+    assert env["spoken"][-1] == "Paid: stopped. It cost at least 2 cents."
     _send(frame)
     ended(frame, kind="failed", text="Claude exited.", cost_usd=None)
     assert env["spoken"][-1].endswith("Claude exited. Cost not known.")
