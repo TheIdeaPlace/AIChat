@@ -7,8 +7,10 @@ NVDA needn't wait for the test VM. It runs the same steps: orca_speech.py's
 ``expect_nvda``/``refuse_nvda`` where NVDA's words differ from Orca's.
 
     python tools/nvda_speech.py check [--repeat 3] [--json out.json] [--keep DIR] [--record]
-    python tools/nvda_speech.py check --steps 2 --mismatch   the self-test: must exit 1
+    python tools/nvda_speech.py check --steps 2 --mismatch   the self-test: must exit 3
     python tools/nvda_speech.py desktop     what desktop this process is on
+
+Outside CI it needs ``--here``, and only in the test VM.
 
 It runs the app from source on the visual probe's made-up sessions, through
 orca_speech.py's own ``serve`` (no real sessions, settings or claude), with
@@ -21,16 +23,20 @@ reach NVDA through its controller client, as for a user.
 
 Keys are real keyboard input (SendInput) to whatever window has the focus.
 The app's window is brought to the front once, at the start, only if Windows
-didn't give it the focus as it opened (the report says so); never between
+didn't give it the focus as it opened (the log says so); never between
 keys, which would hide the very focus bugs this is for. A step with
 ``reply_is`` reads the reply box's text back from the app after its keys:
 typing landing there is what proves the focus was there.
 
 A step passes when everything it expects was said, in any order, once NVDA
-went quiet. "re:" before an expectation makes it a regular expression.
+went quiet, nothing it refuses was, NVDA was quiet before its keys, and the
+app's window is still in front. "re:" before an expectation makes it a
+regular expression. Something said twice in a row fails the step unless its
+``doubles_ok`` names the issue (#938) or the probe's setup that explains it.
 ``--repeat N`` runs the whole list N times, a fresh app each time, and fails
-on any step whose result changed between runs, even if it passed once.
-Something said twice in a row is a warning, not a failure (#938 is one).
+on any step whose pass or fail changed between runs, even if it passed once.
+What's said can still differ between runs that pass: the check is what's
+expected and refused, not every word.
 
 Never on Kelly's PC: it presses keys into whatever window is in front. In
 the test VM, or on a runner.
@@ -378,33 +384,77 @@ def doubled(spoken: List[str]) -> List[str]:
     return sorted({a for a, b in zip(spoken, spoken[1:]) if a == b})
 
 
-def changed_between_runs(runs: List[dict], names: List[str]) -> List[str]:
-    """The steps whose result wasn't the same in every run they ran in."""
+def changed_between_runs(runs: List[dict], count: int) -> List[int]:
+    """The indexes of the steps whose result wasn't the same in every run
+    they ran in (names can repeat, so indexes)."""
     out = []
-    for i, name in enumerate(names):
+    for i in range(count):
         outcomes = {r["steps"][i]["passed"] for r in runs if i < len(r["steps"])}
         if len(outcomes) > 1:
-            out.append(name)
+            out.append(i)
     return out
+
+
+#: What the self-test's last step expects, which the app never says.
+NEVER_SAID = "Nothing The Chat Place ever says"
+#: The self-test's exit code when the check failed on exactly that, and
+#: nothing else: the job requires it, so a check that fails for another
+#: reason (NVDA not starting, no window) can't pass as the self-test.
+MISMATCH_CAUGHT = 3
+#: A first run failing this many steps has gone wrong as a whole (a dialog
+#: left open, say): the runs after it are skipped, so the report isn't lost
+#: to the job's timeout.
+TOO_MANY_FAILURES = 40
+
+
+def mismatch_caught(runs: List[dict]) -> bool:
+    """Every step but the last passed, and the last failed on NEVER_SAID
+    alone, in every run."""
+    for r in runs:
+        *rest, last = r["steps"]
+        if not all(s["passed"] for s in rest) or last["passed"]:
+            return False
+        if last["missing"] != [NEVER_SAID] or last["refused"] or last["app_exited"] is not None:
+            return False
+    return bool(runs)
+
+
+def _kill(app: subprocess.Popen, pid: int) -> None:
+    """The app and anything it started: from a venv, ``sys.executable`` is
+    a launcher whose child is the real interpreter (and the window)."""
+    for target in {app.pid, pid}:
+        if target:
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(target)],
+                           capture_output=True)
+    try:
+        app.wait(10)
+    except subprocess.TimeoutExpired:
+        app.kill()
 
 
 def run_once(log: NvdaLog, run_steps: List[Step], record: bool, world: Path,
              app_log: Path) -> List[dict]:
     log.mark()
+    world.mkdir(parents=True, exist_ok=True)
+    pid_file = world / "serve.pid"
     app = subprocess.Popen([sys.executable, str(Path(__file__)), "serve", "--root", str(world)],
                            cwd=str(ROOT), stdout=open(app_log, "w"), stderr=subprocess.STDOUT,
                            creationflags=0x08000000)  # CREATE_NO_WINDOW: no console to take focus
-    results = []
+    results, pid = [], 0
     try:
         hwnd, end = 0, time.time() + START_TIMEOUT
         while not hwnd and time.time() < end and app.poll() is None:
             time.sleep(0.25)
-            hwnd = app_window(app.pid)
+            if not pid and pid_file.exists():
+                pid = int(pid_file.read_text(encoding="utf-8") or 0)
+            hwnd = app_window(pid) if pid else 0
         if not hwnd:
             raise SystemExit(f"The app's window never appeared; see {app_log}")
         time.sleep(1.0)
-        forced = foreground_pid() != app.pid
+        forced = foreground_pid() != pid
         if forced:
+            print("The app's window wasn't in front as it opened; it was brought forward "
+                  "once, before the first step.", flush=True)
             bring_forward_once(hwnd)
         for index, step in enumerate(run_steps):
             expect, refuse = expected(step), refused(step)
@@ -426,7 +476,7 @@ def run_once(log: NvdaLog, run_steps: List[Step], record: bool, world: Path,
                 while step.after_trigger and not done_file.exists() and time.time() < t_end:
                     time.sleep(0.1)
                 if step.after_trigger and keys(step):
-                    log.wait_idle()
+                    settled = log.wait_idle() and settled
             press(keys(step))
             if index == 0:
                 timeout = START_TIMEOUT
@@ -439,7 +489,8 @@ def run_once(log: NvdaLog, run_steps: List[Step], record: bool, world: Path,
             missing = [] if record else [e for e in expect if not found(e, spoken)]
             said_wrong = [] if record else [r for r in refuse if found(r, spoken)]
             reply_ok = record or step.reply_is is None or reply == step.reply_is
-            in_front = foreground_pid() == app.pid
+            twice = doubled(spoken)
+            in_front = foreground_pid() == pid
             exited = app.poll()
             results.append({"step": step.name, "keys": keys(step), "spoken": spoken,
                             "missing": missing, "refused": said_wrong, "reply": reply,
@@ -447,9 +498,13 @@ def run_once(log: NvdaLog, run_steps: List[Step], record: bool, world: Path,
                             "app_in_front": in_front, "app_exited": exited,
                             "settled": settled,
                             "brought_forward_at_start": forced if index == 0 else None,
-                            "passed": (not missing and not said_wrong and reply_ok
-                                       and exited is None),
-                            "doubled": doubled(spoken),
+                            "doubled": twice, "doubles_ok": step.doubles_ok,
+                            # Keys pressed while NVDA was still speaking, or
+                            # into another window, prove nothing either way;
+                            # a double read is a failure unless it's filed.
+                            "passed": record or (not missing and not said_wrong and reply_ok
+                                                 and exited is None and settled and in_front
+                                                 and (not twice or bool(step.doubles_ok))),
                             "seconds": round(time.time() - started, 1)})
             r = results[-1]
             extra = "" if reply is None else f" [reply box: {reply!r}]"
@@ -463,11 +518,7 @@ def run_once(log: NvdaLog, run_steps: List[Step], record: bool, world: Path,
                       f"Its output is in {app_log.name}.", flush=True)
                 break
     finally:
-        app.terminate()
-        try:
-            app.wait(10)
-        except subprocess.TimeoutExpired:
-            app.kill()
+        _kill(app, pid)
     return results
 
 
@@ -478,10 +529,28 @@ def why(s: dict) -> str:
         parts.append(f"the reply box holds {s['reply']!r}, not {s['reply_expected']!r}")
     if s["app_exited"] is not None:
         parts.append(f"the app exited with {s['app_exited']}")
+    if not s["settled"]:
+        parts.append("NVDA hadn't gone quiet when the keys were pressed")
+    if not s["app_in_front"]:
+        parts.append("the app's window wasn't in front after the keys")
+    if s["doubled"] and not s["doubles_ok"]:
+        parts.append(f"said twice in a row: {s['doubled']!r}")
     return "; ".join(parts)
 
 
+def _write_report(path: Optional[str], info: dict, runs: List[dict], changed: List[int],
+                  names: List[str]) -> None:
+    if path:
+        report = {"desktop": info, "runs": runs,
+                  "changed_between_runs": [f"{i + 1} {names[i]}" for i in changed]}
+        Path(path).write_text(json.dumps(report, indent=2), encoding="utf-8")
+
+
 def check(args) -> int:
+    if not (os.environ.get("GITHUB_ACTIONS") or args.here):
+        raise SystemExit("This presses real keys into whatever window is in front and starts "
+                         "NVDA. It runs on a CI runner, or in the test VM with --here; never "
+                         "on a PC someone is using.")
     info = desktop()
     print(f"Desktop: {json.dumps(info)}", flush=True)
     work = Path(tempfile.mkdtemp(prefix="tcp-nvda-"))
@@ -495,7 +564,8 @@ def check(args) -> int:
     run_steps = steps()[:args.steps] if args.steps else steps()
     if args.mismatch:
         # The check's own test: something the app never says must fail it.
-        run_steps[-1] = replace(run_steps[-1], expect_nvda=["Nothing The Chat Place ever says"])
+        run_steps[-1] = replace(run_steps[-1], expect_nvda=[NEVER_SAID])
+    names = [s.name for s in run_steps]
     runs = []
     try:
         for n in range(args.repeat):
@@ -505,39 +575,52 @@ def check(args) -> int:
                                logs / f"app{n}.log")
             runs.append({"run": n + 1, "seconds": round(time.time() - run_began, 1),
                          "steps": results})
+            # As it goes: a job that runs out of time still keeps the report.
+            _write_report(args.json, info, runs, [], names)
+            failures = sum(not s["passed"] for s in results)
+            if n == 0 and failures >= TOO_MANY_FAILURES and not args.record:
+                print(f"::error::Run 1 failed {failures} steps; the other runs are skipped.",
+                      flush=True)
+                break
     finally:
         stop_nvda()
-    names = [s.name for s in run_steps]
-    changed = changed_between_runs(runs, names)
+    changed = changed_between_runs(runs, len(run_steps))
     failed = sum(not s["passed"] for r in runs for s in r["steps"])
     total = sum(len(r["steps"]) for r in runs)
     print(f"\n{total - failed} of {total} step runs passed over {len(runs)} runs "
           f"({', '.join(str(r['seconds']) + 's' for r in runs)}).")
+    _write_report(args.json, info, runs, changed, names)
+    if args.mismatch:
+        caught = mismatch_caught(runs)
+        print("The check failed on the wrong expectation alone, as it should." if caught else
+              "::error::The self-test didn't fail on the wrong expectation alone.")
+        return MISMATCH_CAUGHT if caught else 1
     if not args.record:
-        for name in changed:
-            print(f"::error::{name}: its result changed between runs")
+        for i in changed:
+            print(f"::error::step {i + 1}/{len(names)} {names[i]}: its result changed "
+                  "between runs")
         for r in runs:
-            for s in r["steps"]:
+            for i, s in enumerate(r["steps"]):
                 if not s["passed"]:
-                    print(f"::error::run {r['run']}, {s['step']}: {why(s)}")
+                    print(f"::error::run {r['run']}, step {i + 1}/{len(names)} {s['step']}: "
+                          f"{why(s)}")
     for i, name in enumerate(names):
-        twice = [r["run"] for r in runs if i < len(r["steps"]) and r["steps"][i]["doubled"]]
+        twice = [r["run"] for r in runs if i < len(r["steps"]) and r["steps"][i]["doubled"]
+                 and r["steps"][i]["doubles_ok"]]
         if twice:
-            print(f"::warning::{name}: something was said twice in a row in run(s) "
-                  f"{', '.join(map(str, twice))} of {len(runs)}")
-    report = {"desktop": info, "runs": runs, "changed_between_runs": changed}
-    if args.json:
-        Path(args.json).write_text(json.dumps(report, indent=2), encoding="utf-8")
+            print(f"::warning::step {i + 1} {name}: something was said twice in a row in "
+                  f"run(s) {', '.join(map(str, twice))} of {len(runs)} "
+                  f"({run_steps[i].doubles_ok})")
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
-    if summary and not args.mismatch:
+    if summary:
         lines = ["## What NVDA said", "",
                  f"{total - failed} of {total} step runs passed over {len(runs)} runs. "
                  f"Desktop: session {info['session']}, input desktop {info['input_desktop']}, "
                  f"screen {info['screen'][0]}x{info['screen'][1]}.", ""]
-        noted = [i for i, name in enumerate(names)
-                 if name in changed or any(i < len(r["steps"]) and
-                                           (not r["steps"][i]["passed"] or r["steps"][i]["doubled"])
-                                           for r in runs)]
+        noted = [i for i in range(len(names))
+                 if i in changed or any(i < len(r["steps"]) and
+                                        (not r["steps"][i]["passed"] or r["steps"][i]["doubled"])
+                                        for r in runs)]
         if noted:
             lines += ["Steps that failed, changed between runs, or said something twice:", "",
                       "| Step | " + " | ".join(f"Run {r['run']}" for r in runs) + " |",
@@ -546,14 +629,20 @@ def check(args) -> int:
                 cells = [(("ok" if r["steps"][i]["passed"] else "FAIL")
                           + (" (said twice)" if r["steps"][i]["doubled"] else ""))
                          if i < len(r["steps"]) else "-" for r in runs]
-                lines.append(f"| {names[i]} | " + " | ".join(cells) + " |")
+                lines.append(f"| {i + 1} {names[i]} | " + " | ".join(cells) + " |")
         with open(summary, "a", encoding="utf-8") as out:
             out.write("\n".join(lines) + "\n")
     return 0 if args.record or (not failed and not changed) else 1
 
 
 def serve(root: Path) -> int:
+    """orca_speech.py's app, its pid written first: from a venv the process
+    check starts is a launcher, and this is the one with the window."""
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "serve.pid").write_text(str(os.getpid()), encoding="utf-8")
     return orca_speech.serve(root)
+
+
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -568,7 +657,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     c.add_argument("--keep", help="write NVDA's log and the app's output here")
     c.add_argument("--steps", type=int, default=0, help="only the first this many steps")
     c.add_argument("--mismatch", action="store_true",
-                   help="self-test: the last step expects what the app never says; exits 1")
+                   help="self-test: the last step expects what the app never says; exits 3 "
+                        "if that alone failed, else 1")
+    c.add_argument("--here", action="store_true",
+                   help="run outside CI (the test VM): it presses real keys and starts NVDA")
     sub.add_parser("desktop", help="print what desktop this process is on")
     args = parser.parse_args(argv)
     if args.command == "serve":

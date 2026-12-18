@@ -1,4 +1,4 @@
-# EXPERIMENTAL (a spike): installs NVDA on a GitHub-hosted Windows runner for
+# Installs NVDA on a GitHub-hosted Windows runner for
 # tools/nvda_speech.py, and seeds its settings so it starts with no welcome
 # dialog, usage-statistics question or update check, and with the "silence"
 # synth: a runner has no sound card, and NVDA's log has every utterance as

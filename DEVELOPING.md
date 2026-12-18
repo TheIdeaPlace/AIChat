@@ -202,22 +202,26 @@ on a GitHub-hosted Windows runner (#936), so an NVDA speech pass doesn't wait fo
   where leaving it out leaves the app as the next step expects.
 - **Focus is proven by typing.** A step with `reply_is` reads the reply box's text back from
   the app after its keys. Both readers run those steps.
+- **A step passes** only if NVDA says everything expected and nothing refused, the reply box
+  holds `reply_is`, the app is still running and still in front, and speech went quiet.
 - **A result that changes between runs fails the job.** `--repeat 3` runs the whole list
-  three times, a fresh app each time, and fails any step that passed in one run and not in
-  another. One pass of the steps takes about 12 minutes, so the job takes about 40. Five passes
-  would take over an hour on every pull request, and three were enough to find the one unstable
+  three times, a fresh app each time, and fails any step that passed in one run and failed in
+  another. One pass of the steps takes about 10 minutes, so the job takes about 32. Five passes
+  would take nearly an hour on every pull request, and three were enough to find the one unstable
   result in the spike.
-- Something said twice in a row is a warning, not a failure (Filter Sessions' lists, #938).
-- A self-test step gives a step an expectation the app never says, and the job fails unless the
-  check fails on it.
+- Something said twice in a row fails a step, unless its `doubles_ok` names the issue or the
+  probe setup that explains it (Filter Sessions' lists, #938). Those are listed as warnings.
+- A self-test step gives a step an expectation the app never says. The job fails unless the
+  check exits 3, which it does only when that mismatch is all that failed.
 - If the app crashes, Windows Error Reporting keeps a minidump in the job's artifact, and the run
   stops, saying so.
 - `orca_speech.serve` doesn't turn on Python's `faulthandler` on Windows. There, it dumps every
   thread's stack on each first-chance exception, even one COM then handles, and a dump hit an
   access violation that killed the app in two runs of three. The app never turns it on.
 
-It never runs on Kelly's PC: it presses keys into whatever window is in front. In the test
-VM, run it as the sr-test skill runs NVDA.
+It never runs on Kelly's PC: it presses keys into whatever window is in front. It refuses to run outside
+GitHub Actions unless given `--here`; in the test VM, run it with `--here`, as the sr-test
+skill runs NVDA.
 
 **What CI can't replace.** These still need the test VM or a person:
 

@@ -158,15 +158,19 @@ jobs:
           New-ItemProperty -Force $key -Name DumpFolder -PropertyType ExpandString -Value "$env:GITHUB_WORKSPACE\nvda-logs\dumps" | Out-Null
           New-ItemProperty -Force $key -Name DumpType -PropertyType DWord -Value 1 | Out-Null
       - name: What NVDA says
+        # Three passes take about 31 minutes; the step stops a hung run well
+        # before the job's hour, so the self-test and the artifact still run.
+        timeout-minutes: 48
         shell: pwsh
         run: python tools/nvda_speech.py check --repeat 3 --json nvda-speech.json --keep nvda-logs
       - name: The check fails on a mismatch
-        # Its own test: a step expecting what the app never says must fail it.
+        # Its own test: a step expecting what the app never says must fail it,
+        # and only for that reason (exit 3), not because the app or NVDA broke.
         if: always()
         shell: pwsh
         run: |
           python tools/nvda_speech.py check --steps 2 --mismatch --keep nvda-logs/self-test
-          if ($LASTEXITCODE -ne 1) { Write-Error "The check exited $LASTEXITCODE on a wrong expectation, not 1."; exit 1 }
+          if ($LASTEXITCODE -ne 3) { Write-Error "The check exited $LASTEXITCODE on a wrong expectation, not 3."; exit 1 }
           "The check failed on the wrong expectation, as it should."
           exit 0
       - name: Keep what NVDA said

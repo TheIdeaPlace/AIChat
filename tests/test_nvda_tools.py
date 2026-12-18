@@ -103,4 +103,38 @@ def test_a_step_that_passes_once_and_fails_once_changed():
     def run(*outcomes):
         return {"steps": [{"passed": p} for p in outcomes]}
     runs = [run(True, True, False), run(True, False, False), run(True)]
-    assert nvda_speech.changed_between_runs(runs, ["a", "b", "c"]) == ["b"]
+    assert nvda_speech.changed_between_runs(runs, 3) == [1]
+
+
+def _step(passed=True, missing=(), refused=(), exited=None):
+    return {"passed": passed, "missing": list(missing), "refused": list(refused),
+            "app_exited": exited}
+
+
+def test_the_self_test_passes_only_on_its_own_mismatch():
+    never = nvda_speech.NEVER_SAID
+    caught = {"steps": [_step(), _step(False, [never])]}
+    assert nvda_speech.mismatch_caught([caught])
+    # The step before failing too, or the last failing for another reason,
+    # is the check broken, not the mismatch caught.
+    assert not nvda_speech.mismatch_caught([{"steps": [_step(False, ["x"]),
+                                                       _step(False, [never])]}])
+    assert not nvda_speech.mismatch_caught([{"steps": [_step(), _step(False, [never, "y"])]}])
+    assert not nvda_speech.mismatch_caught([{"steps": [_step(), _step(False, [never],
+                                                                      exited=1)]}])
+    assert not nvda_speech.mismatch_caught([{"steps": [_step(), _step(True)]}])
+    assert not nvda_speech.mismatch_caught([])
+
+
+def test_only_steps_with_a_filed_reason_may_say_something_twice():
+    allowed = [s for s in orca_speech.STEPS if s.doubles_ok]
+    assert allowed
+    for step in allowed:
+        assert step.doubles_ok.startswith("#") or "probe" in step.doubles_ok \
+            or "copilot_chat" in step.doubles_ok, step.name
+
+
+def test_it_refuses_to_run_outside_ci_without_here(monkeypatch):
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    with pytest.raises(SystemExit, match="never on a PC someone is using"):
+        nvda_speech.main(["check"])

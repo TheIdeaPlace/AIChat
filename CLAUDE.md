@@ -221,7 +221,7 @@ WebView2 formatted view), `usage.py`, `changes.py`, `codeblocks.py`, `attachment
 - **NVDA in CI too** (#936). The non-blocking `NVDA (Windows)` job runs real NVDA on a hosted
   Windows runner (`tools/nvda_speech.py`, installed by `tools/nvda_ci_install.ps1`), on the same
   `STEPS`, three times over. A step whose result changes between runs fails. Something said twice
-  in a row is a warning.
+  in a row fails too, unless the step's `doubles_ok` cites the issue (#938) or probe setup.
   - **A change to a keyboard path** (focus, menus, dialogs, Escape) adds or updates a step in
     `STEPS` in `tools/orca_speech.py`, which both Orca and NVDA run. Give it `expect_nvda` or
     `refuse_nvda` where NVDA's words differ (it says "button", not "push button"). Give it
