@@ -4236,6 +4236,7 @@ class QuestionDialog(wx.Dialog):
         # text, as a permission request does (#415).
         self.Bind(wx.EVT_INIT_DIALOG, self._on_init_dialog)
         self.Bind(wx.EVT_CHAR_HOOK, self._on_char_hook)
+        self.question_text.Bind(wx.EVT_KILL_FOCUS, self._on_question_focus_lost)
 
     def tab_stops(self) -> list:
         """The dialog's Tab order: the question's text, then each question
@@ -4262,7 +4263,9 @@ class QuestionDialog(wx.Dialog):
 
     def _tab_from(self, focus, forward: bool) -> bool:
         """Move to the next (or previous) stop after ``focus``. False when
-        ``focus`` isn't one of the dialog's, so Tab goes on as usual."""
+        ``focus`` isn't one of the dialog's, so Tab goes on as usual. Once,
+        straight after "Choose an answer", Tab from the Question box goes to
+        that question's options instead (#946)."""
         stops = self.tab_stops()
         here = None
         refused, self._refused = self._refused, None
@@ -4298,6 +4301,12 @@ class QuestionDialog(wx.Dialog):
             if wx.Window.FindFocus() is stop:
                 return True
         return False  # nothing took it: Tab goes on as the system has it
+
+    def _on_question_focus_lost(self, event):
+        # The Tab to a refused question's options (#946) is for Tab from
+        # here, straight after the warning: not once you've been elsewhere.
+        event.Skip()
+        self._refused = None
 
     def _on_init_dialog(self, event):
         event.Skip()
@@ -4373,12 +4382,15 @@ class QuestionDialog(wx.Dialog):
                     # reads that line then. One Tab goes to its options.
                     focus = self.question_text
                     self._show_question(index)
-                    self._refused = index
                 wx.MessageBox(message, self.GetTitle(), wx.OK | wx.ICON_WARNING, self)
                 # Only if it isn't there already: focus given back to the
                 # box and then set there again was read twice by JAWS.
                 if wx.Window.FindFocus() is not focus:
                     focus.SetFocus()
+                if focus is self.question_text:
+                    # After the warning: the box lost the focus to it, which
+                    # clears this (_on_question_focus_lost).
+                    self._refused = index
                 return
         self.EndModal(wx.ID_OK)
 

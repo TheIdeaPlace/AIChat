@@ -6865,7 +6865,14 @@ def _send_presser(dialog, monkeypatch, has_focus=None):
     ``has_focus``: what has the focus as the warning closes (Windows gives
     it back to where it was)."""
     shown, focused, closed = [], [], []
-    monkeypatch.setattr(wx, "MessageBox", lambda message, *a, **k: shown.append(message))
+    # The Question box's caret as the warning shows (#946), when Windows's
+    # focus given back to the box reads its line.
+    dialog.caret_at_warning = None
+
+    def box(message, *a, **k):
+        dialog.caret_at_warning = dialog.question_text.GetInsertionPoint()
+        shown.append(message)
+    monkeypatch.setattr(wx, "MessageBox", box)
     monkeypatch.setattr(dialog, "EndModal", lambda code: closed.append(code))
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: has_focus))
     for _kind, controls, other_text in dialog._controls:
@@ -6891,8 +6898,9 @@ def test_choose_an_answer_goes_to_the_question_not_an_option(frame, monkeypatch)
     """#946: after "Choose an answer", focus went to the question's first
     radio button, which Windows chooses as it gets the focus, so one more
     Enter sent an answer nobody picked. It goes to the question's own line
-    in the Question box instead, nothing is chosen, and one Tab reaches that
-    question's options."""
+    in the Question box instead, and one Tab reaches that question's options.
+    The focus target is what guards it here (SetFocus is stubbed, so Windows
+    never gets to choose an option); the NVDA steps hear it."""
     from types import SimpleNamespace
     from thechatplace.ui.dialogs import QuestionDialog
     request = SimpleNamespace(said="Here's the draft.\nIt has two lines.", questions=lambda: [
@@ -6908,12 +6916,14 @@ def test_choose_an_answer_goes_to_the_question_not_an_option(frame, monkeypatch)
         send = _send_presser(dialog, monkeypatch)
 
         def line_at_caret():
+            # Put there before the warning showed, not after.
+            assert dialog.caret_at_warning == box.GetInsertionPoint()
             return box.GetRange(box.GetInsertionPoint(), box.GetLastPosition()).split("\n")[0]
         if wx.Platform != "__WXGTK__":
             before = _radio_values(dialog)
             assert not any(before)
             assert send() == (False, "Choose an answer for: Which mode?", box)
-            assert _radio_values(dialog) == before  # nothing chosen for you
+            assert _radio_values(dialog) == before
             assert line_at_caret() == "Mode: Which mode?"
             press = _tab_presser(dialog, monkeypatch)
             assert press(box) is mode[0]
@@ -6932,6 +6942,12 @@ def test_choose_an_answer_goes_to_the_question_not_an_option(frame, monkeypatch)
         send()
         press = _tab_presser(dialog, monkeypatch)
         assert press(box, shift=True) is dialog._buttons[-1]
+        assert press(box) is not notes[0]
+        # Nor once focus has left the box some other way (a click, a key).
+        send = _send_presser(dialog, monkeypatch)
+        send()
+        dialog._on_question_focus_lost(wx.FocusEvent(wx.wxEVT_KILL_FOCUS))
+        press = _tab_presser(dialog, monkeypatch)
         assert press(box) is not notes[0]
         # Focus already back on the box as the warning closes (Send pressed
         # from there): it isn't set again, which JAWS read twice.

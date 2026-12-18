@@ -2816,7 +2816,7 @@ What each provider offers:
   move between choices); in a question with several answers, each choice is a stop.
   A question with several answers has check boxes, and you can leave them all unchecked: Claude
   is told "None of these". A question with one answer needs a choice: if you press Send Answers
-  without one, you're told which question, and OK takes you back to that question in the
+  without one, you're told which question, and OK takes you to that question in the
   Question box, with nothing chosen for you. Tab goes to its choices. If you choose or check
   Other and type nothing, you're asked to type your answer before anything is sent.
 - **Claude, a plan:** read it (Read Formatted shows it as a page, by heading), then **Approve**,
