@@ -563,37 +563,13 @@ def test_an_announced_change_ends_a_hold_and_is_told_as_a_name_change(make):
     assert lst.held == "c"
     with recorder(lst) as rec:
         rec.take(None)
-        before = (lst.has_focus(), lst.window.GetTopLevelParent().IsActive(), lst.held,
-                  lst.focused_key, [r.text for r in lst.shown_rows()])
-        # Diagnosis: is anything delivered in this state at all?
-        import ctypes
-        ctypes.WinDLL("user32").NotifyWinEvent(0x800C, lst.window.GetHandle(), -4, 1)
-        wx.Accessible.NotifyEvent(wx.ACC_EVENT_OBJECT_NAMECHANGE, lst.window,
-                                  wx.OBJID_CLIENT, 3)
-        ctypes.WinDLL("user32").NotifyWinEvent(0x800C, lst.window.GetHandle(), -4, 2)
-        pre = rec.take(None)
-        pump(0.3)
-        pre2 = rec.take(None)
-        before = before + (pre, pre2)
-        told = []
-        real = lst._backing.announce_row
-        lst._backing.announce_row = lambda index: (told.append(index), real(index))
-        import win_events
-        with win_events.Watcher() as watcher:
-            done = lst.update([Row("a", "a"), Row("c", "c, needs you"), Row("d", "d")],
-                              announce={"c"})
-            heard = rec.take(None)
-            everything = watcher.take()
-            if names(heard) != [2]:
-                # Diagnosis: a name change sent by hand, now.
-                wx.Accessible.NotifyEvent(wx.ACC_EVENT_OBJECT_NAMECHANGE, lst.window,
-                                          wx.OBJID_CLIENT, 2)
-                by_hand = (rec.take(None), watcher.take())
-            else:
-                by_hand = None
+        lst.update([Row("a", "a"), Row("c", "c, needs you"), Row("d", "d")], announce={"c"})
+        heard = rec.take(None)
     assert lst.held is None
-    assert told == [1], (told, done, before)
-    assert names(heard) == [2], (before[-2:], heard, everything, by_hand)
+    # Nothing else is sent here, so this is the one test that fails if the
+    # name change doesn't reach a hook: sent through wx.Accessible.NotifyEvent
+    # it never did on CI (#876).
+    assert names(heard) == [2], heard
     assert focus_reports(heard) == [], heard
 
 
