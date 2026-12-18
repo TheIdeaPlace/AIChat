@@ -142,7 +142,7 @@ selection event.
 | Your row's text changes, "quiet" (the default) | No event. The next question (say-line, Insert+Tab, braille refresh) gets the new text. Where the backing can't change text without an event (Windows' list box), the row is held as it was and written when you leave it | Written, no event | List box can't. List view: LVM_SETITEMTEXT (see Measurements). Virtual list view: no event, new text on request |
 | Your row's text changes, "announce" | One name change (EVENT_OBJECT_NAMECHANGE / `property-change:accessible-name`), or where the backing has no name change, one focus report | Written, no event | |
 | Other rows' text changes | No event that a screen reader reads; the row is written | Same | |
-| Re-sort | Every row written, then one focus report on your row at its new place. Every backing in the prototype refills, so it reports even when your row's place didn't change; a virtual list view could skip it | Rows written, selection moved, no report | Native list box refilled and reselected: one report at the new place |
+| Re-sort | Every row written, then one focus report on your row at its new place. If your row stays where it was, unchanged, the other rows are rewritten in place and nothing is reported (decided after bld02) | Rows written, selection moved, no report | Native list box refilled and reselected: one report at the new place |
 | Filter change | As re-sort; your row if it stays, else the landing row, once | As re-sort | |
 | Your row goes | One focus report, on the row that takes its place | Selection moved, no report | |
 | The list empties while focused | The list's state and description say it's empty; no report on a row that isn't there (today's #649 fix reports focus on child 1, which a screen reader can read late as whatever real row 1 is by then: the review of #875) | Nothing | List box says nothing (#649) |
@@ -150,7 +150,7 @@ selection event.
 | The list's description changes | No event while focused (it's read on request); EVENT_OBJECT_DESCRIPTIONCHANGE is allowed, never a name change | Same | |
 | The list's name | Never changes while the list has focus | Changes allowed | |
 | Busy | The list's state is busy (STATE_SYSTEM_BUSY with EVENT_OBJECT_STATECHANGE on the list; ATK `busy`); its description is the busy text; no rows, and no report on a row. Any update ends it | Same | |
-| Menu open over the list | No row changes are written; the newest is written once the menu has closed and its command has run | n/a | |
+| Menu open over the list | Rows change live, as in Windows' own list box (decided after bld03). A command acts on the row you were on as its menu started (`command_key`, #826); a held row is written once a real menu is over | n/a | Windows' list box changes rows under an open menu |
 
 What every answer gives (MSAA. UI Automation reads the list box and wx's generic data view through
 its MSAA proxy. Windows' list view has a UI Automation proxy of its own; whether wx's IAccessible
@@ -169,7 +169,7 @@ over it is what UIA reads is still to be checked with Inspect, and is listed und
 - Put content in a name to make it speak, or change the list's name while you're in it.
 - Call SetFocus on a list that has focus, or select a row that's already selected.
 - Show a row that isn't an item (a placeholder) where the focus can land on it.
-- Write the list while a menu is open over it.
+- Act on the row selected when a menu's command runs, rather than the one you were on as the menu started (#826).
 
 ## The API
 
@@ -751,21 +751,26 @@ kept up to date as each one merges.
 
 ## Testing
 
-- **Windowless, everywhere:** `plan` and the control's policies (`tests/test_model.py`): every
-  scenario's plan, random edits replayed as a backing would, landing rules.
-- **Windows, on CI:** the WinEvents each backing sends for each scenario (`measure.py`, built on
-  #870's `win_events.py`), what accFocus answers, and what say-line would read (the name of the
-  object the last focus event points at, asked afterwards, as NVDA's say-line asks it). Once a
-  backing is chosen, these become assertions: the contract table above, cell by cell.
-- **Linux, on CI:** ATK roles, names and the selected row per backing; and real Orca's speech per
-  scenario (`orca_run.py`, on the app's Orca tooling). In the app, each list's key paths are steps in
-  `tools/orca_speech.py`.
-- **macOS, on CI:** what VoiceOver lands on (`mac_a11y.focused_element`) and the rows the AX API
-  gives, per scenario (`measure.py`); in the app, `tests/test_mac_voiceover.py` for each list.
-- **The visual probe:** a surface per list whose backing changes; contrast measured.
-- **The VM, by ear:** JAWS and NVDA, with real keys, each scenario at least three times (a result
-  that changes between runs is a bug), compared with `native.ps1`'s list box and list view. Then a
-  Tab and Shift+Tab walk round every window whose list changes.
+In the app (from #937):
+
+- **Windowless, everywhere:** `plan` (`tests/test_list_model.py`: every scenario's plan, random
+  edits replayed as a backing would, landing rules) and the command target
+  (`tests/test_list_target.py`, on a fake clock).
+- **Windows, macOS and Linux, on CI:** `tests/test_list_control.py` builds the control in a real
+  window: rows by key, held rows, announced changes, busy, menus and the command target, and on
+  Windows the WinEvents sent for each (`tests/win_events.py`), what accFocus answers, and what a
+  screen reader asking about the last focus report gets (`name_from_event`, as NVDA's say-line
+  asks it). Each list that moves adds its own tests on `fake_env`.
+- **Linux, on CI:** ATK names and descriptions (`atk` tests); real Orca's speech for each moved
+  list's key path, as steps in `tools/orca_speech.py`.
+- **macOS, on CI:** VoiceOver's names (`voiceover` tests); `tests/test_mac_voiceover.py` for each
+  list's surface.
+- **The visual probe:** each list's surface, unchanged unless its look changes.
+- **The VM, by ear:** JAWS and NVDA, with real keys, each step at least three times (a result that
+  changes between runs is a bug), compared with the build before the move. Then a Tab and
+  Shift+Tab walk round every window whose list changes.
+
+The prototype's measuring tools (`measure.py`, `orca_run.py`, `native.ps1`) stay on #875.
 
 ## Risks
 

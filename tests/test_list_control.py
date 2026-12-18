@@ -149,9 +149,45 @@ def test_enter_and_a_double_click_activate_by_key_but_not_an_inert_row(make):
     lst._backing._key(key)
     move_to(lst, 1)
     lst._backing._key(key)
-    lst.window.GetEventHandler().ProcessEvent(
-        wx.CommandEvent(wx.wxEVT_LISTBOX_DCLICK, lst.window.GetId()))
-    assert activated == ["a"]
+    dclick = wx.CommandEvent(wx.wxEVT_LISTBOX_DCLICK, lst.window.GetId())
+    lst.window.GetEventHandler().ProcessEvent(dclick)   # on the inert row: nothing
+    move_to(lst, 0)
+    lst.window.GetEventHandler().ProcessEvent(dclick)
+    assert activated == ["a", "a"]
+
+
+@msaa
+def test_real_enter_in_a_dialog_activates_the_row_not_the_default_button(app):
+    """Enter pressed for real on a row of a list in a dialog with a default
+    button: the list's on_activate runs, before the dialog's own handling
+    of Enter (the review of #937)."""
+    dialog = wx.Dialog(None, title="Enter")
+    ran = []
+    lst = AccessibleList(dialog, ListState("Chats"), on_activate=lambda key: ran.append(("list", key)))
+    button = wx.Button(dialog, wx.ID_OK, "Go")
+    button.SetDefault()
+    button.Bind(wx.EVT_BUTTON, lambda e: ran.append(("button", None)))
+    sizer = wx.BoxSizer(wx.VERTICAL)
+    sizer.Add(lst.window, 1, wx.EXPAND)
+    sizer.Add(button)
+    dialog.SetSizer(sizer)
+    lst.update(rows("a", "b", "c"))
+    active = []
+
+    def press():
+        lst.focus()
+        move_to(lst, 1)
+        active.append(dialog.IsActive() and lst.has_focus())
+        sim = wx.UIActionSimulator()
+        sim.Char(wx.WXK_RETURN)
+        wx.CallLater(400, dialog.EndModal, wx.ID_CANCEL)
+    wx.CallLater(300, press)
+    dialog.ShowModal()
+    dialog.Destroy()
+    pump(0.1)
+    if active != [True]:
+        pytest.skip("the dialog couldn't come to the front here")
+    assert ran == [("list", "b")]
 
 
 def test_update_is_for_the_windows_thread_and_post_is_for_any(make):
@@ -208,6 +244,8 @@ def test_a_long_list_with_large_rows_updates_in_reasonable_time(make, n):
     for _ in range(5):
         lst.update(changed)
         lst.update(first)
+    lst.update(first[1:])            # a row above yours goes: the caret trick
+    lst.update(first)
     took = time.monotonic() - start
     assert lst.focused_key == n // 2
     assert took < 10, took
@@ -416,9 +454,24 @@ def test_a_held_row_is_written_as_its_window_comes_back(make):
     on_row(lst, 1)
     lst.update([Row("a", "a"), Row("b", "b, new")])
     assert lst.held == "b"
-    event = wx.ActivateEvent(wx.wxEVT_ACTIVATE, True)
-    lst._activated_window(event)
+    import win_events
+    frame = lst.window.GetTopLevelParent()
+    dialog = wx.Dialog(frame, title="Over the list")
+    wx.Button(dialog, wx.ID_OK, "OK")
+    wx.CallLater(300, dialog.EndModal, wx.ID_OK)
+    with recorder(lst) as rec:
+        rec.take(None)
+        dialog.ShowModal()
+        dialog.Destroy()
+        pump(0.5)
+        heard = rec.take(None)
+    if not (lst.has_focus() and frame.IsActive()):
+        pytest.skip("the window didn't get the focus back here")
     assert lst.held is None and lst.window.GetString(1) == "b, new"
+    reports = focus_reports(heard)
+    assert reports and reports[-1] == 2, heard
+    # What a screen reader asking about the row reported gets: the new text.
+    assert win_events.name_from_event(lst.window.GetHandle(), 2) == "b, new"
 
 
 @msaa
@@ -700,3 +753,18 @@ def test_orca_gets_a_rows_description_after_its_text(make):
     assert gtk_a11y.get_row_description(lst.window, 0) == "sent, not in the chat yet"
     lst.update([Row("a", "You: hi"), Row("b", "b")])
     assert gtk_a11y.get_row_description(lst.window, 0) == ""
+
+
+@msaa
+def test_the_old_list_helpers_leave_the_controls_accessible_alone(make):
+    """a11y's list helpers, called on a list control's list box by mistake,
+    must not put their own accessible over the control's (the review of #937)."""
+    from thechatplace.ui import a11y
+    lst = make()
+    acc = lst._backing.acc
+    a11y.set_list_description(lst.window, "something")
+    a11y.set_empty_list_text(lst.window, "nothing")
+    a11y.set_accessible_name(lst.window, "Chats")
+    assert lst.window._hub_accessible is acc
+    from thechatplace.ui.list_accessible import ListAccessible
+    assert isinstance(lst.window.GetAccessible(), ListAccessible)

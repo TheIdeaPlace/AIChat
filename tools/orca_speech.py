@@ -598,8 +598,8 @@ STEPS = [
          expect=["Codex's connected tools come from", "codex mcp add"]),
     Step("Connected Tools with none closed", ["Escape"], expect=["Fix the flaky upload test"]),
     # Find in All Sessions' results, the first list on the one list control
-    # (#876): named Results, its label, with what was searched as its
-    # description, read once on arriving and again on coming back by Shift+Tab.
+    # (#876): named Results, its label (what was searched is its
+    # description), on arriving and again on coming back by Shift+Tab.
     Step("Find in All Sessions' results", [], trigger="find-all",
          expect=["Find in All Sessions", "Results"], refuse=["unlabeled", "unlabelled"]),
     Step("Find results, Tab to Searched", ["Tab"], expect=["Searched"]),

@@ -107,7 +107,8 @@ class _ListBox:
     def __init__(self, parent: wx.Window, owner: "AccessibleList", style: int):
         self.owner = owner
         self.rows: List[Row] = []
-        self._index: Dict[Hashable, int] = {}
+        #: Key to index, made again when next asked after the rows change.
+        self._index: Optional[Dict[Hashable, int]] = {}
         self.state = ListState("")
         self.window = wx.ListBox(parent, style=wx.LB_SINGLE | style)
         self.quiet_rewrite = not IS_WINDOWS
@@ -118,7 +119,9 @@ class _ListBox:
         #: A row of this list has had a description (Linux: ``describe_row``).
         self._described = False
         self.window.Bind(wx.EVT_LISTBOX_DCLICK, lambda e: owner._activated())
-        self.window.Bind(wx.EVT_KEY_DOWN, self._key)
+        # Before the dialog's own key handling, which would press its default
+        # button on Enter, and before a window's EVT_CHAR_HOOK above the list.
+        self.window.Bind(wx.EVT_CHAR_HOOK, self._key)
         self.window.Bind(wx.EVT_WINDOW_DESTROY, self._destroyed)
 
     def _selected(self, event):
@@ -156,13 +159,18 @@ class _ListBox:
 
     def _set_rows(self, rows: Sequence[Row]) -> None:
         self.rows = list(rows)
-        self._index = {row.key: i for i, row in enumerate(self.rows)}
+        self._index = None
+
+    def _keys(self) -> Dict[Hashable, int]:
+        if self._index is None:
+            self._index = {row.key: i for i, row in enumerate(self.rows)}
+        return self._index
 
     def row_at(self, index: int) -> Optional[Row]:
         return self.rows[index] if 0 <= index < len(self.rows) else None
 
     def index_of(self, key) -> Optional[int]:
-        return self._index.get(key)
+        return self._keys().get(key)
 
     def given_text(self, row: Row) -> str:
         """``row``'s text as last given (a held row's new text), else as shown."""
@@ -213,9 +221,11 @@ class _ListBox:
         old = self.state
         self.state = state
         if state.label != old.label:
-            self.window.SetName(state.label)
-            mac_a11y.set_label(self.window, state.label)
-            gtk_a11y.set_label(self.window, state.label)
+            # As every control is named: SetName, VoiceOver's and Orca's names,
+            # the label before it tied to it (#616), the panels around it left
+            # unnamed (#829). Its MSAA name is the accessible's (``state.label``):
+            # a11y leaves this list's accessible as it is.
+            a11y.set_accessible_name(self.window, state.label)
         description = self.description()
         if description != (old.busy_text or old.description) or not old.label:
             if IS_MAC:
@@ -245,10 +255,6 @@ class _ListBox:
         """The list's busy state changed: one state change on the list itself,
         never a report on a row."""
         notify(self.window, wx.ACC_EVENT_OBJECT_STATECHANGE, 0)
-
-    def caret_moved(self) -> None:
-        if self.acc is not None:
-            self.acc.reported = None
 
     def announce_row(self, index: int) -> None:
         """A change to row ``index``'s name, told once, nothing rewritten."""
@@ -283,10 +289,10 @@ class _ListBox:
                 # rows rewritten in place, yours untouched, so nothing is reported
                 # (the owner's decision after bld02). Rewriting rows that aren't
                 # selected sends no focus.
+                self._set_rows(plan.rows)
                 for i, row in enumerate(plan.rows):
                     if i != plan.focus and lb.GetString(i) != row.text:
-                        self._set_row_text(i, row.text, key=self.rows[i].key)
-                self._set_rows(plan.rows)
+                        self._set_row_text(i, row.text, key=row.key)
                 self._forget()
                 return
             # A sort: every row written at once, one selection (#853, #869):
@@ -296,10 +302,16 @@ class _ListBox:
         if not plan.rows:
             self.fill([], None)
             return
+        # Kept in step with the list box as it changes, so a screen reader
+        # asking during a delete or insert event gets the row that's there.
         if plan.removed:
+            going = set(plan.removed)
             self._delete(plan.removed)
+            self._set_rows([row for i, row in enumerate(self.rows) if i not in going])
         for i in plan.inserted:
             lb.Insert(plan.rows[i].text, i)
+            self.rows.insert(i, plan.rows[i])
+            self._index = None
         self._set_rows(plan.rows)
         rewrote_focus = False
         for i in plan.changed:
@@ -318,14 +330,12 @@ class _ListBox:
         if (not fired and plan.focus_renumbered and report_renumber and IS_WINDOWS
                 and self.has_focus()):
             # P5: your row's child id changed and Windows said nothing.
-            if self.acc is not None:
-                self.acc.reported = plan.focus
             notify(lb, wx.ACC_EVENT_OBJECT_FOCUS, plan.focus + 1)
         self._forget()
 
     def _forget(self) -> None:
         if self.acc is not None:
-            self.acc.forget_rows(self._index.keys())
+            self.acc.forget_rows(self._keys().keys())
 
     def _select_row(self, row: Optional[int]) -> bool:
         """``row`` selected with the caret on it; nothing if both already are
@@ -421,11 +431,6 @@ class AccessibleList:
             self._top.Bind(wx.EVT_MENU_CLOSE, self._menu_closed)
             platform_paths.watch_menu_mode(self._menu_mode)
         self._backing.set_state(state)
-        if IS_WINDOWS:
-            # NVDA reads a dialog's labels in a block as it opens, except one
-            # whose name is its control's (#616).
-            a11y._tie_label_before(self.window, state.label)
-        gtk_a11y.focus_inside(self.window)
 
     def _gone(self) -> None:
         """The list box was destroyed (its window closed): stop everything
@@ -721,7 +726,6 @@ class AccessibleList:
         """The selection moved (``arrowed``), or the list lost the focus."""
         if self._applying or not self._live():
             return  # _apply reports the move once, at its end
-        self._backing.caret_moved()
         key = self.focused_key
         if arrowed:
             self.target.moved_to(key)  # no menu is open while you arrow

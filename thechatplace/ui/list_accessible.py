@@ -40,10 +40,6 @@ class ListAccessible(wx.Accessible):
         self._objects: Dict[Hashable, RowAccessible] = {}
         #: The list box is gone: every answer says so, and asks nothing of it.
         self.dead = False
-        #: After rows above yours went or came with no focus event from
-        #: Windows, the row the focus was reported on (0.6.7 P5), until the
-        #: focus leaves the list or the caret moves.
-        self.reported: Optional[int] = None
 
     # -- the list -----------------------------------------------------------------
 
@@ -132,16 +128,12 @@ class ListAccessible(wx.Accessible):
         - An empty list: Windows' own answer (child 1, which ``_empty_row``
           answers)."""
         if not self._has_focus():
-            self.reported = None  # the focus left
             return (wx.ACC_NOT_IMPLEMENTED, 0, None)
         index = self._backing.focus_index()
         if index is not None and not self._empty():
             row = self._backing.row_at(index)
             if row is not None:
                 return (wx.ACC_OK, 0, self.row_object(row.key))
-        if self.reported is not None and index == self.reported:
-            return (wx.ACC_OK, index + 1, None)
-        self.reported = None
         return (wx.ACC_NOT_IMPLEMENTED, 0, None)
 
     # -- rows as objects ------------------------------------------------------------

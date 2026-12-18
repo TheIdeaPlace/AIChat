@@ -58,5 +58,5 @@ such as "Build, Claude, yesterday 10:42: ...the database migration ran...".
 
 ## Not run
 
-Nothing above has been run under JAWS or NVDA yet: the test VM was busy. CI ran the control's
-contract tests on Windows, macOS and Linux, and Orca's steps for this dialog on Linux.
+Nothing above has been run under JAWS or NVDA yet: the test VM was busy. The control's tests and
+Orca's steps for this dialog run on CI for pull request #937; see its checks for their results.
