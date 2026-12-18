@@ -204,7 +204,8 @@ on a GitHub-hosted Windows runner (#936), so an NVDA speech pass doesn't wait fo
   the app after its keys. Both readers run those steps.
 - **A result that changes between runs fails the job.** `--repeat 3` runs the whole list
   three times, a fresh app each time, and fails any step that passed in one run and not in
-  another. Five runs took too long for every pull request, and three found the one unstable
+  another. One pass of the steps takes about 12 minutes, so the job takes about 40. Five passes
+  would take over an hour on every pull request, and three were enough to find the one unstable
   result in the spike.
 - Something said twice in a row is a warning, not a failure (Filter Sessions' lists, #938).
 - A self-test step gives a step an expectation the app never says, and the job fails unless the

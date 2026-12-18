@@ -124,3 +124,57 @@ jobs:
             orca-logs
             probe-linux
           if-no-files-found: ignore
+
+  # What NVDA says, with real NVDA on the runner's own desktop (#936): the
+  # same steps as Orca's (tools/orca_speech.py STEPS), run by
+  # tools/nvda_speech.py with real keys, three times over. A step whose
+  # result changes between runs fails, as does one that fails in any run.
+  # Not a required check, and not in the release workflow, like Orca's.
+  # JAWS (licensed), braille and the owner's own settings stay with the
+  # test VM and a person.
+  nvda:
+    name: NVDA (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install
+        run: python -m pip install -r requirements-dev.txt
+      - name: Install NVDA
+        shell: pwsh
+        run: ./tools/nvda_ci_install.ps1
+      - name: Keep a dump if the app crashes
+        # Windows Error Reporting writes a minidump of a crashed python.exe,
+        # so a crash shows where, not just that it happened.
+        shell: pwsh
+        run: |
+          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\python.exe'
+          New-Item -Force $key | Out-Null
+          New-ItemProperty -Force $key -Name DumpFolder -PropertyType ExpandString -Value "$env:GITHUB_WORKSPACE\nvda-logs\dumps" | Out-Null
+          New-ItemProperty -Force $key -Name DumpType -PropertyType DWord -Value 1 | Out-Null
+      - name: What NVDA says
+        shell: pwsh
+        run: python tools/nvda_speech.py check --repeat 3 --json nvda-speech.json --keep nvda-logs
+      - name: The check fails on a mismatch
+        # Its own test: a step expecting what the app never says must fail it.
+        if: always()
+        shell: pwsh
+        run: |
+          python tools/nvda_speech.py check --steps 2 --mismatch --keep nvda-logs/self-test
+          if ($LASTEXITCODE -ne 1) { Write-Error "The check exited $LASTEXITCODE on a wrong expectation, not 1."; exit 1 }
+          "The check failed on the wrong expectation, as it should."
+          exit 0
+      - name: Keep what NVDA said
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: nvda-windows
+          path: |
+            nvda-speech.json
+            nvda-logs
+          if-no-files-found: ignore

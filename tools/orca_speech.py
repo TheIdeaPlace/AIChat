@@ -163,7 +163,8 @@ STEPS = [
     Step("Delete, Who off", ["Delete"], expect=["Who removed"]),
     # Windows puts Cancel after OK: back from Available it's Cancel, then OK.
     Step("Shift+Tab round to OK, columns", ["shift+Tab"] * 3, keys_nvda=["shift+Tab"] * 4,
-         expect=["OK push button"], refuse=["Cancel push button"]),
+         expect=["OK push button"], refuse=["Cancel push button"],
+         refuse_nvda=[]),
     Step("OK, the message without who", ["Return"],
          expect=["What changed", "Message list columns saved"],
          refuse=["Claude: What changed", "Claude What changed"]),
@@ -171,7 +172,8 @@ STEPS = [
          expect=["Message List Columns"]),
     Step("Alt+E, Reset to Default, columns", ["alt+e"], expect=["Columns reset to the default"]),
     Step("Shift+Tab round to OK, columns again", ["shift+Tab"] * 3, keys_nvda=["shift+Tab"] * 4,
-         expect=["OK push button"], refuse=["Cancel push button"]),
+         expect=["OK push button"], refuse=["Cancel push button"],
+         refuse_nvda=[]),
     Step("OK, the message with who again", ["Return"],
          expect=["Claude", "What changed", "Message list columns saved"]),
     Step("previous message", ["Up"], expect=["Make the uploader flush before it signals"]),
@@ -707,7 +709,7 @@ STEPS = [
     Step("Shift+Tab, back to the chat", ["shift+Tab"], expect=["active"]),
     Step("View, Sort Express", ["alt+v", "p"], expect=["Same as the Session List"],
          refuse=["unlabeled", "unlabelled"]),
-    Step("By Folder, the last order", ["End"], expect=["By Folder"]),
+    Step("By Folder, the last order", ["End"], expect=["By Folder"], keys_nvda=["Up"]),
     Step("choosing it sorts Express", ["Return"], expect_dbus=["Express sorted by folder"]),
     Step("R, the reply box for that chat", ["r"], expect=["Reply to", "Ctrl+Enter sends"],
          refuse=["unlabeled", "unlabelled"]),
@@ -756,7 +758,8 @@ STEPS = [
     # GTK puts OK last, after Cancel, and only OK says "unchanged", so this
     # can't pass on Cancel.
     Step("Shift+Tab round to OK", ["shift+Tab"] * 3, keys_nvda=["shift+Tab"] * 4,
-         expect=["OK push button"], refuse=["Cancel push button"]),
+         expect=["OK push button"], refuse=["Cancel push button"],
+         refuse_nvda=[]),
     Step("OK, back on the Express row", ["Return"],
          expect=["Express", "chats", "Express columns unchanged"],
          refuse=["Messages in Express", "removed", "columns saved"]),
@@ -775,13 +778,17 @@ STEPS = [
     Step("Up, the Express row above it", ["Up"], expect=["Express", "chats"]),
     Step("Ctrl+4, Express again", ["ctrl+4"], expect=["Messages in Express"]),
     Step("End, the app's own chat", ["End"], expect=["Visual probe"]),
+    # NVDA doesn't read a window's new title, as Orca 46 does; in one list
+    # the app's own "Loaded" says the chat opened, and into Express from a
+    # message only the row is said yet (#940).
     Step("Enter opens it", ["Return"], expect=["Visual probe — The Chat Place"],
-         expect_dbus=["Loaded Visual probe"]),
+         expect_dbus=["Loaded Visual probe"], expect_nvda=["Loaded Visual probe"]),
     # From the first message Up has nothing to read: it was on the newest.
     Step("Up, the message above the newest", ["Up"],
          expect=["Make the uploader flush before it signals"]),
     Step("Ctrl+4, Express from a message", ["ctrl+4"], expect=["Express — The Chat Place"],
-         refuse=["No session loaded", "Loading"]),
+         refuse=["No session loaded", "Loading"],
+         expect_nvda=["Fix the flaky upload test", "needs you"]),
     Step("Down, Express's second chat", ["Down"], expect=["Visual probe", "active"]),
     # GTK's list turns every Enter, and Space, into a double-click. Space does
     # nothing, as on Windows; the dialogs' own titles say what the others did.
@@ -794,23 +801,26 @@ STEPS = [
          refuse=["Loaded Visual probe", "Latest reply"]),
     Step("properties closed, back in Express", ["Escape"], expect=["Express — The Chat Place"]),
     Step("Ctrl+4, back on that message", ["ctrl+4"], expect=["Visual probe — The Chat Place"],
-         expect_dbus=["Loaded Visual probe"]),
+         expect_dbus=["Loaded Visual probe"],
+         expect_nvda=["Loaded Visual probe", "Make the uploader flush before it signals"]),
     Step("Down, the message after it", ["Down"], expect=["What changed"]),
     # Held, its repeats don't flip to and fro: one way, so Express is where it
     # ends, then back. A letter held in the reply box shows that keys held
     # this way do repeat here.
     Step("Ctrl+4 held, Express once", ["hold:ctrl+4"], expect=["Express — The Chat Place"],
+         expect_nvda=["Fix the flaky upload test", "needs you"],
          refuse=["Loaded Visual probe", "Visual probe — The Chat Place"]),
     Step("Down, Express's second chat again", ["Down"], expect=["Visual probe", "active"]),
     Step("Ctrl+4 held, back once", ["hold:ctrl+4"], expect=["Visual probe — The Chat Place"],
-         expect_dbus=["Loaded Visual probe"], refuse=["Express — The Chat Place"]),
+         expect_dbus=["Loaded Visual probe"], refuse=["Express — The Chat Place"],
+         expect_nvda=["Loaded Visual probe"]),
     Step("Up, the message above", ["Up"], expect=["Make the uploader flush before it signals"]),
     Step("Ctrl+3, the reply box", ["ctrl+3"], expect=["Your message"]),
     Step("a letter held", ["hold:x"]),
     # Left and come back to, as Orca reads what's in the box then.
     Step("it repeated", ["ctrl+2", "ctrl+3"], expect=["Your message", "xxx"]),
     Step("the letters deleted", ["ctrl+a", "Delete"], expect=["Selection deleted"],
-         reply_is=""),
+         reply_is="", expect_nvda=[]),
     # What's typed lands in the reply box: the focus was really there.
     Step("a draft typed", ["q", "z"], expect=[], reply_is="qz"),
     Step("Ctrl+4, Express from the reply box", ["ctrl+4"],
@@ -855,8 +865,10 @@ STEPS = [
     # Answer opens on the Request box; Tab goes to Allow for This Chat, whose
     # name says what it keeps.
     Step("answer Copilot", ["ctrl+shift+a"], expect=["Copilot needs permission", "Request"]),
+    # On Windows a button's name is its label (a11y.set_accessible_name).
     Step("Tab to Allow for This Chat", ["Tab"],
-         expect=["Allow for this chat", "exactly this command: npm test"]),
+         expect=["Allow for this chat", "exactly this command: npm test"],
+         expect_nvda=["Allow for This Chat", "button"]),
     # Copilot carries on (#596); its state is the list's description (#870).
     Step("Alt+C allows it for this chat", ["alt+c"],
          expect=[f"Messages in {COPILOT_TITLE}"], refuse=["needs you"],
