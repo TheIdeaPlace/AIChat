@@ -315,14 +315,26 @@ def test_settings_tab_keys_land_on_each_tabs_first_setting(active, tmp_path, mon
             dialog._on_char_hook(event)
             page = dialog.book.GetCurrentPage()
             first = dialog._first_control(page)
+            tab = dialog.current_page()
+            if first is None:
+                # Nothing on the tab takes the focus here (keyboard access
+                # to controls off): it mustn't stay on a tab that's hidden.
+                fake_env.pump(lambda: False, timeout=0.5)
+                focus = wx.Window.FindFocus()
+                on = focus
+                while on is not None and on not in dialog.pages.values():
+                    on = on.GetParent()
+                if on is not None and on is not page:
+                    problems.append(f"{tab}: focus left on {_describe(focus)}, on a hidden tab")
+                continue
             if not fake_env.pump(lambda: wx.Window.FindFocus() is first, timeout=2):
                 focus = wx.Window.FindFocus()
-                problems.append(f"{dialog.current_page()}: focus on "
-                                f"{focus and _describe(focus)}, not {_describe(first)}")
+                problems.append(f"{tab}: focus on "
+                                f"{_describe(focus) if focus else 'nothing'}, not {_describe(first)}")
                 continue
             problem = _problem(_landed(before and before["id"]))
             if problem:
-                problems.append(f"{dialog.current_page()}: {problem}")
+                problems.append(f"{tab}: {problem}")
         assert dialog.current_page() == "speech"  # round to the first again
         assert problems == []
     finally:

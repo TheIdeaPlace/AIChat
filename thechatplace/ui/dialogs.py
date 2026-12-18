@@ -31,7 +31,8 @@ from ..ui_text import (CODEX_DEFAULT, choose_access_key, codex_effort_label, key
 from . import gtk_a11y, mac_a11y
 from .sizes import SCREEN_MARGIN, dialog_size, dip, dip_width, screen_area
 from .typing_box import TypingBox
-from .a11y import (number_box, refresh_list_item, select_row, set_accessible_name,
+from .a11y import (make_property_page, number_box, refresh_list_item, select_row,
+                   set_accessible_name,
                    set_list_description, set_list_items_accessible, set_row_text, set_rows)
 from .notify import SETTING_LABEL as NOTIFY_SETTING_LABEL, SETTING_NAME as NOTIFY_SETTING_NAME
 
@@ -2272,12 +2273,12 @@ class SettingsDialog(wx.Dialog):
         for key, title in SETTINGS_PAGES:
             tab = wx.ScrolledWindow(self.book, style=wx.VSCROLL)
             tab.SetScrollRate(0, 20)
-            if wx.Platform == "__WXMSW__":
-                # The tab's own name, so a screen reader says which tab is
-                # showing as Settings opens ("Settings dialog, tab control,
-                # Speech"), as a Windows property sheet's page does (Kelly,
-                # #939's second review). Never wx's "panel" (#829).
-                tab.SetLabel(title)
+            # On Windows a property page named as its tab, as a Windows
+            # property sheet's page is, so a screen reader says which tab is
+            # showing as Settings opens ("Settings dialog, tab control,
+            # Speech property page", #939's second review), and never wx's
+            # "panel" (#829).
+            make_property_page(tab, title)
             self.book.AddPage(tab, title)
             self.pages[key] = tab
         #: The room the tabs take around a page: the tab strip and border.

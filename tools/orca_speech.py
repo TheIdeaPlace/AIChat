@@ -204,7 +204,7 @@ STEPS = [
     # On Windows each tab's page has the tab's name, so NVDA says which tab
     # is showing as Settings opens (#939's second review), never "panel".
     Step("settings", ["ctrl+comma"], expect=["Settings", "Announcements", "Full"],
-         expect_nvda=["Settings", "Speech", "Announcements", "Full"],
+         expect_nvda=["Settings", "Speech property page", "Announcements", "Full"],
          refuse=["unlabeled", "unlabelled"],
          refuse_nvda=["unlabeled", "unlabelled", "panel"]),
     Step("settings, tab", ["Tab"], expect=["Announce when any listed session", "check box"]),
