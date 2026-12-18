@@ -861,6 +861,10 @@ STEPS = [
     # Back on the row it left, which Orca 46 reads without the list's name.
     Step("Chat Permissions closed, back in the messages", ["Escape"],
          expect=[f"{COPILOT_TITLE} — The Chat Place", "What changed"]),
+    Step("Members from an agent's own chat", [], trigger="agent-members-own",
+         expect=["Members: Uploader fix", "The whole conversation: Uploader fix"]),
+    Step("Enter returns to the whole conversation", ["Return"],
+         expect=["Messages in Uploader fix"]),
 ]
 
 #: The question "question" asks (STEPS above).
@@ -1252,6 +1256,7 @@ def read_reply(world: Path) -> Optional[str]:
 #: What each step's trigger does in ``serve`` (Step.trigger).
 TRIGGERS = {
     "reply-text": lambda frame, env: reply_text(frame),
+    "agent-members-own": lambda frame, env: _codex_dialog("d_agent_members_own", frame, env),
     "suggestion": lambda frame, env: suggestion(frame),
     "suggestion-done": lambda frame, env: suggestion_done(frame),
     'local-file-links': lambda frame, env: _codex_dialog('d_local_file_links', frame, env),
