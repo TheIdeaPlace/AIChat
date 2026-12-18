@@ -426,8 +426,9 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   hear "Searching 32 sessions" (and, in a long search, how far it's got every ten seconds;
   Ctrl+Shift+S again stops it), and then a list of the messages found, each read as the session,
   who wrote it, when, and the words around the match ("Build, Claude, yesterday 10:42: …the
-  database migration ran…"), newest first within each session. The list's name says how many
-  sessions were searched and how many couldn't be read (a transcript no longer on disk, say).
+  database migration ran…"), newest first within each session. The list is named Results, and
+  its description, like the Searched box after it, says how many sessions were searched and how
+  many couldn't be read (a transcript no longer on disk, say).
   Enter (or Go to Message) loads that session on that message. If you've moved on by the time
   it finishes (to another dialog, another place in the window, or another app), the list waits:
   you hear how many were found and "Press Ctrl+Shift+S to see them" (for ten minutes, until the
