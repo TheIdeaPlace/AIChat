@@ -178,10 +178,54 @@ in `thechatplace/updater.py`).
 The Chat Place is used with JAWS on Kelly's PC; the
 installer, uninstaller and update check have been tested in the vmtest VM. Downloading and
 installing an update needs two published releases, so it is first tried with 0.1.1. It has not
-yet had a pass with NVDA. The Mac build is used with VoiceOver on Kelly's Mac, and since 0.1.2
+yet had a full hand pass with NVDA, though CI checks what NVDA says (below). The Mac build is used with VoiceOver on Kelly's Mac, and since 0.1.2
 the release workflow signs and notarizes it. The Linux build (AppImages for x64 and arm64) is a
 preview. It has been tested with Orca 51 on an MNT Pocket Reform, with Orca 48 on Debian 13
 (arm64) in a virtual machine, and on Ubuntu 26.04 (arm64) in a virtual machine.
+
+**What NVDA says is checked in CI.** The non-blocking **NVDA (Windows)** job runs real NVDA
+on a GitHub-hosted Windows runner (#936), so an NVDA speech pass doesn't wait for the test VM:
+
+- The runner has a real desktop (session 2, input desktop "Default", 1024x768).
+  `tools/nvda_ci_install.ps1` installs a pinned NVDA, with its SHA-256 and NV Access's
+  signature checked. Its settings are seeded: no welcome dialog, no update check, and the
+  `silence` synth, as the runner has no sound card.
+- `tools/nvda_speech.py check` starts NVDA with its input/output log (`--log-level=12`), the
+  log the sr-test rig reads in the VM, which has every utterance as text. It runs the app from
+  source on the visual probe's made-up sessions, through `orca_speech.py`'s `serve`. It presses
+  real keys with `SendInput`, and never brings the window forward between keys.
+- **One list of steps drives both screen readers.** It runs `STEPS` from
+  `tools/orca_speech.py`, each step with `nvda=True`. NVDA's words differ from Orca's in places
+  ("button", not "push button"). There a step's `expect_nvda` and `refuse_nvda` say what NVDA
+  must and mustn't say, otherwise it's `expect` plus `expect_dbus`, the app's own
+  announcements. A step only one reader can check has `orca=False` or `nvda=False`, and only
+  where leaving it out leaves the app as the next step expects.
+- **Focus is proven by typing.** A step with `reply_is` reads the reply box's text back from
+  the app after its keys. Both readers run those steps.
+- **A result that changes between runs fails the job.** `--repeat 3` runs the whole list
+  three times, a fresh app each time, and fails any step that passed in one run and not in
+  another. Five runs took too long for every pull request, and three found the one unstable
+  result in the spike.
+- Something said twice in a row is a warning, not a failure (Filter Sessions' lists, #938).
+- A self-test step gives a step an expectation the app never says, and the job fails unless the
+  check fails on it.
+- If the app crashes, Windows Error Reporting keeps a minidump in the job's artifact, and the run
+  stops, saying so.
+- `orca_speech.serve` doesn't turn on Python's `faulthandler` on Windows. There, it dumps every
+  thread's stack on each first-chance exception, even one COM then handles, and a dump hit an
+  access violation that killed the app in two runs of three. The app never turns it on.
+
+It never runs on Kelly's PC: it presses keys into whatever window is in front. In the test
+VM, run it as the sr-test skill runs NVDA.
+
+**What CI can't replace.** These still need the test VM or a person:
+
+- JAWS, which needs a licence. Run the same keys under JAWS in the VM before a keyboard, focus
+  or speech change reaches Kelly.
+- Braille.
+- The owner's own screen reader settings, voices and verbosity, and how speech sounds or gets
+  cut off.
+- Anything that needs a real signed-in Claude, Codex or Copilot session.
 
 **What VoiceOver lands on is tested, not tried by hand.** `tests/test_mac_voiceover.py` runs on
 a Mac (CI's macOS job included): it focuses each control on every surface the visual probe

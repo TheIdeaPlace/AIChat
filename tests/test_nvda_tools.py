@@ -17,8 +17,20 @@ from orca_speech import Step  # noqa: E402
 def test_every_nvda_step_has_keys_windows_can_press():
     """A key name the Windows side can't map would stop the job mid-run."""
     for step in nvda_speech.steps():
-        for key in step.keys:
+        for key in nvda_speech.keys(step):
             assert nvda_speech.chord(key), (step.name, key)
+
+
+def test_windows_keys_replace_orcas_only_where_given():
+    assert nvda_speech.keys(Step("x", ["Escape"])) == ["Escape"]
+    assert nvda_speech.keys(Step("x", ["Escape"], keys_nvda=["Escape", "Escape"])) == \
+        ["Escape", "Escape"]
+
+
+def test_orcas_role_words_become_nvdas():
+    step = Step("x", ["Tab"], expect=["OK push button"], refuse=["Cancel Push Button"])
+    assert nvda_speech.expected(step) == ["OK button"]
+    assert nvda_speech.refused(step) == ["Cancel button"]
 
 
 def test_a_chord_is_its_modifiers_then_its_key():

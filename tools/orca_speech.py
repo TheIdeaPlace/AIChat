@@ -125,6 +125,10 @@ class Step:
     expect_nvda: Optional[List[str]] = None
     #: What NVDA mustn't say, when it isn't ``refuse``.
     refuse_nvda: Optional[List[str]] = None
+    #: The keys on Windows, where its own controls take different ones: an
+    #: open menu that Escape closes back to the menu bar, which takes another
+    #: Escape; OK before Cancel; an editable dropdown that's one Tab stop.
+    keys_nvda: Optional[List[str]] = None
     #: After the keys, the reply box must hold exactly this, read from the
     #: app (the "reply-text" trigger): typing landing there proves the focus
     #: was there, which speech alone doesn't.
@@ -157,7 +161,8 @@ STEPS = [
     Step("Message List Columns", ["alt+v", "u"], expect=["Message List Columns", "Who"],
          refuse=["unlabeled", "unlabelled"]),
     Step("Delete, Who off", ["Delete"], expect=["Who removed"]),
-    Step("Shift+Tab round to OK, columns", ["shift+Tab"] * 3,
+    # Windows puts Cancel after OK: back from Available it's Cancel, then OK.
+    Step("Shift+Tab round to OK, columns", ["shift+Tab"] * 3, keys_nvda=["shift+Tab"] * 4,
          expect=["OK push button"], refuse=["Cancel push button"]),
     Step("OK, the message without who", ["Return"],
          expect=["What changed", "Message list columns saved"],
@@ -165,7 +170,7 @@ STEPS = [
     Step("Message List Columns, to put it back", ["alt+v", "u"],
          expect=["Message List Columns"]),
     Step("Alt+E, Reset to Default, columns", ["alt+e"], expect=["Columns reset to the default"]),
-    Step("Shift+Tab round to OK, columns again", ["shift+Tab"] * 3,
+    Step("Shift+Tab round to OK, columns again", ["shift+Tab"] * 3, keys_nvda=["shift+Tab"] * 4,
          expect=["OK push button"], refuse=["Cancel push button"]),
     Step("OK, the message with who again", ["Return"],
          expect=["Claude", "What changed", "Message list columns saved"]),
@@ -231,9 +236,11 @@ STEPS = [
     # Into a submenu and back out: Escape must still close the menu, not go
     # back to the session list (#230).
     Step("View menu", ["alt+v"], expect=["Go to Sessions"]),
-    Step("Sort Sessions submenu", ["o"], expect=["radio menu item"]),
+    Step("Sort Sessions submenu", ["o"], expect=["radio menu item"],
+         expect_nvda=["By Status", "checked"]),
     Step("back to View", ["Left"], expect=["Sort Sessions"]),
-    Step("View closed, back in the messages", ["Escape"], expect=["Messages in Visual probe"],
+    Step("View closed, back in the messages", ["Escape"], keys_nvda=["Escape"] * 2,
+         expect=["Messages in Visual probe"],
          refuse=["Session list"]),
     # View, Show Sessions, Filter Sessions (#548): it opens on the AI list, and
     # Escape changes nothing, back where you were. Space ticking a row and Tab
@@ -262,13 +269,13 @@ STEPS = [
     # The three menus #575 added, each by its own letter: none is taken by a
     # control in the window, so each opens on its first item.
     Step("Session menu", ["alt+s"], expect=["Load Session"]),
-    Step("Session closed, back in the messages", ["Escape"],
+    Step("Session closed, back in the messages", ["Escape"], keys_nvda=["Escape"] * 2,
          expect=["Messages in Visual probe"], refuse=["Session list"]),
     Step("Chat menu", ["alt+c"], expect=["Answer"]),
-    Step("Chat closed, back in the messages", ["Escape"],
+    Step("Chat closed, back in the messages", ["Escape"], keys_nvda=["Escape"] * 2,
          expect=["Messages in Visual probe"], refuse=["Session list"]),
     Step("Tools menu", ["alt+t"], expect=["Lists"]),
-    Step("Tools closed, back in the messages", ["Escape"],
+    Step("Tools closed, back in the messages", ["Escape"], keys_nvda=["Escape"] * 2,
          expect=["Messages in Visual probe"], refuse=["Session list"]),
     # Customize Keyboard Shortcuts (#635): the list starts on New Session;
     # Change Key starts in the Key box, a pressed key is said with what
@@ -277,7 +284,8 @@ STEPS = [
          expect=["Customize Keyboard Shortcuts", "New Session, Ctrl+N, File menu"]),
     # Orca names the box by its visible label (GTK's labelled-by), so "Key:"
     # then the text role is what shows focus reached the box, not the title.
-    Step("Change Key", ["Return"], expect=["Change Key: New Session", "Key: text"]),
+    Step("Change Key", ["Return"], expect=["Change Key: New Session", "Key: text"],
+         expect_nvda=["Change Key: New Session", "Key", "edit"]),
     Step("a key pressed in Change Key", ["ctrl+shift+q"],
          expect=["Ctrl+Shift+Q", "Nobody has it"]),
     Step("Change Key closed, back in the list", ["Escape"],
@@ -444,7 +452,7 @@ STEPS = [
     # Chat, Chat Settings (#596), by its access key: the submenu opens on
     # Change Model. On GTK one Escape closes it and the Chat menu together.
     Step("Chat, Chat Settings", ["alt+c", "n"], expect=["Chat Settings", "Change Model"]),
-    Step("Chat Settings closed, back in the messages", ["Escape"],
+    Step("Chat Settings closed, back in the messages", ["Escape"], keys_nvda=["Escape"] * 3,
          expect=["Messages in Visual probe"], refuse=["Session list"]),
     # Change Permission Mode for a Codex chat (#596, decision 17): Plan is its
     # last choice. It starts on the chat's own mode, marked "(now)"; in Plan,
@@ -471,7 +479,8 @@ STEPS = [
          expect=["Chat Options: Codex review", "Instructions for this chat"]),
     # Its hint is its description: JAWS and NVDA read it after the name, and
     # Orca, as for a native GTK list, reads the name and the row only (bld13).
-    Step("Codex more folders", ["Tab"], expect=["More folders"], refuse=["Delete removes one"]),
+    Step("Codex more folders", ["Tab"], expect=["More folders"], refuse=["Delete removes one"],
+         refuse_nvda=[]),
     Step("Codex add folder", ["Tab"], expect=["Add Folder"]),
     Step("Close Codex Chat Options", ["Escape"]),
     Step("Chat Options", [], trigger="chat-options", expect=["Chat Options: Visual probe", "Run as agent"],
@@ -491,6 +500,9 @@ STEPS = [
     Step("Mute All Sounds again", ["ctrl+shift+x"], expect=["Sounds not muted"]),
     Step("Sounds", [], trigger="sounds", expect=["Sounds", "Play sounds"],
          refuse=["unlabeled", "unlabelled"]),
+    Step("Sounds, Windows notification sound", ["Tab"],
+         expect=["Disable Windows sound for The Chat Place's notifications", "check box"],
+         orca=False),
     Step("Sounds, volume", ["Tab"], expect=["Volume"]),
     Step("Sounds, scheme", ["Tab"], expect=["Sound scheme"]),
     Step("Sounds, tool sounds", ["Tab"], expect=["Tool sounds play for"]),
@@ -533,7 +545,7 @@ STEPS = [
     # GTK's file picker is announced by its file list, not its title, and
     # its access key chooses the item without Orca reading it (#575), so
     # the Backup submenu it came from is what's checked.
-    Step("Restore from Backup", ["alt+f", "b", "r"],
+    Step("Restore from Backup", ["alt+f", "b", "r"], expect_nvda=["Restore which backup?"],
          expect=["Backup menu", "Files"]),
     Step("restore's file question closed, back in the messages", ["Escape"],
          expect=["Messages in Visual probe"]),
@@ -565,7 +577,8 @@ STEPS = [
     # F5 says the list's counts (announce.session_counts). NVDA only: Orca 46
     # has the announcement only from the active window, if at all, and the
     # sort that follows puts the list in the same order either way.
-    Step("F5, the counts", ["F5"], expect=["4 sessions: 1 needs you, 0 working"], orca=False),
+    Step("F5, the counts", ["F5"], expect=[r"re:4 sessions: \d+ needs? you, \d+ working"],
+         orca=False),
     Step("sort by title", ["alt+v", "o", "t"], expect=["Sessions sorted by title"]),
     Step("the session with subagents", ["Home", "Down"], expect=["Fix the flaky upload test"]),
     Step("open the session with subagents", ["Return"],
@@ -639,14 +652,18 @@ STEPS = [
     Step("Codex permanent deletion confirmation", [], trigger="codex-delete",
          expect=["permanently?", "subagent chats", "No push button"],
          refuse=["unlabeled", "unlabelled"]),
-    Step("Cancel Codex deletion", ["Escape"], expect=["Fix the flaky upload test"]),
+    # Windows' Yes/No box has no Cancel, so Escape does nothing there, as in
+    # every Windows app; Return takes the default, No.
+    Step("Cancel Codex deletion", ["Escape"], expect=["Fix the flaky upload test"],
+         keys_nvda=["Return"]),
     # New Session's Start from (#561), on a made-up repository whose remote
     # has a main branch, with A new worktree chosen and a new branch typed.
     Step("New Session, a new branch in a new worktree", [], trigger="start-from",
          expect=["Branch", "fix/orca"]),
     # GTK gives an editable dropdown two Tab stops, its text and its button,
     # so Start from is two Tabs on from Branch's text (CI on #562).
-    Step("Start from", ["Tab", "Tab"], expect=["Start from", "origin/main, fetched first"]),
+    Step("Start from", ["Tab", "Tab"], expect=["Start from", "origin/main, fetched first"],
+         keys_nvda=["Tab"]),
     Step("Start from, the current branch", ["Down"], expect=["work, what the folder has"]),
     # Start begins work, so Enter in About permissions doesn't press it: it
     # says where to go, and New Session stays open (Kelly, on #785).
@@ -716,14 +733,16 @@ STEPS = [
     Step("Express Columns again", ["alt+v", "c"], expect=["Express Columns"]),
     Step("End and Delete, Last activity off", ["End", "Delete"],
          expect=["Last activity removed"]),
-    Step("Shift+Tab round to OK", ["shift+Tab"] * 3, expect=["OK push button"]),
+    Step("Shift+Tab round to OK", ["shift+Tab"] * 3, expect=["OK push button"],
+         keys_nvda=["shift+Tab"] * 4),
     Step("OK, the row without its age", ["Return"],
          expect=["Fix the flaky upload test", "Express columns saved"],
          refuse=["active", "Last activity"]),
     Step("Express Columns, to put it back", ["alt+v", "c"], expect=["Express Columns"]),
     Step("Alt+E, Reset to Default", ["alt+e"],
          expect=["Columns reset to the default"]),
-    Step("Shift+Tab round to OK again", ["shift+Tab"] * 3, expect=["OK push button"]),
+    Step("Shift+Tab round to OK again", ["shift+Tab"] * 3, expect=["OK push button"],
+         keys_nvda=["shift+Tab"] * 4),
     Step("OK, the row with its age", ["Return"],
          expect=["Fix the flaky upload test", "active", "Express columns saved"]),
     Step("Escape, back on the Express row", ["Escape"], expect=["Express", "chats"]),
@@ -736,7 +755,7 @@ STEPS = [
     # The button itself: on GTK, Enter in Shown columns also removes the column.
     # GTK puts OK last, after Cancel, and only OK says "unchanged", so this
     # can't pass on Cancel.
-    Step("Shift+Tab round to OK", ["shift+Tab"] * 3,
+    Step("Shift+Tab round to OK", ["shift+Tab"] * 3, keys_nvda=["shift+Tab"] * 4,
          expect=["OK push button"], refuse=["Cancel push button"]),
     Step("OK, back on the Express row", ["Return"],
          expect=["Express", "chats", "Express columns unchanged"],

@@ -77,17 +77,33 @@ def steps() -> List[Step]:
     return [s for s in orca_speech.STEPS if s.nvda]
 
 
+#: Orca's words for a role, as NVDA says them, for the steps written for Orca.
+ROLE_WORDS = {"push button": "button"}
+
+
+def _in_nvda_words(text: str) -> str:
+    for orca, nvda in ROLE_WORDS.items():
+        text = re.sub(re.escape(orca), nvda, text, flags=re.I)
+    return text
+
+
 def expected(step: Step) -> List[str]:
     """What NVDA must say for ``step``: its own list if it has one, else
-    what Orca must say plus the app's announcements (Orca 50's extras are
-    Orca's own)."""
+    what Orca must say, in NVDA's role words, plus the app's announcements
+    (Orca 50's extras are Orca's own)."""
     if step.expect_nvda is not None:
         return list(step.expect_nvda)
-    return list(step.expect) + list(step.expect_dbus)
+    return [_in_nvda_words(e) for e in step.expect] + list(step.expect_dbus)
 
 
 def refused(step: Step) -> List[str]:
-    return list(step.refuse_nvda if step.refuse_nvda is not None else step.refuse)
+    if step.refuse_nvda is not None:
+        return list(step.refuse_nvda)
+    return [_in_nvda_words(r) for r in step.refuse]
+
+
+def keys(step: Step) -> List[str]:
+    return list(step.keys_nvda if step.keys_nvda is not None else step.keys)
 
 
 # -- keys -----------------------------------------------------------------------------------
@@ -399,7 +415,7 @@ def run_once(log: NvdaLog, run_steps: List[Step], record: bool, world: Path,
                 return True
             settled = True
             if index:
-                settled = log.wait_idle() if step.keys else True
+                settled = log.wait_idle() if keys(step) else True
                 log.mark()
             started = time.time()
             if step.trigger:
@@ -409,9 +425,9 @@ def run_once(log: NvdaLog, run_steps: List[Step], record: bool, world: Path,
                 t_end = time.time() + STEP_TIMEOUT
                 while step.after_trigger and not done_file.exists() and time.time() < t_end:
                     time.sleep(0.1)
-                if step.after_trigger and step.keys:
+                if step.after_trigger and keys(step):
                     log.wait_idle()
-            press(step.keys)
+            press(keys(step))
             if index == 0:
                 timeout = START_TIMEOUT
             elif expect or record:
@@ -425,7 +441,7 @@ def run_once(log: NvdaLog, run_steps: List[Step], record: bool, world: Path,
             reply_ok = record or step.reply_is is None or reply == step.reply_is
             in_front = foreground_pid() == app.pid
             exited = app.poll()
-            results.append({"step": step.name, "keys": step.keys, "spoken": spoken,
+            results.append({"step": step.name, "keys": keys(step), "spoken": spoken,
                             "missing": missing, "refused": said_wrong, "reply": reply,
                             "reply_expected": step.reply_is,
                             "app_in_front": in_front, "app_exited": exited,
