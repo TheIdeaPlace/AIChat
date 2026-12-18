@@ -267,6 +267,47 @@ installed and signed in to the same claude.ai account as Claude Code. Then:
 - It isn't available in chats on API credits: Claude Code keeps it off with an API key. Claude is
   told so, so it says so rather than sending you to a setting.
 
+**You stay in The Chat Place.** You ask, answer Claude's permission requests and hear its
+answer here. Claude works in the browser in the background. You go to the browser mainly to sign
+in to a site, solve a CAPTCHA or close a pop-up box. Claude stops when it needs you; ask it to
+say what to do there (see "Working from here, not in Chrome"). The browser does need to be open:
+open it yourself, maximized (see "Known problems"), or ask Claude to start it. Claude asks to run
+a command to do that.
+
+**When the site doesn't need a sign-in:**
+
+1. In a Claude chat, ask for what you want, such as "Using Chrome, find today's opening hours on
+   the library's website."
+2. Answer the permission requests here as they come (see above). **Allow for This Chat** covers
+   that site for the rest of the chat.
+3. Claude gives you the answer in the chat. Before you let it send, submit or buy anything, check
+   what it's about to do (see "What it won't do").
+
+**When the site needs you to sign in:**
+
+1. Ask the same way, such as "Using Edge, tell me how my bank accounts are doing today."
+2. If the site isn't signed in, Claude stops at its sign-in page and says so in its reply.
+3. Switch to the browser with Alt+Tab and sign in yourself, including any security code. Claude
+   never types passwords, codes or account numbers.
+4. Come back to The Chat Place and tell Claude you're signed in. It carries on from there.
+
+While the browser stays open, you may not need to sign in again: Claude works in the site as you
+until the site signs you out. Some sites sign you out after a while idle, and some when you close
+the browser, so leave it open between tasks.
+
+**More than one browser.** If the extension is in more than one browser, such as Chrome and Edge,
+or on another computer, Claude asks you here which one to use, and usually sticks with it for
+later messages in the chat. Pick the one where you're already signed in to the sites you need. A
+browser on another computer can stay in the list for hours after you've closed it there. If you
+can't tell the browsers apart by their names, ask Claude to send a Connect request to every
+browser, then go to the one you want and choose Connect in its Claude in Chrome extension.
+
+**Keep the work in a chat here.** The extension also has its own Claude panel in the browser.
+Chats you start in that panel are claude.ai chats: they're listed in your claude.ai chat history,
+and The Chat Place can't list or search them. Start web tasks in a Claude chat here instead, and
+they stay in the session list with your other chats. With Remote Control on, you can also reach
+that chat from claude.ai or the Claude app on your phone (see "Remote Control").
+
 **What Claude can do in Chrome.** More than open pages and click. Its tools let it:
 
 - Go to pages, go back and forward, and open, switch between and close its own tabs.
@@ -279,7 +320,8 @@ installed and signed in to the same claude.ai account as Claude Code. Then:
 - Upload a file to a page's upload field, up to 10 MB. The file has to be one the chat can read:
   in its folder, or a folder you've added to the chat. It refuses key and password files, such as
   `.env`, `.pem` and `.key` files and anything in `.ssh`.
-- Resize the window, and choose between browsers when more than one has the extension.
+- Resize the window, and choose between browsers when more than one has the extension (see "More
+  than one browser" above).
 - Work in sites you're already signed in to, such as Gmail, Google Docs or GitHub, as you.
 
 Things to ask, for example: "In Chrome, open my calendar and list tomorrow's meetings", "Fill in
