@@ -565,6 +565,15 @@ def test_an_announced_change_ends_a_hold_and_is_told_as_a_name_change(make):
         rec.take(None)
         before = (lst.has_focus(), lst.window.GetTopLevelParent().IsActive(), lst.held,
                   lst.focused_key, [r.text for r in lst.shown_rows()])
+        # Diagnosis: is anything delivered in this state at all?
+        wx.Accessible.NotifyEvent(wx.ACC_EVENT_OBJECT_NAMECHANGE, lst.window,
+                                  wx.OBJID_CLIENT, 3)
+        import ctypes
+        ctypes.WinDLL("user32").NotifyWinEvent(0x800C, lst.window.GetHandle(), -4, 1)
+        pre = rec.take(None)
+        pump(0.3)
+        pre2 = rec.take(None)
+        before = before + (pre, pre2)
         told = []
         real = lst._backing.announce_row
         lst._backing.announce_row = lambda index: (told.append(index), real(index))
