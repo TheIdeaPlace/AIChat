@@ -2169,6 +2169,20 @@ _SYMBOL_MARKS = (difftext.SYMBOLS, difftext.CHANGED)
 #: Settings' tabs, in order: (key, title). The key opens Settings on that tab
 #: (``SettingsDialog(page=...)``, the visual probe's surfaces); the title is
 #: the tab's, read by a screen reader as "Reading tab, 2 of 6" or the like.
+def _book_frame(book) -> wx.Size:
+    """The room ``book`` takes around its page: its tab strip and border.
+    wx works it out for the book's best size (its widest and tallest page's,
+    plus this), so it's that less the pages'. wxPython 4.2 has no
+    CalcSizeFromPage to ask directly."""
+    book.InvalidateBestSize()
+    best = book.GetBestSize()
+    pages = [book.GetPage(i).GetBestSize() for i in range(book.GetPageCount())]
+    if not pages:
+        return wx.Size(0, 0)
+    return wx.Size(max(best.width - max(size.width for size in pages), 0),
+                   max(best.height - max(size.height for size in pages), 0))
+
+
 SETTINGS_PAGES = (("speech", "Speech"), ("reading", "Reading"), ("chats", "Chats"),
                   ("claude", "Claude"), ("api-credits", "API Credits"), ("updates", "Updates"))
 
@@ -2238,17 +2252,19 @@ class SettingsDialog(wx.Dialog):
         #: scroll bar shows.
         self.pages = {}
         for key, title in SETTINGS_PAGES:
-            page = wx.ScrolledWindow(self.book, style=wx.VSCROLL)
-            page.SetScrollRate(0, 20)
+            tab = wx.ScrolledWindow(self.book, style=wx.VSCROLL)
+            tab.SetScrollRate(0, 20)
             if wx.Platform == "__WXMSW__":
                 # No name: the tab names it. wx's "panel" would be read (#829).
-                page.SetLabel("")
-            self.book.AddPage(page, title)
-            self.pages[key] = page
+                tab.SetLabel("")
+            self.book.AddPage(tab, title)
+            self.pages[key] = tab
+        #: The room the tabs take around a page: the tab strip and border.
+        self._frame = _book_frame(self.book)
         # A long check box label is wrapped to the tab's width (#176): the
         # dialog's, less the room around the tabs and the tabs' own frame.
-        frame = max(self.book.CalcSizeFromPage(wx.Size(100, 100)).width - 100, 0)
-        self._wrap_width = (self.GetClientSize().width - 2 * _SETTINGS_EDGE - frame
+        self._wrap_width = (self.GetClientSize().width - 2 * _SETTINGS_EDGE
+                            - self._frame.width
                             - 20 - _check_box_glyph(self))
         self._wrapped_boxes = []
         self._build_speech(self.pages["speech"], speech)
@@ -2638,15 +2654,23 @@ class SettingsDialog(wx.Dialog):
                 return
         self._focus_first(self.book.GetPage(index))
 
-    @staticmethod
-    def _focus_first(page):
-        """The first control on ``page`` a key could reach."""
+    def _focus_first(self, page):
+        """The first control on ``page`` a key could reach; failing that (a
+        Mac with keyboard access to controls off may count none), its first
+        shown, enabled control, so focus never stays on a hidden tab."""
         if not page:
             return
-        for child in page.GetChildren():
-            if child.IsShown() and child.IsEnabled() and child.CanAcceptFocusFromKeyboard():
+        shown = [child for child in page.GetChildren()
+                 if child.IsShown() and child.IsEnabled()]
+        for child in shown:
+            if child.CanAcceptFocusFromKeyboard():
                 child.SetFocus()
                 return
+        for child in shown:
+            if child.AcceptsFocus():
+                child.SetFocus()
+                return
+        self.book.SetFocus()
 
     def _open_retention_settings(self, _event):
         path = platform_paths.claude_home() / 'settings.json'
@@ -2707,15 +2731,19 @@ class SettingsDialog(wx.Dialog):
         needed = [page.GetSizer().GetMinSize() for page in self.pages.values()]
         widest = max(size.width for size in needed)
         tallest = max(size.height for size in needed)
-        self.book.SetMinSize(self.book.CalcSizeFromPage(wx.Size(widest, tallest)))
+        self.book.SetMinSize(wx.Size(widest + self._frame.width,
+                                     tallest + self._frame.height))
         _fit_width(self)
         _fit_height(self)
         self.book.SetMinSize((-1, -1))
         self.Layout()
         scroll_bar = wx.SystemSettings.GetMetric(wx.SYS_VSCROLL_X, self)
+        # The height a page gets, from the tabs' own size: before the dialog
+        # shows, GTK hasn't sized the pages themselves yet.
+        room = self.book.GetSize().height - self._frame.height
         for page in self.pages.values():
             page.Layout()
-            if page.GetSizer().GetMinSize().height > page.GetClientSize().height:
+            if page.GetSizer().GetMinSize().height > room:
                 for box in self._wrapped_boxes:
                     if box.GetParent() is page:
                         box.SetLabel(_wrapped(self, box.GetLabel().replace("\n", " "),

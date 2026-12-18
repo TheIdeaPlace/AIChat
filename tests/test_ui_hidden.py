@@ -2127,7 +2127,8 @@ def test_settings_keys_change_tab_and_land_on_it(frame):
         assert dialog.current_page() == "claude"
         _tab_key(dialog, ord("}"), control=False, command=True, shift=True)  # Cmd+Shift+]
         assert dialog.current_page() == "api-credits"
-        assert wx.Window.FindFocus() in (None, dialog.api_confirm)  # hidden: may take none
+        assert wx.Window.FindFocus() in (None, dialog.api_confirm,  # hidden: may take none
+                                     getattr(dialog, 'api_notice', None))
         _tab_key(dialog, ord("["), control=False, command=True, shift=True)
         assert dialog.current_page() == "claude"
     finally:
