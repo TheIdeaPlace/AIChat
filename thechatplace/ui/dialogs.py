@@ -2247,9 +2247,9 @@ class SettingsDialog(wx.Dialog):
         #: Which platform's keys switch tabs (tests choose either).
         self.platform = sys.platform
         self.book = wx.Notebook(self)
-        # Its tab list is named, as Orca's audit wants every control to be,
-        # though not "Settings" again: the dialog already says that.
-        set_accessible_name(self.book, "Categories")
+        # The tab list has no name of its own: a screen reader reads the tab
+        # ("Chats page tab"). Named, Orca took it for context and no longer
+        # said "Settings" as the dialog opened.
         #: key -> the tab's page. Each scrolls when the screen is too short
         #: for it, so OK and Cancel stay in view (#231); where it fits, no
         #: scroll bar shows.
