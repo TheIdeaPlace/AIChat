@@ -1394,7 +1394,7 @@ class AgentChats:
         if index is None:
             return
         if index == 1 and not self.speech.agent_auto_mode:
-            self.on_settings(page="chats")
+            self.on_settings(focus="agent_auto")  # on Agent conversations itself
             return
         mode = MODE_AUTO if index in (1, 2) else MODE_APPROVE
         announce_each = index != 2

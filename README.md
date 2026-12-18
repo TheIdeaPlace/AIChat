@@ -2317,6 +2317,7 @@ takes a menu's letter.
 
 On a Mac, Ctrl is the Command key, the menus are in the menu bar (VO+M) rather than on Alt, and
 Settings is in the app menu.
+On Linux, Alt opens the menu bar as on Windows, and so does F10, as in other GTK programs.
 
 **Settings** (Ctrl+Comma) is in six tabs: **Speech** (announcements, the speech engine and
 rate, and notifications), **Reading** (full messages as a formatted page, whole messages in the
@@ -2328,9 +2329,9 @@ before a chat's first one, and each reply's cost) and **Updates**. It opens on S
 Announcements. Ctrl+Tab and Ctrl+Shift+Tab, or Ctrl+Page Down and Ctrl+Page Up, go to the next
 or previous tab from anywhere in it, and Ctrl+1 to Ctrl+6 straight to one; each leaves you on
 the tab, so your screen reader says which, and Tab goes on into it. A setting's Alt letter works
-on its own tab. On a Mac, Cmd+Shift+] and Cmd+Shift+[ (or Cmd+Page Down and Cmd+Page Up) change
-tab and leave you on its first setting.
-On Linux, Alt opens the menu bar as on Windows, and so does F10, as in other GTK programs.
+on its own tab, so go to the tab first; one for a setting on another tab does nothing. On a Mac,
+Cmd+Shift+] and Cmd+Shift+[ (or Cmd+Page Down and Cmd+Page Up) change tab and leave you on its
+first setting.
 
 ## How it works
 
@@ -2683,8 +2684,8 @@ Checked with Claude Code 2.1.286 (issues #187 and #188):
   own data folder. After an original disappears, its chat remains as a **kept chat (read-only)**.
   Copies refresh in the background, including after turns; a transcript deleted before the first
   successful copy cannot be recovered. Rewrites retain the previous copy in `versions`.
-  Settings (Ctrl+Comma) shows provider retention: Alt+Y reaches the report, and Tab reaches
-  the button that opens Claude's settings in your editor.
+  Settings (Ctrl+Comma) shows provider retention on its Chats tab: there Alt+Y reaches the
+  report, and Tab reaches the button that opens Claude's settings in your editor.
   Copies have no automatic expiry, are unencrypted, and Back Up Now includes them. They still
   need a backup on another disk. Copies grow by appending what's new, and only a rewritten
   transcript is copied whole (the earlier copy kept in `versions/`). A kept row keeps its

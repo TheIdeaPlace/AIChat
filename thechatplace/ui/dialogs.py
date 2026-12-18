@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import dataclasses
 import os
+import re
 import sys
 import threading
 import time
@@ -2166,9 +2167,6 @@ class GitHubRepoDialog(wx.Dialog):
 _SYMBOL_MARKS = (difftext.SYMBOLS, difftext.CHANGED)
 
 
-#: Settings' tabs, in order: (key, title). The key opens Settings on that tab
-#: (``SettingsDialog(page=...)``, the visual probe's surfaces); the title is
-#: the tab's, read by a screen reader as "Reading tab, 2 of 6" or the like.
 def _book_frame(book) -> wx.Size:
     """The room ``book`` takes around its page: its tab strip and border.
     wx works it out for the book's best size (its widest and tallest page's,
@@ -2183,6 +2181,21 @@ def _book_frame(book) -> wx.Size:
                    max(best.height - max(size.height for size in pages), 0))
 
 
+def _access_keys(window) -> set:
+    """The access keys, lower case, of the labels in ``window`` and below
+    it: the letter after a single "&" ("&&" is an ampersand)."""
+    keys = set()
+    for child in window.GetChildren():
+        for match in re.finditer(r"&(.)", child.GetLabel()):
+            if match.group(1) != "&" and not match.group(1).isspace():
+                keys.add(match.group(1).lower())
+        keys |= _access_keys(child)
+    return keys
+
+
+#: Settings' tabs, in order: (key, title). The key opens Settings on that tab
+#: (``SettingsDialog(page=...)``, the visual probe's surfaces); the title is
+#: the tab's, read by a screen reader as "Reading tab, 2 of 6" or the like.
 SETTINGS_PAGES = (("speech", "Speech"), ("reading", "Reading"), ("chats", "Chats"),
                   ("claude", "Claude"), ("api-credits", "API Credits"), ("updates", "Updates"))
 
@@ -2234,11 +2247,13 @@ class SettingsDialog(wx.Dialog):
     or Cmd+Page Down and Cmd+Page Up). They leave you on the tab itself, so a
     screen reader says which one, and Tab goes on into it; on a Mac, where a
     tab strip takes no focus (#280), on the tab's first control. Settings
-    opens on Speech's Announcements, as it always has. An access key reaches
-    only the tab that's showing."""
+    opens on Speech's Announcements, as it always has, or with ``page`` on
+    that tab's first setting, or with ``focus`` (an attribute's name, such as
+    "agent_auto") on that setting, on its tab. An access key reaches only the
+    tab that's showing."""
 
     def __init__(self, parent, speech: SpeechSettings, options, clear_recent=None, say=None,
-                 page=None):
+                 page=None, focus=None):
         super().__init__(parent, title="Settings", size=dialog_size(parent, 680, 560))
         self._options = list(options)
         # Settings kept elsewhere (the session list's sort order) pass through.
@@ -2266,9 +2281,9 @@ class SettingsDialog(wx.Dialog):
         self._frame = _book_frame(self.book)
         # A long check box label is wrapped to the tab's width (#176): the
         # dialog's, less the room around the tabs and the tabs' own frame.
+        self._glyph = _check_box_glyph(self)
         self._wrap_width = (self.GetClientSize().width - 2 * _SETTINGS_EDGE
-                            - self._frame.width
-                            - 20 - _check_box_glyph(self))
+                            - self._frame.width - 20 - self._glyph)
         self._wrapped_boxes = []
         self._build_speech(self.pages["speech"], speech)
         self._build_reading(self.pages["reading"], speech)
@@ -2301,38 +2316,56 @@ class SettingsDialog(wx.Dialog):
             self.rate_choice.SetSelection(0)
         self.engine_choice.Bind(wx.EVT_CHOICE, lambda e: self._update_rate_state())
         self._update_rate_state()
+        #: Each tab's access keys, lower case: on Windows one for a hidden
+        #: tab does nothing (``_on_char_hook``).
+        self._access_keys = {key: _access_keys(tab) for key, tab in self.pages.items()}
         self.Bind(wx.EVT_CHAR_HOOK, self._on_char_hook)
-        keys = [key for key, _title in SETTINGS_PAGES]
-        start = keys.index(page) if page in keys else 0
+        #: The window a key or a page change last sent the focus to (tests
+        #: read it: a hidden dialog may report no focus at all).
+        self.focus_asked = None
+        self._start = self._start_control(page, focus)
+        start = list(self.pages.values()).index(self._start.GetParent())
         if start:
             self.book.ChangeSelection(start)
-        self._focus_start(now=True)
-        # Once the dialog is up, too: GTK gives focus to its first control
-        # as it's shown, which is now the tab strip, so Settings opened
-        # saying only its title (Orca's CI walk).
-        self._started = False
-        self.Bind(wx.EVT_ACTIVATE, self._on_first_activate)
+        # Where focus starts has one owner, _settle_focus: now, before the
+        # dialog shows, and once more when it's first activated, which is
+        # after GTK has given it to its first control (now the tab strip, so
+        # Orca said only "Settings", #939) and Windows has restored its own.
+        # Once a key is pressed or the tab changes, it does nothing.
+        self._keyed = False
+        self._activated = False
+        self._settle_focus()
+        self.Bind(wx.EVT_ACTIVATE, self._on_activate)
 
-    def _focus_start(self, now: bool = False):
-        """Go to Announcements on Speech, or to the first setting on the tab
-        Settings opened on: once the dialog is ready, and with ``now`` at
-        once as well, so it's there before the dialog shows and GTK never
-        gives the tab strip focus first (Orca said only "Speech page tab")."""
-        def go():
-            if self:
-                if self.book.GetSelection() == 0:
-                    self.level.SetFocus()
-                else:
-                    self._focus_first(self.book.GetCurrentPage())
-        if now:
-            go()
-        wx.CallAfter(go)
+    def _start_control(self, page, focus):
+        """The control Settings opens on: ``focus`` (an attribute's name) if
+        it's a setting here; else the first on tab ``page``; else, as it
+        always has, Speech's Announcements."""
+        control = getattr(self, focus, None) if focus else None
+        if isinstance(control, wx.Window) and control.GetParent() in self.pages.values():
+            return control
+        if page in self.pages and page != "speech":
+            return self._first_control(self.pages[page]) or self.level
+        return self.level
 
-    def _on_first_activate(self, event):
-        if event.GetActive() and not self._started:
-            self._started = True
-            self._focus_start()
+    def _settle_focus(self):
+        """Put the focus where Settings opens, unless a key has been pressed
+        or the tab changed since: a late activation (a slow window manager)
+        mustn't pull it off where you've gone."""
+        if not self or self._keyed or self.book.GetCurrentPage() is not self._start.GetParent():
+            return
+        if wx.Window.FindFocus() is not self._start:
+            self._focus(self._start)
+
+    def _on_activate(self, event):
+        if event.GetActive() and not self._activated:
+            self._activated = True
+            wx.CallAfter(self._settle_focus)
         event.Skip()
+
+    def _focus(self, window):
+        self.focus_asked = window
+        window.SetFocus()
 
     def _wrapping_check_box(self, page, text: str) -> wx.CheckBox:
         """A check box whose long label wraps onto several lines: as one it
@@ -2659,9 +2692,11 @@ class SettingsDialog(wx.Dialog):
         return SETTINGS_PAGES[index][0] if 0 <= index < len(SETTINGS_PAGES) else ""
 
     def _on_char_hook(self, event):
+        self._keyed = True
         step = page_switch_step(event, self.book.GetPageCount(), self.platform)
         if step is None:
-            event.Skip()
+            if not self._hidden_access_key(event):
+                event.Skip()
             return
         kind, value = step
         self.show_page(value if kind == "to" else self.book.GetSelection() + value)
@@ -2674,28 +2709,43 @@ class SettingsDialog(wx.Dialog):
         if self.book.GetSelection() != index:
             self.book.SetSelection(index)
         if self.platform != "darwin":
-            self.book.SetFocus()
-            if wx.Window.FindFocus() is self.book:
+            self._focus(self.book)
+            if wx.Window.FindFocus() is self.book or not self.IsShown():
                 return
-        self._focus_first(self.book.GetPage(index))
+        self._focus(self._first_control(self.book.GetPage(index)) or self.book)
 
-    def _focus_first(self, page):
+    def _hidden_access_key(self, event) -> bool:
+        """Windows' dialog keys may find a control on a tab that isn't
+        showing: Alt+U on Speech could change Remote Control unseen, Alt+L
+        start clearing recent folders (#939's review). An access key that
+        belongs only to a hidden tab does nothing there, as on Linux and a
+        Mac. True when the key was such a one, and dropped."""
+        if self.platform != "win32" or not event.AltDown() or event.ControlDown():
+            return False
+        code = event.GetKeyCode()
+        if not (0 < code < 128 and chr(code).isalnum()):
+            return False
+        letter = chr(code).lower()
+        showing = self.current_page()
+        return (letter not in self._access_keys.get(showing, ())
+                and any(letter in keys for page, keys in self._access_keys.items()
+                        if page != showing))
+
+    def _first_control(self, page):
         """The first control on ``page`` a key could reach; failing that (a
         Mac with keyboard access to controls off may count none), its first
         shown, enabled control, so focus never stays on a hidden tab."""
         if not page:
-            return
+            return None
         shown = [child for child in page.GetChildren()
                  if child.IsShown() and child.IsEnabled()]
         for child in shown:
             if child.CanAcceptFocusFromKeyboard():
-                child.SetFocus()
-                return
+                return child
         for child in shown:
             if child.AcceptsFocus():
-                child.SetFocus()
-                return
-        self.book.SetFocus()
+                return child
+        return None
 
     def _open_retention_settings(self, _event):
         path = platform_paths.claude_home() / 'settings.json'
@@ -2753,12 +2803,26 @@ class SettingsDialog(wx.Dialog):
         wrapped again short of the scroll bar, so their ends aren't hidden
         under it. As wide as the widest tab needs, too. As in QuestionDialog,
         the tabs' minimum is their contents' only while fitting."""
-        needed = [page.GetSizer().GetMinSize() for page in self.pages.values()]
-        widest = max(size.width for size in needed)
-        tallest = max(size.height for size in needed)
-        self.book.SetMinSize(wx.Size(widest + self._frame.width,
-                                     tallest + self._frame.height))
+        def size_book():
+            needed = [page.GetSizer().GetMinSize() for page in self.pages.values()]
+            self.book.SetMinSize(wx.Size(max(size.width for size in needed) + self._frame.width,
+                                         max(size.height for size in needed)
+                                         + self._frame.height))
+        size_book()
         _fit_width(self)
+        # A tab wider than the labels were wrapped for (a row of controls)
+        # widens the dialog: wrap them again to the room there is, or long
+        # ones stop short of the tab's edge (#939's review).
+        self.book.SetMinSize((-1, -1))
+        self.Layout()
+        wider = (self.book.GetSize().width - self._frame.width - 20 - self._glyph)
+        if wider > self._wrap_width:
+            self._wrap_width = wider
+            for box in self._wrapped_boxes:
+                box.SetLabel(_wrapped(self, box.GetLabel().replace("\n", " "), wider))
+            for page in self.pages.values():
+                page.Layout()
+            size_book()
         _fit_height(self)
         self.book.SetMinSize((-1, -1))
         self.Layout()

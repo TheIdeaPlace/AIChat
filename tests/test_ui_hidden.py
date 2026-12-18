@@ -2202,6 +2202,9 @@ def test_settings_keys_change_tab_and_land_on_it(frame):
     try:
         _tab_key(dialog, wx.WXK_TAB, command=True)  # Ctrl+Tab
         assert dialog.current_page() == "reading"
+        # On the tab itself, so it's said ("Reading tab").
+        assert dialog.focus_asked is dialog.book
+        assert wx.Window.FindFocus() in (None, dialog.book)  # a hidden dialog may report none
         _tab_key(dialog, wx.WXK_TAB, command=True, shift=True)
         _tab_key(dialog, wx.WXK_TAB, command=True, shift=True)  # wraps to the last
         assert dialog.current_page() == "updates"
@@ -2219,10 +2222,72 @@ def test_settings_keys_change_tab_and_land_on_it(frame):
         assert dialog.current_page() == "claude"
         _tab_key(dialog, ord("}"), control=False, command=True, shift=True)  # Cmd+Shift+]
         assert dialog.current_page() == "api-credits"
-        assert wx.Window.FindFocus() in (None, dialog.api_confirm,  # hidden: may take none
-                                     getattr(dialog, 'api_notice', None))
+        # A Mac's tab strip takes no focus: on the tab's first setting.
+        first = dialog.api_notice if dialog.api_notice is not None else dialog.api_confirm
+        assert dialog.focus_asked is first
+        assert wx.Window.FindFocus() in (None, first)
         _tab_key(dialog, ord("["), control=False, command=True, shift=True)
         assert dialog.current_page() == "claude"
+    finally:
+        dialog.Destroy()
+
+
+def test_settings_opens_on_one_setting_on_its_tab(frame):
+    from thechatplace.ui.dialogs import SettingsDialog
+    dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options(),
+                            focus="agent_auto")
+    try:
+        assert dialog.current_page() == "chats" and dialog.focus_asked is dialog.agent_auto
+    finally:
+        dialog.Destroy()
+    dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options(),
+                            focus="no_such_setting")
+    try:
+        assert dialog.current_page() == "speech" and dialog.focus_asked is dialog.level
+    finally:
+        dialog.Destroy()
+
+
+def test_settings_starting_focus_waits_for_no_one_who_has_moved(frame):
+    """Where Settings opens is set before it shows and once more as it's
+    first activated, never after a key: a late activation mustn't pull the
+    focus off a tab you've gone to (#939's review)."""
+    from thechatplace.ui.dialogs import SettingsDialog
+    dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options())
+    try:
+        assert dialog.focus_asked is dialog.level
+        dialog.focus_asked = None
+        dialog.platform = "win32"
+        _tab_key(dialog, wx.WXK_TAB, command=True)  # Ctrl+Tab, to Reading
+        asked = dialog.focus_asked
+        dialog._settle_focus()  # what a late activation does
+        assert dialog.focus_asked is asked and dialog.current_page() == "reading"
+    finally:
+        dialog.Destroy()
+
+
+def test_settings_access_keys_of_hidden_tabs_do_nothing_on_windows(frame):
+    """Windows' dialog keys could reach a control on a tab that isn't showing
+    (Alt+U, Remote Control, from Speech); one that belongs only to a hidden
+    tab is dropped there. One on the tab showing goes through, as does any
+    key elsewhere, where hidden tabs' controls take none."""
+    from thechatplace.ui.dialogs import SettingsDialog
+    dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options(),
+                            clear_recent=lambda: None)
+
+    def alt(letter, platform="win32"):
+        dialog.platform = platform
+        event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+        event.SetKeyCode(ord(letter.upper()))
+        event.SetAltDown(True)
+        return dialog._hidden_access_key(event)
+    try:
+        assert "u" in dialog._access_keys["claude"] and "l" in dialog._access_keys["chats"]
+        assert alt("u") and alt("l")  # Remote Control, Clear Recent Folders
+        assert not alt("m")  # Read your own messages back, on Speech
+        assert not alt("u", "linux") and not alt("u", "darwin")
+        dialog.show_page(3)  # Claude
+        assert not alt("u")
     finally:
         dialog.Destroy()
 
@@ -12646,6 +12711,19 @@ def test_a_wrapping_label_wraps_to_its_width_and_keeps_its_text(frame):
         dialog.Destroy()
 
 
+def _settings_page_room(dialog) -> wx.Size:
+    """The room a Settings tab has. Measured from the page itself where wx
+    has sized it (Windows, a Mac), so a wrong reckoning of the tab strip in
+    the dialog's own code would show (#939's review); GTK sizes a page only
+    once the dialog shows, so there it's the tabs less their strip."""
+    dialog.Layout()
+    size = dialog.book.GetCurrentPage().GetSize()
+    if size.width > 50 and size.height > 50:
+        return size
+    return wx.Size(dialog.book.GetSize().width - dialog._frame.width,
+                   dialog.book.GetSize().height - dialog._frame.height)
+
+
 def test_remote_control_wraps_but_says_all_it_says(frame):
     from thechatplace.ui.dialogs import SettingsDialog
     dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options())
@@ -12660,8 +12738,14 @@ def test_remote_control_wraps_but_says_all_it_says(frame):
         # It fits in its tab: the tabs' width less their own frame (the page
         # itself isn't sized until the dialog shows, on GTK).
         box = dialog.remote_control
-        page_width = dialog.book.GetSize().width - dialog._frame.width
+        dialog.show_page(3)
+        page_width = _settings_page_room(dialog).width
         assert box.GetBestSize().width + 10 <= page_width
+        # Wrapped to the tab's width, not short of it: the dialog widens
+        # for its widest tab after the labels are first wrapped (#939).
+        slack = (dialog._glyph + 20 + wx.SystemSettings.GetMetric(wx.SYS_VSCROLL_X, dialog)
+                 + dialog.GetTextExtent("conversations claude.ai").width)
+        assert box.GetBestSize().width + 10 >= page_width - slack
     finally:
         dialog.Destroy()
 
@@ -12688,9 +12772,9 @@ def test_settings_is_no_taller_than_its_controls(frame):
         # There is no empty band above the buttons: the tabs are as tall as
         # the tallest tab needs. A shorter one scrolls when the current
         # display cannot fit it (#231, #438).
-        room = dialog.book.GetSize().height - dialog._frame.height
+        room = _settings_page_room(dialog).height
         tallest = max(page.GetSizer().GetMinSize().height for page in dialog.pages.values())
-        assert room - tallest <= 2
+        assert 0 <= room - tallest <= 2
     finally:
         dialog.Destroy()
 
@@ -15332,7 +15416,7 @@ def test_settings_scroll_on_a_short_screen_and_keep_ok_and_cancel_whole(frame, m
         for button in (dialog.FindWindowById(wx.ID_OK), dialog.FindWindowById(wx.ID_CANCEL)):
             assert button.GetSize().height >= button.GetBestSize().height
             assert button.GetPosition().y + button.GetSize().height <= client
-        room = dialog.book.GetSize().height - dialog._frame.height
+        room = _settings_page_room(dialog).height
         tallest = max(dialog.pages.values(), key=lambda page: page.GetSizer().GetMinSize().height)
         assert tallest.GetSizer().GetMinSize().height > room  # it scrolls
         assert tallest.GetScrollPixelsPerUnit()[1] > 0
@@ -15347,7 +15431,7 @@ def test_settings_that_fit_dont_scroll(frame, monkeypatch):
     monkeypatch.setattr(dialogs, 'screen_area', lambda window: wx.Rect(0, 0, 1920, 1200))
     dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options())
     try:
-        room = dialog.book.GetSize().height - dialog._frame.height
+        room = _settings_page_room(dialog).height
         for key, page in dialog.pages.items():
             assert page.GetSizer().GetMinSize().height <= room, key
     finally:

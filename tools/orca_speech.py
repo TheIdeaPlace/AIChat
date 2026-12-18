@@ -207,22 +207,25 @@ STEPS = [
     # Settings is in tabs: Ctrl+Tab (or Ctrl+Page Down, or Ctrl+1 to Ctrl+6)
     # goes to the next from anywhere, and lands on the tab itself, so it's
     # said; an access key reaches only the tab showing.
+    # NVDA says a tab as "Chats tab, 3 of 6", where Orca says "page tab".
     Step("settings, Chats tab", ["ctrl+Tab", "ctrl+Tab"], expect=["Chats", "page tab"],
-         refuse=["unlabeled", "unlabelled"]),
+         expect_nvda=["Chats", "tab"], refuse=["unlabeled", "unlabelled"]),
     Step("settings, recent folders", ["alt+f"], expect=["Recent folders New Session offers"]),
     Step("settings, history retention", ["alt+y"],
          expect=["History retention and kept copies"]),
     # The limit on chats kept open for Claude's checks or Remote Control
     # (#749) and how long a Remote Control chat stays online (#118) have no
     # access keys: Tab reaches them after Remote Control's check box.
-    Step("settings, Claude tab", ["ctrl+Page_Down"], expect=["Claude", "page tab"]),
+    Step("settings, Claude tab", ["ctrl+Page_Down"], expect=["Claude", "page tab"],
+         expect_nvda=["Claude", "tab"]),
     Step("settings, chats kept open at once", ["Tab", "Tab"],
          expect=["Claude chats kept open at once"],
          refuse=["unlabeled", "unlabelled"]),
     Step("settings, hours online for Remote Control", ["Tab"],
          expect=["Hours a Remote Control chat stays online"],
          refuse=["unlabeled", "unlabelled"]),
-    Step("settings, Updates tab", ["ctrl+6"], expect=["Updates", "page tab"]),
+    Step("settings, Updates tab", ["ctrl+6"], expect=["Updates", "page tab"],
+         expect_nvda=["Updates", "tab"]),
     # Its access key may also toggle it (GTK clicks a check box's mnemonic);
     # Escape below cancels Settings, so nothing is kept either way.
     Step("settings, startup update check", ["alt+d"],
