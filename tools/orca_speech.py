@@ -458,7 +458,12 @@ STEPS = [
          expect=["Messages in Visual probe"]),
     # Chat, Chat Settings (#596), by its access key: the submenu opens on
     # Change Model. On GTK one Escape closes it and the Chat menu together.
-    Step("Chat, Chat Settings", ["alt+c", "n"], expect=["Chat Settings", "Change Model"]),
+    # NVDA names the submenu only when Windows' focus event for the Chat
+    # Settings item reaches it before the submenu's: one pass in three on CI
+    # it said just "Change Model" (#936). The native menu is the same either
+    # way, so under NVDA the submenu's first item is what proves it opened.
+    Step("Chat, Chat Settings", ["alt+c", "n"], expect=["Chat Settings", "Change Model"],
+         expect_nvda=["Change Model"]),
     Step("Chat Settings closed, back in the messages", ["Escape"], keys_nvda=["Escape"] * 3,
          expect=["Messages in Visual probe"], refuse=["Session list"]),
     # Change Permission Mode for a Codex chat (#596, decision 17): Plan is its
