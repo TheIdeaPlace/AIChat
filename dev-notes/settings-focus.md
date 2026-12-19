@@ -81,7 +81,7 @@ Settings' own letters are left to the toolkit:
 - **Windows.** Windows' dialog keys reach only the tab showing: a hidden tab's controls aren't
   visible, and the search passes over them. `test_a_hidden_tabs_letter_changes_nothing` measures
   it, through `IsDialogMessage` over the whole dialog, and real keys in the VM agreed: Alt+T and
-  a plain K from Chats didn't touch Remote Control or the task list on Claude. Windows does the
+  a plain K from Speech didn't touch Remote Control or the task list on Claude. Windows does the
   rest itself: a check box changes, a button is pressed, a label's letter puts the focus in its
   box with its text selected, and a letter on two controls moves between them and changes
   neither.

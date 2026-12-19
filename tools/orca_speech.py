@@ -209,8 +209,8 @@ STEPS = [
          refuse_nvda=["unlabeled", "unlabelled", "panel"]),
     Step("settings, tab", ["Tab"], expect=["Announce when any listed session", "check box"]),
     # A setting's access key reaches only the tab showing: Alt+K is the task
-    # list's, on Claude, so on Speech it does nothing, where Windows' dialog
-    # keys could find it on the hidden tab (#939's second review).
+    # list's, on Claude: on Speech it does nothing, as Windows' dialog keys
+    # reach only the tab showing (test_a_hidden_tabs_letter_changes_nothing).
     Step("settings, another tab's access key does nothing", ["alt+k"], expect=[],
          refuse=["task list", "Claude"]),
     # Settings is in tabs. Ctrl+Tab (or Ctrl+Page Down, or Ctrl+1 to Ctrl+6)

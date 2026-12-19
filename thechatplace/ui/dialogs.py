@@ -2793,9 +2793,9 @@ class SettingsDialog(wx.Dialog):
         if not page:
             return None
         shown = [child for child in page.GetChildren()
-                 if child.IsShown() and child.IsThisEnabled()]
+                 if child.IsShown() and child.IsEnabled()]
         for child in shown:
-            if child.AcceptsFocusFromKeyboard():
+            if child.CanAcceptFocusFromKeyboard():
                 return child
         for child in shown:
             if child.AcceptsFocus():
