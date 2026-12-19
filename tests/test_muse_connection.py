@@ -271,10 +271,19 @@ def test_verified_history_schema_pairs_keep_read_only_boundary(host, monkeypatch
     (SCHEMA_FINGERPRINT, NEW_SCHEMA[1]), (NEW_SCHEMA[0], EXPERIMENTAL_FINGERPRINT),
     (SCHEMA_1_4_24[0], NEW_SCHEMA[1]), (NEW_SCHEMA[0], SCHEMA_1_4_24[1]),
     (SCHEMA_1_4_25[0], SCHEMA_1_4_24[1]), (SCHEMA_1_4_24[0], SCHEMA_1_4_25[1]),
-    (SCHEMA_1_4_28[0], SCHEMA_1_4_25[1]), (SCHEMA_1_4_25[0], SCHEMA_1_4_28[1]),
-    (["not-a-fingerprint"], EXPERIMENTAL_FINGERPRINT),
-    (SCHEMA_FINGERPRINT, {"not": "a fingerprint"})])
-def test_mixed_or_malformed_schema_pairs_are_rejected_safely(host, monkeypatch, pair):
+    (SCHEMA_1_4_28[0], SCHEMA_1_4_25[1]), (SCHEMA_1_4_25[0], SCHEMA_1_4_28[1])])
+def test_a_mixed_pair_is_never_taken_for_a_checked_build(host, monkeypatch, pair):
+    """Checked pairs count only together: a mix of their halves is a build
+    not checked, read-only (#701), never one that sends."""
+    monkeypatch.setitem(HANDSHAKE, "schema", {
+        "version": 1, "fingerprint": pair[0], "experimentalFingerprint": pair[1]})
+    with HistoryConnection("fake", start=lambda exe: host) as connection:
+        assert connection.verified is False
+
+
+@pytest.mark.parametrize("pair", [(["not-a-fingerprint"], EXPERIMENTAL_FINGERPRINT),
+                                  (SCHEMA_FINGERPRINT, {"not": "a fingerprint"})])
+def test_a_malformed_pair_is_rejected_safely(host, monkeypatch, pair):
     monkeypatch.setitem(HANDSHAKE, "schema", {
         "version": 1, "fingerprint": pair[0], "experimentalFingerprint": pair[1]})
     with pytest.raises(MuseHistoryError, match="compatible"):
@@ -294,13 +303,19 @@ def test_mixed_or_malformed_schema_pairs_are_rejected_safely(host, monkeypatch, 
 def test_an_unchecked_build_is_named_as_not_compatible_yet(host, monkeypatch, version, said):
     """Muse Code updates itself: 1.4.28 arrived mid-afternoon on 2026-12-08,
     and all the app said was that discovery was unavailable. Say which build
-    it is, and that it's waiting on the app, not broken (#701)."""
+    it is, and that it's waiting on the app, not broken (#701). A build on
+    another schema version is still refused outright; one only not checked
+    is read-only instead, named the same way."""
     monkeypatch.setitem(HANDSHAKE, "serverInfo", {"name": "muse", "version": version})
-    monkeypatch.setitem(HANDSHAKE["schema"], "fingerprint", "sha256:" + "9" * 64)
+    monkeypatch.setitem(HANDSHAKE["schema"], "version", 2)
     with pytest.raises(MuseUnsupportedBuild) as error:
         HistoryConnection("fake", start=lambda exe: host)
     assert str(error.value) == said
     assert "private" not in str(error.value) and host.closed
+    from thechatplace.providers.muse_connection import MuseReadOnlyBuild, unverified_notice
+    for text in (str(MuseReadOnlyBuild(version)), unverified_notice(version)):
+        assert text.startswith(said.split(" isn't")[0] + " hasn't been checked")
+        assert "private" not in text
 
 
 @pytest.mark.parametrize("change", [
@@ -333,7 +348,7 @@ def test_managed_connection_says_why_an_unchecked_build_cant_be_used(host, monke
     """The managed connection turned every failure to connect into "history
     is unavailable. Check its installation", which hid the reason (#701)."""
     monkeypatch.setitem(HANDSHAKE, "serverInfo", {"name": "muse", "version": "1.4.99"})
-    monkeypatch.setitem(HANDSHAKE["schema"], "fingerprint", "sha256:" + "9" * 64)
+    monkeypatch.setitem(HANDSHAKE["schema"], "version", 2)  # refused outright (#701)
     managed = ManagedMuseConnection("fake", factory=lambda exe: HistoryConnection("fake", start=lambda e: host))
     try:
         with pytest.raises(MuseUnsupportedBuild, match="Muse Code 1.4.99 isn't compatible"):
@@ -342,12 +357,19 @@ def test_managed_connection_says_why_an_unchecked_build_cant_be_used(host, monke
         managed.close()
 
 
-@pytest.mark.parametrize("field", ["version", "fingerprint", "experimentalFingerprint"])
-def test_schema_mismatch_fails_before_reading_history(host, monkeypatch, field):
-    monkeypatch.setitem(HANDSHAKE["schema"], field, "incompatible")
+def test_a_schema_version_that_isnt_one_fails_before_reading_history(host, monkeypatch):
+    monkeypatch.setitem(HANDSHAKE["schema"], "version", "incompatible")
     with pytest.raises(MuseHistoryError, match="compatible"):
         HistoryConnection("fake", start=lambda exe: host)
     assert host.closed and len(host.messages) == 1
+
+
+@pytest.mark.parametrize("field", ["fingerprint", "experimentalFingerprint"])
+def test_an_unknown_fingerprint_reads_as_a_build_not_checked(host, monkeypatch, field):
+    """Not refused any more: read-only, with a warning (#701)."""
+    monkeypatch.setitem(HANDSHAKE["schema"], field, "incompatible")
+    with HistoryConnection("fake", start=lambda exe: host) as connection:
+        assert connection.verified is False
 
 
 @pytest.mark.parametrize("answer", [b'no json\n', b'',

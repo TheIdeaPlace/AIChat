@@ -45,6 +45,9 @@ class Snapshot:
     newly_failed_providers: Set[str] = field(default_factory=set)
 
     pending_providers: Set[str] = field(default_factory=set)
+    #: A warning a provider gives while it works, said once by the window:
+    #: a Muse Code build the app hasn't checked, read-only (#701).
+    provider_notices: Dict[str, str] = field(default_factory=dict)
 
     def fresh_states(self, previous=None) -> Dict[str, str]:
         """Comparable states only; outages must not create finished turns.

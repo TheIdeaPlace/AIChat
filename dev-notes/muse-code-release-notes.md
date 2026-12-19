@@ -127,10 +127,13 @@ Lawlor. Every change this branch makes that users notice is here.
 
 - **Muse Code 1.4.28.** The Chat Place works with Muse Code 1.4.28, which
   Muse Code updates itself to. When Muse Code updates to a version the app
-  hasn't been checked with yet, the app now says which version it is and
-  that it isn't compatible with this version of The Chat Place yet, instead
-  of only "Muse Code session discovery is unavailable", and the Muse Code
-  view points to Help, Check for Updates. Muse Code can also take half a
+  hasn't been checked with yet, its chats can still be read: the app says
+  once which version it is, and Muse Code chats are read-only until The Chat
+  Place is updated (Help, Check for Updates), with Stop and answering
+  requests still working. Only a Muse Code that changes its protocol
+  altogether is said to be not compatible yet, instead of only "Muse Code
+  session discovery is unavailable", and the Muse Code view points to Help,
+  Check for Updates. Muse Code can also take half a
   minute to list its chats the first time after it updates; the app now
   waits for it instead of saying discovery is unavailable. (#701)
 

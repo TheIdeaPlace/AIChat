@@ -2194,10 +2194,14 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   1.4.24, 1.4.25 and 1.4.28.
   Sending is unavailable if the human permission policy cannot be established.
   Muse Code updates itself. If it updates to a version the app hasn't been checked with, the
-  app says which version it is and that it isn't compatible with this version of The Chat
-  Place yet. Muse Code chats listed before stay in the list but may be out of date, new ones
-  don't appear, and the Muse Code view points to Help, Check for Updates, as an update of the
-  app is what brings them back. Session status is shown as
+  app says once which version it is, and Muse Code chats become read-only until The Chat
+  Place is updated (Help, Check for Updates): they're listed and read as before, and Stop
+  and answering requests still work, but sending, Steer, a new Muse Code chat, Retry,
+  Branch, Ask Aside, `/compact` and changing a chat's model, effort or permissions are
+  refused before anything is sent, each saying why. If Muse Code changes its protocol
+  altogether, the app says that version isn't compatible with this version of The Chat
+  Place yet: chats listed before stay but may be out of date, new ones don't appear, and
+  the Muse Code view points to Help, Check for Updates. Session status is shown as
   unavailable because stored history cannot establish what another Muse process
   is doing. If a refresh fails, previously listed chats and loaded messages stay
   available; press F5 to retry. Unsupported or shortened history is identified

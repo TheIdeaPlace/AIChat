@@ -158,6 +158,9 @@ class DiscoveryRegistry:
             snapshot = deepcopy(snapshot)
             merged.sessions.extend(snapshot.sessions)
             merged.unreadable_files += snapshot.unreadable_files
+            # Only a provider's own warning, under its own name (#701).
+            if snapshot.provider_notices.get(provider_id):
+                merged.provider_notices[provider_id] = snapshot.provider_notices[provider_id]
             if provider_id == "claude":
                 merged.desktop_cli_ids = snapshot.desktop_cli_ids
                 merged.cowork_cli_ids = snapshot.cowork_cli_ids

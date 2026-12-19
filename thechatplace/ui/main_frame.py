@@ -698,6 +698,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._muse_turn_ids: Dict[str, str] = {}
         self._muse_answered: set = set()
         self._muse_announced: set = set()
+        #: Each provider warning said this run (provider_notices, #701).
+        self._notices_said: Dict[str, str] = {}
         # Muse Code requests answered in The Chat Place, per native id, oldest
         # first, for Lists Approvals: (request id, decision text).
         self._muse_decisions: Dict[str, list] = {}
@@ -1722,6 +1724,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                                "Its listed chats may be out of date.")
             else:
                 self._feedback(f"{why} Its listed chats may be out of date.")
+        # A provider's warning, once each run, and again only if it changes:
+        # a Muse Code build the app hasn't checked is read-only (#701).
+        said = self._notices_said
+        for provider, notice in sorted(getattr(snap, "provider_notices", {}).items()):
+            if notice and said.get(provider) != notice:
+                said[provider] = notice
+                self._feedback(notice)
         self._run_pending_refresh()
 
     def _update_session_list(self, sessions: List[SessionInfo], keep_order: bool = False,

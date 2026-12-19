@@ -27,7 +27,8 @@ from .base import Snapshot, SessionCapabilities
 from . import muse_changes, muse_rawlog, muse_subagents, muse_usage
 from .muse_connection import (ExecutionConnection, HistoryConnection, ManagedMuseConnection, MuseHistoryError,
                               MuseRequestError, MuseRequestMisrouted, MuseRequestNotSent,
-                              MuseRequestTooLarge, MuseSendUncertain, MuseUnsupportedBuild)
+                              MuseRequestTooLarge, MuseSendUncertain, MuseUnsupportedBuild,
+                              MuseReadOnlyBuild, unverified_notice)
 
 
 def _text(value):
@@ -408,7 +409,10 @@ class MuseProvider:
             if cursor is None:
                 if self._closed.is_set():
                     raise MuseHistoryError("Muse Code history is closed.")
-                return Snapshot(sessions=sessions)
+                # A build the app hasn't checked: read, with a warning (#701).
+                notices = ({} if getattr(self.connection, "verified", True) is not False else
+                           {"muse": unverified_notice(getattr(self.connection, "server_version", ""))})
+                return Snapshot(sessions=sessions, provider_notices=notices)
             if not isinstance(cursor, str) or not cursor or len(cursor) > 8192 or cursor in cursors:
                 raise MuseHistoryError("Muse Code returned an incomplete session list. Try refreshing.")
             cursors.add(cursor)
@@ -865,7 +869,7 @@ def _not_sent(error, images=False, steer=False) -> str:
     what to shorten, an update Muse Code made itself, or Muse Code not
     reachable (#701). The connection's own words are for reads ("Check its
     installation"), not for a message."""
-    if isinstance(error, (MuseUnsupportedBuild, MuseRequestMisrouted)):
+    if isinstance(error, (MuseUnsupportedBuild, MuseRequestMisrouted, MuseReadOnlyBuild)):
         return str(error)  # trying again can't help: its own words
     if isinstance(error, MuseRequestTooLarge):
         if steer:  # text only: nothing can be attached to a steer

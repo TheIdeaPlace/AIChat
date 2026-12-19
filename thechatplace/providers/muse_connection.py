@@ -101,6 +101,44 @@ class MuseRequestNotSent(MuseHistoryError):
         super().__init__(message)
 
 
+def _build_name(version) -> str:
+    """"Muse Code 1.5.9", or "This Muse Code build" for a version that
+    isn't a plain number: only a plain one is repeated (#701)."""
+    if isinstance(version, str) and _PLAIN_VERSION.fullmatch(version):
+        return f"Muse Code {version}"
+    return "This Muse Code build"
+
+
+#: On a build the app hasn't checked, what an owned chat may not do: start
+#: or steer a turn, make a chat (new, forked, side), compact one, or change
+#: its model, effort or permissions. Reading, Stop and answering requests
+#: still work, so a turn under way can be seen to its end (#701, Kelly's
+#: review: reading old chats had stopped with every Muse Code update).
+UNVERIFIED_REFUSED = frozenset({
+    "turn/start", "turn/steer", "session/start", "session/fork", "session/sideChat",
+    "session/compact", "session/setModel", "session/setReasoningEffort",
+    "session/setPermissionProfile", "session/setApprovalMode",
+})
+
+
+def unverified_notice(version) -> str:
+    """Said once when the app first finds a build it hasn't checked."""
+    return (f"{_build_name(version)} hasn't been checked with this version of The Chat Place. "
+            "Its chats can be read, and Stop and answering requests still work, but Muse Code "
+            "chats can't send until The Chat Place is updated: Help, Check for Updates.")
+
+
+class MuseReadOnlyBuild(MuseRequestNotSent):
+    """Refused before it was written: a build the app hasn't checked takes
+    no new work from it (UNVERIFIED_REFUSED). Said in its own words."""
+
+    def __init__(self, version=None):
+        super().__init__(
+            f"{_build_name(version)} hasn't been checked with this version of The Chat Place, "
+            "so Muse Code chats here are read-only until The Chat Place is updated (Help, "
+            "Check for Updates). Nothing was sent. Stop and answering requests still work.")
+
+
 class MuseRequestMisrouted(MuseRequestNotSent):
     """A request this connection can never make (a method it doesn't take):
     the app's own mistake, nothing written. Said in its own words, as trying
@@ -208,6 +246,9 @@ class HistoryConnection:
         #: then, as an older build is (#701).
         self.server_version = ""
         self.lists_new_chats = False
+        #: Whether the app has checked this build's protocol (VERIFIED_SCHEMAS).
+        #: One it hasn't is read-only for owned chats (#701).
+        self.verified = True
         self._events = deque()
         self._server_requests = set()
         self._event_bytes = 0
@@ -253,9 +294,15 @@ class HistoryConnection:
                 # what every build sends, or the experimental API refused.
                 raise MuseHistoryError("Muse Code's history protocol isn't compatible with this app. "
                                        "Use a supported Muse Code build and refresh.")
-            if (schema["version"] != 1
-                    or (schema["fingerprint"], schema["experimentalFingerprint"]) not in VERIFIED_SCHEMAS):
+            if schema["version"] != 1:
+                # A different protocol altogether: nothing of it is read.
                 raise MuseUnsupportedBuild(handshake["serverInfo"].get("version"))
+            # A build not checked yet (Muse Code updates itself) is read, with
+            # a warning, and takes no new work (UNVERIFIED_REFUSED), rather
+            # than turning Muse Code off until the app is updated (#701).
+            # compatibilityEpoch doesn't decide it: 1.5.0 raised it and works.
+            self.verified = ((schema["fingerprint"], schema["experimentalFingerprint"])
+                             in VERIFIED_SCHEMAS)
             # Which Muse Code this is, for what it does itself (whether it
             # lists chats other processes make while it runs, #701).
             version = handshake["serverInfo"].get("version")
@@ -600,6 +647,8 @@ class ExecutionConnection(HistoryConnection):
     def request(self, method, params, *, limit=None):
         if method not in self.METHODS or not isinstance(params, dict):
             raise MuseRequestMisrouted("This Muse Code execution connection cannot perform that action.")
+        if not self.verified and method in UNVERIFIED_REFUSED:
+            raise MuseReadOnlyBuild(self.server_version)  # nothing written
         return super().request(method, params, limit=limit)
 
 
@@ -629,6 +678,16 @@ class ManagedMuseConnection:
         self._started = 0.0
         #: F5: an older build is restarted at the next pass, whatever its age.
         self._asked = False
+
+    @property
+    def verified(self) -> bool:
+        """Whether the running host is a build the app has checked: True
+        until one has started, as there's nothing yet to warn of (#701)."""
+        return getattr(self._connection, "verified", True) is not False
+
+    @property
+    def server_version(self) -> str:
+        return getattr(self._connection, "server_version", "") or ""
 
     def ask_for_new_chats(self) -> None:
         """You asked for a refresh (F5): an older build is restarted at the

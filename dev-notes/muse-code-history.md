@@ -175,15 +175,22 @@ hosts too, took 0.1 seconds. So `session/list` has 60 seconds
 room for the pages after a slow one. Each page is given only the time
 left before it, at most the 60, so the list never runs past the 90.
 
-A build the app hasn't checked fails `initialize` with
-`MuseUnsupportedBuild`, which names the build from `serverInfo.version`
-(a plain version number only) and is a `ShownReason`: discovery says it
-("Muse Code 1.4.99 isn't compatible with this version of The Chat Place
-yet") instead of "session discovery is unavailable", which is all the app
-said when 1.4.28 arrived. Only an unknown fingerprint pair or schema
-version is that; a handshake missing what every build sends, or with the
-experimental API refused, keeps the general refusal, as an app update
-won't help. Discovery says an outage again when its reason changes (a
+A build the app hasn't checked (an unknown fingerprint pair on schema
+version 1) is read-only, not refused: `initialize` marks the connection
+`verified = False`, discovery lists and reads its chats with a warning
+(`Snapshot.provider_notices`, said once by the window), and the execution
+connection refuses `UNVERIFIED_REFUSED` (starting, steering or making a
+chat, compacting, changing its model, effort or permissions) with
+`MuseReadOnlyBuild` before writing anything. Stop, answers and reads still
+go, so a turn under way is seen to its end. `compatibilityEpoch` doesn't
+decide it: 1.5.0 raised it from 0 to 1 and still works. A different schema
+version fails `initialize` with `MuseUnsupportedBuild`, which names the
+build from `serverInfo.version` (a plain version number only) and is a
+`ShownReason`: discovery says it ("Muse Code 1.4.99 isn't compatible with
+this version of The Chat Place yet") instead of "session discovery is
+unavailable", which is all the app said when 1.4.28 arrived. A handshake
+missing what every build sends, or with the experimental API refused,
+keeps the general refusal, as an app update won't help. Discovery says an outage again when its reason changes (a
 timeout, then the unchecked build), and the Muse Code view gives the
 reason and Help, Check for Updates instead of F5 and Sign In.
 
