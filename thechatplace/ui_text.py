@@ -564,9 +564,16 @@ def wrap_to_width(text: str, width: float, measure) -> str:
             line = ""
         # The word on lines of its own until what's left of it fits.
         while word and measure(word) > width:
-            fits = 1
-            while fits < len(word) and measure(word[:fits + 1]) <= width:
-                fits += 1
+            # The longest start of it that fits (at least one letter), found
+            # by halving: it's rewrapped on every size change as the dialog
+            # is dragged, so not one letter more at a time.
+            fits, most = 1, len(word) - 1
+            while fits < most:
+                middle = (fits + most + 1) // 2
+                if measure(word[:middle]) <= width:
+                    fits = middle
+                else:
+                    most = middle - 1
             cut = max((index + 1 for index in range(fits) if word[index] in _WORD_BREAKS
                        and index + 1 < len(word)), default=fits)
             lines.append(word[:cut])

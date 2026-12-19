@@ -53,5 +53,21 @@ def test_nothing_is_lost_or_added():
         assert "".join(got).replace(" ", "") == text.replace(" ", "")
 
 
+def test_a_long_word_takes_few_measurements():
+    """The heading rewraps on every size change as the dialog is dragged:
+    finding where a long word breaks halves the range rather than trying
+    one letter more at a time (#701)."""
+    measured = []
+
+    def measure(part):
+        measured.append(part)
+        return len(part)
+    word = "synthetic_server__write_a_file_into_the_workspace_with_a_long_name" * 2
+    wrap_to_width("using " + word, 20, measure)
+    lines = len(wrap_to_width("using " + word, 20, len).split("\n"))
+    # About log2(20) a line, and a few more each: not a letter at a time.
+    assert len(measured) <= lines * 12
+
+
 def test_a_width_too_small_for_one_character_still_ends():
     assert lines("abc", 0) == ["a", "b", "c"]
