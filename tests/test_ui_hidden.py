@@ -5569,6 +5569,24 @@ def test_a_read_begun_before_a_turn_ended_is_read_again_once(frame, env, fake_ru
     assert calls == [(True, True)] and frame._snapshot is same
 
 
+def test_a_provider_warning_is_said_once_and_again_only_if_it_changes(frame, env):
+    """A Muse Code build the app hasn't checked is read-only, which every
+    refresh's snapshot says (provider_notices): the window says it once a
+    run, and again only if it changes, as for a newer build (#701)."""
+    settle(frame)
+    snap = frame._snapshot
+    running = set(frame._runners)
+    one = dataclasses.replace(snap, newly_failed_providers=set(),
+                              provider_notices={"muse": "Synthetic warning one."})
+    frame._apply_snapshot(one, [], {}, False, running=running)
+    frame._apply_snapshot(dataclasses.replace(one), [], {}, False, running=running)
+    assert env["feedback"].count("Synthetic warning one.") == 1
+    two = dataclasses.replace(one, provider_notices={"muse": "Synthetic warning two."})
+    frame._apply_snapshot(two, [], {}, False, running=running)
+    assert env["feedback"].count("Synthetic warning two.") == 1
+    assert env["feedback"].count("Synthetic warning one.") == 1
+
+
 def test_the_loaded_chat_is_writing_only_while_its_turn_runs(frame, env, fake_runner):
     """#851: what MessageRows asks before holding the row you're on."""
     assert not frame._chat_still_writing()  # nothing loaded

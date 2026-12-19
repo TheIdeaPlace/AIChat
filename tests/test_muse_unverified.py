@@ -13,6 +13,8 @@ import pytest
 
 import test_muse_account
 from test_muse_account import Host
+from test_muse_aside import host  # noqa: F401 - fixture
+from test_muse_execution import owned  # noqa: F401 - fixture
 from thechatplace.providers import muse_connection
 from thechatplace.providers.muse_connection import (
     ExecutionConnection, HistoryConnection, ManagedMuseConnection, MuseReadOnlyBuild,
@@ -112,6 +114,35 @@ def test_the_warning_names_the_build_and_says_what_still_works():
     assert "Stop" in text and "Help, Check for Updates" in text
     # An odd version isn't repeated.
     assert "Muse Code build" in muse_connection.unverified_notice("1.5.9-beta<b>")
+
+
+def test_changing_the_permission_mode_says_the_build_is_read_only(owned):
+    """Not "didn't confirm the permission change": nothing was sent, and
+    the chat's permissions are as they were. (A guard: the request is made
+    outside the check of Muse Code's reply, so this held already.)"""
+    from test_muse_execution import record
+    own = record(owned)
+    owned.execution.error = ("session/setPermissionProfile", MuseReadOnlyBuild("1.5.9"))
+    with pytest.raises(MuseReadOnlyBuild) as refused:
+        owned.set_mode(own, ":read-only")
+    assert str(refused.value) == str(MuseReadOnlyBuild("1.5.9"))
+
+
+def test_ask_aside_says_the_build_is_read_only(host):
+    """Not "Check its sign-in and connection": neither is wrong."""
+    from test_muse_aside import SideHost, ask
+
+    class Unchecked(SideHost):
+        """Refuses the side chat as the connection does on such a build."""
+
+        def request(self, method, params, *, limit=None):
+            if method == "session/sideChat":
+                raise MuseReadOnlyBuild("1.5.9")
+            return super().request(method, params, limit=limit)
+    host.execution = Unchecked()
+    _runner, events, sides, _messages = ask(host)
+    assert events[-1] == ("failed", str(MuseReadOnlyBuild("1.5.9")))
+    assert sides == []
 
 
 def test_discovery_carries_the_warning_once_reading_works(unknown):

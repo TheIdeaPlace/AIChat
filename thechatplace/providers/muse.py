@@ -2357,7 +2357,9 @@ class MuseAsideRunner:
                 if time.monotonic() > deadline:
                     self._emit(AsideEvent("failed", "Muse Code took too long with this side question."))
                     return
-        except MuseBillingRefused as refused:
+        except (MuseBillingRefused, MuseReadOnlyBuild) as refused:
+            # Each says why in its own words: not the sign-in or connection
+            # the general message points to (#701).
             if not self._cancel.is_set():
                 self._emit(AsideEvent("failed", str(refused)))
         except Exception:
