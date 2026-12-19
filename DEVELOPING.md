@@ -181,7 +181,10 @@ installing an update needs two published releases, so it is first tried with 0.1
 yet had a full hand pass with NVDA, though CI checks what NVDA says (below). The Mac build is used with VoiceOver on Kelly's Mac, and since 0.1.2
 the release workflow signs and notarizes it. The Linux build (AppImages for x64 and arm64) is a
 preview. It has been tested with Orca 51 on an MNT Pocket Reform, with Orca 48 on Debian 13
-(arm64) in a virtual machine, and on Ubuntu 26.04 (arm64) in a virtual machine.
+(arm64) in a virtual machine, and on Ubuntu 26.04 (arm64) in a virtual machine. The AppImage's own update (#420) is checked
+by `tools/linux_update_check.sh OLD_VERSION`: it starts that release's AppImage on a virtual
+screen, uses Help, Check for Updates, answers Yes, and checks that the AppImage was replaced in
+place by the latest release and started again. 0.6.4 to 0.6.5 passed on Ubuntu 24.04 (arm64).
 
 **What NVDA says is checked in CI.** The non-blocking **NVDA (Windows)** job runs real NVDA
 on a GitHub-hosted Windows runner (#936), so an NVDA speech pass doesn't wait for the test VM:
