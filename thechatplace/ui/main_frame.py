@@ -691,11 +691,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._muse_monitors: Dict[str, threading.Event] = {}
         self._muse_runtime: Dict[str, dict] = {}
         # For a Muse Code turn's sounds (#701): the watch that saw each chat's
-        # turn at work, its turn id for your Stop, and requests answered here
-        # that Muse Code still lists for a moment.
+        # turn at work, its turn id for your Stop, requests answered here
+        # that Muse Code still lists for a moment, and requests announced
+        # before a check failed, put back quietly when listed again.
         self._muse_turn_seen: Dict[str, threading.Event] = {}
         self._muse_turn_ids: Dict[str, str] = {}
         self._muse_answered: set = set()
+        self._muse_announced: set = set()
         # Muse Code requests answered in The Chat Place, per native id, oldest
         # first, for Lists Approvals: (request id, decision text).
         self._muse_decisions: Dict[str, list] = {}
@@ -11868,6 +11870,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._muse_turn_seen.clear()
         self._muse_turn_ids.clear()
         self._muse_answered.clear()
+        self._muse_announced.clear()
         monitor = getattr(self, "_muse_monitor_thread", None)
         if monitor is not None:
             monitor.close()  # its thread ends; nothing more is delivered

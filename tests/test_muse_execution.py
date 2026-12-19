@@ -1346,6 +1346,9 @@ def test_a_failed_status_read_doesnt_mark_a_turn_started_meanwhile_unknown():
         execution.release.set()
         poller.join(5)
     assert got[0]["state"] == "unknown"
+    # A failed read says nothing of requests: none are listed, not an empty
+    # list, so the window keeps the ones it announced (#701).
+    assert "pending" not in got[0]
     assert chats._in_flight[NATIVE_ID]["state"] == "running"
 
 

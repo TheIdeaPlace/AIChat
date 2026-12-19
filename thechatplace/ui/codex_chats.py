@@ -574,25 +574,35 @@ class CodexChats(SoundHost, CodexExtras):
         self._muse_runtime[ident] = update
         state = update.get("state", "unknown")
         chat_key = record.to_info().key
-        # A check that failed ("unknown") says nothing about requests: the
-        # ones announced stay, so the next good check doesn't make them new
-        # again (#701).
-        if "pending" in update and state != "unknown":
+        if "pending" not in update and state == "unknown":
+            # A check that failed outright says nothing of requests (a good
+            # check of a turn whose outcome is unknown still lists them).
+            # Muse Code isn't answering, so neither can its requests be: off
+            # the Answer command, which passes on to other chats. Remembered
+            # as heard, so the next good check puts them back quietly (#701).
+            for key in tuple(self._muse_approvals):
+                if key[0] == ident:
+                    self._muse_approvals.pop(key, None)
+                    self._muse_announced.add(key)
+        if "pending" in update:
             pending = update["pending"]
             live = {(approval.native_id, approval.request_id) for approval in pending}
             for key in tuple(self._muse_approvals):
                 if key[0] == ident and key not in live:
                     self._muse_approvals.pop(key, None)
             # Answered, Muse Code drops a request a moment later: until then
-            # it's still listed, and isn't a new one (#701).
-            self._muse_answered.difference_update(
-                {key for key in self._muse_answered if key[0] == ident and key not in live})
+            # it's still listed, and isn't a new one (#701). Heard before a
+            # failed check: listed again, it isn't new either.
+            for done in (self._muse_answered, self._muse_announced):
+                done.difference_update(
+                    {key for key in done if key[0] == ident and key not in live})
             first_fresh = None
             for approval in pending:
                 key = (approval.native_id, approval.request_id)
                 if key in self._muse_answered:
                     continue
-                fresh = key not in self._muse_approvals
+                fresh = key not in self._muse_approvals and key not in self._muse_announced
+                self._muse_announced.discard(key)
                 self._muse_approvals[key] = approval
                 if fresh:
                     self._announce_muse_approval(record, approval)
@@ -706,13 +716,15 @@ class CodexChats(SoundHost, CodexExtras):
         runtime = self._muse_runtime.get(ident) or {}
         turn_id = self._muse_turn_ids.get(ident) or runtime.get("turn_id") or ""
         working = muse_working(runtime)
-        # A send started a turn no check has seen end yet: until the first
-        # check, the window still holds the last turn's idle state (#701).
+        # A turn this watch saw start (a send) or at work, and hasn't seen
+        # end, is running too: until the first check the window still holds
+        # the last turn's idle state, and a failed check's is unknown (#701).
         current = self._muse_monitors.get(ident)
-        started = current is not None and self._muse_turn_seen.get(ident) is current
+        if current is not None and self._muse_turn_seen.get(ident) is current:
+            working = True
         self._sound_note_stop(info.key, SimpleNamespace(turn_id=turn_id,
                                                         state=WORKING if working else ""),
-                              sending=sending or ((working or started) and not turn_id))
+                              sending=sending or (working and not turn_id))
 
     def _muse_note_answered(self, approval):
         """A request you answered: not new again while Muse Code still lists

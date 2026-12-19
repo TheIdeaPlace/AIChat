@@ -33,6 +33,7 @@ class Window(CodexChats):
         self.sounds, self.notified, self.said = [], [], []
         # What MainFrame sets up for Muse Code chats.
         self._muse_turn_seen, self._muse_turn_ids, self._muse_answered = {}, {}, set()
+        self._muse_announced = set()
         self._sound_stops_asked, self._codex_send_pending = None, {}
 
     def _gone(self):
@@ -61,6 +62,12 @@ class Window(CodexChats):
 
     def update(self, **fields):
         self._apply_muse_owned_update(self.record, {"pending": (), **fields}, self.token)
+
+    def failed_check(self):
+        """A check that failed outright: unknown, and nothing said of requests."""
+        self._apply_muse_owned_update(self.record, {
+            "state": "unknown", "notice": "Muse Code's running state could not be confirmed."},
+            self.token)
 
     def _muse_monitor(self):
         """A monitor that watches nothing by itself: the test says when a
@@ -206,7 +213,7 @@ def test_a_turn_ends_with_its_sound_after_a_check_that_failed():
     """One check failed mid-turn ("unknown"): the turn still ends as itself."""
     w = Window()
     w.update(state="running")
-    w.update(state="unknown", notice="Muse Code's running state could not be confirmed.")
+    w.failed_check()
     w.update(state="idle", terminal="completed")
     assert w.sounds == ["turn end"] and len(w.notified) == 1
 
@@ -377,17 +384,49 @@ def test_a_failed_check_doesnt_announce_a_request_again():
     announced isn't new when the next check lists it again."""
     w = Window()
     w.update(state="waiting", pending=(approval(),))
-    w.update(state="unknown", notice="Muse Code's running state could not be confirmed.")
+    w.failed_check()
     w.update(state="waiting", pending=(approval(),))
     assert w.sounds == [sound_events.NEEDS_YOU] and len(w.notified) == 1
     assert sum("Muse Code asks" in text for text in w.said) == 1
+    # Back where the Answer command finds it, quietly.
+    assert (IDENT, "permission-1") in w._muse_approvals
+
+
+def test_a_request_while_a_turns_outcome_is_unknown_is_announced():
+    """A good check of a turn whose outcome is unknown (a send that lost its
+    connection) still lists real requests: they're announced and answerable."""
+    w = Window()
+    w.update(state="unknown", pending=(approval(),),
+             notice="Muse Code's turn outcome is unknown. Refresh before sending again.")
+    assert w.sounds == [sound_events.NEEDS_YOU] and len(w.notified) == 1
+    assert (IDENT, "permission-1") in w._muse_approvals
+
+
+def test_a_failed_check_takes_its_requests_off_the_answer_command():
+    """Muse Code isn't answering: its requests can't be answered either, so
+    the Answer command passes on to other chats' requests."""
+    w = Window()
+    w.update(state="waiting", pending=(approval(),))
+    w.failed_check()
+    assert not any(key[0] == IDENT for key in w._muse_approvals)
+
+
+def test_a_stop_while_a_check_is_failing_is_yours():
+    """The check's notice says to check the chat; Stop then is yours, though
+    the last state is unknown rather than running."""
+    w = Window()
+    w.update(state="running", turn_id="turn-5")
+    w.failed_check()
+    stop(w)
+    w.update(state="idle", terminal="cancelled")
+    assert w.sounds == [sound_events.STOPPED] and w.notified == []
 
 
 def test_a_failed_check_doesnt_forget_a_request_you_answered():
     w = Window()
     w.update(state="waiting", pending=(approval(),))
     w.answered(approval())
-    w.update(state="unknown", notice="Muse Code's running state could not be confirmed.")
+    w.failed_check()
     w.update(state="waiting", pending=(approval(),))
     assert w.sounds == [sound_events.NEEDS_YOU] and len(w.notified) == 1
 

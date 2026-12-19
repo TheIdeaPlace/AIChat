@@ -1997,7 +1997,10 @@ class MuseOwnedChats:
                     self._note_status(native_id, {"state": "unknown"})
             notice = (str(error) if isinstance(error, MuseSaveError) else
                       "Muse Code execution is unavailable. Existing messages remain readable; try refreshing.")
-            return {"state": "unknown", "pending": (), "turn_id": "", "notice": notice}
+            # No "pending": a failed read says nothing of requests, and the
+            # window keeps the ones it announced (#701). An empty list would
+            # say they're gone.
+            return {"state": "unknown", "turn_id": "", "notice": notice}
 
     def _answers(self, approval: MuseApproval, answers: list) -> list:
         if not isinstance(answers, list) or len(answers) != len(approval.questions):
