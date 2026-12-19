@@ -354,6 +354,33 @@ def test_a_long_request_heading_wraps_inside_the_dialog(app, monkeypatch):
         right = dialog.heading.GetPosition().x + dialog.heading.GetSize().width
         assert right <= dialog.GetClientSize().width
         assert dialog.summary.GetName() == heading
+        # Made narrower, it wraps again rather than running off the side.
+        dialog.SetSize(dialog.FromDIP(wx.Size(420, 520)))
+        dialog.SendSizeEvent()
+        dialog.Layout()
+        right = dialog.heading.GetPosition().x + dialog.heading.GetSize().width
+        assert right <= dialog.GetClientSize().width
+    finally:
+        dialog.Destroy()
+
+
+def test_the_heading_wraps_to_the_dialogs_width_before_it_is_shown(app, monkeypatch):
+    """GTK and macOS can say a dialog not shown yet has no size: the heading
+    wraps to the width the dialog is made at, not to that (#701)."""
+    from thechatplace.ui import dialogs
+    monkeypatch.setattr(wx, "CallAfter", lambda *args: None)
+
+    class NotYetSized(dialogs.MuseApprovalDialog):
+        def GetClientSize(self):
+            return wx.Size(0, 0)
+    heading = ("Muse Code wants to write a file, using "
+               "synthetic_server__write_a_file_into_the_workspace_with_a_long_name&more")
+    dialog = NotYetSized(None, "Synthetic", "src/synthetic.py", "", "approval", heading=heading)
+    try:
+        # Not a narrow column: at least half the width it was made at.
+        assert dialog.heading.GetSize().width >= dialog.GetSize().width // 2
+        # Plain text: the tool name's "&" is kept, not taken as a shortcut.
+        assert "&more:" in dialog.heading.GetLabelText().replace("\n", "")
     finally:
         dialog.Destroy()
 
@@ -370,8 +397,7 @@ def test_a_questions_control_characters_are_shown_escaped_and_answered_as_given(
                                 questions=questions)
     try:
         monkeypatch.setattr(dialog, "EndModal", lambda result: None)
-        texts = [child.GetValue() for child in dialog.GetChildren()[0].GetChildren()
-                 if isinstance(child, wx.TextCtrl)]
+        texts = [text.GetValue() for text in dialog.question_texts]
         assert any("\\x1b" in text for text in texts)
         assert not any("\x1b" in text for text in texts)
         pick = dialog.answer_controls[0][0]

@@ -2972,20 +2972,25 @@ class MuseApprovalDialog(wx.Dialog):
         # A request's own heading says what it would do and with which tool
         # (providers.muse.request_heading, #701); not "wants to run" for all.
         heading = heading or {"question": "Muse Code asks"}.get(kind, "Muse Code asks permission")
+        size = dialog_size(parent, 660, 520)
         super().__init__(parent, title=f"{'Question' if question else 'Permission'}: {title}",
-                         size=dialog_size(parent, 660, 520),
-                         style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
+                         size=size, style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
         self.decision = None
         self.answers = None
         self.answer_controls = []
+        self.question_texts = []  # each question's text box, in order
         self._questions = tuple(questions)
         outer = wx.BoxSizer(wx.VERTICAL)
         body = wx.ScrolledWindow(self, style=wx.VSCROLL)
         body.SetScrollRate(0, 12)
         content = wx.BoxSizer(wx.VERTICAL)
-        # Wrapped to the dialog: a tool's name in it can be long (#701).
-        self.heading = wx.StaticText(body, label=f"{heading}:")
-        self.heading.Wrap(max(200, self.GetClientSize().width - 40))
+        # Wrapped to the dialog, as a tool's name in it can be long (#701):
+        # to the width it's made at, which GTK and macOS may not report yet,
+        # and again whenever its size changes.
+        self._heading_label = f"{heading}:"
+        self.heading = wx.StaticText(body)
+        self._wrap_heading(size.width)
+        self.Bind(wx.EVT_SIZE, self._on_resize)
         content.Add(self.heading, 0, wx.ALL, 10)
         self.summary = wx.TextCtrl(body, value=summary,
                                    style=wx.TE_READONLY | wx.TE_RICH2 | wx.TE_MULTILINE)
@@ -3010,6 +3015,7 @@ class MuseApprovalDialog(wx.Dialog):
                 style=wx.TE_READONLY | wx.TE_RICH2 | wx.TE_MULTILINE)
             question_text.SetMinSize(dip(self, -1, 60))
             set_accessible_name(question_text, "Question")
+            self.question_texts.append(question_text)
             content.Add(question_text, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 10)
             options = prompt.get("options", ())
             shown = [muse_shown(option["label"] + (" - " + option["description"]
@@ -3067,6 +3073,20 @@ class MuseApprovalDialog(wx.Dialog):
         self.SetSizer(outer)
         self.SetEscapeId(wx.ID_CANCEL)
         wx.CallAfter(self.summary.SetFocus)
+
+    def _wrap_heading(self, width):
+        """Wrap the heading to a dialog ``width`` wide, less its margins, the
+        scroll bar and the frame: from its whole text each time, so a wider
+        dialog unwraps it too (#701)."""
+        # As plain text: an "&" in a tool's name isn't a shortcut marker.
+        self.heading.SetLabelText(self._heading_label)
+        self.heading.Wrap(max(200, width - self.FromDIP(60)))
+
+    def _on_resize(self, event):
+        event.Skip()  # the sizers lay it out after, with the new wrap
+        width = event.GetSize().width
+        if width > 0:  # a size not known yet leaves the wrap as it is
+            self._wrap_heading(width)
 
     def _send_answers(self, _event):
         answers = []
