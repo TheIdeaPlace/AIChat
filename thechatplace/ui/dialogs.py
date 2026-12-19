@@ -2184,6 +2184,55 @@ def _book_frame(book) -> wx.Size:
                    max(best.height - max(size.height for size in pages), 0))
 
 
+def _label_key(label: str) -> str:
+    """The access key of ``label``, lower case, or ""."""
+    match = re.search(r"&([^&\s])", label.replace("&&", ""))
+    return match.group(1).lower() if match else ""
+
+
+def _access_key_targets(page) -> dict:
+    """letter -> the controls on ``page`` its access key goes to, in tab
+    order: a check box's or button's own, and for a label, the control
+    after it that takes the focus, as Windows' dialog keys do."""
+    targets = {}
+    children = list(page.GetChildren())
+    for at, child in enumerate(children):
+        letter = _label_key(child.GetLabel())
+        if not letter:
+            continue
+        if isinstance(child, wx.StaticText):
+            child = next((after for after in children[at + 1:]
+                          if not isinstance(after, wx.StaticText)
+                          and after.AcceptsFocusFromKeyboard()), None)
+            if child is None:
+                continue
+        targets.setdefault(letter, []).append(child)
+    return targets
+
+
+def _act_on_access_key(control) -> None:
+    """What Windows' dialog keys do, once the focus is on it, for a control
+    whose own access key it is: a check box changes, a radio button is
+    chosen, a button is pressed. Anything else just has the focus."""
+    if isinstance(control, wx.RadioButton):
+        if not control.GetValue():
+            control.SetValue(True)
+            event = wx.CommandEvent(wx.wxEVT_RADIOBUTTON, control.GetId())
+            event.SetEventObject(control)
+            event.SetInt(1)
+            control.GetEventHandler().ProcessEvent(event)
+    elif isinstance(control, wx.CheckBox):
+        control.SetValue(not control.GetValue())
+        event = wx.CommandEvent(wx.wxEVT_CHECKBOX, control.GetId())
+        event.SetEventObject(control)
+        event.SetInt(int(control.GetValue()))
+        control.GetEventHandler().ProcessEvent(event)
+    elif isinstance(control, wx.Button):
+        event = wx.CommandEvent(wx.wxEVT_BUTTON, control.GetId())
+        event.SetEventObject(control)
+        wx.PostEvent(control.GetEventHandler(), event)
+
+
 def _access_keys(window) -> set:
     """The access keys, lower case, of the labels in ``window`` and below
     it: the letter after a single "&" ("&&" is an ampersand)."""
@@ -2201,6 +2250,14 @@ def _access_keys(window) -> set:
 #: the tab's, read by a screen reader as "Reading tab, 2 of 6" or the like.
 SETTINGS_PAGES = (("speech", "Speech"), ("reading", "Reading"), ("chats", "Chats"),
                   ("claude", "Claude"), ("api-credits", "API Credits"), ("updates", "Updates"))
+
+#: Each tab's label with its access key, as a Windows property sheet's tabs
+#: have (#939): Alt and the letter go to that tab from any tab. Chats is
+#: C&hats, as GTK's Cancel takes C. No setting on any tab shares a tab's
+#: letter, so the letter always means the tab.
+SETTINGS_TAB_LABELS = {"speech": "&Speech", "reading": "&Reading", "chats": "C&hats",
+                       "claude": "C&laude", "api-credits": "&API Credits",
+                       "updates": "&Updates"}
 
 #: The room between the dialog's edge and its tabs, and between the tabs and
 #: OK and Cancel.
@@ -2281,7 +2338,9 @@ class SettingsDialog(wx.Dialog):
             # Speech property page", #939's second review), and never wx's
             # "panel" (#829).
             make_property_page(tab, title)
-            self.book.AddPage(tab, title)
+            # A Mac has no access keys, and would show the "&".
+            self.book.AddPage(tab, title if sys.platform == "darwin"
+                              else SETTINGS_TAB_LABELS[key])
             self.pages[key] = tab
         #: The room the tabs take around a page: the tab strip and border.
         self._frame = _book_frame(self.book)
@@ -2325,6 +2384,10 @@ class SettingsDialog(wx.Dialog):
         #: Each tab's access keys, lower case: on Windows one for a hidden
         #: tab does nothing (``_on_char_hook``).
         self._access_keys = {key: _access_keys(tab) for key, tab in self.pages.items()}
+        #: Each tab's access keys: letter -> the controls it goes to, in tab
+        #: order (a label's is the control after it). The same letter may be
+        #: on another tab for another setting (#939's decision).
+        self._key_targets = {key: _access_key_targets(tab) for key, tab in self.pages.items()}
         self.Bind(wx.EVT_CHAR_HOOK, self._on_char_hook)
         #: The window a key or a page change last sent the focus to (tests
         #: read it: a hidden dialog may report no focus at all).
@@ -2425,7 +2488,7 @@ class SettingsDialog(wx.Dialog):
         outer.Add(self.level, 0, wx.EXPAND | wx.ALL, 10)
 
         self.all_sessions = wx.CheckBox(
-            page, label="Announce when &any listed session finishes a turn, "
+            page, label="Announce &when any listed session finishes a turn, "
                         "not just the open one")
         self.all_sessions.SetValue(speech.announce_all_sessions)
         outer.Add(self.all_sessions, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
@@ -2445,7 +2508,7 @@ class SettingsDialog(wx.Dialog):
         self.engine_choice = wx.Choice(page, choices=[o.label for o in self._options])
         set_accessible_name(self.engine_choice, "Speech engine")
         grid.Add(self.engine_choice, 1, wx.EXPAND)
-        grid.Add(wx.StaticText(page, label="Speaking &rate:"), 0, wx.ALIGN_CENTER_VERTICAL)
+        grid.Add(wx.StaticText(page, label="Speaking ra&te:"), 0, wx.ALIGN_CENTER_VERTICAL)
         self.rate_choice = wx.Choice(
             page, choices=[label.capitalize() for label in RATE_PRESET_LABELS])
         set_accessible_name(self.rate_choice, "Speaking rate")
@@ -2511,7 +2574,7 @@ class SettingsDialog(wx.Dialog):
         # them (#98), so there's no note on screen; nor is it in the choice's
         # name, which on Windows comes from its label, not SetName.
         marks_row = wx.BoxSizer(wx.HORIZONTAL)
-        marks_row.Add(wx.StaticText(page, label="Mark c&hanged lines with:"), 0,
+        marks_row.Add(wx.StaticText(page, label="&Mark changed lines with:"), 0,
                       wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
         self.marks_choice = wx.Choice(page, choices=[difftext.LABELS[style]
                                                      for style in difftext.STYLES])
@@ -2555,7 +2618,7 @@ class SettingsDialog(wx.Dialog):
         recent_row.Add(self.recent_limit, 0, wx.RIGHT, 8)
         self.clear_recent_btn = None
         if clear_recent is not None:
-            self.clear_recent_btn = wx.Button(page, label="C&lear Recent Folders")
+            self.clear_recent_btn = wx.Button(page, label="Cl&ear Recent Folders")
             self.clear_recent_btn.Bind(wx.EVT_BUTTON,
                                        lambda e: self._on_clear_recent(clear_recent))
             recent_row.Add(self.clear_recent_btn, 0)
@@ -2612,7 +2675,7 @@ class SettingsDialog(wx.Dialog):
         list, Claude in Chrome and prompt suggestions."""
         outer = wx.BoxSizer(wx.VERTICAL)
         self.remote_control = self._wrapping_check_box(
-            page, "T&urn on Remote Control for The Chat Place's sessions, so you can reach "
+            page, "&Turn on Remote Control for The Chat Place's sessions, so you can reach "
                   "them from claude.ai and other devices. Their conversations are copied to "
                   "claude.ai and kept there. (Session, Remote Control changes one session.)")
         self.remote_control.SetValue(speech.remote_control)
@@ -2676,7 +2739,7 @@ class SettingsDialog(wx.Dialog):
             # Only once Sounds has the API credits sound: until then
             # every send on API credits is said.
             row = wx.BoxSizer(wx.HORIZONTAL)
-            row.Add(wx.StaticText(page, label="On API credits, &say each send by:"), 0,
+            row.Add(wx.StaticText(page, label="On API credits, say each se&nd by:"), 0,
                     wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
             self.api_notice = wx.Choice(page, choices=[API_NOTICE_LABELS[n]
                                                        for n in API_NOTICES])
@@ -2724,7 +2787,7 @@ class SettingsDialog(wx.Dialog):
         self._keyed = True
         step = page_switch_step(event, self.book.GetPageCount(), self.platform)
         if step is None:
-            if not self._hidden_access_key(event):
+            if not self._access_key(event) and not self._hidden_access_key(event):
                 event.Skip()
             return
         kind, value = step
@@ -2761,6 +2824,51 @@ class SettingsDialog(wx.Dialog):
         if on_strip:
             return
         self._focus(first or self.book)
+
+    def _access_key(self, event) -> bool:
+        """Alt and a letter, as a Windows property sheet has them (#939's
+        decision): a tab's letter goes to that tab, from any tab, landing in
+        its page as Ctrl+Tab does. On Windows Settings answers every letter
+        itself, from the tab that's showing only: the dialog manager would
+        also find a control on a hidden tab, and a letter may be on more than
+        one tab. A letter that's on several controls of the showing tab
+        moves between them in turn, acting on none, as Windows' own dialog
+        keys do with duplicates; one that's on one control acts as Windows'
+        does (a check box changes, a button is pressed, a label's control
+        gets the focus). On Linux GTK does all that for the controls, and
+        only the tabs' letters are answered here. True if it was."""
+        if self.platform == "darwin" or not event.AltDown() or event.ControlDown():
+            return False
+        code = event.GetKeyCode()
+        if not (0 < code < 128 and chr(code).isalnum()):
+            return False
+        letter = chr(code).lower()
+        tabs = [index for index, (key, _title) in enumerate(SETTINGS_PAGES)
+                if _label_key(SETTINGS_TAB_LABELS[key]) == letter]
+        controls = [control for control in self._key_targets.get(self.current_page(), {})
+                    .get(letter, []) if control.IsShown() and control.IsEnabled()]
+        targets = controls + [("tab", index) for index in tabs]
+        if not targets or (self.platform != "win32" and controls):
+            return False
+        if len(targets) == 1:
+            target = targets[0]
+            if isinstance(target, tuple):
+                self.show_page(target[1])
+            else:
+                self._focus(target)
+                _act_on_access_key(target)
+            return True
+        # Several: the next after the one with the focus, in turn.
+        focus = wx.Window.FindFocus()
+        at = next((i for i, target in enumerate(targets)
+                   if not isinstance(target, tuple) and focus is not None
+                   and (focus is target or focus.GetParent() is target)), -1)
+        target = targets[(at + 1) % len(targets)]
+        if isinstance(target, tuple):
+            self.show_page(target[1])
+        else:
+            self._focus(target)
+        return True
 
     def _hidden_access_key(self, event) -> bool:
         """Windows' dialog keys may find a control on a tab that isn't

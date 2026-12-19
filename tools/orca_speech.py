@@ -208,11 +208,11 @@ STEPS = [
          refuse=["unlabeled", "unlabelled"],
          refuse_nvda=["unlabeled", "unlabelled", "panel"]),
     Step("settings, tab", ["Tab"], expect=["Announce when any listed session", "check box"]),
-    # An access key reaches only the tab showing: Alt+U is Remote Control's,
-    # on Claude, so on Speech it does nothing, where Windows' dialog keys
-    # could find it on the hidden tab (#939's second review).
-    Step("settings, another tab's access key does nothing", ["alt+u"], expect=[],
-         refuse=["Remote Control"]),
+    # A setting's access key reaches only the tab showing: Alt+K is the task
+    # list's, on Claude, so on Speech it does nothing, where Windows' dialog
+    # keys could find it on the hidden tab (#939's second review).
+    Step("settings, another tab's access key does nothing", ["alt+k"], expect=[],
+         refuse=["task list", "Claude"]),
     # Settings is in tabs. Ctrl+Tab (or Ctrl+Page Down, or Ctrl+1 to Ctrl+6)
     # from a setting goes into the next tab's page, to its first setting, as a
     # Windows property sheet's does: NVDA says "Reading property page" and the
@@ -264,6 +264,20 @@ STEPS = [
          expect_nvda=["Updates property page", "Check for updates when The Chat Place starts"],
          refuse=["Claude tab", "Claude page tab", "Hours a Remote Control",
                  "Turn on Remote Control"]),
+    # Each tab has an access key, which goes to it from any tab, into its
+    # page as Ctrl+Tab does; a setting's letter works on its own tab, and
+    # may be another setting's on another tab (#939's decision): Alt+M is
+    # Mark changed lines on Reading, Read your own messages on Speech.
+    Step("settings, Reading by its letter", ["alt+r"],
+         expect=["Reading", "Open full messages"],
+         expect_nvda=["Reading property page", "Open full messages"],
+         refuse=["Updates tab", "Check for updates"]),
+    Step("settings, Mark changed lines on Reading", ["alt+m"],
+         expect=["Mark changed lines with"],
+         refuse=["Read your own messages"]),
+    Step("settings, Speech by its letter", ["alt+s"],
+         expect=["Full"], expect_nvda=["Speech property page", "Full"],
+         refuse=["Mark changed lines"]),
     Step("settings closed", ["Escape"], expect=["Messages in Visual probe"]),
     # The lists' access keys from Your message land on the lists themselves,
     # on their selected rows, as Ctrl+1 and Ctrl+2 do, never on the scroll

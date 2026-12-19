@@ -374,7 +374,7 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   whole chat, each with its line counts ("main_frame.py, 40 lines added, 12
   removed, in thechatplace\ui"). Enter on a file reads its changes in a text box, a line at a
   time: where each change is, then its lines, each starting with how it changed. Settings, "Mark
-  changed lines with" (Alt+H) chooses words ("Removed:", "Added:", "Unchanged:", the default), short
+  changed lines with" (Alt+M) chooses words ("Removed:", "Added:", "Unchanged:", the default), short
   words ("Del", "Add", "Same"), diff symbols ("-", "+", and "=" for an unchanged line), or diff
   symbols with changed lines, where a line and the line that replaced it read "!- old", then
   "!+ new". Symbols are spoken only at a screen reader punctuation level that reads them. Copied
@@ -538,7 +538,7 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   or not, takes it off the list, and the next folder takes its place; a folder you've taken off
   comes back once a session works in it again. Delete still edits a folder you're typing.
   Settings (Ctrl+Comma) sets how many recent folders the list offers (20 at first; 0 for none)
-  and has Clear Recent Folders (Alt+L), which asks first and then takes them all off. Just below,
+  and has Clear Recent Folders (Alt+E), which asks first and then takes them all off. Just below,
   it sets how many Claude chats can stay open at once for checks Claude sets for later or to stay
   online for Remote Control (3 at first, up to 20; 0 for none; #749, #118), and how many hours a
   Remote Control chat stays online after each turn (3 at first; #118), on the same row.
@@ -2333,8 +2333,11 @@ before a chat's first one, and each reply's cost) and **Updates**. It opens on S
 Announcements. Ctrl+Tab and Ctrl+Shift+Tab, or Ctrl+Page Down and Ctrl+Page Up, go to the next
 or previous tab, and Ctrl+1 to Ctrl+6 straight to one. From a setting, each takes you to the new
 tab's first setting, as in a Windows property sheet. On Windows, from the tab itself, you stay on
-the tab, and Tab goes on into it. A setting's Alt letter works on its own tab, so go to the tab
-first; one for a setting on another tab does nothing. On a Mac, Cmd+Shift+] and Cmd+Shift+[ (or Cmd+Page Down and Cmd+Page Up)
+the tab, and Tab goes on into it. On Windows and Linux each tab has an Alt letter as well (Alt+S
+Speech, Alt+R Reading, Alt+H Chats, Alt+L Claude, Alt+A API Credits, Alt+U Updates), which goes
+to that tab's first setting from any tab. A setting's Alt letter works on its own tab, so go to
+the tab first; the same letter can be another setting's on another tab, and one for a setting on
+another tab does nothing. On a Mac, Cmd+Shift+] and Cmd+Shift+[ (or Cmd+Page Down and Cmd+Page Up)
 change tab and leave you on its first setting.
 
 ## How it works

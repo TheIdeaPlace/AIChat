@@ -2159,7 +2159,8 @@ def test_settings_are_in_tabs_each_setting_on_its_own(frame):
     dialog = SettingsDialog(frame, speech.SpeechSettings(copilot_enabled=True),
                             speech.default_options(), clear_recent=lambda: None)
     try:
-        assert [dialog.book.GetPageText(i) for i in range(dialog.book.GetPageCount())] == [
+        assert [dialog.book.GetPageText(i).replace("&", "")
+                for i in range(dialog.book.GetPageCount())] == [
             "Speech", "Reading", "Chats", "Claude", "API Credits", "Updates"]
         assert [key for key, _title in SETTINGS_PAGES] == list(dialog.pages)
         if wx.Platform == "__WXMSW__":
@@ -2354,38 +2355,142 @@ def test_settings_tab_keys_go_into_the_page_or_stay_on_the_strip(frame, monkeypa
 
 def test_settings_access_keys_of_hidden_tabs_do_nothing_on_windows(frame):
     """Windows' dialog keys could reach a control on a tab that isn't showing
-    (Alt+U, Remote Control, from Speech); one that belongs only to a hidden
-    tab is dropped there. One on the tab showing goes through, as does any
-    key elsewhere, where hidden tabs' controls take none."""
+    (Alt+K, Claude's task list, from Speech); one that belongs only to a
+    hidden tab is dropped there. Elsewhere hidden tabs' controls take none."""
     from thechatplace.ui.dialogs import SettingsDialog
     dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options(),
                             clear_recent=lambda: None)
 
     def alt(letter, platform="win32"):
         dialog.platform = platform
-        event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
-        event.SetKeyCode(ord(letter.upper()))
-        event.SetAltDown(True)
-        return dialog._hidden_access_key(event)
+        return dialog._hidden_access_key(_alt_key(letter))
     try:
-        assert "u" in dialog._access_keys["claude"] and "l" in dialog._access_keys["chats"]
-        assert alt("u") and alt("l")  # Remote Control, Clear Recent Folders
+        assert "k" in dialog._access_keys["claude"] and "x" in dialog._access_keys["chats"]
+        assert alt("k") and alt("x")  # the task list, Include Codex chats
         assert not alt("m")  # Read your own messages back, on Speech
-        assert not alt("u", "linux") and not alt("u", "darwin")
-
-        def pressed(letter):
-            """Through the dialog's own key handler: True if the key went on
-            (skipped), False if it was dropped there."""
-            dialog.platform = "win32"
-            event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
-            event.SetKeyCode(ord(letter.upper()))
-            event.SetAltDown(True)
-            dialog._on_char_hook(event)
-            return event.GetSkipped()
-        assert not pressed("u") and pressed("m")
+        assert not alt("k", "linux") and not alt("k", "darwin")
+        task_list = dialog.task_list.GetValue()
+        assert not _alt_pressed(dialog, "k")
+        assert dialog.task_list.GetValue() == task_list and dialog.current_page() == "speech"
         dialog.show_page(3)  # Claude
-        assert not alt("u") and pressed("u")
+        assert not alt("k")
     finally:
+        dialog.Destroy()
+
+
+def _alt_key(letter):
+    event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+    event.SetKeyCode(ord(letter.upper()))
+    event.SetAltDown(True)
+    return event
+
+
+def _alt_pressed(dialog, letter, platform="win32"):
+    """Alt and ``letter`` through Settings' own key handler: True if the key
+    went on (skipped), False if Settings answered or dropped it."""
+    dialog.platform = platform
+    event = _alt_key(letter)
+    dialog._on_char_hook(event)
+    return event.GetSkipped()
+
+
+def test_settings_tab_letters_go_to_their_tab_from_any_tab(frame, monkeypatch):
+    """Each tab has an access key, as a property sheet's tabs do (#939's
+    decision): from any tab it goes to that tab and into its page, as
+    Ctrl+Tab does. Linux too (GTK finds no hidden tab's letter); a Mac has
+    no access keys, and shows its tabs without the "&"."""
+    from thechatplace.ui.dialogs import SETTINGS_PAGES, SETTINGS_TAB_LABELS, SettingsDialog
+    dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options(),
+                            clear_recent=lambda: None)
+    try:
+        shown = [dialog.book.GetPageText(i) for i in range(dialog.book.GetPageCount())]
+        if wx.Platform == "__WXMAC__":
+            assert shown == [title for _key, title in SETTINGS_PAGES]
+        else:
+            assert [text.replace("&", "") for text in shown] == \
+                [title for _key, title in SETTINGS_PAGES]
+        assert [label.replace("&", "") for label in SETTINGS_TAB_LABELS.values()] == \
+            [title for _key, title in SETTINGS_PAGES]
+        monkeypatch.setattr(dialog, "_focus", lambda window: setattr(dialog, "focus_asked", window))
+        monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: dialog.focus_asked))
+        for platform in ("win32", "linux"):
+            for letter, key in (("r", "reading"), ("h", "chats"), ("l", "claude"),
+                                ("a", "api-credits"), ("u", "updates"), ("s", "speech")):
+                dialog.focus_asked = None
+                assert not _alt_pressed(dialog, letter, platform), (platform, letter)
+                assert dialog.current_page() == key, (platform, letter)
+                assert dialog.focus_asked is dialog._first_control(dialog.pages[key])
+        # On the tab already: into its page, as on any other.
+        dialog.focus_asked = None
+        assert not _alt_pressed(dialog, "s")
+        assert dialog.current_page() == "speech" and dialog.focus_asked is not None
+        assert _alt_pressed(dialog, "r", "darwin") and dialog.current_page() == "speech"
+    finally:
+        monkeypatch.undo()
+        dialog.Destroy()
+
+
+def test_settings_access_keys_act_on_the_showing_tab_on_windows(frame, monkeypatch):
+    """On Windows Settings answers a setting's letter itself, so only the
+    tab showing has it: a check box changes, a label's control gets the
+    focus. On Linux GTK does that, and the key goes on to it."""
+    from thechatplace.ui.dialogs import SettingsDialog
+    dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options(),
+                            clear_recent=lambda: None)
+    try:
+        monkeypatch.setattr(dialog, "_focus", lambda window: setattr(dialog, "focus_asked", window))
+        changed = []
+        dialog.own_messages.Bind(wx.EVT_CHECKBOX, lambda e: changed.append(e.IsChecked()))
+        was = dialog.own_messages.GetValue()
+        assert not _alt_pressed(dialog, "m")  # Read your own messages back
+        assert dialog.own_messages.GetValue() is (not was) and changed == [not was]
+        assert dialog.focus_asked is dialog.own_messages
+        assert not _alt_pressed(dialog, "e")  # Speech engine: its choice
+        assert dialog.focus_asked is dialog.engine_choice
+        assert dialog.current_page() == "speech"
+        dialog.show_page(1)  # Reading: M is Mark changed lines here
+        assert not _alt_pressed(dialog, "m")
+        assert dialog.focus_asked is dialog.marks_choice
+        assert dialog.own_messages.GetValue() is (not was)
+        assert _alt_pressed(dialog, "w", "linux")  # GTK's own
+    finally:
+        monkeypatch.undo()
+        dialog.Destroy()
+
+
+def test_settings_a_letter_twice_on_one_tab_moves_between_them(frame, monkeypatch):
+    """A letter on several controls of the tab showing moves the focus
+    between them in turn and changes none, as Windows' dialog keys do with
+    duplicates (#939's decision). A tab's letter among them is one of the
+    stops. Settings has no such duplicate today: this makes one."""
+    from thechatplace.ui import dialogs
+    dialog = dialogs.SettingsDialog(frame, speech.SpeechSettings(), speech.default_options(),
+                                    clear_recent=lambda: None)
+    try:
+        monkeypatch.setattr(dialog, "_focus", lambda window: setattr(dialog, "focus_asked", window))
+        # A hidden dialog has no focus of its own to report.
+        monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: dialog.focus_asked))
+        dialog.all_sessions.SetLabel("Announce &messages from any listed session")
+        dialog._key_targets["speech"] = dialogs._access_key_targets(dialog.pages["speech"])
+        values = (dialog.all_sessions.GetValue(), dialog.own_messages.GetValue())
+        dialog.focus_asked = None
+        stops = []
+        for _ in range(3):
+            assert not _alt_pressed(dialog, "m")
+            stops.append(dialog.focus_asked)
+        assert stops == [dialog.all_sessions, dialog.own_messages, dialog.all_sessions]
+        assert (dialog.all_sessions.GetValue(), dialog.own_messages.GetValue()) == values
+        # With a tab's letter: the setting, then the tab.
+        dialog.all_sessions.SetLabel("Announce from any listed session, &reading it")
+        dialog._key_targets["speech"] = dialogs._access_key_targets(dialog.pages["speech"])
+        dialog.focus_asked = None
+        assert not _alt_pressed(dialog, "r")
+        assert dialog.focus_asked is dialog.all_sessions and dialog.current_page() == "speech"
+        assert not _alt_pressed(dialog, "r")
+        assert dialog.current_page() == "reading"
+        assert dialog.all_sessions.GetValue() == values[0]
+    finally:
+        monkeypatch.undo()
         dialog.Destroy()
 
 
@@ -9682,24 +9787,57 @@ def test_settings_has_the_startup_update_check_choice(frame, env):
         dialog.Destroy()
 
 
-def test_settings_access_keys_are_all_different(frame, env, monkeypatch):
+#: Letters Settings means to have twice on one tab, as tab -> letters
+#: (#939's decision allows it: the letter moves between them). None yet.
+SETTINGS_SAME_TAB_DUPLICATES: dict = {}
+
+#: Letters shared by settings on different tabs, which only one tab at a time
+#: answers. Listed so a new one is a choice, not an accident.
+SETTINGS_SHARED_LETTERS = {
+    "e": {"speech", "chats"},  # Speech engine; Clear Recent Folders
+    "m": {"speech", "reading"},  # own messages; Mark changed lines
+    "n": {"speech", "api-credits"},  # Windows notifications; say each send
+    "t": {"speech", "claude", "updates"},  # Speaking rate; Remote Control; Tell me
+    "w": {"speech", "reading"},  # Announce when any; whole message
+}
+
+
+def test_settings_access_keys_are_different_on_each_tab(frame, env, monkeypatch):
+    """A letter need only be different on its own tab (#939's decision),
+    where the tabs' own letters count too, since they work from every tab,
+    as do GTK's OK and Cancel. One on two tabs is listed above."""
     import re
-    from thechatplace.ui.dialogs import SettingsDialog
+    from thechatplace import sound_events
+    from thechatplace.ui.dialogs import SETTINGS_TAB_LABELS, SettingsDialog
     # Every optional control shown, so none is missed.
     monkeypatch.setattr(platform_paths, "copilot_has_sessions", lambda: True)
+    monkeypatch.setattr(sound_events, "has_api_sent_sound", lambda: True)
     dialog = SettingsDialog(frame, frame.speech, speech.default_options(),
                             clear_recent=lambda: None)
     try:
+        assert dialog.api_notice is not None
+        everywhere = [re.search(r"&(\w)", label).group(1).lower()
+                      for label in SETTINGS_TAB_LABELS.values()]
         # GTK's stock OK and Cancel take O and C (on Windows they have none).
-        keys = ["o", "c"] if wx.Platform == "__WXGTK__" else []
-        # Across every tab, as when they were one page: none is shared.
-        controls = [control for page in dialog.pages.values() for control in page.GetChildren()]
-        for control in controls:
-            if isinstance(control, (wx.CheckBox, wx.Button, wx.StaticText, wx.RadioBox)):
-                found = re.search(r"&(\w)", control.GetLabel())
-                if found:
-                    keys.append(found.group(1).lower())
-        assert "d" in keys and len(keys) == len(set(keys)), keys
+        if wx.Platform == "__WXGTK__":
+            everywhere += ["o", "c"]
+        assert len(everywhere) == len(set(everywhere)), everywhere
+        on = {}
+        for key, page in dialog.pages.items():
+            keys = []
+            for control in page.GetChildren():
+                if isinstance(control, (wx.CheckBox, wx.Button, wx.StaticText, wx.RadioBox)):
+                    found = re.search(r"&(\w)", control.GetLabel())
+                    if found:
+                        keys.append(found.group(1).lower())
+            twice = {letter for letter in keys if keys.count(letter) > 1}
+            assert twice == SETTINGS_SAME_TAB_DUPLICATES.get(key, set()), (key, keys)
+            assert not set(keys) & set(everywhere), (key, keys)
+            for letter in keys:
+                on.setdefault(letter, set()).add(key)
+        assert "d" in on
+        assert {letter: tabs for letter, tabs in on.items() if len(tabs) > 1} == \
+            SETTINGS_SHARED_LETTERS
     finally:
         dialog.Destroy()
 
@@ -10517,7 +10655,7 @@ def test_settings_sets_how_many_recent_folders_and_clears_them(frame, env, monke
         dialog.recent_limit.SetValue(3)
         assert dialog.get_settings().recent_folder_limit == 3
         button = dialog.clear_recent_btn
-        assert button.GetLabel() == "C&lear Recent Folders"
+        assert button.GetLabel() == "Cl&ear Recent Folders"
         children = list(dialog.pages["chats"].GetChildren())
         assert children.index(dialog.recent_limit) < children.index(button) < \
             children.index(dialog.codex_enabled)
@@ -12947,7 +13085,7 @@ def test_remote_control_wraps_but_says_all_it_says(frame):
         # Several lines, so it fits; the same words, so it's read the same.
         assert label.count("\n") >= 1
         assert " ".join(label.split()) == (
-            "T&urn on Remote Control for The Chat Place's sessions, so you can reach them "
+            "&Turn on Remote Control for The Chat Place's sessions, so you can reach them "
             "from claude.ai and other devices. Their conversations are copied to claude.ai "
             "and kept there. (Session, Remote Control changes one session.)")
         # It fits in its tab: the tabs' width less their own frame (the page

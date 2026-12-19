@@ -53,6 +53,36 @@ the native strip behind wx's own `m_selection`. It was safe only while nothing v
 `EVT_NOTEBOOK_PAGE_CHANGING`: a veto would have left the strip showing a tab whose page wasn't
 shown. Going into the page needs none of that, so it's gone.
 
+## Access keys
+
+The decision on #939: a letter need only be different on its own tab, and only the tab showing
+answers it. Each tab has its own letter too, as a property sheet's tabs do, and it works from any
+tab, landing in the page as Ctrl+Tab does.
+
+| Tab | Tab's letter | Settings' letters |
+| --- | --- | --- |
+| Speech | S | W (Announce when any), M (own messages), E (Speech engine), T (Speaking rate), N (Windows notifications) |
+| Reading | R | P (formatted page), W (whole message), M (Mark changed lines) |
+| Chats | H (C as GTK's Cancel) | F (Recent folders), E (Clear Recent Folders), X (Codex), I (Copilot), G (agent conversations), Y (History retention) |
+| Claude | L | T (Turn on Remote Control), K (task list) |
+| API Credits | A | N (say each send), B (Ask before), V (Give the cost) |
+| Updates | U | D (Check for updates), T (Tell me when) |
+
+Six settings changed letter, because a tab's letter works on every tab: Announce when any (A to
+W), Speaking rate (R to T), Mark changed lines (H to M), Clear Recent Folders (L to E), Turn on
+Remote Control (U to T) and say each send (S to N).
+
+- **Windows.** The dialog manager would find a letter on a hidden tab's control, and wouldn't
+  know a tab's letter, so `SettingsDialog._access_key` answers every letter itself, from
+  `_access_key_targets` (a label's letter belongs to the control after it). One control: a check
+  box changes, a radio button is chosen, a button is pressed, anything else gets the focus. Several
+  on the showing tab (none today, but allowed): each press moves the focus to the next of them and
+  changes nothing, as Windows' dialog keys do with duplicates; a tab's letter among them is one
+  stop. A letter only on hidden tabs is dropped (`_hidden_access_key`).
+- **Linux.** GTK only answers mnemonics of widgets on screen, and moves between duplicates itself,
+  so Settings answers only the tabs' letters there.
+- **Mac.** No access keys; the tabs show their plain names.
+
 ## Tests
 
 - `tests/test_settings_focus.py` (Windows, shown):
@@ -61,7 +91,8 @@ shown. Going into the page needs none of that, so it's gone.
   - from the strip, the focus stays on the strip.
 - `tests/test_linux.py`: Orca reads Reading's first check box by its own name, not its group's.
 - `tests/test_ui_hidden.py`: the order of telling the page, selecting it and focusing it, on each
-  platform.
+  platform; tabs' letters, a setting's letter on its own tab only, moving between duplicates, and
+  each tab's letters different (`SETTINGS_SAME_TAB_DUPLICATES`, `SETTINGS_SHARED_LETTERS`).
 - `tests/test_mac_voiceover.py`: every tab, with VoiceOver's view of the focus.
 - `tools/orca_speech.py`: what NVDA and Orca say for each step.
 - `testing/settings-tabs-939.md`: the screen reader walk, compared with Internet Options.

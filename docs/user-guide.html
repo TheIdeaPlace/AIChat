@@ -1363,7 +1363,7 @@ through it a line at a time.</p>
   line break after it.</li>
 </ul>
 <h3>How lines are marked</h3>
-<p>Settings (Ctrl+Comma), <strong>Mark changed lines with</strong> (Alt+H), chooses how each line starts. Every
+<p>Settings (Ctrl+Comma), <strong>Mark changed lines with</strong> (Alt+M), chooses how each line starts. Every
 style gives one line for each line of the change, with the mark first. Here is the same change in
 each: a greeting function whose print line was replaced with two lines.</p>
 <p><strong>Words</strong> (the default): the plainest, and spoken at any punctuation level.</p>
@@ -3388,14 +3388,18 @@ the Speech tab, on Announcements.</p>
   On Windows, from the tab itself, you stay on the tab, and Tab goes on into it.</li>
 <li>On a Mac, <strong>Command+Shift+]</strong> and <strong>Command+Shift+[</strong> (or Command+Page Down and Command+Page
   Up) change tab and leave you on its first setting.</li>
-<li>On Windows and Linux, the Alt key after a setting moves straight to it, on its own tab: switch
-  to the tab first. An Alt key for a setting on another tab does nothing.</li>
+<li>On Windows and Linux, each tab has an Alt key too: <strong>Alt+S</strong> Speech, <strong>Alt+R</strong> Reading,
+  <strong>Alt+H</strong> Chats, <strong>Alt+L</strong> Claude, <strong>Alt+A</strong> API Credits and <strong>Alt+U</strong> Updates. It works from
+  any tab, and takes you to that tab's first setting, as Ctrl+Tab does.</li>
+<li>The Alt key after a setting moves straight to it, on its own tab: go to the tab first. A
+  letter can belong to one setting on one tab and another setting on another, and only the tab
+  showing answers it. An Alt key for a setting on another tab does nothing.</li>
 </ul>
 <h3>Settings: Speech tab</h3>
 <ul>
 <li><strong>Announcements:</strong> Full, Summary or Silent (see "Announcements and notifications"). Settings
   opens here.</li>
-<li><strong>Announce when any listed session finishes a turn, not just the open one</strong> (Alt+A). On at
+<li><strong>Announce when any listed session finishes a turn, not just the open one</strong> (Alt+W). On at
   first.</li>
 <li><strong>Read your own messages back when they're sent</strong> (Alt+M). At Full, you hear the message; at
   Summary, its first sentence; at Silent, nothing. On at first.</li>
@@ -3403,7 +3407,7 @@ the Speech tab, on Announcements.</p>
   is running, otherwise a system voice. You can also choose a screen reader (JAWS or NVDA on
   Windows, VoiceOver on a Mac) or one system voice. With both JAWS and NVDA running, choosing one
   decides which is tried first.</li>
-<li><strong>Speaking rate</strong> (Alt+R): Default, Slow, Normal, Fast or Fastest, for a system voice. A screen
+<li><strong>Speaking rate</strong> (Alt+T): Default, Slow, Normal, Fast or Fastest, for a system voice. A screen
   reader uses its own voice and rate, and the note beside the rate says so.</li>
 <li><strong>Speech problem</strong> (Windows): shown only when the last announcement couldn't be spoken, saying
   why.</li>
@@ -3416,7 +3420,7 @@ the Speech tab, on Announcements.</p>
   page. Off, it opens the plain text box. On at first (off on Linux).</li>
 <li><strong>Read the whole message on each item in the messages list</strong> (Alt+W): off, each item is
   only the message's first line. On at first.</li>
-<li><strong>Mark changed lines with</strong> (Alt+H): how Changed Files starts each line of a change.<ul>
+<li><strong>Mark changed lines with</strong> (Alt+M): how Changed Files starts each line of a change.<ul>
 <li><strong>Words</strong>, the default: "Added: x", "Removed: x", "Unchanged: x".</li>
 <li><strong>Short words:</strong> "Add x", "Del x", "Same x".</li>
 <li><strong>Diff symbols:</strong> "+ x", "- x", and "= x" for a line that didn't change.</li>
@@ -3437,7 +3441,7 @@ the Speech tab, on Announcements.</p>
 <li><strong>Recent folders New Session offers</strong> (Alt+F): how many of your recent folders New Session's
   Folder list offers, 20 at first, up to 100; 0 offers none. It counts the next time New Session
   opens.</li>
-<li><strong>Clear Recent Folders</strong> (Alt+L) asks first, with No as the default, and then clears the list
+<li><strong>Clear Recent Folders</strong> (Alt+E) asks first, with No as the default, and then clears the list
   at once: Cancel in Settings doesn't bring it back. A folder comes back when a chat works in it
   again.</li>
 <li><strong>Include Codex chats (restart required)</strong> (Alt+X): on once Codex is found. Restart The Chat
@@ -3452,7 +3456,7 @@ the Speech tab, on Announcements.</p>
 </ul>
 <h3>Settings: Claude tab</h3>
 <ul>
-<li><strong>Turn on Remote Control for The Chat Place's sessions</strong> (Alt+U): Claude chats started here
+<li><strong>Turn on Remote Control for The Chat Place's sessions</strong> (Alt+T): Claude chats started here
   only, and off at first. It counts from each chat's next turn. Session, Remote Control can set one
   chat on or off instead (see "Remote Control").</li>
 <li><strong>Claude chats kept open at once</strong> (no access key; Tab to it): how many Claude chats can stay
@@ -3475,7 +3479,7 @@ the Speech tab, on Announcements.</p>
 </ul>
 <h3>Settings: API Credits tab</h3>
 <ul>
-<li><strong>On API credits, say each send by</strong> (Alt+S): Say "Sent on API credits", or Play the API
+<li><strong>On API credits, say each send by</strong> (Alt+N): Say "Sent on API credits", or Play the API
   credits sound. Shown once Sounds has that sound; until then every send is said.</li>
 <li><strong>Ask before the first API-credit message in each chat</strong> (Alt+B). On at first. See "You want
   to use API credits instead of your plan".</li>
