@@ -291,6 +291,13 @@ def test_voiceover_follows_every_go_to_command_and_f6(active, tmp_path, monkeypa
         ui_probe.close_frame(frame)
 
 
+def _focus_is(control) -> bool:
+    """The focus is on ``control``, or, for a spin control, on the text box
+    inside it, a window of its own, where a Mac puts it."""
+    focus = wx.Window.FindFocus()
+    return focus is control or (focus is not None and focus.GetParent() is control)
+
+
 def test_settings_tab_keys_land_on_each_tabs_first_setting(active, tmp_path, monkeypatch):
     # Cmd+Shift+] round every tab of Settings (#939): a Mac's tab strip takes
     # no focus, so each lands on its tab's first setting, which VoiceOver
@@ -327,7 +334,7 @@ def test_settings_tab_keys_land_on_each_tabs_first_setting(active, tmp_path, mon
                 if on is not None and on is not page:
                     problems.append(f"{tab}: focus left on {_describe(focus)}, on a hidden tab")
                 continue
-            if not fake_env.pump(lambda: wx.Window.FindFocus() is first, timeout=2):
+            if not fake_env.pump(lambda: _focus_is(first), timeout=2):
                 focus = wx.Window.FindFocus()
                 problems.append(f"{tab}: focus on "
                                 f"{_describe(focus) if focus else 'nothing'}, not {_describe(first)}")
