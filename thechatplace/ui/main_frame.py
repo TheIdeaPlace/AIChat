@@ -2437,11 +2437,15 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if "muse" in self._snapshot.stale_providers or "muse" in self._snapshot.provider_errors:
             return (f"Muse Code conversations couldn't be checked. Press {key_name(your_key('F5'))} to retry. "
                     "Tools, Sign In, Muse Code checks installation and sign-in.")
+        # A build the app hasn't checked: its warning, said once at the start,
+        # is here too, where you'd look for its chats (#701).
+        notice = getattr(self._snapshot, "provider_notices", {}).get("muse", "")
+        warning = f" {notice}" if notice else ""
         if any(info.provider == "muse" for info in self._snapshot.sessions):
             return ("No Muse Code conversations match the filter. Check the search, and "
-                    f"Filter Sessions ({key_name(your_key('Ctrl+Shift+V'))}).")
+                    f"Filter Sessions ({key_name(your_key('Ctrl+Shift+V'))})." + warning)
         return ("No Muse Code conversations were found. Start one in Muse Code, "
-                f"then press {key_name(your_key('F5'))} here to refresh this list.")
+                f"then press {key_name(your_key('F5'))} here to refresh this list." + warning)
 
     def _no_session_line(self) -> str:
         """What the messages list says with no session loaded. With no

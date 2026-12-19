@@ -311,6 +311,10 @@ def test_discovered_muse_row_opens_with_enter_from_provider_filter(frame, monkey
     # Installed or not, with the preview off it says how to turn it on (#701).
     ("off", "Muse Code's chats are a preview, off until you turn it on"),
     ("filtered", "No Muse Code conversations match the filter"),
+    # A build the app hasn't checked: its warning, said once at the start,
+    # is here too, where you'd look for its chats (#701).
+    ("unchecked", "Muse Code 1.5.9 hasn't been checked with this version of The Chat Place"),
+    ("unchecked-filtered", "Muse Code 1.5.9 hasn't been checked with this version of The Chat Place"),
 ])
 def test_empty_muse_view_and_enter_explain_discovery_state(frame, monkeypatch, state, expected):
     from thechatplace.providers.base import Snapshot
@@ -331,9 +335,12 @@ def test_empty_muse_view_and_enter_explain_discovery_state(frame, monkeypatch, s
         snapshot.stale_providers.add("muse")
         snapshot.provider_errors["muse"] = (
             "Muse Code 1.4.99 isn't compatible with this version of The Chat Place yet.")
-    elif state == "filtered":
+    elif state in ("filtered", "unchecked-filtered"):
         snapshot.sessions.append(session_from_muse(_muse_wire_session()))
         frame._session_search = "no matching conversation"
+    if state.startswith("unchecked"):
+        from thechatplace.providers.muse_connection import unverified_notice
+        snapshot.provider_notices["muse"] = unverified_notice("1.5.9")
     frame._apply_snapshot(snapshot, [], {}, False)
     feedback = []
     monkeypatch.setattr(frame, "_feedback", lambda text: feedback.append(text))
