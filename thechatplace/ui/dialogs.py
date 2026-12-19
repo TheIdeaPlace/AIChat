@@ -2734,13 +2734,14 @@ class SettingsDialog(wx.Dialog):
         """Show tab ``index`` (wrapping around) and go into it, to its first
         setting, as a Windows property sheet's Ctrl+Tab does: a screen reader
         says the page's name (a property page, ``make_property_page``) and
-        then the setting (#939's decision). From the tab strip itself the
-        focus stays on the strip, which then says the new tab, as Windows'
-        does. dev-notes/settings-focus.md has the whole path."""
+        then the setting (#939's decision). On Windows, from the tab strip
+        itself the focus stays on the strip, which then says the new tab, as
+        Windows' does. dev-notes/settings-focus.md has the whole path."""
         index %= self.book.GetPageCount()
-        on_strip = self.platform != "darwin" and (
-            wx.Window.FindFocus() is self.book
-            or (self.platform.startswith("linux") and gtk_a11y.has_focus(self.book)))
+        # Windows only: on Linux a tab key pressed on the strip went into the
+        # page all the same (#939's Orca step; wxGTK's FindFocus doesn't
+        # report the strip), so there, as on a Mac, it always goes in.
+        on_strip = self.platform == "win32" and wx.Window.FindFocus() is self.book
         page = self.book.GetPage(index)
         first = self._first_control(page)
         if self.book.GetSelection() != index:

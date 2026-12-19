@@ -2303,8 +2303,9 @@ def test_settings_starting_focus_leaves_a_clicked_setting_alone(frame, monkeypat
 def test_settings_tab_keys_go_into_the_page_or_stay_on_the_strip(frame, monkeypatch):
     """A tab key goes to the new page's first setting, as a Windows property
     sheet's does, with the page told that setting first so wxMSW's own move
-    into the page lands there too; from the tab strip, on Windows and Linux,
-    the focus stays on the strip, as Windows' does (#939's decision). A Mac's
+    into the page lands there too; from the tab strip, on Windows, the focus
+    stays on the strip, as Windows' does (#939's decision). Linux goes into
+    the page from the strip too. A Mac's
     strip takes no focus, so there it's always the page, and its notebook
     moves none, so its page isn't told."""
     from thechatplace.ui.dialogs import SettingsDialog
@@ -2333,18 +2334,19 @@ def test_settings_tab_keys_go_into_the_page_or_stay_on_the_strip(frame, monkeypa
             _tab_key(dialog, wx.WXK_PAGEDOWN, control=False, command=True)  # from Speech
             told = [] if platform == "darwin" else [("told", "reading", first)]  # moves none
             assert done == told + [("page", 1), ("focus", first)], platform
-        # From the strip: the new tab, and the focus stays where it is.
-        for platform in ("win32", "linux"):
+        # From the strip on Windows: the new tab, and the focus stays there.
+        dialog.platform = "win32"
+        focus["on"] = dialog.book
+        done.clear()
+        _tab_key(dialog, wx.WXK_PAGEDOWN, control=False, command=True)
+        assert [step[0] for step in done] == ["page"]
+        # Elsewhere, into the page regardless.
+        for platform in ("linux", "darwin"):
             dialog.platform = platform
             focus["on"] = dialog.book
             done.clear()
-            _tab_key(dialog, wx.WXK_PAGEDOWN, control=False, command=True)
-            assert [step[0] for step in done] == ["page"], platform
-        dialog.platform = "darwin"  # a Mac's strip takes none: into the page regardless
-        focus["on"] = dialog.book
-        done.clear()
-        _tab_key(dialog, wx.WXK_PAGEUP, control=False, command=True)
-        assert done[-1][0] == "focus" and done[-1][1] is not dialog.book
+            _tab_key(dialog, wx.WXK_PAGEUP, control=False, command=True)
+            assert done[-1][0] == "focus" and done[-1][1] is not dialog.book, platform
     finally:
         monkeypatch.undo()  # before the dialog goes, so nothing is set on a dead one
         dialog.Destroy()

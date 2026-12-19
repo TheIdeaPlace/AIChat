@@ -33,7 +33,8 @@ to Settings' focus, tabs or page names.
    "Reading property page, Reading messages grouping, Open full messages… check box checked".
    JAWS: "Reading messages Open full messages… check box checked". No other setting, and not the
    old tab, is said first.
-   - **From the tab itself** (Shift+Tab from a page's first setting), the focus stays on the tab:
+   - Going back to a tab already visited lands on its first setting too, not the one it last had.
+   - **From the tab itself, on Windows** (Shift+Tab from a page's first setting), the focus stays on the tab:
      "Reading tab selected" (JAWS: "Reading Tab selected"). Tab then goes into the page.
 8. **Tab round Chats and Claude** from the tab: every setting, OK, Cancel and the tab, in order.
 9. **Saving.** On Speech, Alt+M; on Chats (Ctrl+3), Alt+F, Ctrl+A, type 7, Enter. Open Settings

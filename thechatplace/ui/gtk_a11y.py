@@ -325,44 +325,6 @@ def label_target_is_inner(label, control) -> bool | None:
         return None
 
 
-def has_focus(window) -> bool:
-    """`window`'s own GTK widget has the keyboard focus. A notebook's tab
-    strip is the GtkNotebook itself, and wxGTK's FindFocus didn't report it
-    when Shift+Tab had put the focus there (#939's Orca step), so Settings
-    couldn't tell a tab key pressed on the strip from one in a page. False
-    off Linux or if it can't tell, never an exception."""
-    if not IS_LINUX:
-        return False
-    try:
-        libs = _load()
-        widget = _widget(window) if libs else None
-        if widget is None:
-            return False
-        gtk = libs[0]
-        # Its window's focus widget, whether or not that window is active
-        # (gtk_widget_has_focus also wants the window to have the focus,
-        # and on CI's display it said False with the strip focused).
-        toplevel = gtk.gtk_widget_get_toplevel(widget)
-        if not toplevel:
-            return False
-        gtk.gtk_window_get_focus.argtypes = [ctypes.c_void_p]
-        gtk.gtk_window_get_focus.restype = ctypes.c_void_p
-        focus = gtk.gtk_window_get_focus(ctypes.c_void_p(toplevel))
-        if not focus:
-            return False
-        if focus == widget.value:
-            return True
-        # Or a notebook inside it, should wx's widget be a wrapper round one.
-        gobject = libs[2]
-        gtk.gtk_widget_is_ancestor.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
-        gtk.gtk_notebook_get_type.restype = ctypes.c_size_t
-        return bool(gobject.g_type_check_instance_is_a(ctypes.c_void_p(focus),
-                                                       gtk.gtk_notebook_get_type())
-                    and gtk.gtk_widget_is_ancestor(ctypes.c_void_p(focus), widget))
-    except Exception:  # noqa: BLE001
-        return False
-
-
 def clear_focus(window) -> bool:
     """Take the keyboard focus off every widget in `window`'s top-level
     window, for the moment before Settings changes tab (#939). GtkNotebook,

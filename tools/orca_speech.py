@@ -222,14 +222,16 @@ STEPS = [
          expect_nvda=["Reading property page", "Open full messages"],
          refuse=["unlabeled", "unlabelled", "Speech tab", "Speech page tab",
                  "Read the whole message"]),
-    # From the tab strip a tab key stays on the strip, which says the new tab,
-    # as Windows' does; Tab then goes into the page. NVDA says "Chats tab";
-    # Orca says "page tab".
+    # From the tab strip, on Windows, a tab key stays on the strip, which says
+    # the new tab, as Windows' does; Tab then goes into the page. On Linux it
+    # goes into the page, as from a setting.
     Step("settings, the tab strip", ["shift+Tab"], expect=["Reading", "tab"]),
-    Step("settings, Chats tab from the strip", ["ctrl+Tab"], expect=["Chats", "page tab"],
-         expect_nvda=["Chats", "tab"],
-         refuse=["Show Express", "Open full messages", "Reading tab", "Reading page tab"]),
-    Step("settings, into Chats", ["Tab"], expect=["Show Express"]),
+    Step("settings, Chats tab from the strip", ["ctrl+Tab"],
+         expect=["Chats", "Show Express"], expect_nvda=["Chats", "tab"],
+         refuse=["Open full messages", "Reading tab", "Reading page tab"],
+         refuse_nvda=["Show Express", "Open full messages", "Reading tab"]),
+    Step("settings, into Chats", ["Tab"], expect=["Express shows at most"],
+         expect_nvda=["Show Express"]),
     Step("settings, recent folders", ["alt+f"], expect=["Recent folders New Session offers"]),
     Step("settings, history retention", ["alt+y"],
          expect=["History retention and kept copies"]),

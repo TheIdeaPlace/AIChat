@@ -15,8 +15,8 @@ special case.
    a page, or another window. It does nothing once a key has been pressed or the tab has changed,
    so a click on a setting, or a tab you've moved to, stays put.
 3. **Tab keys go into the page** (`show_page`), as a Windows property sheet's do. From a setting
-   (or OK, or Cancel), a tab key goes to the new page's first setting. From the tab strip, the
-   focus stays on the strip. On a Mac the strip takes no focus, so it's always the page.
+   (or OK, or Cancel), a tab key goes to the new page's first setting. On Windows, from the tab
+   strip, the focus stays on the strip. On Linux and a Mac it's always the page.
    `page_switch_step` decides which key is which. Lists shares it and already lands in the new
    kind's list.
 
@@ -40,9 +40,9 @@ special case.
 - **Linux (GTK).** GtkNotebook, switching pages while a page has the focus, gives it to the
   control the new page last had, or else its first. So `show_page` takes the focus off
   (`gtk_a11y.clear_focus`), and GtkNotebook then leaves it alone. Then it focuses the first
-  setting. wxGTK's `FindFocus` doesn't report the strip, so the strip is found with
-  `gtk_a11y.has_focus`. Orca says the page tab and the setting. The Orca steps revisit pages to
-  check for the old control.
+  setting. A tab key on the strip goes into the page too: the Orca step showed it going in even
+  when the strip was tested for, and wxGTK's `FindFocus` doesn't report the strip. Orca says the
+  page tab and the setting. The Orca steps revisit pages to check for the old control.
 - **Mac.** The strip isn't a Tab stop, so the page's first setting always gets the focus.
 
 ## Given up: strip first
@@ -59,6 +59,7 @@ shown. Going into the page needs none of that, so it's gone.
   - every tab key from inside a page, revisits included, makes one focus move, to the new page's
     first setting, and the strip then shows the new tab;
   - from the strip, the focus stays on the strip.
+- `tests/test_linux.py`: Orca reads Reading's first check box by its own name, not its group's.
 - `tests/test_ui_hidden.py`: the order of telling the page, selecting it and focusing it, on each
   platform.
 - `tests/test_mac_voiceover.py`: every tab, with VoiceOver's view of the focus.
