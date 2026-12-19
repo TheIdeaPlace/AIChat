@@ -512,17 +512,18 @@ class CodexChats(SoundHost, CodexExtras):
                 self._muse_turn_seen[ident] = self._muse_monitors[ident]
             return
         old = self._muse_monitors.get(ident)
-        if old is not None and self._muse_turn_seen.get(ident) is old:
-            # That watch ended without its ending reaching the window: what it
-            # saw (a turn running, its id, a Stop for it) is stale (#701).
-            self._muse_turn_seen.pop(ident, None)
-            self._muse_turn_ids.pop(ident, None)
-            self._sound_drop_stop(record.to_info().key)
+        carried = old is not None and self._muse_turn_seen.get(ident) is old
         token = monitor.watch(record)
         if token is not None:
             # Replaces a token whose turn the monitor already let go of: its
             # last update, still on its way, is then ignored (_apply checks).
             self._muse_monitors[ident] = token
+            if carried:
+                # That watch saw a turn at work and its ending hasn't reached
+                # the window: it may be the update now ignored. The new
+                # watch's first check ends the turn instead, with its id and
+                # any Stop for it, so it's heard late rather than never (#701).
+                self._muse_turn_seen[ident] = token
             if started:
                 # A send started a turn: it ends as one even if its first
                 # check already finds it over (#701).
@@ -573,7 +574,10 @@ class CodexChats(SoundHost, CodexExtras):
         self._muse_runtime[ident] = update
         state = update.get("state", "unknown")
         chat_key = record.to_info().key
-        if "pending" in update:
+        # A check that failed ("unknown") says nothing about requests: the
+        # ones announced stay, so the next good check doesn't make them new
+        # again (#701).
+        if "pending" in update and state != "unknown":
             pending = update["pending"]
             live = {(approval.native_id, approval.request_id) for approval in pending}
             for key in tuple(self._muse_approvals):
@@ -702,9 +706,13 @@ class CodexChats(SoundHost, CodexExtras):
         runtime = self._muse_runtime.get(ident) or {}
         turn_id = self._muse_turn_ids.get(ident) or runtime.get("turn_id") or ""
         working = muse_working(runtime)
+        # A send started a turn no check has seen end yet: until the first
+        # check, the window still holds the last turn's idle state (#701).
+        current = self._muse_monitors.get(ident)
+        started = current is not None and self._muse_turn_seen.get(ident) is current
         self._sound_note_stop(info.key, SimpleNamespace(turn_id=turn_id,
                                                         state=WORKING if working else ""),
-                              sending=sending or (working and not turn_id))
+                              sending=sending or ((working or started) and not turn_id))
 
     def _muse_note_answered(self, approval):
         """A request you answered: not new again while Muse Code still lists
@@ -2030,6 +2038,9 @@ class CodexChats(SoundHost, CodexExtras):
         # (Kelly, #372, #386).
         def done(result, error):
             if record.provider == 'muse':
+                if error or result == 'idle':
+                    # Nothing was stopped: no turn's ending is yours (#915).
+                    self._sound_stop_for_turn(info.key, '')
                 if error:
                     self._feedback((result or f'Could not stop this {name} chat. '
                                               f'Check its state in {name}.') + readied_note)

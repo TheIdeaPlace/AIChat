@@ -303,14 +303,15 @@ def test_muse_codes_own_cancel_is_trouble_even_after_an_earlier_stop():
     assert w.sounds == [sound_events.TROUBLE]
 
 
-def test_a_turn_seen_before_a_dropped_ending_doesnt_finish_later():
-    """Its ending update never came: a later check of the idle chat isn't a
-    turn finishing."""
+def test_a_turn_whose_ending_was_missed_sounds_once_late():
+    """Its ending update never reached the window: the next watch's first
+    check finds it over, and says so once, rather than never."""
     w = Window()
     w.update(state="running", turn_id="turn-1")
     w.replace_watch()
     w.update(state="idle", terminal="completed")
-    assert w.sounds == [] and w.notified == []
+    w.update(state="idle", terminal="completed")
+    assert w.sounds == ["turn end"] and len(w.notified) == 1
 
 
 def test_a_sent_turn_that_ends_before_its_first_check_still_sounds():
@@ -354,3 +355,79 @@ def test_an_agent_conversation_hears_muse_codes_own_cancel_as_such():
     w.update(state="running", turn_id="turn-1")
     w.update(state="idle", terminal="cancelled")
     assert told and told[-1] != "It was stopped." and "cancelled" in told[-1]
+
+
+# -- the third review of the sounds work (#701) --------------------------------------------
+
+
+def test_a_stop_pressed_before_the_first_check_is_yours():
+    """The send is done, but no check has seen its turn yet: the window still
+    holds the last turn's idle state. A Stop then is for the turn just sent."""
+    w = Window()
+    w.update(state="idle")
+    w.start_turn()
+    stop(w)
+    w.update(state="running", turn_id="turn-3")
+    w.update(state="idle", terminal="cancelled")
+    assert w.sounds == [sound_events.STOPPED] and w.notified == []
+
+
+def test_a_failed_check_doesnt_announce_a_request_again():
+    """A check that fails says nothing about requests: the one already
+    announced isn't new when the next check lists it again."""
+    w = Window()
+    w.update(state="waiting", pending=(approval(),))
+    w.update(state="unknown", notice="Muse Code's running state could not be confirmed.")
+    w.update(state="waiting", pending=(approval(),))
+    assert w.sounds == [sound_events.NEEDS_YOU] and len(w.notified) == 1
+    assert sum("Muse Code asks" in text for text in w.said) == 1
+
+
+def test_a_failed_check_doesnt_forget_a_request_you_answered():
+    w = Window()
+    w.update(state="waiting", pending=(approval(),))
+    w.answered(approval())
+    w.update(state="unknown", notice="Muse Code's running state could not be confirmed.")
+    w.update(state="waiting", pending=(approval(),))
+    assert w.sounds == [sound_events.NEEDS_YOU] and len(w.notified) == 1
+
+
+def test_a_stop_whose_ending_arrives_after_a_new_watch_still_sounds():
+    """The monitor sent the ending and stopped watching; before the ending
+    reached the window, Stop finishing started a new watch, so that ending
+    is ignored. The new watch's first check still ends the turn as yours."""
+    w = Window()
+    w.update(state="running", turn_id="turn-1")
+    stop(w)
+    w.replace_watch()  # Stop's done: the old watch had ended, its ending still on its way
+    w.update(state="idle", terminal="cancelled")  # the new watch's first check
+    assert w.sounds == [sound_events.STOPPED] and w.notified == []
+
+
+@pytest.mark.parametrize("outcome", ["idle", "error"])
+def test_a_stop_that_stopped_nothing_isnt_kept(outcome):
+    """Muse Code said nothing was running, or Stop failed: a later cancel of
+    Muse Code's own is still Trouble, not your Stop."""
+    w = Window()
+    w._codex_states, w._feedback = {}, lambda text: None
+
+    def owned_action(action, record):
+        if outcome == "error":
+            raise OSError("synthetic stop failure")
+        return "idle"
+    w.sessions = SimpleNamespace(owned_action=owned_action)
+
+    def work(action, done, **kwargs):
+        try:
+            result, error = action(), False
+        except Exception:  # noqa: BLE001 - as _codex_work hands it on
+            result, error = None, True
+        done(result, error)
+    w._codex_work = work
+    w._muse_monitor().active = True  # still watched: Stop's done changes nothing there
+    w._codex_send_pending[w.record.to_info().key] = 1  # a message on its way
+    w._stop_codex_owned(w.record.to_info())
+    w._codex_send_pending.clear()
+    w.update(state="running", turn_id="turn-4")
+    w.update(state="idle", terminal="cancelled")
+    assert w.sounds == [sound_events.TROUBLE]

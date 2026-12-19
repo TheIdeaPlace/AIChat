@@ -271,11 +271,6 @@ class SoundHost:
         if asked is not None and asked[0] == STOP_AFTER:
             self._sound_stops_asked.pop(key, None)
 
-    def _sound_drop_stop(self, key: str) -> None:
-        """Forget a Stop whose turn's ending was never seen, so it can't label
-        a later turn (#701)."""
-        (self._sound_stops_asked or {}).pop(key, None)
-
     def _sound_stop_was_asked(self, key: str, turn_id: str = "") -> bool:
         """Whether turn ``turn_id``, just ended, is the one you pressed Stop for. Asked once
         for each ending. A Stop for a turn that's still to end stays tied to it; one for "the
