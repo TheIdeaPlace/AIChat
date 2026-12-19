@@ -23,6 +23,7 @@ shipped.
 | [sound-design.md](sound-design.md): the rules for The Chat Place's sounds, the families, and every event's sound and notes | #250 |
 | [speech-routing.md](speech-routing.md): how The Chat Place chooses what speaks, why NVDA users hear a Windows voice, and the options for fixing it | #98 |
 | [main-window-access-keys.md](main-window-access-keys.md): every Alt key in the main window in each state, the rules for labels, check boxes, buttons and hidden targets, the status bar, and the plan | #795, #830, #812 |
+| [list-control.md](list-control.md): the one list control: why, the requirements and accessibility contract, the prototype's measurements under JAWS, NVDA, VoiceOver and Orca, the owner's decisions, and the plan for moving every list, one pull request each | #876 |
 | [linux-port.md](linux-port.md): Linux and Orca: naming controls through ATK, reading message rows, which way announcements reach Orca, the formatted page, and what the AppImage keeps of the system's libraries | Linux port |
 
 - [Provider integration review slices](provider-integration-slices.md): release scope, layer boundaries and review gates (#184, #171, #225).

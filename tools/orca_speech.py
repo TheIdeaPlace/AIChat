@@ -482,7 +482,20 @@ STEPS = [
     Step("Claude asks a question", [], trigger="question", expect=["needs you"]),
     # Orca reads the Question box's first line as it lands there.
     Step("answer it", ["ctrl+shift+a"], expect=["Question", "Here's the draft"]),
-    Step("Tab to the choices", ["Tab"], expect=["Keep it as is"],
+    # Send Answers with nothing chosen asks for a choice, and OK goes back to
+    # the question's line in the Question box, not to an option, which
+    # Windows would choose as it got the focus (#946). Not under Orca: on
+    # wxGTK a group of radio buttons always has one chosen (#429), so Send
+    # Answers would send it.
+    # The warning is a real message box for these steps (the probe's stand-in
+    # answers at once), and the stand-in again from the next.
+    Step("Send Answers with nothing chosen", ["alt+s"], trigger="real-boxes", after_trigger=True,
+         expect=["Choose an answer for: How should it read?"], orca=False),
+    Step("OK goes back to the question, nothing chosen", ["Return"],
+         expect=["Question", "How should it read?"], refuse=["radio button", "Keep it as is"],
+         orca=False),
+    Step("Tab to the choices", ["Tab"], trigger="stand-in-boxes", after_trigger=True,
+         expect=["Keep it as is"],
          refuse=["your own answer"]),
     # The own answer is a multi-line box now (Enter starts a new line): Tab
     # still reaches it, and leaves it for the Preview box.
@@ -768,6 +781,15 @@ STEPS = [
     Step("Down in Details to how to add one", ["Down", "Down", "Down", "Down"],
          expect=["Codex's connected tools come from", "codex mcp add"]),
     Step("Connected Tools with none closed", ["Escape"], expect=["Fix the flaky upload test"]),
+    # Find in All Sessions' results, the first list on the one list control
+    # (#876): named Results, its label (what was searched is its
+    # description), on arriving and again on coming back by Shift+Tab.
+    Step("Find in All Sessions' results", [], trigger="find-all",
+         expect=["Find in All Sessions", "Results"], refuse=["unlabeled", "unlabelled"]),
+    Step("Find results, Tab to Searched", ["Tab"], expect=["Searched"]),
+    Step("Find results, Shift+Tab back to the list", ["shift+Tab"], expect=["Results"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("Find results closed", ["Escape"], expect=["Fix the flaky upload test"]),
     # A GTK message box is read as "alert Warning" and its text, not its title
     # (CI on #634), so the question is checked, and No, the default, focused.
     Step("Codex permanent deletion confirmation", [], trigger="codex-delete",
@@ -1118,6 +1140,23 @@ def ask_question(frame, question=None, said="Here's the draft release note for L
     request = PermissionRequest("q1", "AskUserQuestion", question or QUESTION, suggestions=[])
     frame._on_turn_event({"id": "own-1"}, "Visual probe",
                          TurnEvent("permission", text=request.summary(), request=request))
+
+
+_STAND_IN_BOX = []
+
+
+def real_message_boxes(real: bool) -> None:
+    """Real message boxes from now (``real``), or the probe's stand-in back,
+    which answers Yes at once so a box is never shown or read. The Answer
+    dialog's "Choose an answer" has to be seen and closed by a key (#946)."""
+    import wx
+    import wx._core
+    if real:
+        if not _STAND_IN_BOX:
+            _STAND_IN_BOX.append(wx.MessageBox)
+        wx.MessageBox = wx._core.MessageBox
+    elif _STAND_IN_BOX:
+        wx.MessageBox = _STAND_IN_BOX.pop()
 
 
 #: The plan "plan" has Claude send (STEPS above).
@@ -1598,6 +1637,8 @@ TRIGGERS = {
     'openai-unpriced-confirm': lambda frame, env: _codex_dialog('d_openai_unpriced', frame, env),
     "usage-credits": lambda frame, env: usage_credits(frame),
     "question": lambda frame, env: ask_question(frame),
+    "real-boxes": lambda frame, env: real_message_boxes(True),
+    "stand-in-boxes": lambda frame, env: real_message_boxes(False),
     "question-checks": lambda frame, env: ask_question(
         frame, QUESTION_CHECKS, said="Before the release, some checks."),
     "elicitation": lambda frame, env: ask_elicitation(frame),
@@ -1614,6 +1655,7 @@ TRIGGERS = {
     "codex-tools": codex_tools,
     "codex-tools-elsewhere": lambda frame, env: codex_tools(frame, env, elsewhere=True),
     "codex-tools-empty": lambda frame, env: codex_tools(frame, env, empty=True),
+    "find-all": lambda frame, env: _codex_dialog("d_find_all", frame, env),
     "plan": lambda frame, env: ask_plan(frame),
     "codex-delete": codex_delete_confirmation,
     "copilot": copilot_chat,

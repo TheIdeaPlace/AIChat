@@ -28,6 +28,8 @@ from ..ui_text import (CODEX_DEFAULT, MUSE_UNRESTRICTED_REACH, choose_access_key
                        codex_effort_label, key_name, your_key, mark_access_key,
                        shortcuts_text)
 from . import gtk_a11y, mac_a11y
+from ..list_model import ListState, Row
+from .list_control import AccessibleList
 from .sizes import SCREEN_MARGIN, dialog_size, dip, dip_width, screen_area
 from .typing_box import TypingBox
 from .a11y import (number_box, refresh_list_item, select_row, set_accessible_name,
@@ -4523,6 +4525,10 @@ class QuestionDialog(wx.Dialog):
         said = str(getattr(request, "said", "") or "") if said is None else str(said or "")
         lines = [f"{question.get('header') or f'Question {number}'}: {question['question']}"
                  for number, question in enumerate(self._questions, start=1)]
+        self._question_lines = lines
+        # The question a "Choose an answer" warning was about, whose options
+        # the next Tab from the Question box goes to (#946).
+        self._refused = None
         outer.Add(wx.StaticText(self, label="&Question:"), 0, wx.LEFT | wx.RIGHT | wx.TOP, 8)
         self.question_text = _read_only_text(
             self, "\n\n".join(part for part in (said.strip(), "\n".join(lines)) if part),
@@ -4649,6 +4655,7 @@ class QuestionDialog(wx.Dialog):
         # text, as a permission request does (#415).
         self.Bind(wx.EVT_INIT_DIALOG, self._on_init_dialog)
         self.Bind(wx.EVT_CHAR_HOOK, self._on_char_hook)
+        self.question_text.Bind(wx.EVT_KILL_FOCUS, self._on_question_focus_lost)
 
     def tab_stops(self) -> list:
         """The dialog's Tab order: the question's text, then each question
@@ -4675,12 +4682,24 @@ class QuestionDialog(wx.Dialog):
 
     def _tab_from(self, focus, forward: bool) -> bool:
         """Move to the next (or previous) stop after ``focus``. False when
-        ``focus`` isn't one of the dialog's, so Tab goes on as usual."""
+        ``focus`` isn't one of the dialog's, so Tab goes on as usual. Once,
+        straight after "Choose an answer", Tab from the Question box goes to
+        that question's options instead (#946)."""
         stops = self.tab_stops()
         here = None
-        if focus in stops:
+        refused, self._refused = self._refused, None
+        if forward and refused is not None and focus is self.question_text:
+            # Just after "Choose an answer", Tab from the Question box goes to
+            # that question's options, not the first question's (#946): from
+            # the stop before them, so one that won't take focus is passed
+            # over as usual.
+            _kind, controls, other_text = self._controls[refused]
+            group = [s for s in stops if s in controls or s is other_text]
+            if group:
+                here = stops.index(group[0]) - 1
+        if here is None and focus in stops:
             here = stops.index(focus)
-        else:
+        elif here is None:
             for kind, controls, _other_text in self._controls:
                 if kind == "single" and focus in controls:
                     # An option of a group whose stop is another option.
@@ -4701,6 +4720,12 @@ class QuestionDialog(wx.Dialog):
             if wx.Window.FindFocus() is stop:
                 return True
         return False  # nothing took it: Tab goes on as the system has it
+
+    def _on_question_focus_lost(self, event):
+        # The Tab to a refused question's options (#946) is for Tab from
+        # here, straight after the warning: not once you've been elsewhere.
+        event.Skip()
+        self._refused = None
 
     def _on_init_dialog(self, event):
         event.Skip()
@@ -4760,30 +4785,59 @@ class QuestionDialog(wx.Dialog):
         self.EndModal(wx.ID_OK)
 
     def _on_send(self, _event):
-        for (kind, controls, other_text), question in zip(self._controls, self._questions):
+        self._refused = None
+        for index, ((kind, controls, other_text), question) in enumerate(
+                zip(self._controls, self._questions)):
             problem = self._problem_with(kind, controls, other_text, question["question"])
             if problem:
                 message, focus = problem
+                if focus is None:
+                    # Not an option (#946): on Windows a radio button that
+                    # gets the focus is chosen, so the first option was
+                    # chosen for you and one more Enter sent it. The question
+                    # itself, its line in the Question box, with the caret
+                    # put there before the warning: Windows gives the focus
+                    # back as the warning closes, often to this box, and it
+                    # reads that line then. One Tab goes to its options.
+                    focus = self.question_text
+                    self._show_question(index)
                 wx.MessageBox(message, self.GetTitle(), wx.OK | wx.ICON_WARNING, self)
-                focus.SetFocus()
+                # Only if it isn't there already: focus given back to the
+                # box and then set there again was read twice by JAWS.
+                if wx.Window.FindFocus() is not focus:
+                    focus.SetFocus()
+                if focus is self.question_text:
+                    # After the warning: the box lost the focus to it, which
+                    # clears this (_on_question_focus_lost).
+                    self._refused = index
                 return
         self.EndModal(wx.ID_OK)
+
+    def _show_question(self, index: int):
+        """The Question box's caret to the start of question ``index``'s
+        line, so landing there reads that question (#946)."""
+        from ..aside import answer_start
+        box = self.question_text
+        position = answer_start(box.GetValue(), "\n".join(self._question_lines[index:]),
+                                box.GetLastPosition())
+        box.SetInsertionPoint(position)
+        box.ShowPosition(position)
 
     @classmethod
     def _problem_with(cls, kind, controls, other_text, question):
         """(message, control to focus) when a question can't be sent as it
-        is, else None. Other chosen with nothing typed is asked about, for
-        both kinds (#943): it's an answer begun and not finished. A question
-        of check boxes may otherwise be left with none checked; one of
-        radio buttons needs a choice."""
+        is, else None; the control is None for the question itself. Other
+        chosen with nothing typed is asked about, for both kinds (#943):
+        it's an answer begun and not finished, and focus goes to its box. A
+        question of check boxes may otherwise be left with none checked; one
+        of radio buttons needs a choice."""
         other = next((c for c in controls if getattr(c, "_hub_is_other", False)), None)
         if other is not None and other.GetValue() and not cls._typed(other_text):
             undo = "uncheck Other" if kind == "multi" else "choose another answer"
             return (f"Your Other answer is empty for: {question}\n\n"
                     f"Type your answer, or {undo}.", other_text)
         if not cls._answer_for(kind, controls, other_text):
-            return (f"Choose an answer for: {question}",
-                    controls[0] if controls else other_text)
+            return (f"Choose an answer for: {question}", None)
         return None
 
     @staticmethod
@@ -7191,7 +7245,11 @@ class ListsDialog(wx.Dialog):
 class FindResultsDialog(wx.Dialog):
     """Find in All Sessions' results (#109): what was searched, then each
     message found ("Build, Claude, yesterday 10:42: …the migration ran…").
-    Enter or Go to Message loads that session on that message."""
+    Enter or Go to Message loads that session on that message.
+
+    The first list on the one list control (``list_control``, #876): named
+    Results, its label, everywhere, with what was searched as its description
+    (#797), where the name used to carry it on a Mac and Linux."""
 
     def __init__(self, parent, results, now=None, app_name="The Chat Place"):
         super().__init__(parent, title=results.title(app_name),
@@ -7201,10 +7259,12 @@ class FindResultsDialog(wx.Dialog):
         self.chosen = None
         sizer = wx.BoxSizer(wx.VERTICAL)
         sizer.Add(wx.StaticText(self, label="&Results:"), 0, wx.LEFT | wx.TOP, 8)
-        self.list = wx.ListBox(self, style=wx.LB_SINGLE,
-                               choices=[m.row(now) for m in self._matches])
-        # The summary is the list's name, so it's heard on arriving.
-        set_accessible_name(self.list, f"Results. {results.summary()}")
+        self.results = AccessibleList(
+            self, ListState("Results", description=results.summary(), empty_text="No results"),
+            on_activate=lambda key: self.go())
+        #: The list box itself.
+        self.list = self.results.window
+        self.results.update([Row(i, m.row(now)) for i, m in enumerate(self._matches)])
         sizer.Add(self.list, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
         sizer.Add(wx.StaticText(self, label="&Searched:"), 0, wx.LEFT | wx.TOP, 8)
         self.summary = _read_only_text(self, results.summary(), "Searched", min_height=40)
@@ -7218,21 +7278,11 @@ class FindResultsDialog(wx.Dialog):
         self.SetSizer(sizer)
         self.SetEscapeId(wx.ID_CANCEL)
         self.go_btn.Bind(wx.EVT_BUTTON, lambda e: self.go())
-        self.list.Bind(wx.EVT_LISTBOX_DCLICK, lambda e: self.go())
-        self.list.Bind(wx.EVT_KEY_DOWN, self._on_list_key)
-        if self._matches:
-            self.list.SetSelection(0)
-        wx.CallAfter(lambda: self and self.list.SetFocus())
-
-    def _on_list_key(self, event):
-        if event.GetKeyCode() in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER):
-            self.go()
-            return
-        event.Skip()
+        wx.CallAfter(lambda: self and self.results.focus())
 
     def go(self):
-        index = self.list.GetSelection()
-        if 0 <= index < len(self._matches):
+        index = self.results.focused_key
+        if index is not None and 0 <= index < len(self._matches):
             self.chosen = self._matches[index]
             _end_modal(self, wx.ID_OK)
 
