@@ -1016,6 +1016,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         #: The window access key held down on Linux (_window_key_held), until
         #: it's let go.
         self._window_held = None
+        #: The status bar part that had the focus when the window last lost
+        #: it, to go back to when it's active again (_on_activate).
+        self._status_focus = None
         for listing in (self.session_list, self.chat_list):
             listing.Bind(wx.EVT_KEY_UP, self._on_list_key_up)
 
@@ -4891,10 +4894,28 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         """Coming back to The Chat Place with a dialog open (#103): if
         Windows activated the main window, which is disabled behind the
         dialog, every key went nowhere and the app seemed hung. The dialog
-        is brought forward instead, with focus where you left it."""
-        event.Skip()
+        is brought forward instead, with focus where you left it.
+
+        Back from a dialog or another window with the focus in the status bar
+        (#795), the focus goes straight back to its part. wx gives it back
+        only to what's in the window's panels, so it went to the panel's last
+        control first, and JAWS read the session list's row before the status
+        bar (after Escape in Alt+I's file picker, say)."""
         if not event.GetActive():
+            event.Skip()
             self._forget_no_reply_box_key()  # a key let go of elsewhere
+            focus = wx.Window.FindFocus()
+            if self.status_parts.contains(focus):
+                self._status_focus = focus
+            elif focus is not None:
+                self._status_focus = None
+            return
+        part, self._status_focus = self._status_focus, None
+        if (wx.Platform == "__WXMSW__" and part and part.IsShown()
+                and self.IsEnabled() and self.status_parts.contains(part)):
+            part.SetFocus()  # in place of wx's own, which would go to the panel first
+        else:
+            event.Skip()
         if event.GetActive():
             # A timer, not CallAfter: a native message box runs Windows' own
             # loop, which never runs wx's pending calls but does deliver timers.
@@ -6210,6 +6231,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         dialog = wx.FileDialog(self, "Attach Files", defaultDir=info.cwd or "",
                                wildcard=wildcard,
                                style=wx.FD_OPEN | wx.FD_MULTIPLE | wx.FD_FILE_MUST_EXIST)
+        if self.status_parts.contains(return_to):
+            # Back there as the window comes back, not after the panel's last
+            # control (_on_activate): the window may have no focus to note as
+            # Windows' own file picker takes it.
+            self._status_focus = return_to
         try:
             if dialog.ShowModal() != wx.ID_OK:
                 # Not one destroyed or hidden while the dialog was open (a
@@ -6693,7 +6719,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._feedback(f"Made {title}, on API credits. Type your message to carry on from "
                        f"{info.title}.")
 
-    def on_send(self, _event=None):
+    def on_send(self, _event=None, keep_focus: bool = False):
+        """Send (Ctrl+Enter, the Send button). The focus ends in the reply
+        box, where Ctrl+Enter is pressed anyway; ``keep_focus`` (Alt+D from
+        elsewhere in the window, #795) leaves it where it was, as the
+        window's other button keys do."""
+        to_reply = (lambda: None) if keep_focus else self.reply_text.SetFocus
         info = self._open
         if info is not None and info.key in self._codex_deleting:
             self._feedback('This chat is being deleted. Wait for it to finish first.')
@@ -6706,7 +6737,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             if self._agent_send_from_box(info, message):
                 self.reply_text.SetValue("")
                 self._codex_drafts.pop(info.key, None)
-            self.reply_text.SetFocus()
+            to_reply()
             return
         if info is not None and info.provider in RUNTIME_PROVIDERS and self._can_edit(info):
             if self._still_preparing(info):
@@ -6750,13 +6781,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         attached = list(self._attachments.get(session_id, []))
         if not message and not attached:
             self._feedback("Type a message first.")
-            self.reply_text.SetFocus()
+            to_reply()
             return
         if self._send_claude(info, message, attached):
             self.reply_text.SetValue("")
             self._drafts.pop(session_id, None)
         # Stay in the reply box; new messages arrive at the end of the list.
-        self.reply_text.SetFocus()
+        to_reply()
 
     def _send_claude(self, info: SessionInfo, message: str, attached: List[str],
                      announce_send: bool = True) -> bool:
@@ -11016,8 +11047,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         control = getattr(self, entry.control)
         if entry.kind == window_keys.FOCUS:
             if control is self.session_list:
-                self._select_open_row()
-                self.focus_sessions()
+                self._focus_open_row()
             elif control is self.chat_list:
                 self.focus_messages()
             else:
@@ -11033,6 +11063,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self.on_continue_here(source=self._open)
         elif control is self.attach_btn:
             self.on_attach_files(return_to=wx.Window.FindFocus())
+        elif control is self.send_btn:
+            # Ctrl+Enter's and the button's send ends in the reply box; Alt+D
+            # leaves you where you were, as the other button keys do.
+            self.on_send(keep_focus=True)
         else:
             # The button's own handler, as a click would run it, without the
             # click's moving the focus to it.
@@ -11098,13 +11132,29 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return window_keys.EXPRESS if self._express_open else window_keys.NO_CHAT
         return window_keys.OWN if self.own_reply.IsShown() else window_keys.READ_ONLY
 
+    def _focus_open_row(self) -> None:
+        """Alt+L: the focus in the session list, on the open chat's row
+        (#830). On Windows the focus goes first and the row is selected
+        straight after, in the same call: selected first, while the list
+        didn't have the focus, NVDA read the row twice, once for the focus
+        and once more for the selection it was told of after it (#795's key
+        walk, every time, and its CI step). Selected at once, both events
+        find the row already chosen and it's read once, by JAWS too. On
+        Linux GTK's cursor goes first, as _select_open_row says."""
+        if gtk_a11y.IS_LINUX:
+            self._select_open_row()
+            self.focus_sessions()
+        else:
+            self.focus_sessions()
+            self._select_open_row()
+
     def _select_open_row(self) -> None:
-        """Alt+L lands on the open chat's row (#830): the session list's
-        selection, and Windows' caret or GTK's cursor, on it, or on Express's
-        row when Express is open, before the focus goes there. Nothing is
-        touched if they're there already, so the row isn't read twice, or if
-        the list doesn't have the row (no chat is open, or the view or filter
-        leaves it out): then it's the row you were on."""
+        """The session list's selection, and Windows' caret or GTK's cursor,
+        on the open chat's row, or on Express's row when Express is open
+        (_focus_open_row). Nothing is touched if they're there already, so
+        the row isn't read twice, or if the list doesn't have the row (no
+        chat is open, or the view or filter leaves it out): then it's the row
+        you were on."""
         key = EXPRESS_KEY if self._express_open else self._open.key if self._open else None
         if key in self._list_keys:
             row = self._list_keys.index(key)

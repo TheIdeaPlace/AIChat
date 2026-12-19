@@ -103,7 +103,7 @@ def test_alt_l_m_and_y_move_the_focus_from_everywhere_in_an_own_chat(frame, env,
 @windows_and_linux
 def test_a_buttons_key_presses_it_and_the_focus_stays(frame, env, monkeypatch, seen):
     open_chat(frame, "Hub probe")
-    for letter, button in (("d", frame.send_btn), ("p", frame.stop_btn),
+    for letter, button in (("p", frame.stop_btn),
                            ("o", frame.commands_btn), ("i", frame.attach_btn),
                            ("n", frame.new_btn), ("r", frame.refresh_btn)):
         for place in places(frame):
@@ -116,6 +116,36 @@ def test_a_buttons_key_presses_it_and_the_focus_stays(frame, env, monkeypatch, s
     seen.clear()
     assert alt(frame, monkeypatch, frame.status_text, "i")
     assert seen == [("pressed", frame.attach_btn, frame.status_text)]
+
+
+@windows_and_linux
+def test_alt_d_sends_and_the_focus_stays(frame, env, monkeypatch, seen):
+    """Alt+D runs Send itself, not a stand-in: Send's own handler put the
+    focus in the reply box, with the box empty and after a send, so the key
+    moved you from wherever you were (found by the JAWS and NVDA key walk).
+    Ctrl+Enter, pressed in the box, still ends there."""
+    open_chat(frame, "Hub probe")
+    sent = []
+    monkeypatch.setattr(frame, "_send_claude", lambda info, message, attached, **k: (
+        sent.append(message), True)[1])
+    for place in places(frame):
+        seen.clear()
+        env["feedback"].clear()
+        frame.reply_text.SetValue("")
+        assert alt(frame, monkeypatch, place, "d"), place
+        assert env["feedback"] == ["Type a message first."], place
+        assert not [s for s in seen if s[0] == "focus"], (place, seen)
+        assert not pressed(seen), (place, seen)  # Send's handler, not a click on it
+        frame.reply_text.SetValue("hello")
+        seen.clear()
+        assert alt(frame, monkeypatch, place, "d"), place
+        assert sent[-1] == "hello" and frame.reply_text.GetValue() == ""
+        assert not [s for s in seen if s[0] == "focus"], (place, seen)
+    frame.reply_text.SetValue("from the box")
+    seen.clear()
+    frame.on_send()  # Ctrl+Enter and the button
+    assert sent[-1] == "from the box"
+    assert seen == [("focus", frame.reply_text)]
 
 
 @windows_and_linux
@@ -181,7 +211,7 @@ def test_in_express_alt_m_is_its_list_and_alt_y_says_where_to_reply(frame, env, 
     seen.clear()
     assert alt(frame, monkeypatch, frame.chat_list, "l")
     assert frame.session_list.GetSelection() == frame._list_keys.index(EXPRESS_KEY)
-    assert seen[-1] == ("focus", frame.session_list)
+    assert ("focus", frame.session_list) in seen
 
 
 @windows_and_linux
@@ -340,13 +370,16 @@ def test_alt_l_lands_on_the_open_chats_row_from_everywhere(frame, env, monkeypat
     for place in places(frame):
         away(frame, seen, row)
         assert alt(frame, monkeypatch, place, "l"), place
-        # At most one selection, then the focus: it's read once, on that
-        # row. On Linux GTK's cursor may have selected it already
-        # (gtk_a11y.set_list_cursor), leaving wx nothing to select.
-        assert seen in ([("row", row), ("focus", frame.session_list)],
-                        [("focus", frame.session_list)]), (place, seen)
-        if wx.Platform != "__WXGTK__":
-            assert seen[0] == ("row", row), (place, seen)
+        # The focus and at most one selection: it's read once, on that row.
+        # On Windows the focus first, then the row at once (NVDA read it
+        # twice the other way round); on Linux the row first, and GTK's
+        # cursor may have selected it already (gtk_a11y.set_list_cursor),
+        # leaving wx nothing to select.
+        if wx.Platform == "__WXGTK__":
+            assert seen in ([("row", row), ("focus", frame.session_list)],
+                            [("focus", frame.session_list)]), (place, seen)
+        else:
+            assert seen == [("focus", frame.session_list), ("row", row)], (place, seen)
         assert frame.session_list.GetSelection() == row
         seen.clear()
         # There already: nothing is selected again, so nothing's read again.
@@ -391,7 +424,7 @@ def test_alt_l_puts_windows_caret_right(frame, env, monkeypatch, seen):
     monkeypatch.setattr(platform_paths, "list_box_caret", lambda hwnd: row + 1)
     seen.clear()
     assert alt(frame, monkeypatch, frame.chat_list, "l")
-    assert seen[0] == ("row", row)
+    assert seen == [("focus", frame.session_list), ("row", row)]
 
 
 @windows_and_linux
@@ -401,3 +434,60 @@ def test_go_to_sessions_still_goes_to_the_row_you_were_on(frame, env, monkeypatc
     frame.focus_sessions()
     assert seen == [("focus", frame.session_list)]
     assert frame.session_list.GetSelection() == other
+
+
+def activate(frame, active):
+    """The window losing or getting back the activation; True if wx's own
+    handling (which gives the focus back) was left to run."""
+    event = wx.ActivateEvent(wx.wxEVT_ACTIVATE, active)
+    event.SetEventObject(frame)
+    frame._on_activate(event)
+    return event.GetSkipped()
+
+
+@pytest.mark.skipif(wx.Platform != "__WXMSW__", reason="Windows' focus restore")
+def test_back_in_the_window_the_status_bar_part_has_the_focus_again(frame, env, monkeypatch, seen):
+    """Escape in Alt+I's file picker from the status bar (#795's key walk):
+    wx gave the focus back to the panel's last control, and JAWS read the
+    session list's row before the app put it on the status bar. Now the part
+    is given it in wx's place. Elsewhere wx's own handling is left alone."""
+    open_chat(frame, "Hub probe")
+    monkeypatch.setattr(frame, "_later", lambda *a, **k: None)
+    parts = [frame.status_text, frame.status_session]
+    for part in parts:
+        monkeypatch.setattr(part, "SetFocus", lambda p=part: seen.append(("focus", p)))
+        monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda p=part: p))
+        assert activate(frame, False)
+        seen.clear()
+        assert not activate(frame, True)
+        assert seen == [("focus", part)]
+        # Once: the next time round it's wx's again.
+        seen.clear()
+        assert activate(frame, True) and seen == []
+    # From the messages list, wx gives the focus back itself.
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
+    assert activate(frame, False)
+    seen.clear()
+    assert activate(frame, True) and seen == []
+    # Windows' own file picker leaves no wx control focused as it takes the
+    # window's activation: the part comes from where Alt+I was pressed.
+    monkeypatch.setattr(frame, "_attachment_key", lambda info: info.cli_session_id)
+
+    class Picker:
+        def __init__(self, *a, **k):
+            pass
+
+        def ShowModal(self):
+            monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: None))
+            assert activate(frame, False)
+            seen.clear()
+            assert not activate(frame, True)
+            assert seen == [("focus", frame.status_text)]
+            return wx.ID_CANCEL
+
+        def Destroy(self):
+            pass
+
+    monkeypatch.setattr(wx, "FileDialog", Picker)
+    frame.on_attach_files(return_to=frame.status_text)
+    assert seen[-1] == ("focus", frame.status_text)
