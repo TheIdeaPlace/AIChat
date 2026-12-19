@@ -710,6 +710,15 @@ STEPS = [
     Step("Down in Details to how to add one", ["Down", "Down", "Down", "Down"],
          expect=["Codex's connected tools come from", "codex mcp add"]),
     Step("Connected Tools with none closed", ["Escape"], expect=["Fix the flaky upload test"]),
+    # Find in All Sessions' results, the first list on the one list control
+    # (#876): named Results, its label (what was searched is its
+    # description), on arriving and again on coming back by Shift+Tab.
+    Step("Find in All Sessions' results", [], trigger="find-all",
+         expect=["Find in All Sessions", "Results"], refuse=["unlabeled", "unlabelled"]),
+    Step("Find results, Tab to Searched", ["Tab"], expect=["Searched"]),
+    Step("Find results, Shift+Tab back to the list", ["shift+Tab"], expect=["Results"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("Find results closed", ["Escape"], expect=["Fix the flaky upload test"]),
     # A GTK message box is read as "alert Warning" and its text, not its title
     # (CI on #634), so the question is checked, and No, the default, focused.
     Step("Codex permanent deletion confirmation", [], trigger="codex-delete",
@@ -1409,6 +1418,7 @@ TRIGGERS = {
     "codex-tools": codex_tools,
     "codex-tools-elsewhere": lambda frame, env: codex_tools(frame, env, elsewhere=True),
     "codex-tools-empty": lambda frame, env: codex_tools(frame, env, empty=True),
+    "find-all": lambda frame, env: _codex_dialog("d_find_all", frame, env),
     "plan": lambda frame, env: ask_plan(frame),
     "codex-delete": codex_delete_confirmation,
     "copilot": copilot_chat,
