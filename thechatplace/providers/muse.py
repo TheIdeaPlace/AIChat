@@ -34,6 +34,13 @@ def _text(value):
     return value if isinstance(value, str) else ""
 
 
+def _shown(text: str) -> str:
+    """``text`` as shown and said: a control character as an escape (Muse
+    Code sends a socket path, for one, unescaped), lines and tabs kept."""
+    return "".join(char if char in "\n\t" or not (ord(char) < 32 or 0x7f <= ord(char) <= 0x9f)
+                   else f"\\x{ord(char):02x}" for char in text)
+
+
 def _identity(value):
     return (isinstance(value, str) and 0 < len(value) <= 256
             and not any(ord(char) < 32 for char in value))
@@ -642,6 +649,74 @@ class MuseApproval:
     choices: tuple = ()
     questions: tuple = ()
     requirement: dict = field(default_factory=dict)
+    #: What it's for, as Muse Code says (its ApprovalSubject), and the tool
+    #: asking, for request_words and request_heading (#701).
+    subject: dict = field(default_factory=dict)
+    tool: str = ""
+
+
+#: The heading of each request kind's dialog: "Muse Code wants to ...".
+#: Muse Code's subject kinds (MSP ApprovalSubject); a file's is by its
+#: access. Any other kind is said generally, never as something it isn't.
+_REQUEST_HEADINGS = {"shell": "run a command", "fileAccess:read": "read a file",
+                     "fileAccess:write": "write a file", "fileAccess": "use a file",
+                     "network": "connect to the network", "unixSocket": "connect to a local socket",
+                     "process": "control a process", "tool": "use a tool",
+                     "computerUseTakeover": "take over computer use"}
+
+
+def _request_kind(approval: "MuseApproval") -> str:
+    subject = approval.subject or {}
+    kind = _text(subject.get("kind"))
+    access = _text(subject.get("access"))
+    if kind == "fileAccess" and access in ("read", "write"):
+        return f"{kind}:{access}"
+    return kind
+
+
+def request_words(approval: "MuseApproval") -> str:
+    """What a permission request would do, after "Muse Code": run, read,
+    write, connect, control or use, and the tool asking (#701, Kelly's
+    review: every request had been "asks permission to run")."""
+    subject = approval.subject or {}
+    kind = _request_kind(approval)
+    tool = approval.tool
+    using = f", using {tool}" if tool else ""
+
+    def field_or_summary(name):
+        return _shown(_text(subject.get(name)).strip()) or approval.summary
+    if kind == "shell":
+        return f"asks to run a command{using}: {approval.summary}"
+    if kind in ("fileAccess:read", "fileAccess:write"):
+        return f"asks to {kind.partition(':')[2]} {field_or_summary('path')}{using}"
+    if kind == "fileAccess":
+        return f"asks to use the file {field_or_summary('path')}{using}"
+    if kind == "network":
+        port = subject.get("port")
+        on = f" on port {port}" if type(port) is int and port > 0 else ""
+        return f"asks to connect to {field_or_summary('host')}{on}{using}"
+    if kind == "unixSocket":
+        return f"asks to connect to the local socket {field_or_summary('path')}{using}"
+    if kind == "process":
+        return f"asks to control {field_or_summary('target')}{using}"
+    if kind == "tool":
+        return f"asks to use the tool {tool or approval.summary}"
+    if kind == "computerUseTakeover":
+        return f"asks to take over computer use{using}"
+    return f"asks permission for {approval.summary}{using}"
+
+
+def request_heading(approval: "MuseApproval") -> str:
+    """The answer dialog's heading for a permission request, over the box
+    that holds what it's for (the command, the path, the host)."""
+    kind = _request_kind(approval)
+    tool = approval.tool
+    if kind == "tool":
+        return "Muse Code wants to use a tool"
+    using = f", using {tool}" if tool else ""
+    if kind in _REQUEST_HEADINGS:
+        return f"Muse Code wants to {_REQUEST_HEADINGS[kind]}{using}"
+    return f"Muse Code asks permission{using}"
 
 
 def approval_decision_text(approval: MuseApproval, decision: str) -> str:
@@ -704,8 +779,12 @@ def approvals_from_muse(result: dict, native_id: str) -> tuple:
                         if _text(subject.get(key)).strip()), _text(raw.get("toolName")))
         if not summary:
             raise MuseHistoryError("Muse Code asked permission without readable details.")
-        requests.append(MuseApproval(native_id, ident, "approval", summary,
-            _text(raw.get("rawArgs")), _choices(raw), requirement=dict(requirement)))
+        # The tool asking: the request's own, else its subject's (MSP puts
+        # one on every kind but shell, and the request's on all).
+        tool = _text(raw.get("toolName")).strip() or _text(subject.get("toolName")).strip()
+        requests.append(MuseApproval(native_id, ident, "approval", _shown(summary),
+            _shown(_text(raw.get("rawArgs"))), _choices(raw), requirement=dict(requirement),
+            subject=dict(subject), tool=_shown(tool)))
     for raw in _request_array(result, "userInputs"):
         ident = _request_identity(raw, native_id, "userInputId")
         questions = _request_array(raw, "questions")

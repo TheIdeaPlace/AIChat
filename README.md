@@ -2074,7 +2074,10 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   Code doesn't take the model or effort you chose, you hear that the chat started on its
   default instead, before your first message is sent. The chat streams replies, and each
   pending request is announced with its chat title, even while you read another
-  conversation. Press Ctrl+Shift+A in that chat to choose Muse Code's one-time Allow
+  conversation. It says what Muse Code would do and which tool is asking: run a command,
+  read or write a file, connect to a site or a local socket, control a process, use a tool or
+  take over computer use, for example "Muse Code asks to write src/app.py, using write_file".
+  Press Ctrl+Shift+A in that chat to choose Muse Code's one-time Allow
   once or Reject for a request (Reject also ends the turn), or to answer its questions.
   While a turn runs, Chat, Steer (Ctrl+Alt+Enter) sends what you've typed into it; if
   the turn ends just then, Muse Code refuses it and your message comes back to the

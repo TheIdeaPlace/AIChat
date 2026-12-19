@@ -293,11 +293,13 @@ def test_muse_permission_starts_review_on_request_and_uses_native_choice(app, mo
     queued, ended = [], []
     monkeypatch.setattr(wx, "CallAfter", lambda fn, *args: queued.append((fn, args)))
     dialog = MuseApprovalDialog(None, "Synthetic", "Run a synthetic command", "Details", "approval",
-        choices=({"choiceId": "native-deny", "label": "Deny this request"},))
+        choices=({"choiceId": "native-deny", "label": "Deny this request"},),
+        heading="Muse Code wants to run a command, using powershell")
     try:
         monkeypatch.setattr(dialog, "EndModal", lambda result: ended.append(result))
         assert queued[0][0] == dialog.summary.SetFocus
-        assert dialog.summary.GetName() == "Muse Code wants to run"
+        # Named by its heading, which says what the request would do (#701).
+        assert dialog.summary.GetName() == "Muse Code wants to run a command, using powershell"
         assert dialog.decision is None
         dialog.choice_buttons[0].ProcessEvent(wx.CommandEvent(
             wx.wxEVT_BUTTON, dialog.choice_buttons[0].GetId()))

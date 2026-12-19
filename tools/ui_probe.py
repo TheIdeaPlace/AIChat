@@ -1789,9 +1789,12 @@ def d_muse_new(frame, env):
 def d_muse_approval(frame, env):
     """Muse Code asks permission to run a command in an owned chat."""
     from thechatplace.ui.dialogs import MuseApprovalDialog
+    # Shaped as the window builds it from a 1.5.0 request: the heading
+    # says what it would do and the tool, the box holds the command (#701).
     dialog = MuseApprovalDialog(frame, "Muse probe chat",
-                                "Run the synthetic test command",
-                                "pytest -q tests/test_muse_execution.py", "approval")
+                                "pytest -q tests/test_muse_execution.py",
+                                '{"command": "pytest -q tests/test_muse_execution.py"}', "approval",
+                                heading="Muse Code wants to run a command, using powershell")
     return lambda: frame._modal(dialog)
 
 

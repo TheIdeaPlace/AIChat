@@ -33,7 +33,9 @@ Lawlor. Every change this branch makes that users notice is here.
   installed, with Model, Effort and Permission mode after Title to choose the
   model, effort and permission profile it starts on (Muse Code's own model and
   Ask me unless you choose others). The new chat runs here: it streams replies, and announces each
-  pending request with its chat title, even while you read another chat.
+  pending request with its chat title, even while you read another chat. A
+  request says what Muse Code would do (run, read, write, connect, control or
+  use) and which tool is asking.
   Ctrl+Shift+A offers Muse Code's one-time Allow once or Reject for a
   request (Reject also ends the turn), or answers its questions. Muse's Ask
   me permissions prompt for restricted actions; safe actions can run without

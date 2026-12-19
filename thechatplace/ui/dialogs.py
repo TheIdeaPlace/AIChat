@@ -2966,10 +2966,12 @@ MUSE_ANSWER_MAX = 500
 class MuseApprovalDialog(wx.Dialog):
     """Review native permissions or answer Muse questions without guessing consent."""
 
-    def __init__(self, parent, title, summary, details, kind, *, choices=None, questions=()):
+    def __init__(self, parent, title, summary, details, kind, *, choices=None, questions=(),
+                 heading=""):
         question = kind == "question"
-        heading = {"approval": "Muse Code wants to run",
-                   "question": "Muse Code asks"}.get(kind, "Muse Code asks permission")
+        # A request's own heading says what it would do and with which tool
+        # (providers.muse.request_heading, #701); not "wants to run" for all.
+        heading = heading or {"question": "Muse Code asks"}.get(kind, "Muse Code asks permission")
         super().__init__(parent, title=f"{'Question' if question else 'Permission'}: {title}",
                          size=dialog_size(parent, 660, 520),
                          style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)

@@ -618,7 +618,8 @@ class CodexChats(SoundHost, CodexExtras):
                 # as Codex's is: a command can hold a token.
                 self._sound(sound_events.NEEDS_YOU, chat_key)
                 self._notify(chat_key, f"{record.title} needs you",
-                             self._muse_request_words(first_fresh), needs_you=True)
+                             cut_line(f"Muse Code {self._muse_request_words(first_fresh)}.", 200),
+                             needs_you=True)
             agent_asked = getattr(self, "_agent_member_asked", None)
             if pending and agent_asked is not None:
                 # It needs you mid-turn: an agent conversation doesn't hand
@@ -740,10 +741,16 @@ class CodexChats(SoundHost, CodexExtras):
 
     @staticmethod
     def _muse_request_words(approval):
-        """A request as said, shown and notified: scrubbed and cut short, as
-        Codex's is, since a command can hold a token (#701)."""
+        """A request as said, shown and notified, after "Muse Code": what it
+        would do and with which tool (request_words), or a question, asked.
+        Scrubbed and cut short, as Codex's is, since a command can hold a
+        token (#701)."""
         from ..billing import scrub
-        return cut_line(scrub(" ".join(approval.summary.split())), 200)
+        from ..providers.muse import request_words
+        question = approval.kind == "question"
+        text = approval.summary if question else request_words(approval)
+        text = cut_line(scrub(" ".join(text.split())), 200)
+        return f"asks: {text}" if question else text
 
     def _muse_agent_turn(self, record, update, began_background, turn_ended, quiet,
                          stopped=False):
@@ -778,16 +785,15 @@ class CodexChats(SoundHost, CodexExtras):
         """Say a Muse Code permission request once, with how to answer it."""
         if self._gone() or self._closing:
             return
-        kinds = {"approval": "asks permission to run",
-                 "question": "asks"}
-        what = kinds.get(approval.kind, "asks permission for")
+        # What it would do and with which tool, not "asks permission to
+        # run" for every request (#701).
         answer_key = key_name(your_key('Ctrl+Shift+A'))
         action = "answer it" if approval.kind == "question" else "review and decide"
-        summary = self._muse_request_words(approval)
-        self._say(f'{record.title}: Muse Code {what}: {summary}. '
+        words = self._muse_request_words(approval)
+        self._say(f'{record.title}: Muse Code {words}. '
                   f'Press {answer_key} to {action}, or Stop to cancel the turn.',
                   interrupt=False)
-        self._status(f'{record.title}: Muse Code {what}: {summary}.')
+        self._status(f'{record.title}: Muse Code {words}.')
 
     def _answer_muse_owned(self, info, approval):
         """Answer one announced Muse Code request with Allow Once or Deny."""
@@ -796,8 +802,11 @@ class CodexChats(SoundHost, CodexExtras):
         if record is None:
             self._feedback("That chat is no longer in The Chat Place's list.")
             return
+        from ..providers.muse import request_heading
         dialog = MuseApprovalDialog(self, record.title, approval.summary,
                                     approval.details, approval.kind,
+                                    heading=(request_heading(approval)
+                                             if approval.kind == "approval" else ""),
                                     choices=tuple(choice for choice in getattr(approval, "choices", ())
                                                   if choice.get("scope") == "once"),
                                     questions=getattr(approval, "questions", ()))
