@@ -541,6 +541,42 @@ def answer_words(asked: str) -> str:
     return f"{end_sentence(asked)} {key_name(your_key('Ctrl+Shift+A'))} answers."
 
 
+#: Where a word too long for a line breaks best: after one of these.
+_WORD_BREAKS = "_-./\\"
+
+
+def wrap_to_width(text: str, width: float, measure) -> str:
+    """``text`` in lines no wider than ``width``, as ``measure(part)`` measures
+    them (a dialog's text extent, in pixels): at spaces, then a word too long
+    for a line after an underscore, hyphen, dot or slash, then between
+    letters. wx's own Wrap breaks only at spaces, so a tool's name such as
+    synthetic_server__write_a_file ran off a narrow dialog (#701). Nothing is
+    dropped but the spaces lines break at."""
+    lines: List[str] = []
+    line = ""
+    for word in text.split(" "):
+        joined = f"{line} {word}" if line else word
+        if measure(joined) <= width:
+            line = joined
+            continue
+        if line:
+            lines.append(line)
+            line = ""
+        # The word on lines of its own until what's left of it fits.
+        while word and measure(word) > width:
+            fits = 1
+            while fits < len(word) and measure(word[:fits + 1]) <= width:
+                fits += 1
+            cut = max((index + 1 for index in range(fits) if word[index] in _WORD_BREAKS
+                       and index + 1 < len(word)), default=fits)
+            lines.append(word[:cut])
+            word = word[cut:]
+        line = word
+    if line or not lines:
+        lines.append(line)
+    return "\n".join(lines)
+
+
 def cut_line(text: str, limit: int = LAST_MESSAGE_LIMIT) -> str:
     """Plain text as one line of about ``limit`` characters: all whitespace
     one space, and a long one cut at a word with "…". Nothing else changed,

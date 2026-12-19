@@ -373,14 +373,16 @@ def test_the_heading_wraps_to_the_dialogs_width_before_it_is_shown(app, monkeypa
     class NotYetSized(dialogs.MuseApprovalDialog):
         def GetClientSize(self):
             return wx.Size(0, 0)
-    heading = ("Muse Code wants to write a file, using "
-               "synthetic_server__write_a_file_into_the_workspace_with_a_long_name&more")
+    # Ordinary short words, so how it wraps shows the width it used: at the
+    # dialog's width, two lines at most; at the old 200-pixel fallback, five
+    # or more.
+    heading = ("Muse Code wants to write a file in this chat's folder, using a tool "
+               "with a plain & ordinary name")
     dialog = NotYetSized(None, "Synthetic", "src/synthetic.py", "", "approval", heading=heading)
     try:
-        # Not a narrow column: at least half the width it was made at.
-        assert dialog.heading.GetSize().width >= dialog.GetSize().width // 2
-        # Plain text: the tool name's "&" is kept, not taken as a shortcut.
-        assert "&more:" in dialog.heading.GetLabelText().replace("\n", "")
+        assert dialog.heading.GetLabelText().count("\n") <= 1
+        # Plain text: the "&" is kept, not taken as a shortcut marker.
+        assert "plain & ordinary" in dialog.heading.GetLabelText().replace("\n", " ")
     finally:
         dialog.Destroy()
 

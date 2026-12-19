@@ -3078,9 +3078,13 @@ class MuseApprovalDialog(wx.Dialog):
         """Wrap the heading to a dialog ``width`` wide, less its margins, the
         scroll bar and the frame: from its whole text each time, so a wider
         dialog unwraps it too (#701)."""
-        # As plain text: an "&" in a tool's name isn't a shortcut marker.
-        self.heading.SetLabelText(self._heading_label)
-        self.heading.Wrap(max(200, width - self.FromDIP(60)))
+        # Our own wrap, as wx's breaks only at spaces and a tool's name is
+        # one long word; measured in the heading's own font. As plain text:
+        # an "&" in a tool's name isn't a shortcut marker.
+        from ..ui_text import wrap_to_width
+        self.heading.SetLabelText(wrap_to_width(
+            self._heading_label, max(200, width - self.FromDIP(60)),
+            lambda part: self.heading.GetTextExtent(part).width))
 
     def _on_resize(self, event):
         event.Skip()  # the sizers lay it out after, with the new wrap
