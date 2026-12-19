@@ -2223,8 +2223,6 @@ def test_settings_keys_change_tab_and_land_on_it(frame):
         _tab_key(dialog, ord("2"), control=False)  # a plain digit is just typing
         assert dialog.current_page() == "claude" and len(landed) == 6
         dialog.platform = "darwin"
-        for page in dialog.pages.values():  # as built there: none disabled
-            page.Enable()
         _tab_key(dialog, wx.WXK_TAB, command=True)  # Control+Tab is left to macOS
         assert dialog.current_page() == "claude"
         _tab_key(dialog, ord("}"), control=False, command=True, shift=True)  # Cmd+Shift+]
@@ -2356,22 +2354,22 @@ def test_settings_tab_keys_go_into_the_page_or_stay_on_the_strip(frame, monkeypa
 
 
 def test_settings_only_the_showing_tab_is_enabled_on_windows(frame):
-    """Windows' dialog keys find an access key on any control that's
-    enabled, a hidden tab's too: Alt+T on Speech could turn on Remote
-    Control unseen (#939's reviews). So on Windows only the tab showing is
-    enabled; a control's own state is kept. Elsewhere only what's on screen
-    takes a key, and nothing is disabled."""
+    """On Windows only the tab showing is enabled, so Windows' dialog keys
+    reach no hidden tab's control (tests/test_settings_focus.py); a
+    control's own state is kept. Elsewhere only what's on screen takes a
+    key, and nothing is disabled."""
     from thechatplace.ui.dialogs import SettingsDialog
-    for platform in ("win32", "linux", "darwin"):
+    for alone in (True, False):
         dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options(),
                                 clear_recent=lambda: None)
         try:
-            dialog.platform = platform
+            assert dialog.disable_hidden_tabs is (wx.Platform == "__WXMSW__")
+            dialog.disable_hidden_tabs = alone
             for page in dialog.pages.values():
                 page.Enable()
             dialog._enable_showing_page()
             pages = list(dialog.pages.values())
-            alone = platform == "win32"
+            platform = alone
             assert [page.IsThisEnabled() for page in pages] == \
                 [True] + [not alone] * 5, platform
             rate = dialog.rate_choice.IsThisEnabled()
@@ -2423,10 +2421,6 @@ def test_settings_tab_letters_go_to_their_tab_from_any_tab(frame, monkeypatch):
         monkeypatch.setattr(dialog, "_focus", lambda window: setattr(dialog, "focus_asked", window))
         monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: dialog.focus_asked))
         for platform in ("win32", "linux"):
-            for page in dialog.pages.values():  # as built on each: win32 then disables
-                page.Enable()
-            dialog.platform = platform
-            dialog._enable_showing_page()
             for letter, key in (("r", "reading"), ("h", "chats"), ("l", "claude"),
                                 ("a", "api-credits"), ("u", "updates"), ("s", "speech")):
                 dialog.focus_asked = None

@@ -167,8 +167,8 @@ def test_a_late_first_activation_leaves_a_clicked_control_alone(settings):
 def _dialog_key(dialog, char, alt=True):
     """A letter as Windows' dialog keys see it: WM_SYSCHAR (Alt and the
     letter) or WM_CHAR (the letter alone) from the window with the focus,
-    given to IsDialogMessage over the whole dialog, which is how a hidden
-    tab's control was found (#939's reviews). (The char hook, which sees the
+    given to IsDialogMessage over the whole dialog, the widest search a
+    typed key can get (#939's reviews). (The char hook, which sees the
     key's WM_SYSKEYDOWN first, is tested on its own; this is what happens
     to a key it lets go.)"""
     import ctypes
@@ -198,9 +198,43 @@ def test_only_the_showing_tab_is_enabled(settings):
     settings.show_page(3)  # Claude
     assert [page.IsThisEnabled() for page in pages] == [False] * 3 + [True] + [False] * 2
     assert is_enabled(settings.remote_control.GetHandle())
-    settings.book.SetSelection(0)  # as a click on the Speech tab
+    settings.book.SetSelection(0)  # as Ctrl+1 does
     assert [page.IsThisEnabled() for page in pages] == [True] + [False] * 5
     assert settings.rate_choice.IsThisEnabled() is rate
+
+
+def _hidden_letters(settings):
+    """From the last check box on Chats, the letters of two settings on the
+    hidden Claude tab, alone and with Alt: T (Turn on Remote Control) and K
+    (keep a task list). Chats has neither, so Windows' search for them goes
+    on past Chats' controls. Which of the two changed."""
+    settings.show_page(2)
+    settings.agent_auto.SetFocus()
+    _lands(settings, settings.agent_auto)
+    before = settings.remote_control.GetValue(), settings.task_list.GetValue()
+    for char, alt in (("t", False), ("k", False), ("t", True), ("k", True)):
+        if wx.Window.FindFocus() is not settings.agent_auto:
+            break
+        _dialog_key(settings, char, alt)
+    return [name for name, was, now in (
+        ("remote control", before[0], settings.remote_control.GetValue()),
+        ("task list", before[1], settings.task_list.GetValue())) if was != now]
+
+
+@windows_dialogs
+def test_a_hidden_tabs_letter_changes_nothing(settings):
+    assert _hidden_letters(settings) == []
+    assert settings.current_page() == "chats"
+
+
+@windows_dialogs
+def test_with_every_tab_enabled_a_hidden_tabs_letter_would_reach_it(settings):
+    """Why hidden tabs are disabled: with them enabled, Windows' dialog keys
+    find a hidden tab's control by its letter (#939's reviews)."""
+    settings.disable_hidden_tabs = False
+    for page in settings.pages.values():
+        page.Enable()
+    assert _hidden_letters(settings) != []
 
 
 @windows_dialogs

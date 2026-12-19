@@ -2269,6 +2269,10 @@ class SettingsDialog(wx.Dialog):
         #: Which platform's keys switch tabs (tests choose either).
         self.platform = sys.platform
         self.book = wx.Notebook(self)
+        #: Whether tabs that aren't showing are disabled
+        #: (``_enable_showing_page``): Windows' own controls only, whatever
+        #: ``platform`` a test gives the keys.
+        self.disable_hidden_tabs = wx.Platform == "__WXMSW__"
         # The tab list has no name of its own: a screen reader reads the tab
         # ("Chats page tab"). Named, Orca took it for context and no longer
         # said "Settings" as the dialog opened.
@@ -2790,7 +2794,7 @@ class SettingsDialog(wx.Dialog):
 
     def _enable_page(self, page):
         """On Windows, let ``page``'s controls be reached (see below)."""
-        if self.platform == "win32" and not page.IsThisEnabled():
+        if self.disable_hidden_tabs and not page.IsThisEnabled():
             page.Enable()
 
     def _enable_showing_page(self):
@@ -2804,7 +2808,7 @@ class SettingsDialog(wx.Dialog):
         focus with its text selected, and a letter on two controls moves
         between them. A control's own enabled state is kept, and is back as
         its tab shows. GTK and a Mac reach only what's on screen already."""
-        if self.platform != "win32":
+        if not self.disable_hidden_tabs:
             return
         showing = self.book.GetSelection()
         for index in range(self.book.GetPageCount()):
@@ -2815,11 +2819,13 @@ class SettingsDialog(wx.Dialog):
                 page.Disable()
 
     def _on_page_changing(self, event):
-        # Enabled before Windows moves the focus into it (a click on a tab,
-        # an arrow key on the strip, or ``show_page``).
-        index = event.GetSelection()
-        if 0 <= index < self.book.GetPageCount():
-            self._enable_page(self.book.GetPage(index))
+        # Every tab enabled before the toolkit moves the focus into the new
+        # one: for a change Windows makes itself (a click on a tab, an arrow
+        # key on the strip, a screen reader selecting a tab) this event says
+        # the old tab, not the new. The others are disabled once it's shown.
+        if self.disable_hidden_tabs:
+            for index in range(self.book.GetPageCount()):
+                self._enable_page(self.book.GetPage(index))
         event.Skip()
 
     def _on_page_changed(self, event):
