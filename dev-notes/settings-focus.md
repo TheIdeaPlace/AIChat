@@ -22,19 +22,27 @@ special case.
 
 ## The path, per platform
 
-- **Windows.** `show_page` sends the new page a `wx.ChildFocusEvent` for its first setting, then
-  calls `SetSelection`, then focuses that setting.
+- **Windows.** When the tab changes, `show_page` sends the new page a `wx.ChildFocusEvent` for its
+  first setting, then calls `SetSelection`, then focuses that setting.
   - wxMSW's `UpdateSelection` gives the new page the focus when it was in the old one.
   - A page (a scrolled panel) passes the focus to the control it last had, which it learns from
     that event. Without the event, a page visited before got the focus on its old control first,
     and a screen reader said it.
-  - With the event, the only real focus move is to the first setting. The page is hidden when it
-    gets the event, and nothing hidden has the focus.
+  - With the event, the only real focus move is to the first setting. The focus is still in the
+    old page when the event comes.
+  - wxMSW moves the focus a moment before the strip itself shows the new tab (`TabCtrl_SetCurSel`
+    comes after `UpdateSelection`). NVDA reads the page's own name, "Reading property page", so
+    the old tab isn't said. Measured in the test VM with NVDA and JAWS.
   - The page is a property page named as its tab (`make_property_page`), so NVDA says
-    "Reading property page" and then the setting, as in Internet Options.
+    "Reading property page" and then the setting, as in Internet Options. JAWS says the setting
+    alone.
   - From the strip, `UpdateSelection` leaves the focus on the strip. The strip says the new tab.
-- **Linux (GTK).** The notebook doesn't move the focus itself. `show_page` focuses the first
-  setting, or leaves the strip focused. Orca says the page tab and the setting.
+- **Linux (GTK).** GtkNotebook, switching pages while a page has the focus, gives it to the
+  control the new page last had, or else its first. So `show_page` takes the focus off
+  (`gtk_a11y.clear_focus`), and GtkNotebook then leaves it alone. Then it focuses the first
+  setting. wxGTK's `FindFocus` doesn't report the strip, so the strip is found with
+  `gtk_a11y.has_focus`. Orca says the page tab and the setting. The Orca steps revisit pages to
+  check for the old control.
 - **Mac.** The strip isn't a Tab stop, so the page's first setting always gets the focus.
 
 ## Given up: strip first
@@ -48,8 +56,8 @@ shown. Going into the page needs none of that, so it's gone.
 ## Tests
 
 - `tests/test_settings_focus.py` (Windows, shown):
-  - every tab key from inside a page makes one focus move, to the new page's first setting, with
-    the strip already showing the new tab;
+  - every tab key from inside a page, revisits included, makes one focus move, to the new page's
+    first setting, and the strip then shows the new tab;
   - from the strip, the focus stays on the strip.
 - `tests/test_ui_hidden.py`: the order of telling the page, selecting it and focusing it, on each
   platform.

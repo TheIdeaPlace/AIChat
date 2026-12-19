@@ -246,10 +246,22 @@ STEPS = [
     Step("settings, hours online for Remote Control", ["Tab"],
          expect=["Hours a Remote Control chat stays online"],
          refuse=["unlabeled", "unlabelled"]),
+    # Back to a tab already visited, from a later setting: its first setting
+    # again, not the one it last had (history retention, on Chats), which a
+    # notebook gives the focus to on its own (#939's review).
+    Step("settings, back to Chats", ["ctrl+shift+Tab"],
+         expect=["Chats", "Show Express"],
+         expect_nvda=["Chats property page", "Show Express"],
+         refuse=["History retention", "Hours a Remote Control"]),
+    Step("settings, Claude again", ["ctrl+Tab"],
+         expect=["Claude", "Turn on Remote Control"],
+         expect_nvda=["Claude property page", "Turn on Remote Control"],
+         refuse=["Hours a Remote Control", "Show Express"]),
     Step("settings, Updates tab", ["ctrl+6"],
          expect=["Updates", "Check for updates when The Chat Place starts"],
          expect_nvda=["Updates property page", "Check for updates when The Chat Place starts"],
-         refuse=["Claude tab", "Claude page tab", "Hours a Remote Control"]),
+         refuse=["Claude tab", "Claude page tab", "Hours a Remote Control",
+                 "Turn on Remote Control"]),
     Step("settings closed", ["Escape"], expect=["Messages in Visual probe"]),
     # The lists' access keys from Your message land on the lists themselves,
     # on their selected rows, as Ctrl+1 and Ctrl+2 do, never on the scroll

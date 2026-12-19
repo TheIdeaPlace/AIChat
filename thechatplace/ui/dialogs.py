@@ -2385,6 +2385,23 @@ class SettingsDialog(wx.Dialog):
         self.focus_asked = window
         window.SetFocus()
 
+    def _forget_gtk_labels(self, control):
+        """On Linux, take away the label wxGTK gives ``control`` from the
+        group box or radio box before it (``gtk_a11y.forget_labels``), so
+        Orca reads the control's own name. wxGTK links it at idle time, so
+        this tries at idle, a few times at most: a wxGTK that never links it
+        would otherwise keep it running for as long as Settings is open."""
+        if not gtk_a11y.IS_LINUX:
+            return
+        tries = [0]
+
+        def unlink(event):
+            event.Skip()
+            tries[0] += 1
+            if gtk_a11y.forget_labels(control) or tries[0] >= 20:
+                self.Unbind(wx.EVT_IDLE, handler=unlink)
+        self.Bind(wx.EVT_IDLE, unlink)
+
     def _wrapping_check_box(self, page, text: str) -> wx.CheckBox:
         """A check box whose long label wraps onto several lines: as one it
         ran past the dialog's edge (#176). A check box's label is its spoken
@@ -2412,20 +2429,10 @@ class SettingsDialog(wx.Dialog):
                         "not just the open one")
         self.all_sessions.SetValue(speech.announce_all_sessions)
         outer.Add(self.all_sessions, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
-        if gtk_a11y.IS_LINUX:
-            # wxGTK makes a radio box's label the label of the control after
-            # it, at idle time, so Orca read this as "Announcements, Announce
-            # when...". It isn't one of Announcements' choices. A few idle
-            # events at most: a wxGTK that never links it there would
-            # otherwise keep this running for as long as Settings is open.
-            tries = [0]
-
-            def unlink(event):
-                event.Skip()
-                tries[0] += 1
-                if gtk_a11y.forget_labels(self.all_sessions) or tries[0] >= 20:
-                    self.Unbind(wx.EVT_IDLE, handler=unlink)
-            self.Bind(wx.EVT_IDLE, unlink)
+        # wxGTK makes a radio box's label the label of the control after it,
+        # so Orca read this as "Announcements, Announce when...". It isn't one
+        # of Announcements' choices.
+        self._forget_gtk_labels(self.all_sessions)
 
         self.own_messages = wx.CheckBox(
             page, label="Read your own &messages back when they're sent")
@@ -2485,6 +2492,10 @@ class SettingsDialog(wx.Dialog):
                 page, label="Open full messages as a formatted &page (headings, lists and "
                             "tables), not plain text")
             self.formatted.SetValue(speech.formatted_messages)
+            # Orca read it by its group's label alone, "Reading messages check
+            # box" (#939's Orca step): wxGTK made the group box's label its
+            # label.
+            self._forget_gtk_labels(self.formatted)
             messages.Add(self.formatted, 0, wx.ALL, 6)
             self.whole_in_list = wx.CheckBox(
                 page, label="Read the &whole message on each item in the messages list "
@@ -2727,16 +2738,24 @@ class SettingsDialog(wx.Dialog):
         focus stays on the strip, which then says the new tab, as Windows'
         does. dev-notes/settings-focus.md has the whole path."""
         index %= self.book.GetPageCount()
-        on_strip = self.platform != "darwin" and wx.Window.FindFocus() is self.book
+        on_strip = self.platform != "darwin" and (
+            wx.Window.FindFocus() is self.book
+            or (self.platform.startswith("linux") and gtk_a11y.has_focus(self.book)))
         page = self.book.GetPage(index)
         first = self._first_control(page)
-        if first is not None and not on_strip:
-            # wxMSW gives the new page the focus when it was in the old one,
-            # and a page gives it to the control it last had, which a screen
-            # reader said before the first setting. A page learns that
-            # control from this event, so it's told the first.
-            page.GetEventHandler().ProcessEvent(wx.ChildFocusEvent(first))
         if self.book.GetSelection() != index:
+            if first is not None and not on_strip and self.platform != "darwin":
+                # wxMSW gives the new page the focus when it was in the old
+                # one, and a page gives it to the control it last had, which
+                # a screen reader said before the first setting. A page
+                # learns that control from this event, so it's told the
+                # first. GtkNotebook does the same from a record of its own,
+                # so there the focus is taken off first, and then it leaves
+                # the focus alone. A Mac's notebook moves none (with the
+                # event, CI's Mac then lost the focus altogether).
+                page.GetEventHandler().ProcessEvent(wx.ChildFocusEvent(first))
+                if self.platform.startswith("linux"):
+                    gtk_a11y.clear_focus(self)
             self.book.SetSelection(index)
         if on_strip:
             return

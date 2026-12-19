@@ -2305,7 +2305,8 @@ def test_settings_tab_keys_go_into_the_page_or_stay_on_the_strip(frame, monkeypa
     sheet's does, with the page told that setting first so wxMSW's own move
     into the page lands there too; from the tab strip, on Windows and Linux,
     the focus stays on the strip, as Windows' does (#939's decision). A Mac's
-    strip takes no focus, so there it's always the page."""
+    strip takes no focus, so there it's always the page, and its notebook
+    moves none, so its page isn't told."""
     from thechatplace.ui.dialogs import SettingsDialog
     dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options(),
                             clear_recent=lambda: None)
@@ -2330,7 +2331,8 @@ def test_settings_tab_keys_go_into_the_page_or_stay_on_the_strip(frame, monkeypa
             focus["on"] = dialog.all_sessions
             done.clear()
             _tab_key(dialog, wx.WXK_PAGEDOWN, control=False, command=True)  # from Speech
-            assert done == [("told", "reading", first), ("page", 1), ("focus", first)], platform
+            told = [] if platform == "darwin" else [("told", "reading", first)]  # moves none
+            assert done == told + [("page", 1), ("focus", first)], platform
         # From the strip: the new tab, and the focus stays where it is.
         for platform in ("win32", "linux"):
             dialog.platform = platform

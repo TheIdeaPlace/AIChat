@@ -47,20 +47,25 @@ def _ctrl(code, shift=False):
     return event
 
 
+def _strip_shows(dialog) -> int:
+    """The tab Windows' tab strip shows (TCM_GETCURSEL)."""
+    import ctypes
+    return ctypes.windll.user32.SendMessageW(dialog.book.GetHandle(), 0x130B, 0, 0)
+
+
 def _focus_moves(dialog):
     """Every control the focus moves to in ``dialog`` from now on, as
     (control, the tab the strip shows then), from the focus event a control
     sends its dialog. A radio box's buttons, windows of their own, send it
     too. A page told its first control while hidden (``show_page``) isn't a
-    move: nothing hidden has the focus."""
-    import ctypes
+    move: the focus is still elsewhere then."""
     got = []
 
     def moved(event):
-        window = event.GetWindow()
-        if window is not None and window.IsShownOnScreen():
-            strip = ctypes.windll.user32.SendMessageW(dialog.book.GetHandle(), 0x130B, 0, 0)
-            got.append((window, strip))  # TCM_GETCURSEL
+        window, focus = event.GetWindow(), wx.Window.FindFocus()
+        if window is not None and focus is not None and (
+                focus is window or focus.GetParent() is window):
+            got.append((window, _strip_shows(dialog)))
         event.Skip()
     dialog.Bind(wx.EVT_CHILD_FOCUS, moved)
     return got
@@ -103,7 +108,7 @@ def test_a_tab_key_from_inside_a_page_lands_on_the_new_pages_first_setting(setti
     """As a Windows property sheet's Ctrl+Tab: straight to the new page's
     first setting, with no stop on another control first (wxMSW's own move
     into the page went to the control the page last had, #939), and the
-    strip already showing the new tab."""
+    strip then showing the new tab."""
     moves = _focus_moves(settings)
     for event, page in ((_ctrl(wx.WXK_TAB), "reading"),            # Ctrl+Tab
                         (_ctrl(wx.WXK_TAB, shift=True), "speech"),  # Ctrl+Shift+Tab
@@ -124,10 +129,13 @@ def test_a_tab_key_from_inside_a_page_lands_on_the_new_pages_first_setting(setti
         pump(lambda: False, timeout=0.3)
         index = [key for key, _title in SETTINGS_PAGES].index(page)
         assert len(moves) == 1, (page, [type(w).__name__ for w, _ in moves])
-        window, strip = moves[0]
+        window, _strip = moves[0]
         assert window is first or (isinstance(first, wx.RadioBox)
                                    and window.GetParent() in (first, first.GetParent())), page
-        assert strip == index, page
+        # The strip shows the new tab once it's done. (wxMSW moves the focus
+        # into the page a moment before it, and NVDA reads the page's own
+        # name then, "Reading property page", not the strip's.)
+        assert _strip_shows(settings) == index, page
 
 
 @windows_dialogs

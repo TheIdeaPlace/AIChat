@@ -50,10 +50,13 @@ def _asked_from_outside(hwnds):
 
 def _dispatch_until(condition, timeout):
     """Run every Windows message for this thread until ``condition()``.
-    ``pump``'s wx yield left COM's own messages waiting: a page with an
-    accessible object of its own (a property page, #939) answers through COM,
-    whose call to this thread then never arrived, and the asking thread hung
-    in ``AccessibleObjectFromWindow``. The app's event loop runs them."""
+    A page with an accessible object of its own (a property page, #939)
+    answers through COM, whose calls into this thread come as messages to
+    its OleMainThreadWndClass window. In the tests' wx, with no event loop
+    running, ``pump`` left them in the queue (seen in the test VM: 0x400
+    messages to that window, with timers and others, still waiting after
+    5 seconds), so the asking thread hung in ``AccessibleObjectFromWindow``;
+    dispatching them answered it at once. The app's event loop runs them."""
     from ctypes import wintypes
     user32 = ctypes.windll.user32
     message = wintypes.MSG()

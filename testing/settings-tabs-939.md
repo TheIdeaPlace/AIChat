@@ -28,17 +28,22 @@ to Settings' focus, tabs or page names.
 5. **Alt+U on the Speech tab** (Remote Control's key, on the Claude tab): nothing happens and
    nothing is said. Focus stays put.
 6. **Alt+M** (own messages) unchecks the check box, and again checks it.
-7. **Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+Page Down, Ctrl+Page Up, and Ctrl+1 to Ctrl+6** from inside a
-   page: each says only the new tab ("Reading tab selected"; JAWS: "Reading Tab selected"), with
-   no setting from the new page read first. Tab then goes to the page's first setting (NVDA adds
-   "Reading property page").
+7. **Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+Page Down, Ctrl+Page Up, and Ctrl+1 to Ctrl+6** from a
+   setting (or OK or Cancel) go to the new tab's first setting, as in Internet Options. NVDA:
+   "Reading property page, Reading messages grouping, Open full messages… check box checked".
+   JAWS: "Reading messages Open full messages… check box checked". No other setting, and not the
+   old tab, is said first.
+   - **From the tab itself** (Shift+Tab from a page's first setting), the focus stays on the tab:
+     "Reading tab selected" (JAWS: "Reading Tab selected"). Tab then goes into the page.
 8. **Tab round Chats and Claude** from the tab: every setting, OK, Cancel and the tab, in order.
 9. **Saving.** On Speech, Alt+M; on Chats (Ctrl+3), Alt+F, Ctrl+A, type 7, Enter. Open Settings
    again: own messages is not checked, and Recent folders reads 7, so the keys reached the boxes.
-10. **Lists** (main window): Ctrl+Tab goes to the next kind of list ("Auto Approvals") without
-    stopping on the filter. Covered by the NVDA CI job's steps.
+10. **Lists** (Tools, Subagents on a chat with subagents): Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+Page
+    Down and Ctrl+3 each land on the new kind's list, which names the kind ("List: Auto Approvals
+    (0): list"), with no stop on its filter. They do so from the Kinds list and "Show items from"
+    too.
 
-## Results, 2026-12-18 (PR #939's final code)
+## Results, 2026-12-19 (tab keys into the page; other steps from 2026-12-18)
 
 | Step | NVDA | JAWS |
 | --- | --- | --- |
@@ -48,17 +53,21 @@ to Settings' focus, tabs or page names.
 | 4 Arrows | Passed | Passed |
 | 5 Alt+U on Speech | Passed, silent | Passed, silent |
 | 6 Alt+M | Passed | Passed |
-| 7 Tab keys | Passed, tab only | Passed, tab only |
+| 7 Tab keys | Passed, page name and first setting | Passed, first setting (no page name) |
 | 8 Chats and Claude | Passed | Passed |
 | 9 Saving | Passed | Keys passed (7 saved, own messages unchecked); speech not read, JAWS's 40 minutes ran out first |
-| 10 Lists | Passed (NVDA CI job) | Not run |
+| 10 Lists | Passed | Passed; the first Ctrl+Tab said "List: Auto Approvals" twice |
 
 ## Compared with Internet Options
 
 - **Opening.** NVDA says "property page" and its name in both. JAWS names neither page on opening.
-- **Ctrl+Tab.** In Internet Options the focus goes into the new page, and NVDA says "Security
-  property page" and its first control; JAWS says "Security Page" and the control. Settings leaves
-  the focus on the tab ("Reading tab selected"), and Tab goes into the page. This is a question for
-  review, not a bug.
+- **Ctrl+Tab from a control.** Both go into the new page. NVDA says "Security property page",
+  the page's text and the first control in Internet Options, and "Reading property page" and the
+  first setting in Settings. From Cancel, NVDA also says "tab control" first in Settings (the pages
+  are inside the tab control there), which it doesn't in Internet Options. JAWS says "Security
+  Page" and the page's text in Internet Options, but no page name in Settings, only the setting.
+- **Ctrl+Tab from the tab strip.** Both stay on the strip and say the new tab ("Security Tab",
+  "Reading Tab selected").
+- **Ctrl+1 to Ctrl+6** are Settings' own; Internet Options has none.
 - **Labels that wrap** (Remote Control's check box on Claude) are read with their line breaks, as
   before the tabs.

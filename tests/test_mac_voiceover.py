@@ -304,7 +304,7 @@ def test_settings_tab_keys_land_on_each_tabs_first_setting(active, tmp_path, mon
     # Cmd+Shift+] round every tab of Settings (#939): a Mac's tab strip takes
     # no focus, so each lands on its tab's first setting, which VoiceOver
     # reads, never on nothing or a control on a tab that's hidden. Every
-    # tab is checked: a tab with no control to land on is a failure too.
+    # tab is checked.
     from thechatplace import speech
     from thechatplace.ui import mac_a11y
     from thechatplace.ui.dialogs import SETTINGS_PAGES, SettingsDialog
@@ -315,7 +315,7 @@ def test_settings_tab_keys_land_on_each_tabs_first_setting(active, tmp_path, mon
     try:
         _activate(owner)
         _activate(dialog)
-        problems, landed = [], 0
+        problems, checked = [], 0
         for step in range(len(SETTINGS_PAGES)):
             before = mac_a11y.focused_element()
             event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
@@ -327,7 +327,17 @@ def test_settings_tab_keys_land_on_each_tabs_first_setting(active, tmp_path, mon
             first = dialog._first_control(page)
             tab = dialog.current_page()
             if first is None:
-                problems.append(f"{tab}: no control to land on")
+                # Nothing on the tab takes the focus here (keyboard access
+                # to controls off, as on CI's Mac): it mustn't stay on a tab
+                # that's hidden.
+                fake_env.pump(lambda: False, timeout=0.5)
+                focus = wx.Window.FindFocus()
+                on = focus
+                while on is not None and on not in dialog.pages.values():
+                    on = on.GetParent()
+                if on is not None and on is not page:
+                    problems.append(f"{tab}: focus left on {_describe(focus)}, on a hidden tab")
+                checked += 1
                 continue
             if not fake_env.pump(lambda: _focus_is(first), timeout=2):
                 focus = wx.Window.FindFocus()
@@ -335,12 +345,12 @@ def test_settings_tab_keys_land_on_each_tabs_first_setting(active, tmp_path, mon
                                 f"{_describe(focus) if focus else 'nothing'}, not {_describe(first)}")
                 continue
             problem = _problem(_landed(before and before["id"]))
-            landed += 1
+            checked += 1
             if problem:
                 problems.append(f"{tab}: {problem}")
         assert dialog.current_page() == "speech"  # round to the first again
         assert problems == []
-        assert landed == len(SETTINGS_PAGES)  # every tab checked, none passed over
+        assert checked == len(SETTINGS_PAGES)  # every tab checked, none passed over
     finally:
         dialog.Destroy()
         owner.Destroy()

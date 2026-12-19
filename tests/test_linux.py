@@ -596,3 +596,28 @@ def test_no_event_being_handled_is_no_activation():
     pytest.importorskip("wx")
     from thechatplace.ui import gtk_a11y
     assert gtk_a11y.activated_by() is None
+
+
+@atk
+def test_settings_check_boxes_after_a_group_keep_their_own_label(app):
+    """wxGTK makes a group box's or radio box's label the label of the
+    control after it, and Orca read that instead of the control's name:
+    "Reading messages check box" for Open full messages as a formatted page,
+    and "Announcements, Announce when..." (#939). Settings takes them away
+    at idle; none is left once it has shown."""
+    import wx
+    from thechatplace.ui.dialogs import SettingsDialog
+    owner = wx.Frame(None)
+    dialog = SettingsDialog(owner, speech.SpeechSettings(), speech.default_options(),
+                            clear_recent=lambda: None)
+    try:
+        dialog.Show()
+        for _ in range(25):
+            wx.GetApp().ProcessPendingEvents()
+            wx.WakeUpIdle()
+            wx.YieldIfNeeded()
+        assert gtk_a11y.forget_labels(dialog.formatted) == 0
+        assert gtk_a11y.forget_labels(dialog.all_sessions) == 0
+    finally:
+        dialog.Destroy()
+        owner.Destroy()
