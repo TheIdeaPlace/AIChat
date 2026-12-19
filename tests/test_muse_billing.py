@@ -57,16 +57,63 @@ def test_a_send_is_refused_when_the_account_cant_be_confirmed(owned, answer):
     assert "turn/start" not in methods(owned)
 
 
-@pytest.mark.parametrize("answer", [account("accountLogin"), account("loggedOut", required=False)])
-def test_a_sign_in_or_a_service_needing_none_sends(owned, answer):
-    """Signed in, or a configured service that needs no sign-in (no key):
-    the send goes, after the check."""
+def test_your_sign_in_sends(owned):
     own = record(owned)
-    owned.execution.account = answer
     owned.execution.messages.clear()
     owned.send(own, "Synthetic question")
     sent = methods(owned)
     assert sent.index("account/read") < sent.index("turn/start")
+
+
+@pytest.mark.parametrize("required,said", [
+    (True, "isn't signed in"),
+    # A service set up to need no sign-in: The Chat Place can't see what it
+    # bills, so it isn't sent on either.
+    (False, "doesn't use your Muse Code sign-in"),
+])
+def test_anything_but_your_sign_in_is_refused(owned, required, said):
+    own = record(owned)
+    owned.execution.account = account("loggedOut", required=required)
+    owned.execution.messages.clear()
+    with pytest.raises(MuseHistoryError, match=said) as refused:
+        owned.send(own, "Synthetic question")
+    assert "Nothing was sent" in str(refused.value)
+    assert "turn/start" not in methods(owned)
+
+
+@pytest.mark.parametrize("action", ["send", "steer", "compact"])
+def test_the_check_doesnt_hold_up_the_other_chats(owned, action):
+    """It's asked outside the lock every Muse Code chat shares, as Muse Code's
+    other requests are: a slow answer holds up only this chat (#701)."""
+    import threading
+    own = record(owned)
+    if action == "steer":
+        owned.send(own, "Synthetic question")
+    held = []
+    answer = owned.execution.request
+
+    def request(method, params, *, limit=None):
+        if method == "account/read":
+            free = []
+
+            def try_the_lock():  # as another chat would
+                got = owned._lock.acquire(timeout=0.5)
+                if got:
+                    owned._lock.release()
+                free.append(got)
+            probe = threading.Thread(target=try_the_lock)
+            probe.start()
+            probe.join()
+            held.append(not free[0])
+        return answer(method, params, limit=limit)
+    owned.execution.request = request
+    if action == "send":
+        owned.send(own, "Synthetic question")
+    elif action == "steer":
+        owned.steer(own, "Synthetic steer")
+    else:
+        owned.compact(own)
+    assert held == [False]
 
 
 def test_each_send_is_checked_so_a_key_added_later_is_caught(owned):

@@ -831,9 +831,10 @@ class MuseBillingRefused(MuseHistoryError):
 #: META_API_KEY out of the environment it starts Muse Code with, so "envKey"
 #: means one Muse Code found some other way: refused all the same.
 _KEY_ACCOUNTS = {"apiKey": "a stored API key", "envKey": "an API key from its environment"}
-#: States that bill no key: your sign-in, or none (a service set up to need
-#: no sign-in; signed out, Muse Code refuses the turn itself).
-_SIGN_IN_ACCOUNTS = ("accountLogin", "loggedOut")
+#: The one state a chat sends on: your browser sign-in. Signed out, Muse
+#: Code may be set up for a service that needs no sign-in, whose bill The
+#: Chat Place can't see, so that's refused too.
+_SIGN_IN_ACCOUNT = "accountLogin"
 
 
 class MuseSaveError(MuseHistoryError):
@@ -863,6 +864,9 @@ def _starts_turn(method):
         self._check(record)
         with self._chat(record.cli_session_id, "turn"):
             self.prepare(record, sending=True)
+            # Each one runs the model: billed to your sign-in, or not done.
+            # Before the shared lock, holding only this chat's (#701).
+            self.check_billing()
             return method(self, record, *args, **kwargs)
     return run
 
@@ -1163,8 +1167,10 @@ class MuseOwnedChats:
         bill your sign-in (#701, Kelly's review). Muse Code bills a stored API
         key ahead of it, so the sign-in alone doesn't say. Asked each time, on
         the connection the request goes on: a key added since is caught, and
-        it costs one short read. Anything but a known sign-in state, or no
-        answer, is refused too: a bill can't be taken back."""
+        it costs one short read. Anything but your sign-in, or no answer, is
+        refused too: a bill can't be taken back. Asked outside the shared
+        lock (by _starts_turn, and Ask Aside), as Muse Code's other requests
+        are, so a slow answer holds up only this chat."""
         try:
             account = self.execution.request("account/read", {})
         except MuseRequestError:
@@ -1175,7 +1181,16 @@ class MuseOwnedChats:
                 f"Muse Code is set to use {_KEY_ACCOUNTS[state]}, which it would bill instead "
                 "of your Muse Code sign-in. Nothing was sent. The Chat Place sends only on "
                 "your sign-in: remove the key in Muse Code, then try again.")
-        if state not in _SIGN_IN_ACCOUNTS:
+        if state == "loggedOut" and isinstance(account, dict):
+            if account.get("credentialRequired") is False:
+                raise MuseBillingRefused(
+                    "Muse Code is set up for a service that doesn't use your Muse Code sign-in, "
+                    "and The Chat Place can't tell what that service charges. Nothing was sent. "
+                    "Muse Code chats here send only on your Muse Code sign-in.")
+            raise MuseBillingRefused(
+                "Muse Code isn't signed in. Nothing was sent. Choose Tools, Sign In, Muse Code "
+                "to sign in, then try again.")
+        if state != _SIGN_IN_ACCOUNT:
             raise MuseBillingRefused(
                 "Muse Code couldn't confirm which account it would bill. Nothing was sent. "
                 "Choose Tools, Sign In, Muse Code to check its sign-in, then try again.")
@@ -1187,7 +1202,6 @@ class MuseOwnedChats:
             self._require_available()
             if not isinstance(text, str) or not text.strip():
                 raise MuseHistoryError("There is no message to send.")
-            self.check_billing()
             key = idempotency_key or _command_id()
             if not _valid_command(key):
                 raise MuseHistoryError("The turn's idempotency key must be a UUIDv7 command identity.")
@@ -1274,7 +1288,6 @@ class MuseOwnedChats:
             self._require_available()
             if not isinstance(text, str) or not text.strip():
                 raise MuseHistoryError("There is no message to send.")
-            self.check_billing()
             result = self._read(record)
             # Checked again here, on what the steer goes into (#701).
             self._policy(self._session(result, record.cli_session_id), self._wanted(record))
@@ -1410,8 +1423,6 @@ class MuseOwnedChats:
         with self._lock:
             self._check(record)
             self._require_available()
-            # A compaction runs the model, so it's billed like a turn (#701).
-            self.check_billing()
             result = self._read(record)
             # Checked again here, on what the compaction starts from (#701).
             self._policy(self._session(result, record.cli_session_id), self._wanted(record))

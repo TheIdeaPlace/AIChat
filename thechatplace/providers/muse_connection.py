@@ -519,7 +519,7 @@ class ExecutionConnection(HistoryConnection):
         # Compacting a chat started here, asked for with /compact (#701).
         "session/compact",
         # Which account a request would bill: read before each one that runs
-        # the model, so a stored API key is refused first (#701).
+        # the model, so anything but your sign-in is refused first (#701).
         "account/read",
         # A chat's raw log, read-only (rawLog): its tool calls from before a
         # compaction (#701).
