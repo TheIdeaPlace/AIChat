@@ -144,7 +144,7 @@ natively.
    question 3.)
 5. **When the key's target is hidden or disabled in this state,** the key is still the window's: it
    says in one line why there's nothing there and leaves focus where it is, as Alt+Y already does
-   (#794). For example: "No chat is open." or "This chat has no reply box: it can't be replied to
+   (#794). For example: "No session loaded." or "This chat has no reply box: it can't be replied to
    here. Ctrl+3 goes to About replying…" It never falls through to a list's type-ahead or the menu
    bar.
 6. **A letter that isn't one of the window's** is left alone: it goes on to the menus (F, S, C, V,
@@ -181,12 +181,12 @@ No key moves. The letters stay as they are; what changes is what they do and whe
 |---|---|---|---|
 | Alt+L | Session list | Focus to the list, on the open chat's row, selected (Express's row in Express); else the row you were on (#830) | always there |
 | Alt+M | Messages | Focus to the messages list, on its selected row | always there |
-| Alt+Y | Your message | Focus to the reply box | Read-only or kept chat: "This chat has no reply box…" (#794). No chat or Express: "No chat is open." Focus stays |
-| Alt+D | Send | Sends, as Ctrl+Enter; focus stays (in the reply box, you stay there) | "No chat is open." / the read-only line |
-| Alt+P | Stop | Stops the running turn, as Ctrl+Period; focus stays. Nothing running: "Nothing is running." | "No chat is open." / the read-only line |
-| Alt+O | Commands | Opens the command and skill picker; focus returns where you were | the read-only line / "No chat is open." / the provider's own "isn't available" line |
-| Alt+I | Attach Files (own chat) or Open in Claude (read-only desktop chat) | Opens the file dialog, or the desktop app; focus returns where you were | The capability's existing line ("Attachments are for…"), or a new one-line reason for Open in Claude (wording to agree) |
-| Alt+E | Continue Here | Opens Continue Here; focus returns where you were | A new one-line reason, such as "This chat can't be continued here." (wording to agree; the button shows only when the backend can fork) |
+| Alt+Y | Your message | Focus to the reply box | Read-only or kept chat: "This chat has no reply box…" (#794). No chat: "No session loaded.", the app's existing words (#933). Express: "Express has no reply box. Press R on a chat in Express to reply to it." Focus stays |
+| Alt+D | Send | Sends, as Ctrl+Enter; focus stays (in the reply box, you stay there) | "No session loaded." / the read-only line |
+| Alt+P | Stop | Stops the running turn, as Ctrl+Period; focus stays. Nothing running: "Nothing is running." | "No session loaded." / the read-only line |
+| Alt+O | Commands | Opens the command and skill picker; focus returns where you were | the read-only line / "No session loaded." / the provider's own "isn't available" line |
+| Alt+I | Attach Files (own chat) or Open in Claude (read-only desktop chat) | Opens the file dialog (cancelled: focus returns where you were; files attached: the reply box, with them), or opens the open chat in the desktop app | "Open in Claude isn't available for this chat." (as built in #933) |
+| Alt+E | Continue Here | Opens Continue Here for the open chat; focus returns where you were | "Continue Here isn't available for this chat." (as built in #933) |
 | Alt+A | Show tool activity | Toggles it in place and says "Tool activity shown in <chat>." or "…hidden in <chat>.", as Ctrl+T (#812) | No chat or Express: "No session loaded. Show Tool Activity is set for each session.", the box untouched, focus stays |
 | Alt+N | New Session | Opens New Session; focus returns where you were if it's cancelled | always there |
 | Alt+R | Refresh | Refreshes, as F5; focus stays | always there |
@@ -317,7 +317,7 @@ Add or update, after the existing "Alt+M from the message box" steps:
 - Alt+P with nothing running: expect "Nothing is running"; refuse "Stop button".
 - Load a read-only chat, Alt+Y from the session list: expect "no reply box".
 - With no chat open (Escape to the session list after unloading, or the start): Alt+Y, expect
-  "No chat is open".
+  "No session loaded".
 
 ### VM key walks (Windows, JAWS and NVDA, vmtest and sr-test)
 
@@ -351,4 +351,41 @@ Recorded on #795, 2026-12-17. Each went the way the note recommended.
 4. **A key for the status bar: none.** Ctrl+9 and F6 go there, and every window key works from it.
 5. **A key whose control isn't there: one line saying why, and focus stays,** as Alt+Y has since
    #794. (Not chosen: a beep on Windows and nothing on Linux.)
+
+## 7. After the key walk (#933)
+
+The walk under JAWS and NVDA found three things, each fixed on the same PR.
+
+- **Alt+D left you in the reply box.** It now leaves the focus where it was, as decision 3 says.
+  Ctrl+Enter still ends in the reply box.
+- **NVDA read the open chat's row twice after Alt+L** (6 of 6 from outside the list). Measured with
+  a WinEvent log in the test VM: a Windows list box reports focus on a row it selects even when it
+  doesn't have the focus, and reports focus on the list and its caret row when it gets it. The
+  orders tried, NVDA's reads of each Alt+L:
+
+  | Order | Read |
+  |---|---|
+  | Select, then focus at once | the row twice, every time |
+  | Select, then focus after a CallAfter | the row twice, every time |
+  | Focus, then select | once, but the row you were on first, now and then (3 of 9 in one run) |
+  | Select, then focus 150 ms later | once, every time (9 of 9, then 12 of 12 under NVDA and under JAWS) |
+
+  The last is what ships (`_focus_open_row`). A key pressed in those 150 ms acts where you were,
+  and the focus then stays there for it. This is the third change to the order of select and focus
+  on this path, and it rests on timing. A design that doesn't is for the list control's migration
+  (#876): a list that raises its own focus and selection events can raise one focus event on the
+  right row, with no delay.
+- **JAWS read the session list's row before landing back on the status bar** after Escape in the
+  file picker opened from there. wx gives the focus back on activation only to controls in its
+  panels, so it went to the panel's last control first. The app now gives it back to the status
+  bar part itself, only when nothing else in the window has the focus, and keeps it while a dialog
+  is open in front. Activated while Windows' file picker is still open, the window counts as
+  disabled (Windows disables it without wx knowing), and the picker is brought forward, as #103
+  does for other dialogs. Cancelled, the picker gives the focus back to where you were if that can
+  still take it, else the reply box, else the session list.
+- **Still open: picking a file from the status bar.** The picker gives the window back before it's
+  known where the focus goes, so the status bar part gets it, then the reply box; JAWS read the
+  status bar's text before the reply box 1 time in 2 (NVDA didn't). Tried and dropped: giving
+  nothing the focus as the picker closes, for `on_attach_files` to place it after. JAWS then read
+  the messages and the session list twice after Escape, and still read the status bar 1 time in 2.
 

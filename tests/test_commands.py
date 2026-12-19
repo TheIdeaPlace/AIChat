@@ -1,7 +1,7 @@
 """The menu commands, checked without wx (#575, #635)."""
 import re
 
-from thechatplace import commands
+from thechatplace import commands, window_keys
 from thechatplace.commands import Command, Menu, access_key, menu_label
 
 
@@ -238,10 +238,10 @@ def test_every_item_has_an_access_key():
 
 #: Access keys of controls always in the main window, or on one of the reply
 #: areas (Your message, Send, Stop, Commands, Attach Files; Open in Claude,
-#: Continue Here).
-#: A visible control's key wins over the menu bar's (#575), so no menu may
-#: share one. tests/test_ui_menus.py checks this list against the window.
-WINDOW_ACCESS_KEYS = set("lmydpoinera")
+#: Continue Here): window_keys' table, which the window takes itself (#795).
+#: No menu may share one (#575). tests/test_ui_menus.py checks this list
+#: against the window.
+WINDOW_ACCESS_KEYS = set(window_keys.LETTERS)
 
 
 def test_no_menu_shares_a_letter_with_a_control_in_the_window():

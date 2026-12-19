@@ -362,7 +362,6 @@ def test_the_default_button_look_is_read_from_windows(frame):
 def test_the_default_button_look_is_never_there_off_windows(monkeypatch):
     monkeypatch.setattr(sys, "platform", "linux")
     assert platform_paths.has_default_button_look(1234) is False
-    assert platform_paths.press_access_key(1, 2, "l", 0) is False
 
 
 # -- what a read-only box reports ---------------------------------------------------------------

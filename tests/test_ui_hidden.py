@@ -13074,12 +13074,11 @@ def test_alt_y_and_ctrl_enter_in_a_chat_with_no_reply_box_say_so(frame, env, mon
     _key(frame, monkeypatch, frame.chat_list, wx.WXK_RETURN, ctrl=True)
     assert env["feedback"] == [said, said]
     _key_up(frame, frame.chat_list)
-    # Other keys on Enter and Y aren't taken: Steer's, Send and Save's,
-    # Alt+Shift+Y and Ctrl+Alt+Y (AltGr).
+    # Other keys on Enter and Y aren't taken: Steer's, Send and Save's, and
+    # Ctrl+Alt+Y (AltGr). (Alt+Shift+Y is Alt+Y on Windows: test_window_keys.py.)
     env["feedback"].clear()
     _key(frame, monkeypatch, frame.chat_list, wx.WXK_RETURN, ctrl=True, alt=True)
     _key(frame, monkeypatch, frame.chat_list, wx.WXK_RETURN, ctrl=True, shift=True)
-    _key(frame, monkeypatch, frame.chat_list, ord("Y"), alt=True, shift=True)
     _key(frame, monkeypatch, frame.chat_list, ord("Y"), alt=True, ctrl=True)
     assert said not in env["feedback"]
     # Not from the session list, whose row may be another chat.
