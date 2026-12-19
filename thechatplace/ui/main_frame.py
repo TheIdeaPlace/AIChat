@@ -1019,6 +1019,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         #: The status bar part that had the focus when the window last lost
         #: it, to go back to when it's active again (_on_activate).
         self._status_focus = None
+        #: Alt+L's focus still to come on Windows (_focus_open_row), and the
+        #: letter that asked for it.
+        self._alt_l_pending = None
+        self._alt_l_letter = None
         for listing in (self.session_list, self.chat_list):
             listing.Bind(wx.EVT_KEY_UP, self._on_list_key_up)
 
@@ -4913,7 +4917,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             focus = wx.Window.FindFocus()
             if windows and self.status_parts.contains(focus):
                 self._status_focus = focus
-            elif focus is not None:
+            elif focus is not None and self.IsEnabled():
+                # Kept while disabled: bringing a dialog forward (#103)
+                # deactivates the window with the focus wx gave the panel.
                 self._status_focus = None
             return
         part = self._status_focus
@@ -10784,6 +10790,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         ctrl = event.ControlDown()
         in_session = focus is not None and focus is not self.session_list and \
             self._is_in_session_view(focus)
+        self._alt_l_key_meanwhile(event)  # first: any key may act on where you are
         # Go to Express goes one way and then the other, so a key held a
         # moment too long would flip to and fro (#824). Taken here, before
         # the menu's accelerator; a Mac's menu bar takes it before this.
@@ -11061,6 +11068,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         control = getattr(self, entry.control)
         if entry.kind == window_keys.FOCUS:
             if control is self.session_list:
+                self._alt_l_letter = letter
                 self._focus_open_row()
             elif control is self.chat_list:
                 self.focus_messages()
@@ -11161,21 +11169,48 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         a few milliseconds, and NVDA read the old row too, now and then.
         With the selection's reports handled before the list has the focus,
         they're passed over, and the focus is reported on the right row
-        once: read once every time. Keys pressed in that moment still go
-        where you were. The focus doesn't move if something else moved it
-        meanwhile. On Linux GTK's cursor goes first, as _select_open_row
-        says, and Orca reads the row once."""
+        once: read once every time.
+
+        In that moment the focus is still where you were. Another key
+        pressed then wins: the focus stays for it (_alt_l_key_meanwhile),
+        so Alt+M straight after isn't undone, nor an arrow key followed by a
+        jump. Alt+L again leaves the first one's to come, rather than focus
+        at once, which would be read twice. Nor does the focus move if it's
+        gone anywhere else meanwhile: another window, a dialog (native ones
+        leave wx no focus), or a disabled window. On Linux GTK's cursor goes
+        first, as _select_open_row says, and Orca reads the row once."""
+        if self._alt_l_pending is not None:
+            return  # Alt+L again: the focus is on its way
         was = wx.Window.FindFocus()
         if not self._select_open_row() or was is self.session_list or gtk_a11y.IS_LINUX:
             self.focus_sessions()
             return
+        state = {}
 
         def arrive():
-            # Not if something else has moved the focus since.
-            if wx.Window.FindFocus() in (was, None):
+            state["done"] = True
+            self._alt_l_pending = None
+            if self.IsEnabled() and wx.Window.FindFocus() is was:
                 self.focus_sessions()
 
-        self._later(self.ALT_L_FOCUS_DELAY_MS, arrive)
+        timer = self._later(self.ALT_L_FOCUS_DELAY_MS, arrive)
+        if not state.get("done"):  # a stand-in that calls at once has
+            self._alt_l_pending = timer
+
+    def _alt_l_key_meanwhile(self, event: wx.KeyEvent) -> None:
+        """A key pressed while Alt+L's focus is still to come
+        (_focus_open_row): it stays where it is, for this key. Not a
+        modifier on its own (Alt, as Alt+L is let go), nor Alt+L again."""
+        pending = self._alt_l_pending
+        if pending is None or event.GetKeyCode() in _MODIFIER_KEYS:
+            return
+        if self._alt_l_letter is not None and window_keys.letter_for(
+                event.GetKeyCode(), event.AltDown(), event.ControlDown(),
+                event.ShiftDown(), wx.Platform == "__WXMSW__") == self._alt_l_letter:
+            return
+        self._alt_l_pending = None
+        pending.Stop()
+        self._delayed.discard(pending)
 
     #: How long after selecting the open chat's row Alt+L moves the focus to
     #: the session list on Windows (_focus_open_row).
@@ -11386,6 +11421,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             state["timer"] = timer
             self._delayed.add(timer)
         return timer
+
+
+#: Keys that are only modifiers, which don't count as another key pressed
+#: (MainFrame._alt_l_key_meanwhile).
+_MODIFIER_KEYS = frozenset((wx.WXK_ALT, wx.WXK_SHIFT, wx.WXK_CONTROL, wx.WXK_RAW_CONTROL,
+                            wx.WXK_WINDOWS_LEFT, wx.WXK_WINDOWS_RIGHT))
 
 
 def _active_top_level() -> Optional[wx.Window]:

@@ -225,8 +225,12 @@ def test_in_express_alt_m_is_its_list_and_alt_y_says_where_to_reply(frame, env, 
     assert alt(frame, monkeypatch, frame.chat_list, "l")
     express_row = frame._list_keys.index(EXPRESS_KEY)
     assert frame.session_list.GetSelection() == express_row
-    assert seen in ([("row", express_row), ("focus", frame.session_list)],
-                    [("focus", frame.session_list)] if wx.Platform == "__WXGTK__" else None), seen
+    selected_then_focused = [("row", express_row), ("focus", frame.session_list)]
+    if wx.Platform == "__WXGTK__":
+        # GTK's cursor may have selected it already, leaving wx nothing to.
+        assert seen in (selected_then_focused, [("focus", frame.session_list)]), seen
+    else:
+        assert seen == selected_then_focused, seen
 
 
 @windows_and_linux
@@ -429,6 +433,73 @@ def test_alt_l_leaves_the_focus_if_it_moved_meanwhile(frame, env, monkeypatch, s
     assert seen == [("row", row), ("focus", frame.session_list)]
 
 
+class Pending:
+    """A stand-in for ``_later``'s timer, run only when the test says."""
+
+    def __init__(self, call):
+        self.call = call
+        self.stopped = False
+
+    def Stop(self):
+        self.stopped = True
+
+
+@pytest.mark.skipif(wx.Platform != "__WXMSW__", reason="the delay is Windows'")
+def test_a_key_pressed_before_alt_ls_focus_arrives_wins(frame, env, monkeypatch, seen):
+    """#933's review: in the moment before Alt+L's focus arrives, another key
+    acts where you are; the focus then mustn't jump away from under it, as
+    Alt+M straight after (which leaves the focus in the messages) found."""
+    row = open_chat(frame, "Hub probe")
+    pending = []
+
+    def later(_ms, call, *_a):
+        pending.append(Pending(call))
+        return pending[-1]
+
+    monkeypatch.setattr(frame, "_later", later)
+    for place, key in ((frame.chat_list, "m"), (frame.reply_text, wx.WXK_DOWN),
+                       (frame.reply_text, ord("X"))):
+        away(frame, seen, row)
+        pending.clear()
+        assert alt(frame, monkeypatch, place, "l")
+        alt_l = pending[0]
+        # Alt on its own (Alt+L let go of, or pressed again) isn't another key.
+        _key(frame, monkeypatch, place, wx.WXK_ALT, alt=True)
+        assert not alt_l.stopped and frame._alt_l_pending is alt_l
+        if key == "m":
+            assert alt(frame, monkeypatch, place, "m")
+        else:
+            _key(frame, monkeypatch, place, key)
+        assert alt_l.stopped and frame._alt_l_pending is None, key
+        assert ("focus", frame.session_list) not in seen, key
+    # Alt+L again before it arrives: not focused at once (read twice), nor
+    # selected again; the first one's focus comes as it would have.
+    away(frame, seen, row)
+    pending.clear()
+    assert alt(frame, monkeypatch, frame.reply_text, "l")
+    assert alt(frame, monkeypatch, frame.reply_text, "l")
+    assert seen == [("row", row)] and len(pending) == 1 and not pending[0].stopped
+    pending[0].call()
+    assert seen == [("row", row), ("focus", frame.session_list)]
+    assert frame._alt_l_pending is None
+    # The window disabled behind a dialog meanwhile: the focus stays put.
+    away(frame, seen, row)
+    pending.clear()
+    assert alt(frame, monkeypatch, frame.reply_text, "l")
+    monkeypatch.setattr(frame, "IsEnabled", lambda: False)
+    pending[0].call()
+    assert seen == [("row", row)]
+    # Gone to another window or a native dialog: wx has no focus, so it
+    # isn't where it was, and the focus stays put.
+    monkeypatch.setattr(frame, "IsEnabled", lambda: True)
+    away(frame, seen, row)
+    pending.clear()
+    assert alt(frame, monkeypatch, frame.reply_text, "l")
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: None))
+    pending[0].call()
+    assert seen == [("row", row)]
+
+
 @windows_and_linux
 def test_alt_l_in_a_read_only_chat_too(frame, env, monkeypatch, seen, later):
     row = open_chat(frame, "Blocked one")
@@ -521,6 +592,11 @@ def test_back_in_the_window_the_status_bar_part_has_the_focus_again(frame, env, 
     # kept for when the dialog closes.
     monkeypatch.setattr(frame, "IsEnabled", lambda: False)
     assert away_and_back(frame.status_text) and seen == []
+    # Bringing the dialog forward deactivates the window again, with the
+    # focus wx gave the panel's last control: the part is still kept.
+    focus["now"] = frame.session_list
+    assert activate(frame, False)
+    focus["now"] = None
     monkeypatch.setattr(frame, "IsEnabled", lambda: True)
     assert not activate(frame, True)
     assert seen == [("focus", frame.status_text)]

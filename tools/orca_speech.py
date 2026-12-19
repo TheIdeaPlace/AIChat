@@ -256,7 +256,7 @@ STEPS = [
     Step("the status bar once more", ["ctrl+9"], expect=["Message list columns saved"],
          refuse=["Your message"]),
     Step("Alt+L from the status bar, the open chat's row", ["alt+l"], expect=["Visual probe"],
-         refuse=["scroll pane"]),
+         refuse=["Fix the flaky upload test", "scroll pane"]),
     # Show tool activity changes in place, as Ctrl+T does (#812): the check
     # box isn't focused, and the arrow keys still move in the messages.
     Step("back in the messages for Alt+A", ["ctrl+2"], expect=["Messages in Visual probe"]),
