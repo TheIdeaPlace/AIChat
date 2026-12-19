@@ -379,11 +379,13 @@ The walk under JAWS and NVDA found three things, each fixed on the same PR.
   file picker opened from there. wx gives the focus back on activation only to controls in its
   panels, so it went to the panel's last control first. The app now gives it back to the status
   bar part itself, only when nothing else in the window has the focus, and keeps it while a dialog
-  is open in front. Windows' file picker is different: it gives the window back before it's known
-  where the focus goes (where you were, or the reply box with the files). Giving it to the part
-  then had JAWS read the status bar before the reply box after a file was picked, once in two. So
-  nothing is given the focus as the picker closes; `on_attach_files` places it after, on whatever
-  can still take it (else the reply box, else the session list). Activated while the picker is
-  still open, the window counts as disabled (Windows disables it without wx knowing), and the
-  picker is brought forward, as #103 does for other dialogs.
+  is open in front. Activated while Windows' file picker is still open, the window counts as
+  disabled (Windows disables it without wx knowing), and the picker is brought forward, as #103
+  does for other dialogs. Cancelled, the picker gives the focus back to where you were if that can
+  still take it, else the reply box, else the session list.
+- **Still open: picking a file from the status bar.** The picker gives the window back before it's
+  known where the focus goes, so the status bar part gets it, then the reply box; JAWS read the
+  status bar's text before the reply box 1 time in 2 (NVDA didn't). Tried and dropped: giving
+  nothing the focus as the picker closes, for `on_attach_files` to place it after. JAWS then read
+  the messages and the session list twice after Escape, and still read the status bar 1 time in 2.
 
