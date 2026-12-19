@@ -187,11 +187,16 @@ won't help. Discovery says an outage again when its reason changes (a
 timeout, then the unchecked build), and the Muse Code view gives the
 reason and Help, Check for Updates instead of F5 and Sign In.
 
-A connected host keeps its first catalog, so `MuseProvider.collect()` rotates
-the host (`refresh_catalog()`) before each `session/list`: a conversation saved
-by another process while the host is open would otherwise stay invisible until
-restart. The rotation waits for any in-flight history read before closing the
-old host.
+On 1.4.20 a connected host kept its first catalog: a conversation saved by
+another process while the host was open stayed invisible until restart. So
+`MuseProvider.collect()` asks for a rotation (`refresh_catalog()`) before each
+`session/list`, and the rotation waits for any in-flight history read before
+closing the old host. Checked again on 2026-12-19: a running host lists a chat
+another process made without a restart, at once on 1.5.0 and after about
+five seconds on 1.4.28, while a fresh host's first list takes about half a
+minute for 130 chats. So from 1.4.28 (`LISTS_NEW_CHATS`, read from the
+handshake's version) the host is kept running; an older or unnamed build is
+rotated at most every five minutes (`CATALOG_SECONDS`), not on every pass.
 
 Native verification on 2026-11-13 succeeded while signed out: session/list
 returned an empty catalog, and session/read for a nonexistent valid synthetic

@@ -468,6 +468,7 @@ def test_discovery_refreshes_host_catalog_after_external_session_creation(host):
         built.append(child)
         return HistoryConnection(executable, start=lambda ignored: child, initialize=False)
     provider = MuseProvider(connection=ManagedMuseConnection("fake", factory=factory))
+    provider.connection.CATALOG_SECONDS = 0  # a build that doesn't say it lists new chats itself
     try:
         assert provider.collect().sessions == []
         saved_sessions.append(session())
@@ -482,6 +483,7 @@ def test_catalog_refresh_waits_for_active_read_instead_of_interrupting_it(host):
     host.answer = lambda message: None
     managed = ManagedMuseConnection("fake", factory=lambda exe:
         HistoryConnection(exe, start=lambda ignored: host, initialize=False))
+    managed.CATALOG_SECONDS = 0  # an older build: it is restarted
     results, errors = [], []
     refreshed = threading.Event()
     def read():
@@ -518,6 +520,7 @@ def test_close_interrupts_active_read_and_queued_catalog_refresh(host):
     host.answer = lambda message: None
     managed = ManagedMuseConnection("fake", factory=lambda exe:
         HistoryConnection(exe, start=lambda ignored: host, initialize=False))
+    managed.CATALOG_SECONDS = 0  # an older build: it is restarted
     errors = []
     def run(action):
         try:
@@ -690,6 +693,7 @@ def test_managed_requests_go_side_by_side_and_a_catalog_refresh_waits_for_them(h
     later = _Later(host, {"session/resume": .5}, {"session": {}})
     managed = ManagedMuseExecution("fake", factory=lambda exe: ExecutionConnection(
         exe, start=lambda ignored: host, initialize=False))
+    managed.CATALOG_SECONDS = 0  # an older build: it is restarted
     try:
         managed.request("session/read", {})  # starts the host
         slow = threading.Thread(target=lambda: managed.request("session/resume", {}))
@@ -1009,3 +1013,60 @@ def test_a_request_the_connection_cant_make_is_misrouted_not_unreachable(host):
     with pytest.raises(MuseRequestMisrouted):
         connection.request("not/a/method", {})
     connection.close()
+
+
+class _Versioned:
+    """A history host that says which Muse Code it is, as initialize reads it."""
+
+    def __init__(self, version):
+        self.server_version, self.closed = version, False
+
+    def initialize(self):
+        pass
+
+    def request(self, method, params, *, limit=None):
+        return {"sessions": [], "nextCursor": None}
+
+    def close(self):
+        self.closed = True
+
+
+@pytest.mark.parametrize("version", ["1.4.28", "1.5.0", "2.0.0"])
+def test_a_muse_code_that_lists_new_chats_itself_is_kept_running(version):
+    """From 1.4.28, a running host lists a chat another process made (checked
+    on 1.4.28 and 1.5.0, 2026-12-19): restarting it on every pass only cost a
+    slow first list each time (#701)."""
+    built = []
+    managed = ManagedMuseConnection("fake", factory=lambda exe: built.append(_Versioned(version)) or built[-1])
+    try:
+        managed.request("session/list", {})
+        for _ in range(3):
+            managed.refresh_catalog()
+            managed.request("session/list", {})
+        assert len(built) == 1 and not built[0].closed
+    finally:
+        managed.close()
+
+
+@pytest.mark.parametrize("version", ["1.4.20", "1.4.25", "", None, "unknown"])
+def test_an_older_muse_code_is_restarted_at_most_every_few_minutes(version):
+    """1.4.20 kept the chats it started with until restarted; an older or
+    unnamed build is still refreshed, but only once in a while, not on every
+    pass."""
+    built, clock = [], [1000.0]
+    managed = ManagedMuseConnection("fake", factory=lambda exe: built.append(_Versioned(version)) or built[-1])
+    managed._clock = lambda: clock[0]
+    try:
+        managed.request("session/list", {})
+        managed.refresh_catalog()
+        managed.request("session/list", {})
+        assert len(built) == 1  # it has only just started: nothing to catch up on
+        clock[0] += ManagedMuseConnection.CATALOG_SECONDS + 1
+        managed.refresh_catalog()
+        managed.request("session/list", {})
+        assert len(built) == 2 and built[0].closed
+        managed.refresh_catalog()
+        managed.request("session/list", {})
+        assert len(built) == 2  # not again so soon
+    finally:
+        managed.close()

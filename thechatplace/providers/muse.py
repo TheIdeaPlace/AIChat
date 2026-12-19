@@ -367,6 +367,9 @@ class MuseProvider:
     def collect(self):
         if self._closed.is_set():
             raise MuseHistoryError("Muse Code history is closed.")
+        # Lists chats other processes made since the host started: a 1.4.28
+        # or later host does that itself, so this restarts only an older
+        # one, and only now and then (refresh_catalog, #701).
         refresh = getattr(self.connection, "refresh_catalog", None)
         if callable(refresh):
             refresh()
