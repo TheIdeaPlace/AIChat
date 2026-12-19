@@ -526,8 +526,11 @@ class CodexChats(SoundHost, CodexExtras):
                 self._muse_turn_seen[ident] = token
             if started:
                 # A send started a turn: it ends as one even if its first
-                # check already finds it over (#701).
+                # check already finds it over (#701). Any turn before it has
+                # ended, so its id (carried over a missed ending) can't be
+                # what a Stop is for now.
                 self._muse_turn_seen[ident] = token
+                self._muse_turn_ids.pop(ident, None)
 
     def _muse_monitor(self):
         """The one monitor for every Muse Code chat, made when first needed."""
@@ -714,7 +717,9 @@ class CodexChats(SoundHost, CodexExtras):
         from types import SimpleNamespace
         ident = info.cli_session_id
         runtime = self._muse_runtime.get(ident) or {}
-        turn_id = self._muse_turn_ids.get(ident) or runtime.get("turn_id") or ""
+        # Every id a check reports is recorded, and dropped when its turn
+        # ends or a send starts another: the last check's own may be stale.
+        turn_id = self._muse_turn_ids.get(ident, "")
         working = muse_working(runtime)
         # A turn this watch saw start (a send) or at work, and hasn't seen
         # end, is running too: until the first check the window still holds

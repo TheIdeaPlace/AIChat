@@ -237,9 +237,12 @@ class AgentChats:
                 found.add((provider, new_id))
 
     def _agent_muse_state(self, member) -> str:
-        """A Muse Code member's "waiting" (a request for you), "working" or
-        "idle" (#701). Muse Code's state is its monitor's, not the runtime
-        state Codex's and Copilot's come from."""
+        """A Muse Code member's "waiting" (a request for you), "working",
+        "unknown" (its last check failed, so its turn may still be running)
+        or "idle" (#701). Muse Code's state is its monitor's, not the runtime
+        state Codex's and Copilot's come from. Unknown isn't working: a Muse
+        Code that stopped answering mustn't hold a conversation up, but Stop
+        still reaches it, as the window's own Stop does."""
         native_id = member.native_id
         if any(key[0] == native_id for key in getattr(self, "_muse_approvals", {})):
             return "waiting"
@@ -248,6 +251,8 @@ class AgentChats:
                 or f"muse:{native_id}" in getattr(self, "_codex_send_pending", ())
                 or f"muse:{native_id}" in self._agent_codex_waiting):
             return "working"
+        if runtime.get("state") == "unknown":
+            return "unknown"
         return "idle"
 
     def _agent_send_state(self, info) -> str:
@@ -1330,7 +1335,8 @@ class AgentChats:
                 now = self._agent_muse_state(member)
                 parts.append(f"{member.name} is getting ready." if member_info.key in
                              self._agent_codex_waiting else f"{member.name} is waiting for you."
-                             if now == "waiting" else f"{member.name} is {now}.")
+                             if now == "waiting" else f"{member.name}'s state couldn't be confirmed."
+                             if now == "unknown" else f"{member.name} is {now}.")
             else:
                 state = self._codex_states.get(member_info.key)
                 if member_info.key in self._agent_codex_waiting:

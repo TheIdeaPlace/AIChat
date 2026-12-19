@@ -411,6 +411,20 @@ def test_a_failed_check_takes_its_requests_off_the_answer_command():
     assert not any(key[0] == IDENT for key in w._muse_approvals)
 
 
+def test_a_quick_stop_after_a_missed_ending_is_for_the_new_turn():
+    """turn-1's ending never reached the window; you send again and press
+    Stop before the first check. The Stop is for the turn just sent, not
+    turn-1, whose id is still recorded."""
+    w = Window()
+    w.update(state="running", turn_id="turn-1")
+    w.replace_watch()
+    w.start_turn()
+    stop(w)
+    w.update(state="running", turn_id="turn-2")
+    w.update(state="idle", terminal="cancelled")
+    assert w.sounds == [sound_events.STOPPED] and w.notified == []
+
+
 def test_a_stop_while_a_check_is_failing_is_yours():
     """The check's notice says to check the chat; Stop then is yours, though
     the last state is unknown rather than running."""

@@ -2131,6 +2131,27 @@ def test_stop_reaches_a_muse_code_member_the_conversation_is_waiting_on(tmp_path
     assert w.feedback[-1] == 'Stopping Muse Code. The relay is stopped.'
 
 
+def test_stop_reaches_a_muse_code_member_whose_last_check_failed(tmp_path):
+    """Its turn may still be running: the conversation's Stop stops it, as
+    the window's own Stop does (#701). Stopping an idle chat costs nothing."""
+    w = Window(tmp_path)
+    _with_muse(w)
+    calls = []
+    w._stop_codex_owned = lambda info, take_back=None: calls.append(info.key)
+    w._muse_runtime, w._muse_approvals = {'m1': {'state': 'unknown'}}, {}
+    w._agent_stop(w._open)  # not one the conversation is waiting on
+    assert calls == ['muse:m1']
+
+
+def test_a_muse_code_member_whose_last_check_failed_isnt_said_idle(tmp_path):
+    w = Window(tmp_path)
+    _with_muse(w)
+    w._muse_runtime, w._muse_approvals = {'m1': {'state': 'unknown'}}, {}
+    status = w._agent_status_text(w._open)
+    assert 'Muse Code is idle.' not in status
+    assert "Muse Code's state couldn't be confirmed." in status
+
+
 @pytest.mark.parametrize('chosen', [':ask-me', ':read-only'])
 def test_a_new_muse_code_member_starts_on_the_profile_chosen(tmp_path, chosen):
     w = Window(tmp_path)
