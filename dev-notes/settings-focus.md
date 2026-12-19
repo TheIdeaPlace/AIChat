@@ -78,16 +78,17 @@ strip on Windows the focus stays on the strip, as with Ctrl+Tab.
 
 Settings' own letters are left to the toolkit:
 
-- **Windows.** Only the tab showing is enabled (`_enable_showing_page`, kept up on
-  `EVT_NOTEBOOK_PAGE_CHANGING` and `CHANGED` and in `show_page`). Windows' dialog keys pass over
-  disabled controls, so they can't reach a hidden tab's, and do the rest themselves: a check box
-  changes, a button is pressed, a label's letter puts the focus in its box with its text selected,
-  and a letter on two controls moves between them and changes neither. A control's own disabled
-  state (Speaking rate, with a screen reader speaking) is kept.
-  - This replaced two earlier attempts on this PR: dropping a hidden tab's letter in the char hook,
-    then answering every letter in the char hook. The second lost the selected text in a number
-    box, which Windows' own focus move gives, and the review found it fragile: a third patch for
-    the same problem, so the design changed instead.
+- **Windows.** Windows' dialog keys reach only the tab showing: a hidden tab's controls aren't
+  visible, and the search passes over them. `test_a_hidden_tabs_letter_changes_nothing` measures
+  it, through `IsDialogMessage` over the whole dialog, and real keys in the VM agreed: Alt+T and
+  a plain K from Chats didn't touch Remote Control or the task list on Claude. Windows does the
+  rest itself: a check box changes, a button is pressed, a label's letter puts the focus in its
+  box with its text selected, and a letter on two controls moves between them and changes
+  neither.
+  - Three designs came before this on the PR. Dropping a hidden tab's letter in the char hook,
+    then answering every letter there, both guarded against a reach that was never measured; the
+    second also lost the selected text in a number box. Disabling the hidden tabs came next, and
+    CI's counterfactual (every tab enabled) showed the reach doesn't happen, so it went too.
 - **Linux.** GTK only answers mnemonics of widgets on screen, and moves between duplicates itself.
 - **Mac.** No access keys; the tabs show their plain names.
 
@@ -97,12 +98,12 @@ Settings' own letters are left to the toolkit:
   - every tab key from inside a page, revisits included, makes one focus move, to the new page's
     first setting, and the strip then shows the new tab;
   - from the strip, the focus stays on the strip;
-  - only the tab showing is enabled, and Windows' dialog keys on it change a check box, focus a
-    label's box, and move between two controls with one letter.
+  - a hidden tab's letters change nothing, and Windows' dialog keys on the tab showing change a
+    check box, focus a label's box, and move between two controls with one letter.
 - `tests/test_linux.py`: Orca reads Reading's first check box by its own name, not its group's.
 - `tests/test_ui_hidden.py`: the order of telling the page, selecting it and focusing it, on each
-  platform; which tabs are enabled on each; tabs' letters from any tab and from the strip; and
-  each tab's letters different (`SETTINGS_SAME_TAB_DUPLICATES`, `SETTINGS_SHARED_LETTERS`).
+  platform; tabs' letters from any tab and from the strip; and each tab's letters different
+  (`SETTINGS_SAME_TAB_DUPLICATES`, `SETTINGS_SHARED_LETTERS`).
 - `tests/test_mac_voiceover.py`: every tab, with VoiceOver's view of the focus.
 - `tools/orca_speech.py`: what NVDA and Orca say for each step.
 - `testing/settings-tabs-939.md`: the screen reader walk, compared with Internet Options.

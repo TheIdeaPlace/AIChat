@@ -2353,36 +2353,6 @@ def test_settings_tab_keys_go_into_the_page_or_stay_on_the_strip(frame, monkeypa
         dialog.Destroy()
 
 
-def test_settings_only_the_showing_tab_is_enabled_on_windows(frame):
-    """On Windows only the tab showing is enabled, so Windows' dialog keys
-    reach no hidden tab's control (tests/test_settings_focus.py); a
-    control's own state is kept. Elsewhere only what's on screen takes a
-    key, and nothing is disabled."""
-    from thechatplace.ui.dialogs import SettingsDialog
-    for alone in (True, False):
-        dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options(),
-                                clear_recent=lambda: None)
-        try:
-            assert dialog.disable_hidden_tabs is (wx.Platform == "__WXMSW__")
-            dialog.disable_hidden_tabs = alone
-            for page in dialog.pages.values():
-                page.Enable()
-            dialog._enable_showing_page()
-            pages = list(dialog.pages.values())
-            platform = alone
-            assert [page.IsThisEnabled() for page in pages] == \
-                [True] + [not alone] * 5, platform
-            rate = dialog.rate_choice.IsThisEnabled()
-            dialog.show_page(3)  # Claude: enabled before its first setting is looked for
-            assert dialog.focus_asked is dialog.remote_control, platform
-            assert [page.IsThisEnabled() for page in pages] == \
-                [not alone] * 3 + [True] + [not alone] * 2, platform
-            dialog.show_page(0)
-            assert dialog.rate_choice.IsThisEnabled() is rate
-        finally:
-            dialog.Destroy()
-
-
 def _alt_key(letter):
     event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
     event.SetKeyCode(ord(letter.upper()))

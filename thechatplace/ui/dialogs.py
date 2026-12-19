@@ -2256,8 +2256,8 @@ class SettingsDialog(wx.Dialog):
     Announcements, as it always has, or with ``page`` on that tab's first
     setting, or with ``focus`` (an attribute's name, such as "agent_auto")
     on that setting, on its tab. A setting's access key need only be
-    different on its own tab, and reaches only the tab that's showing
-    (``_enable_showing_page``). dev-notes/settings-focus.md has the design."""
+    different on its own tab, and reaches only the tab that's showing.
+    dev-notes/settings-focus.md has the design."""
 
     def __init__(self, parent, speech: SpeechSettings, options, clear_recent=None, say=None,
                  page=None, focus=None):
@@ -2269,10 +2269,6 @@ class SettingsDialog(wx.Dialog):
         #: Which platform's keys switch tabs (tests choose either).
         self.platform = sys.platform
         self.book = wx.Notebook(self)
-        #: Whether tabs that aren't showing are disabled
-        #: (``_enable_showing_page``): Windows' own controls only, whatever
-        #: ``platform`` a test gives the keys.
-        self.disable_hidden_tabs = wx.Platform == "__WXMSW__"
         # The tab list has no name of its own: a screen reader reads the tab
         # ("Chats page tab"). Named, Orca took it for context and no longer
         # said "Settings" as the dialog opened.
@@ -2333,8 +2329,6 @@ class SettingsDialog(wx.Dialog):
         self.engine_choice.Bind(wx.EVT_CHOICE, lambda e: self._update_rate_state())
         self._update_rate_state()
         self.Bind(wx.EVT_CHAR_HOOK, self._on_char_hook)
-        self.book.Bind(wx.EVT_NOTEBOOK_PAGE_CHANGING, self._on_page_changing)
-        self.book.Bind(wx.EVT_NOTEBOOK_PAGE_CHANGED, self._on_page_changed)
         #: The window a key or a page change last sent the focus to (tests
         #: read it: a hidden dialog may report no focus at all).
         self.focus_asked = None
@@ -2342,7 +2336,6 @@ class SettingsDialog(wx.Dialog):
         start = list(self.pages.values()).index(self._start.GetParent())
         if start:
             self.book.ChangeSelection(start)
-        self._enable_showing_page()
         # Where focus starts: here, before the dialog shows, and once more
         # (_settle_focus) when it's first activated, which is
         # after GTK has given it to its first control (now the tab strip, so
@@ -2753,7 +2746,6 @@ class SettingsDialog(wx.Dialog):
         # report the strip), so there, as on a Mac, it always goes in.
         on_strip = self.platform == "win32" and wx.Window.FindFocus() is self.book
         page = self.book.GetPage(index)
-        self._enable_page(page)  # before its first control is looked for
         first = self._first_control(page)
         if self.book.GetSelection() != index:
             if first is not None and not on_strip and self.platform != "darwin":
@@ -2778,8 +2770,10 @@ class SettingsDialog(wx.Dialog):
         from any tab, as Ctrl+Tab does, into its page (#939's decision). No
         setting on any tab has a tab's letter, so it always means the tab.
         Settings' own letters are left to Windows' dialog keys and GTK, which
-        reach only the tab showing (``_enable_showing_page``). A Mac has no
-        access keys. True if it was a tab's letter."""
+        reach only the tab showing (tests/test_settings_focus.py measures
+        Windows'): they change a check box, put the focus in a label's box
+        with its text selected, and move between two controls with one
+        letter. A Mac has no access keys. True if it was a tab's letter."""
         if self.platform == "darwin" or not event.AltDown() or event.ControlDown():
             return False
         code = event.GetKeyCode()
@@ -2792,54 +2786,12 @@ class SettingsDialog(wx.Dialog):
                 return True
         return False
 
-    def _enable_page(self, page):
-        """On Windows, let ``page``'s controls be reached (see below)."""
-        if self.disable_hidden_tabs and not page.IsThisEnabled():
-            page.Enable()
-
-    def _enable_showing_page(self):
-        """On Windows, only the tab showing is enabled. Windows' dialog keys
-        look for an access key (Alt and a letter, or a letter alone on a
-        check box or button) among every control in the dialog, hidden tabs'
-        included, but pass over disabled ones; so Alt+T on Speech could have
-        turned on Remote Control unseen on Claude (#939's reviews). With the
-        others disabled, a letter reaches only the tab showing, and Windows
-        itself does the rest: a check box changes, a label's box gets the
-        focus with its text selected, and a letter on two controls moves
-        between them. A control's own enabled state is kept, and is back as
-        its tab shows. GTK and a Mac reach only what's on screen already."""
-        if not self.disable_hidden_tabs:
-            return
-        showing = self.book.GetSelection()
-        for index in range(self.book.GetPageCount()):
-            page = self.book.GetPage(index)
-            if index == showing:
-                self._enable_page(page)
-            elif page.IsThisEnabled():
-                page.Disable()
-
-    def _on_page_changing(self, event):
-        # Every tab enabled before the toolkit moves the focus into the new
-        # one: for a change Windows makes itself (a click on a tab, an arrow
-        # key on the strip, a screen reader selecting a tab) this event says
-        # the old tab, not the new. The others are disabled once it's shown.
-        if self.disable_hidden_tabs:
-            for index in range(self.book.GetPageCount()):
-                self._enable_page(self.book.GetPage(index))
-        event.Skip()
-
-    def _on_page_changed(self, event):
-        self._enable_showing_page()
-        event.Skip()
-
     def _first_control(self, page):
         """The first control on ``page`` a key could reach; failing that (a
         Mac with keyboard access to controls off may count none), its first
         shown, enabled control, so focus never stays on a hidden tab."""
         if not page:
             return None
-        # Its own state, not its tab's: on Windows a tab that isn't showing
-        # is disabled (``_enable_showing_page``), and is asked about first.
         shown = [child for child in page.GetChildren()
                  if child.IsShown() and child.IsThisEnabled()]
         for child in shown:

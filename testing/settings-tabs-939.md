@@ -29,7 +29,9 @@ to Settings' focus, tabs or page names.
    nothing is said. With the Automatic engine (Speaking rate unavailable), Tab to Read your own
    messages, press Alt+T (Speaking rate here; Remote Control on Claude) and then K alone: Alt+T
    goes to Windows notifications, K does nothing, and on Claude (Ctrl+4) Remote Control and the
-   task list are as they were.
+   task list are as they were. (From there Windows meets Speaking rate's label first. The harder
+   start, the last check box on Chats, where the search goes on past every control on the tab, is
+   measured in `tests/test_settings_focus.py` rather than walked.)
 6. **Alt+M** (own messages) unchecks the check box, and again checks it.
 6a. **Tab letters** from a setting: Alt+R, Alt+H, Alt+L, Alt+A, Alt+U and Alt+S each go to their
    tab's first setting. NVDA: "Reading property page, Reading messages grouping, Open full
