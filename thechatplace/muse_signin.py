@@ -205,11 +205,16 @@ def describe(status: SignIn) -> str:
         version = f" (version {status.version})" if status.version else ""
         return f"Muse Code is signed in{version}" + (f" as {status.label}." if status.label else ".")
     if status.signed_in is False:
-        if status.method == "META_API_KEY":
-            return ("Muse Code is using META_API_KEY from the environment. The Chat Place won't "
-                    "use that override for its chats; sign in with Muse Code's browser flow.")
         # Muse Code chats send only on the sign-in, so each of these says
         # they won't send, as each message would be refused (#701).
+        if status.method == "META_API_KEY":
+            # The app takes META_API_KEY out of the environment it starts
+            # Muse Code with, this check's included: a key still reported is
+            # one Muse Code reads itself, which the chats see too.
+            return ("Muse Code is using an API key from its environment (META_API_KEY), which "
+                    "takes precedence over browser sign-in, so Muse Code chats here won't send "
+                    "until it's removed. The Chat Place doesn't pass that variable to Muse Code, "
+                    "so Muse Code is reading it from somewhere of its own.")
         if status.method == "an API key":
             return ("Muse Code is using a stored API key, which takes precedence over browser "
                     "sign-in, so Muse Code chats here won't send until it's removed. Manage that "

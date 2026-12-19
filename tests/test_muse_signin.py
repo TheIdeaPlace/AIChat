@@ -291,6 +291,20 @@ def test_api_key_guidance_explains_precedence_without_changing_credentials():
     assert "won't send" in text
 
 
+def test_an_environment_key_says_chats_wont_send_and_signing_in_wont_help():
+    """The app already takes META_API_KEY out of the environment it starts
+    Muse Code with, so a key Muse Code still reports is one it reads itself.
+    The chats see it too, and refuse every message (#701): signing in
+    doesn't help, as the key comes first."""
+    status = muse_signin.SignIn(True, signed_in=False, method="META_API_KEY",
+                                credential_required=True, account_state="envKey")
+    text = muse_signin.describe(status)
+    assert "META_API_KEY" in text and "won't send" in text
+    assert "takes precedence" in text
+    assert "sign in with" not in text.lower()  # it wouldn't help
+    assert not status.needs_login
+
+
 def test_a_service_needing_no_sign_in_says_chats_wont_send_and_what_to_do():
     """Not reported as all well: Muse Code chats here send only on the
     sign-in, so they refuse every message while Muse Code is set up this
