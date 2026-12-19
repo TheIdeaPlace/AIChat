@@ -4922,7 +4922,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             focus = wx.Window.FindFocus()
             if windows and self.status_parts.contains(focus):
                 self._status_focus = focus
-            elif focus is not None and self.IsEnabled():
+            elif focus is not None and self._enabled():
                 # Kept while disabled: bringing a dialog forward (#103)
                 # deactivates the window with the focus wx gave the panel.
                 self._status_focus = None
@@ -4931,11 +4931,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if part is not None and not (part and part.IsShown()
                                      and self.status_parts.contains(part)):
             part = self._status_focus = None  # gone or hidden since
-        if windows and self._focus_after_picker and self.IsEnabled():
+        if windows and self._focus_after_picker and self._enabled():
             # Back from Windows' file picker: on_attach_files places the
             # focus once it knows where, and wx's own would go first.
             self._status_focus = None
-        elif part is not None and self.IsEnabled():
+        elif part is not None and self._enabled():
             self._status_focus = None
             focus = wx.Window.FindFocus()
             if focus is None or focus.GetTopLevelParent() is not self:
@@ -4949,11 +4949,16 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             # loop, which never runs wx's pending calls but does deliver timers.
             self._later(1, self._raise_open_modal)
 
+    def _enabled(self) -> bool:
+        """Enabled for wx and for Windows: Windows' own dialogs (the file
+        picker) disable the window without wx knowing (#933's review)."""
+        return self.IsEnabled() and platform_paths.window_enabled(self.GetHandle())
+
     def _raise_open_modal(self):
         # Only when the main window itself is active and disabled, which is
         # only ever the case behind a dialog: if the dialog came forward
         # properly, or you've switched away again, there is nothing to do.
-        if not self or self.IsEnabled() or _active_top_level() is not self:
+        if not self or self._enabled() or _active_top_level() is not self:
             return
         # Windows knows the innermost dialog, native ones included.
         if platform_paths.bring_last_popup_forward(self.GetHandle()):
@@ -6265,19 +6270,46 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # (_on_activate), so nothing else is read first: JAWS read the status
         # bar before the reply box (#795).
         self._focus_after_picker = True
+        paths = None
         try:
-            if dialog.ShowModal() != wx.ID_OK:
-                # Not one destroyed or hidden while the dialog was open (a
-                # status bar button that went).
-                back = (return_to if return_to and return_to.IsShown()
-                        else self.reply_text)
-                back.SetFocus()
-                return
-            paths = list(dialog.GetPaths())
+            if dialog.ShowModal() == wx.ID_OK:
+                paths = list(dialog.GetPaths())
         finally:
             self._focus_after_picker = False
             dialog.Destroy()
+            if paths is None:
+                # Cancelled (or the picker failed): back where you were, if
+                # it's still there to take the focus (a status bar button can
+                # go, or Stop be disabled, while the picker is open).
+                self._focus_first_there(return_to, self.reply_text)
+        if paths is None:
+            return
         self._add_attachments(self._attachment_key(info), paths)
+        if not self._control_there(self.reply_text):
+            # The chat can't be replied to any more (it changed meanwhile).
+            self._focus_first_there(return_to)
+
+    def _control_there(self, control) -> bool:
+        """Whether ``control`` can take the focus: there, enabled, and shown
+        with every panel it's in. Not IsShownOnScreen: that's False for the
+        whole window while it's hidden, as in the tests."""
+        if not control or not control.IsEnabled():
+            return False
+        window = control
+        while window is not None and window is not self:
+            if not window.IsShown():
+                return False
+            window = window.GetParent()
+        return True
+
+    def _focus_first_there(self, *controls) -> None:
+        """The focus to the first of ``controls`` that can take it, else
+        the session list: never left on nothing (#933's review)."""
+        for control in controls:
+            if self._control_there(control):
+                control.SetFocus()
+                return
+        self.focus_sessions()
 
     @staticmethod
     def _attachment_key(info):
@@ -11147,17 +11179,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
 
     def _window_key_live(self, entry) -> bool:
         """Whether ``entry``'s control is there to act on: shown, with every
-        panel it's in, and enabled. Not IsShownOnScreen: that's False for the
-        whole window while it's hidden, as in the tests."""
-        control = getattr(self, entry.control)
-        if not control.IsEnabled():
-            return False
-        window = control
-        while window is not None and window is not self:
-            if not window.IsShown():
-                return False
-            window = window.GetParent()
-        return True
+        panel it's in, and enabled (_control_there)."""
+        return self._control_there(getattr(self, entry.control))
 
     def _window_key_state(self) -> str:
         """What the messages list holds, for ``window_keys.reason``."""

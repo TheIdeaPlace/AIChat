@@ -664,8 +664,45 @@ def test_back_in_the_window_the_status_bar_part_has_the_focus_again(frame, env, 
     chosen["answer"] = wx.ID_CANCEL
     type(frame).on_attach_files(frame, return_to=frame.chat_list)
     assert seen == [("focus", frame.chat_list)]
-    # Activated while the picker is open behind (#103): wx's, as before.
+    # Activated while the picker is still open (#103): Windows has the window
+    # disabled, though wx may not know it. wx's, as before, and the picker is
+    # brought forward.
     frame._focus_after_picker = True
-    monkeypatch.setattr(frame, "IsEnabled", lambda: False)
-    assert activate(frame, True)
+    monkeypatch.setattr(platform_paths, "window_enabled", lambda hwnd: False)
+    raised = []
+    monkeypatch.setattr(platform_paths, "bring_last_popup_forward", lambda hwnd: raised.append(hwnd) or True)
+    monkeypatch.setattr("thechatplace.ui.main_frame._active_top_level", lambda: frame)
+    seen.clear()
+    assert activate(frame, True) and seen == []
+    frame._raise_open_modal()
+    assert raised == [frame.GetHandle()]
     frame._focus_after_picker = False
+    monkeypatch.setattr(platform_paths, "window_enabled", lambda hwnd: True)
+
+
+@pytest.mark.skipif(wx.Platform != "__WXMSW__", reason="Windows' file picker")
+def test_back_from_the_picker_the_focus_is_never_left_on_nothing(frame, env, monkeypatch, seen):
+    """#933's review: with nothing given the focus as the picker closes, it
+    must go somewhere that can take it: not a control disabled or hidden
+    meanwhile."""
+    open_chat(frame, "Hub probe")
+    monkeypatch.setattr(frame, "_later", lambda *a, **k: None)
+
+    class Picker:
+        def __init__(self, *a, **k):
+            pass
+
+        def ShowModal(self):
+            return wx.ID_CANCEL
+
+        def Destroy(self):
+            pass
+
+    monkeypatch.setattr(wx, "FileDialog", Picker)
+    monkeypatch.setattr(frame.stop_btn, "IsEnabled", lambda: False)  # a turn ended meanwhile
+    type(frame).on_attach_files(frame, return_to=frame.stop_btn)
+    assert seen == [("focus", frame.reply_text)]
+    seen.clear()
+    monkeypatch.setattr(frame.own_reply, "IsShown", lambda: False)  # can't be replied to now
+    type(frame).on_attach_files(frame, return_to=frame.stop_btn)
+    assert [s for s in seen if s[0] == "focus"] == [("focus", frame.session_list)]

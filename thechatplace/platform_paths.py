@@ -1862,6 +1862,21 @@ def unwatch_menu_mode(callback) -> None:
         # still be delivered, and must not call into freed memory.
 
 
+def window_enabled(hwnd: int) -> bool:
+    """Whether Windows has ``hwnd`` enabled. Windows' own dialogs (the file
+    picker) disable their owner without wx knowing, so wx's IsEnabled can say
+    True behind one (#933's review). True elsewhere, or with no window."""
+    if sys.platform != "win32" or not hwnd:
+        return True
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.windll.user32
+    user32.IsWindowEnabled.restype = wintypes.BOOL
+    user32.IsWindowEnabled.argtypes = (wintypes.HWND,)
+    return bool(user32.IsWindowEnabled(hwnd))
+
+
 def bring_last_popup_forward(hwnd: int) -> bool:
     """Bring forward ``hwnd``'s open dialog: the frontmost visible, enabled
     window it owns, directly or through another dialog, so the innermost of
