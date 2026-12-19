@@ -138,13 +138,22 @@ issue for how JAWS reads it.
 
 ## Results
 
+Run on 2026-12-18 in a test VM, from the branch after main was
+merged in (#904, #932). The app ran from source with `ui_probe`'s made-up chats plus a terminal
+chat: "Mine" is the chat called "Visual probe", the desktop chat "Fix the flaky upload test"
+(it needs you), the terminal chat "Check the website's links." The keys were sent as real key
+presses, the app brought to the front once before the first one and never again. Speech came from
+NVDA's log and JAWS's Speech History. Focus was proved from the app's own log: text typed into the
+reply box arriving there, and list rows moving under Down and Up. The main keys (Alt+L, Alt+M,
+Alt+Y) ran three times from each place; the same results each time.
+
 | Section | JAWS | NVDA | Notes |
 |---|---|---|---|
-| 1 | not run | not run | |
-| 2 | not run | not run | |
-| 3 | not run | not run | |
-| 4 | not run | not run | |
-| 5 | not run | not run | |
-| 6 | not run | not run | |
-| 7 | not run | not run | |
-| 8 | not run | not run | |
+| 1 | passed | passed | Ctrl+9 reads the status text alone under JAWS. |
+| 2 | passed, with two findings | passed, with two findings | Alt+D moved the focus to the reply box from every place (the table says it stays put). NVDA read the session list's row twice when Alt+L came from outside the list while it was on another row (6 of 6 times); JAWS read it once. JAWS, not NVDA, read the session list's row before landing back on the status bar after Escape in the file picker opened with Alt+I from there (2 of 2 times). Alt+X, Alt+Shift+L, Ctrl+Alt+L, Alt+L on "Mine" already, and picking a file with Alt+I passed. Holding Alt+P down: not run. Alt+P, Alt+O, Alt+I, Alt+E, Alt+A, Alt+N and Alt+R from the messages and the session list (without an Alt+D first): run under JAWS, passed; not run under NVDA (the test VM's host ran out of disk). |
+| 3 | passed | passed | Alt+D queued "and then stop"; Alt+P from the messages stopped the turn, and the queued message went back in the box. |
+| 4 | passed | passed | Desktop chat and terminal chat. JAWS's Speech History ended before the last steps (Alt+E and Alt+I from another row); the app's log shows those keys acted on the loaded chat with the focus left in the list. |
+| 5 | passed | passed | The needs-you button was never pressed. |
+| 6 | passed | passed | |
+| 7 | passed | passed | Ten Tab stops: the session list, the messages, the reply box, Send, Stop, Commands, Attach Files, Show tool activity, New Session, Refresh, then round again. Turn running: not run (Stop is a Tab stop when nothing runs, too). |
+| 8 | see note | passed | One window size only. NVDA read the whole bar. JAWS's Insert+Page Down read only the needs-you button; that's #618. |
