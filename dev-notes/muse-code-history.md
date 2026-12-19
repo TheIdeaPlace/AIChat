@@ -196,7 +196,13 @@ another process made without a restart, at once on 1.5.0 and after about
 five seconds on 1.4.28, while a fresh host's first list takes about half a
 minute for 130 chats. So from 1.4.28 (`LISTS_NEW_CHATS`, read from the
 handshake's version) the host is kept running; an older or unnamed build is
-rotated at most every five minutes (`CATALOG_SECONDS`), not on every pass.
+rotated at most every five minutes (`CATALOG_SECONDS`), not on every pass,
+or at once after F5 (`ask_for_new_chats`, through the session controller).
+The version is read once, at the handshake (`lists_new_chats`: Latin digits
+only, as `MuseUnsupportedBuild` has it, "2.0" counting as 2.0.0). A host
+counts as new from when it's made, not when it finishes starting, and the
+choice to rotate is made again after waiting for reads, so a host started
+meanwhile is never closed for being the old one.
 
 Native verification on 2026-11-13 succeeded while signed out: session/list
 returned an empty catalog, and session/read for a nonexistent valid synthetic

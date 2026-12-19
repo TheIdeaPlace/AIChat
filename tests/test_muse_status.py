@@ -248,3 +248,18 @@ def test_an_answered_request_is_working_again(owned):
     pending = owned.pending_approvals(own)
     owned.answer(own, pending[0], "allow")
     assert provider.owned_state(own) == WORKING
+
+
+def test_f5_asks_muse_code_to_list_chats_made_elsewhere():
+    """F5 goes on to every provider that can list what's new, Muse Code's
+    history host first among them; a provider without the ask is left alone."""
+    asked = []
+    history = Connection(pages=[{"sessions": [], "nextCursor": None}])
+    history.ask_for_new_chats = lambda: asked.append(True)
+    provider = MuseProvider(connection=history)
+
+    class Plain:
+        provider_id = "plain"
+    controller = SessionController([provider, Plain()])
+    controller.ask_for_new_chats()
+    assert asked == [True]

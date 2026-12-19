@@ -612,6 +612,13 @@ class MuseProvider:
             for session in sessions:
                 session.last_message = self._previews.get(session.cli_session_id, "")
 
+    def ask_for_new_chats(self):
+        """F5: an older Muse Code's history host is restarted at the next
+        pass, to list chats made in Muse Code itself (#701)."""
+        ask = getattr(self.connection, "ask_for_new_chats", None)
+        if callable(ask):
+            ask()
+
     def forget_last_messages(self):
         with self._preview_lock:
             self._previews.clear()

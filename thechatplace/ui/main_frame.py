@@ -944,7 +944,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             "new_agent_conversation": lambda e: self.on_new_agent_conversation(),
             "agent_conversation_members": lambda e: self.on_agent_members(),
             "agent_conversation_handoffs": lambda e: self.on_agent_mode(),
-            "refresh": lambda e: self.refresh_sessions(force=True, resort=True),
+            "refresh": lambda e: self.on_refresh_asked(),
             "rename_session": lambda e: self.on_rename(),
             "hide_session": lambda e: self.on_hide(),
             "bring_back_session": lambda e: self.on_unhide(),
@@ -1193,8 +1193,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         row.Add(refresh_btn, 0)
         vsizer.Add(row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
         new_btn.Bind(wx.EVT_BUTTON, self.on_new_session)
-        refresh_btn.Bind(wx.EVT_BUTTON,
-                         lambda e: self.refresh_sessions(force=True, resort=True))
+        refresh_btn.Bind(wx.EVT_BUTTON, lambda e: self.on_refresh_asked())
 
         outer.Add(vsizer, 3, wx.EXPAND)
         root.SetSizer(outer)
@@ -1432,6 +1431,15 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         return supported
 
     # ----------------------------------------------------------- session list
+
+    def on_refresh_asked(self):
+        """F5 or Refresh: providers that can catch up on chats made elsewhere
+        are told first (an older Muse Code restarts its history host, #701),
+        then the list is gathered and its totals said."""
+        ask = getattr(getattr(self, "sessions", None), "ask_for_new_chats", None)
+        if callable(ask):
+            ask()
+        self.refresh_sessions(force=True, resort=True)
 
     def refresh_sessions(self, force: bool = False, resort: bool = False):
         """Reload the list in the background.

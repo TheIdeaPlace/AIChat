@@ -44,6 +44,18 @@ class SessionController:
             *(p for p in self._providers.values()
               if p.provider_id != "claude" and callable(getattr(p, "collect", None)))])
 
+    def ask_for_new_chats(self) -> None:
+        """You asked for a refresh (F5): each provider that can catch up on
+        chats made elsewhere is told, before the list is gathered (#701:
+        an older Muse Code restarts its history host for it)."""
+        for provider in self._providers.values():
+            ask = getattr(provider, "ask_for_new_chats", None)
+            if callable(ask):
+                try:
+                    ask()
+                except Exception:  # noqa: BLE001 - a refresh goes ahead regardless
+                    pass
+
     def collect(self, claude_collect, order, *, owned=(), last_messages=False):
         """Merge current Claude inputs with registered backend discovery.
 

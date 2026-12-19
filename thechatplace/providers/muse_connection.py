@@ -47,6 +47,24 @@ VERIFIED_SCHEMAS = frozenset({
 OPTED_OUT_NOTIFICATIONS = ("item/delta",)
 
 
+#: From this Muse Code on, a running host lists a chat another process made
+#: (checked on 1.4.28 and 1.5.0, 2026-12-19), so the app keeps it running.
+LISTS_NEW_CHATS = (1, 4, 28)
+#: A plain version number, as MuseUnsupportedBuild repeats one: Latin digits
+#: only (Python's \d takes other scripts' too), no pre-release suffix.
+_PLAIN_VERSION = re.compile(r"[0-9]{1,4}(?:\.[0-9]{1,4}){1,3}")
+
+
+def lists_new_chats(version) -> bool:
+    """Whether a Muse Code that says it is ``version`` lists new chats
+    itself while it runs. An unnamed or odd version is taken for an older
+    build, which is restarted now and then instead (#701)."""
+    if not isinstance(version, str) or not _PLAIN_VERSION.fullmatch(version):
+        return False
+    parts = [int(part) for part in version.split(".")[:3]]
+    return tuple(parts + [0] * (3 - len(parts))) >= LISTS_NEW_CHATS
+
+
 class MuseHistoryError(RuntimeError):
     """Public diagnostics never contain raw host errors or private history."""
 
@@ -186,6 +204,10 @@ class HistoryConnection:
         self._error = ""
         self._closed = False
         self._initialized = False
+        #: Which Muse Code this is, from the handshake: "" and False until
+        #: then, as an older build is (#701).
+        self.server_version = ""
+        self.lists_new_chats = False
         self._events = deque()
         self._server_requests = set()
         self._event_bytes = 0
@@ -238,6 +260,7 @@ class HistoryConnection:
             # lists chats other processes make while it runs, #701).
             version = handshake["serverInfo"].get("version")
             self.server_version = version if isinstance(version, str) else ""
+            self.lists_new_chats = lists_new_chats(version)
             self._outgoing.put_nowait(b'{"jsonrpc":"2.0","method":"initialized","params":{}}\n')
             self._initialized = True
         except Exception:
@@ -578,9 +601,6 @@ class ManagedMuseConnection:
     """One lazy host, published before initialize so shutdown can interrupt it."""
     METHODS = HistoryConnection.METHODS
 
-    #: From this Muse Code on, a running host lists a chat another process
-    #: made (checked on 1.4.28 and 1.5.0, 2026-12-19), so it's kept running.
-    LISTS_NEW_CHATS = (1, 4, 28)
     #: An older (or unnamed) build kept the chats it started with until it
     #: was restarted (1.4.20): it's restarted, but at most this often, as
     #: each restart makes the next list slow (half a minute for 130 chats).
@@ -598,22 +618,30 @@ class ManagedMuseConnection:
         self._connecting = False
         self._closed = False
         self._clock = time.monotonic
-        self._started = 0.0  # when the current host started
+        #: When the current host was made (not when it finished starting): a
+        #: host still starting is new, never taken for one that ran a while.
+        self._started = 0.0
+        #: F5: an older build is restarted at the next pass, whatever its age.
+        self._asked = False
 
-    def _needs_refresh(self) -> bool:
+    def ask_for_new_chats(self) -> None:
+        """You asked for a refresh (F5): an older build is restarted at the
+        next pass, so a chat made in Muse Code itself is listed at once. A
+        build that lists new chats itself has nothing to restart for."""
+        with self._condition:
+            self._asked = True
+
+    def _needs_refresh_locked(self) -> bool:
         """Whether the running host should be restarted to list chats made
         elsewhere since it started: never from 1.4.28 on, and for an older
-        build only once it has run a while (#701)."""
-        with self._condition:
-            connection = self._connection
-            started = self._started
+        build only when asked (F5) or once it has run a while (#701). Called
+        with the condition held, after any read under way has finished."""
+        connection = self._connection
         if connection is None:
             return False  # the next host starts afresh anyway
-        version = getattr(connection, "server_version", "")
-        parts = tuple(int(p) for p in re.findall(r"\d+", version)[:3]) if isinstance(version, str) else ()
-        if len(parts) == 3 and parts >= self.LISTS_NEW_CHATS:
+        if getattr(connection, "lists_new_chats", False):
             return False
-        return self._clock() - started >= self.CATALOG_SECONDS
+        return self._asked or self._clock() - self._started >= self.CATALOG_SECONDS
 
     def request(self, method, params, *, limit=None):
         if method not in self.METHODS or not isinstance(params, dict):
@@ -655,15 +683,22 @@ class ManagedMuseConnection:
         From 1.4.28 the running host lists new chats itself, so it's kept
         running; an older one is rotated at most every CATALOG_SECONDS (#701).
         """
-        if not self._needs_refresh():
-            return
         with self._condition:
+            if not self._needs_refresh_locked():
+                return  # nothing to restart: no wait for reads either
             while self._rotating and not self._closed:
                 self._condition.wait()
             self._rotating = True
             try:
                 while self._active and not self._closed:
                     self._condition.wait()
+                # Decided again now the reads are done: a host started while
+                # waiting is new, not the old one this pass meant to restart.
+                if not self._needs_refresh_locked():
+                    self._rotating = False
+                    self._condition.notify_all()
+                    return
+                self._asked = False
             except BaseException:
                 self._rotating = False
                 self._condition.notify_all()
@@ -704,11 +739,11 @@ class ManagedMuseConnection:
             connection = self._factory(self._executable)
             with self._condition:
                 self._connection = connection
+                self._started = self._clock()  # new from now, while it starts too
                 if self._closed:
                     raise MuseHistoryError("Muse Code history is closed.")
             connection.initialize()
             with self._condition:
-                self._started = self._clock()
                 if self._closed:
                     raise MuseHistoryError("Muse Code history is closed.")
             return connection

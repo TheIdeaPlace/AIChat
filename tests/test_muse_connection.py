@@ -1015,14 +1015,22 @@ def test_a_request_the_connection_cant_make_is_misrouted_not_unreachable(host):
     connection.close()
 
 
-class _Versioned:
-    """A history host that says which Muse Code it is, as initialize reads it."""
 
-    def __init__(self, version):
-        self.server_version, self.closed = version, False
+# -- keeping the history host running (#701 point 3) ---------------------------------------
+
+
+class _Versioned:
+    """A history host that says which Muse Code it is, as initialize reads it.
+    ``hold``: an Event initialize waits on, as a host still starting."""
+
+    def __init__(self, version, hold=None):
+        from thechatplace.providers.muse_connection import lists_new_chats
+        self.server_version, self.closed, self.hold = version or "", False, hold
+        self.lists_new_chats = lists_new_chats(version)
 
     def initialize(self):
-        pass
+        if self.hold is not None:
+            self.hold.wait(5)
 
     def request(self, method, params, *, limit=None):
         return {"sessions": [], "nextCursor": None}
@@ -1031,15 +1039,53 @@ class _Versioned:
         self.closed = True
 
 
-@pytest.mark.parametrize("version", ["1.4.28", "1.5.0", "2.0.0"])
+@pytest.mark.parametrize("version,lists", [
+    ("1.4.28", True), ("1.5.0", True), ("2.0", True), ("1.5", True), ("10.0.1.2", True),
+    ("1.4.27", False), ("1.4.20", False), ("1.4", False),
+    # Only a plain version number, as MuseUnsupportedBuild has it: Python's
+    # \d matches other scripts' digits, and a pre-release isn't the release.
+    ("１.４.２８", False), ("1.4.28-rc0", False), ("build 1.4.28", False),
+    ("9" * 5000, False), ("", False), (None, False), (128, False),
+])
+def test_which_muse_code_lists_new_chats_itself(version, lists):
+    from thechatplace.providers.muse_connection import lists_new_chats
+    assert lists_new_chats(version) is lists
+
+
+def test_the_handshake_says_whether_the_host_lists_new_chats(host, monkeypatch):
+    monkeypatch.setitem(HANDSHAKE, "serverInfo", {"name": "muse", "version": "1.4.28"})
+    connection = HistoryConnection("fake", start=lambda exe: host)
+    try:
+        assert connection.server_version == "1.4.28" and connection.lists_new_chats
+    finally:
+        connection.close()
+
+
+def test_a_host_not_yet_started_lists_no_new_chats():
+    connection = HistoryConnection("fake", start=lambda exe: Host(lambda message: {}), initialize=False)
+    try:
+        assert connection.server_version == "" and connection.lists_new_chats is False
+    finally:
+        connection.close()
+
+
+def _managed(built, version, clock, hold=None):
+    managed = ManagedMuseConnection("fake", factory=lambda exe: built.append(_Versioned(version, hold)) or built[-1])
+    managed._clock = lambda: clock[0]
+    return managed
+
+
+@pytest.mark.parametrize("version", ["1.4.28", "1.5.0", "2.0"])
 def test_a_muse_code_that_lists_new_chats_itself_is_kept_running(version):
     """From 1.4.28, a running host lists a chat another process made (checked
     on 1.4.28 and 1.5.0, 2026-12-19): restarting it on every pass only cost a
-    slow first list each time (#701)."""
-    built = []
-    managed = ManagedMuseConnection("fake", factory=lambda exe: built.append(_Versioned(version)) or built[-1])
+    slow first list each time. F5 doesn't restart it either."""
+    built, clock = [], [1000.0]
+    managed = _managed(built, version, clock)
     try:
         managed.request("session/list", {})
+        clock[0] += ManagedMuseConnection.CATALOG_SECONDS * 10
+        managed.ask_for_new_chats()
         for _ in range(3):
             managed.refresh_catalog()
             managed.request("session/list", {})
@@ -1054,8 +1100,7 @@ def test_an_older_muse_code_is_restarted_at_most_every_few_minutes(version):
     unnamed build is still refreshed, but only once in a while, not on every
     pass."""
     built, clock = [], [1000.0]
-    managed = ManagedMuseConnection("fake", factory=lambda exe: built.append(_Versioned(version)) or built[-1])
-    managed._clock = lambda: clock[0]
+    managed = _managed(built, version, clock)
     try:
         managed.request("session/list", {})
         managed.refresh_catalog()
@@ -1068,5 +1113,76 @@ def test_an_older_muse_code_is_restarted_at_most_every_few_minutes(version):
         managed.refresh_catalog()
         managed.request("session/list", {})
         assert len(built) == 2  # not again so soon
+    finally:
+        managed.close()
+
+
+def test_f5_restarts_an_older_muse_code_at_once():
+    """Asked for (F5), an older build lists a chat made in Muse Code itself
+    straight away, not up to five minutes later, and only once."""
+    built, clock = [], [1000.0]
+    managed = _managed(built, "1.4.25", clock)
+    try:
+        managed.request("session/list", {})
+        managed.ask_for_new_chats()
+        managed.refresh_catalog()
+        managed.request("session/list", {})
+        assert len(built) == 2 and built[0].closed
+        managed.refresh_catalog()
+        managed.request("session/list", {})
+        assert len(built) == 2  # the ask was used up
+    finally:
+        managed.close()
+
+
+def test_a_host_still_starting_is_never_taken_for_an_old_one():
+    """The first host of an older build fails after a long run and another
+    is started: a pass while that one is still starting must not close it
+    as though it had run five minutes."""
+    built, clock = [], [1000.0]
+    hold = threading.Event()
+    managed = _managed(built, "1.4.25", clock)
+    try:
+        managed.request("session/list", {})
+        clock[0] += ManagedMuseConnection.CATALOG_SECONDS * 2
+        built[0].closed = True  # the old host failed
+        managed._factory = lambda exe: built.append(_Versioned("1.4.25", hold)) or built[-1]
+        starting = threading.Thread(target=lambda: managed.request("session/list", {}))
+        starting.start()
+        deadline = time.monotonic() + 2
+        while len(built) < 2 and time.monotonic() < deadline:
+            time.sleep(.005)
+        refresh = threading.Thread(target=managed.refresh_catalog)
+        refresh.start()
+        time.sleep(.05)
+        hold.set()
+        starting.join(2)
+        refresh.join(2)
+        managed.request("session/list", {})
+        assert len(built) == 2 and not built[1].closed
+    finally:
+        hold.set()
+        managed.close()
+
+
+def test_the_choice_to_restart_is_made_after_waiting_for_reads():
+    """A pass that has to wait for a read is decided after the wait: a host
+    started meanwhile isn't the old one it meant to restart."""
+    built, clock = [], [1000.0]
+    managed = _managed(built, "1.4.25", clock)
+    try:
+        managed.request("session/list", {})
+        clock[0] += ManagedMuseConnection.CATALOG_SECONDS + 1
+        with managed._condition:
+            managed._active += 1  # a read under way
+        refresh = threading.Thread(target=managed.refresh_catalog)
+        refresh.start()
+        time.sleep(.05)
+        with managed._condition:
+            managed._started = clock[0]  # a new host started meanwhile
+            managed._active -= 1
+            managed._condition.notify_all()
+        refresh.join(2)
+        assert not built[0].closed  # decided after the wait: not due
     finally:
         managed.close()
