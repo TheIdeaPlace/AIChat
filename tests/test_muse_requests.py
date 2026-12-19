@@ -86,6 +86,35 @@ def test_control_characters_are_shown_escaped():
     assert "\x9b" not in request.summary and "\\x9b" in request.summary
 
 
+def test_a_process_request_says_control_only_for_control():
+    """Muse Code lists only "control" for a process; another access would be
+    said generally, not as control."""
+    request = pending({"kind": "process", "target": "synthetic-server", "access": "inspect",
+                       "toolName": "process_tool"}, "process_tool")
+    assert muse.request_words(request) == "asks permission for synthetic-server, using process_tool"
+    assert muse.request_heading(request) == "Muse Code asks permission, using process_tool"
+
+
+def test_the_decision_record_says_what_the_request_was():
+    """What was allowed or denied, in the announcement's words, not only the
+    path or command."""
+    request = pending({"kind": "fileAccess", "access": "write", "path": "src/synthetic.py",
+                       "toolName": "write_file"}, "write_file")
+    text = muse.approval_decision_text(request, "grant")
+    assert text.splitlines()[0] == "Allowed the request"
+    assert "Request: Muse Code asks to write src/synthetic.py, using write_file" in text
+
+
+def test_a_questions_text_is_shown_escaped_but_kept_as_given_for_the_answer():
+    raw = {"sessionId": NATIVE_ID, "userInputId": "question-1", "questions": [
+        {"id": "folder", "question": "Which\x1b[2J folder?", "selection": {"mode": "single"},
+         "options": [{"label": "One\x07"}, {"label": "Two"}]}]}
+    request = approvals_from_muse({"approvals": [], "userInputs": [raw]}, NATIVE_ID)[0]
+    assert "\x1b" not in request.summary and "\\x1b" in request.summary
+    # Answers are checked against Muse Code's own labels: kept as given.
+    assert request.questions[0]["options"][0]["label"] == "One\x07"
+
+
 def test_the_announcement_notification_and_status_say_it():
     w = Window()
     notes, statuses = [], []

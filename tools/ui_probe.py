@@ -1791,10 +1791,13 @@ def d_muse_approval(frame, env):
     from thechatplace.ui.dialogs import MuseApprovalDialog
     # Shaped as the window builds it from a 1.5.0 request: the heading
     # says what it would do and the tool, the box holds the command (#701).
+    # The tool's name is a long one, so the layout check measures the
+    # heading wrapped.
     dialog = MuseApprovalDialog(frame, "Muse probe chat",
                                 "pytest -q tests/test_muse_execution.py",
                                 '{"command": "pytest -q tests/test_muse_execution.py"}', "approval",
-                                heading="Muse Code wants to run a command, using powershell")
+                                heading="Muse Code wants to run a command, using "
+                                        "synthetic_server__run_a_command_in_the_workspace")
     return lambda: frame._modal(dialog)
 
 

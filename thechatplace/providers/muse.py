@@ -34,9 +34,11 @@ def _text(value):
     return value if isinstance(value, str) else ""
 
 
-def _shown(text: str) -> str:
+def shown(text: str) -> str:
     """``text`` as shown and said: a control character as an escape (Muse
-    Code sends a socket path, for one, unescaped), lines and tabs kept."""
+    Code sends a socket path, for one, unescaped, and a question comes from
+    the model), lines and tabs kept. Only for showing: what goes back to
+    Muse Code, an answer's label, goes as it came."""
     return "".join(char if char in "\n\t" or not (ord(char) < 32 or 0x7f <= ord(char) <= 0x9f)
                    else f"\\x{ord(char):02x}" for char in text)
 
@@ -671,6 +673,10 @@ def _request_kind(approval: "MuseApproval") -> str:
     access = _text(subject.get("access"))
     if kind == "fileAccess" and access in ("read", "write"):
         return f"{kind}:{access}"
+    if kind == "process" and access != "control":
+        # The only access Muse Code lists for a process: any other is said
+        # generally, not as control.
+        return f"{kind}:{access}"
     return kind
 
 
@@ -684,7 +690,7 @@ def request_words(approval: "MuseApproval") -> str:
     using = f", using {tool}" if tool else ""
 
     def field_or_summary(name):
-        return _shown(_text(subject.get(name)).strip()) or approval.summary
+        return shown(_text(subject.get(name)).strip()) or approval.summary
     if kind == "shell":
         return f"asks to run a command{using}: {approval.summary}"
     if kind in ("fileAccess:read", "fileAccess:write"):
@@ -725,7 +731,9 @@ def approval_decision_text(approval: MuseApproval, decision: str) -> str:
     head = "Allowed the request" if allowed else "Denied the request"
     if approval.kind == "question":
         head = "Answered the question" if decision != "deny" else "Cancelled the question"
-    lines = [head, f"Summary: {approval.summary}"]
+    # In the announcement's words: what it would do and the tool (#701).
+    lines = [head, f"Summary: {approval.summary}" if approval.kind == "question"
+             else f"Request: Muse Code {request_words(approval)}"]
     if approval.details:
         lines.append(f"Details: {approval.details}")
     return "\n".join(lines)
@@ -782,9 +790,9 @@ def approvals_from_muse(result: dict, native_id: str) -> tuple:
         # The tool asking: the request's own, else its subject's (MSP puts
         # one on every kind but shell, and the request's on all).
         tool = _text(raw.get("toolName")).strip() or _text(subject.get("toolName")).strip()
-        requests.append(MuseApproval(native_id, ident, "approval", _shown(summary),
-            _shown(_text(raw.get("rawArgs"))), _choices(raw), requirement=dict(requirement),
-            subject=dict(subject), tool=_shown(tool)))
+        requests.append(MuseApproval(native_id, ident, "approval", shown(summary),
+            shown(_text(raw.get("rawArgs"))), _choices(raw), requirement=dict(requirement),
+            subject=dict(subject), tool=shown(tool)))
     for raw in _request_array(result, "userInputs"):
         ident = _request_identity(raw, native_id, "userInputId")
         questions = _request_array(raw, "questions")
@@ -806,8 +814,10 @@ def approvals_from_muse(result: dict, native_id: str) -> tuple:
                     raise MuseHistoryError("Muse Code returned unreadable question selection bounds.")
         if not questions:
             raise MuseHistoryError("Muse Code supplied an empty question.")
+        # Shown escaped; the questions themselves are kept as they came, as
+        # an answer's labels are checked against them (#701).
         requests.append(MuseApproval(native_id, ident, "question",
-            "\n".join(q["question"] for q in questions), questions=tuple(questions)))
+            shown("\n".join(q["question"] for q in questions)), questions=tuple(questions)))
     return tuple(requests)
 
 

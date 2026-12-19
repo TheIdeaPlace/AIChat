@@ -2983,7 +2983,10 @@ class MuseApprovalDialog(wx.Dialog):
         body = wx.ScrolledWindow(self, style=wx.VSCROLL)
         body.SetScrollRate(0, 12)
         content = wx.BoxSizer(wx.VERTICAL)
-        content.Add(wx.StaticText(body, label=f"{heading}:"), 0, wx.ALL, 10)
+        # Wrapped to the dialog: a tool's name in it can be long (#701).
+        self.heading = wx.StaticText(body, label=f"{heading}:")
+        self.heading.Wrap(max(200, self.GetClientSize().width - 40))
+        content.Add(self.heading, 0, wx.ALL, 10)
         self.summary = wx.TextCtrl(body, value=summary,
                                    style=wx.TE_READONLY | wx.TE_RICH2 | wx.TE_MULTILINE)
         self.summary.SetMinSize(dip(self, -1, 65))
@@ -2998,16 +3001,19 @@ class MuseApprovalDialog(wx.Dialog):
             self.details.SetMinSize(dip(self, -1, 80))
             set_accessible_name(self.details, "Details")
             content.Add(self.details, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+        from ..providers.muse import shown as muse_shown
         for prompt in self._questions:
-            label = prompt["question"]
+            # Shown escaped: it comes from the model (#701). Answers use the
+            # options by position, so their labels go back as they came.
+            label = muse_shown(prompt["question"])
             question_text = wx.TextCtrl(body, value=label,
                 style=wx.TE_READONLY | wx.TE_RICH2 | wx.TE_MULTILINE)
             question_text.SetMinSize(dip(self, -1, 60))
             set_accessible_name(question_text, "Question")
             content.Add(question_text, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 10)
             options = prompt.get("options", ())
-            shown = [option["label"] + (" - " + option["description"]
-                     if option.get("description") else "") for option in options]
+            shown = [muse_shown(option["label"] + (" - " + option["description"]
+                                if option.get("description") else "")) for option in options]
             multiple = prompt.get("selection", {}).get("mode") == "multiple"
             pick = None
             if shown:

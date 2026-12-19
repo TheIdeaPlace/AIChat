@@ -340,6 +340,49 @@ def test_muse_questions_submit_only_actual_answers(app, monkeypatch):
         dialog.Destroy()
 
 
+def test_a_long_request_heading_wraps_inside_the_dialog(app, monkeypatch):
+    """A tool's name can be long: the heading wraps rather than running off
+    the dialog, and the box under it is still named by the whole of it (#701)."""
+    from thechatplace.ui.dialogs import MuseApprovalDialog
+    monkeypatch.setattr(wx, "CallAfter", lambda *args: None)
+    heading = ("Muse Code wants to write a file, using "
+               "synthetic_server__write_a_file_into_the_workspace_with_a_long_name")
+    dialog = MuseApprovalDialog(None, "Synthetic", "src/synthetic.py", "", "approval",
+                                heading=heading)
+    try:
+        dialog.Layout()
+        right = dialog.heading.GetPosition().x + dialog.heading.GetSize().width
+        assert right <= dialog.GetClientSize().width
+        assert dialog.summary.GetName() == heading
+    finally:
+        dialog.Destroy()
+
+
+def test_a_questions_control_characters_are_shown_escaped_and_answered_as_given(app, monkeypatch):
+    """The question and its choices come from the model: a control character
+    is shown as an escape, but the answer goes back with Muse Code's own
+    label, which it checks the answer against (#701)."""
+    from thechatplace.ui.dialogs import MuseApprovalDialog
+    monkeypatch.setattr(wx, "CallAfter", lambda *args: None)
+    questions = ({"id": "one", "question": "Which\x1b[2J scope?", "selection": {"mode": "single"},
+                  "options": [{"label": "Focused\x07"}, {"label": "All"}]},)
+    dialog = MuseApprovalDialog(None, "Synthetic", "Which scope?", "", "question",
+                                questions=questions)
+    try:
+        monkeypatch.setattr(dialog, "EndModal", lambda result: None)
+        texts = [child.GetValue() for child in dialog.GetChildren()[0].GetChildren()
+                 if isinstance(child, wx.TextCtrl)]
+        assert any("\\x1b" in text for text in texts)
+        assert not any("\x1b" in text for text in texts)
+        pick = dialog.answer_controls[0][0]
+        assert pick.GetString(0) == "Focused\\x07"
+        pick.SetSelection(0)
+        dialog._send_answers(None)
+        assert dialog.answers == [{"questionId": "one", "selectedLabel": "Focused\x07"}]
+    finally:
+        dialog.Destroy()
+
+
 def test_muse_unanswered_question_stays_pending(app, monkeypatch):
     from thechatplace.ui.dialogs import MuseApprovalDialog
     monkeypatch.setattr(wx, "CallAfter", lambda *args: None)
