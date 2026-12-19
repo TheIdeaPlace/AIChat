@@ -1023,6 +1023,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         #: letter that asked for it.
         self._alt_l_pending = None
         self._alt_l_letter = None
+        #: Windows' file picker is open (on_attach_files), which places the
+        #: focus itself as it closes.
+        self._focus_after_picker = False
         for listing in (self.session_list, self.chat_list):
             listing.Bind(wx.EVT_KEY_UP, self._on_list_key_up)
 
@@ -4908,8 +4911,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         the focus isn't in the window already: something that brought it
         forward to put the focus somewhere (a notification's chat) keeps it.
         Kept, not used, while the window is disabled behind a dialog (#103's
-        case), for when the dialog closes. Windows only: elsewhere wx's own
-        handling is left as it was."""
+        case), for when the dialog closes. Back from Windows' file picker,
+        nothing is given the focus here: on_attach_files gives it once it
+        knows where. Windows only: elsewhere wx's own handling is left as
+        it was."""
         windows = wx.Platform == "__WXMSW__"
         if not event.GetActive():
             event.Skip()
@@ -4926,7 +4931,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if part is not None and not (part and part.IsShown()
                                      and self.status_parts.contains(part)):
             part = self._status_focus = None  # gone or hidden since
-        if part is not None and self.IsEnabled():
+        if windows and self._focus_after_picker and self.IsEnabled():
+            # Back from Windows' file picker: on_attach_files places the
+            # focus once it knows where, and wx's own would go first.
+            self._status_focus = None
+        elif part is not None and self.IsEnabled():
             self._status_focus = None
             focus = wx.Window.FindFocus()
             if focus is None or focus.GetTopLevelParent() is not self:
@@ -6250,11 +6259,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         dialog = wx.FileDialog(self, "Attach Files", defaultDir=info.cwd or "",
                                wildcard=wildcard,
                                style=wx.FD_OPEN | wx.FD_MULTIPLE | wx.FD_FILE_MUST_EXIST)
-        if wx.Platform == "__WXMSW__" and self.status_parts.contains(return_to):
-            # Back there as the window comes back, not after the panel's last
-            # control (_on_activate): the window may have no focus to note as
-            # Windows' own file picker takes it.
-            self._status_focus = return_to
+        # Windows' picker gives the window back before ShowModal returns,
+        # and only then is it known where the focus goes: where you were, or
+        # the reply box with the files. Nothing is given it in between
+        # (_on_activate), so nothing else is read first: JAWS read the status
+        # bar before the reply box (#795).
+        self._focus_after_picker = True
         try:
             if dialog.ShowModal() != wx.ID_OK:
                 # Not one destroyed or hidden while the dialog was open (a
@@ -6265,6 +6275,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 return
             paths = list(dialog.GetPaths())
         finally:
+            self._focus_after_picker = False
             dialog.Destroy()
         self._add_attachments(self._attachment_key(info), paths)
 

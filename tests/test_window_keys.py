@@ -625,21 +625,29 @@ def test_back_in_the_window_the_status_bar_part_has_the_focus_again(frame, env, 
     focus["now"] = None
     seen.clear()
     assert activate(frame, True) and seen == []
-    # Windows' own file picker leaves no wx control focused as it takes the
-    # window's activation: the part comes from where Alt+I was pressed.
+    # Windows' own file picker gives the window back before it's known where
+    # the focus goes: nothing is given it then, not the part (JAWS read the
+    # status bar before the reply box after picking a file from there), nor
+    # wx's panel control. on_attach_files gives it after.
     monkeypatch.setattr(frame, "_attachment_key", lambda info: info.cli_session_id)
+    monkeypatch.setattr(frame, "_feedback", lambda *a, **k: None)
+    chosen = {"answer": wx.ID_CANCEL}
 
     class Picker:
         def __init__(self, *a, **k):
             pass
 
         def ShowModal(self):
-            focus["now"] = None
+            focus["now"] = frame.status_text
             assert activate(frame, False)
+            focus["now"] = None
             seen.clear()
             assert not activate(frame, True)
-            assert seen == [("focus", frame.status_text)]
-            return wx.ID_CANCEL
+            assert seen == []
+            return chosen["answer"]
+
+        def GetPaths(self):
+            return ["C:\\notes.txt"]
 
         def Destroy(self):
             pass
@@ -647,4 +655,17 @@ def test_back_in_the_window_the_status_bar_part_has_the_focus_again(frame, env, 
     monkeypatch.setattr(wx, "FileDialog", Picker)
     # The real one: ``seen`` puts a stand-in on the frame.
     type(frame).on_attach_files(frame, return_to=frame.status_text)
-    assert seen[-1] == ("focus", frame.status_text)
+    assert seen == [("focus", frame.status_text)]
+    assert not frame._focus_after_picker and frame._status_focus is None
+    chosen["answer"] = wx.ID_OK
+    type(frame).on_attach_files(frame, return_to=frame.status_text)
+    assert seen == [("focus", frame.reply_text)]
+    # From the messages too.
+    chosen["answer"] = wx.ID_CANCEL
+    type(frame).on_attach_files(frame, return_to=frame.chat_list)
+    assert seen == [("focus", frame.chat_list)]
+    # Activated while the picker is open behind (#103): wx's, as before.
+    frame._focus_after_picker = True
+    monkeypatch.setattr(frame, "IsEnabled", lambda: False)
+    assert activate(frame, True)
+    frame._focus_after_picker = False
