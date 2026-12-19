@@ -7108,6 +7108,121 @@ def test_a_secret_answer_stays_one_line(frame, monkeypatch):
         dialog.Destroy()
 
 
+def _send_presser(dialog, monkeypatch):
+    """send() -> (closed, the warning shown or None, what was focused)."""
+    shown, focused, closed = [], [], []
+    monkeypatch.setattr(wx, "MessageBox", lambda message, *a, **k: shown.append(message))
+    monkeypatch.setattr(dialog, "EndModal", lambda code: closed.append(code))
+    for _kind, controls, other_text in dialog._controls:
+        for window in [*controls, other_text]:
+            monkeypatch.setattr(window, "SetFocus", lambda w=window: focused.append(w))
+
+    def send():
+        for recorded in (shown, focused, closed):
+            recorded.clear()
+        dialog._on_send(None)
+        return bool(closed), (shown[0] if shown else None), (focused[0] if focused else None)
+    return send
+
+
+def test_check_boxes_left_unchecked_are_an_answer(frame, monkeypatch):
+    """#943: a question of check boxes with none checked was refused as
+    unanswered. Nothing checked is an answer, sent in words; a question of
+    radio buttons still needs a choice, and Other chosen with nothing typed
+    is still asked about."""
+    from thechatplace.ui.dialogs import NONE_CHECKED, QuestionDialog
+    assert NONE_CHECKED == "None of these"
+    dialog = QuestionDialog(frame, "Probe", _Questions())
+    try:
+        (_k1, first, t1), (kind, multi, t2), (_k3, third, t3), (_k4, fourth, _t4) = dialog._controls
+        assert kind == "multi" and all(isinstance(c, wx.CheckBox) for c in multi)
+        send = _send_presser(dialog, monkeypatch)
+        # A radio question with nothing chosen still needs a choice. Not on
+        # wxGTK, where a group of radio buttons always has one chosen (#429).
+        if wx.Platform != "__WXGTK__":
+            sent, warning, focus = send()
+            assert not sent and warning == "Choose an answer for: First?" and focus is first[0]
+        # And its Other, chosen with nothing typed, is the empty Other.
+        first[-1].SetValue(True)
+        sent, warning, focus = send()
+        assert not sent and focus is t1
+        assert warning == ("Your Other answer is empty for: First?\n\n"
+                           "Type your answer, or choose another answer.")
+        first[0].SetValue(True)
+        t3.SetValue("Third")
+        fourth[0].SetValue(True)
+        # Nothing checked in Second: it goes, as "None of these".
+        assert send() == (True, None, None)
+        assert dialog.answers() == {"First?": "Red", "Second?": NONE_CHECKED,
+                                    "Third?": "Third", "Fourth?": "S"}
+        # Other checked with its box empty (or only spaces) is refused, with
+        # focus in the box, whether or not another choice is checked too.
+        multi[-1].SetValue(True)
+        t2.SetValue("   ")
+        for also_m in (False, True):
+            multi[0].SetValue(also_m)
+            sent, warning, focus = send()
+            assert not sent and focus is t2
+            assert warning == ("Your Other answer is empty for: Second?\n\n"
+                               "Type your answer, or uncheck Other.")
+        multi[-1].SetValue(False)
+        multi[0].SetValue(False)
+        assert send()[0] and dialog.answers()["Second?"] == NONE_CHECKED
+    finally:
+        dialog.Destroy()
+    # An option Claude itself calls "Other" is its own answer, not the
+    # dialog's Other with an empty box.
+    from types import SimpleNamespace
+    own = SimpleNamespace(questions=lambda: [
+        {"question": "Which?", "multiSelect": True, "options": [{"label": "Other"},
+                                                                {"label": "Plain"}]}])
+    dialog = QuestionDialog(frame, "Probe", own)
+    try:
+        ((_kind, controls, _text),) = dialog._controls
+        controls[0].SetValue(True)
+        assert _send_presser(dialog, monkeypatch)() == (True, None, None)
+        assert dialog.answers() == {"Which?": "Other"}
+    finally:
+        dialog.Destroy()
+
+
+def test_a_codex_question_is_never_check_boxes_and_still_needs_an_answer(frame, monkeypatch):
+    """#943 for Codex: request_user_input has no several-choice questions
+    (CodexQuestion carries no multiSelect), so every Codex question is radio
+    buttons and nothing chosen is still refused."""
+    from types import SimpleNamespace
+    from thechatplace.providers.codex_requests import QUESTIONS, decode_request
+    from thechatplace.ui.dialogs import QuestionDialog
+    request = decode_request(7, QUESTIONS, {
+        "threadId": "t", "turnId": "u", "itemId": "i", "isBlocking": True,
+        "questions": [{"id": "mode", "header": "Mode", "question": "Which mode?",
+                       "isOther": True, "isSecret": False,
+                       "options": [{"label": "Fast", "description": ""},
+                                   {"label": "Full", "description": ""}]}]})
+    # As codex_chats builds them for the dialog.
+    questions = [dict(id=q.question_id, header=q.header, question=q.text,
+                      options=[dict(label=l, description=d) for l, d in q.options],
+                      isOther=q.allow_other, isSecret=q.secret) for q in request.questions]
+    dialog = QuestionDialog(frame, "Probe", SimpleNamespace(questions=lambda: questions),
+                            provider="Codex")
+    try:
+        ((kind, controls, other_text),) = dialog._controls
+        assert kind == "single" and all(isinstance(c, wx.RadioButton) for c in controls)
+        send = _send_presser(dialog, monkeypatch)
+        if wx.Platform != "__WXGTK__":  # a radio group always has one chosen (#429)
+            sent, warning, _focus = send()
+            assert not sent and warning == "Choose an answer for: Which mode?"
+        controls[-1].SetValue(True)  # Other, nothing typed
+        sent, warning, focus = send()
+        assert not sent and focus is other_text and warning.startswith("Your Other answer is empty")
+        other_text.SetValue("Medium")
+        assert send()[0]
+        assert request.question_answer(dialog.answers()) == {
+            "answers": {"mode": {"answers": ["Medium"]}}}
+    finally:
+        dialog.Destroy()
+
+
 def test_enter_starts_a_new_line_in_a_plan_s_note(frame, monkeypatch):
     from thechatplace.ui.dialogs import PlanDialog
 

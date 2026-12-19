@@ -428,8 +428,9 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   hear "Searching 32 sessions" (and, in a long search, how far it's got every ten seconds;
   Ctrl+Shift+S again stops it), and then a list of the messages found, each read as the session,
   who wrote it, when, and the words around the match ("Build, Claude, yesterday 10:42: …the
-  database migration ran…"), newest first within each session. The list's name says how many
-  sessions were searched and how many couldn't be read (a transcript no longer on disk, say).
+  database migration ran…"), newest first within each session. The list is named Results, and
+  its description, like the Searched box after it, says how many sessions were searched and how
+  many couldn't be read (a transcript no longer on disk, say).
   Enter (or Go to Message) loads that session on that message. If you've moved on by the time
   it finishes (to another dialog, another place in the window, or another app), the list waits:
   you hear how many were found and "Press Ctrl+Shift+S to see them" (for ten minutes, until the
@@ -919,7 +920,10 @@ Copilot chats don't have these yet.
     with their descriptions, with Other and a box to type your own answer; a Preview box when
     an option has a preview, showing the one for the option you're on (#415); Send Answers, or
     Don't Answer. A question with one answer is a single Tab stop, on its chosen option, or its
-    first while none is chosen. Your own answer can have several lines: Enter starts a new
+    first while none is chosen. A question that takes several answers has check boxes, and you
+    can leave them all unchecked: the chat is told "None of these" (#943). A question with one
+    answer needs a choice. If you choose or check Other and type nothing, you're asked to type
+    your answer before anything is sent. Your own answer can have several lines: Enter starts a new
     line and Ctrl+Enter sends the answers, as in the reply box. A secret answer is a one-line
     box, where Enter sends and Shift+Enter does nothing but beep: Shift+Enter never sends an
     answer.

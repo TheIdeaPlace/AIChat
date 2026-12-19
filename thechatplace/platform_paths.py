@@ -1755,6 +1755,136 @@ def list_box_caret(hwnd: int):
     return user32.SendMessageW(hwnd, 0x019F, 0, 0)  # LB_GETCARETINDEX
 
 
+def notify_win_event(event: int, hwnd: int, object_id: int, child: int) -> None:
+    """Tell screen readers of a change to ``hwnd``'s part ``object_id``,
+    child ``child`` (NotifyWinEvent). Windows only; nothing elsewhere.
+    Called directly: a name change sent through wx.Accessible.NotifyEvent
+    never reached a WinEvent hook on CI (#876)."""
+    if sys.platform != "win32" or not hwnd:
+        return
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.WinDLL("user32")  # its own, so these types are no one else's
+    user32.NotifyWinEvent.restype = None
+    user32.NotifyWinEvent.argtypes = (wintypes.DWORD, wintypes.HWND, wintypes.LONG,
+                                      wintypes.LONG)
+    user32.NotifyWinEvent(event, hwnd, object_id, child)
+
+
+def list_box_item_rect(hwnd: int, index: int):
+    """Row ``index`` of Windows' list box ``hwnd`` as (left, top, right,
+    bottom) in the list's client coordinates (LB_GETITEMRECT), or None: a
+    row object's location (``ui.list_accessible``). Windows only."""
+    if sys.platform != "win32" or not hwnd:
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.WinDLL("user32")  # its own, so these types are no one else's
+    user32.SendMessageW.restype = ctypes.c_ssize_t
+    user32.SendMessageW.argtypes = (wintypes.HWND, wintypes.UINT, ctypes.c_size_t,
+                                    ctypes.c_void_p)
+    rect = wintypes.RECT()
+    if user32.SendMessageW(hwnd, 0x0198, index, ctypes.addressof(rect)) == -1:  # LB_GETITEMRECT
+        return None
+    return (rect.left, rect.top, rect.right, rect.bottom)
+
+
+#: Whether Windows' menu mode can be read (``in_menu_mode``, ``watch_menu_mode``).
+MENU_MODE_KNOWN = sys.platform == "win32"
+
+
+@functools.lru_cache(maxsize=1)
+def _menu_mode_api():
+    """user32 and kernel32 with the types the menu-mode calls need, and the
+    callback type, kept apart from ``ctypes.windll`` so no one else's types change."""
+    import ctypes
+    from ctypes import wintypes
+
+    class GuiThreadInfo(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("flags", wintypes.DWORD),
+                    ("hwndActive", wintypes.HWND), ("hwndFocus", wintypes.HWND),
+                    ("hwndCapture", wintypes.HWND), ("hwndMenuOwner", wintypes.HWND),
+                    ("hwndMoveSize", wintypes.HWND), ("hwndCaret", wintypes.HWND),
+                    ("rcCaret", wintypes.RECT)]
+
+    user32 = ctypes.WinDLL("user32")
+    kernel32 = ctypes.WinDLL("kernel32")
+    proc = ctypes.WINFUNCTYPE(None, wintypes.HANDLE, wintypes.DWORD, wintypes.HWND,
+                              wintypes.LONG, wintypes.LONG, wintypes.DWORD, wintypes.DWORD)
+    user32.SetWinEventHook.restype = wintypes.HANDLE
+    user32.SetWinEventHook.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.HMODULE, proc,
+                                       wintypes.DWORD, wintypes.DWORD, wintypes.DWORD]
+    user32.UnhookWinEvent.argtypes = [wintypes.HANDLE]
+    user32.GetAncestor.restype = wintypes.HWND
+    user32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+    user32.GetGUIThreadInfo.argtypes = [wintypes.DWORD, ctypes.POINTER(GuiThreadInfo)]
+    return user32, kernel32, proc, GuiThreadInfo
+
+
+def in_menu_mode() -> bool:
+    """This (the window's) thread is in Windows' menu mode: the menu bar or a
+    drop-down active (F10 with none open included), or a popup menu. False
+    off Windows."""
+    if not MENU_MODE_KNOWN:
+        return False
+    import ctypes
+    user32, kernel32, _proc, info_type = _menu_mode_api()
+    info = info_type()
+    info.cbSize = ctypes.sizeof(info)
+    if not user32.GetGUIThreadInfo(kernel32.GetCurrentThreadId(), ctypes.byref(info)):
+        return False
+    return bool(info.flags & (0x4 | 0x10))  # GUI_INMENUMODE | GUI_POPUPMENUMODE
+
+
+_menu_watchers: list = []
+_menu_hook = None
+_menu_proc = None
+
+
+def _menu_event(_hook, event, hwnd, _obj, _child, _thread, _time):
+    if event not in (0x4, 0x5):  # EVENT_SYSTEM_MENUSTART, MENUEND
+        return
+    on = event == 0x4 or in_menu_mode()
+    root = _menu_mode_api()[0].GetAncestor(hwnd, 2) if hwnd else None  # GA_ROOT
+    for watcher in list(_menu_watchers):
+        try:
+            watcher(on, root)
+        except Exception:  # noqa: BLE001 - an exception can't cross into Windows
+            pass
+
+
+def watch_menu_mode(callback) -> None:
+    """``callback(on, root_window)`` as a menu bar's menu mode starts and ends
+    in this process: EVENT_SYSTEM_MENUSTART and MENUEND, hooked out of
+    context, so they arrive as messages on the thread that hooked (the
+    window's; call this from it). The hook catches a menu mode too short for
+    a timer to see (F10 then Escape, quickly). Nothing off Windows."""
+    global _menu_hook, _menu_proc
+    if not MENU_MODE_KNOWN:
+        return
+    user32, _kernel32, proc_type, _info = _menu_mode_api()
+    _menu_watchers.append(callback)
+    if _menu_hook is None:
+        if _menu_proc is None:
+            _menu_proc = proc_type(_menu_event)  # one for the life of the process
+        _menu_hook = user32.SetWinEventHook(0x4, 0x5, None, _menu_proc, os.getpid(), 0,
+                                            0)  # WINEVENT_OUTOFCONTEXT
+
+
+def unwatch_menu_mode(callback) -> None:
+    """The end of ``watch_menu_mode``'s ``callback``; the hook goes with the last."""
+    global _menu_hook
+    if callback in _menu_watchers:
+        _menu_watchers.remove(callback)
+    if not _menu_watchers and _menu_hook:
+        _menu_mode_api()[0].UnhookWinEvent(_menu_hook)
+        _menu_hook = None
+        # _menu_proc is kept: an event Windows queued before the unhook may
+        # still be delivered, and must not call into freed memory.
+
+
 def bring_last_popup_forward(hwnd: int) -> bool:
     """Bring forward ``hwnd``'s open dialog: the frontmost visible, enabled
     window it owns, directly or through another dialog, so the innermost of
