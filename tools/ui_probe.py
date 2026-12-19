@@ -1230,14 +1230,35 @@ def d_message_plain(frame, env):
     return frame.on_read_message
 
 
-def d_settings(frame, env):
+def d_settings(frame, env, page=None):
+    """Settings on its first tab, Speech, or on ``page`` (``SETTINGS_PAGES``)."""
     def show():
         # Made-up files are tiny. Finish their queued copies so the retention
         # count is stable across probe captures, independently of scheduling.
         from thechatplace.history_keeper import keeper
         keeper().wait_idle()
-        frame.on_settings()
+        frame.on_settings(page=page)
     return show
+
+
+def d_settings_reading(frame, env):
+    return d_settings(frame, env, "reading")
+
+
+def d_settings_chats(frame, env):
+    return d_settings(frame, env, "chats")
+
+
+def d_settings_claude(frame, env):
+    return d_settings(frame, env, "claude")
+
+
+def d_settings_api_credits(frame, env):
+    return d_settings(frame, env, "api-credits")
+
+
+def d_settings_updates(frame, env):
+    return d_settings(frame, env, "updates")
 
 
 def d_sounds(frame, env):
@@ -1308,9 +1329,10 @@ def d_sound_gallery(frame, env):
 
 
 def d_settings_codex(frame, env):
+    """Settings' Chats tab, where Include Codex chats is."""
     from thechatplace import platform_paths
     platform_paths.find_codex = lambda: "synthetic-native-codex"
-    return d_settings(frame, env)
+    return d_settings(frame, env, "chats")
 
 
 def d_settings_copilot(frame, env):
@@ -1318,7 +1340,7 @@ def d_settings_copilot(frame, env):
     folder = env["tmp"] / "copilot" / "session-state" / "synthetic-copilot"
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "events.jsonl").touch()
-    return d_settings(frame, env)
+    return d_settings(frame, env, "chats")
 
 
 def d_settings_speech_problem(frame, env):
@@ -2891,8 +2913,15 @@ SURFACES = {
                           "A message read as a formatted page: heading, list, code, table, link"),
     "whole-chat": ("dialog", d_whole_chat, "A whole chat as one page, on the selected message"),
     "message-plain": ("dialog", d_message_plain, "The same message as plain text"),
-    "settings": ("dialog", d_settings, "Settings with no Codex installation"),
-    "settings-codex": ("dialog", d_settings_codex, "Settings with Codex automatically included"),
+    "settings": ("dialog", d_settings, "Settings, Speech tab"),
+    "settings-reading": ("dialog", d_settings_reading, "Settings, Reading tab"),
+    "settings-chats": ("dialog", d_settings_chats,
+                       "Settings, Chats tab, with no Codex installation"),
+    "settings-claude": ("dialog", d_settings_claude, "Settings, Claude tab"),
+    "settings-api-credits": ("dialog", d_settings_api_credits, "Settings, API Credits tab"),
+    "settings-updates": ("dialog", d_settings_updates, "Settings, Updates tab"),
+    "settings-codex": ("dialog", d_settings_codex,
+                       "Settings, Chats tab, with Codex automatically included"),
     "sounds": ("dialog", d_sounds, "Tools, Sounds"),
     "sounds-own-scheme": ("dialog", d_sounds_own_scheme, "Tools, Sounds on a scheme of your own"),
     "sound-gallery": ("dialog", d_sound_gallery, "Tools, Sounds, Browse Gallery: two schemes, one added"),
@@ -2900,7 +2929,7 @@ SURFACES = {
     "sound-tutorial-from-sounds": ("dialog", d_sound_tutorial_from_sounds,
                                    "Tools, Sounds, Sound Tutorial: the scheme Sounds shows"),
     "settings-copilot": ("dialog", d_settings_copilot,
-                         "Settings once Copilot CLI has a session: its check box shows"),
+                         "Settings, Chats tab, once Copilot CLI has a session: its check box shows"),
     "settings-speech-problem": ("dialog", d_settings_speech_problem,
                                 "Settings after an announcement wasn't spoken: the reason box"),
     "new-session": ("dialog", d_new_session, "File, New Session"),
@@ -3098,6 +3127,11 @@ DIALOG_CLASSES = {
     "whole-chat": "FormattedMessageDialog",
     "message-plain": "MessageDialog",
     "settings": "SettingsDialog",
+    "settings-reading": "SettingsDialog",
+    "settings-chats": "SettingsDialog",
+    "settings-claude": "SettingsDialog",
+    "settings-api-credits": "SettingsDialog",
+    "settings-updates": "SettingsDialog",
     "settings-codex": "SettingsDialog",
     "sounds": "SoundsDialog",
     "sounds-own-scheme": "SoundsDialog",

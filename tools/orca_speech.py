@@ -201,26 +201,83 @@ STEPS = [
          expect=["Conversation only"]),
     Step("retry closed, back in the messages", ["Escape"],
          expect=["Messages in Visual probe"]),
+    # On Windows each tab's page is a property page named as its tab, so NVDA
+    # says which tab is showing as Settings opens (#939), never "panel".
     Step("settings", ["ctrl+comma"], expect=["Settings", "Announcements", "Full"],
-         refuse=["unlabeled", "unlabelled"]),
+         expect_nvda=["Settings", "Speech property page", "Announcements", "Full"],
+         refuse=["unlabeled", "unlabelled"],
+         refuse_nvda=["unlabeled", "unlabelled", "panel"]),
     Step("settings, tab", ["Tab"], expect=["Announce when any listed session", "check box"]),
-    # The limit on chats kept open for Claude's checks or Remote Control
-    # (#749, #118) has no access key: it's four Tabs past Recent folders,
-    # after Clear Recent Folders and Express's check box and count. How long
-    # a Remote Control chat stays online (#118) is the next.
+    # A setting's access key reaches only the tab showing: Alt+K is the task
+    # list's, on Claude, so on Speech it does nothing, where Windows' dialog
+    # keys could find it on the hidden tab (#939's second review).
+    Step("settings, another tab's access key does nothing", ["alt+k"], expect=[],
+         refuse=["task list", "Claude"]),
+    # Settings is in tabs. Ctrl+Tab (or Ctrl+Page Down, or Ctrl+1 to Ctrl+6)
+    # from a setting goes into the next tab's page, to its first setting, as a
+    # Windows property sheet's does: NVDA says "Reading property page" and the
+    # setting, with no other setting, and not the old tab, said first (#939).
+    Step("settings, Reading tab", ["ctrl+Tab"],
+         expect=["Reading", "Open full messages"],
+         expect_nvda=["Reading property page", "Open full messages"],
+         refuse=["unlabeled", "unlabelled", "Speech tab", "Speech page tab",
+                 "Read the whole message"]),
+    # From the tab strip, on Windows, a tab key stays on the strip, which says
+    # the new tab, as Windows' does; Tab then goes into the page. On Linux it
+    # goes into the page, as from a setting.
+    Step("settings, the tab strip", ["shift+Tab"], expect=["Reading", "tab"]),
+    Step("settings, Chats tab from the strip", ["ctrl+Tab"],
+         expect=["Chats", "Show Express"], expect_nvda=["Chats", "tab"],
+         refuse=["Open full messages", "Reading tab", "Reading page tab"],
+         refuse_nvda=["Show Express", "Open full messages", "Reading tab"]),
+    Step("settings, into Chats", ["Tab"], expect=["Express shows at most"],
+         expect_nvda=["Show Express"]),
     Step("settings, recent folders", ["alt+f"], expect=["Recent folders New Session offers"]),
-    Step("settings, chats kept open at once", ["Tab", "Tab", "Tab", "Tab"],
+    Step("settings, history retention", ["alt+y"],
+         expect=["History retention and kept copies"]),
+    # The limit on chats kept open for Claude's checks or Remote Control
+    # (#749) and how long a Remote Control chat stays online (#118) have no
+    # access keys: Tab reaches them after Remote Control's check box.
+    Step("settings, Claude tab", ["ctrl+Page_Down"],
+         expect=["Claude", "Turn on Remote Control"],
+         expect_nvda=["Claude property page", "Turn on Remote Control"],
+         refuse=["Chats tab", "Chats page tab", "History retention"]),
+    Step("settings, chats kept open at once", ["Tab"],
          expect=["Claude chats kept open at once"],
          refuse=["unlabeled", "unlabelled"]),
     Step("settings, hours online for Remote Control", ["Tab"],
          expect=["Hours a Remote Control chat stays online"],
          refuse=["unlabeled", "unlabelled"]),
-    Step("settings, history retention", ["alt+y"],
-         expect=["History retention and kept copies"]),
-    # Its access key may also toggle it (GTK clicks a check box's mnemonic);
-    # Escape below cancels Settings, so nothing is kept either way.
-    Step("settings, startup update check", ["alt+d"],
-         expect=["Check for updates when The Chat Place starts", "check box"]),
+    # Back to a tab already visited, from a later setting: its first setting
+    # again, not the one it last had (history retention, on Chats), which a
+    # notebook gives the focus to on its own (#939's review).
+    Step("settings, back to Chats", ["ctrl+shift+Tab"],
+         expect=["Chats", "Show Express"],
+         expect_nvda=["Chats property page", "Show Express"],
+         refuse=["History retention", "Hours a Remote Control"]),
+    Step("settings, Claude again", ["ctrl+Tab"],
+         expect=["Claude", "Turn on Remote Control"],
+         expect_nvda=["Claude property page", "Turn on Remote Control"],
+         refuse=["Hours a Remote Control", "Show Express"]),
+    Step("settings, Updates tab", ["ctrl+6"],
+         expect=["Updates", "Check for updates when The Chat Place starts"],
+         expect_nvda=["Updates property page", "Check for updates when The Chat Place starts"],
+         refuse=["Claude tab", "Claude page tab", "Hours a Remote Control",
+                 "Turn on Remote Control"]),
+    # Each tab has an access key, which goes to it from any tab, into its
+    # page as Ctrl+Tab does; a setting's letter works on its own tab, and
+    # may be another setting's on another tab (#939's decision): Alt+M is
+    # Mark changed lines on Reading, Read your own messages on Speech.
+    Step("settings, Reading by its letter", ["alt+r"],
+         expect=["Reading", "Open full messages"],
+         expect_nvda=["Reading property page", "Open full messages"],
+         refuse=["Updates tab", "Check for updates"]),
+    Step("settings, Mark changed lines on Reading", ["alt+m"],
+         expect=["Mark changed lines with"],
+         refuse=["Read your own messages"]),
+    Step("settings, Speech by its letter", ["alt+s"],
+         expect=["Full"], expect_nvda=["Speech property page", "Full"],
+         refuse=["Mark changed lines"]),
     Step("settings closed", ["Escape"], expect=["Messages in Visual probe"]),
     # The lists' access keys from Your message land on the lists themselves,
     # on their selected rows, as Ctrl+1 and Ctrl+2 do, never on the scroll
@@ -628,6 +685,14 @@ STEPS = [
     Step("Ctrl+T again", ["ctrl+t"], expect=["Hiding tool activity"]),
     Step("conversation closed, back in Lists", ["Escape"],
          expect=["code-reviewer: Review the retry change"]),
+    # The next kind and back, from the list: each lands on its list, with no
+    # stop on the kind's Filter box on the way, as Settings' tabs once had on
+    # Windows (#939).
+    Step("Lists, the next kind", ["ctrl+Tab"], expect=["Auto Approvals"],
+         refuse=["Filter auto approvals", "Filter subagents"]),
+    Step("Lists, back to Subagents", ["ctrl+shift+Tab"],
+         expect=["Subagents", "code-reviewer: Review the retry change"],
+         refuse=["Filter subagents", "Filter auto approvals"]),
     # Orca says the window and the message you were on, not the list's name.
     Step("Lists closed, back in the messages", ["Escape"],
          expect=["Fix the flaky upload test", "Which branch name should the release use"]),

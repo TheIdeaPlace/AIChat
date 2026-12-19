@@ -1,0 +1,192 @@
+{
+ "title": "Settings",
+ "class": "SettingsDialog",
+ "size": [
+  680,
+  434
+ ],
+ "client": [
+  664,
+  395
+ ],
+ "dpi": [
+  96,
+  96
+ ],
+ "content_scale": 1.0,
+ "controls": [
+  {
+   "class": "Notebook",
+   "name": "notebook",
+   "label": "",
+   "rect": [
+    8,
+    8,
+    648,
+    348
+   ],
+   "best": [
+    646,
+    44
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "ScrolledWindow",
+   "name": "panel",
+   "label": "Reading",
+   "rect": [
+    12,
+    32,
+    640,
+    320
+   ],
+   "best": [
+    515,
+    16
+   ],
+   "depth": 1,
+   "parent": 0,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "StaticBox",
+   "name": "groupBox",
+   "label": "Reading messages",
+   "rect": [
+    22,
+    42,
+    620,
+    70
+   ],
+   "best": [
+    115,
+    23
+   ],
+   "depth": 2,
+   "parent": 1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "CheckBox",
+   "name": "check",
+   "label": "Open full messages as a formatted &page (headings, lists and tables), not plain text",
+   "rect": [
+    33,
+    65,
+    450,
+    15
+   ],
+   "best": [
+    450,
+    15
+   ],
+   "depth": 2,
+   "parent": 1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "CheckBox",
+   "name": "check",
+   "label": "Read the &whole message on each item in the messages list (otherwise just its first line)",
+   "rect": [
+    33,
+    86,
+    473,
+    15
+   ],
+   "best": [
+    473,
+    15
+   ],
+   "depth": 2,
+   "parent": 1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "StaticText",
+   "name": "staticText",
+   "label": "Mark c&hanged lines with:",
+   "rect": [
+    22,
+    125,
+    133,
+    16
+   ],
+   "best": [
+    133,
+    16
+   ],
+   "depth": 2,
+   "parent": 1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "Choice",
+   "name": "Mark changed lines with",
+   "label": "",
+   "rect": [
+    163,
+    122,
+    271,
+    23
+   ],
+   "best": [
+    271,
+    23
+   ],
+   "depth": 2,
+   "parent": 1,
+   "enabled": true,
+   "problems": [],
+   "value": "Words (Added, Removed, Unchanged)"
+  },
+  {
+   "class": "Button",
+   "name": "button",
+   "label": "OK",
+   "rect": [
+    494,
+    364,
+    75,
+    23
+   ],
+   "best": [
+    75,
+    23
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "Button",
+   "name": "button",
+   "label": "Cancel",
+   "rect": [
+    577,
+    364,
+    75,
+    23
+   ],
+   "best": [
+    75,
+    23
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  }
+ ],
+ "capture": "PrintWindow"
+}

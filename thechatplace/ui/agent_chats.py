@@ -1385,8 +1385,8 @@ class AgentChats:
             choices += ["Automatic, saying every reply",
                         "Automatic, saying only when it stops or needs you"]
         else:
-            choices.append("Automatic is off in Settings (Agent conversations); choose to "
-                           "open Settings")
+            choices.append("Automatic is off in Settings (Agent conversations, on the "
+                           "Chats tab); choose to open Settings there")
         current = (0 if conversation.mode != MODE_AUTO
                    else 1 if conversation.announce_each or not self.speech.agent_auto_mode else 2)
         index = self._choose(f"Hand-offs: {conversation.title}", "How replies go across:",
@@ -1394,7 +1394,7 @@ class AgentChats:
         if index is None:
             return
         if index == 1 and not self.speech.agent_auto_mode:
-            self.on_settings()
+            self.on_settings(focus="agent_auto")  # on Agent conversations itself
             return
         mode = MODE_AUTO if index in (1, 2) else MODE_APPROVE
         announce_each = index != 2
