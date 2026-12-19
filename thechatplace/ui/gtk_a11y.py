@@ -339,9 +339,26 @@ def has_focus(window) -> bool:
         if widget is None:
             return False
         gtk = libs[0]
-        gtk.gtk_widget_has_focus.argtypes = [ctypes.c_void_p]
-        gtk.gtk_widget_has_focus.restype = ctypes.c_int
-        return bool(gtk.gtk_widget_has_focus(widget))
+        # Its window's focus widget, whether or not that window is active
+        # (gtk_widget_has_focus also wants the window to have the focus,
+        # and on CI's display it said False with the strip focused).
+        toplevel = gtk.gtk_widget_get_toplevel(widget)
+        if not toplevel:
+            return False
+        gtk.gtk_window_get_focus.argtypes = [ctypes.c_void_p]
+        gtk.gtk_window_get_focus.restype = ctypes.c_void_p
+        focus = gtk.gtk_window_get_focus(ctypes.c_void_p(toplevel))
+        if not focus:
+            return False
+        if focus == widget.value:
+            return True
+        # Or a notebook inside it, should wx's widget be a wrapper round one.
+        gobject = libs[2]
+        gtk.gtk_widget_is_ancestor.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        gtk.gtk_notebook_get_type.restype = ctypes.c_size_t
+        return bool(gobject.g_type_check_instance_is_a(ctypes.c_void_p(focus),
+                                                       gtk.gtk_notebook_get_type())
+                    and gtk.gtk_widget_is_ancestor(ctypes.c_void_p(focus), widget))
     except Exception:  # noqa: BLE001
         return False
 

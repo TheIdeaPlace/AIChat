@@ -621,3 +621,25 @@ def test_settings_check_boxes_after_a_group_keep_their_own_label(app):
     finally:
         dialog.Destroy()
         owner.Destroy()
+
+
+@atk
+def test_settings_can_tell_its_tab_strip_has_the_focus(app):
+    """wxGTK's FindFocus didn't report Settings' tab strip, so a tab key
+    pressed there went into the page (#939's Orca step). gtk_a11y asks GTK."""
+    import wx
+    from thechatplace.ui.dialogs import SettingsDialog
+    owner = wx.Frame(None)
+    dialog = SettingsDialog(owner, speech.SpeechSettings(), speech.default_options(),
+                            clear_recent=lambda: None)
+    try:
+        dialog.Show()
+        dialog.book.SetFocus()
+        wx.YieldIfNeeded()
+        assert gtk_a11y.has_focus(dialog.book)
+        dialog.all_sessions.SetFocus()
+        wx.YieldIfNeeded()
+        assert not gtk_a11y.has_focus(dialog.book)
+    finally:
+        dialog.Destroy()
+        owner.Destroy()
