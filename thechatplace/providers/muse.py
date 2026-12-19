@@ -672,7 +672,7 @@ _REQUEST_HEADINGS = {"shell": "run a command", "fileAccess:read": "read a file",
 
 
 def _request_kind(approval: "MuseApproval") -> str:
-    subject = approval.subject or {}
+    subject = getattr(approval, "subject", None) or {}  # none on a stand-in: said generally
     kind = _text(subject.get("kind"))
     access = _text(subject.get("access"))
     if kind == "fileAccess" and access in ("read", "write"):
@@ -688,9 +688,9 @@ def request_words(approval: "MuseApproval") -> str:
     """What a permission request would do, after "Muse Code": run, read,
     write, connect, control or use, and the tool asking (#701, Kelly's
     review: every request had been "asks permission to run")."""
-    subject = approval.subject or {}
+    subject = getattr(approval, "subject", None) or {}  # none on a stand-in: said generally
     kind = _request_kind(approval)
-    tool = approval.tool
+    tool = getattr(approval, "tool", "") or ""
     using = f", using {tool}" if tool else ""
 
     def field_or_summary(name):
@@ -720,7 +720,7 @@ def request_heading(approval: "MuseApproval") -> str:
     """The answer dialog's heading for a permission request, over the box
     that holds what it's for (the command, the path, the host)."""
     kind = _request_kind(approval)
-    tool = approval.tool
+    tool = getattr(approval, "tool", "") or ""
     if kind == "tool":
         return "Muse Code wants to use a tool"
     using = f", using {tool}" if tool else ""
@@ -735,9 +735,12 @@ def approval_decision_text(approval: MuseApproval, decision: str) -> str:
     head = "Allowed the request" if allowed else "Denied the request"
     if approval.kind == "question":
         head = "Answered the question" if decision != "deny" else "Cancelled the question"
-    # In the announcement's words: what it would do and the tool (#701).
-    lines = [head, f"Summary: {approval.summary}" if approval.kind == "question"
-             else f"Request: Muse Code {request_words(approval)}"]
+    # "Summary:" is what Lists Approvals shows and copies (approvals.parse);
+    # a request's own line says what it was, in the announcement's words:
+    # what it would do and the tool (#701).
+    lines = [head, f"Summary: {approval.summary}"]
+    if approval.kind != "question":
+        lines.append(f"Request: Muse Code {request_words(approval)}")
     if approval.details:
         lines.append(f"Details: {approval.details}")
     return "\n".join(lines)

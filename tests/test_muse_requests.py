@@ -103,6 +103,20 @@ def test_the_decision_record_says_what_the_request_was():
     text = muse.approval_decision_text(request, "grant")
     assert text.splitlines()[0] == "Allowed the request"
     assert "Request: Muse Code asks to write src/synthetic.py, using write_file" in text
+    # Lists Approvals reads the path or command back from "Summary:", to show
+    # and copy: kept, or its row lost what was allowed.
+    from thechatplace import approvals
+    parsed = approvals.parse("muse:permission-1", text)
+    assert parsed.command == "src/synthetic.py"
+
+
+def test_a_request_without_a_subject_is_said_generally():
+    """A request made some other way (a test's stand-in, an older caller)
+    has no subject or tool: said generally, not an error."""
+    from types import SimpleNamespace
+    request = SimpleNamespace(kind="approval", summary="Synthetic command")
+    assert muse.request_words(request) == "asks permission for Synthetic command"
+    assert muse.request_heading(request) == "Muse Code asks permission"
 
 
 def test_a_questions_text_is_shown_escaped_but_kept_as_given_for_the_answer():
