@@ -700,6 +700,7 @@ def test_back_from_the_picker_the_focus_is_never_left_on_nothing(frame, env, mon
 
     monkeypatch.setattr(wx, "FileDialog", Picker)
     monkeypatch.setattr(frame.stop_btn, "IsEnabled", lambda: False)  # a turn ended meanwhile
+    seen.clear()
     type(frame).on_attach_files(frame, return_to=frame.stop_btn)
     assert seen == [("focus", frame.reply_text)]
     seen.clear()

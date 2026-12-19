@@ -352,3 +352,38 @@ Recorded on #795, 2026-12-17. Each went the way the note recommended.
 5. **A key whose control isn't there: one line saying why, and focus stays,** as Alt+Y has since
    #794. (Not chosen: a beep on Windows and nothing on Linux.)
 
+## 7. After the key walk (#933)
+
+The walk under JAWS and NVDA found three things, each fixed on the same PR.
+
+- **Alt+D left you in the reply box.** It now leaves the focus where it was, as decision 3 says.
+  Ctrl+Enter still ends in the reply box.
+- **NVDA read the open chat's row twice after Alt+L** (6 of 6 from outside the list). Measured with
+  a WinEvent log in the test VM: a Windows list box reports focus on a row it selects even when it
+  doesn't have the focus, and reports focus on the list and its caret row when it gets it. The
+  orders tried, NVDA's reads of each Alt+L:
+
+  | Order | Read |
+  |---|---|
+  | Select, then focus at once | the row twice, every time |
+  | Select, then focus after a CallAfter | the row twice, every time |
+  | Focus, then select | once, but the row you were on first, now and then (3 of 9 in one run) |
+  | Select, then focus 150 ms later | once, every time (9 of 9, then 12 of 12 under NVDA and under JAWS) |
+
+  The last is what ships (`_focus_open_row`). A key pressed in those 150 ms acts where you were,
+  and the focus then stays there for it. This is the third change to the order of select and focus
+  on this path, and it rests on timing. A design that doesn't is for the list control's migration
+  (#876): a list that raises its own focus and selection events can raise one focus event on the
+  right row, with no delay.
+- **JAWS read the session list's row before landing back on the status bar** after Escape in the
+  file picker opened from there. wx gives the focus back on activation only to controls in its
+  panels, so it went to the panel's last control first. The app now gives it back to the status
+  bar part itself, only when nothing else in the window has the focus, and keeps it while a dialog
+  is open in front. Windows' file picker is different: it gives the window back before it's known
+  where the focus goes (where you were, or the reply box with the files). Giving it to the part
+  then had JAWS read the status bar before the reply box after a file was picked, once in two. So
+  nothing is given the focus as the picker closes; `on_attach_files` places it after, on whatever
+  can still take it (else the reply box, else the session list). Activated while the picker is
+  still open, the window counts as disabled (Windows disables it without wx knowing), and the
+  picker is brought forward, as #103 does for other dialogs.
+
