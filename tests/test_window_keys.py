@@ -210,8 +210,13 @@ def test_in_express_alt_m_is_its_list_and_alt_y_says_where_to_reply(frame, env, 
         next(i for i, key in enumerate(frame._list_keys) if key != EXPRESS_KEY))
     seen.clear()
     assert alt(frame, monkeypatch, frame.chat_list, "l")
-    assert frame.session_list.GetSelection() == frame._list_keys.index(EXPRESS_KEY)
-    assert ("focus", frame.session_list) in seen
+    express_row = frame._list_keys.index(EXPRESS_KEY)
+    assert frame.session_list.GetSelection() == express_row
+    if wx.Platform == "__WXGTK__":
+        assert seen in ([("row", express_row), ("focus", frame.session_list)],
+                        [("focus", frame.session_list)]), seen
+    else:
+        assert seen == [("focus", frame.session_list), ("row", express_row)], seen
 
 
 @windows_and_linux
@@ -453,20 +458,51 @@ def test_back_in_the_window_the_status_bar_part_has_the_focus_again(frame, env, 
     is given it in wx's place. Elsewhere wx's own handling is left alone."""
     open_chat(frame, "Hub probe")
     monkeypatch.setattr(frame, "_later", lambda *a, **k: None)
+    focus = {"now": None}
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: focus["now"]))
+
+    def away_and_back(part):
+        """Leave with ``part`` focused; the window comes back with no focus
+        in it (it was in another window, or Windows' file picker)."""
+        focus["now"] = part
+        assert activate(frame, False)
+        focus["now"] = None
+        seen.clear()
+        return activate(frame, True)
+
     parts = [frame.status_text, frame.status_session]
     for part in parts:
         monkeypatch.setattr(part, "SetFocus", lambda p=part: seen.append(("focus", p)))
-        monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda p=part: p))
-        assert activate(frame, False)
-        seen.clear()
-        assert not activate(frame, True)
+        assert not away_and_back(part)
         assert seen == [("focus", part)]
         # Once: the next time round it's wx's again.
         seen.clear()
         assert activate(frame, True) and seen == []
     # From the messages list, wx gives the focus back itself.
-    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
+    assert away_and_back(frame.chat_list) and seen == []
+    # Activated while disabled behind a dialog (#103): wx's, and the part is
+    # kept for when the dialog closes.
+    monkeypatch.setattr(frame, "IsEnabled", lambda: False)
+    assert away_and_back(frame.status_text) and seen == []
+    monkeypatch.setattr(frame, "IsEnabled", lambda: True)
+    assert not activate(frame, True)
+    assert seen == [("focus", frame.status_text)]
+    # Brought forward to put the focus somewhere (a notification's chat):
+    # the focus already in the window stays, and the part is forgotten.
+    focus["now"] = frame.status_text
     assert activate(frame, False)
+    focus["now"] = frame.chat_list
+    seen.clear()
+    assert activate(frame, True) and seen == []
+    focus["now"] = None
+    assert activate(frame, True) and seen == []
+    # A part hidden since is forgotten too.
+    needs_you = frame.status_parts.get("needs_you")
+    monkeypatch.setattr(needs_you, "IsShown", lambda: False)
+    monkeypatch.setattr(needs_you, "SetFocus", lambda: seen.append(("focus", needs_you)))
+    focus["now"] = needs_you
+    assert activate(frame, False)
+    focus["now"] = None
     seen.clear()
     assert activate(frame, True) and seen == []
     # Windows' own file picker leaves no wx control focused as it takes the
@@ -478,7 +514,7 @@ def test_back_in_the_window_the_status_bar_part_has_the_focus_again(frame, env, 
             pass
 
         def ShowModal(self):
-            monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: None))
+            focus["now"] = None
             assert activate(frame, False)
             seen.clear()
             assert not activate(frame, True)

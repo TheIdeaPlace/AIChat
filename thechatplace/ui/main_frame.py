@@ -4900,20 +4900,33 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         (#795), the focus goes straight back to its part. wx gives it back
         only to what's in the window's panels, so it went to the panel's last
         control first, and JAWS read the session list's row before the status
-        bar (after Escape in Alt+I's file picker, say)."""
+        bar (after Escape in Alt+I's file picker, say). As wx does, only when
+        the focus isn't in the window already: something that brought it
+        forward to put the focus somewhere (a notification's chat) keeps it.
+        Kept, not used, while the window is disabled behind a dialog (#103's
+        case), for when the dialog closes. Windows only: elsewhere wx's own
+        handling is left as it was."""
+        windows = wx.Platform == "__WXMSW__"
         if not event.GetActive():
             event.Skip()
             self._forget_no_reply_box_key()  # a key let go of elsewhere
             focus = wx.Window.FindFocus()
-            if self.status_parts.contains(focus):
+            if windows and self.status_parts.contains(focus):
                 self._status_focus = focus
             elif focus is not None:
                 self._status_focus = None
             return
-        part, self._status_focus = self._status_focus, None
-        if (wx.Platform == "__WXMSW__" and part and part.IsShown()
-                and self.IsEnabled() and self.status_parts.contains(part)):
-            part.SetFocus()  # in place of wx's own, which would go to the panel first
+        part = self._status_focus
+        if part is not None and not (part and part.IsShown()
+                                     and self.status_parts.contains(part)):
+            part = self._status_focus = None  # gone or hidden since
+        if part is not None and self.IsEnabled():
+            self._status_focus = None
+            focus = wx.Window.FindFocus()
+            if focus is None or focus.GetTopLevelParent() is not self:
+                part.SetFocus()  # in place of wx's own, which would go to the panel first
+            else:
+                event.Skip()
         else:
             event.Skip()
         if event.GetActive():
@@ -6231,7 +6244,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         dialog = wx.FileDialog(self, "Attach Files", defaultDir=info.cwd or "",
                                wildcard=wildcard,
                                style=wx.FD_OPEN | wx.FD_MULTIPLE | wx.FD_FILE_MUST_EXIST)
-        if self.status_parts.contains(return_to):
+        if wx.Platform == "__WXMSW__" and self.status_parts.contains(return_to):
             # Back there as the window comes back, not after the panel's last
             # control (_on_activate): the window may have no focus to note as
             # Windows' own file picker takes it.
@@ -6720,10 +6733,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                        f"{info.title}.")
 
     def on_send(self, _event=None, keep_focus: bool = False):
-        """Send (Ctrl+Enter, the Send button). The focus ends in the reply
-        box, where Ctrl+Enter is pressed anyway; ``keep_focus`` (Alt+D from
-        elsewhere in the window, #795) leaves it where it was, as the
-        window's other button keys do."""
+        """Send (Ctrl+Enter, the Send button). A Claude chat's send, and an
+        agent conversation's, put the focus in the reply box, where
+        Ctrl+Enter is pressed anyway; ``keep_focus`` (Alt+D from elsewhere in
+        the window, #795) leaves it where it was, as the window's other
+        button keys do. A Codex or Copilot chat's never moved it."""
         to_reply = (lambda: None) if keep_focus else self.reply_text.SetFocus
         info = self._open
         if info is not None and info.key in self._codex_deleting:
@@ -11135,12 +11149,14 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
     def _focus_open_row(self) -> None:
         """Alt+L: the focus in the session list, on the open chat's row
         (#830). On Windows the focus goes first and the row is selected
-        straight after, in the same call: selected first, while the list
-        didn't have the focus, NVDA read the row twice, once for the focus
-        and once more for the selection it was told of after it (#795's key
-        walk, every time, and its CI step). Selected at once, both events
-        find the row already chosen and it's read once, by JAWS too. On
-        Linux GTK's cursor goes first, as _select_open_row says."""
+        straight after, in the same call. Selected first, while the list
+        didn't have the focus, NVDA read the row twice every time (#795's key
+        walk, and its CI step), JAWS once. This way round both read it once,
+        measured in the test VM. Windows reports the list's focus on its old
+        caret row before the selection moves; it's the screen readers'
+        handling of that report, not a guarantee, so the NVDA CI step and
+        the key walk are what keep it right. On Linux GTK's cursor goes
+        first, as _select_open_row says."""
         if gtk_a11y.IS_LINUX:
             self._select_open_row()
             self.focus_sessions()
