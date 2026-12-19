@@ -53,7 +53,7 @@ def ran_since_stop(stopped_ms: int, activity_ms: int) -> bool:
 #: Backends whose chats come from the other app's own list (#184, #352): only
 #: an explicit idle finishes a turn there, and their history is read in that
 #: app's terms ("Reply in Copilot CLI"), never as a Claude transcript.
-LISTED_PROVIDERS = ("codex", "codex-api", "copilot")
+LISTED_PROVIDERS = ("codex", "codex-api", "copilot", "muse")
 #: Backends whose owned chats run through a provider runtime that the window
 #: drives with SessionController.owned_action (send, stop, answer, prepare,
 #: live state updates). Adding one means at least (#352, #370):
@@ -68,9 +68,16 @@ LISTED_PROVIDERS = ("codex", "codex-api", "copilot")
 #:   file of their own if older releases would refuse them).
 #: Codex-only features (permission modes, saved rules, plans, Continue Here,
 #: agent conversations) stay Codex's until each is built for another.
-RUNTIME_PROVIDERS = ("codex", "codex-api", "copilot")
+RUNTIME_PROVIDERS = ("codex", "codex-api", "copilot", "muse")
 #: The app to go to for a listed provider's chat ("Reply in Copilot CLI").
-HOME_APPS = {"codex": "Codex", "codex-api": "The Chat Place", "copilot": "Copilot CLI"}
+HOME_APPS = {"codex": "Codex", "codex-api": "The Chat Place", "copilot": "Copilot CLI",
+             "muse": "Muse Code"}
+PROVIDER_LABELS = {"claude": "Claude", "codex": "Codex", "codex-api": "Codex",
+                   "copilot": "Copilot", "muse": "Muse Code"}
+
+
+def provider_label(provider: str) -> str:
+    return PROVIDER_LABELS.get(provider, provider.capitalize())
 
 
 def home_app(provider: str) -> str:
@@ -303,7 +310,7 @@ class SessionInfo:
                       + ", ".join(self.groups))
         return {
             FIELD_TITLE: self.title or "Untitled session",
-            FIELD_PROVIDER: self.provider_label or self.provider.capitalize(),
+            FIELD_PROVIDER: self.provider_label or provider_label(self.provider),
             FIELD_CHARGED: self.charged_to,
             FIELD_COST: self.api_cost if self.api_credits else "",
             FIELD_FOLDER: self.repo,
@@ -344,7 +351,7 @@ FIELD_GROUPS = "groups"
 FIELD_LAST_MESSAGE = "last_message"
 FIELDS = [
     (FIELD_TITLE, "Title"),
-    (FIELD_PROVIDER, "Provider (Claude, Codex or Copilot)"),
+    (FIELD_PROVIDER, "Provider (Claude, Codex, Copilot or Muse Code)"),
     (FIELD_CHARGED, "Charged to (subscription, plan or API credits)"),
     (FIELD_COST, "Cost (what a chat on API credits has spent)"),
     (FIELD_FOLDER, "Folder"),
