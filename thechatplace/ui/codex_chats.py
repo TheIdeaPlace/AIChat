@@ -557,6 +557,7 @@ class CodexChats(SoundHost, CodexExtras):
         previous = self._muse_runtime.get(ident, {})
         self._muse_runtime[ident] = update
         state = update.get("state", "unknown")
+        chat_key = record.to_info().key
         if "pending" in update:
             pending = update["pending"]
             live = {(approval.native_id, approval.request_id) for approval in pending}
@@ -570,14 +571,17 @@ class CodexChats(SoundHost, CodexExtras):
                 self._muse_approvals[key] = approval
                 if fresh:
                     self._announce_muse_approval(record, approval)
-                    first_fresh = first_fresh or approval
+                    if first_fresh is None:
+                        first_fresh = approval
             if first_fresh is not None:
                 # It needs you, as a Codex or Copilot chat's request does:
                 # one sound and one notification, however many came at once,
-                # in an agent conversation too (#701).
-                chat_key = record.to_info().key
+                # in an agent conversation too (#701). Scrubbed and cut short,
+                # as Codex's is: a command can hold a token.
+                from ..billing import scrub
                 self._sound(sound_events.NEEDS_YOU, chat_key)
-                self._notify(chat_key, f"{record.title} needs you", first_fresh.summary,
+                self._notify(chat_key, f"{record.title} needs you",
+                             cut_line(scrub(" ".join(first_fresh.summary.split())), 200),
                              needs_you=True)
             agent_asked = getattr(self, "_agent_member_asked", None)
             if pending and agent_asked is not None:
@@ -597,11 +601,22 @@ class CodexChats(SoundHost, CodexExtras):
         # its own name, as for its other members (#701).
         agent_quiet = getattr(self, "_agent_quiet", None)
         quiet = agent_quiet is not None and agent_quiet("muse", ident)
+        # Whether this turn was seen at work, and whether your Stop was taken
+        # (Muse Code's "cancelling" is set only by the app's own Stop): kept
+        # across a check that came back unknown, so the turn still ends as
+        # itself, and across background work, whose reply ends it (#701).
+        seen = self.__dict__.setdefault("_muse_turn_seen", set())
+        stopping = self.__dict__.setdefault("_muse_stopping", set())
+        if state in MUSE_BUSY or background:
+            seen.add(ident)
+        if state == "cancelling":
+            stopping.add(ident)
+        ending = (state in ("idle", "completed", "failed") and not background
+                  and ident in seen)
         busy_before = previous.get("state") in MUSE_BUSY
         began_background = (background and state == "idle" and not previous.get("background")
                             and update.get("terminal", "") not in ("cancelled", "failed"))
-        turn_ended = (state in ("idle", "completed") and not background
-                      and (busy_before or bool(previous.get("background"))))
+        turn_ended = ending
         if background and state == "idle" and update.get("terminal", "") not in ("cancelled", "failed"):
             # Not "finished": Muse ended the turn to work in the background,
             # and answers again when that work is done. Said once, not each
@@ -609,40 +624,53 @@ class CodexChats(SoundHost, CodexExtras):
             if not previous.get("background") and not quiet:
                 self._say(f"{record.title}: Muse Code is working in the background. "
                           "You'll hear its reply when the work is done.", interrupt=False)
-        elif quiet and state in ("idle", "completed") and busy_before:
-            pass  # the conversation says how it ended
-        elif state in ("idle", "completed") and previous.get("state") in MUSE_BUSY:
-            # Say how Muse says it ended: Stop gives "cancelled" (seen on
-            # installed 1.4.20), which mustn't sound like a finished reply.
-            ended = {"cancelled": "Muse Code stopped.",
-                     "failed": "Muse Code's turn failed. Its messages so far are in the chat.",
-                     }.get(update.get("terminal", ""), "Muse Code finished.")
-            # Why, by Muse's error kind only, in the app's own words.
-            why = {"modelError": "Muse Code's turn failed: it couldn't use this chat's model, "
-                                 "which your account may not have access to. Choose another "
-                                 "with Chat, Chat Settings, Change Model."}
-            if update.get("terminal") == "failed" and update.get("failure") in why:
-                ended = why[update["failure"]]
-            self._say(f"{record.title}: {ended}", interrupt=False)
-            # Sounded and notified as a Codex or Copilot chat's turn is (#701).
-            # Muse Code ends a turn as cancelled only for your Stop, so that's
-            # Stopped, and not notified: you did it.
-            terminal = update.get("terminal", "")
-            chat_key = record.to_info().key
-            if terminal == "cancelled":
-                self._sound(sound_events.STOPPED, chat_key)
-            elif terminal == "failed":
-                self._sound(sound_events.FAILED, chat_key)
-                self._notify(chat_key, f"{record.title}: Muse Code turn failed",
-                             f"{record.title}: {ended}", needs_you=True)
-            else:
-                self._sound_turn_end(chat_key)
-                self._notify(chat_key, f"{record.title}: Muse Code answered",
-                             f"{record.title}: {ended}")
+        elif ending:
+            seen.discard(ident)
+            self._muse_turn_ended_sounds(record, update, chat_key, quiet,
+                                         stopped=ident in stopping)
+            stopping.discard(ident)
         self._muse_agent_turn(record, update, began_background, turn_ended, quiet)
         if self._open is not None and self._open.identity == record.identity:
             self._refresh_chat()
         self._update_send_state()
+
+    def _muse_turn_ended_sounds(self, record, update, chat_key, quiet, stopped):
+        """Say, sound and notify how a Muse Code turn ended, as a Codex or
+        Copilot chat's does (#701). Muse Code says "cancelled" for your Stop
+        (``stopped``: its "cancelling" was seen), or for one of its own, which
+        isn't something you did: Trouble, and notified. In an agent
+        conversation (``quiet``) the conversation says it and sounds a reply
+        as it hands it on; a failure or a stop is still sounded here."""
+        terminal = update.get("terminal", "")
+        if update.get("state") == "failed":
+            terminal = "failed"
+        if terminal == "failed":
+            ended = "Muse Code's turn failed. Its messages so far are in the chat."
+            # Why, by Muse's error kind only, in the app's own words.
+            why = {"modelError": "Muse Code's turn failed: it couldn't use this chat's model, "
+                                 "which your account may not have access to. Choose another "
+                                 "with Chat, Chat Settings, Change Model."}
+            ended = why.get(update.get("failure", ""), ended)
+            sound, heading, needs_you = sound_events.FAILED, "Muse Code turn failed", True
+        elif terminal == "cancelled" and stopped:
+            ended, sound, heading, needs_you = "Muse Code stopped.", sound_events.STOPPED, "", False
+        elif terminal == "cancelled":
+            ended = "Muse Code cancelled the turn. Its messages so far are in the chat."
+            sound, heading, needs_you = sound_events.TROUBLE, "Muse Code turn cancelled", True
+        else:
+            ended, sound, heading, needs_you = ("Muse Code finished.", None,
+                                                "Muse Code answered", False)
+        if quiet:
+            if sound is not None:
+                self._sound(sound, chat_key)
+            return
+        self._say(f"{record.title}: {ended}", interrupt=False)
+        if sound is None:
+            self._sound_turn_end(chat_key)
+        else:
+            self._sound(sound, chat_key)
+        if heading:  # not for your own Stop: you did it
+            self._notify(chat_key, f"{record.title}: {heading}", ended, needs_you=needs_you)
 
     def _muse_agent_turn(self, record, update, began_background, turn_ended, quiet):
         """Hand an agent conversation member's reply to the conversation

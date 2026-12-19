@@ -143,3 +143,89 @@ def test_a_request_in_an_agent_conversation_still_sounds_needs_you():
     w._agent_member_asked = lambda provider, ident: None
     w.update(state="waiting", pending=(approval(),))
     assert w.sounds == [sound_events.NEEDS_YOU]
+
+
+# -- the review of the sounds commit (#701) ------------------------------------------------
+
+
+def _member(w):
+    w._agent_quiet = lambda provider, ident: True
+    w._agent_owe_reply_sound = lambda provider, ident: True
+    w._agent_pay_reply_sound = lambda provider, ident: None
+    w._agent_turn_ended = lambda *a, **k: None
+    w._agent_member_asked = lambda provider, ident: None
+
+
+@pytest.mark.parametrize("before,terminal,sound", [
+    ("running", "failed", sound_events.FAILED),
+    ("cancelling", "cancelled", sound_events.STOPPED),
+])
+def test_an_agent_conversations_member_still_sounds_a_failed_or_stopped_turn(before, terminal, sound):
+    """As a Codex member does: only a reply's sound is the conversation's."""
+    w = Window()
+    _member(w)
+    w.update(state=before)
+    w.update(state="idle", terminal=terminal)
+    assert w.sounds == [sound]
+
+
+def test_a_turn_ends_with_its_sound_after_a_check_that_failed():
+    """One check failed mid-turn ("unknown"): the turn still ends as itself."""
+    w = Window()
+    w.update(state="running")
+    w.update(state="unknown", notice="Muse Code's running state could not be confirmed.")
+    w.update(state="idle", terminal="completed")
+    assert w.sounds == ["turn end"] and len(w.notified) == 1
+
+
+def test_background_work_finishing_sounds_and_notifies_the_reply():
+    """"You'll hear its reply when the work is done": so you do."""
+    w = Window()
+    w.update(state="running")
+    w.update(state="idle", background=True, terminal="completed")
+    w.update(state="idle", background=False, terminal="completed")
+    assert w.sounds == ["turn end"] and len(w.notified) == 1
+
+
+def test_a_failed_state_sounds_failed_too():
+    w = Window()
+    w.update(state="running")
+    w.update(state="failed", terminal="failed")
+    assert w.sounds == [sound_events.FAILED]
+    assert w.notified == [("Synthetic Muse: Muse Code turn failed", True)]
+
+
+def test_a_turn_cancelled_without_your_stop_is_trouble_and_notified():
+    """Muse Code ended it itself (its host restarted, say): not your Stop, so
+    not "Stopped", and you're told while in another window."""
+    w = Window()
+    w.update(state="running")
+    w.update(state="idle", terminal="cancelled")
+    assert w.sounds == [sound_events.TROUBLE]
+    assert w.notified == [("Synthetic Muse: Muse Code turn cancelled", True)]
+
+
+def test_a_requests_notification_is_scrubbed_and_short():
+    """What a command holds can be a token: the notification shows it as the
+    announcement does, scrubbed and cut short, as for Codex."""
+    w = Window()
+    notified = []
+    w._notify = lambda key, title, text, needs_you=False: notified.append(text)
+    secret = "sk-ant-" + "A" * 40
+    long = "curl -H 'Authorization: Bearer " + secret + "' " + "x" * 400
+    w.update(state="waiting", pending=(MuseApproval(
+        IDENT, "permission-9", "approval", long,
+        choices=({"choiceId": "allow", "label": "Allow once", "scope": "once",
+                  "decision": "approved"},)),))
+    # 200 characters and an ellipsis, as cut_line makes Codex's.
+    assert secret not in notified[0] and len(notified[0]) <= 201 and notified[0].endswith("…")
+
+
+def test_a_notification_doesnt_say_the_chats_title_twice():
+    w = Window()
+    texts = []
+    w._notify = lambda key, title, text, needs_you=False: texts.append((title, text))
+    w.update(state="running")
+    w.update(state="idle", terminal="completed")
+    title, text = texts[0]
+    assert title.startswith("Synthetic Muse") and "Synthetic Muse" not in text
