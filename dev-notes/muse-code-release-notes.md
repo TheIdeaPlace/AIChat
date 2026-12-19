@@ -38,7 +38,10 @@ Lawlor. Every change this branch makes that users notice is here.
   request (Reject also ends the turn), or answers its questions. Muse's Ask
   me permissions prompt for restricted actions; safe actions can run without
   asking. Stop waits for confirmed cancellation, and you hear whether a turn
-  finished or stopped. In the Status column, a chat started here says
+  finished or stopped. As in Codex and Copilot chats, a request plays the Needs
+  you sound, and a turn plays Finished, Failed or Stopped as it ends, with a
+  notification while you're in another window (not for one you stopped). In
+  the Status column, a chat started here says
   Working, Needs you or Idle. Chats Muse Code started elsewhere stay read-only.
 
 - **Muse Code chats have the Chat menu's commands.** Steer (Ctrl+Alt+Enter)

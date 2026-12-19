@@ -563,12 +563,22 @@ class CodexChats(SoundHost, CodexExtras):
             for key in tuple(self._muse_approvals):
                 if key[0] == ident and key not in live:
                     self._muse_approvals.pop(key, None)
+            first_fresh = None
             for approval in pending:
                 key = (approval.native_id, approval.request_id)
                 fresh = key not in self._muse_approvals
                 self._muse_approvals[key] = approval
                 if fresh:
                     self._announce_muse_approval(record, approval)
+                    first_fresh = first_fresh or approval
+            if first_fresh is not None:
+                # It needs you, as a Codex or Copilot chat's request does:
+                # one sound and one notification, however many came at once,
+                # in an agent conversation too (#701).
+                chat_key = record.to_info().key
+                self._sound(sound_events.NEEDS_YOU, chat_key)
+                self._notify(chat_key, f"{record.title} needs you", first_fresh.summary,
+                             needs_you=True)
             agent_asked = getattr(self, "_agent_member_asked", None)
             if pending and agent_asked is not None:
                 # It needs you mid-turn: an agent conversation doesn't hand
@@ -614,6 +624,21 @@ class CodexChats(SoundHost, CodexExtras):
             if update.get("terminal") == "failed" and update.get("failure") in why:
                 ended = why[update["failure"]]
             self._say(f"{record.title}: {ended}", interrupt=False)
+            # Sounded and notified as a Codex or Copilot chat's turn is (#701).
+            # Muse Code ends a turn as cancelled only for your Stop, so that's
+            # Stopped, and not notified: you did it.
+            terminal = update.get("terminal", "")
+            chat_key = record.to_info().key
+            if terminal == "cancelled":
+                self._sound(sound_events.STOPPED, chat_key)
+            elif terminal == "failed":
+                self._sound(sound_events.FAILED, chat_key)
+                self._notify(chat_key, f"{record.title}: Muse Code turn failed",
+                             f"{record.title}: {ended}", needs_you=True)
+            else:
+                self._sound_turn_end(chat_key)
+                self._notify(chat_key, f"{record.title}: Muse Code answered",
+                             f"{record.title}: {ended}")
         self._muse_agent_turn(record, update, began_background, turn_ended, quiet)
         if self._open is not None and self._open.identity == record.identity:
             self._refresh_chat()
