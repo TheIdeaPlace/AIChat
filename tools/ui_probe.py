@@ -1901,7 +1901,10 @@ def d_ask_aside(frame, env, provider='Claude'):
     def ask(question, on_event):
         runners.append(on_event)
         return Asked()
-    dialog = AskAsideDialog(frame, "Visual probe", ask, provider=provider)
+    # Its feedback is the window's, as the app gives it (codex_extras.py,
+    # claude_extras.py), so "Stopped asking" reaches a screen reader (#936).
+    dialog = AskAsideDialog(frame, "Visual probe", ask, provider=provider,
+                            feedback=frame._feedback)
     dialog.question.SetValue("Which file did you change for the upload bug?")
     dialog.on_ask()
     runners[0](AsideEvent("done", "uploader.py: it now flushes and closes the file before it "

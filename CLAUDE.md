@@ -217,9 +217,18 @@ WebView2 formatted view), `usage.py`, `changes.py`, `codeblocks.py`, `attachment
 - **Linux is never tested by hand for a release** (Kelly's rule). CI's non-blocking `Orca (Linux)`
   job runs real Orca headless (`tools/linux_a11y_session.sh`): `tools/orca_speech.sh` checks what
   Orca says for each key step, and `tools/orca_names.py` fails on any unnamed control in the probe's
-  Orca audit. A change to a keyboard path (focus, menus, dialogs, Escape) adds or updates a step in
-  `STEPS` in `tools/orca_speech.py`. To run it on the Ubuntu VM, use the `tcptest` user (Orca runs
-  one copy per user). DEVELOPING.md's "How it's been tested" has the details.
+  Orca audit. To run it on the Ubuntu VM, use the `tcptest` user (Orca runs one copy per user).
+- **NVDA in CI too** (#936). The non-blocking `NVDA (Windows)` job runs real NVDA on a hosted
+  Windows runner (`tools/nvda_speech.py`, installed by `tools/nvda_ci_install.ps1`), on the same
+  `STEPS`, three times over. A step whose result changes between runs fails. Something said twice
+  in a row fails too, unless the step's `doubles_ok` cites the issue (#938) or probe setup.
+  - **A change to a keyboard path** (focus, menus, dialogs, Escape) adds or updates a step in
+    `STEPS` in `tools/orca_speech.py`, which both Orca and NVDA run. Give it `expect_nvda` or
+    `refuse_nvda` where NVDA's words differ (it says "button", not "push button"). Give it
+    `reply_is` where typing should land in the reply box.
+  - **What CI can't replace:** JAWS (licensed; run it in the VM), braille, the owner's own screen
+    reader settings, and anything needing a real sign-in.
+  - Neither job runs on Kelly's PC. DEVELOPING.md's "How it's been tested" has the details.
 - **Kelly is not the manual tester.** On a Mac, `tests/test_mac_voiceover.py` focuses every
   control on every probe surface, and each Go to command and F6 stop, and asks macOS what VoiceOver
   lands on (`mac_a11y.focused_element`): it fails on the bare window or an unnamed element (#726).
