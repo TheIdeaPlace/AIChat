@@ -704,6 +704,12 @@ def _list_accessible(listbox: wx.ListBox):
     existing = getattr(listbox, "_hub_accessible", None)
     if isinstance(existing, ListAccessible):
         return existing
+    from .list_accessible import ListAccessible as ControlAccessible
+    if isinstance(existing, ControlAccessible):
+        # The one list control's list (#876): its name, description and empty
+        # text are its ListState, set through AccessibleList. Replaced here,
+        # its rows as objects (#800) and held-row names would be lost unheard.
+        return None
     try:
         accessible = ListAccessible(listbox)
         listbox.SetAccessible(accessible)
