@@ -1,14 +1,15 @@
 """Where the focus goes in Settings' tabs, with the dialog shown, on Windows'
-own notebook (#939): it opens on Announcements; changing tabs from inside a
-page lands on the tab without stopping on the new page's first control, which
-a screen reader read before the tab; and a control you click on keeps the
-focus when the dialog's first activation comes late. These show windows: run
+own notebook (#939): it opens on Announcements; a tab key from inside a page
+lands on the new page's first setting and nowhere else first, and from the
+tab strip stays on the strip, as a Windows property sheet's do; and a control
+you click on keeps the focus when the dialog's first activation comes late. These show windows: run
 them in the VM or CI only."""
 import pytest
 
 wx = pytest.importorskip("wx")
 
 from thechatplace import speech  # noqa: E402
+from thechatplace.ui.dialogs import SETTINGS_PAGES  # noqa: E402
 
 import fake_env  # noqa: E402
 from fake_env import pump  # noqa: E402
@@ -46,11 +47,22 @@ def _ctrl(code, shift=False):
     return event
 
 
-def _focused_on(windows):
-    """Every window of ``windows`` that's given the focus from now on."""
+def _focus_moves(dialog):
+    """Every control the focus moves to in ``dialog`` from now on, as
+    (control, the tab the strip shows then), from the focus event a control
+    sends its dialog. A radio box's buttons, windows of their own, send it
+    too. A page told its first control while hidden (``show_page``) isn't a
+    move: nothing hidden has the focus."""
+    import ctypes
     got = []
-    for window in windows:
-        window.Bind(wx.EVT_SET_FOCUS, lambda e, w=window: (got.append(w), e.Skip()))
+
+    def moved(event):
+        window = event.GetWindow()
+        if window is not None and window.IsShownOnScreen():
+            strip = ctypes.windll.user32.SendMessageW(dialog.book.GetHandle(), 0x130B, 0, 0)
+            got.append((window, strip))  # TCM_GETCURSEL
+        event.Skip()
+    dialog.Bind(wx.EVT_CHILD_FOCUS, moved)
     return got
 
 
@@ -87,28 +99,49 @@ def test_settings_opens_on_announcements(settings):
 
 
 @windows_dialogs
-def test_a_tab_key_from_inside_a_page_lands_on_the_tab_only(settings):
-    stops = _focused_on([child for page in settings.pages.values()
-                         for child in page.GetChildren()])
+def test_a_tab_key_from_inside_a_page_lands_on_the_new_pages_first_setting(settings):
+    """As a Windows property sheet's Ctrl+Tab: straight to the new page's
+    first setting, with no stop on another control first (wxMSW's own move
+    into the page went to the control the page last had, #939), and the
+    strip already showing the new tab."""
+    moves = _focus_moves(settings)
     for event, page in ((_ctrl(wx.WXK_TAB), "reading"),            # Ctrl+Tab
                         (_ctrl(wx.WXK_TAB, shift=True), "speech"),  # Ctrl+Shift+Tab
                         (_ctrl(wx.WXK_PAGEDOWN), "reading"),       # Ctrl+Page Down
                         (_ctrl(wx.WXK_PAGEUP), "speech"),          # Ctrl+Page Up
                         (_ctrl(ord("4")), "claude"),               # Ctrl+4
                         (_ctrl(ord("6")), "updates")):             # Ctrl+6
-        # From a setting on the tab that's showing, as when you've tabbed in.
-        # (Speech's check box, not its radio box, whose buttons are windows
-        # of their own.)
-        inside = (settings.all_sessions if settings.current_page() == "speech"
-                  else settings._first_control(settings.book.GetCurrentPage()))
+        # From a setting other than the first on the tab that's showing.
+        controls = [child for child in settings.book.GetCurrentPage().GetChildren()
+                    if child.IsShown() and child.CanAcceptFocusFromKeyboard()]
+        inside = controls[1]
         inside.SetFocus()
         _lands(settings, inside)
-        stops.clear()
+        moves.clear()
         settings._on_char_hook(event)
-        assert settings.current_page() == page
-        assert wx.Window.FindFocus() is settings.book, (page, _focus_text(settings))
-        # No stop on the new tab's first setting on the way (#939).
-        assert stops == [], page
+        first = settings._first_control(settings.pages[page])
+        _lands(settings, first)
+        pump(lambda: False, timeout=0.3)
+        index = [key for key, _title in SETTINGS_PAGES].index(page)
+        assert len(moves) == 1, (page, [type(w).__name__ for w, _ in moves])
+        window, strip = moves[0]
+        assert window is first or (isinstance(first, wx.RadioBox)
+                                   and window.GetParent() in (first, first.GetParent())), page
+        assert strip == index, page
+
+
+@windows_dialogs
+def test_a_tab_key_on_the_tab_strip_stays_there(settings):
+    """From the tab strip itself the focus stays on it, which says the new
+    tab, as Windows' own property sheet does."""
+    moves = _focus_moves(settings)
+    settings.book.SetFocus()
+    _lands(settings, settings.book)
+    moves.clear()
+    settings._on_char_hook(_ctrl(wx.WXK_TAB))
+    pump(lambda: False, timeout=0.3)
+    assert settings.current_page() == "reading"
+    assert wx.Window.FindFocus() is settings.book and moves == []
 
 
 @windows_dialogs

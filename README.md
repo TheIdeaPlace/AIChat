@@ -2331,11 +2331,12 @@ providers' chats are listed, agent conversations' hand-offs, and history retenti
 in Chrome and prompt suggestions), **API Credits** (what's said for each send, the question
 before a chat's first one, and each reply's cost) and **Updates**. It opens on Speech, on
 Announcements. Ctrl+Tab and
-Ctrl+Shift+Tab, or Ctrl+Page Down and Ctrl+Page Up, go to the next or previous tab from
-anywhere in it, and Ctrl+1 to Ctrl+6 straight to one; each leaves you on the tab, so your screen
-reader says which, and Tab goes on into it. A setting's Alt letter works on its own tab, so go
-to the tab first; one for a setting on another tab does nothing. On a Mac, Cmd+Shift+] and
-Cmd+Shift+[ (or Cmd+Page Down and Cmd+Page Up) change tab and leave you on its first setting.
+Ctrl+Shift+Tab, or Ctrl+Page Down and Ctrl+Page Up, go to the next or previous tab, and Ctrl+1
+to Ctrl+6 straight to one. From a setting, each takes you to the new tab's first setting, as in
+a Windows property sheet; from the tab itself, you stay on the tab, and Tab goes on into it. A
+setting's Alt letter works on its own tab, so go to the tab first; one for a setting on another
+tab does nothing. On a Mac, Cmd+Shift+] and Cmd+Shift+[ (or Cmd+Page Down and Cmd+Page Up)
+change tab and leave you on its first setting.
 
 ## How it works
 

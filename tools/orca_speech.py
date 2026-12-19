@@ -201,8 +201,8 @@ STEPS = [
          expect=["Conversation only"]),
     Step("retry closed, back in the messages", ["Escape"],
          expect=["Messages in Visual probe"]),
-    # On Windows each tab's page has the tab's name, so NVDA says which tab
-    # is showing as Settings opens (#939's second review), never "panel".
+    # On Windows each tab's page is a property page named as its tab, so NVDA
+    # says which tab is showing as Settings opens (#939), never "panel".
     Step("settings", ["ctrl+comma"], expect=["Settings", "Announcements", "Full"],
          expect_nvda=["Settings", "Speech property page", "Announcements", "Full"],
          refuse=["unlabeled", "unlabelled"],
@@ -213,38 +213,43 @@ STEPS = [
     # could find it on the hidden tab (#939's second review).
     Step("settings, another tab's access key does nothing", ["alt+u"], expect=[],
          refuse=["Remote Control"]),
-    # Settings is in tabs: Ctrl+Tab (or Ctrl+Page Down, or Ctrl+1 to Ctrl+6)
-    # goes to the next from anywhere, and lands on the tab itself, so it's
-    # said. Not the new tab's first setting first, nor the old tab, which
-    # NVDA said on Windows before the tab strip took focus first (#939's
-    # second review): Reading's and Chats' first settings, and Speech's tab.
-    # NVDA says a tab as "Chats tab, 3 of 6", where Orca says "page tab".
-    Step("settings, Chats tab", ["ctrl+Tab", "ctrl+Tab"], expect=["Chats", "page tab"],
+    # Settings is in tabs. Ctrl+Tab (or Ctrl+Page Down, or Ctrl+1 to Ctrl+6)
+    # from a setting goes into the next tab's page, to its first setting, as a
+    # Windows property sheet's does: NVDA says "Reading property page" and the
+    # setting, with no other setting, and not the old tab, said first (#939).
+    Step("settings, Reading tab", ["ctrl+Tab"],
+         expect=["Reading", "Open full messages"],
+         expect_nvda=["Reading property page", "Open full messages"],
+         refuse=["unlabeled", "unlabelled", "Speech tab", "Speech page tab",
+                 "Read the whole message"]),
+    # From the tab strip a tab key stays on the strip, which says the new tab,
+    # as Windows' does; Tab then goes into the page. NVDA says "Chats tab";
+    # Orca says "page tab".
+    Step("settings, the tab strip", ["shift+Tab"], expect=["Reading", "tab"]),
+    Step("settings, Chats tab from the strip", ["ctrl+Tab"], expect=["Chats", "page tab"],
          expect_nvda=["Chats", "tab"],
-         refuse=["unlabeled", "unlabelled", "Open full messages", "Show Express",
-                 "Speech tab", "Speech page tab"]),
+         refuse=["Show Express", "Open full messages", "Reading tab", "Reading page tab"]),
+    Step("settings, into Chats", ["Tab"], expect=["Show Express"]),
     Step("settings, recent folders", ["alt+f"], expect=["Recent folders New Session offers"]),
     Step("settings, history retention", ["alt+y"],
          expect=["History retention and kept copies"]),
     # The limit on chats kept open for Claude's checks or Remote Control
     # (#749) and how long a Remote Control chat stays online (#118) have no
     # access keys: Tab reaches them after Remote Control's check box.
-    Step("settings, Claude tab", ["ctrl+Page_Down"], expect=["Claude", "page tab"],
-         expect_nvda=["Claude", "tab"],
-         refuse=["Turn on Remote Control", "Chats tab", "Chats page tab"]),
-    Step("settings, chats kept open at once", ["Tab", "Tab"],
+    Step("settings, Claude tab", ["ctrl+Page_Down"],
+         expect=["Claude", "Turn on Remote Control"],
+         expect_nvda=["Claude property page", "Turn on Remote Control"],
+         refuse=["Chats tab", "Chats page tab", "History retention"]),
+    Step("settings, chats kept open at once", ["Tab"],
          expect=["Claude chats kept open at once"],
          refuse=["unlabeled", "unlabelled"]),
     Step("settings, hours online for Remote Control", ["Tab"],
          expect=["Hours a Remote Control chat stays online"],
          refuse=["unlabeled", "unlabelled"]),
-    Step("settings, Updates tab", ["ctrl+6"], expect=["Updates", "page tab"],
-         expect_nvda=["Updates", "tab"],
-         refuse=["Check for updates when", "Claude tab", "Claude page tab"]),
-    # Its access key may also toggle it (GTK clicks a check box's mnemonic);
-    # Escape below cancels Settings, so nothing is kept either way.
-    Step("settings, startup update check", ["alt+d"],
-         expect=["Check for updates when The Chat Place starts", "check box"]),
+    Step("settings, Updates tab", ["ctrl+6"],
+         expect=["Updates", "Check for updates when The Chat Place starts"],
+         expect_nvda=["Updates property page", "Check for updates when The Chat Place starts"],
+         refuse=["Claude tab", "Claude page tab", "Hours a Remote Control"]),
     Step("settings closed", ["Escape"], expect=["Messages in Visual probe"]),
     # The lists' access keys from Your message land on the lists themselves,
     # on their selected rows, as Ctrl+1 and Ctrl+2 do, never on the scroll

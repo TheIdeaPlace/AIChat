@@ -589,29 +589,6 @@ def spin_edit_lost_focus(spin_hwnd: int, new_focus_hwnd: int = 0) -> bool:
         return False
 
 
-def tab_strip_select(tab_hwnd: int, index: int) -> bool:
-    """Windows: select tab ``index`` on a tab strip (a wx.Notebook's window)
-    without changing its page or sending wx's page events, so the strip shows
-    the new tab before it takes focus (``SettingsDialog.show_page``, #939).
-    Focus put on it first otherwise lands on the old tab, which a screen
-    reader says before the new one. False if it couldn't be done."""
-    if sys.platform != "win32" or not tab_hwnd:
-        return False
-    import ctypes
-    from ctypes import wintypes
-
-    tcm_setcursel = 0x1300 + 12
-    try:
-        user32 = ctypes.WinDLL("user32")
-        user32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM,
-                                        wintypes.LPARAM]
-        user32.SendMessageW.restype = ctypes.c_ssize_t
-        # The old selection, or -1 if none could be made.
-        return user32.SendMessageW(tab_hwnd, tcm_setcursel, index, 0) != -1
-    except (OSError, AttributeError, ctypes.ArgumentError):
-        return False
-
-
 def spin_edit_native_frame(spin_hwnd: int) -> int | None:
     """Windows: give a number box's edit box the frame every edit box in a
     Windows dialog has, the sunken edge (WS_EX_CLIENTEDGE) and no other (#118).

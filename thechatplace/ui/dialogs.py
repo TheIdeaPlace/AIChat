@@ -2720,32 +2720,27 @@ class SettingsDialog(wx.Dialog):
         self.show_page(value if kind == "to" else self.book.GetSelection() + value)
 
     def show_page(self, index: int):
-        """Show tab ``index`` (wrapping around) and go to it: to the tab
-        itself, so a screen reader says which, or on a Mac, whose tab strip
-        takes no focus (#280), to its first control.
-
-        On Windows the tab strip takes focus before the page changes: wxMSW
-        gives the new page's first control focus when focus was inside the
-        old page, and NVDA read that control, a whole check box label at
-        times, before "Reading tab selected" (#939's second review). The
-        strip is set to the new tab first, so it's the new tab that's said
-        when focus lands. Not on Linux, where GTK leaves focus alone and
-        Orca would then say the old tab too."""
+        """Show tab ``index`` (wrapping around) and go into it, to its first
+        setting, as a Windows property sheet's Ctrl+Tab does: a screen reader
+        says the page's name (a property page, ``make_property_page``) and
+        then the setting (#939's decision). From the tab strip itself the
+        focus stays on the strip, which then says the new tab, as Windows'
+        does. dev-notes/settings-focus.md has the whole path."""
         index %= self.book.GetPageCount()
-        if (self.platform == "win32" and self.IsShown()
-                and self.book.GetSelection() != index
-                and wx.Window.FindFocus() is not self.book
-                # Only once the strip shows the new tab: on the old one, the
-                # old tab would be said first.
-                and platform_paths.tab_strip_select(self.book.GetHandle(), index)):
-            self._focus(self.book)
+        on_strip = self.platform != "darwin" and wx.Window.FindFocus() is self.book
+        page = self.book.GetPage(index)
+        first = self._first_control(page)
+        if first is not None and not on_strip:
+            # wxMSW gives the new page the focus when it was in the old one,
+            # and a page gives it to the control it last had, which a screen
+            # reader said before the first setting. A page learns that
+            # control from this event, so it's told the first.
+            page.GetEventHandler().ProcessEvent(wx.ChildFocusEvent(first))
         if self.book.GetSelection() != index:
             self.book.SetSelection(index)
-        if self.platform != "darwin":
-            self._focus(self.book)
-            if wx.Window.FindFocus() is self.book or not self.IsShown():
-                return
-        self._focus(self._first_control(self.book.GetPage(index)) or self.book)
+        if on_strip:
+            return
+        self._focus(first or self.book)
 
     def _hidden_access_key(self, event) -> bool:
         """Windows' dialog keys may find a control on a tab that isn't

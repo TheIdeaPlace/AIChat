@@ -295,13 +295,16 @@ def _focus_is(control) -> bool:
     """The focus is on ``control``, or, for a spin control, on the text box
     inside it, a window of its own, where a Mac puts it."""
     focus = wx.Window.FindFocus()
-    return focus is control or (focus is not None and focus.GetParent() is control)
+    return focus is control or (isinstance(control, wx.SpinCtrl)
+                                and isinstance(focus, wx.TextCtrl)
+                                and focus.GetParent() is control)
 
 
 def test_settings_tab_keys_land_on_each_tabs_first_setting(active, tmp_path, monkeypatch):
     # Cmd+Shift+] round every tab of Settings (#939): a Mac's tab strip takes
     # no focus, so each lands on its tab's first setting, which VoiceOver
-    # reads, never on nothing or a control on a tab that's hidden.
+    # reads, never on nothing or a control on a tab that's hidden. Every
+    # tab is checked: a tab with no control to land on is a failure too.
     from thechatplace import speech
     from thechatplace.ui import mac_a11y
     from thechatplace.ui.dialogs import SETTINGS_PAGES, SettingsDialog
@@ -312,7 +315,7 @@ def test_settings_tab_keys_land_on_each_tabs_first_setting(active, tmp_path, mon
     try:
         _activate(owner)
         _activate(dialog)
-        problems = []
+        problems, landed = [], 0
         for step in range(len(SETTINGS_PAGES)):
             before = mac_a11y.focused_element()
             event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
@@ -324,15 +327,7 @@ def test_settings_tab_keys_land_on_each_tabs_first_setting(active, tmp_path, mon
             first = dialog._first_control(page)
             tab = dialog.current_page()
             if first is None:
-                # Nothing on the tab takes the focus here (keyboard access
-                # to controls off): it mustn't stay on a tab that's hidden.
-                fake_env.pump(lambda: False, timeout=0.5)
-                focus = wx.Window.FindFocus()
-                on = focus
-                while on is not None and on not in dialog.pages.values():
-                    on = on.GetParent()
-                if on is not None and on is not page:
-                    problems.append(f"{tab}: focus left on {_describe(focus)}, on a hidden tab")
+                problems.append(f"{tab}: no control to land on")
                 continue
             if not fake_env.pump(lambda: _focus_is(first), timeout=2):
                 focus = wx.Window.FindFocus()
@@ -340,10 +335,12 @@ def test_settings_tab_keys_land_on_each_tabs_first_setting(active, tmp_path, mon
                                 f"{_describe(focus) if focus else 'nothing'}, not {_describe(first)}")
                 continue
             problem = _problem(_landed(before and before["id"]))
+            landed += 1
             if problem:
                 problems.append(f"{tab}: {problem}")
         assert dialog.current_page() == "speech"  # round to the first again
         assert problems == []
+        assert landed == len(SETTINGS_PAGES)  # every tab checked, none passed over
     finally:
         dialog.Destroy()
         owner.Destroy()

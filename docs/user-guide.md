@@ -3430,7 +3430,8 @@ the Speech tab, on Announcements.
 
 - **Ctrl+Tab** and **Ctrl+Shift+Tab** go to the next or previous tab from anywhere in Settings,
   and so do **Ctrl+Page Down** and **Ctrl+Page Up**. **Ctrl+1** to **Ctrl+6** go straight to one.
-  Each leaves you on the tab itself, so your screen reader says which, and Tab goes on into it.
+- From a setting, each takes you to the new tab's first setting, as in a Windows property sheet.
+  From the tab itself, you stay on the tab, and Tab goes on into it.
 - On a Mac, **Command+Shift+]** and **Command+Shift+[** (or Command+Page Down and Command+Page
   Up) change tab and leave you on its first setting.
 - On Windows and Linux, the Alt key after a setting moves straight to it, on its own tab: switch

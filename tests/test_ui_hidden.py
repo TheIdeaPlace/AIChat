@@ -2195,8 +2195,8 @@ def test_settings_are_in_tabs_each_setting_on_its_own(frame):
 def test_settings_keys_change_tab_and_land_on_it(frame):
     """Ctrl+Tab, Ctrl+Shift+Tab and Ctrl+Page Down / Up go round the tabs from
     anywhere, as in Lists, and Ctrl+1 to Ctrl+6 straight to one; on a Mac,
-    Cmd+Shift+] / [ (Control+Tab is the system's). The focus lands on the tab,
-    or on a Mac, whose tab strip takes none, on the tab's first control."""
+    Cmd+Shift+] / [ (Control+Tab is the system's). The focus lands on the
+    tab's first control."""
     from thechatplace.ui.dialogs import SettingsDialog
     dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options(),
                             clear_recent=lambda: None)
@@ -2207,9 +2207,8 @@ def test_settings_keys_change_tab_and_land_on_it(frame):
     try:
         _tab_key(dialog, wx.WXK_TAB, command=True)  # Ctrl+Tab
         assert dialog.current_page() == "reading"
-        # On the tab itself, so it's said ("Reading tab").
-        assert dialog.focus_asked is dialog.book
-        assert wx.Window.FindFocus() in (None, dialog.book)  # a hidden dialog may report none
+        # Into the page, on its first setting, as a Windows property sheet.
+        assert dialog.focus_asked is dialog._first_control(dialog.pages["reading"])
         _tab_key(dialog, wx.WXK_TAB, command=True, shift=True)
         _tab_key(dialog, wx.WXK_TAB, command=True, shift=True)  # wraps to the last
         assert dialog.current_page() == "updates"
@@ -2301,21 +2300,21 @@ def test_settings_starting_focus_leaves_a_clicked_setting_alone(frame, monkeypat
         dialog.Destroy()
 
 
-def test_settings_tab_keys_on_windows_take_the_tab_strip_first(frame, monkeypatch):
-    """On Windows the tab strip is set to the new tab and takes focus before
-    the page changes: wxMSW gives the new page's first control focus when
-    focus was in the old page, and NVDA read it before the tab (#939's
-    second review)."""
-    from thechatplace import platform_paths
+def test_settings_tab_keys_go_into_the_page_or_stay_on_the_strip(frame, monkeypatch):
+    """A tab key goes to the new page's first setting, as a Windows property
+    sheet's does, with the page told that setting first so wxMSW's own move
+    into the page lands there too; from the tab strip, on Windows and Linux,
+    the focus stays on the strip, as Windows' does (#939's decision). A Mac's
+    strip takes no focus, so there it's always the page."""
     from thechatplace.ui.dialogs import SettingsDialog
     dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options(),
                             clear_recent=lambda: None)
     try:
         done, focus = [], {"on": dialog.all_sessions}
         monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: focus["on"]))
-        monkeypatch.setattr(dialog, "IsShown", lambda: True)
-        monkeypatch.setattr(platform_paths, "tab_strip_select",
-                            lambda hwnd, index: done.append(("strip", index)) or True)
+        for key, page in dialog.pages.items():
+            page.Bind(wx.EVT_CHILD_FOCUS,
+                      lambda e, key=key: (done.append(("told", key, e.GetWindow())), e.Skip()))
 
         def focus_on(window):
             done.append(("focus", window))
@@ -2324,21 +2323,26 @@ def test_settings_tab_keys_on_windows_take_the_tab_strip_first(frame, monkeypatc
         set_selection = dialog.book.SetSelection
         monkeypatch.setattr(dialog.book, "SetSelection",
                             lambda index: (done.append(("page", index)), set_selection(index))[1])
-        dialog.platform = "win32"
-        _tab_key(dialog, wx.WXK_TAB, command=True)  # Ctrl+Tab, from Speech
-        assert done == [("strip", 1), ("focus", dialog.book), ("page", 1),
-                        ("focus", dialog.book)]
-        assert dialog.current_page() == "reading"
-        done.clear()  # from the tab strip itself, nothing to move first
-        _tab_key(dialog, wx.WXK_TAB, command=True)
-        assert done == [("page", 2), ("focus", dialog.book)]
-        for platform in ("linux", "darwin"):
-            focus["on"] = dialog.express
-            done.clear()
+        first = dialog._first_control(dialog.pages["reading"])
+        for platform in ("win32", "linux", "darwin"):
             dialog.platform = platform
+            dialog.book.ChangeSelection(0)
+            focus["on"] = dialog.all_sessions
+            done.clear()
+            _tab_key(dialog, wx.WXK_PAGEDOWN, control=False, command=True)  # from Speech
+            assert done == [("told", "reading", first), ("page", 1), ("focus", first)], platform
+        # From the strip: the new tab, and the focus stays where it is.
+        for platform in ("win32", "linux"):
+            dialog.platform = platform
+            focus["on"] = dialog.book
+            done.clear()
             _tab_key(dialog, wx.WXK_PAGEDOWN, control=False, command=True)
-            assert ("strip", 3) not in done and done[0][0] == "page"
-            dialog.show_page(2)
+            assert [step[0] for step in done] == ["page"], platform
+        dialog.platform = "darwin"  # a Mac's strip takes none: into the page regardless
+        focus["on"] = dialog.book
+        done.clear()
+        _tab_key(dialog, wx.WXK_PAGEUP, control=False, command=True)
+        assert done[-1][0] == "focus" and done[-1][1] is not dialog.book
     finally:
         monkeypatch.undo()  # before the dialog goes, so nothing is set on a dead one
         dialog.Destroy()
