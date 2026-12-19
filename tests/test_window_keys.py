@@ -57,6 +57,12 @@ def later(frame, monkeypatch):
     return asked
 
 
+def focus_delays(frame, later):
+    """Alt+L's delays among those asked for: on Linux a window key also asks
+    after itself every 50 ms until it's let go (_window_key_held)."""
+    return [ms for ms in later if ms == frame.ALT_L_FOCUS_DELAY_MS]
+
+
 def pressed(seen):
     """The buttons pressed, without what they were given."""
     return [s[:2] for s in seen if s[0] == "pressed"]
@@ -402,14 +408,15 @@ def test_alt_l_lands_on_the_open_chats_row_from_everywhere(frame, env, monkeypat
         # selection (_focus_open_row: selected and focused at once, NVDA read
         # the row twice; focused first, now and then the old row too).
         outside = place is not frame.session_list and wx.Platform == "__WXMSW__"
-        assert later == ([frame.ALT_L_FOCUS_DELAY_MS] if outside else []), (place, later)
+        assert focus_delays(frame, later) == ([frame.ALT_L_FOCUS_DELAY_MS] if outside else []), (
+            place, later)
         assert frame.session_list.GetSelection() == row
         seen.clear()
         later.clear()
         # There already: nothing is selected again, so nothing's read again,
         # and the focus goes at once.
         assert alt(frame, monkeypatch, place, "l"), place
-        assert seen == [("focus", frame.session_list)] and later == [], place
+        assert seen == [("focus", frame.session_list)] and focus_delays(frame, later) == [], place
 
 
 @pytest.mark.skipif(wx.Platform != "__WXMSW__", reason="the delay is Windows'")
