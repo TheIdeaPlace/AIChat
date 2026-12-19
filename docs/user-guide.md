@@ -846,6 +846,20 @@ and Shift+F6 move between the parts and the **status bar**; Ctrl+9 goes straight
 bar. Escape in the messages, the reply box or the status bar takes you back to the session
 list, on the same chat.
 
+**Access keys** (Windows and Linux) work from anywhere in the window, the status bar included:
+
+- **Alt+L** goes to the session list, on the chat you have open. **Alt+M** goes to the messages,
+  and **Alt+Y** to the reply box.
+- **Alt+D** sends and **Alt+P** stops. **Alt+O** is Commands, **Alt+I** is Attach Files (Open in
+  Claude in a desktop app chat), **Alt+E** is Continue Here, **Alt+N** is New Session and
+  **Alt+R** is Refresh. You stay where you were, and come back there when a dialog closes.
+  After attaching files, you're in the reply box with them.
+- **Alt+A** turns Show tool activity on or off, as Ctrl+T does, and you stay where you were.
+- When a key's control isn't there, such as Alt+Y in a chat you can't reply to here, it says so
+  and you stay where you are.
+
+On a Mac, use Cmd+1, Cmd+2, Cmd+3 and Cmd+9 and the menus instead.
+
 If you haven't started any supported chats yet, the session list is empty and the messages say
 so: start a chat with File, New Session (Ctrl+N), or in a supported desktop app or a terminal,
 and it appears in the list.
