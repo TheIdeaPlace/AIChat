@@ -157,3 +157,22 @@ Alt+Y) ran three times from each place; the same results each time.
 | 6 | passed | passed | |
 | 7 | passed | passed | Ten Tab stops: the session list, the messages, the reply box, Send, Stop, Commands, Attach Files, Show tool activity, New Session, Refresh, then round again. Turn running: not run (Stop is a Tab stop when nothing runs, too). |
 | 8 | see note | passed | One window size only. NVDA read the whole bar. JAWS's Insert+Page Down read only the needs-you button; that's #618. |
+
+### After the fixes
+
+Run again on 2026-12-19, the same way, for section 2's three findings, on the branch with the fixes.
+
+| Check | JAWS | NVDA |
+|---|---|---|
+| Alt+L from the messages, the reply box and the status bar, with the list on another row (12 times) | passed: the open chat's row once each time, never the row you were on | passed: the same |
+| Alt+L then Alt+M at once, from the messages (3 times) | passed: the focus stays in the messages; the open chat's row is selected | passed: the same |
+| Alt+L twice at once, from the reply box (3 times) | passed: the row once | passed: the same |
+| Alt+I then Escape from the status bar (6 times), the messages and the session list (twice each) | passed: back where you were, with nothing else read first | passed: the same |
+| Alt+I from the status bar, then pick a file (6 times) | in the reply box each time, but the status bar's text was read first 2 of 6 times | passed: the reply box, with nothing else read first |
+| Alt+D with nothing typed, from the messages and the session list | passed: "Type a message first." and the focus stays | passed: the same |
+| Alt+P, Alt+O, Alt+I, Alt+E, Alt+A, Alt+N and Alt+R from the messages and the session list | passed | passed (not run under NVDA the first time) |
+
+Picking a file from the status bar under JAWS is still open: the picker gives the window back
+before it's known where the focus goes, so the status bar part has it for a moment. The design
+note's section 7 has what was tried. A status bar message that arrives while you're on it is read
+again as you move away. That's #952.
