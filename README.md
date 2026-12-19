@@ -920,7 +920,10 @@ Copilot chats don't have these yet.
     with their descriptions, with Other and a box to type your own answer; a Preview box when
     an option has a preview, showing the one for the option you're on (#415); Send Answers, or
     Don't Answer. A question with one answer is a single Tab stop, on its chosen option, or its
-    first while none is chosen. Your own answer can have several lines: Enter starts a new
+    first while none is chosen. A question that takes several answers has check boxes, and you
+    can leave them all unchecked: the chat is told "None of these" (#943). A question with one
+    answer needs a choice. If you choose or check Other and type nothing, you're asked to type
+    your answer before anything is sent. Your own answer can have several lines: Enter starts a new
     line and Ctrl+Enter sends the answers, as in the reply box. A secret answer is a one-line
     box, where Enter sends and Shift+Enter does nothing but beep: Shift+Enter never sends an
     answer.

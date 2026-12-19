@@ -411,6 +411,16 @@ STEPS = [
     # description is, through ATK and for the Answer dialog.
     Step("Ctrl+Enter sends the answer", ["ctrl+Return"], expect=["Messages in Visual probe"],
          refuse=["needs you"], expect_dbus=["Answer sent"]),
+    # A question of check boxes may be sent with none checked (#943): Send
+    # Answers closes the dialog rather than asking for a choice.
+    Step("Claude asks which checks", [], trigger="question-checks", expect=["needs you"]),
+    # The Question box is read from its first line: what Claude wrote.
+    Step("answer the check boxes", ["ctrl+shift+a"], expect=["Question", "Before the release"]),
+    # Orca hears the group's label for the first check box, not "Lint" (#945).
+    Step("Tab to the first check box", ["Tab"], expect=["check box"],
+         expect_nvda=["Lint", "check box"]),
+    Step("Send Answers with none checked", ["alt+s"], expect=["Messages in Visual probe"],
+         refuse=["Choose an answer"], expect_dbus=["Answer sent"]),
     # Claude's plan: Answer opens on the Plan box, and Enter there presses
     # Keep Planning, the default button, even after a round of the buttons
     # (Shift+Tab to Answer Later and back), as in Windows' own dialogs
@@ -948,6 +958,12 @@ QUESTION = {"questions": [{
                  "preview": "Linux (preview). The Chat Place now runs on Linux."},
                 {"label": "Shorter", "description": "Just the essentials"}]}]}
 
+#: The question "question-checks" asks: one of check boxes (#943).
+QUESTION_CHECKS = {"questions": [{
+    "header": "Checks", "question": "Which checks should run first?", "multiSelect": True,
+    "options": [{"label": "Lint", "description": "Style only"},
+                {"label": "Tests", "description": "The whole suite"}]}]}
+
 
 # -- the app --------------------------------------------------------------------------------
 
@@ -1002,17 +1018,17 @@ def serve(root: Path) -> int:
     return 0
 
 
-def ask_question(frame) -> None:
+def ask_question(frame, question=None, said="Here's the draft release note for Linux.") -> None:
     """Claude, in the probe's own session (open by then), writes a line and
-    asks QUESTION, as a turn reports them (tools/ui_probe.py's _waiting)."""
+    asks QUESTION (or ``question``), as a turn reports them
+    (tools/ui_probe.py's _waiting)."""
     import fake_env
     from thechatplace.claude_cli import PermissionRequest, TurnEvent
     frame._pending.clear()
     frame._runners["own-1"] = fake_env.FakeRunner([], "", "", None)
-    for kind, text in [("text", "Here's the draft release note for Linux."),
-                       ("tool", "AskUserQuestion")]:
+    for kind, text in [("text", said), ("tool", "AskUserQuestion")]:
         frame._on_turn_event({"id": "own-1"}, "Visual probe", TurnEvent(kind, text=text))
-    request = PermissionRequest("q1", "AskUserQuestion", QUESTION, suggestions=[])
+    request = PermissionRequest("q1", "AskUserQuestion", question or QUESTION, suggestions=[])
     frame._on_turn_event({"id": "own-1"}, "Visual probe",
                          TurnEvent("permission", text=request.summary(), request=request))
 
@@ -1348,6 +1364,8 @@ TRIGGERS = {
     'openai-unpriced-confirm': lambda frame, env: _codex_dialog('d_openai_unpriced', frame, env),
     "usage-credits": lambda frame, env: usage_credits(frame),
     "question": lambda frame, env: ask_question(frame),
+    "question-checks": lambda frame, env: ask_question(
+        frame, QUESTION_CHECKS, said="Before the release, some checks."),
     "elicitation": lambda frame, env: ask_elicitation(frame),
     "background": lambda frame, env: stop_background_task(frame),
     "codex-change-mode": lambda frame, env: _codex_dialog("d_codex_mode", frame, env),
