@@ -287,6 +287,20 @@ def test_api_key_guidance_explains_precedence_without_changing_credentials():
         method="an API key", credential_required=True, account_state="apiKey"))
     assert "takes precedence" in text
     assert "Muse Code" in text
+    # Muse Code chats refuse to send on it (#701): said here too.
+    assert "won't send" in text
+
+
+def test_a_service_needing_no_sign_in_says_chats_wont_send_and_what_to_do():
+    """Not reported as all well: Muse Code chats here send only on the
+    sign-in, so they refuse every message while Muse Code is set up this
+    way (#701). How to change it is Muse Code's, then check again."""
+    status = muse_signin.SignIn(True, signed_in=False, credential_required=False,
+                                account_state="loggedOut")
+    text = muse_signin.describe(status)
+    assert "won't send" in text
+    assert "in Muse Code" in text and "Tools, Sign In, Muse Code" in text
+    assert not status.needs_login  # nothing here to sign in to
 
 
 def test_malformed_login_url_closes_connection_and_has_fixed_diagnostic():

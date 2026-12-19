@@ -208,12 +208,18 @@ def describe(status: SignIn) -> str:
         if status.method == "META_API_KEY":
             return ("Muse Code is using META_API_KEY from the environment. The Chat Place won't "
                     "use that override for its chats; sign in with Muse Code's browser flow.")
+        # Muse Code chats send only on the sign-in, so each of these says
+        # they won't send, as each message would be refused (#701).
         if status.method == "an API key":
             return ("Muse Code is using a stored API key, which takes precedence over browser "
-                    "sign-in. Manage that credential in Muse Code before checking again. "
-                    "The Chat Place does not remove your stored credentials.")
+                    "sign-in, so Muse Code chats here won't send until it's removed. Manage that "
+                    "credential in Muse Code before checking again. The Chat Place does not "
+                    "remove your stored credentials.")
         if not status.credential_required:
-            return "Muse Code reports that its configured service does not require sign-in."
+            return ("Muse Code reports that its configured service does not require sign-in. "
+                    "Muse Code chats here send only on your Muse Code sign-in, so they won't send "
+                    "while it's set up this way. Switch it back to its sign-in in Muse Code, then "
+                    "choose Tools, Sign In, Muse Code again.")
         return "Muse Code isn't signed in."
     version = f" (version {status.version})" if status.version else ""
     return (f"Muse Code is installed{version}, but its sign-in status is unknown. "
