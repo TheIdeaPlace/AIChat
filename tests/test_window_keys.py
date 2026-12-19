@@ -44,6 +44,19 @@ def seen(frame, monkeypatch):
     return told
 
 
+@pytest.fixture
+def later(frame, monkeypatch):
+    """The delays the window asked for (``_later``), each call run at once."""
+    asked = []
+
+    def run(milliseconds, call, *args):
+        asked.append(milliseconds)
+        call(*args)
+
+    monkeypatch.setattr(frame, "_later", run)
+    return asked
+
+
 def pressed(seen):
     """The buttons pressed, without what they were given."""
     return [s[:2] for s in seen if s[0] == "pressed"]
@@ -87,7 +100,7 @@ def test_the_table_is_the_labels(frame):
 
 
 @windows_and_linux
-def test_alt_l_m_and_y_move_the_focus_from_everywhere_in_an_own_chat(frame, env, monkeypatch, seen):
+def test_alt_l_m_and_y_move_the_focus_from_everywhere_in_an_own_chat(frame, env, monkeypatch, seen, later):
     open_chat(frame, "Hub probe")
     for place in places(frame):
         for letter, target in (("l", frame.session_list), ("m", frame.chat_list),
@@ -193,7 +206,7 @@ def test_with_no_chat_open_the_reply_areas_keys_say_so(frame, env, monkeypatch, 
 
 
 @windows_and_linux
-def test_in_express_alt_m_is_its_list_and_alt_y_says_where_to_reply(frame, env, monkeypatch, seen):
+def test_in_express_alt_m_is_its_list_and_alt_y_says_where_to_reply(frame, env, monkeypatch, seen, later):
     frame._express_set(True, say=False)
     settle(frame)
     frame.session_list.SetSelection(frame._list_keys.index(EXPRESS_KEY))
@@ -212,11 +225,8 @@ def test_in_express_alt_m_is_its_list_and_alt_y_says_where_to_reply(frame, env, 
     assert alt(frame, monkeypatch, frame.chat_list, "l")
     express_row = frame._list_keys.index(EXPRESS_KEY)
     assert frame.session_list.GetSelection() == express_row
-    if wx.Platform == "__WXGTK__":
-        assert seen in ([("row", express_row), ("focus", frame.session_list)],
-                        [("focus", frame.session_list)]), seen
-    else:
-        assert seen == [("focus", frame.session_list), ("row", express_row)], seen
+    assert seen in ([("row", express_row), ("focus", frame.session_list)],
+                    [("focus", frame.session_list)] if wx.Platform == "__WXGTK__" else None), seen
 
 
 @windows_and_linux
@@ -370,30 +380,57 @@ def away(frame, seen, row):
 
 
 @windows_and_linux
-def test_alt_l_lands_on_the_open_chats_row_from_everywhere(frame, env, monkeypatch, seen):
+def test_alt_l_lands_on_the_open_chats_row_from_everywhere(frame, env, monkeypatch, seen, later):
     row = open_chat(frame, "Hub probe")
     for place in places(frame):
         away(frame, seen, row)
+        later.clear()
         assert alt(frame, monkeypatch, place, "l"), place
-        # The focus and at most one selection: it's read once, on that row.
-        # On Windows the focus first, then the row at once (NVDA read it
-        # twice the other way round); on Linux the row first, and GTK's
-        # cursor may have selected it already (gtk_a11y.set_list_cursor),
-        # leaving wx nothing to select.
+        # At most one selection, then the focus: it's read once, on that row.
+        # On Linux GTK's cursor may have selected it already
+        # (gtk_a11y.set_list_cursor), leaving wx nothing to select.
         if wx.Platform == "__WXGTK__":
             assert seen in ([("row", row), ("focus", frame.session_list)],
                             [("focus", frame.session_list)]), (place, seen)
         else:
-            assert seen == [("focus", frame.session_list), ("row", row)], (place, seen)
+            assert seen == [("row", row), ("focus", frame.session_list)], (place, seen)
+        # On Windows, from outside the list, the focus a moment after the
+        # selection (_focus_open_row: selected and focused at once, NVDA read
+        # the row twice; focused first, now and then the old row too).
+        outside = place is not frame.session_list and wx.Platform == "__WXMSW__"
+        assert later == ([frame.ALT_L_FOCUS_DELAY_MS] if outside else []), (place, later)
         assert frame.session_list.GetSelection() == row
         seen.clear()
-        # There already: nothing is selected again, so nothing's read again.
+        later.clear()
+        # There already: nothing is selected again, so nothing's read again,
+        # and the focus goes at once.
         assert alt(frame, monkeypatch, place, "l"), place
-        assert seen == [("focus", frame.session_list)], place
+        assert seen == [("focus", frame.session_list)] and later == [], place
+
+
+@pytest.mark.skipif(wx.Platform != "__WXMSW__", reason="the delay is Windows'")
+def test_alt_l_leaves_the_focus_if_it_moved_meanwhile(frame, env, monkeypatch, seen):
+    """The focus follows the selection a moment later; if something else
+    moved it in that moment (a dialog, another key), it isn't taken back."""
+    row = open_chat(frame, "Hub probe")
+    pending = []
+    monkeypatch.setattr(frame, "_later", lambda ms, call, *a: pending.append(call))
+    away(frame, seen, row)
+    assert alt(frame, monkeypatch, frame.reply_text, "l")
+    assert seen == [("row", row)] and len(pending) == 1
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
+    pending[0]()
+    assert seen == [("row", row)]
+    # Still where it was: the focus goes.
+    away(frame, seen, row)
+    pending.clear()
+    assert alt(frame, monkeypatch, frame.reply_text, "l")
+    pending[0]()
+    assert seen == [("row", row), ("focus", frame.session_list)]
 
 
 @windows_and_linux
-def test_alt_l_in_a_read_only_chat_too(frame, env, monkeypatch, seen):
+def test_alt_l_in_a_read_only_chat_too(frame, env, monkeypatch, seen, later):
     row = open_chat(frame, "Blocked one")
     away(frame, seen, row)
     assert alt(frame, monkeypatch, frame.chat_list, "l")
@@ -420,7 +457,7 @@ def test_alt_l_with_no_chat_open_or_its_row_not_listed_your_row_stays(frame, env
 
 
 @windows_and_linux
-def test_alt_l_puts_windows_caret_right(frame, env, monkeypatch, seen):
+def test_alt_l_puts_windows_caret_right(frame, env, monkeypatch, seen, later):
     """bld13: the open chat's row was selected, with Windows' caret on the row
     below, which is what was read, as "not selected"."""
     if wx.Platform != "__WXMSW__":
@@ -429,7 +466,7 @@ def test_alt_l_puts_windows_caret_right(frame, env, monkeypatch, seen):
     monkeypatch.setattr(platform_paths, "list_box_caret", lambda hwnd: row + 1)
     seen.clear()
     assert alt(frame, monkeypatch, frame.chat_list, "l")
-    assert seen == [("focus", frame.session_list), ("row", row)]
+    assert seen == [("row", row), ("focus", frame.session_list)]
 
 
 @windows_and_linux
@@ -525,5 +562,6 @@ def test_back_in_the_window_the_status_bar_part_has_the_focus_again(frame, env, 
             pass
 
     monkeypatch.setattr(wx, "FileDialog", Picker)
-    frame.on_attach_files(return_to=frame.status_text)
+    # The real one: ``seen`` puts a stand-in on the frame.
+    type(frame).on_attach_files(frame, return_to=frame.status_text)
     assert seen[-1] == ("focus", frame.status_text)

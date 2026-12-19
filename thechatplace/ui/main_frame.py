@@ -11148,29 +11148,46 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
 
     def _focus_open_row(self) -> None:
         """Alt+L: the focus in the session list, on the open chat's row
-        (#830). On Windows the focus goes first and the row is selected
-        straight after, in the same call. Selected first, while the list
-        didn't have the focus, NVDA read the row twice every time (#795's key
-        walk, and its CI step), JAWS once. This way round both read it once,
-        measured in the test VM. Windows reports the list's focus on its old
-        caret row before the selection moves; it's the screen readers'
-        handling of that report, not a guarantee, so the NVDA CI step and
-        the key walk are what keep it right. On Linux GTK's cursor goes
-        first, as _select_open_row says."""
-        if gtk_a11y.IS_LINUX:
-            self._select_open_row()
-            self.focus_sessions()
-        else:
-            self.focus_sessions()
-            self._select_open_row()
+        (#830). When the row is selected now from outside the list, on
+        Windows the focus follows a moment later (ALT_L_FOCUS_DELAY_MS).
 
-    def _select_open_row(self) -> None:
+        Measured in the test VM with a WinEvent log (#795's key walk). A
+        Windows list box selecting a row reports focus on it even without the
+        focus; given the focus, it reports focus on the list and on its caret
+        row. Selected and focused at once, a screen reader gets the row's
+        focus twice, the first only handled once the list has the focus, and
+        NVDA read the row twice every time. Focused first and then selected,
+        the list's focus is reported on the old row, then the new one, within
+        a few milliseconds, and NVDA read the old row too, now and then.
+        With the selection's reports handled before the list has the focus,
+        they're passed over, and the focus is reported on the right row
+        once: read once every time. Keys pressed in that moment still go
+        where you were. The focus doesn't move if something else moved it
+        meanwhile. On Linux GTK's cursor goes first, as _select_open_row
+        says, and Orca reads the row once."""
+        was = wx.Window.FindFocus()
+        if not self._select_open_row() or was is self.session_list or gtk_a11y.IS_LINUX:
+            self.focus_sessions()
+            return
+
+        def arrive():
+            # Not if something else has moved the focus since.
+            if wx.Window.FindFocus() in (was, None):
+                self.focus_sessions()
+
+        self._later(self.ALT_L_FOCUS_DELAY_MS, arrive)
+
+    #: How long after selecting the open chat's row Alt+L moves the focus to
+    #: the session list on Windows (_focus_open_row).
+    ALT_L_FOCUS_DELAY_MS = 150
+
+    def _select_open_row(self) -> bool:
         """The session list's selection, and Windows' caret or GTK's cursor,
         on the open chat's row, or on Express's row when Express is open
         (_focus_open_row). Nothing is touched if they're there already, so
         the row isn't read twice, or if the list doesn't have the row (no
         chat is open, or the view or filter leaves it out): then it's the row
-        you were on."""
+        you were on. True if the row was selected now."""
         key = EXPRESS_KEY if self._express_open else self._open.key if self._open else None
         if key in self._list_keys:
             row = self._list_keys.index(key)
@@ -11179,7 +11196,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             # that row, with the focus already in the list. Off Linux this
             # does nothing, and select_row does it all.
             gtk_a11y.set_list_cursor(self.session_list, row)
-            select_row(self.session_list, row)
+            return select_row(self.session_list, row)
+        return False
 
     @staticmethod
     def _is_within(window, panel) -> bool:
