@@ -31,6 +31,9 @@ class Window(CodexChats):
         self._muse_monitors = {IDENT: self.token}
         self._closing, self._open = False, self.record.to_info() if loaded else None
         self.sounds, self.notified, self.said = [], [], []
+        # What MainFrame sets up for Muse Code chats.
+        self._muse_turn_seen, self._muse_turn_ids, self._muse_answered = {}, {}, set()
+        self._sound_stops_asked, self._codex_send_pending = None, {}
 
     def _gone(self):
         return False
@@ -58,6 +61,32 @@ class Window(CodexChats):
 
     def update(self, **fields):
         self._apply_muse_owned_update(self.record, {"pending": (), **fields}, self.token)
+
+    def _muse_monitor(self):
+        """A monitor that watches nothing by itself: the test says when a
+        watch ends and starts."""
+        monitor = self.__dict__.get("_fake_monitor")
+        if monitor is None:
+            monitor = self._fake_monitor = SimpleNamespace(active=False)
+            monitor.watching = lambda ident: monitor.active
+            monitor.watch = lambda record: (setattr(monitor, "active", True), threading.Event())[1]
+        return monitor
+
+    def replace_watch(self):
+        """The watch ended without its last update reaching the window, and a
+        new one starts (opening the chat, say)."""
+        self._muse_monitor().active = False
+        self._poll_muse_owned(self.record)
+        self.token = self._muse_monitors[IDENT]
+
+    def start_turn(self):
+        """A send started a turn, and the chat is watched for it."""
+        self._muse_monitor().active = False
+        self._poll_muse_owned(self.record, started=True)
+        self.token = self._muse_monitors[IDENT]
+
+    def answered(self, request):
+        self._muse_note_answered(request)
 
 
 def approval(request_id="permission-1", kind="approval"):
@@ -104,9 +133,11 @@ def test_a_failed_turn_sounds_failed_and_notifies_as_needing_you():
 
 
 def test_a_stopped_turn_sounds_stopped_without_a_notification():
-    """Muse Code ends a turn as cancelled only for your Stop: you did it, so
-    it's said and sounded, not notified."""
+    """Your Stop, recorded as you pressed it: you did it, so it's said and
+    sounded, not notified."""
     w = Window()
+    w.update(state="running", turn_id="turn-1")
+    stop(w)
     w.update(state="cancelling")
     w.update(state="idle", terminal="cancelled")
     assert w.sounds == [sound_events.STOPPED] and w.notified == []
@@ -164,7 +195,9 @@ def test_an_agent_conversations_member_still_sounds_a_failed_or_stopped_turn(bef
     """As a Codex member does: only a reply's sound is the conversation's."""
     w = Window()
     _member(w)
-    w.update(state=before)
+    w.update(state=before, turn_id="turn-1")
+    if terminal == "cancelled":
+        stop(w)
     w.update(state="idle", terminal=terminal)
     assert w.sounds == [sound]
 
@@ -229,3 +262,95 @@ def test_a_notification_doesnt_say_the_chats_title_twice():
     w.update(state="idle", terminal="completed")
     title, text = texts[0]
     assert title.startswith("Synthetic Muse") and "Synthetic Muse" not in text
+
+
+# -- the second review of the sounds work (#701) -----------------------------------------
+
+
+def stop(w, sending=False):
+    """You press Stop on the chat, as Stop records it before Muse Code answers."""
+    w._muse_note_stop(w.record.to_info(), sending=sending)
+
+
+def test_your_stop_is_yours_even_if_cancelling_is_never_seen():
+    """The turn ended before any check saw "cancelling": the Stop was
+    recorded when you pressed it, so it's still Stopped, not Trouble."""
+    w = Window()
+    w.update(state="running", turn_id="turn-1")
+    stop(w)
+    w.update(state="idle", terminal="cancelled")
+    assert w.sounds == [sound_events.STOPPED] and w.notified == []
+
+
+def test_a_stop_pressed_as_a_message_goes_counts_for_its_turn():
+    w = Window()
+    stop(w, sending=True)  # no turn known yet: the one being sent
+    w.update(state="running", turn_id="turn-2")
+    w.update(state="idle", terminal="cancelled")
+    assert w.sounds == [sound_events.STOPPED]
+
+
+def test_muse_codes_own_cancel_is_trouble_even_after_an_earlier_stop():
+    """A Stop is for its turn only: one that ended unseen doesn't make a
+    later cancel yours."""
+    w = Window()
+    w.update(state="running", turn_id="turn-1")
+    stop(w)
+    w.replace_watch()  # turn-1's ending update was dropped
+    w.start_turn()
+    w.update(state="running", turn_id="turn-2")
+    w.update(state="idle", terminal="cancelled")
+    assert w.sounds == [sound_events.TROUBLE]
+
+
+def test_a_turn_seen_before_a_dropped_ending_doesnt_finish_later():
+    """Its ending update never came: a later check of the idle chat isn't a
+    turn finishing."""
+    w = Window()
+    w.update(state="running", turn_id="turn-1")
+    w.replace_watch()
+    w.update(state="idle", terminal="completed")
+    assert w.sounds == [] and w.notified == []
+
+
+def test_a_sent_turn_that_ends_before_its_first_check_still_sounds():
+    w = Window()
+    w.start_turn()
+    w.update(state="idle", terminal="completed")
+    assert w.sounds == ["turn end"] and len(w.notified) == 1
+
+
+def test_an_answered_request_still_listed_doesnt_sound_again():
+    """Muse Code drops an answered request a moment after the answer: until
+    then it's listed, and isn't a new request."""
+    w = Window()
+    w.update(state="waiting", pending=(approval(),))
+    w.answered(approval())
+    w.update(state="waiting", pending=(approval(),))
+    assert w.sounds == [sound_events.NEEDS_YOU] and len(w.notified) == 1
+    assert sum("Muse Code asks" in text for text in w.said) == 1
+
+
+def test_the_spoken_request_is_scrubbed_too():
+    w = Window()
+    statuses = []
+    w._status = statuses.append
+    secret = "sk-ant-" + "B" * 40
+    w.update(state="waiting", pending=(MuseApproval(
+        IDENT, "permission-7", "approval", "curl -H 'Authorization: Bearer " + secret + "'",
+        choices=({"choiceId": "allow", "label": "Allow once", "scope": "once",
+                  "decision": "approved"},)),))
+    assert w.said and all(secret not in text for text in w.said)
+    assert statuses and all(secret not in text for text in statuses)
+
+
+def test_an_agent_conversation_hears_muse_codes_own_cancel_as_such():
+    w = Window()
+    w._agent_quiet = lambda provider, ident: True
+    w._agent_owe_reply_sound = lambda provider, ident: True
+    w._agent_pay_reply_sound = lambda provider, ident: None
+    told = []
+    w._agent_turn_ended = lambda *a, **k: told.append(k.get("detail"))
+    w.update(state="running", turn_id="turn-1")
+    w.update(state="idle", terminal="cancelled")
+    assert told and told[-1] != "It was stopped." and "cancelled" in told[-1]

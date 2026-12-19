@@ -494,7 +494,7 @@ class CodexChats(SoundHost, CodexExtras):
             self._say_early_notice("muse", record, message)
         self._codex_work(create, done)
 
-    def _poll_muse_owned(self, record):
+    def _poll_muse_owned(self, record, started=False):
         """Monitor native state for the owned turn, independent of the open view.
 
         The provider decides whether a turn ended; quiet history is not proof.
@@ -505,13 +505,28 @@ class CodexChats(SoundHost, CodexExtras):
         """
         ident = record.cli_session_id
         monitor = self._muse_monitor()
-        if self._closing or (ident in self._muse_monitors and monitor.watching(ident)):
+        if self._closing:
             return
+        if ident in self._muse_monitors and monitor.watching(ident):
+            if started:  # a send into a chat already watched: its turn is under way
+                self._muse_turn_seen[ident] = self._muse_monitors[ident]
+            return
+        old = self._muse_monitors.get(ident)
+        if old is not None and self._muse_turn_seen.get(ident) is old:
+            # That watch ended without its ending reaching the window: what it
+            # saw (a turn running, its id, a Stop for it) is stale (#701).
+            self._muse_turn_seen.pop(ident, None)
+            self._muse_turn_ids.pop(ident, None)
+            self._sound_drop_stop(record.to_info().key)
         token = monitor.watch(record)
         if token is not None:
             # Replaces a token whose turn the monitor already let go of: its
             # last update, still on its way, is then ignored (_apply checks).
             self._muse_monitors[ident] = token
+            if started:
+                # A send started a turn: it ends as one even if its first
+                # check already finds it over (#701).
+                self._muse_turn_seen[ident] = token
 
     def _muse_monitor(self):
         """The one monitor for every Muse Code chat, made when first needed."""
@@ -564,9 +579,15 @@ class CodexChats(SoundHost, CodexExtras):
             for key in tuple(self._muse_approvals):
                 if key[0] == ident and key not in live:
                     self._muse_approvals.pop(key, None)
+            # Answered, Muse Code drops a request a moment later: until then
+            # it's still listed, and isn't a new one (#701).
+            self._muse_answered.difference_update(
+                {key for key in self._muse_answered if key[0] == ident and key not in live})
             first_fresh = None
             for approval in pending:
                 key = (approval.native_id, approval.request_id)
+                if key in self._muse_answered:
+                    continue
                 fresh = key not in self._muse_approvals
                 self._muse_approvals[key] = approval
                 if fresh:
@@ -578,11 +599,9 @@ class CodexChats(SoundHost, CodexExtras):
                 # one sound and one notification, however many came at once,
                 # in an agent conversation too (#701). Scrubbed and cut short,
                 # as Codex's is: a command can hold a token.
-                from ..billing import scrub
                 self._sound(sound_events.NEEDS_YOU, chat_key)
                 self._notify(chat_key, f"{record.title} needs you",
-                             cut_line(scrub(" ".join(first_fresh.summary.split())), 200),
-                             needs_you=True)
+                             self._muse_request_words(first_fresh), needs_you=True)
             agent_asked = getattr(self, "_agent_member_asked", None)
             if pending and agent_asked is not None:
                 # It needs you mid-turn: an agent conversation doesn't hand
@@ -601,22 +620,26 @@ class CodexChats(SoundHost, CodexExtras):
         # its own name, as for its other members (#701).
         agent_quiet = getattr(self, "_agent_quiet", None)
         quiet = agent_quiet is not None and agent_quiet("muse", ident)
-        # Whether this turn was seen at work, and whether your Stop was taken
-        # (Muse Code's "cancelling" is set only by the app's own Stop): kept
-        # across a check that came back unknown, so the turn still ends as
-        # itself, and across background work, whose reply ends it (#701).
-        seen = self.__dict__.setdefault("_muse_turn_seen", set())
-        stopping = self.__dict__.setdefault("_muse_stopping", set())
+        # Whether this watch saw a turn at work: kept across a check that came
+        # back unknown, so the turn still ends as itself, and across
+        # background work, whose reply ends it. Its id, for your Stop (#701).
         if state in MUSE_BUSY or background:
-            seen.add(ident)
-        if state == "cancelling":
-            stopping.add(ident)
+            self._muse_turn_seen[ident] = token
+        if update.get("turn_id"):
+            self._muse_turn_ids[ident] = update["turn_id"]
         ending = (state in ("idle", "completed", "failed") and not background
-                  and ident in seen)
-        busy_before = previous.get("state") in MUSE_BUSY
+                  and self._muse_turn_seen.get(ident) is token)
+        stopped = False
+        if ending:
+            self._muse_turn_seen.pop(ident, None)
+            # Asked whatever the ending, so a Stop that came too late can't
+            # label a later turn (#915). "ended" stands in for a turn whose id
+            # no check saw: a Stop for "the turn being sent" still matches it.
+            ended_turn = self._muse_turn_ids.pop(ident, "") or "ended"
+            stopped = (self._sound_stop_was_asked(chat_key, ended_turn)
+                       and update.get("terminal", "") == "cancelled")
         began_background = (background and state == "idle" and not previous.get("background")
                             and update.get("terminal", "") not in ("cancelled", "failed"))
-        turn_ended = ending
         if background and state == "idle" and update.get("terminal", "") not in ("cancelled", "failed"):
             # Not "finished": Muse ended the turn to work in the background,
             # and answers again when that work is done. Said once, not each
@@ -625,11 +648,8 @@ class CodexChats(SoundHost, CodexExtras):
                 self._say(f"{record.title}: Muse Code is working in the background. "
                           "You'll hear its reply when the work is done.", interrupt=False)
         elif ending:
-            seen.discard(ident)
-            self._muse_turn_ended_sounds(record, update, chat_key, quiet,
-                                         stopped=ident in stopping)
-            stopping.discard(ident)
-        self._muse_agent_turn(record, update, began_background, turn_ended, quiet)
+            self._muse_turn_ended_sounds(record, update, chat_key, quiet, stopped=stopped)
+        self._muse_agent_turn(record, update, began_background, ending, quiet, stopped)
         if self._open is not None and self._open.identity == record.identity:
             self._refresh_chat()
         self._update_send_state()
@@ -637,7 +657,7 @@ class CodexChats(SoundHost, CodexExtras):
     def _muse_turn_ended_sounds(self, record, update, chat_key, quiet, stopped):
         """Say, sound and notify how a Muse Code turn ended, as a Codex or
         Copilot chat's does (#701). Muse Code says "cancelled" for your Stop
-        (``stopped``: its "cancelling" was seen), or for one of its own, which
+        (``stopped``: recorded as you pressed it), or for one of its own, which
         isn't something you did: Trouble, and notified. In an agent
         conversation (``quiet``) the conversation says it and sounds a reply
         as it hands it on; a failure or a stop is still sounded here."""
@@ -672,7 +692,36 @@ class CodexChats(SoundHost, CodexExtras):
         if heading:  # not for your own Stop: you did it
             self._notify(chat_key, f"{record.title}: {heading}", ended, needs_you=needs_you)
 
-    def _muse_agent_turn(self, record, update, began_background, turn_ended, quiet):
+    def _muse_note_stop(self, info, sending=False):
+        """You pressed Stop on a Muse Code chat: tied to the turn running, as
+        Codex's and Copilot's are (#915), from the monitor's last state. A
+        message on its way, or a turn whose id no check has seen yet, is "the
+        next turn to end"."""
+        from types import SimpleNamespace
+        ident = info.cli_session_id
+        runtime = self._muse_runtime.get(ident) or {}
+        turn_id = self._muse_turn_ids.get(ident) or runtime.get("turn_id") or ""
+        working = muse_working(runtime)
+        self._sound_note_stop(info.key, SimpleNamespace(turn_id=turn_id,
+                                                        state=WORKING if working else ""),
+                              sending=sending or (working and not turn_id))
+
+    def _muse_note_answered(self, approval):
+        """A request you answered: not new again while Muse Code still lists
+        it, which it does for a moment after the answer (#701)."""
+        key = (approval.native_id, approval.request_id)
+        self._muse_approvals.pop(key, None)
+        self._muse_answered.add(key)
+
+    @staticmethod
+    def _muse_request_words(approval):
+        """A request as said, shown and notified: scrubbed and cut short, as
+        Codex's is, since a command can hold a token (#701)."""
+        from ..billing import scrub
+        return cut_line(scrub(" ".join(approval.summary.split())), 200)
+
+    def _muse_agent_turn(self, record, update, began_background, turn_ended, quiet,
+                         stopped=False):
         """Hand an agent conversation member's reply to the conversation
         (#701), as Codex's and Copilot's are: when it leaves work running in
         the background (its reply goes now, as Codex's does, #161), and when
@@ -692,7 +741,8 @@ class CodexChats(SoundHost, CodexExtras):
             # Its reply sound is the conversation's to play, as handed on or
             # as waiting for you.
             self._agent_owe_reply_sound("muse", ident)
-        why = {"cancelled": "It was stopped.", "failed": "Its turn failed."}.get(terminal, "")
+        why = {"cancelled": "It was stopped." if stopped else "Muse Code cancelled its turn.",
+               "failed": "Its turn failed."}.get(terminal, "")
         try:
             ended("muse", ident, update.get("reply", ""), terminal in ("cancelled", "failed"),
                   detail=why, files=tuple(update.get("files", ())))
@@ -708,10 +758,11 @@ class CodexChats(SoundHost, CodexExtras):
         what = kinds.get(approval.kind, "asks permission for")
         answer_key = key_name(your_key('Ctrl+Shift+A'))
         action = "answer it" if approval.kind == "question" else "review and decide"
-        self._say(f'{record.title}: Muse Code {what}: {approval.summary}. '
+        summary = self._muse_request_words(approval)
+        self._say(f'{record.title}: Muse Code {what}: {summary}. '
                   f'Press {answer_key} to {action}, or Stop to cancel the turn.',
                   interrupt=False)
-        self._status(f'{record.title}: Muse Code {what}: {approval.summary}.')
+        self._status(f'{record.title}: Muse Code {what}: {summary}.')
 
     def _answer_muse_owned(self, info, approval):
         """Answer one announced Muse Code request with Allow Once or Deny."""
@@ -747,7 +798,7 @@ class CodexChats(SoundHost, CodexExtras):
                 self._feedback(result or 'Muse Code could not confirm the decision. '
                                         'Check the chat before deciding again.')
             else:
-                self._muse_approvals.pop(key, None)
+                self._muse_note_answered(approval)
                 from ..providers.muse import approval_decision_text
                 decided = self._muse_decisions.setdefault(approval.native_id, [])
                 decided.append((approval.request_id,
@@ -1789,7 +1840,8 @@ class CodexChats(SoundHost, CodexExtras):
             if record.provider == "muse":
                 # An uncertain send still needs native reconciliation.
                 # The provider retains its command identity until confirmed.
-                self._poll_muse_owned(record)
+                # One that went started a turn, which ends as one (#701).
+                self._poll_muse_owned(record, started=not error)
             self._update_send_state()
             if on_result is not None:
                 on_result(queued, error)
@@ -1963,8 +2015,12 @@ class CodexChats(SoundHost, CodexExtras):
         state = self._codex_states.get(info.key)
         # Tied to the turn it's for (#915): only that turn's ending is the
         # Stop you asked for.
-        self._sound_note_stop(info.key, state,
-                              sending=bool(self._codex_send_pending.get(info.key)))
+        sending = bool(self._codex_send_pending.get(info.key))
+        if record.provider == "muse":
+            # Muse Code's turn, from the monitor's state, not Codex's (#701).
+            self._muse_note_stop(info, sending=sending)
+        else:
+            self._sound_note_stop(info.key, state, sending=sending)
         recover_idle = (record.provider in ('codex', 'codex-api') and state is not None
                         and state.outcome in ('idle', 'completed', 'failed', 'interrupted'))
         # Copilot's Stop always goes to the runtime, never decided from the

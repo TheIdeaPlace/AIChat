@@ -108,7 +108,7 @@ def world(tmp_path, monkeypatch, app):
     monkeypatch.setattr(frame._pool, "submit", lambda fn, *a, **k: fn(*a, **k))
     monkeypatch.setattr(frame._image_pool, "submit", lambda fn, *a, **k: fn(*a, **k))
     monkeypatch.setattr(wx, "CallAfter", lambda fn, *a, **k: fn(*a, **k))
-    monkeypatch.setattr(frame, "_poll_muse_owned", lambda record: None)
+    monkeypatch.setattr(frame, "_poll_muse_owned", lambda record, started=False: None)
     yield w
     frame.stop_timers()
     frame._pool.shutdown(wait=True)

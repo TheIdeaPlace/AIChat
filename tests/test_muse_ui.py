@@ -466,6 +466,10 @@ def test_muse_turn_end_says_how_it_ended(frame, monkeypatch, terminal, said):
     frame._muse_monitors[record.cli_session_id] = token
     spoken = []
     monkeypatch.setattr(frame, "_say", lambda text, **kwargs: spoken.append(text))
+    frame._apply_muse_owned_update(record, {"state": "running", "pending": (),
+                                            "turn_id": "turn-1"}, token)
+    if terminal == "cancelled":
+        frame._muse_note_stop(record.to_info())  # your Stop, as you press it
     frame._apply_muse_owned_update(record, {"state": "cancelling", "pending": ()}, token)
     terminal, _, failure = terminal.partition(":")
     frame._apply_muse_owned_update(record, {"state": "idle", "pending": (), "terminal": terminal,
@@ -614,8 +618,10 @@ def test_a_muse_member_hands_its_reply_to_the_conversation_quietly(frame, env, m
 
 def test_a_stopped_muse_member_is_said_as_stopped_to_the_conversation(frame, monkeypatch):
     record, calls, token = _muse_member(frame, monkeypatch)
-    frame._apply_muse_owned_update(record, {"state": "running", "pending": ()}, token)
+    frame._apply_muse_owned_update(record, {"state": "running", "pending": (),
+                                            "turn_id": "turn-1"}, token)
     frame._muse_monitors[record.cli_session_id] = token
+    frame._muse_note_stop(record.to_info())  # the conversation's Stop
     frame._apply_muse_owned_update(record, {"state": "idle", "pending": (), "terminal": "cancelled",
                                             "reply": ""}, token)
     assert ("ended", "muse", "synthetic-member", "", True, "It was stopped.") in calls
@@ -662,7 +668,7 @@ def test_a_muse_members_request_and_answer_reach_the_conversation(frame, env, mo
     from thechatplace.ui import dialogs
     monkeypatch.setattr(dialogs, "MuseApprovalDialog", Dialog)
     monkeypatch.setattr(frame, "_codex_work", lambda action, done: done({}, False))
-    monkeypatch.setattr(frame, "_poll_muse_owned", lambda record: None)
+    monkeypatch.setattr(frame, "_poll_muse_owned", lambda record, started=False: None)
     frame._answer_muse_owned(record.to_info(), approval)
     assert answered == [("muse", False)]  # a refusal pauses the relay
 

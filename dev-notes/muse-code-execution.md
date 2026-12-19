@@ -53,7 +53,10 @@ Committed on the `Muse_Code` branch (`52843ed`, `fdc5eb8`, `058382e`).
   before `turn/start`; a transport failure marks the turn unknown, not
   idle; a failed Stop keeps the turn. Stop waits for `lastTurn.terminal`,
   which is saved, so the window says "Muse Code stopped." rather than
-  "finished". A save failure says so (`MuseSaveError`) instead of blaming
+  "finished". Muse Code says "cancelled" for its own cancels too, so the
+  window records your Stop as you press it, tied to the turn running (as
+  Codex's and Copilot's are, #915): only that turn ending cancelled plays
+  Stopped; any other cancel plays Trouble and is notified. A save failure says so (`MuseSaveError`) instead of blaming
   Muse. Reopen after a host restart works natively. Not yet run natively:
   a host dying mid-turn or mid-approval, and a lost acknowledgement.
 - **Stage 6, validation: automated only.** Full suite with wx: 6908
