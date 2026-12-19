@@ -57,7 +57,7 @@ shown. Going into the page needs none of that, so it's gone.
 
 The decision on #939: a letter need only be different on its own tab, and only the tab showing
 answers it. Each tab has its own letter too, as a property sheet's tabs do, and it works from any
-tab, landing in the page as Ctrl+Tab does.
+tab, as Ctrl+Tab does.
 
 | Tab | Tab's letter | Settings' letters |
 | --- | --- | --- |
@@ -72,15 +72,23 @@ Six settings changed letter, because a tab's letter works on every tab: Announce
 W), Speaking rate (R to T), Mark changed lines (H to M), Clear Recent Folders (L to E), Turn on
 Remote Control (U to T) and say each send (S to N).
 
-- **Windows.** The dialog manager would find a letter on a hidden tab's control, and wouldn't
-  know a tab's letter, so `SettingsDialog._access_key` answers every letter itself, from
-  `_access_key_targets` (a label's letter belongs to the control after it). One control: a check
-  box changes, a radio button is chosen, a button is pressed, anything else gets the focus. Several
-  on the showing tab (none today, but allowed): each press moves the focus to the next of them and
-  changes nothing, as Windows' dialog keys do with duplicates; a tab's letter among them is one
-  stop. A letter only on hidden tabs is dropped (`_hidden_access_key`).
-- **Linux.** GTK only answers mnemonics of widgets on screen, and moves between duplicates itself,
-  so Settings answers only the tabs' letters there.
+A tab's letter is reserved on every tab (the per-tab test checks), so it always means the tab:
+`SettingsDialog._tab_letter` answers it from the char hook, through `show_page`, so from the tab
+strip on Windows the focus stays on the strip, as with Ctrl+Tab.
+
+Settings' own letters are left to the toolkit:
+
+- **Windows.** Only the tab showing is enabled (`_enable_showing_page`, kept up on
+  `EVT_NOTEBOOK_PAGE_CHANGING` and `CHANGED` and in `show_page`). Windows' dialog keys pass over
+  disabled controls, so they can't reach a hidden tab's, and do the rest themselves: a check box
+  changes, a button is pressed, a label's letter puts the focus in its box with its text selected,
+  and a letter on two controls moves between them and changes neither. A control's own disabled
+  state (Speaking rate, with a screen reader speaking) is kept.
+  - This replaced two earlier attempts on this PR: dropping a hidden tab's letter in the char hook,
+    then answering every letter in the char hook. The second lost the selected text in a number
+    box, which Windows' own focus move gives, and the review found it fragile: a third patch for
+    the same problem, so the design changed instead.
+- **Linux.** GTK only answers mnemonics of widgets on screen, and moves between duplicates itself.
 - **Mac.** No access keys; the tabs show their plain names.
 
 ## Tests
@@ -88,10 +96,12 @@ Remote Control (U to T) and say each send (S to N).
 - `tests/test_settings_focus.py` (Windows, shown):
   - every tab key from inside a page, revisits included, makes one focus move, to the new page's
     first setting, and the strip then shows the new tab;
-  - from the strip, the focus stays on the strip.
+  - from the strip, the focus stays on the strip;
+  - only the tab showing is enabled, and Windows' dialog keys on it change a check box, focus a
+    label's box, and move between two controls with one letter.
 - `tests/test_linux.py`: Orca reads Reading's first check box by its own name, not its group's.
 - `tests/test_ui_hidden.py`: the order of telling the page, selecting it and focusing it, on each
-  platform; tabs' letters, a setting's letter on its own tab only, moving between duplicates, and
+  platform; which tabs are enabled on each; tabs' letters from any tab and from the strip; and
   each tab's letters different (`SETTINGS_SAME_TAB_DUPLICATES`, `SETTINGS_SHARED_LETTERS`).
 - `tests/test_mac_voiceover.py`: every tab, with VoiceOver's view of the focus.
 - `tools/orca_speech.py`: what NVDA and Orca say for each step.

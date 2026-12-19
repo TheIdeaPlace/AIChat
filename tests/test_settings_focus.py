@@ -162,3 +162,70 @@ def test_a_late_first_activation_leaves_a_clicked_control_alone(settings):
     settings.book.SetFocus()  # where the toolkit put it: corrected
     settings._settle_focus()
     _lands(settings, settings.level)
+
+
+def _dialog_key(dialog, char, alt=True):
+    """A letter as Windows' dialog keys see it: WM_SYSCHAR (Alt and the
+    letter) or WM_CHAR (the letter alone) from the window with the focus,
+    given to IsDialogMessage over the whole dialog, which is how a hidden
+    tab's control was found (#939's reviews). (The char hook, which sees the
+    key's WM_SYSKEYDOWN first, is tested on its own; this is what happens
+    to a key it lets go.)"""
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+    user32.IsDialogMessageW.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.MSG)]
+    msg = wintypes.MSG()
+    msg.hWnd = user32.GetFocus()
+    msg.message = 0x0106 if alt else 0x0102  # WM_SYSCHAR, WM_CHAR
+    msg.wParam = ord(char)
+    msg.lParam = (1 << 29) if alt else 0
+    user32.IsDialogMessageW(dialog.GetHandle(), ctypes.byref(msg))
+    pump(lambda: False, timeout=0.3)
+
+
+@windows_dialogs
+def test_only_the_showing_tab_is_enabled(settings):
+    """Windows' dialog keys pass over disabled controls, so a hidden tab's
+    are, and come back as their tab shows; a control's own disabled state
+    (Speaking rate, with a screen reader speaking) is kept (#939's review)."""
+    import ctypes
+    is_enabled = ctypes.windll.user32.IsWindowEnabled
+    pages = list(settings.pages.values())
+    assert [page.IsThisEnabled() for page in pages] == [True] + [False] * 5
+    assert not is_enabled(settings.remote_control.GetHandle())
+    rate = settings.rate_choice.IsThisEnabled()
+    settings.show_page(3)  # Claude
+    assert [page.IsThisEnabled() for page in pages] == [False] * 3 + [True] + [False] * 2
+    assert is_enabled(settings.remote_control.GetHandle())
+    settings.book.SetSelection(0)  # as a click on the Speech tab
+    assert [page.IsThisEnabled() for page in pages] == [True] + [False] * 5
+    assert settings.rate_choice.IsThisEnabled() is rate
+
+
+@windows_dialogs
+def test_a_letter_on_the_showing_tab_works_as_windows_does(settings):
+    """Windows' own dialog keys, on the tab showing: a check box's letter
+    changes it; a label's letter puts the focus in its box; a letter on two
+    controls moves between them and changes neither (#939's decision). (The
+    box's number selected, so typing replaces it, is in the VM walk,
+    testing/settings-tabs-939.md: it needs real keys.)"""
+    was = settings.own_messages.GetValue()
+    _dialog_key(settings, "m")
+    _lands(settings, settings.own_messages)
+    assert settings.own_messages.GetValue() is (not was)
+    settings.show_page(2)  # Chats
+    _dialog_key(settings, "f")
+    box = settings.recent_limit
+    focus = wx.Window.FindFocus()
+    assert focus is box or focus.GetParent() is box
+    # Two on one tab: Settings has none, so one is made.
+    settings.show_page(0)
+    settings.all_sessions.SetLabel("Announce &messages from any listed session")
+    values = (settings.all_sessions.GetValue(), settings.own_messages.GetValue())
+    stops = []
+    for _ in range(3):
+        _dialog_key(settings, "m")
+        stops.append(wx.Window.FindFocus())
+    assert stops == [settings.all_sessions, settings.own_messages, settings.all_sessions]
+    assert (settings.all_sessions.GetValue(), settings.own_messages.GetValue()) == values

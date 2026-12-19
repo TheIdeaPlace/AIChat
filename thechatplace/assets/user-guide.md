@@ -3436,7 +3436,7 @@ the Speech tab, on Announcements.
   Up) change tab and leave you on its first setting.
 - On Windows and Linux, each tab has an Alt key too: **Alt+S** Speech, **Alt+R** Reading,
   **Alt+H** Chats, **Alt+L** Claude, **Alt+A** API Credits and **Alt+U** Updates. It works from
-  any tab, and takes you to that tab's first setting, as Ctrl+Tab does.
+  any tab, as Ctrl+Tab does.
 - The Alt key after a setting moves straight to it, on its own tab: go to the tab first. A
   letter can belong to one setting on one tab and another setting on another, and only the tab
   showing answers it. An Alt key for a setting on another tab does nothing.

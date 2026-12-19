@@ -2223,6 +2223,8 @@ def test_settings_keys_change_tab_and_land_on_it(frame):
         _tab_key(dialog, ord("2"), control=False)  # a plain digit is just typing
         assert dialog.current_page() == "claude" and len(landed) == 6
         dialog.platform = "darwin"
+        for page in dialog.pages.values():  # as built there: none disabled
+            page.Enable()
         _tab_key(dialog, wx.WXK_TAB, command=True)  # Control+Tab is left to macOS
         assert dialog.current_page() == "claude"
         _tab_key(dialog, ord("}"), control=False, command=True, shift=True)  # Cmd+Shift+]
@@ -2353,29 +2355,34 @@ def test_settings_tab_keys_go_into_the_page_or_stay_on_the_strip(frame, monkeypa
         dialog.Destroy()
 
 
-def test_settings_access_keys_of_hidden_tabs_do_nothing_on_windows(frame):
-    """Windows' dialog keys could reach a control on a tab that isn't showing
-    (Alt+K, Claude's task list, from Speech); one that belongs only to a
-    hidden tab is dropped there. Elsewhere hidden tabs' controls take none."""
+def test_settings_only_the_showing_tab_is_enabled_on_windows(frame):
+    """Windows' dialog keys find an access key on any control that's
+    enabled, a hidden tab's too: Alt+T on Speech could turn on Remote
+    Control unseen (#939's reviews). So on Windows only the tab showing is
+    enabled; a control's own state is kept. Elsewhere only what's on screen
+    takes a key, and nothing is disabled."""
     from thechatplace.ui.dialogs import SettingsDialog
-    dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options(),
-                            clear_recent=lambda: None)
-
-    def alt(letter, platform="win32"):
-        dialog.platform = platform
-        return dialog._hidden_access_key(_alt_key(letter))
-    try:
-        assert "k" in dialog._access_keys["claude"] and "x" in dialog._access_keys["chats"]
-        assert alt("k") and alt("x")  # the task list, Include Codex chats
-        assert not alt("m")  # Read your own messages back, on Speech
-        assert not alt("k", "linux") and not alt("k", "darwin")
-        task_list = dialog.task_list.GetValue()
-        assert not _alt_pressed(dialog, "k")
-        assert dialog.task_list.GetValue() == task_list and dialog.current_page() == "speech"
-        dialog.show_page(3)  # Claude
-        assert not alt("k")
-    finally:
-        dialog.Destroy()
+    for platform in ("win32", "linux", "darwin"):
+        dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options(),
+                                clear_recent=lambda: None)
+        try:
+            dialog.platform = platform
+            for page in dialog.pages.values():
+                page.Enable()
+            dialog._enable_showing_page()
+            pages = list(dialog.pages.values())
+            alone = platform == "win32"
+            assert [page.IsThisEnabled() for page in pages] == \
+                [True] + [not alone] * 5, platform
+            rate = dialog.rate_choice.IsThisEnabled()
+            dialog.show_page(3)  # Claude: enabled before its first setting is looked for
+            assert dialog.focus_asked is dialog.remote_control, platform
+            assert [page.IsThisEnabled() for page in pages] == \
+                [not alone] * 3 + [True] + [not alone] * 2, platform
+            dialog.show_page(0)
+            assert dialog.rate_choice.IsThisEnabled() is rate
+        finally:
+            dialog.Destroy()
 
 
 def _alt_key(letter):
@@ -2387,7 +2394,7 @@ def _alt_key(letter):
 
 def _alt_pressed(dialog, letter, platform="win32"):
     """Alt and ``letter`` through Settings' own key handler: True if the key
-    went on (skipped), False if Settings answered or dropped it."""
+    went on (skipped) to the toolkit, False if Settings answered it."""
     dialog.platform = platform
     event = _alt_key(letter)
     dialog._on_char_hook(event)
@@ -2398,7 +2405,9 @@ def test_settings_tab_letters_go_to_their_tab_from_any_tab(frame, monkeypatch):
     """Each tab has an access key, as a property sheet's tabs do (#939's
     decision): from any tab it goes to that tab and into its page, as
     Ctrl+Tab does. Linux too (GTK finds no hidden tab's letter); a Mac has
-    no access keys, and shows its tabs without the "&"."""
+    no access keys, and shows its tabs without the "&". A setting's letter
+    goes on to Windows' dialog keys or GTK, which find it on the tab
+    showing."""
     from thechatplace.ui.dialogs import SETTINGS_PAGES, SETTINGS_TAB_LABELS, SettingsDialog
     dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options(),
                             clear_recent=lambda: None)
@@ -2414,6 +2423,10 @@ def test_settings_tab_letters_go_to_their_tab_from_any_tab(frame, monkeypatch):
         monkeypatch.setattr(dialog, "_focus", lambda window: setattr(dialog, "focus_asked", window))
         monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: dialog.focus_asked))
         for platform in ("win32", "linux"):
+            for page in dialog.pages.values():  # as built on each: win32 then disables
+                page.Enable()
+            dialog.platform = platform
+            dialog._enable_showing_page()
             for letter, key in (("r", "reading"), ("h", "chats"), ("l", "claude"),
                                 ("a", "api-credits"), ("u", "updates"), ("s", "speech")):
                 dialog.focus_asked = None
@@ -2424,71 +2437,21 @@ def test_settings_tab_letters_go_to_their_tab_from_any_tab(frame, monkeypatch):
         dialog.focus_asked = None
         assert not _alt_pressed(dialog, "s")
         assert dialog.current_page() == "speech" and dialog.focus_asked is not None
-        assert _alt_pressed(dialog, "r", "darwin") and dialog.current_page() == "speech"
-    finally:
-        monkeypatch.undo()
-        dialog.Destroy()
-
-
-def test_settings_access_keys_act_on_the_showing_tab_on_windows(frame, monkeypatch):
-    """On Windows Settings answers a setting's letter itself, so only the
-    tab showing has it: a check box changes, a label's control gets the
-    focus. On Linux GTK does that, and the key goes on to it."""
-    from thechatplace.ui.dialogs import SettingsDialog
-    dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options(),
-                            clear_recent=lambda: None)
-    try:
-        monkeypatch.setattr(dialog, "_focus", lambda window: setattr(dialog, "focus_asked", window))
-        changed = []
-        dialog.own_messages.Bind(wx.EVT_CHECKBOX, lambda e: changed.append(e.IsChecked()))
-        was = dialog.own_messages.GetValue()
-        assert not _alt_pressed(dialog, "m")  # Read your own messages back
-        assert dialog.own_messages.GetValue() is (not was) and changed == [not was]
-        assert dialog.focus_asked is dialog.own_messages
-        assert not _alt_pressed(dialog, "e")  # Speech engine: its choice
-        assert dialog.focus_asked is dialog.engine_choice
+        # From the strip on Windows, as Ctrl+Tab: the tab changes, the
+        # focus stays on the strip.
+        dialog.focus_asked = dialog.book
+        assert not _alt_pressed(dialog, "r")
+        assert dialog.current_page() == "reading" and dialog.focus_asked is dialog.book
+        dialog.show_page(0)
+        for letter in "mketkx":  # settings' letters, on Speech and elsewhere
+            assert _alt_pressed(dialog, letter) and _alt_pressed(dialog, letter, "linux")
         assert dialog.current_page() == "speech"
-        dialog.show_page(1)  # Reading: M is Mark changed lines here
-        assert not _alt_pressed(dialog, "m")
-        assert dialog.focus_asked is dialog.marks_choice
-        assert dialog.own_messages.GetValue() is (not was)
-        assert _alt_pressed(dialog, "w", "linux")  # GTK's own
-    finally:
-        monkeypatch.undo()
-        dialog.Destroy()
-
-
-def test_settings_a_letter_twice_on_one_tab_moves_between_them(frame, monkeypatch):
-    """A letter on several controls of the tab showing moves the focus
-    between them in turn and changes none, as Windows' dialog keys do with
-    duplicates (#939's decision). A tab's letter among them is one of the
-    stops. Settings has no such duplicate today: this makes one."""
-    from thechatplace.ui import dialogs
-    dialog = dialogs.SettingsDialog(frame, speech.SpeechSettings(), speech.default_options(),
-                                    clear_recent=lambda: None)
-    try:
-        monkeypatch.setattr(dialog, "_focus", lambda window: setattr(dialog, "focus_asked", window))
-        # A hidden dialog has no focus of its own to report.
-        monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: dialog.focus_asked))
-        dialog.all_sessions.SetLabel("Announce &messages from any listed session")
-        dialog._key_targets["speech"] = dialogs._access_key_targets(dialog.pages["speech"])
-        values = (dialog.all_sessions.GetValue(), dialog.own_messages.GetValue())
-        dialog.focus_asked = None
-        stops = []
-        for _ in range(3):
-            assert not _alt_pressed(dialog, "m")
-            stops.append(dialog.focus_asked)
-        assert stops == [dialog.all_sessions, dialog.own_messages, dialog.all_sessions]
-        assert (dialog.all_sessions.GetValue(), dialog.own_messages.GetValue()) == values
-        # With a tab's letter: the setting, then the tab.
-        dialog.all_sessions.SetLabel("Announce from any listed session, &reading it")
-        dialog._key_targets["speech"] = dialogs._access_key_targets(dialog.pages["speech"])
-        dialog.focus_asked = None
-        assert not _alt_pressed(dialog, "r")
-        assert dialog.focus_asked is dialog.all_sessions and dialog.current_page() == "speech"
-        assert not _alt_pressed(dialog, "r")
-        assert dialog.current_page() == "reading"
-        assert dialog.all_sessions.GetValue() == values[0]
+        assert _alt_pressed(dialog, "r", "darwin") and dialog.current_page() == "speech"
+        ctrl_alt = _alt_key("r")
+        ctrl_alt.SetControlDown(True)  # AltGr, on some keyboards
+        dialog.platform = "win32"
+        dialog._on_char_hook(ctrl_alt)
+        assert dialog.current_page() == "speech"
     finally:
         monkeypatch.undo()
         dialog.Destroy()

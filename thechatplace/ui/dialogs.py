@@ -49,8 +49,9 @@ CHROME_SETTING_LABEL = ("Let Claude use Chrome in Claude chats on your subscript
 SUGGESTIONS_SETTING_LABEL = ("Suggest what to send next after each reply in Claude chats on "
                              "your subscription (from the next turn)")
 #: Settings' limit on Claude chats kept open for Claude's checks for later
-#: (#749). No access key, as with the two above: the letters left (j, q, z)
-#: aren't in it, so it's reached with Tab.
+#: (#749). No access key, as with the two above, from when Settings was one
+#: page and the letters left (j, q, z) weren't in it; it's reached with Tab.
+#: (Since the tabs (#939) a letter need only be different on its own tab.)
 #: Open for checks Claude sets or for Remote Control (#118); the guide says so.
 WAIT_LIMIT_LABEL = "Claude chats kept open at once:"
 #: Settings' label for how long a Remote Control chat stays online after each
@@ -2190,61 +2191,6 @@ def _label_key(label: str) -> str:
     return match.group(1).lower() if match else ""
 
 
-def _access_key_targets(page) -> dict:
-    """letter -> the controls on ``page`` its access key goes to, in tab
-    order: a check box's or button's own, and for a label, the control
-    after it that takes the focus, as Windows' dialog keys do."""
-    targets = {}
-    children = list(page.GetChildren())
-    for at, child in enumerate(children):
-        letter = _label_key(child.GetLabel())
-        if not letter:
-            continue
-        if isinstance(child, wx.StaticText):
-            child = next((after for after in children[at + 1:]
-                          if not isinstance(after, wx.StaticText)
-                          and after.AcceptsFocusFromKeyboard()), None)
-            if child is None:
-                continue
-        targets.setdefault(letter, []).append(child)
-    return targets
-
-
-def _act_on_access_key(control) -> None:
-    """What Windows' dialog keys do, once the focus is on it, for a control
-    whose own access key it is: a check box changes, a radio button is
-    chosen, a button is pressed. Anything else just has the focus."""
-    if isinstance(control, wx.RadioButton):
-        if not control.GetValue():
-            control.SetValue(True)
-            event = wx.CommandEvent(wx.wxEVT_RADIOBUTTON, control.GetId())
-            event.SetEventObject(control)
-            event.SetInt(1)
-            control.GetEventHandler().ProcessEvent(event)
-    elif isinstance(control, wx.CheckBox):
-        control.SetValue(not control.GetValue())
-        event = wx.CommandEvent(wx.wxEVT_CHECKBOX, control.GetId())
-        event.SetEventObject(control)
-        event.SetInt(int(control.GetValue()))
-        control.GetEventHandler().ProcessEvent(event)
-    elif isinstance(control, wx.Button):
-        event = wx.CommandEvent(wx.wxEVT_BUTTON, control.GetId())
-        event.SetEventObject(control)
-        wx.PostEvent(control.GetEventHandler(), event)
-
-
-def _access_keys(window) -> set:
-    """The access keys, lower case, of the labels in ``window`` and below
-    it: the letter after a single "&" ("&&" is an ampersand)."""
-    keys = set()
-    for child in window.GetChildren():
-        for match in re.finditer(r"&(.)", child.GetLabel()):
-            if match.group(1) != "&" and not match.group(1).isspace():
-                keys.add(match.group(1).lower())
-        keys |= _access_keys(child)
-    return keys
-
-
 #: Settings' tabs, in order: (key, title). The key opens Settings on that tab
 #: (``SettingsDialog(page=...)``, the visual probe's surfaces); the title is
 #: the tab's, read by a screen reader as "Reading tab, 2 of 6" or the like.
@@ -2298,19 +2244,20 @@ class SettingsDialog(wx.Dialog):
     """Tools, Settings (Ctrl+Comma), in tabs, as QuickMail's are: Speech,
     Reading, Chats, Claude, API Credits and Updates (``SETTINGS_PAGES``).
     Until 0.6.8 they were one long page that scrolled at large text sizes;
-    each setting keeps its name, its access key, where it's saved and what it
-    does.
+    each setting keeps its name, where it's saved and what it does.
 
     Ctrl+Tab and Ctrl+Shift+Tab, or Ctrl+Page Down and Ctrl+Page Up, go to
     the next or previous tab from anywhere in the dialog, as in Lists, and
     Ctrl+1 to Ctrl+6 straight to one (on a Mac, Cmd+Shift+] and Cmd+Shift+[
-    or Cmd+Page Down and Cmd+Page Up). They leave you on the tab itself, so a
-    screen reader says which one, and Tab goes on into it; on a Mac, where a
-    tab strip takes no focus (#280), on the tab's first control. Settings
-    opens on Speech's Announcements, as it always has, or with ``page`` on
-    that tab's first setting, or with ``focus`` (an attribute's name, such as
-    "agent_auto") on that setting, on its tab. An access key reaches only the
-    tab that's showing."""
+    or Cmd+Page Down and Cmd+Page Up), and so does a tab's own access key
+    (``SETTINGS_TAB_LABELS``), except on a Mac. They go into the new tab's
+    page, to its first setting; on Windows, from the tab strip itself, they
+    stay on the strip (``show_page``). Settings opens on Speech's
+    Announcements, as it always has, or with ``page`` on that tab's first
+    setting, or with ``focus`` (an attribute's name, such as "agent_auto")
+    on that setting, on its tab. A setting's access key need only be
+    different on its own tab, and reaches only the tab that's showing
+    (``_enable_showing_page``). dev-notes/settings-focus.md has the design."""
 
     def __init__(self, parent, speech: SpeechSettings, options, clear_recent=None, say=None,
                  page=None, focus=None):
@@ -2381,14 +2328,9 @@ class SettingsDialog(wx.Dialog):
             self.rate_choice.SetSelection(0)
         self.engine_choice.Bind(wx.EVT_CHOICE, lambda e: self._update_rate_state())
         self._update_rate_state()
-        #: Each tab's access keys, lower case: on Windows one for a hidden
-        #: tab does nothing (``_on_char_hook``).
-        self._access_keys = {key: _access_keys(tab) for key, tab in self.pages.items()}
-        #: Each tab's access keys: letter -> the controls it goes to, in tab
-        #: order (a label's is the control after it). The same letter may be
-        #: on another tab for another setting (#939's decision).
-        self._key_targets = {key: _access_key_targets(tab) for key, tab in self.pages.items()}
         self.Bind(wx.EVT_CHAR_HOOK, self._on_char_hook)
+        self.book.Bind(wx.EVT_NOTEBOOK_PAGE_CHANGING, self._on_page_changing)
+        self.book.Bind(wx.EVT_NOTEBOOK_PAGE_CHANGED, self._on_page_changed)
         #: The window a key or a page change last sent the focus to (tests
         #: read it: a hidden dialog may report no focus at all).
         self.focus_asked = None
@@ -2396,6 +2338,7 @@ class SettingsDialog(wx.Dialog):
         start = list(self.pages.values()).index(self._start.GetParent())
         if start:
             self.book.ChangeSelection(start)
+        self._enable_showing_page()
         # Where focus starts: here, before the dialog shows, and once more
         # (_settle_focus) when it's first activated, which is
         # after GTK has given it to its first control (now the tab strip, so
@@ -2787,7 +2730,7 @@ class SettingsDialog(wx.Dialog):
         self._keyed = True
         step = page_switch_step(event, self.book.GetPageCount(), self.platform)
         if step is None:
-            if not self._access_key(event) and not self._hidden_access_key(event):
+            if not self._tab_letter(event):
                 event.Skip()
             return
         kind, value = step
@@ -2806,6 +2749,7 @@ class SettingsDialog(wx.Dialog):
         # report the strip), so there, as on a Mac, it always goes in.
         on_strip = self.platform == "win32" and wx.Window.FindFocus() is self.book
         page = self.book.GetPage(index)
+        self._enable_page(page)  # before its first control is looked for
         first = self._first_control(page)
         if self.book.GetSelection() != index:
             if first is not None and not on_strip and self.platform != "darwin":
@@ -2825,67 +2769,62 @@ class SettingsDialog(wx.Dialog):
             return
         self._focus(first or self.book)
 
-    def _access_key(self, event) -> bool:
-        """Alt and a letter, as a Windows property sheet has them (#939's
-        decision): a tab's letter goes to that tab, from any tab, landing in
-        its page as Ctrl+Tab does. On Windows Settings answers every letter
-        itself, from the tab that's showing only: the dialog manager would
-        also find a control on a hidden tab, and a letter may be on more than
-        one tab. A letter that's on several controls of the showing tab
-        moves between them in turn, acting on none, as Windows' own dialog
-        keys do with duplicates; one that's on one control acts as Windows'
-        does (a check box changes, a button is pressed, a label's control
-        gets the focus). On Linux GTK does all that for the controls, and
-        only the tabs' letters are answered here. True if it was."""
+    def _tab_letter(self, event) -> bool:
+        """Alt and a tab's letter (``SETTINGS_TAB_LABELS``) goes to that tab
+        from any tab, as Ctrl+Tab does, into its page (#939's decision). No
+        setting on any tab has a tab's letter, so it always means the tab.
+        Settings' own letters are left to Windows' dialog keys and GTK, which
+        reach only the tab showing (``_enable_showing_page``). A Mac has no
+        access keys. True if it was a tab's letter."""
         if self.platform == "darwin" or not event.AltDown() or event.ControlDown():
             return False
         code = event.GetKeyCode()
         if not (0 < code < 128 and chr(code).isalnum()):
             return False
         letter = chr(code).lower()
-        tabs = [index for index, (key, _title) in enumerate(SETTINGS_PAGES)
-                if _label_key(SETTINGS_TAB_LABELS[key]) == letter]
-        controls = [control for control in self._key_targets.get(self.current_page(), {})
-                    .get(letter, []) if control.IsShown() and control.IsEnabled()]
-        targets = controls + [("tab", index) for index in tabs]
-        if not targets or (self.platform != "win32" and controls):
-            return False
-        if len(targets) == 1:
-            target = targets[0]
-            if isinstance(target, tuple):
-                self.show_page(target[1])
-            else:
-                self._focus(target)
-                _act_on_access_key(target)
-            return True
-        # Several: the next after the one with the focus, in turn.
-        focus = wx.Window.FindFocus()
-        at = next((i for i, target in enumerate(targets)
-                   if not isinstance(target, tuple) and focus is not None
-                   and (focus is target or focus.GetParent() is target)), -1)
-        target = targets[(at + 1) % len(targets)]
-        if isinstance(target, tuple):
-            self.show_page(target[1])
-        else:
-            self._focus(target)
-        return True
+        for index, (key, _title) in enumerate(SETTINGS_PAGES):
+            if _label_key(SETTINGS_TAB_LABELS[key]) == letter:
+                self.show_page(index)
+                return True
+        return False
 
-    def _hidden_access_key(self, event) -> bool:
-        """Windows' dialog keys may find a control on a tab that isn't
-        showing: Alt+U on Speech could change Remote Control unseen, Alt+L
-        start clearing recent folders (#939's review). An access key that
-        belongs only to a hidden tab does nothing there, as on Linux and a
-        Mac. True when the key was such a one, and dropped."""
-        if self.platform != "win32" or not event.AltDown() or event.ControlDown():
-            return False
-        code = event.GetKeyCode()
-        if not (0 < code < 128 and chr(code).isalnum()):
-            return False
-        letter = chr(code).lower()
-        showing = self.current_page()
-        return (letter not in self._access_keys.get(showing, ())
-                and any(letter in keys for page, keys in self._access_keys.items()
-                        if page != showing))
+    def _enable_page(self, page):
+        """On Windows, let ``page``'s controls be reached (see below)."""
+        if self.platform == "win32" and not page.IsThisEnabled():
+            page.Enable()
+
+    def _enable_showing_page(self):
+        """On Windows, only the tab showing is enabled. Windows' dialog keys
+        look for an access key (Alt and a letter, or a letter alone on a
+        check box or button) among every control in the dialog, hidden tabs'
+        included, but pass over disabled ones; so Alt+T on Speech could have
+        turned on Remote Control unseen on Claude (#939's reviews). With the
+        others disabled, a letter reaches only the tab showing, and Windows
+        itself does the rest: a check box changes, a label's box gets the
+        focus with its text selected, and a letter on two controls moves
+        between them. A control's own enabled state is kept, and is back as
+        its tab shows. GTK and a Mac reach only what's on screen already."""
+        if self.platform != "win32":
+            return
+        showing = self.book.GetSelection()
+        for index in range(self.book.GetPageCount()):
+            page = self.book.GetPage(index)
+            if index == showing:
+                self._enable_page(page)
+            elif page.IsThisEnabled():
+                page.Disable()
+
+    def _on_page_changing(self, event):
+        # Enabled before Windows moves the focus into it (a click on a tab,
+        # an arrow key on the strip, or ``show_page``).
+        index = event.GetSelection()
+        if 0 <= index < self.book.GetPageCount():
+            self._enable_page(self.book.GetPage(index))
+        event.Skip()
+
+    def _on_page_changed(self, event):
+        self._enable_showing_page()
+        event.Skip()
 
     def _first_control(self, page):
         """The first control on ``page`` a key could reach; failing that (a
@@ -2893,10 +2832,12 @@ class SettingsDialog(wx.Dialog):
         shown, enabled control, so focus never stays on a hidden tab."""
         if not page:
             return None
+        # Its own state, not its tab's: on Windows a tab that isn't showing
+        # is disabled (``_enable_showing_page``), and is asked about first.
         shown = [child for child in page.GetChildren()
-                 if child.IsShown() and child.IsEnabled()]
+                 if child.IsShown() and child.IsThisEnabled()]
         for child in shown:
-            if child.CanAcceptFocusFromKeyboard():
+            if child.AcceptsFocusFromKeyboard():
                 return child
         for child in shown:
             if child.AcceptsFocus():

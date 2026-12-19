@@ -2334,8 +2334,8 @@ Announcements. Ctrl+Tab and Ctrl+Shift+Tab, or Ctrl+Page Down and Ctrl+Page Up, 
 or previous tab, and Ctrl+1 to Ctrl+6 straight to one. From a setting, each takes you to the new
 tab's first setting, as in a Windows property sheet. On Windows, from the tab itself, you stay on
 the tab, and Tab goes on into it. On Windows and Linux each tab has an Alt letter as well (Alt+S
-Speech, Alt+R Reading, Alt+H Chats, Alt+L Claude, Alt+A API Credits, Alt+U Updates), which goes
-to that tab's first setting from any tab. A setting's Alt letter works on its own tab, so go to
+Speech, Alt+R Reading, Alt+H Chats, Alt+L Claude, Alt+A API Credits, Alt+U Updates), which works
+from any tab as Ctrl+Tab does. A setting's Alt letter works on its own tab, so go to
 the tab first; the same letter can be another setting's on another tab, and one for a setting on
 another tab does nothing. On a Mac, Cmd+Shift+] and Cmd+Shift+[ (or Cmd+Page Down and Cmd+Page Up)
 change tab and leave you on its first setting.

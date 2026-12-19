@@ -25,9 +25,23 @@ to Settings' focus, tabs or page names.
 3. **Shift+Tab back** to Announcements: the same stops in reverse.
 4. **Down Arrow, Up Arrow in Announcements** move between Full and Summary, one tab stop for the
    group.
-5. **Alt+U on the Speech tab** (Remote Control's key, on the Claude tab): nothing happens and
-   nothing is said. Focus stays put.
+5. **Another tab's setting letters on Speech.** Alt+K (Claude's task list): nothing happens and
+   nothing is said. With the Automatic engine (Speaking rate unavailable), Tab to Read your own
+   messages, press Alt+T (Speaking rate here; Remote Control on Claude) and then K alone: Alt+T
+   goes to Windows notifications, K does nothing, and on Claude (Ctrl+4) Remote Control and the
+   task list are as they were.
 6. **Alt+M** (own messages) unchecks the check box, and again checks it.
+6a. **Tab letters** from a setting: Alt+R, Alt+H, Alt+L, Alt+A, Alt+U and Alt+S each go to their
+   tab's first setting. NVDA: "Reading property page, Reading messages grouping, Open full
+   messages… check box checked Alt+p". From the tab strip (Shift+Tab from Speech's first
+   setting), Alt+R stays on the strip: "Reading tab selected Alt+r", as Ctrl+Tab does.
+6b. **The same letter on another tab.** On Reading, Alt+M is Mark changed lines ("Mark changed
+   lines with combo box"); on Speech it's Read your own messages.
+6c. **Alt+F on Chats** puts the focus in Recent folders with its number selected ("selected 20");
+   typing 7 replaces it. **Alt+E** presses Clear Recent Folders.
+6d. **Two settings with one letter** (none in Settings today; the probe relabels Announce when any
+   to share M, `dup_launch.py` in the walk's scratch folder): Alt+M moves to one, then the other,
+   then back, and neither check box changes.
 7. **Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+Page Down, Ctrl+Page Up, and Ctrl+1 to Ctrl+6** from a
    setting (or OK or Cancel) go to the new tab's first setting, as in Internet Options. NVDA:
    "Reading property page, Reading messages grouping, Open full messages… check box checked".
@@ -52,8 +66,12 @@ to Settings' focus, tabs or page names.
 | 2 Tab round Speech | Passed | Passed |
 | 3 Shift+Tab | Passed | Passed |
 | 4 Arrows | Passed | Passed |
-| 5 Alt+U on Speech | Passed, silent | Passed, silent |
-| 6 Alt+M | Passed | Passed |
+| 5 Other tabs' letters | Passed | Passed |
+| 6 Alt+M | Passed | Passed (2026-12-18) |
+| 6a Tab letters | Passed; the tab says its key, "Alt+r" | Passed; first setting, no page name or key, as for settings |
+| 6b Same letter, other tab | Passed | Passed |
+| 6c Alt+F, Alt+E | Passed, "selected 20", then 7 | Passed, 20 then 7 |
+| 6d Two with one letter | Passed, both stay checked | Passed, both stay checked |
 | 7 Tab keys | Passed, page name and first setting | Passed, first setting (no page name) |
 | 8 Chats and Claude | Passed | Passed |
 | 9 Saving | Passed | Keys passed (7 saved, own messages unchecked); speech not read, JAWS's 40 minutes ran out first |
@@ -70,5 +88,8 @@ to Settings' focus, tabs or page names.
 - **Ctrl+Tab from the tab strip.** Both stay on the strip and say the new tab ("Security Tab",
   "Reading Tab selected").
 - **Ctrl+1 to Ctrl+6** are Settings' own; Internet Options has none.
+- **Tabs' access keys.** Internet Options' tabs have none, so there's nothing native to compare.
+  Settings' tabs report theirs through the Windows tab control itself, and NVDA says it after the
+  tab ("Reading tab selected Alt+r"), as it does a setting's.
 - **Labels that wrap** (Remote Control's check box on Claude) are read with their line breaks, as
   before the tabs.
