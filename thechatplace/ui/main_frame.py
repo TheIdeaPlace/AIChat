@@ -7024,10 +7024,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if info is None:
             return "No session selected."
         if info.provider == "muse":
-            # Muse Code has no API-key billing; its chats run on the Muse
-            # account, so say that rather than suggest Claude's Continue Here.
-            return (f"{info.title} is a Muse Code chat. Muse Code chats can't use API credits; "
-                    "they run on your Muse Code account.")
+            # Not "can't use API credits": Muse Code bills a stored API key
+            # ahead of its sign-in, which is why each send checks first and
+            # refuses one (#701). Say what this command is, and what the chat
+            # runs on, rather than suggest Claude's Continue Here.
+            return (f"{info.title} is a Muse Code chat. Continue on API Credits is for Claude "
+                    "chats. Muse Code chats send only on your Muse Code sign-in, and refuse to "
+                    "send while Muse Code is set to use an API key.")
         if not info.is_own or info.provider != "claude":
             return (f"{info.title} isn't a Claude chat started in The Chat Place, so it can't "
                     "be continued on API credits. Continue Here makes a copy of a desktop or "

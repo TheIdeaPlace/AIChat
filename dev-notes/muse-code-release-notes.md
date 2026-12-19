@@ -43,6 +43,9 @@ Lawlor. Every change this branch makes that users notice is here.
   notification while you're in another window (not for one you stopped). In
   the Status column, a chat started here says
   Working, Needs you or Idle. Chats Muse Code started elsewhere stay read-only.
+  Muse Code chats send only on your Muse Code sign-in: Muse Code uses a stored
+  API key ahead of it, so each message, Ask Aside and /compact first checks
+  which account Muse Code would use, and nothing is sent while it's an API key.
 
 - **Muse Code chats have the Chat menu's commands.** Steer (Ctrl+Alt+Enter)
   sends a message into a running turn. Chat, Chat Settings, Change Model and

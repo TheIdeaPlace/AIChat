@@ -821,6 +821,21 @@ ENDED_STATES = ("idle", "completed", "failed")
 UNSETTLED_COMMANDS = ("submitting", "running", "cancelling", "unknown")
 
 
+class MuseBillingRefused(MuseHistoryError):
+    """Muse Code would bill an API key, or couldn't say what it would bill:
+    nothing was started (#701). Worded to be shown, as every Muse error is."""
+
+
+#: account/read states that bill a key rather than your sign-in. Muse Code
+#: puts a stored key ahead of the browser sign-in. The app takes
+#: META_API_KEY out of the environment it starts Muse Code with, so "envKey"
+#: means one Muse Code found some other way: refused all the same.
+_KEY_ACCOUNTS = {"apiKey": "a stored API key", "envKey": "an API key from its environment"}
+#: States that bill no key: your sign-in, or none (a service set up to need
+#: no sign-in; signed out, Muse Code refuses the turn itself).
+_SIGN_IN_ACCOUNTS = ("accountLogin", "loggedOut")
+
+
 class MuseSaveError(MuseHistoryError):
     """The app couldn't save a turn's state. Said as itself, not as Muse
     being unavailable: Muse may be fine (a refused save once hid that)."""
@@ -1143,6 +1158,28 @@ class MuseOwnedChats:
         self._in_flight.pop(native_id, None)
         return "idle"
 
+    def check_billing(self) -> None:
+        """Refuse before anything that runs the model unless Muse Code would
+        bill your sign-in (#701, Kelly's review). Muse Code bills a stored API
+        key ahead of it, so the sign-in alone doesn't say. Asked each time, on
+        the connection the request goes on: a key added since is caught, and
+        it costs one short read. Anything but a known sign-in state, or no
+        answer, is refused too: a bill can't be taken back."""
+        try:
+            account = self.execution.request("account/read", {})
+        except MuseRequestError:
+            account = None  # a refusal: the connection itself is still fine
+        state = account.get("state") if isinstance(account, dict) else None
+        if state in _KEY_ACCOUNTS:
+            raise MuseBillingRefused(
+                f"Muse Code is set to use {_KEY_ACCOUNTS[state]}, which it would bill instead "
+                "of your Muse Code sign-in. Nothing was sent. The Chat Place sends only on "
+                "your sign-in: remove the key in Muse Code, then try again.")
+        if state not in _SIGN_IN_ACCOUNTS:
+            raise MuseBillingRefused(
+                "Muse Code couldn't confirm which account it would bill. Nothing was sent. "
+                "Choose Tools, Sign In, Muse Code to check its sign-in, then try again.")
+
     @_starts_turn
     def send(self, record: OwnSession, text: str, *, idempotency_key=None) -> str:
         with self._lock:
@@ -1150,6 +1187,7 @@ class MuseOwnedChats:
             self._require_available()
             if not isinstance(text, str) or not text.strip():
                 raise MuseHistoryError("There is no message to send.")
+            self.check_billing()
             key = idempotency_key or _command_id()
             if not _valid_command(key):
                 raise MuseHistoryError("The turn's idempotency key must be a UUIDv7 command identity.")
@@ -1236,6 +1274,7 @@ class MuseOwnedChats:
             self._require_available()
             if not isinstance(text, str) or not text.strip():
                 raise MuseHistoryError("There is no message to send.")
+            self.check_billing()
             result = self._read(record)
             # Checked again here, on what the steer goes into (#701).
             self._policy(self._session(result, record.cli_session_id), self._wanted(record))
@@ -1371,6 +1410,8 @@ class MuseOwnedChats:
         with self._lock:
             self._check(record)
             self._require_available()
+            # A compaction runs the model, so it's billed like a turn (#701).
+            self.check_billing()
             result = self._read(record)
             # Checked again here, on what the compaction starts from (#701).
             self._policy(self._session(result, record.cli_session_id), self._wanted(record))
@@ -2146,6 +2187,8 @@ class MuseAsideRunner:
                 return
             if self._cancel.is_set():
                 return
+            # Before the side chat is made: its question is billed (#701).
+            self.chats.check_billing()
             opened = execution.request("session/sideChat", {"sessionId": main, "commandId": _command_id()})
             session = opened.get("session") if isinstance(opened, dict) else None
             side = session.get("sessionId") if isinstance(session, dict) else None
@@ -2210,6 +2253,9 @@ class MuseAsideRunner:
                 if time.monotonic() > deadline:
                     self._emit(AsideEvent("failed", "Muse Code took too long with this side question."))
                     return
+        except MuseBillingRefused as refused:
+            if not self._cancel.is_set():
+                self._emit(AsideEvent("failed", str(refused)))
         except Exception:
             if not self._cancel.is_set():
                 self._emit(AsideEvent("failed", "Could not ask Muse Code. Check its sign-in and connection."))

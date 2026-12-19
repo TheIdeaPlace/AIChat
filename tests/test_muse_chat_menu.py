@@ -241,8 +241,9 @@ EXPECTED = {
     "chat_options": owned(said("Muse Code doesn't offer chat options yet: it has no agent, "
                                "instructions or output style for its chats, and doesn't accept "
                                "more folders.")),
-    # Muse Code has no API-key billing (#658 covers Claude and Codex only).
-    "continue_on_api_credits": every(said("Muse Code chats can't use API credits")),
+    # Continue on API Credits is Claude's (#658). Muse Code would bill a
+    # stored key ahead of the sign-in, so it isn't said it can't (#701).
+    "continue_on_api_credits": every(said("Continue on API Credits is for Claude chats")),
 }
 
 #: The same commands with text in the reply box, where it changes the outcome.

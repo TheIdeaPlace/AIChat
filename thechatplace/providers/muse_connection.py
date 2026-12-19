@@ -473,9 +473,12 @@ class ExecutionConnection(HistoryConnection):
     deciding its approvals/questions, and reading its views and models.
     Owned resume is needed to reopen an app-created chat. The provider must
     verify ownership before calling it. History keeps its separate allowlist.
-    Fork, rewind, settings, plugins, hooks, credentials and account methods
-    remain refused, as does admission/* (peerMessaging: another chat asking
-    to message this one), which this app never requests.
+    Of the account methods only account/read, which changes nothing, is
+    allowed: which account a request would bill, asked before each one
+    (#701). Signing in and out stays with Tools, Sign In's own connection.
+    Fork, rewind, settings, plugins, hooks and credentials remain refused,
+    as does admission/* (peerMessaging: another chat asking to message this
+    one), which this app never requests.
     """
 
     METHODS = frozenset({
@@ -515,6 +518,9 @@ class ExecutionConnection(HistoryConnection):
         "usage/refresh",
         # Compacting a chat started here, asked for with /compact (#701).
         "session/compact",
+        # Which account a request would bill: read before each one that runs
+        # the model, so a stored API key is refused first (#701).
+        "account/read",
         # A chat's raw log, read-only (rawLog): its tool calls from before a
         # compaction (#701).
         "log/page",

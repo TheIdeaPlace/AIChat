@@ -75,6 +75,10 @@ class Execution:
         # Shaped like installed 1.4.20's skill/list rows (names synthetic).
         self.plan = {"tierName": "Synthetic Tier", "subscriptionActive": True}
         self.refresh_refused = False
+        # account/read as installed 1.5.0 answers it for a browser sign-in
+        # (label synthetic). An exception here is raised instead (#701).
+        self.account = {"state": "accountLogin", "credentialRequired": True,
+                        "label": "synthetic@example.invalid", "avatarUrl": None}
         self.skills = [
             {"selector": "synthetic-plan", "displayName": "synthetic-plan", "source": "bundled",
              "description": "Plan a synthetic change."},
@@ -199,6 +203,11 @@ class Execution:
             return {"usage": copy.deepcopy(self.plan["usage"])} if "usage" in self.plan else {}
         if method == "task/list":
             return {"tasks": []}  # installed 1.4.20 with nothing running
+        if method == "account/read":
+            assert params == {}
+            if isinstance(self.account, Exception):
+                raise self.account
+            return copy.deepcopy(self.account)
         if method == "turn/steer":
             # Installed 1.4.20: accepted only for the turn still running,
             # else commandRejected (-32030); the ack names that turn.

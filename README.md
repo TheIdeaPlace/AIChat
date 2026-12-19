@@ -2047,7 +2047,9 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   checks the account again when sign-in ends. If Muse cannot report its account,
   it explains that it could not check and asks you to update Muse Code and retry.
   Stored API keys take precedence over browser sign-in and must be managed in
-  Muse Code itself.
+  Muse Code itself. Muse Code chats send only on your sign-in: before each message, Ask Aside
+  or `/compact`, The Chat Place asks Muse Code which account it would use, and sends nothing
+  if it's an API key or can't be confirmed. It says why, and the message stays in the reply box.
 - **Muse Code is a preview, off at first.** Turn on **Include Muse Code chats (preview; restart required)** in
   Settings (Alt+N), save and restart. The option appears once Muse Code is installed (or while
   it's on, so it can be turned off); with it off, The Chat Place looks for nothing else of Muse
