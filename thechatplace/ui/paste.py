@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import wx
 
-from .. import console_paste
+from .. import codeblocks, console_paste
 from ..ui_text import typed_text
 
 
@@ -34,7 +34,8 @@ def paste_console_as_code(box: wx.TextCtrl, feedback) -> bool:
     # box (TypingBox), which is a line break.
     before = typed_text(box.GetRange(0, start))
     after = typed_text(box.GetRange(end, box.GetLastPosition()))
-    if console_paste.inside_fence(before):
+    # Read as the app reads code blocks everywhere else (codeblocks).
+    if codeblocks.ends_in_open_block(before):
         return False  # inside a code block you typed: its fence would close it
     block = console_paste.as_code_block(text)
     # The fences need lines of their own, and what you type next goes

@@ -40,14 +40,6 @@ _ERROR = re.compile(
 _FENCE = re.compile(r"^ {0,3}(?:> ?)*(`{3,}|~{3,}(?![^\n]*\^))")
 
 
-def inside_fence(text: str) -> bool:
-    """Whether the end of ``text`` is inside a code block it opened and
-    didn't close, read as the app reads code blocks everywhere else
-    (codeblocks): a fence pasted there would close that block early."""
-    from .codeblocks import ends_in_open_block
-    return ends_in_open_block(text)
-
-
 #: A console pads each line to the window's width: this many spaces at least.
 _PADDING = re.compile(r"\S {20,}$")
 
