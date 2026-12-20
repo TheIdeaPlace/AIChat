@@ -16949,6 +16949,8 @@ def test_putting_muse_openssl_back_as_it_started_needs_no_restart(frame, monkeyp
     what was saved last: back to how it started, there's nothing to restart."""
     from thechatplace.ui import main_frame
     monkeypatch.setattr(platform_paths, "offers_muse_git_options", lambda: True)
+    # The preview on: the option is hidden while it's off (Kelly's review, #701).
+    monkeypatch.setattr(frame.speech, "muse_enabled", True)
     frame.speech.muse_git_openssl = False         # saved since the app started
     frame._muse_git_started = True                # what the Muse process got
     heard = []
@@ -16968,6 +16970,8 @@ def test_putting_muse_openssl_back_as_it_started_needs_no_restart(frame, monkeyp
 def test_changing_muse_openssl_says_it_needs_a_restart(frame, monkeypatch, change):
     from thechatplace.ui import main_frame
     monkeypatch.setattr(platform_paths, "offers_muse_git_options", lambda: True)
+    # The preview on: the option is hidden while it's off (Kelly's review, #701).
+    monkeypatch.setattr(frame.speech, "muse_enabled", True)
     heard = []
     monkeypatch.setattr(frame, "_feedback", lambda text, *a, **k: heard.append(text))
 
