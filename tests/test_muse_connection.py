@@ -669,10 +669,12 @@ def test_listing_chats_may_take_longer_than_other_requests(host):
 
 def test_a_request_answered_late_is_given_up_on_not_the_host(host):
     """The host went on answering others, so only the slow request fails;
-    its late answer is ignored and every chat's turn carries on (#701)."""
-    later = _Later(host, {"session/resume": .4})
+    its late answer is ignored and every chat's turn carries on (#701).
+    Waits fivefold from tenths of a second, for a loaded machine: a read not
+    answered in a tenth closed the host on macOS (2026-12-19)."""
+    later = _Later(host, {"session/resume": 2.})
     try:
-        with ExecutionConnection("fake", start=lambda exe: host, timeout=.1,
+        with ExecutionConnection("fake", start=lambda exe: host, timeout=.5,
                                  slow_requests={}) as connection:
             errors = []
             slow = threading.Thread(target=lambda: errors.append(
@@ -681,9 +683,9 @@ def test_a_request_answered_late_is_given_up_on_not_the_host(host):
             for _ in range(3):  # answered meanwhile: the host is alive
                 connection.request("session/read", {})
                 time.sleep(.03)
-            slow.join(2)
+            slow.join(10)
             assert errors and not connection.closed
-            time.sleep(.5)  # the late answer arrives, and is ignored
+            time.sleep(2.5)  # the late answer arrives, and is ignored
             assert connection.request("session/read", {}) == {} and not connection.closed
     finally:
         later.stop()
@@ -700,23 +702,27 @@ def test_a_host_that_says_nothing_is_closed_as_before(host):
 
 def test_requests_go_side_by_side_on_one_host(host):
     """One chat opening doesn't hold up another's poll: Muse Code answers
-    both at once (installed 1.4.25, #701)."""
-    later = _Later(host, {"session/resume": .5}, {"session": {}})
+    both at once (installed 1.4.25, #701). The open takes 2.5 seconds and
+    the poll must finish in 1.5, room for a loaded machine that still shows
+    the poll didn't wait for it."""
+    later = _Later(host, {"session/resume": 2.5}, {"session": {}})
     try:
-        with ExecutionConnection("fake", start=lambda exe: host, timeout=2.) as connection:
+        with ExecutionConnection("fake", start=lambda exe: host, timeout=5.) as connection:
             slow = threading.Thread(target=lambda: connection.request("session/resume", {}))
             slow.start()
             time.sleep(.05)
             start = time.monotonic()
             connection.request("session/read", {})
-            assert time.monotonic() - start < .3 and slow.is_alive()
-            slow.join(2)
+            assert time.monotonic() - start < 1.5 and slow.is_alive()
+            slow.join(10)
     finally:
         later.stop()
 
 
 def test_managed_requests_go_side_by_side_and_a_catalog_refresh_waits_for_them(host):
-    later = _Later(host, {"session/resume": .5}, {"session": {}})
+    # Room for a loaded machine, as the test above: a 2.5-second open, a
+    # poll done within 1.5.
+    later = _Later(host, {"session/resume": 2.5}, {"session": {}})
     managed = ManagedMuseExecution("fake", factory=lambda exe: ExecutionConnection(
         exe, start=lambda ignored: host, initialize=False))
     managed.CATALOG_SECONDS = 0  # an older build: it is restarted
@@ -727,12 +733,12 @@ def test_managed_requests_go_side_by_side_and_a_catalog_refresh_waits_for_them(h
         time.sleep(.05)
         start = time.monotonic()
         managed.request("session/read", {})
-        assert time.monotonic() - start < .3
+        assert time.monotonic() - start < 1.5
         refreshed = threading.Event()
         threading.Thread(target=lambda: (managed.refresh_catalog(), refreshed.set())).start()
         assert not refreshed.wait(.1)  # the resume is still going
-        slow.join(2)
-        assert refreshed.wait(2)
+        slow.join(10)
+        assert refreshed.wait(10)
     finally:
         later.stop()
         managed.close()
@@ -786,7 +792,8 @@ def test_requests_given_up_on_are_forgotten_after_a_while(host, monkeypatch):
     monkeypatch.setattr(muse_connection, "ABANDONED_SECONDS", 0.)
     later = _Later(host, {"session/resume": 30})  # never answered in time
     try:
-        with ExecutionConnection("fake", start=lambda exe: host, timeout=.1,
+        # Half a second a request, room for a loaded machine (2026-12-19).
+        with ExecutionConnection("fake", start=lambda exe: host, timeout=.5,
                                  slow_requests={}) as connection:
             for _ in range(2):
                 errors = []
@@ -796,7 +803,7 @@ def test_requests_given_up_on_are_forgotten_after_a_while(host, monkeypatch):
                 for _ in range(3):  # answered meanwhile: the host is alive
                     connection.request("session/read", {})
                     time.sleep(.03)
-                slow.join(2)
+                slow.join(10)
                 assert errors and not connection.closed
     finally:
         later.stop()
@@ -829,9 +836,11 @@ def test_a_late_answer_after_its_request_is_forgotten_is_still_ignored(host, mon
     for a broken host that ends every chat's turn (#701)."""
     from thechatplace.providers import muse_connection
     monkeypatch.setattr(muse_connection, "ABANDONED_SECONDS", 0.)
-    later = _Later(host, {"session/resume": .6, "session/fork": 30})
+    # Fivefold from tenths of a second, room for a loaded machine
+    # (2026-12-19): half a second a request, the resume answered at 3.
+    later = _Later(host, {"session/resume": 3., "session/fork": 30})
     try:
-        with ExecutionConnection("fake", start=lambda exe: host, timeout=.1,
+        with ExecutionConnection("fake", start=lambda exe: host, timeout=.5,
                                  slow_requests={}) as connection:
             def give_up_on(method):
                 errors = []
@@ -846,7 +855,7 @@ def test_a_late_answer_after_its_request_is_forgotten_is_still_ignored(host, mon
             # Another one runs out of time: the first is forgotten then.
             connection.PATIENT_REQUESTS = frozenset()
             give_up_on("session/fork")
-            time.sleep(.6)  # the forgotten resume's answer comes
+            time.sleep(3.)  # the forgotten resume's answer comes
             assert connection.request("session/read", {}) == {} and not connection.closed
     finally:
         later.stop()
