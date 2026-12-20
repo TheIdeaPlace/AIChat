@@ -188,10 +188,14 @@ class Execution:
             # background as a history item, inProgress, then completed.
             assert set(params) == {"sessionId", "commandId"} and params["sessionId"] == NATIVE_ID
             assert uuid.UUID(params["commandId"]).version == 7
-            self.items.append({"kind": "compaction", "itemId": f"compaction-{len(self.items)}",
-                               "turnId": None, "revision": 1, "status": "inProgress",
-                               "trigger": "manual", "fallbackText": "Compacted."})
-            return {"commandId": params["commandId"], "status": "accepted"}
+            # Its answer: accepted, or (MSP's CompactStatus) noop, nothing to
+            # compact, or queued or steered, for a run already under way.
+            status = getattr(self, "compact_status", "accepted")
+            if status != "noop":
+                self.items.append({"kind": "compaction", "itemId": f"compaction-{len(self.items)}",
+                                   "turnId": None, "revision": 1, "status": "inProgress",
+                                   "trigger": "manual", "fallbackText": "Compacted."})
+            return {"commandId": params["commandId"], "status": status}
         if method == "usage/refresh":
             # Installed 1.4.24: tier and state; usage only once observed.
             assert params == {}

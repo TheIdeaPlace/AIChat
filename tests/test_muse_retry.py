@@ -48,8 +48,8 @@ class ForkHost(Execution):
             self.messages.append((method, copy.deepcopy(params)))
             assert sid == NATIVE_ID and uuid.UUID(params["commandId"]).version == 7
             assert set(params) <= {"sessionId", "commandId", "cutPoint", "excludeItems"}
-            if self.refuse_cut:
-                raise MuseRequestError(-32023)
+            if self.refuse_cut:  # True: -32023; or the code to refuse with
+                raise MuseRequestError(-32023 if self.refuse_cut is True else self.refuse_cut)
             self.fork = {"sessionId": FORK_ID, "status": "idle", "activeTurnId": None, "kind": "root",
                          "forkedFrom": {"sessionId": NATIVE_ID},
                          "approvalMode": {"mode": "onRequest"},
@@ -132,7 +132,7 @@ def test_another_chats_message_is_refused(host):
 def test_an_unfinished_turn_is_refused_with_why(host):
     own = record(host)
     host.execution.refuse_cut = True
-    with pytest.raises(MuseHistoryError, match="hasn't finished"):
+    with pytest.raises(MuseHistoryError, match="still running"):
         host.retry(own, key("u-b"), "Synthetic chat (retry)")
 
 
@@ -169,7 +169,7 @@ def test_only_your_messages_and_replies_can_be_branched_from(host, item):
 def test_branching_from_an_unfinished_turn_is_refused_with_why(host):
     own = record(host)
     host.execution.refuse_cut = True
-    with pytest.raises(MuseHistoryError, match="hasn't finished"):
+    with pytest.raises(MuseHistoryError, match="still running"):
         host.branch(own, key("r-b"), "Synthetic chat (branch)")
 
 

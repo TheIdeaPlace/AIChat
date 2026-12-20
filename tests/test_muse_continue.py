@@ -58,7 +58,7 @@ def test_the_copy_keeps_the_profile_chosen(host):
 
 def test_a_turn_still_running_in_muse_code_is_said_and_nothing_made(host):
     host.execution.refuse_cut = True
-    with pytest.raises(MuseHistoryError, match="hasn't finished in Muse Code"):
+    with pytest.raises(MuseHistoryError, match="still running in Muse Code"):
         host.continue_copy(NATIVE_ID, FOLDER, "Copy")
 
 

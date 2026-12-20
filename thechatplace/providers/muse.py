@@ -867,6 +867,23 @@ class MuseSent(str):
         return value
 
 
+def _copy_refused(error, running: str) -> str:
+    """Why Muse Code wouldn't copy a chat (Retry, Branch, Continue Here), or
+    "" for an error it isn't. -32023 (forkBoundaryInvalid) is a turn still
+    running, or, on 1.5.0 after a compaction, Muse Code unable to read its
+    own record at the cut (MalformedJsonl): which, it doesn't say. -32603 is
+    its internal error: 1.4.25 and 1.5.0 gave it for an old chat with a line
+    longer than they read (#701)."""
+    if error.code == -32023:
+        return (f"Muse Code couldn't copy this chat from there. {running} If not, Muse Code "
+                "couldn't read its own record of the chat at that point, which can happen "
+                "after the chat was compacted.")
+    if error.code == -32603:
+        return ("Muse Code couldn't open this chat to copy it: it reported an internal error, "
+                "which a very long chat can cause. Its messages can still be read here.")
+    return ""
+
+
 def _not_sent(error, images=False, steer=False) -> str:
     """What a send or steer that never left the app says: too large, with
     what to shorten, an update Muse Code made itself, or Muse Code not
@@ -1464,7 +1481,10 @@ class MuseOwnedChats:
             result = self.execution.request("view/page", params)
             for event in reversed(_request_array(result, "events")):
                 if isinstance(event, dict) and event.get("method") == "session/reasoningEffortChanged":
-                    tier = (event.get("params") or {}).get("reasoningEffort")
+                    params = event.get("params") or {}
+                    tier = params.get("reasoningEffort")
+                    if "reasoningEffort" in params and tier is None:
+                        return ""  # cleared (1.5.0): the model's default applies again
                     return tier if tier in EFFORT_LABELS else None
             cursor = result.get("nextCursor")
             if cursor is None:
@@ -1528,10 +1548,18 @@ class MuseOwnedChats:
             before = tuple(self._compactions(record))
             params = {"sessionId": record.cli_session_id, "commandId": _command_id()}
             result = self.execution.request("session/compact", params)
-            if (not isinstance(result, dict) or result.get("commandId") != params["commandId"]
-                    or result.get("status") != "accepted"):
-                raise MuseHistoryError("Muse Code didn't confirm it would compact this chat.")
-            return before
+            status = result.get("status") if isinstance(result, dict) else None
+            if isinstance(result, dict) and result.get("commandId") == params["commandId"]:
+                if status == "noop":
+                    # A success, by MSP's CompactStatus: nothing to compact.
+                    raise MuseHistoryError("Muse Code says there's nothing to compact in this "
+                                           "chat yet.")
+                # queued and steered: a turn began just before, and Muse Code
+                # compacts once it ends, or at its next model call. Coming,
+                # so it's watched for as an accepted one is (#701).
+                if status in ("accepted", "queued", "steered"):
+                    return before
+            raise MuseHistoryError("Muse Code didn't confirm it would compact this chat.")
 
     def compaction_state(self, record: OwnSession, before) -> str:
         """The new compaction's status: "" until it appears, then Muse Code's
@@ -1795,9 +1823,9 @@ class MuseOwnedChats:
                 "sessionId": record.cli_session_id, "commandId": _command_id(),
                 "cutPoint": {"lastTurnId": last_turn}, "excludeItems": True})
         except MuseRequestError as error:
-            if error.code == -32023:
-                raise MuseHistoryError("That turn hasn't finished, so it can't be copied yet. "
-                                       "Try again once it ends.") from None
+            refused = _copy_refused(error, "If its turn is still running, try again once it ends.")
+            if refused:
+                raise MuseHistoryError(refused) from None
             raise
         session = forked.get("session") if isinstance(forked, dict) else None
         fid = session.get("sessionId") if isinstance(session, dict) else None
@@ -1843,9 +1871,10 @@ class MuseOwnedChats:
             forked = self.execution.request("session/fork", {
                 "sessionId": native_id, "commandId": _command_id(), "excludeItems": True})
         except MuseRequestError as error:
-            if error.code == -32023:
-                raise MuseHistoryError("This chat's turn hasn't finished in Muse Code, so it "
-                                       "can't be continued yet. Try again once it ends.") from None
+            refused = _copy_refused(error, "If its turn is still running in Muse Code, try again "
+                                           "once it ends.")
+            if refused:
+                raise MuseHistoryError(refused) from None
             raise
         session = forked.get("session") if isinstance(forked, dict) else None
         fid = session.get("sessionId") if isinstance(session, dict) else None

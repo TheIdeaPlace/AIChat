@@ -40,6 +40,12 @@ VERIFIED_SCHEMAS = frozenset({
     # (dev-notes/muse-code-history.md).
     ("sha256:ae5eb5f0dea7d3019da71f157f9e703120d4d43648fdd367bef9d15218e21ed5",
      "sha256:1ba3f8029685a56a7c39c2154bc03a19806cf2849b9bf3896c0257baaf134ba4"),  # 1.4.28
+    # 1.5.0: its send paths run natively on 2026-12-19; what changed that the
+    # app uses is a null effort (cleared to the default), session/compact's
+    # noop, queued and steered, and a copy refused for an unreadable record
+    # (dev-notes/muse-code-history.md). compatibilityEpoch went from 0 to 1.
+    ("sha256:933b5a50660e6538ab1c9614b01adcce2f8e0659bfa1c6d6fd9edfbc8a1da391",
+     "sha256:0251a12c0c7b246b76f8c1b12ab28387707090f6f53dd30ae58ab9823ebaba53"),  # 1.5.0
 })
 
 

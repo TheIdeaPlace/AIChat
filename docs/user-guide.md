@@ -152,8 +152,8 @@ says "Access is denied", Git says a folder has "dubious ownership", or `git` and
 signed in to GitHub there, see Troubleshooting, Muse Code. Deleting Muse chats here is not available yet.
 Reading does not resume a session or start a turn.
 
-History supports Muse Code 1.4.18, 1.4.20, 1.4.24, 1.4.25 and 1.4.28; execution targets
-1.4.24, 1.4.25 and 1.4.28.
+History supports Muse Code 1.4.18, 1.4.20, 1.4.24, 1.4.25, 1.4.28 and 1.5.0; execution targets
+1.4.24, 1.4.25, 1.4.28 and 1.5.0.
 Sending is unavailable if Muse Code can't confirm the chat's permission profile. Muse Code
 updates itself. If it updates to a version The Chat Place hasn't been checked with, the app
 says once which version it is, and Muse Code chats become read-only until The Chat Place is

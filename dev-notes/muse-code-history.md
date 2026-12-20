@@ -123,6 +123,8 @@ one of the installed, verified Muse builds (`VERIFIED_SCHEMAS` in
 - 1.4.25 experimental: `sha256:47a1c9ffd261dc7b0ca216aff5864e1b5bd33a52a7d9c4bc1897e4e3f3d98753`.
 - 1.4.28 stable: `sha256:ae5eb5f0dea7d3019da71f157f9e703120d4d43648fdd367bef9d15218e21ed5`.
 - 1.4.28 experimental: `sha256:1ba3f8029685a56a7c39c2154bc03a19806cf2849b9bf3896c0257baaf134ba4`.
+- 1.5.0 stable: `sha256:933b5a50660e6538ab1c9614b01adcce2f8e0659bfa1c6d6fd9edfbc8a1da391`.
+- 1.5.0 experimental: `sha256:0251a12c0c7b246b76f8c1b12ab28387707090f6f53dd30ae58ab9823ebaba53`.
 
 1.4.24 (2026-11-20) was checked by exporting both builds' schemas
 (`muse schema generate-json-schema`, stable and `--experimental`) and
@@ -174,6 +176,25 @@ hosts too, took 0.1 seconds. So `session/list` has 60 seconds
 (`MuseProvider.DISCOVERY_SECONDS`) went from 30 to 90 seconds, to leave
 room for the pages after a slow one. Each page is given only the time
 left before it, at most the 60, so the list never runs past the 90.
+
+1.5.0 (2026-12-19) was checked the same way against 1.4.28, and its send
+paths run natively. Its `compatibilityEpoch` went from 0 to 1, though what
+the app uses still works, which is why the epoch doesn't decide whether a
+build is read-only. On the stable surface the one breaking change is that
+`reasoningEffort` can be null, in `session/reasoningEffortChanged` among
+others: the chat's own effort was cleared and the default applies again,
+which the app reads as none set (`_standing_effort` returns ""), not as
+unknown. `SessionClosedReason` gains `journalError`, which the app doesn't
+read. session/compact's answers are `accepted` or `noop` (nothing to
+compact, a success, now said as that rather than refused); `queued` and
+`steered`, which need `ifBusy` (not sent), are taken as accepted should one
+come. Natively, copying a chat after a compaction (Retry, Branch, Continue
+Here) was refused with -32023, `forkBoundaryInvalid`, because Muse Code
+couldn't read its own record at the cut (`MalformedJsonl`), not because a
+turn was running; and an old chat with a log line longer than Muse Code
+reads was refused with -32603 (1.4.25 did the same). The app's messages for
+both now say what's possible (`_copy_refused`), as a refusal's code is all
+it keeps.
 
 A build the app hasn't checked (an unknown fingerprint pair on schema
 version 1) is read-only, not refused: `initialize` marks the connection

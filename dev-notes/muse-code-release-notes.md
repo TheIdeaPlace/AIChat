@@ -125,8 +125,8 @@ Lawlor. Every change this branch makes that users notice is here.
   Before, once Muse Code updated itself to it, the app said Muse Code's
   history protocol wasn't compatible and listed none of its chats.
 
-- **Muse Code 1.4.28.** The Chat Place works with Muse Code 1.4.28, which
-  Muse Code updates itself to. When Muse Code updates to a version the app
+- **Muse Code 1.4.28 and 1.5.0.** The Chat Place works with Muse Code 1.4.28
+  and 1.5.0, which Muse Code updates itself to. When Muse Code updates to a version the app
   hasn't been checked with yet, its chats can still be read: the app says
   once which version it is, and Muse Code chats are read-only until The Chat
   Place is updated (Help, Check for Updates), with Stop and answering
