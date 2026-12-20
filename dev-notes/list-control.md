@@ -682,6 +682,24 @@ Left out, on purpose:
   watches menus (a timer, wx's menu events on its window, and Windows' menu-mode hook). A dialog's
   list doesn't need them. The session list, Express and the messages list will turn them on.
 
+Added with the session list (#954):
+
+- **`focus_on(key)`**: the focus into the list on a row, for Alt+L and the other ways back to the
+  session list on a given row (`MainFrame.focus_sessions(key)`). On Windows the focus goes in first
+  and the row is selected after, in the same call: selected first, the list box reports focus on
+  the row while it isn't focused, and a screen reader reads that report late and the list's own
+  report too (#933, NVDA twice every time). It replaces #933's 150 ms wait. Focused first, the
+  list box still reports its caret's old row as it takes the focus, just before the selection's
+  report; #933 heard NVDA read that old row now and then with the old helpers (3 of 9). With the
+  control's accFocus answering the row it lands on, that has to be heard again in the VM.
+- **`menu_choice(menu, position)`**: a context menu whose choice the window runs after it closes
+  (`GetPopupMenuSelectionFromUser`), with the chat captured for `command_key` until the list's next
+  tick.
+- **`report_empty()`**: #649's focus report on an emptied list's empty row, through
+  `NotifyWinEvent` (#942).
+- The session list's #869 menu hold is gone: its rows change live under menus. The hold is kept
+  only for Express, which still isn't on the control, and goes with it (row 23).
+
 What the big three will need that isn't there yet, each added with its list and its tests:
 
 - **One widget, two lists.** Express and a chat's messages are the same `chat_list`, switched by
@@ -732,7 +750,7 @@ Quiet dialog lists come first, the big three last; the order within each group i
 | 21 | Sound gallery (`SoundGalleryDialog`) | Static | |
 | 22 | Attachments (`main_frame.attach_list`) | In the main window, but quiet; Delete removes one: your row goes | |
 | 23 | Express and a chat's messages (`main_frame.chat_list`, `express.py`, `message_rows.py`) | One widget for both, so one pull request: `switch` between them; `Policy(menus=True)`; `MessageRows`' held row, the queued tail and sent rows become rows and descriptions; "Loading messages..." becomes `set_busy`; the name becomes the label and the chat's state the description (#372, P2); Express's own order and re-sorts (#853) as `update`s; held rows while working | #803, #858, #807, #854, #856, #857 (Ctrl+4 into Express, Express Columns' OK), #863, #911, #800 (with 24) |
-| 24 | The session list (`main_frame.session_list`) | `Policy(menus=True)` replaces #869's menu hold and #826's capture; clock ticks are quiet changes; `_leave_list` becomes "your row goes"; Clear Filter and a hidden chat brought back as `update`s; Remote Control's change written once | #800 (closed by this, the last), #857 (three reads at start, Ctrl+4 back), #495, #920 |
+| 24 | The session list (`main_frame.session_list`), #954 | `Policy(menus=True)` replaces #869's menu hold and #826's capture; clock ticks are quiet changes; `_leave_list` becomes "your row goes"; Clear Filter and a hidden chat brought back as `update`s; Remote Control's change written once | #800 (closed by this, the last), #857 (three reads at start, Ctrl+4 back), #495, #920 |
 | 25 | Remove the old helpers | `set_row_text`, `delete_rows`, `select_row`, `set_rows`, `ListAccessible` and the list helpers in `a11y.py` that nothing uses any more | |
 
 Issues in 0.6.8's read-twice set that a list move won't settle by itself, and where they go:
