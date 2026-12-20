@@ -41,6 +41,8 @@ def test_the_preview_option_has_a_key_of_its_own_in_settings():
     from thechatplace.ui.main_frame import _muse_preview_off
     assert "Alt+Q" in _muse_preview_off() or "Option+Q" in _muse_preview_off()
     assert "Alt+N" not in _muse_preview_off()
+    # Settings has tabs (#939): Alt+Q works on the Chats tab, so it's named.
+    assert "Chats tab" in _muse_preview_off()
 
 
 def test_the_probes_muse_settings_show_both_options(monkeypatch):
@@ -62,7 +64,8 @@ def test_the_probes_muse_settings_show_both_options(monkeypatch):
     frame = SimpleNamespace(speech=SimpleNamespace(muse_enabled=False))
     seen = []
 
-    def opened(frame_, env):
+    def opened(frame_, env, page=None):
+        assert page == "chats"  # the tab the Muse Code options are on (#939)
         return lambda: seen.append((frame_.speech.muse_enabled,
                                     platform_paths.offers_muse_git_options(),
                                     bool(platform_paths.find_muse().path)))

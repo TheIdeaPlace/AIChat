@@ -230,56 +230,45 @@ This uses the same 820 by 620 frame as the other formatted pages, titled "Full c
 
 **What looks off:** Nothing. The ring is #101010 on white (19:1) in light mode and #8EE3F0 on #202020 (11:1) in High Contrast Aquatic, where the page text is white on #202020 (16.3:1) and the link #75E9FC (11.5:1). The buttons look small beside the page text, as on every formatted page.
 
-## settings: Settings
+## settings: Settings, Speech tab
 
-**Since #749 (2026-11-27):** 680 by 984 in light-100, 19 pixels shorter than before. A new row sits under "Recent folders New Session offers", lined up with it at the left: the label "Claude chats kept open at once for checks Claude sets for later:" (no underlined letter) and a spin box showing 5. The History retention box is shorter (58 rather than 110 DIP, about four lines, and it scrolls), which more than pays for the row, so Settings doesn't scroll in light-100, the High Contrast variants, the Codex one or the Copilot one; speech-problem scrolled before and still does. The label measures 18.4:1 in light (#000000 on #F0F0F0) and 16.3:1 in High Contrast Aquatic (#FFFFFF on #202020), as the rows around it do. Every variant (light-100, 150, 175, dark-100, hc-aquatic-100, hc-desert-100) of settings, settings-codex, settings-copilot and settings-speech-problem was run and accepted, with no layout problems flagged.
+**Since #939 (2026-12-18):** Settings is no longer one long scrolling page. It's a 680 by 434 dialog (light-100) holding six tabs: Speech, Reading, Chats, Claude, API Credits and Updates, in that order along a strip at the top left, with OK and Cancel below the tabs at the bottom right (OK at 494, 364, each 75 by 23). Every page is the same size, 640 by 320, sized for the tallest (Chats), so the dialog doesn't scroll in any variant and no page has a scroll bar. Each tab opens with the focus on its first setting, drawn as a dotted rectangle round its label. The pages are a slightly lighter grey (#F9F9F9) than the dialog around them (#F0F0F0). The selected tab is drawn as Windows draws it: 2 pixels taller than the others, filled like the page and open into it, while unselected tabs are #F3F3F3 with a line under them. The difference is faint in light (the fills are 1.05:1 and the outlines #E5E5E5, 1.1 to 1.2:1). The Chats tab is as wide as the Claude tab, so it has more empty space after its label than the others (12 pixels at 100%, 21 at 175%). Tab labels are black, 19.95:1 selected and 18.93:1 unselected. Every variant (light-100, 150, 175, dark-100, hc-aquatic-100, hc-desert-100) of all nine Settings surfaces was run and reviewed, with no layout problems flagged. This section and the five that follow replace the descriptions of the single page.
 
-**Since #118 (2026-12-10), after 0.6.6's Express row:** 680 by 1032 in light-100. The #749 row is now two controls under Express's row, lined up at the left: "Claude chats kept open at once:" with a spin box showing 3, then "Hours a Remote Control chat stays online:" with a spin box showing 3 (no underlined letters). A row of its own for the hours made Settings scroll in light-100; on one row it doesn't, in light-100, dark-100, the High Contrast variants or the Codex one. The Copilot one now scrolls (its extra check box, with Express's row and this one), as speech-problem did already; everything stays reachable by Tab. Every variant of settings, settings-codex, settings-copilot and settings-speech-problem was run and accepted, with no layout problems flagged.
+**Since #939's access keys (2026-12-19):** each tab's label has an underlined letter: S in Speech, R in Reading, h in Chats, l in Claude, A in API Credits and U in Updates. Six settings' underlines moved: Announce when any (W), Speaking rate (T), Mark changed lines (M), Clear Recent Folders (E), Turn on Remote Control (T) and, when it shows, On API credits, say each send by (N). Nothing moved or changed size; light-100 and hc-aquatic-100 of all nine Settings surfaces were run and accepted, with no layout problems flagged. Only underlines changed, so contrast is as before.
 
-**Since #118's number boxes (2026-12-13):** each of the four number boxes is framed as Windows' own text boxes are, with one frame: in the light variants a white box with a faint edge at the top and left and a grey line along the bottom, in place of the dark outline all round; in High Contrast one white line all round (Aquatic) or one dark line (Desert). Each box is 4 pixels wider (50 by 23 and 44 by 23 in light-100), and Clear Recent Folders and the hours label and box move 4 pixels right. The numbers are whole, nothing is cut off or overlapping, and nothing else moved. The bottom line measures 3.3:1 in light (#838383 on #F0F0F0) and the top and left 1.0:1 (#ECECEC), the same pixels as Windows gives a text box; the frame measures 16.3:1 in High Contrast Aquatic (#FFFFFF on #202020) and 15.6:1 in Desert (#202020 on #FFFAEF). Every variant of settings, settings-codex, settings-copilot and settings-speech-problem was run and accepted, with no layout problems flagged.
+The Speech tab, selected, is the one Settings opens on. From the top: an "Announcements" group, framed, the full width of the page (620 by 91), with three choices, "Full: read the whole reply" (chosen, with the focus), "Summary: the session's name and the reply's first sentence" and "Silent: status bar only". Below the group are two checked boxes, "Announce when any listed session finishes a turn, not just the open one" (W underlined) and "Read your own messages back when they're sent" (M underlined). Then a form of three rows, labels at the left and controls lined up at x=152: "Speech engine:" with a dropdown reaching the right edge of the page (490 wide), "Automatic (your screen reader, or a system voice when none is running)"; "Speaking rate:" (T underlined) with a small greyed dropdown, "Default", and beside it "Voice and rate follow your screen reader's own settings."; and "Windows notifications:" with a dropdown, "When your sessions finish a turn, or any session needs you". About 50 pixels of empty page remain below. Text is black on #F9F9F9 (19.95:1); the focus rectangle's dots are #060606 (19.25:1); the greyed "Default" is #6D6D6D on #FAFAFA (4.96:1). At 150% (1020 by 609) and 175% (1190 by 695) everything scales up in place and fits. dark-100 is identical to light-100, pixel for pixel (#177). In High Contrast Aquatic the page is #202020 with white text (16.29:1), white outlines on the tabs, the group and the dropdowns, a solid #DFDFDF focus outline (12.23:1), the greyed "Default" #A6A6A6 (6.69:1), and OK filled light aqua (#202020 on #8EE3F0, 11.17:1). In Desert it's #202020 on cream #FFFAEF (15.65:1), the focus dots #000510 (19.6:1), and OK rust brown with cream text (7.27:1).
 
-**Since #474 (2026-11-23):** 680 by 1003 in light-100, 25 pixels taller, for an unchecked "Suggest what to send next after each reply in Claude chats on your subscription (from the next turn)" check box. It sits just under the Chrome one, wrapped onto two lines, lined up with the others at the left, and has no underlined letter. Everything below moves down 25 pixels. Its label measures 18.4:1 in light (#000000 on #F0F0F0) and 16.3:1 in High Contrast Aquatic (#FFFFFF on #202020), as the boxes around it do. Only light-100 and hc-aquatic-100 were run; the Codex, Copilot and speech-problem Settings pictures weren't run again.
+**What looks off:** Only Windows' own drawing. The selected tab is told apart mainly by being taller and open into the page; the Chats tab has extra space after its label. In Desert the inactive title bar's text almost vanishes.
 
-**Since #319 (2026-11-22):** the light-100 picture is 680 by 978, 40 pixels taller, for an
-unchecked "Let Claude use Chrome in Claude chats on your subscription (needs the Claude in
-Chrome extension; from the next turn)" check box, wrapped onto two lines, between the task-list
-and Codex check boxes and lined up with them at the left. It has no underlined letter (every
-letter in it is taken in Settings). Everything below moves down 40 pixels; nothing else changed.
-Its label measures 18.4:1 in light (#000000 on #F0F0F0) and 16.3:1 in High Contrast Aquatic
-(#FFFFFF on #202020), the same as the check boxes around it. The Codex, Copilot and
-speech-problem Settings pictures were accepted again from the same runs, each 40 pixels taller
-(42 for speech-problem, which now scrolls, with its check boxes wrapped short of the scroll
-bar). Only light-100 and hc-aquatic-100 were run.
+## settings-reading: Settings, Reading tab
 
-**Since #658 (2026-11-17):** the light-100 picture is 680 by 938, 80 pixels taller, for an
-"API credits" group under Reading messages, framed like the groups above it, holding two
-checked boxes: "Ask before the first API-credit message in each chat" (B underlined) and
-"Give the cost of each API-credit reply" (V underlined). Everything below moves down 80
-pixels; nothing else changed. The text measures 21:1 in light and 16.3:1 in High Contrast
-Aquatic, as the rest of Settings. Accepted in all six variants, with the Codex, Copilot and
-speech-problem Settings pictures, from the probe run at commit eb7f1a1. The paragraphs
-below describe the dialog before this group.
+The same 680 by 434 dialog with Reading selected. A framed "Reading messages" group, the full width of the page (620 by 70), holds two checked boxes: "Open full messages as a formatted page (headings, lists and tables), not plain text" (P underlined, with the focus) and "Read the whole message on each item in the messages list (otherwise just its first line)" (W underlined). Below the group, "Mark changed lines with:" (M underlined) has a dropdown at its right showing "Words (Added, Removed, Unchanged)". The rest of the page, about 190 pixels, is empty. Contrast is as on the Speech tab: black on #F9F9F9, 19.95:1; white on #202020, 16.29:1, in Aquatic; #202020 on cream, 15.65:1, in Desert. At 175% both check boxes still fit on one line each.
 
-The light-100 picture was 680 by 858: 25 pixels taller than in #438, for "Check for
-updates when The Chat Place starts" (#611, #612), checked, with D underlined, between the
-agent-conversation and update-notice check boxes, lined up with them at the left and
-spaced as they are. Its label measures 18.4:1 in light and 16.3:1 in High Contrast
-Aquatic. The upper groups, dropdown grid, recent-folder row and check boxes
-keep their previous layout. Full announcements is chosen, with a dotted focus
-rectangle. Below the update-notice check box is "History retention and kept copies",
-with Y underlined. A read-only box 644 wide and 110 high fills most of the width;
-its scrollbar reaches the remaining retention and copy-status text. Below it,
-"Open Claude's retention settings" sits at the left. OK and Cancel remain together
-at the bottom right. The dialog fits its contents at this 1920 by 1080 work area.
-On a shorter screen the body scrolls above the fixed buttons.
+**What looks off:** A tall empty space below the dropdown, because every page is the height of the Chats page.
 
-The light picture has a pale grey dialog, white text boxes and black text. Pixel
-samples inside the retention box are #000000 on #FFFFFF, 21:1. High Contrast
-Aquatic uses #FFFFFF on #202020, 16.29:1, with white group frames, control outlines
-and focus marks; OK has an aqua fill. All eight pictures were inspected. The probe
-reported no clipping, overlaps or controls outside the window. No new visual defect
-was found at the two captured 100% variants. Higher scaling was not recaptured for
-#438; its earlier descriptions should not be read as validation of the new controls.
+## settings-chats: Settings, Chats tab
+
+The same 680 by 434 dialog with Chats selected; this is the tallest page, and the dialog is sized for it. From the top: "Show Express at the top of the session list" (unchecked, with the focus), and on the same row "Chats Express shows at most:" with a number box showing 10; then "Recent folders New Session offers:" (F underlined) with a number box showing 20 and a "Clear Recent Folders" button (E underlined); then the check boxes, all unchecked: "Include Codex chats (restart required). Codex isn't installed on this computer; install the Codex app or CLI, then restart." (X underlined, wrapped onto two lines, 592 wide), and "Let agent conversations hand replies across automatically" (G underlined). Below them "History retention and kept copies:" (Y underlined) heads a read-only white box, 620 by 110 (it was 58 on the single page), showing about seven lines of the retention text with a scroll bar, and under it "Open Claude's retention settings" at the left. The button ends 10 pixels above the bottom of the page. Text is black on #F9F9F9 (19.95:1) and black on white in the box (21:1). In Aquatic the box is white on #202020 (16.29:1); in Desert, #3D3D3D on cream (10.43:1). At 175% (1190 by 695) everything fits; the box's last visible line is cut through at its bottom edge, as a scrolling box shows it.
+
+**What looks off:** Nothing.
+
+## settings-claude: Settings, Claude tab
+
+The same 680 by 434 dialog with Claude selected. From the top: "Turn on Remote Control for The Chat Place's sessions, so you can reach them from claude.ai and other devices. Their conversations are copied to claude.ai and kept there. (Session, Remote Control changes one session.)" (unchecked, T underlined, with the focus), wrapped onto three lines at 100%, the last only "session.)", with its box beside the middle line. Then one row: "Claude chats kept open at once:" with a number box showing 3, and "Hours a Remote Control chat stays online:" with a number box showing 3. Then "Let Claude keep a task list in The Chat Place's sessions, as it does in the desktop app, so Tools, Tasks shows how far along it is (from the next turn)" (checked, K underlined) on two lines; "Let Claude use Chrome in Claude chats on your subscription (needs the Claude in Chrome extension; from the next turn)" (unchecked) on two lines; and "Suggest what to send next after each reply in Claude chats on your subscription (from the next turn)" (unchecked) on one line. The long labels wrap to the page's width: at 100% they're 595 to 618 wide on a 640-wide page; at 150%, 908 to 937 of 974; at 175%, 1064 to 1103 of 1142, where Remote Control takes two lines. About 125 pixels of page remain empty below. Contrast is as on the Speech tab (19.95:1 light, 16.29:1 Aquatic, 15.65:1 Desert).
+
+**What looks off:** Nothing. Each check box sits centered beside its label's lines, so the Remote Control box is beside its middle line, as Windows draws a check box with more than one line.
+
+## settings-api-credits: Settings, API Credits tab
+
+The same 680 by 434 dialog with API Credits selected. Two checked boxes at the top left: "Ask before the first API-credit message in each chat" (B underlined, with the focus) and "Give the cost of each API-credit reply" (V underlined). The rest of the page, about 250 pixels, is empty. Contrast is as on the Speech tab.
+
+**What looks off:** Mostly empty page, because every page is the height of the Chats page.
+
+## settings-updates: Settings, Updates tab
+
+The same 680 by 434 dialog with Updates selected. Two checked boxes at the top left: "Check for updates when The Chat Place starts" (D underlined, with the focus) and "Tell me when an update has been installed, with a link to what's new" (T underlined). The rest of the page, about 250 pixels, is empty. Contrast is as on the Speech tab.
+
+**What looks off:** Mostly empty page, as on API Credits.
 
 ## api-keys: Tools, API Keys, with no key (#658)
 
@@ -400,17 +389,15 @@ The same dialog, opened by Tools, Sounds' Sound Tutorial button, on the Wood sch
 
 ## settings-codex: Settings with Codex automatically included
 
-The same layout, 680 by 843 (with the update check box, #612). The Codex check box is checked and fits one line, moving
-the controls below it 15 pixels above their positions in the ordinary Settings
-picture. The new retention box and editor button remain full width and fully inside
-the dialog. High Contrast follows the same dark background and white text as Settings.
+Since #939, Settings opens on the Chats tab in this picture. The dialog is 680 by 419, 15 pixels shorter than settings, because "Include Codex chats (restart required)" is checked and fits one line (Codex is installed), so the Chats page, the tallest, is shorter. Everything below it moves up 15 pixels; the retention box is still 620 by 110 and the button ends 10 pixels above the page's bottom. High Contrast follows the theme as on the other tabs.
+
+**What looks off:** Nothing.
 
 ## settings-copilot: Settings once Copilot CLI has a session
 
-The same layout, 680 by 883 (with the update check box, #612). The unchecked Copilot check box sits between the Codex
-and agent-conversation check boxes; the new retention area follows the update notice.
-All check boxes line up at the left. Both captured themes have intact labels and
-separate OK and Cancel buttons below the body. No new visual defect was found.
+Since #939, Settings opens on the Chats tab in this picture. The dialog is 680 by 459, 25 pixels taller than settings, for the unchecked "Include GitHub Copilot CLI chats (preview; restart required)" (I underlined) between the Codex box (two lines, Codex not installed) and the agent-conversation box. Every page grows with it, so nothing scrolls; the retention button ends 10 pixels above the page's bottom. At 175% the dialog is 1190 by 735 and everything fits.
+
+**What looks off:** Nothing.
 
 ## settings-muse: Settings with Muse Code installed (Windows)
 
@@ -429,11 +416,9 @@ GitHub sign-in check box below it was removed (#701); retake to confirm.
 
 ## settings-speech-problem: Settings after an announcement wasn't spoken
 
-The same layout, 680 by 910 (with the update check box, #612; the task-list label now ends "from the next turn", #608). A separate read-only Speech problem box remains below
-Speaking rate, in the dropdowns' column. The retention area is below all check boxes,
-and its editor button is separate from the dialog's confirmation buttons. The High
-Contrast picture uses white text and outlines on the dark background for both boxes.
-No new visual defect was found.
+Since #939, the Speech tab. The same 680 by 434 dialog, with a read-only box (490 by 44) under the Speaking rate row, lined up with the dropdowns, reading "Last announcement not spoken: JAWS is running but refused the text." "Windows notifications:" and its dropdown move down below it and end 12 pixels above the bottom of the page, so the page doesn't scroll (the single page scrolled here). The box is 2 pixels right of the dropdowns (154 against 152), as Windows draws a text box beside a dropdown. In High Contrast the box has a white (Aquatic) or dark (Desert) outline, with the theme's text colors. At 175% everything fits.
+
+**What looks off:** Nothing.
 
 ## new-session: File, New Session
 

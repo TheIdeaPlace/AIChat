@@ -29,7 +29,7 @@ Ollama, is planned. Provider-specific features name their provider and are avail
 provider supports them.
 
 Muse Code chats are a preview, off until you turn on **Include Muse Code chats (preview; restart required)** in
-Settings (Alt+Q) and restart. Then Muse Code's conversations are listed and read, and Muse
+Settings (Alt+Q, on its Chats tab) and restart. Then Muse Code's conversations are listed and read, and Muse
 Code chats of your own run here. Muse Code support is contributed and maintained by Doug
 Lawlor.
 
@@ -390,7 +390,7 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   whole chat, each with its line counts ("main_frame.py, 40 lines added, 12
   removed, in thechatplace\ui"). Enter on a file reads its changes in a text box, a line at a
   time: where each change is, then its lines, each starting with how it changed. Settings, "Mark
-  changed lines with" (Alt+H) chooses words ("Removed:", "Added:", "Unchanged:", the default), short
+  changed lines with" (Alt+M) chooses words ("Removed:", "Added:", "Unchanged:", the default), short
   words ("Del", "Add", "Same"), diff symbols ("-", "+", and "=" for an unchanged line), or diff
   symbols with changed lines, where a line and the line that replaced it read "!- old", then
   "!+ new". Symbols are spoken only at a screen reader punctuation level that reads them. Copied
@@ -554,7 +554,7 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   or not, takes it off the list, and the next folder takes its place; a folder you've taken off
   comes back once a session works in it again. Delete still edits a folder you're typing.
   Settings (Ctrl+Comma) sets how many recent folders the list offers (20 at first; 0 for none)
-  and has Clear Recent Folders (Alt+L), which asks first and then takes them all off. Just below,
+  and has Clear Recent Folders (Alt+E), which asks first and then takes them all off. Just below,
   it sets how many Claude chats can stay open at once for checks Claude sets for later or to stay
   online for Remote Control (3 at first, up to 20; 0 for none; #749, #118), and how many hours a
   Remote Control chat stays online after each turn (3 at first; #118), on the same row.
@@ -819,7 +819,7 @@ question, cost setting and API-credit labels also apply to Codex:
   something, and an Ask Aside answer say what they cost too; "at least 6 cents" means Claude
   Code didn't say what the last part cost, and "cost not known" that it isn't known at all
   (the cost is still counted toward your limits).
-  Settings (Ctrl+Comma) has the question and the cost under **API credits**: "Ask before the
+  Settings (Ctrl+Comma) has the question and the cost on its **API Credits** tab: "Ask before the
   first API-credit message in each chat" (Alt+B) and "Give the cost of each API-credit reply"
   (Alt+V), both on at first. The cost is said even when announcements are off, unless you turn
   that setting off.
@@ -2065,7 +2065,7 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   key, a service set up to need no sign-in, no sign-in at all, or something it can't confirm,
   nothing is sent and it says why. A message you sent goes back in the reply box.
 - **Muse Code is a preview, off at first.** Turn on **Include Muse Code chats (preview; restart required)** in
-  Settings (Alt+Q), save and restart. The option appears once Muse Code is installed (or while
+  Settings (Alt+Q, on its Chats tab), save and restart. The option appears once Muse Code is installed (or while
   it's on, so it can be turned off); with it off, The Chat Place looks for nothing else of Muse
   Code's, and starts and reads none of it. Tools, Sign In, Muse Code still checks the
   installation and sign-in, and says how to turn the preview on. Muse Code support is
@@ -2515,6 +2515,23 @@ On a Mac, Ctrl is the Command key, the menus are in the menu bar (VO+M) rather t
 Settings is in the app menu.
 On Linux, Alt opens the menu bar as on Windows, and so does F10, as in other GTK programs.
 
+**Settings** (Ctrl+Comma) is in six tabs: **Speech** (announcements, the speech engine and
+rate, and notifications), **Reading** (full messages as a formatted page, whole messages in the
+list, and how Changed Files marks lines), **Chats** (Express, New Session's recent folders, which
+providers' chats are listed, agent conversations' hand-offs, and history retention), **Claude**
+(Remote Control and its hours, the chats kept open for Claude's checks, the task list, Claude
+in Chrome and prompt suggestions), **API Credits** (what's said for each send, the question
+before a chat's first one, and each reply's cost) and **Updates**. It opens on Speech, on
+Announcements. Ctrl+Tab and Ctrl+Shift+Tab, or Ctrl+Page Down and Ctrl+Page Up, go to the next
+or previous tab, and Ctrl+1 to Ctrl+6 straight to one. From a setting, each takes you to the new
+tab's first setting, as in a Windows property sheet. On Windows, from the tab itself, you stay on
+the tab, and Tab goes on into it. On Windows and Linux each tab has an Alt letter as well (Alt+S
+Speech, Alt+R Reading, Alt+H Chats, Alt+L Claude, Alt+A API Credits, Alt+U Updates), which works
+from any tab as Ctrl+Tab does. A setting's Alt letter works on its own tab, so go to
+the tab first; the same letter can be another setting's on another tab, and one for a setting on
+another tab does nothing. On a Mac, Cmd+Shift+] and Cmd+Shift+[ (or Cmd+Page Down and Cmd+Page Up)
+change tab and leave you on its first setting.
+
 ## How it works
 
 Everything it reads is on your own computer, so reading costs nothing.
@@ -2866,8 +2883,8 @@ Checked with Claude Code 2.1.286 (issues #187 and #188):
   own data folder. After an original disappears, its chat remains as a **kept chat (read-only)**.
   Copies refresh in the background, including after turns; a transcript deleted before the first
   successful copy cannot be recovered. Rewrites retain the previous copy in `versions`.
-  Settings (Ctrl+Comma) shows provider retention: Alt+Y reaches the report, and Tab reaches
-  the button that opens Claude's settings in your editor.
+  Settings (Ctrl+Comma) shows provider retention on its Chats tab: there Alt+Y reaches the
+  report, and Tab reaches the button that opens Claude's settings in your editor.
   Copies have no automatic expiry, are unencrypted, and Back Up Now includes them. They still
   need a backup on another disk. Copies grow by appending what's new, and only a rewritten
   transcript is copied whole (the earlier copy kept in `versions/`). A kept row keeps its

@@ -38,7 +38,7 @@ Anthropic, OpenAI, Microsoft or GitHub. Claude and Claude Code are trademarks of
 OpenAI products; GitHub Copilot is a product of GitHub, a Microsoft company.</p>
 <nav aria-labelledby="contents"><h2 id="contents">Contents</h2><ul><li><a href="#before-you-start">Before you start</a></li><li><a href="#your-first-chat">Your first chat</a></li><li><a href="#getting-more-out-of-claude">Getting more out of Claude</a></li><li><a href="#getting-more-out-of-codex">Getting more out of Codex</a></li><li><a href="#getting-more-out-of-github-copilot-cli">Getting more out of GitHub Copilot CLI</a></li><li><a href="#the-window">The window</a></li><li><a href="#reading-a-chat">Reading a chat</a></li><li><a href="#sounds">Sounds</a></li><li><a href="#finding-things">Finding things</a></li><li><a href="#reviewing-changed-files">Reviewing changed files</a></li><li><a href="#kinds-of-chat">Kinds of chat</a></li><li><a href="#what-works-for-each-provider">What works for each provider</a></li><li><a href="#codex-chats">Codex chats</a></li><li><a href="#github-copilot-cli-chats-preview">GitHub Copilot CLI chats (preview)</a></li><li><a href="#starting-a-chat-and-replying">Starting a chat and replying</a></li><li><a href="#permissions-and-questions">Permissions and questions</a></li><li><a href="#connected-tools">Connected tools</a></li><li><a href="#organizing-your-chats">Organizing your chats</a></li><li><a href="#announcements-and-notifications">Announcements and notifications</a></li><li><a href="#settings">Settings</a></li><li><a href="#usage-and-context">Usage and context</a></li><li><a href="#exporting-a-chat">Exporting a chat</a></li><li><a href="#backing-up-your-chats">Backing up your chats</a></li><li><a href="#more-things-you-can-do">More things you can do</a></li><li><a href="#links-to-chats">Links to chats</a></li><li><a href="#remote-control">Remote Control</a></li><li><a href="#messages-from-other-chats">Messages from other chats</a></li><li><a href="#updates">Updates</a></li><li><a href="#uninstalling">Uninstalling</a></li><li><a href="#troubleshooting">Troubleshooting</a></li><li><a href="#good-to-know">Good to know</a></li><li><a href="#glossary">Glossary</a></li></ul></nav><h2 id="before-you-start">Before you start</h2>
 <p>Muse Code is a preview, off at first, contributed and maintained by Doug Lawlor. Turn on
-<strong>Include Muse Code chats (preview; restart required)</strong> in Settings (Alt+Q), save and restart: then its chats are
+<strong>Include Muse Code chats (preview; restart required)</strong> in Settings (Alt+Q, on its Chats tab), save and restart: then its chats are
 listed and read, and chats of your own run here. The option appears once Muse Code is
 installed. With it off, nothing else of Muse Code's is looked for, started or read.</p>
 <p>Tools, <strong>Sign In</strong>, <strong>Muse Code</strong> provides setup assistance for Muse Code. It checks
@@ -1527,7 +1527,7 @@ through it a line at a time.</p>
   line break after it.</li>
 </ul>
 <h3>How lines are marked</h3>
-<p>Settings (Ctrl+Comma), <strong>Mark changed lines with</strong> (Alt+H), chooses how each line starts. Every
+<p>Settings (Ctrl+Comma), <strong>Mark changed lines with</strong> (Alt+M), chooses how each line starts. Every
 style gives one line for each line of the change, with the mark first. Here is the same change in
 each: a greeting function whose print line was replaced with two lines.</p>
 <p><strong>Words</strong> (the default): the plainest, and spoken at any punctuation level.</p>
@@ -3549,33 +3549,49 @@ the announcement is enough and no notification is shown.</p>
 <p>Press <strong>Ctrl+Comma</strong> (Tools, Settings; on a Mac, Command+Comma, in the app menu, The Chat Place).
 Each setting applies to every chat, unless it says otherwise below. <strong>OK</strong> saves them and you
 hear "Settings saved."; they count straight away unless it says otherwise. <strong>Cancel</strong> or Escape
-leaves everything as it was, except Clear Recent Folders. On Windows and Linux, the Alt key after each
-setting moves straight to it.</p>
+leaves everything as it was, except Clear Recent Folders.</p>
+<p>Settings is in six tabs: Speech, Reading, Chats, Claude, API Credits and Updates. It opens on
+the Speech tab, on Announcements.</p>
 <ul>
-<li><strong>Announcements:</strong> Full, Summary or Silent (see "Announcements and notifications"). You start
-  here when Settings opens.</li>
-<li><strong>Announce when any listed session finishes a turn, not just the open one</strong> (Alt+A). On at
+<li><strong>Ctrl+Tab</strong> and <strong>Ctrl+Shift+Tab</strong> go to the next or previous tab from anywhere in Settings,
+  and so do <strong>Ctrl+Page Down</strong> and <strong>Ctrl+Page Up</strong>. <strong>Ctrl+1</strong> to <strong>Ctrl+6</strong> go straight to one.</li>
+<li>From a setting, each takes you to the new tab's first setting, as in a Windows property sheet.
+  On Windows, from the tab itself, you stay on the tab, and Tab goes on into it.</li>
+<li>On a Mac, <strong>Command+Shift+]</strong> and <strong>Command+Shift+[</strong> (or Command+Page Down and Command+Page
+  Up) change tab and leave you on its first setting.</li>
+<li>On Windows and Linux, each tab has an Alt key too: <strong>Alt+S</strong> Speech, <strong>Alt+R</strong> Reading,
+  <strong>Alt+H</strong> Chats, <strong>Alt+L</strong> Claude, <strong>Alt+A</strong> API Credits and <strong>Alt+U</strong> Updates. It works from
+  any tab, as Ctrl+Tab does.</li>
+<li>The Alt key after a setting moves straight to it, on its own tab: go to the tab first. A
+  letter can belong to one setting on one tab and another setting on another, and only the tab
+  showing answers it. An Alt key for a setting on another tab does nothing.</li>
+</ul>
+<h3>Settings: Speech tab</h3>
+<ul>
+<li><strong>Announcements:</strong> Full, Summary or Silent (see "Announcements and notifications"). Settings
+  opens here.</li>
+<li><strong>Announce when any listed session finishes a turn, not just the open one</strong> (Alt+W). On at
   first.</li>
 <li><strong>Read your own messages back when they're sent</strong> (Alt+M). At Full, you hear the message; at
   Summary, its first sentence; at Silent, nothing. On at first.</li>
-<li><strong>Reading messages:</strong><ul>
-<li><strong>Open full messages as a formatted page</strong> (Alt+P): Enter on a message opens the formatted
-  page. Off, it opens the plain text box. On at first (off on Linux).</li>
-<li><strong>Read the whole message on each item in the messages list</strong> (Alt+W): off, each item is
-  only the message's first line. On at first.</li>
-</ul>
-</li>
 <li><strong>Speech engine</strong> (Alt+E): Automatic, the default, speaks through your screen reader when one
   is running, otherwise a system voice. You can also choose a screen reader (JAWS or NVDA on
   Windows, VoiceOver on a Mac) or one system voice. With both JAWS and NVDA running, choosing one
   decides which is tried first.</li>
-<li><strong>Speaking rate</strong> (Alt+R): Default, Slow, Normal, Fast or Fastest, for a system voice. A screen
+<li><strong>Speaking rate</strong> (Alt+T): Default, Slow, Normal, Fast or Fastest, for a system voice. A screen
   reader uses its own voice and rate, and the note beside the rate says so.</li>
 <li><strong>Speech problem</strong> (Windows): shown only when the last announcement couldn't be spoken, saying
   why.</li>
 <li><strong>Windows notifications</strong> (Alt+N; on a Mac and on Linux, <strong>Notifications</strong>): "When your sessions finish a
   turn, or any session needs you" (the default), "Only when a session needs you", or "Off".</li>
-<li><strong>Mark changed lines with</strong> (Alt+H): how Changed Files starts each line of a change.<ul>
+</ul>
+<h3>Settings: Reading tab</h3>
+<ul>
+<li><strong>Open full messages as a formatted page</strong> (Alt+P): Enter on a message opens the formatted
+  page. Off, it opens the plain text box. On at first (off on Linux).</li>
+<li><strong>Read the whole message on each item in the messages list</strong> (Alt+W): off, each item is
+  only the message's first line. On at first.</li>
+<li><strong>Mark changed lines with</strong> (Alt+M): how Changed Files starts each line of a change.<ul>
 <li><strong>Words</strong>, the default: "Added: x", "Removed: x", "Unchanged: x".</li>
 <li><strong>Short words:</strong> "Add x", "Del x", "Same x".</li>
 <li><strong>Diff symbols:</strong> "+ x", "- x", and "= x" for a line that didn't change.</li>
@@ -3586,51 +3602,74 @@ setting moves straight to it.</p>
 </ul>
 <p>Symbols are spoken only if your screen reader's punctuation level reads them, and you hear that
   when you move the choice onto one. Text you copy from Changed Files is marked the same way.
-  "Reviewing changed files" has an example of each.
-- <strong>Recent folders New Session offers</strong> (Alt+F): how many of your recent folders New Session's
+  "Reviewing changed files" has an example of each.</p>
+<h3>Settings: Chats tab</h3>
+<ul>
+<li><strong>Show Express at the top of the session list</strong> (no access key; Tab to it): the same as
+  View, Express (Alt+V, X). Off at first. See "You want several chats or agents working at once".</li>
+<li><strong>Chats Express shows at most</strong> (no access key; on the same row, Tab to it next): 10 at first,
+  1 to 50.</li>
+<li><strong>Recent folders New Session offers</strong> (Alt+F): how many of your recent folders New Session's
   Folder list offers, 20 at first, up to 100; 0 offers none. It counts the next time New Session
-  opens.
-- <strong>Clear Recent Folders</strong> (Alt+L) asks first, with No as the default, and then clears the list
+  opens.</li>
+<li><strong>Clear Recent Folders</strong> (Alt+E) asks first, with No as the default, and then clears the list
   at once: Cancel in Settings doesn't bring it back. A folder comes back when a chat works in it
-  again.
-- <strong>Claude chats kept open at once</strong> (no access key; Tab to it): how many Claude chats can stay
+  again.</li>
+<li><strong>Include Codex chats (restart required)</strong> (Alt+X): on once Codex is found. Restart The Chat
+  Place for a change to count; you hear that when you press OK.</li>
+<li><strong>Include GitHub Copilot CLI chats (preview; restart required)</strong> (Alt+I): shown only once
+  Copilot CLI is installed or has saved a session on your computer. Off at first. Restart for a
+  change to count.</li>
+<li><strong>Include Muse Code chats (preview; restart required)</strong> (Alt+Q): shown only once Muse Code is
+  installed. Off at first. Restart for a change to count. Muse Code support is contributed and
+  maintained by Doug Lawlor.</li>
+<li><strong>Use Git's OpenSSL connection in Muse Code chats (needed in Muse Code's sandbox; turn off only
+  if your organisation's certificates are in Windows alone; from the next restart)</strong> (Alt+C):
+  Windows only, shown once Muse Code is installed and its preview is on. On at first. Restart for
+  a change to count. See Troubleshooting, Muse Code.</li>
+<li><strong>Let agent conversations hand replies across automatically</strong> (Alt+G): off at first. With it
+  on, each agent conversation can choose automatic hand-offs.</li>
+<li><strong>History retention and kept copies</strong> (Alt+Y): how long each AI keeps chats, and what The Chat
+  Place has kept. <strong>Open Claude's retention settings</strong> opens Claude's settings file in your editor.</li>
+</ul>
+<h3>Settings: Claude tab</h3>
+<ul>
+<li><strong>Turn on Remote Control for The Chat Place's sessions</strong> (Alt+T): Claude chats started here
+  only, and off at first. It counts from each chat's next turn. Session, Remote Control can set one
+  chat on or off instead (see "Remote Control").</li>
+<li><strong>Claude chats kept open at once</strong> (no access key; Tab to it): how many Claude chats can stay
   open waiting for a check Claude set, or online for Remote Control, 3 at first, up to 20; 0 keeps
   none open. Each one keeps its own copy of Claude Code running, about 250 MB of memory. A chat
   past the limit ends with its reply: you hear which checks won't run, and a Remote Control chat
   goes offline. A chat with a check Claude set takes the place of one that's only online, which
-  goes offline. It counts for the next chat that asks. See "Replying" and "Remote Control".
-- <strong>Hours a Remote Control chat stays online</strong> (no access key; on the same row, Tab to it next):
+  goes offline. It counts for the next chat that asks. See "Replying" and "Remote Control".</li>
+<li><strong>Hours a Remote Control chat stays online</strong> (no access key; on the same row, Tab to it next):
   how long a chat stays online after each turn, 3 at first, 0 to 24. 0 keeps none online after a
-  turn. A change counts at once, for chats already online too. See "Remote Control".
-- <strong>Turn on Remote Control for The Chat Place's sessions</strong> (Alt+U): Claude chats started here
-  only, and off at first. It counts from each chat's next turn. Session, Remote Control can set one
-  chat on or off instead (see "Remote Control").
-- <strong>Let Claude keep a task list</strong> (Alt+K): Claude chats started here only, from your next
-  message. On at first.
-- <strong>Let Claude use Chrome</strong> (no access key; Tab to it): Claude in Chrome in Claude chats started here on your
+  turn. A change counts at once, for chats already online too. See "Remote Control".</li>
+<li><strong>Let Claude keep a task list</strong> (Alt+K): Claude chats started here only, from your next
+  message. On at first.</li>
+<li><strong>Let Claude use Chrome</strong> (no access key; Tab to it): Claude in Chrome in Claude chats started here on your
   subscription, from each chat's next message. On at first if Claude Code has found the Claude in
-  Chrome extension (see "You want Claude to use your browser").
-- <strong>Suggest what to send next after each reply</strong> (no access key; Tab to it): suggested messages in
+  Chrome extension (see "You want Claude to use your browser").</li>
+<li><strong>Suggest what to send next after each reply</strong> (no access key; Tab to it): suggested messages in
   Claude chats started here on your subscription, from each chat's next message. Off at first
-  (see "Suggested messages").
-- <strong>Include Codex chats (restart required)</strong> (Alt+X): on once Codex is found. Restart The Chat
-  Place for a change to count; you hear that when you press OK.
-- <strong>Include GitHub Copilot CLI chats (preview; restart required)</strong> (Alt+I): shown only once
-  Copilot CLI is installed or has saved a session on your computer. Off at first. Restart for a
-  change to count.
-- <strong>Include Muse Code chats (preview; restart required)</strong> (Alt+Q): shown only once Muse Code is installed. Off
-  at first. Restart for a change to count. Muse Code support is contributed and maintained by
-  Doug Lawlor.
-- <strong>Use Git's OpenSSL connection in Muse Code chats (needed in Muse Code's sandbox; turn off only if your organisation's certificates are in Windows alone; from the next restart)</strong> (Alt+C):
-  Windows only, shown once Muse Code is installed and its preview is on. On at first. Restart for a change to count.
-  See Troubleshooting, Muse Code.
-- <strong>Let agent conversations hand replies across automatically</strong> (Alt+G): off at first. With it
-  on, each agent conversation can choose automatic hand-offs.
-- <strong>Check for updates when The Chat Place starts</strong> (Alt+D). On at first. Off, The Chat Place
-  checks only when you choose Help, Check for Updates (see "Updates").
-- <strong>Tell me when an update has been installed, with a link to what's new</strong> (Alt+T). On at first.
-- <strong>History retention and kept copies</strong> (Alt+Y): how long each AI keeps chats, and what The Chat
-  Place has kept. <strong>Open Claude's retention settings</strong> opens Claude's settings file in your editor.</p>
+  (see "Suggested messages").</li>
+</ul>
+<h3>Settings: API Credits tab</h3>
+<ul>
+<li><strong>On API credits, say each send by</strong> (Alt+N): Say "Sent on API credits", or Play the API
+  credits sound. Shown once Sounds has that sound; until then every send is said.</li>
+<li><strong>Ask before the first API-credit message in each chat</strong> (Alt+B). On at first. See "You want
+  to use API credits instead of your plan".</li>
+<li><strong>Give the cost of each API-credit reply</strong> (Alt+V). On at first; the cost is said even when
+  announcements are off, unless you turn this off.</li>
+</ul>
+<h3>Settings: Updates tab</h3>
+<ul>
+<li><strong>Check for updates when The Chat Place starts</strong> (Alt+D). On at first. Off, The Chat Place
+  checks only when you choose Help, Check for Updates (see "Updates").</li>
+<li><strong>Tell me when an update has been installed, with a link to what's new</strong> (Alt+T). On at first.</li>
+</ul>
 <h2 id="usage-and-context">Usage and context</h2>
 <p><strong>Ctrl+Shift+U</strong> (Tools, Usage and Context) opens a list to read with the arrow keys. Ctrl+C
 copies the selected line, Copy All (Alt+A) copies every line, and Escape closes the list. The
@@ -3826,7 +3865,7 @@ grows. When Claude Code deletes a chat's transcript, the chat stays in the list 
 <strong>kept chat (read-only)</strong>: you can read, find and export it, but not reply to it or continue it. It
 keeps the session type it had before, such as Terminal or Chat Place, in Filter Sessions. A chat
 deleted before its first copy was made can't be recovered.</p>
-<p><strong>Settings</strong> (Ctrl+Comma) shows how long each AI keeps chats. <strong>History retention and kept copies</strong> (Alt+Y) is that
+<p><strong>Settings</strong> (Ctrl+Comma) shows how long each AI keeps chats. <strong>History retention and kept copies</strong> (Alt+Y, on its Chats tab) is that
 report, and the button after it opens Claude's settings file in your editor; The Chat Place
 never changes it.</p>
 <p><strong>Delete Session Permanently</strong> (Shift+Delete) on a kept chat deletes The Chat Place's copy, and
@@ -4116,7 +4155,7 @@ was sent. Remove that key from the environment or settings that set it, then try
 <h3>Codex</h3>
 <p><strong>Codex chats don't appear.</strong> They're listed once The Chat Place finds a native Codex CLI: the
 Codex app's copy, the copy in the ChatGPT app on a Mac, or a Codex CLI you installed. In
-Settings (Ctrl+Comma), check <strong>Include Codex chats (restart required)</strong> (Alt+X), save and
+Settings (Ctrl+Comma), check <strong>Include Codex chats (restart required)</strong> (Alt+X, on its Chats tab), save and
 restart. If Codex isn't found, that option says to install the Codex app or CLI, then restart.
 Existing chats are listed even when Codex isn't signed in; only starting chats, sending and
 usage need the sign-in for subscription chats. API-credit chats use their separate OpenAI key.</p>
@@ -4136,7 +4175,7 @@ If Codex hasn't confirmed that the turn stopped, press Stop again later. Selecti
 again doesn't reconnect it.</p>
 <h3>GitHub Copilot CLI</h3>
 <p><strong>Copilot chats aren't listed, or Copilot isn't offered in New Session.</strong> Turn on
-<strong>Include GitHub Copilot CLI chats (preview; restart required)</strong> in Settings (Alt+I), save and
+<strong>Include GitHub Copilot CLI chats (preview; restart required)</strong> in Settings (Alt+I, on its Chats tab), save and
 restart. The option appears only once Copilot CLI is installed or has saved a session on this
 computer. If the option is on and Copilot still isn't offered in New Session, The Chat Place
 hasn't found a native Copilot CLI: install it as below. New Session checks again each time.</p>

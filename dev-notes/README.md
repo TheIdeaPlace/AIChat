@@ -60,3 +60,4 @@ shipped.
 - [Approval noise post-mortem](approval-noise-postmortem.md): how automatic approval review buried the chat, the cross-project changes (#566), and the fix (#564).
 
 - [Model information in New Session](model-information.md): sources, discovery boundaries and acceptance criteria.
+- [Settings' focus](settings-focus.md): the one design for where focus starts and where the tab keys take it in Settings, with the path on each platform (#939).

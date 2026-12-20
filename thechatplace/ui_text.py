@@ -355,7 +355,9 @@ SHORTCUTS = [
                       "Option+Return on a Mac"),
         ("F1", "This list of shortcuts"),
         ("Alt+H, G", "The user guide, read by heading"),
-        ("Ctrl+Comma", "Settings: announcements, speech, notifications and more"),
+        ("Ctrl+Comma", "Settings, in six tabs: Speech, Reading, Chats, Claude, API Credits and "
+                       "Updates. Ctrl+Page Down and Ctrl+Page Up change the tab (also "
+                       "Cmd+Shift+] and Cmd+Shift+[ on a Mac)"),
         ("Ctrl+Shift+R", "Repeat the last announcement"),
         ("Ctrl+Shift+X", "Mute All Sounds: silence every sound at once, or bring them back "
                          "(Tools, Sounds chooses them)"),

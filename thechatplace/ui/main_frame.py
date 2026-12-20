@@ -200,7 +200,8 @@ def _muse_preview_off() -> str:
     """Said where Muse Code would be, while its preview is off (#701); its
     key named as this computer names it."""
     return key_name("Muse Code's chats are a preview, off until you turn it on: Tools, Settings, "
-                    "Include Muse Code chats (Alt+Q), then restart The Chat Place.")
+                    "Chats tab (Alt+H), Include Muse Code chats (Alt+Q), then restart The Chat "
+                    "Place.")
 #: How long closing waits for the image worker's current file (#701): long
 #: enough for one screenshot, not for a slow network share.
 IMAGE_CLOSE_WAIT = 2.0
@@ -10291,13 +10292,18 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                     + ("use OpenSSL." if openssl else "stop using OpenSSL."))
         return ""
 
-    def on_settings(self, _event=None):
+    def on_settings(self, _event=None, page=None, focus=None):
+        """Tools, Settings. ``page`` opens it on that tab (``SETTINGS_PAGES``),
+        for the visual probe, and ``focus`` on that setting (an attribute of
+        the dialog's, such as "agent_auto"); the menu and Ctrl+Comma open it
+        on Speech."""
         previous_providers = (self.speech.includes_codex(), self.speech.copilot_enabled,
                               self.speech.muse_enabled)
         before = self.speech
         options = self._speech_options or default_options()
         dialog = SettingsDialog(self, self.speech, options,
-                                clear_recent=self._clear_recent_folders, say=self._feedback)
+                                clear_recent=self._clear_recent_folders, say=self._feedback,
+                                page=page, focus=focus)
         try:
             if dialog.ShowModal() != wx.ID_OK:
                 return

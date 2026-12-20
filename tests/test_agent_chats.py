@@ -1038,6 +1038,18 @@ def test_hand_offs_offers_automatic_saying_only_stops(tmp_path, monkeypatch):
     assert w.feedback[-1].endswith("you'll hear when it stops or needs you.")
 
 
+def test_hand_offs_with_automatic_off_open_settings_on_that_setting(tmp_path):
+    """Automatic is off in Settings: choosing it opens Settings on Agent
+    conversations itself, not six Tab stops before it (#939's review)."""
+    w = Window(tmp_path, auto_setting=False)
+    w._selected_session = lambda: None
+    w._choose = lambda title, prompt, choices, selection=None, **_: 1
+    opened = []
+    w.on_settings = lambda **kwargs: opened.append(kwargs)
+    w.on_agent_mode()
+    assert opened == [{"focus": "agent_auto"}]
+
+
 def test_automatic_asks_first_near_a_limit(tmp_path, monkeypatch):
     from thechatplace.ui import agent_chats
     w = Window(tmp_path, auto_setting=True)

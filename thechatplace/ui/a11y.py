@@ -463,6 +463,35 @@ def set_accessible_name(control: wx.Window, label: str, read_only_box: bool = Fa
         pass
 
 
+class _PropertyPageAccessible(_NamedAccessible):
+    """A tab's page, exposed as a Windows property sheet's page is: role
+    property page, named as its tab. Everything else is Windows' own."""
+
+    def GetRole(self, childId):
+        if childId:
+            return (wx.ACC_NOT_IMPLEMENTED, 0)
+        return (wx.ACC_OK, wx.ROLE_SYSTEM_PROPERTYPAGE)
+
+
+def make_property_page(page: wx.Window, title: str) -> None:
+    """On Windows, ``page`` (a notebook's page) is a property page named
+    ``title``, as each page of Windows' own tabbed dialogs is, so a screen
+    reader says which tab is showing as focus enters it ("Settings dialog,
+    tab control, Speech property page", #939). Named alone, as a plain
+    window, it was silent: NVDA passed over a plain window's name.
+    Its window text is the title too, never wx's "panel" (#829). Nothing
+    elsewhere: a Mac's and GTK's tab views say their tab themselves."""
+    if wx.Platform != "__WXMSW__":
+        return
+    page.SetLabel(title)
+    try:
+        accessible = _PropertyPageAccessible(page, title)
+        page.SetAccessible(accessible)
+        page._hub_accessible = accessible  # keep it alive
+    except (NotImplementedError, AttributeError):
+        pass
+
+
 #: The text wx gives the window of a panel, or of a scrolling area, when the app
 #: gives none: wx's own name for it, never anything meant to be read.
 WX_PANEL_TEXT = "panel"
