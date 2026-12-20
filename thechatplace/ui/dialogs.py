@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import dataclasses
 import os
+import re
 import sys
 import threading
 import time
@@ -28,10 +29,13 @@ from ..ui_text import (CODEX_DEFAULT, choose_access_key, codex_effort_label, key
                        mark_access_key,
                        shortcuts_text)
 from . import gtk_a11y, mac_a11y
+from ..list_model import ListState, Row
+from .list_control import AccessibleList
 from .sizes import SCREEN_MARGIN, dialog_size, dip, dip_width, screen_area
 from .typing_box import TypingBox
-from .a11y import (refresh_list_item, set_accessible_name, set_list_description,
-                   select_row, set_list_items_accessible, set_row_text, set_rows)
+from .a11y import (make_property_page, number_box, refresh_list_item, select_row,
+                   set_accessible_name,
+                   set_list_description, set_list_items_accessible, set_row_text, set_rows)
 from .notify import SETTING_LABEL as NOTIFY_SETTING_LABEL, SETTING_NAME as NOTIFY_SETTING_NAME
 
 #: Settings' Claude in Chrome check box (#319). The note Claude is given
@@ -45,8 +49,9 @@ CHROME_SETTING_LABEL = ("Let Claude use Chrome in Claude chats on your subscript
 SUGGESTIONS_SETTING_LABEL = ("Suggest what to send next after each reply in Claude chats on "
                              "your subscription (from the next turn)")
 #: Settings' limit on Claude chats kept open for Claude's checks for later
-#: (#749). No access key, as with the two above: the letters left (j, q, z)
-#: aren't in it, so it's reached with Tab.
+#: (#749). No access key, as with the two above, from when Settings was one
+#: page and the letters left (j, q, z) weren't in it; it's reached with Tab.
+#: (Since the tabs (#939) a letter need only be different on its own tab.)
 #: Open for checks Claude sets or for Remote Control (#118); the guide says so.
 WAIT_LIMIT_LABEL = "Claude chats kept open at once:"
 #: Settings' label for how long a Remote Control chat stays online after each
@@ -298,56 +303,66 @@ def _end_modal(dialog: wx.Dialog, code: int) -> None:
         dialog.Hide()
 
 
-# Ending a dialog from background work: the rule, and its limit (#870).
+# Ending a dialog from background work (#870, #894).
 #
-# wx can't say which modal dialog is on top, so "above" is inferred: any
-# other wx.Dialog that is showing and modal and isn't in the ended dialog's
-# parent chain (the windows it was opened from, which are under it).
-# - The limit: a modal dialog that is under the ended one but outside its
-#   parent chain would count as above it, and the ended dialog would wait
-#   for ever. Nothing waits like that today; a new caller must be checked.
-# - Native panels (file and folder choosers, message boxes) aren't counted:
-#   they run no loop of wx's, so ending a dialog under one is not refused.
-# - It's right for the three callers because of how each is parented. New
-#   Session is opened from the main window, by you, so nothing modal is
-#   under it but the window. From GitHub is opened from New Session, and the
-#   sound gallery from Sounds (itself from the main window), so the dialogs
-#   under them are in their parent chains.
-def _modal_above(dialog: wx.Dialog) -> bool:
-    """Whether another of the app's modal dialogs is open over ``dialog``:
-    any other one showing that ``dialog`` wasn't opened from (those are
-    under it). A native message box or file chooser isn't one: it runs no
-    loop of wx's."""
-    under = set()
-    window = dialog.GetParent()
-    while window is not None:
-        top = wx.GetTopLevelParent(window)
-        under.add(top)
-        window = top.GetParent() if top is not None else None
-    for other in wx.GetTopLevelWindows():
-        if (other is not dialog and other not in under and isinstance(other, wx.Dialog)
-                and other and not other.IsBeingDeleted() and other.IsShown() and other.IsModal()):
-            return True
-    return False
+# wx ends a modal dialog by telling its event loop to exit, and refuses that
+# (an assertion) for a loop that isn't the one running: ended while another
+# dialog is open over it (More Options opened while New Session's worktree
+# was made, or a dialog that arrived by itself, such as Report a Bug's), the
+# dialog was hidden with its loop still running, and every window it had
+# disabled stayed that way.
+#
+# So work that will end its dialog later notes the loop running as it starts
+# (``running_loop``: started from a button of the dialog, that is the
+# dialog's own), and ``_end_modal_on_top`` ends the dialog only while that
+# same loop is the one running again, which is exactly what wx asks for.
+#
+# What the dialogs over it look like says nothing: a dialog that has been
+# ended is hidden and no longer modal at once, while its loop is still the
+# running one until its ShowModal returns. Going by that ended the dialog
+# under it in that moment, about one time in four on a Mac (#894), and it
+# hung as above.
+#
+# A native panel isn't covered. A file or folder chooser, or a message box,
+# on Windows and on a Mac runs no loop of wx's, so with one open over the
+# dialog (New Session's Browse) the running loop is still the dialog's, and
+# the dialog can be ended under it. On a Mac that may end the open panel
+# instead. Not confirmed either way; tracked in #892.
+def running_loop():
+    """What tells the event loop running now from any other (its address),
+    or None with none running (a test with no event loop)."""
+    try:
+        loop = wx.EventLoopBase.GetActive()
+        return wx.siplib.unwrapinstance(loop) if loop is not None else None
+    except Exception:  # noqa: BLE001 - then the dialog is ended at once, as before
+        return None
 
 
 #: How often a dialog that finished under another looks again (_end_modal_on_top).
 END_MODAL_AGAIN_MS = 200
 
 
-def _end_modal_on_top(dialog: wx.Dialog, code: int) -> None:
+def _end_modal_on_top(dialog: wx.Dialog, code: int, loop, retry: bool = False) -> None:
     """End ``dialog`` from work that finished in the background (a worktree
-    made, a clone or a download done), once no other dialog is open over
-    it. wx ends a modal dialog by telling its loop to exit, and refuses
-    that (an assertion) for a loop that isn't the one running: ended under
-    another dialog (More Options opened while the worktree was made, or a
-    dialog that arrived by itself, such as Report a Bug's), it was hidden
-    with its loop still running and every window it had disabled left that
-    way (#870's review). So it waits, and closes as that dialog does."""
+    made, a clone or a download done). ``loop``: ``running_loop()`` as that
+    work started, the dialog's own. With another loop running now (a dialog
+    open over this one, or one just ended whose ShowModal hasn't returned),
+    it waits, and closes once its own is running again.
+
+    ``retry``: this is a look again after waiting. A dialog that waits stays
+    modal and showing, so one that isn't both any more was ended another
+    way meanwhile (Cancel or Escape, once it was on top again) and is left
+    as it is: ended again here, New Session would start after Cancel. Both
+    are asked because neither says it alone everywhere: a Mac's dialog can
+    still say it's showing after its ShowModal has returned (macOS CI on
+    #894), and Windows' still says it's modal until its ShowModal returns.
+    (The first call still ends a dialog that was never shown, a test's.)"""
     if not dialog or dialog.IsBeingDeleted():
         return
-    if dialog.IsModal() and _modal_above(dialog):
-        wx.CallLater(END_MODAL_AGAIN_MS, _end_modal_on_top, dialog, code)
+    if retry and not (dialog.IsModal() and dialog.IsShown()):
+        return
+    if dialog.IsModal() and loop is not None and running_loop() != loop:
+        wx.CallLater(END_MODAL_AGAIN_MS, _end_modal_on_top, dialog, code, loop, True)
         return
     _end_modal(dialog, code)
 
@@ -932,6 +947,14 @@ class NewSessionDialog(wx.Dialog):
         self.Layout()
 
     def _on_char_hook(self, event):
+        # Only a key pressed in this dialog. One passed up from a dialog open
+        # over it (Model Details, From GitHub) would start the session from
+        # under that dialog, and the loop noted for the worktree
+        # (make_worktree) would be that dialog's, not this one's (#894).
+        source = event.GetEventObject()
+        if source is not None and wx.GetTopLevelParent(source) is not self:
+            event.Skip()
+            return
         # Ctrl+Enter starts the session from anywhere, as Send does elsewhere.
         if event.GetKeyCode() in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER) and event.ControlDown():
             self._on_ok(None)
@@ -1292,6 +1315,7 @@ class NewSessionDialog(wx.Dialog):
         branch = workplaces.branch_from_choice(self.branch.GetValue())
         start, remote = self.start_point(), self._start_remote
         self._making = True
+        self._making_loop = running_loop()  # this dialog's own: Start was pressed in it
         self.start_btn.Enable(False)
         branch_fetch = self._fetches.get(folder)
         has_remote = bool(self._repo is not None and self._repo.remotes)
@@ -1354,7 +1378,7 @@ class NewSessionDialog(wx.Dialog):
         self._worktree = str(made.folder)
         self.worktree_said = made.said()
         # Not under More Options or From GitHub, which stay usable meanwhile.
-        _end_modal_on_top(self, wx.ID_OK)
+        _end_modal_on_top(self, wx.ID_OK, getattr(self, "_making_loop", None))
 
     def values(self):
         folder = self._worktree or os.path.abspath(self.folder.GetValue().strip())
@@ -2108,6 +2132,7 @@ class GitHubRepoDialog(wx.Dialog):
                           "else.", self.GetTitle(), wx.OK | wx.ICON_WARNING, self)
             self.search.SetFocus()
             return
+        self._clone_loop = running_loop()  # this dialog's own: Use was pressed in it
         self.status.SetLabel(f"Cloning {repo} into {target}… Cancel stops it.")
         self._feedback(f"Cloning {repo} into {target}. Cancel stops it.")
         # Onto Cancel before the rest are disabled, so focus doesn't wander
@@ -2128,7 +2153,7 @@ class GitHubRepoDialog(wx.Dialog):
         if folder is not None:
             self._feedback(f"Cloned {repo}.")
             self.folder = folder
-            _end_modal_on_top(self, wx.ID_OK)
+            _end_modal_on_top(self, wx.ID_OK, getattr(self, "_clone_loop", None))
             return
         self.status.SetLabel(error or "Cancelled.")
         if error:
@@ -2146,331 +2171,138 @@ class GitHubRepoDialog(wx.Dialog):
 _SYMBOL_MARKS = (difftext.SYMBOLS, difftext.CHANGED)
 
 
-class SettingsDialog(wx.Dialog):
-    """Announcements and speech (the Speech tab of IDT's settings, adapted)."""
+def _book_frame(book) -> wx.Size:
+    """The room ``book`` takes around its page: its tab strip and border.
+    wx works it out for the book's best size (its widest and tallest page's,
+    plus this), so it's that less the pages'. wxPython 4.2 has no
+    CalcSizeFromPage to ask directly."""
+    book.InvalidateBestSize()
+    best = book.GetBestSize()
+    pages = [book.GetPage(i).GetBestSize() for i in range(book.GetPageCount())]
+    if not pages:
+        return wx.Size(0, 0)
+    return wx.Size(max(best.width - max(size.width for size in pages), 0),
+                   max(best.height - max(size.height for size in pages), 0))
 
-    def __init__(self, parent, speech: SpeechSettings, options, clear_recent=None, say=None):
-        super().__init__(parent, title="Settings", size=dialog_size(parent, 680, 620))
+
+def _label_key(label: str) -> str:
+    """The access key of ``label``, lower case, or ""."""
+    match = re.search(r"&([^&\s])", label.replace("&&", ""))
+    return match.group(1).lower() if match else ""
+
+
+#: Settings' tabs, in order: (key, title). The key opens Settings on that tab
+#: (``SettingsDialog(page=...)``, the visual probe's surfaces); the title is
+#: the tab's, read by a screen reader as "Reading tab, 2 of 6" or the like.
+SETTINGS_PAGES = (("speech", "Speech"), ("reading", "Reading"), ("chats", "Chats"),
+                  ("claude", "Claude"), ("api-credits", "API Credits"), ("updates", "Updates"))
+
+#: Each tab's label with its access key, as a Windows property sheet's tabs
+#: have (#939): Alt and the letter go to that tab from any tab. Chats is
+#: C&hats, as GTK's Cancel takes C. No setting on any tab shares a tab's
+#: letter, so the letter always means the tab.
+SETTINGS_TAB_LABELS = {"speech": "&Speech", "reading": "&Reading", "chats": "C&hats",
+                       "claude": "C&laude", "api-credits": "&API Credits",
+                       "updates": "&Updates"}
+
+#: The room between the dialog's edge and its tabs, and between the tabs and
+#: OK and Cancel.
+_SETTINGS_EDGE = 8
+
+
+def page_switch_step(event, pages: int, platform=None):
+    """("by", ±1) for the next or previous page of a dialog with pages (a
+    tab, a kind), ("to", n) for page n, or None. wx's ControlDown is Command
+    on a Mac and Ctrl elsewhere.
+
+    Ctrl+Tab is Windows' tab key. On a Mac, Control+Tab is the system's
+    own "next group of controls" key, and a list takes it before the
+    dialog sees it, so it's left to macOS everywhere rather than working
+    only sometimes (tested with real keys, #280); Cmd+Shift+] and [ are
+    the Mac's tab keys. Ctrl+1 and on go straight to a page on Windows and
+    Linux, up to ``pages``."""
+    key = event.GetKeyCode()
+    command = event.ControlDown() and not event.AltDown()
+    if ((platform or sys.platform) != "darwin" and command and key == wx.WXK_TAB):
+        return ("by", -1 if event.ShiftDown() else 1)
+    if command and not event.ShiftDown() and key in (wx.WXK_PAGEDOWN, wx.WXK_PAGEUP):
+        return ("by", 1 if key == wx.WXK_PAGEDOWN else -1)
+    if command and event.ShiftDown() and key in (ord("]"), ord("}")):
+        return ("by", 1)
+    if command and event.ShiftDown() and key in (ord("["), ord("{")):
+        return ("by", -1)
+    # On a Mac, Cmd+1 to Cmd+4 are the main window's Go To keys, and the
+    # menu bar takes them before the dialog (real keys, #282), so none are
+    # used there.
+    if ((platform or sys.platform) != "darwin" and command and not event.ShiftDown()
+            and ord("1") <= key < ord("1") + min(pages, 9)):
+        return ("to", key - ord("1"))
+    return None
+
+
+class SettingsDialog(wx.Dialog):
+    """Tools, Settings (Ctrl+Comma), in tabs, as QuickMail's are: Speech,
+    Reading, Chats, Claude, API Credits and Updates (``SETTINGS_PAGES``).
+    Until 0.6.8 they were one long page that scrolled at large text sizes;
+    each setting keeps its name, where it's saved and what it does.
+
+    Ctrl+Tab and Ctrl+Shift+Tab, or Ctrl+Page Down and Ctrl+Page Up, go to
+    the next or previous tab from anywhere in the dialog, as in Lists, and
+    Ctrl+1 to Ctrl+6 straight to one (on a Mac, Cmd+Shift+] and Cmd+Shift+[
+    or Cmd+Page Down and Cmd+Page Up), and so does a tab's own access key
+    (``SETTINGS_TAB_LABELS``), except on a Mac. They go into the new tab's
+    page, to its first setting; on Windows, from the tab strip itself, they
+    stay on the strip (``show_page``). Settings opens on Speech's
+    Announcements, as it always has, or with ``page`` on that tab's first
+    setting, or with ``focus`` (an attribute's name, such as "agent_auto")
+    on that setting, on its tab. A setting's access key need only be
+    different on its own tab, and reaches only the tab that's showing.
+    dev-notes/settings-focus.md has the design."""
+
+    def __init__(self, parent, speech: SpeechSettings, options, clear_recent=None, say=None,
+                 page=None, focus=None):
+        super().__init__(parent, title="Settings", size=dialog_size(parent, 680, 560))
         self._options = list(options)
         # Settings kept elsewhere (the session list's sort order) pass through.
         self._original = speech
-        # The settings scroll when the screen is too short for them all, so
-        # OK and Cancel stay in view (#231: at 175% on a 1080-pixel screen
-        # the task-list check box pushed them into a sliver). Where they fit
-        # it looks as it always did: no scroll bar.
-        body = wx.ScrolledWindow(self, style=wx.VSCROLL)
-        body.SetScrollRate(0, 20)
-        self._body = body
-        outer = wx.BoxSizer(wx.VERTICAL)
-
-        self.level = wx.RadioBox(
-            body, label="Announcements",
-            choices=[ANNOUNCE_LABELS[level] for level in ANNOUNCE_LEVELS],
-            majorDimension=1, style=wx.RA_SPECIFY_COLS)
-        self.level.SetSelection(ANNOUNCE_LEVELS.index(speech.announce)
-                                if speech.announce in ANNOUNCE_LEVELS else 0)
-        outer.Add(self.level, 0, wx.EXPAND | wx.ALL, 10)
-
-        self.all_sessions = wx.CheckBox(
-            body, label="Announce when &any listed session finishes a turn, "
-                        "not just the open one")
-        self.all_sessions.SetValue(speech.announce_all_sessions)
-        outer.Add(self.all_sessions, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
-        if gtk_a11y.IS_LINUX:
-            # wxGTK makes a radio box's label the label of the control after
-            # it, at idle time, so Orca read this as "Announcements, Announce
-            # when...". It isn't one of Announcements' choices. A few idle
-            # events at most: a wxGTK that never links it there would
-            # otherwise keep this running for as long as Settings is open.
-            tries = [0]
-
-            def unlink(event):
-                event.Skip()
-                tries[0] += 1
-                if gtk_a11y.forget_labels(self.all_sessions) or tries[0] >= 20:
-                    self.Unbind(wx.EVT_IDLE, handler=unlink)
-            self.Bind(wx.EVT_IDLE, unlink)
-
-        self.own_messages = wx.CheckBox(
-            body, label="Read your own &messages back when they're sent")
-        self.own_messages.SetValue(speech.announce_own)
-        outer.Add(self.own_messages, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
-
-        # What you read, apart from what's spoken on its own.
-        # Siblings of the group box on purpose (see QuestionDialog); wx's note
-        # about that is kept out of the log.
-        with wx.LogNull():
-            messages = wx.StaticBoxSizer(wx.VERTICAL, body, "Reading messages")
-            self.formatted = wx.CheckBox(
-                body, label="Open full messages as a formatted &page (headings, lists and "
-                           "tables), not plain text")
-            self.formatted.SetValue(speech.formatted_messages)
-            messages.Add(self.formatted, 0, wx.ALL, 6)
-            self.whole_in_list = wx.CheckBox(
-                body, label="Read the &whole message on each item in the messages list "
-                           "(otherwise just its first line)")
-            self.whole_in_list.SetValue(speech.full_messages_in_list)
-            messages.Add(self.whole_in_list, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
-        outer.Add(messages, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
-
-        # Chats on API credits (#658): how each send says so, the question
-        # before a chat's first one, and each reply's cost. Siblings of the
-        # group box, as above.
-        from .. import sound_events
-        with wx.LogNull():
-            credits = wx.StaticBoxSizer(wx.VERTICAL, body, "API credits")
-            self.api_notice = None
-            if sound_events.has_api_sent_sound():
-                # Only once Sounds has the API credits sound: until then
-                # every send on API credits is said.
-                row = wx.BoxSizer(wx.HORIZONTAL)
-                row.Add(wx.StaticText(body, label="On API credits, &say each send by:"), 0,
-                        wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
-                self.api_notice = wx.Choice(body, choices=[API_NOTICE_LABELS[n]
-                                                           for n in API_NOTICES])
-                set_accessible_name(self.api_notice, "On API credits, say each send by")
-                self.api_notice.SetSelection(API_NOTICES.index(speech.api_send_notice)
-                                             if speech.api_send_notice in API_NOTICES else 0)
-                row.Add(self.api_notice, 0)
-                credits.Add(row, 0, wx.ALL, 6)
-            self.api_confirm = wx.CheckBox(
-                body, label="Ask &before the first API-credit message in each chat")
-            self.api_confirm.SetValue(speech.api_confirm_first)
-            credits.Add(self.api_confirm, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM
-                        | (0 if self.api_notice is not None else wx.TOP), 6)
-            self.api_cost = wx.CheckBox(body, label="Gi&ve the cost of each API-credit reply")
-            self.api_cost.SetValue(speech.api_say_cost)
-            credits.Add(self.api_cost, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
-        outer.Add(credits, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
-
-        # The choices share one grid, and the rate's note sits beside it, not
-        # on a row of its own: that's the room the changed-lines choice (#174)
-        # takes, so Settings still fits a 768-high screen without scrolling.
-        grid = wx.FlexGridSizer(cols=2, vgap=8, hgap=8)
-        grid.AddGrowableCol(1, 1)
-        grid.Add(wx.StaticText(body, label="Speech &engine:"), 0, wx.ALIGN_CENTER_VERTICAL)
-        self.engine_choice = wx.Choice(body, choices=[o.label for o in self._options])
-        set_accessible_name(self.engine_choice, "Speech engine")
-        grid.Add(self.engine_choice, 1, wx.EXPAND)
-        grid.Add(wx.StaticText(body, label="Speaking &rate:"), 0, wx.ALIGN_CENTER_VERTICAL)
-        self.rate_choice = wx.Choice(
-            body, choices=[label.capitalize() for label in RATE_PRESET_LABELS])
-        set_accessible_name(self.rate_choice, "Speaking rate")
-        rate_row = wx.BoxSizer(wx.HORIZONTAL)
-        rate_row.Add(self.rate_choice, 0)
-        self.rate_note = wx.StaticText(body, label="")
-        rate_row.Add(self.rate_note, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, 10)
-        grid.Add(rate_row, 0)
-
-        # Why the last announcement wasn't spoken, while that's still so
-        # (#98): a read-only box, so Tab reaches it and a screen reader reads
-        # it, as static text under a disabled choice never is. Under the
-        # speech choices it explains, in the grid's second column.
-        from .. import speech as speech_module
-        problem = speech_module.speaker.last_problem
-        self.speech_problem = None
-        if problem:
-            self.speech_problem = wx.TextCtrl(
-                body, value=f"Last announcement {problem}.",
-                style=wx.TE_READONLY | wx.TE_MULTILINE | wx.TE_NO_VSCROLL, size=dip(self, -1, 44))
-            set_accessible_name(self.speech_problem, "Speech problem")
-            grid.AddSpacer(0)
-            grid.Add(self.speech_problem, 0, wx.EXPAND)
-
-        grid.Add(wx.StaticText(body, label=NOTIFY_SETTING_LABEL), 0, wx.ALIGN_CENTER_VERTICAL)
-        self.notify_choice = wx.Choice(body, choices=[NOTIFY_LABELS[n] for n in NOTIFY_LEVELS])
-        set_accessible_name(self.notify_choice, f"{NOTIFY_SETTING_NAME}, while The Chat Place "
-                                                "isn't the active window")
-        self.notify_choice.SetSelection(NOTIFY_LEVELS.index(speech.notifications)
-                                        if speech.notifications in NOTIFY_LEVELS else 0)
-        grid.Add(self.notify_choice, 0)
-
-        # How Changed Files marks each line of a change (#174). Symbols can be
-        # silent at a screen reader's lower punctuation levels, so moving the
-        # choice onto one says so, spoken as it's chosen. Only someone using a
-        # screen reader needs that, and static text would never be read to
-        # them (#98), so there's no note on screen; nor is it in the choice's
-        # name, which on Windows comes from its label, not SetName.
-        grid.Add(wx.StaticText(body, label="Mark c&hanged lines with:"), 0,
-                 wx.ALIGN_CENTER_VERTICAL)
-        self.marks_choice = wx.Choice(body, choices=[difftext.LABELS[style]
-                                                     for style in difftext.STYLES])
-        set_accessible_name(self.marks_choice, "Mark changed lines with")
-        self.marks_choice.SetSelection(difftext.STYLES.index(speech.change_marks)
-                                       if speech.change_marks in difftext.STYLES else 0)
         self._say = say
-        self._marks_symbols = self._marks_style() in _SYMBOL_MARKS
-        self.marks_choice.Bind(wx.EVT_CHOICE, lambda e: self._on_marks_choice())
-        grid.Add(self.marks_choice, 0)
-        outer.Add(grid, 0, wx.EXPAND | wx.ALL, 10)
-
-        # New Session's recent folders (#215): how many, and clearing them,
-        # which is asked first and then done at once, not on OK: Cancel
-        # can't take it back, so it isn't made to look as if it could.
-        recent_row = wx.BoxSizer(wx.HORIZONTAL)
-        recent_row.Add(wx.StaticText(body, label="Recent &folders New Session offers:"), 0,
-                       wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
-        self.recent_limit = wx.SpinCtrl(body, min=0, max=workplaces.RECENT_MAX,
-                                        initial=speech.recent_folder_limit)
-        # On a Mac its text box and stepper are named too (set_accessible_name).
-        set_accessible_name(self.recent_limit, "Recent folders New Session offers")
-        recent_row.Add(self.recent_limit, 0, wx.RIGHT, 8)
-        self.clear_recent_btn = None
-        if clear_recent is not None:
-            self.clear_recent_btn = wx.Button(body, label="C&lear Recent Folders")
-            self.clear_recent_btn.Bind(wx.EVT_BUTTON,
-                                       lambda e: self._on_clear_recent(clear_recent))
-            recent_row.Add(self.clear_recent_btn, 0)
-        outer.Add(recent_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
-
-        # Express (#737), off until turned on, and how many chats it shows.
-        # One row, so Settings keeps its height. No access keys: the letters
-        # of both are taken here.
-        express_row = wx.BoxSizer(wx.HORIZONTAL)
-        self.express = wx.CheckBox(body, label="Show Express at the top of the session list")
-        self.express.SetValue(speech.express_enabled)
-        express_row.Add(self.express, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 16)
-        express_row.Add(wx.StaticText(body, label="Chats Express shows at most:"), 0,
-                        wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
-        self.express_count = wx.SpinCtrl(body, min=EXPRESS_COUNT_MIN, max=EXPRESS_COUNT_MAX,
-                                         initial=speech.express_count)
-        set_accessible_name(self.express_count, "Chats Express shows at most")
-        express_row.Add(self.express_count, 0)
-        outer.Add(express_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
-
-        # #749: how many Claude chats may stay open at once for the checks
-        # Claude sets for later. Its label is its name on Windows; set
-        # again for the Mac's text box and stepper.
-        waits_row = wx.BoxSizer(wx.HORIZONTAL)
-        waits_row.Add(wx.StaticText(body, label=WAIT_LIMIT_LABEL), 0,
-                      wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
-        self.wait_limit = wx.SpinCtrl(body, min=0, max=scheduled_waits.MAX_WAIT_LIMIT,
-                                      initial=speech.wait_limit)
-        set_accessible_name(self.wait_limit, WAIT_LIMIT_LABEL.replace("&", "").rstrip(":"))
-        waits_row.Add(self.wait_limit, 0, wx.RIGHT, 16)
-        # #118: how long a chat on Remote Control stays online after each
-        # turn, so a message from claude.ai or the Claude app starts one.
-        # 0 keeps none online between turns. On the limit's row, as Express's
-        # two are on one: a row of its own made Settings scroll at 100%.
-        # Named as the limit's box is.
-        waits_row.Add(wx.StaticText(body, label=ONLINE_HOURS_LABEL), 0,
-                      wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
-        self.online_hours = wx.SpinCtrl(body, min=0, max=scheduled_waits.MAX_ONLINE_HOURS,
-                                        initial=speech.online_hours)
-        set_accessible_name(self.online_hours, ONLINE_HOURS_LABEL.replace("&", "").rstrip(":"))
-        waits_row.Add(self.online_hours, 0)
-        outer.Add(waits_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
-
-        # The label wraps onto several lines: as one it ran past the dialog's
-        # edge (#176). A check box's label is its spoken name, so screen
-        # readers hear the same sentence as before.
-        self.remote_control = wx.CheckBox(body, label=_wrapped(
-            self, "T&urn on Remote Control for The Chat Place's sessions, so you can reach "
-                  "them from claude.ai and other devices. Their conversations are copied to "
-                  "claude.ai and kept there. (Session, Remote Control changes one session.)",
-            self.GetClientSize().width - 20 - _check_box_glyph(self)))
-        self.remote_control.SetValue(speech.remote_control)
-        outer.Add(self.remote_control, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
-
-        # #231: Claude Code gives newer models no task list unless asked.
-        self.task_list = wx.CheckBox(body, label=_wrapped(
-            self, "Let Claude &keep a task list in The Chat Place's sessions, as it does in "
-                  "the desktop app, so Tools, Tasks shows how far along it is "
-                  "(from the next turn)",
-            self.GetClientSize().width - 20 - _check_box_glyph(self)))
-        self.task_list.SetValue(speech.task_list)
-        outer.Add(self.task_list, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
-
-        # Claude in Chrome (#319). Until it's changed here it follows whether
-        # Claude Code has found the extension, so only a change is kept.
-        self.chrome = wx.CheckBox(body, label=_wrapped(
-            self, CHROME_SETTING_LABEL,
-            self.GetClientSize().width - 20 - _check_box_glyph(self)))
-        self._chrome_choice = speech.claude_in_chrome
-        self._initial_chrome = speech.chrome_on()
-        self.chrome.SetValue(self._initial_chrome)
-        outer.Add(self.chrome, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
-
-        # Prompt suggestions (#474), off until turned on. Its label says
-        # when Claude Code isn't offering them to this account (#709).
-        offered = platform_paths.claude_offers_prompt_suggestions()
-        self.suggestions = wx.CheckBox(body, label=_wrapped(
-            self, SUGGESTIONS_SETTING_LABEL + (SUGGESTIONS_NOT_OFFERED if offered is False else ""),
-            self.GetClientSize().width - 20 - _check_box_glyph(self)))
-        self.suggestions.SetValue(speech.prompt_suggestions)
-        outer.Add(self.suggestions, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
-
-        codex_label = "Include Code&x chats (restart required)"
-        if not platform_paths.find_codex():
-            codex_label += (". Codex isn't installed on this computer; "
-                            "install the Codex app or CLI, then restart.")
-        self.codex_enabled = wx.CheckBox(body, label=_wrapped(
-            self, codex_label,
-            self.GetClientSize().width - 20 - _check_box_glyph(self)))
-        self._codex_choice = speech.codex_enabled
-        self._codex_changed = False
-        self._initial_codex_effective = speech.includes_codex()
-        self.codex_enabled.SetValue(self._initial_codex_effective)
-        self.codex_enabled.Bind(wx.EVT_CHECKBOX, self._on_codex_choice)
-        outer.Add(self.codex_enabled, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
-
-        # Only where Copilot CLI has saved a session (or the preview is
-        # already on, so it can be turned off): elsewhere there is nothing to
-        # read, and Settings keeps fitting a 768-high screen unscrolled (#352).
-        self._copilot_choice = speech.copilot_enabled
-        self.copilot_enabled = None
-        # Only once Copilot CLI is here (installed, or has saved a chat), so
-        # Settings keeps its height for everyone else (the Mac's 768).
-        if (speech.copilot_enabled or platform_paths.copilot_has_sessions()
-                or platform_paths.find_copilot() is not None):
-            self.copilot_enabled = wx.CheckBox(body, label=_wrapped(
-                self, "&Include GitHub Copilot CLI chats (preview; restart required)",
-                self.GetClientSize().width - 20 - _check_box_glyph(self)))
-            self.copilot_enabled.SetValue(speech.copilot_enabled)
-            outer.Add(self.copilot_enabled, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
-
-        # Agent conversations (#248): automatic hand-offs are off until
-        # turned on here; each conversation then chooses it, and its limit.
-        self.agent_auto = wx.CheckBox(body, label=_wrapped(
-            self, "Let a&gent conversations hand replies across automatically",
-            self.GetClientSize().width - 20 - _check_box_glyph(self)))
-        self.agent_auto.SetValue(speech.agent_auto_mode)
-        # A little less below it than the others, so Settings still fits a
-        # 768-high screen without scrolling (it did by 2 pixels on a Mac).
-        # Only below: its sides keep the others' 10, so it lines up (#368).
-        outer.Add(self.agent_auto, 0, wx.LEFT | wx.RIGHT, 10)
-        outer.AddSpacer(6)
-
-        # The look for a newer release a few seconds after starting (0.4.1).
-        # Off, only Help, Check for Updates looks: someone who went back to an
-        # older release isn't offered the newer one at every start.
-        self.check_updates = wx.CheckBox(
-            body, label="Check for up&dates when The Chat Place starts")
-        self.check_updates.SetValue(speech.check_updates_at_start)
-        outer.Add(self.check_updates, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
-
-        # #141: the dialog at the first start after an update.
-        self.update_notice = wx.CheckBox(
-            body, label="&Tell me when an update has been installed, with a link to what's new")
-        self.update_notice.SetValue(speech.update_installed_notice)
-        outer.Add(self.update_notice, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
-
-        from ..retention import describe as describe_retention
-        outer.Add(wx.StaticText(body, label="Histor&y retention and kept copies:"),
-                  0, wx.LEFT | wx.RIGHT | wx.TOP, 10)
-        self.retention = wx.TextCtrl(body, value=describe_retention(),
-                                    # 58, not 110: the room the limit on
-                                    # chats kept open for Claude's checks
-                                    # takes (#749), so Settings doesn't
-                                    # start to scroll. The box scrolls.
-                                    size=(-1, self.FromDIP(58)),
-                                    style=wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_RICH2)
-        set_accessible_name(self.retention, "History retention and kept copies")
-        self.retention.SetInsertionPoint(0)
-        outer.Add(self.retention, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
-        self.retention_settings = wx.Button(body, label="Open Claude's retention settings")
-        self.retention_settings.Bind(wx.EVT_BUTTON, self._open_retention_settings)
-        outer.Add(self.retention_settings, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+        #: Which platform's keys switch tabs (tests choose either).
+        self.platform = sys.platform
+        self.book = wx.Notebook(self)
+        # The tab list has no name of its own: a screen reader reads the tab
+        # ("Chats page tab"). Named, Orca took it for context and no longer
+        # said "Settings" as the dialog opened.
+        #: key -> the tab's page. Each scrolls when the screen is too short
+        #: for it, so OK and Cancel stay in view (#231); where it fits, no
+        #: scroll bar shows.
+        self.pages = {}
+        for key, title in SETTINGS_PAGES:
+            tab = wx.ScrolledWindow(self.book, style=wx.VSCROLL)
+            tab.SetScrollRate(0, 20)
+            # On Windows a property page named as its tab, as a Windows
+            # property sheet's page is, so a screen reader says which tab is
+            # showing as Settings opens ("Settings dialog, tab control,
+            # Speech property page", #939's second review), and never wx's
+            # "panel" (#829).
+            make_property_page(tab, title)
+            # A Mac has no access keys, and would show the "&".
+            self.book.AddPage(tab, title if sys.platform == "darwin"
+                              else SETTINGS_TAB_LABELS[key])
+            self.pages[key] = tab
+        #: The room the tabs take around a page: the tab strip and border.
+        self._frame = _book_frame(self.book)
+        # A long check box label is wrapped to the tab's width (#176): the
+        # dialog's, less the room around the tabs and the tabs' own frame.
+        self._glyph = _check_box_glyph(self)
+        self._wrap_width = (self.GetClientSize().width - 2 * _SETTINGS_EDGE
+                            - self._frame.width - 20 - self._glyph)
+        self._wrapped_boxes = []
+        self._build_speech(self.pages["speech"], speech)
+        self._build_reading(self.pages["reading"], speech)
+        self._build_chats(self.pages["chats"], speech, clear_recent)
+        self._build_claude(self.pages["claude"], speech)
+        self._build_api_credits(self.pages["api-credits"], speech)
+        self._build_updates(self.pages["updates"], speech)
 
         buttons = wx.StdDialogButtonSizer()
         ok = wx.Button(self, wx.ID_OK)
@@ -2478,12 +2310,11 @@ class SettingsDialog(wx.Dialog):
         buttons.AddButton(ok)
         buttons.AddButton(wx.Button(self, wx.ID_CANCEL))
         buttons.Realize()
-        body.SetSizer(outer)
-        page = wx.BoxSizer(wx.VERTICAL)
-        page.Add(body, 1, wx.EXPAND)
-        page.Add(buttons, 0, wx.EXPAND | wx.ALL, 8)
-        self.SetSizer(page)
-        self._fit_scrolling(body, outer)
+        layout = wx.BoxSizer(wx.VERTICAL)
+        layout.Add(self.book, 1, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, _SETTINGS_EDGE)
+        layout.Add(buttons, 0, wx.EXPAND | wx.ALL, _SETTINGS_EDGE)
+        self.SetSizer(layout)
+        self._fit_pages()
 
         selected = 0
         for i, option in enumerate(self._options):
@@ -2497,7 +2328,479 @@ class SettingsDialog(wx.Dialog):
             self.rate_choice.SetSelection(0)
         self.engine_choice.Bind(wx.EVT_CHOICE, lambda e: self._update_rate_state())
         self._update_rate_state()
-        wx.CallAfter(self.level.SetFocus)
+        self.Bind(wx.EVT_CHAR_HOOK, self._on_char_hook)
+        #: The window a key or a page change last sent the focus to (tests
+        #: read it: a hidden dialog may report no focus at all).
+        self.focus_asked = None
+        self._start = self._start_control(page, focus)
+        start = list(self.pages.values()).index(self._start.GetParent())
+        if start:
+            self.book.ChangeSelection(start)
+        # Where focus starts: here, before the dialog shows, and once more
+        # (_settle_focus) when it's first activated, which is
+        # after GTK has given it to its first control (now the tab strip, so
+        # Orca said only "Settings", #939) and Windows has restored its own.
+        # Once a key is pressed or the tab changes, it does nothing.
+        self._keyed = False
+        self._activated = False
+        # Before it shows, wherever the toolkit has put focus so far (GTK may
+        # already have chosen a control of its own): its start, always.
+        self._focus(self._start)
+        self.Bind(wx.EVT_ACTIVATE, self._on_activate)
+
+    def _start_control(self, page, focus):
+        """The control Settings opens on: ``focus`` (an attribute's name) if
+        it's a setting here; else the first on tab ``page``; else, as it
+        always has, Speech's Announcements."""
+        control = getattr(self, focus, None) if focus else None
+        if isinstance(control, wx.Window) and control.GetParent() in self.pages.values():
+            return control
+        if page in self.pages and page != "speech":
+            return self._first_control(self.pages[page]) or self.level
+        return self.level
+
+    def _settle_focus(self):
+        """Put the focus where Settings opens, unless a key has been pressed
+        or the tab changed since: a late activation (a slow window manager)
+        mustn't pull it off where you've gone."""
+        if not self or self._keyed or self.book.GetCurrentPage() is not self._start.GetParent():
+            return
+        focus = wx.Window.FindFocus()
+        if focus is self._start:
+            return
+        # Only where the toolkit put it: nothing, the dialog or a tab's page
+        # itself, the tab strip, or another window. A click that brought
+        # Settings to the front on a setting stays there (#939's second
+        # review).
+        if (focus is not None and focus is not self and focus is not self.book
+                and focus not in self.pages.values()
+                and wx.GetTopLevelParent(focus) is self):
+            return
+        self._focus(self._start)
+
+    def _on_activate(self, event):
+        if event.GetActive() and not self._activated:
+            self._activated = True
+            wx.CallAfter(self._settle_focus)
+        event.Skip()
+
+    def _focus(self, window):
+        self.focus_asked = window
+        window.SetFocus()
+
+    def _forget_gtk_labels(self, control):
+        """On Linux, take away the label wxGTK gives ``control`` from the
+        group box or radio box before it (``gtk_a11y.forget_labels``), so
+        Orca reads the control's own name. wxGTK links it at idle time, so
+        this tries at idle, a few times at most: a wxGTK that never links it
+        would otherwise keep it running for as long as Settings is open."""
+        if not gtk_a11y.IS_LINUX:
+            return
+        tries = [0]
+
+        def unlink(event):
+            event.Skip()
+            tries[0] += 1
+            if gtk_a11y.forget_labels(control) or tries[0] >= 20:
+                self.Unbind(wx.EVT_IDLE, handler=unlink)
+        self.Bind(wx.EVT_IDLE, unlink)
+
+    def _wrapping_check_box(self, page, text: str) -> wx.CheckBox:
+        """A check box whose long label wraps onto several lines: as one it
+        ran past the dialog's edge (#176). A check box's label is its spoken
+        name, so screen readers hear the sentence as one."""
+        box = wx.CheckBox(page, label=_wrapped(self, text, self._wrap_width))
+        self._wrapped_boxes.append(box)
+        return box
+
+    # -- the tabs ------------------------------------------------------------
+
+    def _build_speech(self, page, speech):
+        """What's said, and how: announcements, the speech engine and rate,
+        and notifications while The Chat Place isn't the active window."""
+        outer = wx.BoxSizer(wx.VERTICAL)
+        self.level = wx.RadioBox(
+            page, label="Announcements",
+            choices=[ANNOUNCE_LABELS[level] for level in ANNOUNCE_LEVELS],
+            majorDimension=1, style=wx.RA_SPECIFY_COLS)
+        self.level.SetSelection(ANNOUNCE_LEVELS.index(speech.announce)
+                                if speech.announce in ANNOUNCE_LEVELS else 0)
+        outer.Add(self.level, 0, wx.EXPAND | wx.ALL, 10)
+
+        self.all_sessions = wx.CheckBox(
+            page, label="Announce &when any listed session finishes a turn, "
+                        "not just the open one")
+        self.all_sessions.SetValue(speech.announce_all_sessions)
+        outer.Add(self.all_sessions, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+        # wxGTK makes a radio box's label the label of the control after it,
+        # so Orca read this as "Announcements, Announce when...". It isn't one
+        # of Announcements' choices.
+        self._forget_gtk_labels(self.all_sessions)
+
+        self.own_messages = wx.CheckBox(
+            page, label="Read your own &messages back when they're sent")
+        self.own_messages.SetValue(speech.announce_own)
+        outer.Add(self.own_messages, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+
+        grid = wx.FlexGridSizer(cols=2, vgap=8, hgap=8)
+        grid.AddGrowableCol(1, 1)
+        grid.Add(wx.StaticText(page, label="Speech &engine:"), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.engine_choice = wx.Choice(page, choices=[o.label for o in self._options])
+        set_accessible_name(self.engine_choice, "Speech engine")
+        grid.Add(self.engine_choice, 1, wx.EXPAND)
+        grid.Add(wx.StaticText(page, label="Speaking ra&te:"), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.rate_choice = wx.Choice(
+            page, choices=[label.capitalize() for label in RATE_PRESET_LABELS])
+        set_accessible_name(self.rate_choice, "Speaking rate")
+        rate_row = wx.BoxSizer(wx.HORIZONTAL)
+        rate_row.Add(self.rate_choice, 0)
+        self.rate_note = wx.StaticText(page, label="")
+        rate_row.Add(self.rate_note, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, 10)
+        grid.Add(rate_row, 0)
+
+        # Why the last announcement wasn't spoken, while that's still so
+        # (#98): a read-only box, so Tab reaches it and a screen reader reads
+        # it, as static text under a disabled choice never is. Under the
+        # speech choices it explains, in the grid's second column.
+        from .. import speech as speech_module
+        problem = speech_module.speaker.last_problem
+        self.speech_problem = None
+        if problem:
+            self.speech_problem = wx.TextCtrl(
+                page, value=f"Last announcement {problem}.",
+                style=wx.TE_READONLY | wx.TE_MULTILINE | wx.TE_NO_VSCROLL, size=dip(self, -1, 44))
+            set_accessible_name(self.speech_problem, "Speech problem")
+            grid.AddSpacer(0)
+            grid.Add(self.speech_problem, 0, wx.EXPAND)
+
+        grid.Add(wx.StaticText(page, label=NOTIFY_SETTING_LABEL), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.notify_choice = wx.Choice(page, choices=[NOTIFY_LABELS[n] for n in NOTIFY_LEVELS])
+        set_accessible_name(self.notify_choice, f"{NOTIFY_SETTING_NAME}, while The Chat Place "
+                                                "isn't the active window")
+        self.notify_choice.SetSelection(NOTIFY_LEVELS.index(speech.notifications)
+                                        if speech.notifications in NOTIFY_LEVELS else 0)
+        grid.Add(self.notify_choice, 0)
+        outer.Add(grid, 0, wx.EXPAND | wx.ALL, 10)
+        page.SetSizer(outer)
+
+    def _build_reading(self, page, speech):
+        """How messages read: full messages, the messages list's rows, and
+        Changed Files' marks."""
+        outer = wx.BoxSizer(wx.VERTICAL)
+        # Siblings of the group box on purpose (see QuestionDialog); wx's note
+        # about that is kept out of the log.
+        with wx.LogNull():
+            messages = wx.StaticBoxSizer(wx.VERTICAL, page, "Reading messages")
+            self.formatted = wx.CheckBox(
+                page, label="Open full messages as a formatted &page (headings, lists and "
+                            "tables), not plain text")
+            self.formatted.SetValue(speech.formatted_messages)
+            # Orca read it by its group's label alone, "Reading messages check
+            # box" (#939's Orca step): wxGTK made the group box's label its
+            # label.
+            self._forget_gtk_labels(self.formatted)
+            messages.Add(self.formatted, 0, wx.ALL, 6)
+            self.whole_in_list = wx.CheckBox(
+                page, label="Read the &whole message on each item in the messages list "
+                            "(otherwise just its first line)")
+            self.whole_in_list.SetValue(speech.full_messages_in_list)
+            messages.Add(self.whole_in_list, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
+        outer.Add(messages, 0, wx.EXPAND | wx.ALL, 10)
+
+        # How Changed Files marks each line of a change (#174). Symbols can be
+        # silent at a screen reader's lower punctuation levels, so moving the
+        # choice onto one says so, spoken as it's chosen. Only someone using a
+        # screen reader needs that, and static text would never be read to
+        # them (#98), so there's no note on screen; nor is it in the choice's
+        # name, which on Windows comes from its label, not SetName.
+        marks_row = wx.BoxSizer(wx.HORIZONTAL)
+        marks_row.Add(wx.StaticText(page, label="&Mark changed lines with:"), 0,
+                      wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
+        self.marks_choice = wx.Choice(page, choices=[difftext.LABELS[style]
+                                                     for style in difftext.STYLES])
+        set_accessible_name(self.marks_choice, "Mark changed lines with")
+        self.marks_choice.SetSelection(difftext.STYLES.index(speech.change_marks)
+                                       if speech.change_marks in difftext.STYLES else 0)
+        self._marks_symbols = self._marks_style() in _SYMBOL_MARKS
+        self.marks_choice.Bind(wx.EVT_CHOICE, lambda e: self._on_marks_choice())
+        marks_row.Add(self.marks_choice, 0)
+        outer.Add(marks_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+        page.SetSizer(outer)
+
+    def _build_chats(self, page, speech, clear_recent):
+        """The session list and New Session: Express, recent folders, which
+        providers' chats are listed, agent conversations, and history kept."""
+        outer = wx.BoxSizer(wx.VERTICAL)
+        # Express (#737), off until turned on, and how many chats it shows.
+        # No access keys: their letters are taken elsewhere in Settings.
+        express_row = wx.BoxSizer(wx.HORIZONTAL)
+        self.express = wx.CheckBox(page, label="Show Express at the top of the session list")
+        self.express.SetValue(speech.express_enabled)
+        express_row.Add(self.express, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 16)
+        express_row.Add(wx.StaticText(page, label="Chats Express shows at most:"), 0,
+                        wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
+        self.express_count = number_box(page, min=EXPRESS_COUNT_MIN, max=EXPRESS_COUNT_MAX,
+                                        initial=speech.express_count)
+        set_accessible_name(self.express_count, "Chats Express shows at most")
+        express_row.Add(self.express_count, 0)
+        outer.Add(express_row, 0, wx.ALL, 10)
+
+        # New Session's recent folders (#215): how many, and clearing them,
+        # which is asked first and then done at once, not on OK: Cancel
+        # can't take it back, so it isn't made to look as if it could.
+        recent_row = wx.BoxSizer(wx.HORIZONTAL)
+        recent_row.Add(wx.StaticText(page, label="Recent &folders New Session offers:"), 0,
+                       wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
+        self.recent_limit = number_box(page, min=0, max=workplaces.RECENT_MAX,
+                                       initial=speech.recent_folder_limit)
+        # On a Mac its text box and stepper are named too (set_accessible_name).
+        set_accessible_name(self.recent_limit, "Recent folders New Session offers")
+        recent_row.Add(self.recent_limit, 0, wx.RIGHT, 8)
+        self.clear_recent_btn = None
+        if clear_recent is not None:
+            self.clear_recent_btn = wx.Button(page, label="Cl&ear Recent Folders")
+            self.clear_recent_btn.Bind(wx.EVT_BUTTON,
+                                       lambda e: self._on_clear_recent(clear_recent))
+            recent_row.Add(self.clear_recent_btn, 0)
+        outer.Add(recent_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+
+        codex_label = "Include Code&x chats (restart required)"
+        if not platform_paths.find_codex():
+            codex_label += (". Codex isn't installed on this computer; "
+                            "install the Codex app or CLI, then restart.")
+        self.codex_enabled = self._wrapping_check_box(page, codex_label)
+        self._codex_choice = speech.codex_enabled
+        self._codex_changed = False
+        self._initial_codex_effective = speech.includes_codex()
+        self.codex_enabled.SetValue(self._initial_codex_effective)
+        self.codex_enabled.Bind(wx.EVT_CHECKBOX, self._on_codex_choice)
+        outer.Add(self.codex_enabled, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+
+        # Only where Copilot CLI has saved a session or is installed (or the
+        # preview is already on, so it can be turned off): elsewhere there is
+        # nothing to read (#352).
+        self._copilot_choice = speech.copilot_enabled
+        self.copilot_enabled = None
+        if (speech.copilot_enabled or platform_paths.copilot_has_sessions()
+                or platform_paths.find_copilot() is not None):
+            self.copilot_enabled = self._wrapping_check_box(
+                page, "&Include GitHub Copilot CLI chats (preview; restart required)")
+            self.copilot_enabled.SetValue(speech.copilot_enabled)
+            outer.Add(self.copilot_enabled, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+
+        # Agent conversations (#248): automatic hand-offs are off until
+        # turned on here; each conversation then chooses it, and its limit.
+        self.agent_auto = self._wrapping_check_box(
+            page, "Let a&gent conversations hand replies across automatically")
+        self.agent_auto.SetValue(speech.agent_auto_mode)
+        outer.Add(self.agent_auto, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+
+        from ..retention import describe as describe_retention
+        outer.Add(wx.StaticText(page, label="Histor&y retention and kept copies:"),
+                  0, wx.LEFT | wx.RIGHT | wx.TOP, 10)
+        self.retention = wx.TextCtrl(page, value=describe_retention(),
+                                    size=(-1, self.FromDIP(110)),
+                                    style=wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_RICH2)
+        set_accessible_name(self.retention, "History retention and kept copies")
+        self.retention.SetInsertionPoint(0)
+        outer.Add(self.retention, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+        self.retention_settings = wx.Button(page, label="Open Claude's retention settings")
+        self.retention_settings.Bind(wx.EVT_BUTTON, self._open_retention_settings)
+        outer.Add(self.retention_settings, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+        page.SetSizer(outer)
+
+    def _build_claude(self, page, speech):
+        """What Claude chats started here get: Remote Control and how long a
+        chat stays online, the chats kept open for Claude's checks, the task
+        list, Claude in Chrome and prompt suggestions."""
+        outer = wx.BoxSizer(wx.VERTICAL)
+        self.remote_control = self._wrapping_check_box(
+            page, "&Turn on Remote Control for The Chat Place's sessions, so you can reach "
+                  "them from claude.ai and other devices. Their conversations are copied to "
+                  "claude.ai and kept there. (Session, Remote Control changes one session.)")
+        self.remote_control.SetValue(speech.remote_control)
+        outer.Add(self.remote_control, 0, wx.ALL, 10)
+
+        # #749: how many Claude chats may stay open at once for the checks
+        # Claude sets for later, or online for Remote Control. Its label is
+        # its name on Windows; set again for the Mac's text box and stepper.
+        waits_row = wx.BoxSizer(wx.HORIZONTAL)
+        waits_row.Add(wx.StaticText(page, label=WAIT_LIMIT_LABEL), 0,
+                      wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
+        self.wait_limit = number_box(page, min=0, max=scheduled_waits.MAX_WAIT_LIMIT,
+                                     initial=speech.wait_limit)
+        set_accessible_name(self.wait_limit, WAIT_LIMIT_LABEL.replace("&", "").rstrip(":"))
+        waits_row.Add(self.wait_limit, 0, wx.RIGHT, 16)
+        # #118: how long a chat on Remote Control stays online after each
+        # turn, so a message from claude.ai or the Claude app starts one.
+        # 0 keeps none online between turns. On the limit's row, as before
+        # the tabs, so Tab goes from one to the other. Named as the limit's
+        # box is.
+        waits_row.Add(wx.StaticText(page, label=ONLINE_HOURS_LABEL), 0,
+                      wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
+        self.online_hours = number_box(page, min=0, max=scheduled_waits.MAX_ONLINE_HOURS,
+                                       initial=speech.online_hours)
+        set_accessible_name(self.online_hours, ONLINE_HOURS_LABEL.replace("&", "").rstrip(":"))
+        waits_row.Add(self.online_hours, 0)
+        outer.Add(waits_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+
+        # #231: Claude Code gives newer models no task list unless asked.
+        self.task_list = self._wrapping_check_box(
+            page, "Let Claude &keep a task list in The Chat Place's sessions, as it does in "
+                  "the desktop app, so Tools, Tasks shows how far along it is "
+                  "(from the next turn)")
+        self.task_list.SetValue(speech.task_list)
+        outer.Add(self.task_list, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+
+        # Claude in Chrome (#319). Until it's changed here it follows whether
+        # Claude Code has found the extension, so only a change is kept.
+        self.chrome = self._wrapping_check_box(page, CHROME_SETTING_LABEL)
+        self._chrome_choice = speech.claude_in_chrome
+        self._initial_chrome = speech.chrome_on()
+        self.chrome.SetValue(self._initial_chrome)
+        outer.Add(self.chrome, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+
+        # Prompt suggestions (#474), off until turned on. Its label says
+        # when Claude Code isn't offering them to this account (#709).
+        offered = platform_paths.claude_offers_prompt_suggestions()
+        self.suggestions = self._wrapping_check_box(
+            page, SUGGESTIONS_SETTING_LABEL + (SUGGESTIONS_NOT_OFFERED if offered is False else ""))
+        self.suggestions.SetValue(speech.prompt_suggestions)
+        outer.Add(self.suggestions, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+        page.SetSizer(outer)
+
+    def _build_api_credits(self, page, speech):
+        """Chats on API credits (#658): how each send says so, the question
+        before a chat's first one, and each reply's cost."""
+        from .. import sound_events
+        outer = wx.BoxSizer(wx.VERTICAL)
+        self.api_notice = None
+        if sound_events.has_api_sent_sound():
+            # Only once Sounds has the API credits sound: until then
+            # every send on API credits is said.
+            row = wx.BoxSizer(wx.HORIZONTAL)
+            row.Add(wx.StaticText(page, label="On API credits, say each se&nd by:"), 0,
+                    wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
+            self.api_notice = wx.Choice(page, choices=[API_NOTICE_LABELS[n]
+                                                       for n in API_NOTICES])
+            set_accessible_name(self.api_notice, "On API credits, say each send by")
+            self.api_notice.SetSelection(API_NOTICES.index(speech.api_send_notice)
+                                         if speech.api_send_notice in API_NOTICES else 0)
+            row.Add(self.api_notice, 0)
+            outer.Add(row, 0, wx.LEFT | wx.RIGHT | wx.TOP, 10)
+        self.api_confirm = wx.CheckBox(
+            page, label="Ask &before the first API-credit message in each chat")
+        self.api_confirm.SetValue(speech.api_confirm_first)
+        outer.Add(self.api_confirm, 0, wx.ALL, 10)
+        self.api_cost = wx.CheckBox(page, label="Gi&ve the cost of each API-credit reply")
+        self.api_cost.SetValue(speech.api_say_cost)
+        outer.Add(self.api_cost, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+        page.SetSizer(outer)
+
+    def _build_updates(self, page, speech):
+        """Updates: the look for a newer release at start, and the note once
+        one is installed."""
+        outer = wx.BoxSizer(wx.VERTICAL)
+        # The look for a newer release a few seconds after starting (0.4.1).
+        # Off, only Help, Check for Updates looks: someone who went back to an
+        # older release isn't offered the newer one at every start.
+        self.check_updates = wx.CheckBox(
+            page, label="Check for up&dates when The Chat Place starts")
+        self.check_updates.SetValue(speech.check_updates_at_start)
+        outer.Add(self.check_updates, 0, wx.ALL, 10)
+
+        # #141: the dialog at the first start after an update.
+        self.update_notice = wx.CheckBox(
+            page, label="&Tell me when an update has been installed, with a link to what's new")
+        self.update_notice.SetValue(speech.update_installed_notice)
+        outer.Add(self.update_notice, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+        page.SetSizer(outer)
+
+    # -- moving between tabs -------------------------------------------------
+
+    def current_page(self) -> str:
+        """The key of the tab that's showing (``SETTINGS_PAGES``)."""
+        index = self.book.GetSelection()
+        return SETTINGS_PAGES[index][0] if 0 <= index < len(SETTINGS_PAGES) else ""
+
+    def _on_char_hook(self, event):
+        self._keyed = True
+        step = page_switch_step(event, self.book.GetPageCount(), self.platform)
+        if step is None:
+            if not self._tab_letter(event):
+                event.Skip()
+            return
+        kind, value = step
+        self.show_page(value if kind == "to" else self.book.GetSelection() + value)
+
+    def show_page(self, index: int):
+        """Show tab ``index`` (wrapping around) and go into it, to its first
+        setting, as a Windows property sheet's Ctrl+Tab does: a screen reader
+        says the page's name (a property page, ``make_property_page``) and
+        then the setting (#939's decision). On Windows, from the tab strip
+        itself the focus stays on the strip, which then says the new tab, as
+        Windows' does. dev-notes/settings-focus.md has the whole path."""
+        index %= self.book.GetPageCount()
+        # Windows only: on Linux a tab key pressed on the strip went into the
+        # page all the same (#939's Orca step; wxGTK's FindFocus doesn't
+        # report the strip), so there, as on a Mac, it always goes in.
+        on_strip = self.platform == "win32" and wx.Window.FindFocus() is self.book
+        page = self.book.GetPage(index)
+        first = self._first_control(page)
+        if self.book.GetSelection() != index:
+            if first is not None and not on_strip and self.platform != "darwin":
+                # wxMSW gives the new page the focus when it was in the old
+                # one, and a page gives it to the control it last had, which
+                # a screen reader said before the first setting. A page
+                # learns that control from this event, so it's told the
+                # first. GtkNotebook does the same from a record of its own,
+                # so there the focus is taken off first, and then it leaves
+                # the focus alone. A Mac's notebook moves none (with the
+                # event, CI's Mac then lost the focus altogether).
+                page.GetEventHandler().ProcessEvent(wx.ChildFocusEvent(first))
+                if self.platform.startswith("linux"):
+                    gtk_a11y.clear_focus(self)
+            self.book.SetSelection(index)
+        if on_strip:
+            return
+        self._focus(first or self.book)
+
+    def _tab_letter(self, event) -> bool:
+        """Alt and a tab's letter (``SETTINGS_TAB_LABELS``) goes to that tab
+        from any tab, as Ctrl+Tab does, into its page (#939's decision). No
+        setting on any tab has a tab's letter, so it always means the tab.
+        Settings' own letters are left to Windows' dialog keys and GTK, which
+        reach only the tab showing (tests/test_settings_focus.py measures
+        Windows'): they change a check box, put the focus in a label's box
+        with its text selected, and move between two controls with one
+        letter. A Mac has no access keys. True if it was a tab's letter."""
+        if self.platform == "darwin" or not event.AltDown() or event.ControlDown():
+            return False
+        code = event.GetKeyCode()
+        if not (0 < code < 128 and chr(code).isalnum()):
+            return False
+        letter = chr(code).lower()
+        for index, (key, _title) in enumerate(SETTINGS_PAGES):
+            if _label_key(SETTINGS_TAB_LABELS[key]) == letter:
+                self.show_page(index)
+                return True
+        return False
+
+    def _first_control(self, page):
+        """The first control on ``page`` a key could reach; failing that (a
+        Mac with keyboard access to controls off may count none), its first
+        shown, enabled control, so focus never stays on a hidden tab."""
+        if not page:
+            return None
+        shown = [child for child in page.GetChildren()
+                 if child.IsShown() and child.IsEnabled()]
+        for child in shown:
+            if child.CanAcceptFocusFromKeyboard():
+                return child
+        for child in shown:
+            if child.AcceptsFocus():
+                return child
+        return None
 
     def _open_retention_settings(self, _event):
         path = platform_paths.claude_home() / 'settings.json'
@@ -2533,6 +2836,7 @@ class SettingsDialog(wx.Dialog):
             self.rate_note.SetLabel("")
         else:
             self.rate_note.SetLabel("This engine uses its default rate.")
+        self.pages["speech"].Layout()
         self.Layout()
 
     def _marks_style(self) -> str:
@@ -2548,28 +2852,48 @@ class SettingsDialog(wx.Dialog):
             self._say(difftext.SYMBOLS_NOTE)
         self._marks_symbols = symbols
 
-    def _fit_scrolling(self, body, content):
-        """As tall as the settings need, up to the screen; past that they
-        scroll above OK and Cancel. As in QuestionDialog, the body's minimum
-        is the settings' height only while fitting. When they will scroll,
-        the wrapped check box labels are wrapped again short of the scroll
-        bar, so their ends aren't hidden under it."""
-        height = content.GetMinSize().height + self.GetSizer().GetMinSize().height
-        chrome = self.GetSize().height - self.GetClientSize().height
-        if height + chrome > screen_area(self).height:
-            narrower = (self.GetClientSize().width - 20 - _check_box_glyph(self)
-                        - wx.SystemSettings.GetMetric(wx.SYS_VSCROLL_X, self))
-            for box in (self.remote_control, self.task_list, self.chrome, self.suggestions,
-                        self.codex_enabled,
-                        self.copilot_enabled, self.agent_auto):
-                if box is None:
-                    continue
-                box.SetLabel(_wrapped(self, box.GetLabel().replace("\n", " "), narrower))
-        body.SetMinSize((-1, content.GetMinSize().height))
-        _fit_height(self)
-        body.SetMinSize((-1, -1))
+    def _fit_pages(self):
+        """As tall as the tallest tab needs, up to the screen; past that a tab
+        scrolls above OK and Cancel, and its wrapped check box labels are
+        wrapped again short of the scroll bar, so their ends aren't hidden
+        under it. As wide as the widest tab needs, too. As in QuestionDialog,
+        the tabs' minimum is their contents' only while fitting."""
+        def size_book():
+            needed = [page.GetSizer().GetMinSize() for page in self.pages.values()]
+            self.book.SetMinSize(wx.Size(max(size.width for size in needed) + self._frame.width,
+                                         max(size.height for size in needed)
+                                         + self._frame.height))
+        size_book()
+        _fit_width(self)
+        # A tab wider than the labels were wrapped for (a row of controls)
+        # widens the dialog: wrap them again to the room there is, or long
+        # ones stop short of the tab's edge (#939's review).
+        self.book.SetMinSize((-1, -1))
         self.Layout()
-        body.FitInside()
+        wider = (self.book.GetSize().width - self._frame.width - 20 - self._glyph)
+        if wider > self._wrap_width:
+            self._wrap_width = wider
+            for box in self._wrapped_boxes:
+                box.SetLabel(_wrapped(self, box.GetLabel().replace("\n", " "), wider))
+            for page in self.pages.values():
+                page.Layout()
+        size_book()  # again: the tallest tab may be shorter now, and _fit_height needs it
+        _fit_height(self)
+        self.book.SetMinSize((-1, -1))
+        self.Layout()
+        scroll_bar = wx.SystemSettings.GetMetric(wx.SYS_VSCROLL_X, self)
+        # The height a page gets, from the tabs' own size: before the dialog
+        # shows, GTK hasn't sized the pages themselves yet.
+        room = self.book.GetSize().height - self._frame.height
+        for page in self.pages.values():
+            page.Layout()
+            if page.GetSizer().GetMinSize().height > room:
+                for box in self._wrapped_boxes:
+                    if box.GetParent() is page:
+                        box.SetLabel(_wrapped(self, box.GetLabel().replace("\n", " "),
+                                              self._wrap_width - scroll_bar))
+                page.Layout()
+            page.FitInside()
 
     def _on_codex_choice(self, event):
         self._codex_changed = True
@@ -4052,6 +4376,10 @@ class ChatPermissionsDialog(wx.Dialog):
 
 
 OTHER = "Other"
+#: The answer to a question of check boxes left with none checked (#943).
+#: Claude Code documents no answer for that case (only labels joined with
+#: ", "), and an empty string reads as no answer, so it goes in words.
+NONE_CHECKED = "None of these"
 # How far each arrow key moves in a group of radio buttons (#121).
 RADIO_ARROW_STEPS = {wx.WXK_UP: -1, wx.WXK_LEFT: -1, wx.WXK_DOWN: 1, wx.WXK_RIGHT: 1}
 
@@ -4082,6 +4410,10 @@ class QuestionDialog(wx.Dialog):
         said = str(getattr(request, "said", "") or "") if said is None else str(said or "")
         lines = [f"{question.get('header') or f'Question {number}'}: {question['question']}"
                  for number, question in enumerate(self._questions, start=1)]
+        self._question_lines = lines
+        # The question a "Choose an answer" warning was about, whose options
+        # the next Tab from the Question box goes to (#946).
+        self._refused = None
         outer.Add(wx.StaticText(self, label="&Question:"), 0, wx.LEFT | wx.RIGHT | wx.TOP, 8)
         self.question_text = _read_only_text(
             self, "\n\n".join(part for part in (said.strip(), "\n".join(lines)) if part),
@@ -4136,6 +4468,9 @@ class QuestionDialog(wx.Dialog):
                                            style=0 if controls else wx.RB_GROUP)
                     other.SetValue(False)
                 other._hub_label = OTHER
+                # Known by this, not its label: Claude may offer an option
+                # called "Other" of its own.
+                other._hub_is_other = True
                 other.Bind(wx.EVT_SET_FOCUS, self._on_option_focus)
                 controls.append(other)
                 box.Add(other, 0, wx.ALL, 4)
@@ -4205,6 +4540,7 @@ class QuestionDialog(wx.Dialog):
         # text, as a permission request does (#415).
         self.Bind(wx.EVT_INIT_DIALOG, self._on_init_dialog)
         self.Bind(wx.EVT_CHAR_HOOK, self._on_char_hook)
+        self.question_text.Bind(wx.EVT_KILL_FOCUS, self._on_question_focus_lost)
 
     def tab_stops(self) -> list:
         """The dialog's Tab order: the question's text, then each question
@@ -4231,12 +4567,24 @@ class QuestionDialog(wx.Dialog):
 
     def _tab_from(self, focus, forward: bool) -> bool:
         """Move to the next (or previous) stop after ``focus``. False when
-        ``focus`` isn't one of the dialog's, so Tab goes on as usual."""
+        ``focus`` isn't one of the dialog's, so Tab goes on as usual. Once,
+        straight after "Choose an answer", Tab from the Question box goes to
+        that question's options instead (#946)."""
         stops = self.tab_stops()
         here = None
-        if focus in stops:
+        refused, self._refused = self._refused, None
+        if forward and refused is not None and focus is self.question_text:
+            # Just after "Choose an answer", Tab from the Question box goes to
+            # that question's options, not the first question's (#946): from
+            # the stop before them, so one that won't take focus is passed
+            # over as usual.
+            _kind, controls, other_text = self._controls[refused]
+            group = [s for s in stops if s in controls or s is other_text]
+            if group:
+                here = stops.index(group[0]) - 1
+        if here is None and focus in stops:
             here = stops.index(focus)
-        else:
+        elif here is None:
             for kind, controls, _other_text in self._controls:
                 if kind == "single" and focus in controls:
                     # An option of a group whose stop is another option.
@@ -4257,6 +4605,12 @@ class QuestionDialog(wx.Dialog):
             if wx.Window.FindFocus() is stop:
                 return True
         return False  # nothing took it: Tab goes on as the system has it
+
+    def _on_question_focus_lost(self, event):
+        # The Tab to a refused question's options (#946) is for Tab from
+        # here, straight after the warning: not once you've been elsewhere.
+        event.Skip()
+        self._refused = None
 
     def _on_init_dialog(self, event):
         event.Skip()
@@ -4316,30 +4670,89 @@ class QuestionDialog(wx.Dialog):
         self.EndModal(wx.ID_OK)
 
     def _on_send(self, _event):
-        for (_kind, _controls, other_text), question in zip(self._controls, self._questions):
-            if not self._answer_for(_controls, other_text):
-                wx.MessageBox(f"Choose an answer for: {question['question']}",
-                              self.GetTitle(), wx.OK | wx.ICON_WARNING, self)
-                (_controls[0] if _controls else other_text).SetFocus()
+        self._refused = None
+        for index, ((kind, controls, other_text), question) in enumerate(
+                zip(self._controls, self._questions)):
+            problem = self._problem_with(kind, controls, other_text, question["question"])
+            if problem:
+                message, focus = problem
+                if focus is None:
+                    # Not an option (#946): on Windows a radio button that
+                    # gets the focus is chosen, so the first option was
+                    # chosen for you and one more Enter sent it. The question
+                    # itself, its line in the Question box, with the caret
+                    # put there before the warning: Windows gives the focus
+                    # back as the warning closes, often to this box, and it
+                    # reads that line then. One Tab goes to its options.
+                    focus = self.question_text
+                    self._show_question(index)
+                wx.MessageBox(message, self.GetTitle(), wx.OK | wx.ICON_WARNING, self)
+                # Only if it isn't there already: focus given back to the
+                # box and then set there again was read twice by JAWS.
+                if wx.Window.FindFocus() is not focus:
+                    focus.SetFocus()
+                if focus is self.question_text:
+                    # After the warning: the box lost the focus to it, which
+                    # clears this (_on_question_focus_lost).
+                    self._refused = index
                 return
         self.EndModal(wx.ID_OK)
 
+    def _show_question(self, index: int):
+        """The Question box's caret to the start of question ``index``'s
+        line, so landing there reads that question (#946)."""
+        from ..aside import answer_start
+        box = self.question_text
+        position = answer_start(box.GetValue(), "\n".join(self._question_lines[index:]),
+                                box.GetLastPosition())
+        box.SetInsertionPoint(position)
+        box.ShowPosition(position)
+
+    @classmethod
+    def _problem_with(cls, kind, controls, other_text, question):
+        """(message, control to focus) when a question can't be sent as it
+        is, else None; the control is None for the question itself. Other
+        chosen with nothing typed is asked about, for both kinds (#943):
+        it's an answer begun and not finished, and focus goes to its box. A
+        question of check boxes may otherwise be left with none checked; one
+        of radio buttons needs a choice."""
+        other = next((c for c in controls if getattr(c, "_hub_is_other", False)), None)
+        if other is not None and other.GetValue() and not cls._typed(other_text):
+            undo = "uncheck Other" if kind == "multi" else "choose another answer"
+            return (f"Your Other answer is empty for: {question}\n\n"
+                    f"Type your answer, or {undo}.", other_text)
+        if not cls._answer_for(kind, controls, other_text):
+            return (f"Choose an answer for: {question}", None)
+        return None
+
     @staticmethod
-    def _answer_for(controls, other_text) -> str:
+    def _typed(other_text) -> str:
+        """What's typed in a question's own answer box. Claude's is tidied,
+        a line at a time: the lines typed with Shift+Enter stay lines.
+        Codex's goes as typed."""
+        if getattr(other_text, "_preserve_answer", False):
+            return other_text.GetValue() if other_text.GetValue().strip() else ""
+        return "\n".join(" ".join(line.split())
+                         for line in other_text.GetValue().splitlines()).strip()
+
+    @classmethod
+    def _answer_for(cls, kind, controls, other_text) -> str:
         chosen = []
         for control in controls:
             if not control.GetValue():
                 continue
-            if control._hub_label == OTHER:
-                # Claude's is tidied, a line at a time: the lines typed with
-                # Shift+Enter stay lines. Codex's goes as typed.
-                typed = (other_text.GetValue() if getattr(other_text, "_preserve_answer", False)
-                         else "\n".join(" ".join(line.split())
-                                        for line in other_text.GetValue().splitlines()).strip())
+            if getattr(control, "_hub_is_other", False):
+                typed = cls._typed(other_text)
                 if typed:
                     chosen.append(typed)
             else:
                 chosen.append(control._hub_label)
+        if (not chosen and kind == "multi"
+                and any(not getattr(c, "_hub_is_other", False) for c in controls)):
+            # Nothing checked is an answer to a question of check boxes
+            # (#943), and it goes in words, since an empty answer reads
+            # as no answer at all.
+            return NONE_CHECKED
         # Choices are joined with commas; an answer of several lines goes on
         # lines of its own, rather than starting after a comma (#591).
         joined = ""
@@ -4351,10 +4764,11 @@ class QuestionDialog(wx.Dialog):
 
     def answers(self):
         """{question text: answer} as Claude Code expects it; several
-        choices are joined with commas, and an answer of several lines
-        starts a line of its own."""
-        return {question[self._answer_key]: self._answer_for(controls, other_text)
-                for (_kind, controls, other_text), question
+        choices are joined with commas, an answer of several lines starts a
+        line of its own, and a question of check boxes with none checked is
+        answered NONE_CHECKED."""
+        return {question[self._answer_key]: self._answer_for(kind, controls, other_text)
+                for (kind, controls, other_text), question
                 in zip(self._controls, self._questions)}
 
 
@@ -5731,7 +6145,7 @@ class AgentConversationDialog(wx.Dialog):
         outer.Add(self.mode, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
         self.limit_label = wx.StaticText(body, label="Turn &limit (exchanges before it stops):")
         outer.Add(self.limit_label, 0, wx.LEFT | wx.TOP, 8)
-        self.limit = wx.SpinCtrl(body, min=1, max=MAX_TURN_LIMIT, initial=turn_limit)
+        self.limit = number_box(body, min=1, max=MAX_TURN_LIMIT, initial=turn_limit)
         set_accessible_name(self.limit, "Turn limit, in exchanges")
         outer.Add(self.limit, 0, wx.LEFT | wx.RIGHT, 8)
 
@@ -6175,6 +6589,14 @@ class PromptsDialog(wx.Dialog):
         self.EndModal(wx.ID_OK)
 
 
+#: How long after the last letter typed in a Lists filter its "No code blocks
+#: match." is said: long enough that it follows the typing (a screen reader's
+#: echo of the letter, and the next letter of a word), short enough to feel
+#: like the answer to it. The app's only other wait on typing is New
+#: Session's folder check, 300 ms, which says nothing.
+NO_MATCH_SAY_MS = 500
+
+
 class ListsPage(wx.Panel):
     """One kind in Tools, Lists (#279): a filter, the list, the selected item
     to read in full, and what can be done with it. The items come from
@@ -6187,6 +6609,10 @@ class ListsPage(wx.Panel):
         self.title = lists.TITLES[category]
         self.items = []
         self.shown = []
+        #: "No code blocks match." waiting to be said, or said already, for
+        #: the filter as it stands (``_typed``).
+        self._no_match_timer = None
+        self._no_match_said = False
         sizer = wx.BoxSizer(wx.VERTICAL)
         sizer.Add(wx.StaticText(self, label="&Filter:"), 0, wx.LEFT | wx.TOP, 8)
         self.filter = wx.TextCtrl(self, style=wx.TE_PROCESS_ENTER)
@@ -6234,7 +6660,8 @@ class ListsPage(wx.Panel):
             row.Add(button, 0, wx.LEFT if index else 0, 6)
         sizer.Add(row, 0, wx.ALIGN_RIGHT | wx.TOP | wx.LEFT | wx.RIGHT, 8)
         self.SetSizer(sizer)
-        self.filter.Bind(wx.EVT_TEXT, lambda e: self.apply_filter())
+        self.filter.Bind(wx.EVT_TEXT, lambda e: self._typed())
+        self.Bind(wx.EVT_WINDOW_DESTROY, self._on_destroy)
         self.filter.Bind(wx.EVT_TEXT_ENTER, lambda e: self.activate())
         self.filter.Bind(wx.EVT_KEY_DOWN, self._on_filter_key)
         self.list.Bind(wx.EVT_LISTBOX, lambda e: self.show_selected())
@@ -6275,6 +6702,52 @@ class ListsPage(wx.Panel):
         # VoiceOver's name for the list; JAWS and NVDA read the label.
         set_accessible_name(self.list, label)
         self.show_selected()
+
+    def no_match(self) -> bool:
+        """The filter leaves nothing of a kind that has something."""
+        return bool(self.items) and not self.shown
+
+    def _typed(self):
+        """The filter box changed. When that takes the list from some
+        matches to none, its one line ("No code blocks match.") is said too:
+        it's in the list, which you aren't in while you type, so nothing told
+        you the word found nothing until you went there (0.6.7 bld12's
+        acceptance test). Said once, after a pause in the typing so it
+        follows the letters rather than talking over them, and not again
+        while the list stays empty; nothing is said when matches come back."""
+        matched = not self.no_match()
+        self.apply_filter()
+        if not self.no_match():
+            self._forget_no_match()
+        elif matched or self._no_match_timer is not None:
+            # Still typing: the pause starts again.
+            self._stop_no_match_timer()
+            self._no_match_said = False
+            self._no_match_timer = wx.CallLater(NO_MATCH_SAY_MS, self._say_no_match)
+
+    def _say_no_match(self):
+        if not self:
+            return  # the dialog closed first
+        self._no_match_timer = None
+        # Not for a kind you've since left: its list isn't the one in view.
+        if self._no_match_said or not self.no_match() or self.owner.current() is not self:
+            return
+        self._no_match_said = True
+        self.owner.feedback(f"No {lists.NOUNS[self.category]} match.")
+
+    def _stop_no_match_timer(self):
+        timer, self._no_match_timer = self._no_match_timer, None
+        if timer is not None:
+            timer.Stop()
+
+    def _forget_no_match(self):
+        self._stop_no_match_timer()
+        self._no_match_said = False
+
+    def _on_destroy(self, event):
+        if event.GetEventObject() is self:
+            self._stop_no_match_timer()  # nothing said into a closed dialog
+        event.Skip()
 
     def selected(self):
         index = self.list.GetSelection()
@@ -6507,6 +6980,13 @@ class ListsDialog(wx.Dialog):
     def category(self) -> str:
         return self.current().category
 
+    def Destroy(self):
+        # A "No … match." still waiting to be said isn't said into a closed
+        # dialog: the window itself goes a moment later, at idle time.
+        for page in self.pages:
+            page._forget_no_match()
+        return super().Destroy()
+
     def current(self) -> ListsPage:
         return self.pages[self._index]
 
@@ -6593,36 +7073,18 @@ class ListsDialog(wx.Dialog):
     @staticmethod
     def _switch_step(event, platform=None):
         """("by", ±1) for the next or previous kind, ("to", n) for kind n,
-        or None. wx's ControlDown is Command on a Mac and Ctrl elsewhere.
-
-        Ctrl+Tab is Windows' tab key. On a Mac, Control+Tab is the system's
-        own "next group of controls" key, and a list takes it before the
-        dialog sees it, so it's left to macOS everywhere rather than working
-        only sometimes (tested with real keys, #280); Cmd+Shift+] and [ are
-        the Mac's tab keys."""
-        key = event.GetKeyCode()
-        command = event.ControlDown() and not event.AltDown()
-        if ((platform or sys.platform) != "darwin" and command and key == wx.WXK_TAB):
-            return ("by", -1 if event.ShiftDown() else 1)
-        if command and not event.ShiftDown() and key in (wx.WXK_PAGEDOWN, wx.WXK_PAGEUP):
-            return ("by", 1 if key == wx.WXK_PAGEDOWN else -1)
-        if command and event.ShiftDown() and key in (ord("]"), ord("}")):
-            return ("by", 1)
-        if command and event.ShiftDown() and key in (ord("["), ord("{")):
-            return ("by", -1)
-        # Ctrl+1 to Ctrl+8 jump to a kind on Windows. On a Mac, Cmd+1 to
-        # Cmd+4 are the main window's Go To keys, and the menu bar takes
-        # them before the dialog (real keys, #282), so none are used there.
-        if ((platform or sys.platform) != "darwin" and command and not event.ShiftDown()
-                and ord("1") <= key < ord("1") + len(lists.CATEGORY_IDS)):
-            return ("to", key - ord("1"))
-        return None
+        or None (``page_switch_step``): Ctrl+1 to Ctrl+8 go to a kind."""
+        return page_switch_step(event, len(lists.CATEGORY_IDS), platform)
 
 
 class FindResultsDialog(wx.Dialog):
     """Find in All Sessions' results (#109): what was searched, then each
     message found ("Build, Claude, yesterday 10:42: …the migration ran…").
-    Enter or Go to Message loads that session on that message."""
+    Enter or Go to Message loads that session on that message.
+
+    The first list on the one list control (``list_control``, #876): named
+    Results, its label, everywhere, with what was searched as its description
+    (#797), where the name used to carry it on a Mac and Linux."""
 
     def __init__(self, parent, results, now=None, app_name="The Chat Place"):
         super().__init__(parent, title=results.title(app_name),
@@ -6632,10 +7094,12 @@ class FindResultsDialog(wx.Dialog):
         self.chosen = None
         sizer = wx.BoxSizer(wx.VERTICAL)
         sizer.Add(wx.StaticText(self, label="&Results:"), 0, wx.LEFT | wx.TOP, 8)
-        self.list = wx.ListBox(self, style=wx.LB_SINGLE,
-                               choices=[m.row(now) for m in self._matches])
-        # The summary is the list's name, so it's heard on arriving.
-        set_accessible_name(self.list, f"Results. {results.summary()}")
+        self.results = AccessibleList(
+            self, ListState("Results", description=results.summary(), empty_text="No results"),
+            on_activate=lambda key: self.go())
+        #: The list box itself.
+        self.list = self.results.window
+        self.results.update([Row(i, m.row(now)) for i, m in enumerate(self._matches)])
         sizer.Add(self.list, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
         sizer.Add(wx.StaticText(self, label="&Searched:"), 0, wx.LEFT | wx.TOP, 8)
         self.summary = _read_only_text(self, results.summary(), "Searched", min_height=40)
@@ -6649,21 +7113,11 @@ class FindResultsDialog(wx.Dialog):
         self.SetSizer(sizer)
         self.SetEscapeId(wx.ID_CANCEL)
         self.go_btn.Bind(wx.EVT_BUTTON, lambda e: self.go())
-        self.list.Bind(wx.EVT_LISTBOX_DCLICK, lambda e: self.go())
-        self.list.Bind(wx.EVT_KEY_DOWN, self._on_list_key)
-        if self._matches:
-            self.list.SetSelection(0)
-        wx.CallAfter(lambda: self and self.list.SetFocus())
-
-    def _on_list_key(self, event):
-        if event.GetKeyCode() in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER):
-            self.go()
-            return
-        event.Skip()
+        wx.CallAfter(lambda: self and self.results.focus())
 
     def go(self):
-        index = self.list.GetSelection()
-        if 0 <= index < len(self._matches):
+        index = self.results.focused_key
+        if index is not None and 0 <= index < len(self._matches):
             self.chosen = self._matches[index]
             _end_modal(self, wx.ID_OK)
 
@@ -6701,7 +7155,7 @@ class BackupScheduleDialog(wx.Dialog):
 
         self.keep_label = wx.StaticText(self, label="Backups to &keep:")
         sizer.Add(self.keep_label, 0, wx.LEFT | wx.TOP, 8)
-        self.keep = wx.SpinCtrl(self, min=1, max=backup.MAX_KEEP, initial=schedule.keep)
+        self.keep = number_box(self, min=1, max=backup.MAX_KEEP, initial=schedule.keep)
         set_accessible_name(self.keep, "Backups to keep")
         sizer.Add(self.keep, 0, wx.LEFT | wx.RIGHT, 8)
 

@@ -40,8 +40,27 @@ KNOWN = {}
 def _problems(window) -> list:
     window.Layout()
     info = ui_probe.describe(window)
-    return [f"{c['class']} {c['label'] or c['name']!r}: {p}"
-            for c in info["controls"] for p in c["problems"]] + _panels_named_by_wx(window)
+    return ([f"{c['class']} {c['label'] or c['name']!r}: {p}"
+             for c in info["controls"] for p in c["problems"]] + _panels_named_by_wx(window)
+            + _number_boxes_framed_wrongly(window))
+
+
+def _number_boxes_framed_wrongly(window) -> list:
+    """Number boxes whose edit box isn't framed as a Windows dialog's is
+    (#118): JAWS read the end of a number again in one without the sunken
+    edge, and one with wx's border too has two frames. Every surface is
+    looked through, so a new number box can't be missed."""
+    from native_dialog import number_box_frame_problem
+    found = []
+    for child in window.GetChildren():
+        if child.IsTopLevel():
+            continue
+        if isinstance(child, wx.SpinCtrl):
+            problem = number_box_frame_problem(child.GetHandle())
+            if problem:
+                found.append(f"SpinCtrl {child.GetName()!r}: {problem}")
+        found += _number_boxes_framed_wrongly(child)
+    return found
 
 
 def _panels_named_by_wx(window) -> list:

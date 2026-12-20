@@ -40,6 +40,9 @@ import sys
 from pathlib import Path
 from typing import Iterable, List, Optional
 
+# Finding and running claude and codex, shared with Image Description Toolkit (#910).
+from theideaplace_appkit import cli_agents, codex_app_server
+
 APP_DIR_NAME = "TheChatPlace"
 
 
@@ -584,6 +587,68 @@ def spin_edit_lost_focus(spin_hwnd: int, new_focus_hwnd: int = 0) -> bool:
         return True
     except (OSError, AttributeError, ctypes.ArgumentError):
         return False
+
+
+def spin_edit_native_frame(spin_hwnd: int) -> int | None:
+    """Windows: give a number box's edit box the frame every edit box in a
+    Windows dialog has, the sunken edge (WS_EX_CLIENTEDGE) and no other (#118).
+    wx makes its number boxes' edit box without the edge, and JAWS loses track
+    of the highlighted text of an edit box made that way: Shift+Tab into one
+    whose number was longer than the last box's read the extra digits again,
+    a lone "0" after "10" (``a11y._spin_edit_like_a_dialogs``). A wx.SpinCtrl's
+    window is the up-down; its buddy is the edit box.
+
+    Returns how many pixels of the edit box's width the frame now takes that
+    it didn't before (0 if it had the frame already), or None if it couldn't
+    be done. The flat border wx asks for by default isn't one of these bits:
+    the edit box takes WS_BORDER out of its style as it's made and draws that
+    border itself from then on, so only making the box without it leaves it
+    out (``a11y.number_box``)."""
+    if sys.platform != "win32" or not spin_hwnd:
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    udm_getbuddy, gwl_style, gwl_exstyle = 0x046A, -16, -20
+    ws_border, ws_ex_clientedge, ws_ex_staticedge = 0x00800000, 0x0200, 0x00020000
+    # No move, size or change of order: only the frame is worked out again.
+    swp_frame_only = 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020
+    try:
+        user32 = ctypes.WinDLL("user32")
+        user32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM,
+                                        wintypes.LPARAM]
+        user32.SendMessageW.restype = ctypes.c_ssize_t
+        user32.GetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int]
+        user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
+        user32.SetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t]
+        user32.SetWindowLongPtrW.restype = ctypes.c_ssize_t
+        user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
+                                        ctypes.c_int, ctypes.c_int, wintypes.UINT]
+        user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+        user32.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+        buddy = user32.SendMessageW(spin_hwnd, udm_getbuddy, 0, 0)
+        if not buddy:
+            return None
+
+        def frame_width() -> int:
+            window, client = wintypes.RECT(), wintypes.RECT()
+            user32.GetWindowRect(buddy, ctypes.byref(window))
+            user32.GetClientRect(buddy, ctypes.byref(client))
+            return (window.right - window.left) - (client.right - client.left)
+
+        before = frame_width()
+        style = user32.GetWindowLongPtrW(buddy, gwl_style)
+        extended = user32.GetWindowLongPtrW(buddy, gwl_exstyle)
+        wanted = (extended | ws_ex_clientedge) & ~ws_ex_staticedge
+        if style & ws_border or extended != wanted:
+            user32.SetWindowLongPtrW(buddy, gwl_style, style & ~ws_border)
+            user32.SetWindowLongPtrW(buddy, gwl_exstyle, wanted)
+            user32.SetWindowPos(buddy, None, 0, 0, 0, 0, swp_frame_only)
+        if not user32.GetWindowLongPtrW(buddy, gwl_exstyle) & ws_ex_clientedge:
+            return None
+        return max(0, frame_width() - before)
+    except (OSError, AttributeError, ctypes.ArgumentError):
+        return None
 
 
 def show_silent_balloon(hwnd: int, title: str, text: str) -> bool:
@@ -1356,7 +1421,8 @@ def show_in_folder(path: Path) -> None:
 class ClaudeLookup:
     """Where ``claude`` is, or why it can't be used: ``reason`` in a sentence
     or two, short enough to be spoken, and ``install_help`` with the
-    commands, for Claude Code Sign-in's dialog."""
+    commands, for Claude Code Sign-in's dialog. The words for app-kit's
+    ``cli_agents.ClaudeLookup``, which says the same as data (#910)."""
 
     def __init__(self, path: Optional[str] = None, reason: str = "",
                  install_help: str = "") -> None:
@@ -1373,14 +1439,13 @@ class ClaudeLookup:
         return f"{self.reason} To install it, choose Tools, Sign In, Claude Code."
 
 
-_SCRIPT_SUFFIXES = (".cmd", ".bat", ".ps1")
+_SCRIPT_SUFFIXES = cli_agents.SCRIPT_SUFFIXES
 
 #: Claude Code's own install commands (https://code.claude.com/docs/en/setup),
 #: shown when it can't be found and run by Tools, Sign In, Claude Code.
-INSTALL_SH = "curl -fsSL https://claude.ai/install.sh | bash"
-INSTALL_PS1 = "irm https://claude.ai/install.ps1 | iex"
-INSTALL_CMD = ("curl -fsSL https://claude.ai/install.cmd -o install.cmd && install.cmd "
-               "&& del install.cmd")
+INSTALL_SH = cli_agents.INSTALL_SH
+INSTALL_PS1 = cli_agents.INSTALL_PS1
+INSTALL_CMD = cli_agents.INSTALL_CMD
 
 
 def claude_install_help() -> str:
@@ -1397,90 +1462,46 @@ def claude_install_help() -> str:
 
 
 def _native_candidates() -> List[Path]:
-    """Where the native ``claude`` is when it isn't on the PATH. An app
-    started from the Finder gets only /usr/bin:/bin:/usr/sbin:/sbin, so
-    on a Mac the Homebrew and npm folders are looked in by name; on Windows
-    a PATH change made by an installer reaches the app only after signing
-    out and in again; on Linux an app started from the desktop's menu gets
-    the session's PATH, without what the shell's profile adds."""
-    home = Path.home()
-    if sys.platform == "win32":
-        local = os.environ.get("LOCALAPPDATA") or str(home / "AppData" / "Local")
-        return [home / ".local" / "bin" / "claude.exe",
-                Path(local) / "Microsoft" / "WinGet" / "Links" / "claude.exe"]
-    if sys.platform == "darwin":
-        return [home / ".local" / "bin" / "claude",
-                Path("/opt/homebrew/bin/claude"), Path("/usr/local/bin/claude"),
-                home / ".npm-global" / "bin" / "claude"]
-    # Linux: the native installer's folder, which a desktop session's PATH
-    # often lacks (it's added by the shell's profile), then the usual others.
-    return [home / ".local" / "bin" / "claude", Path("/usr/local/bin/claude"),
-            home / ".npm-global" / "bin" / "claude",
-            Path("/home/linuxbrew/.linuxbrew/bin/claude"), Path("/usr/bin/claude")]
+    """Where the native ``claude`` is when it isn't on the PATH: app-kit's
+    list (the native installer's folder, WinGet's, Homebrew's and npm's)."""
+    return cli_agents.claude_native_candidates()
 
 
-#: What an npm shim runs: ``"%dp0%\node_modules\...\claude.exe"   %*``. Only a
-#: claude.exe: an old shim also names the node.exe that runs cli.js.
-_SHIM_TARGET = re.compile(r'"%~?dp0%?\\((?:[^"%]*?\\)?claude\.exe)"', re.IGNORECASE)
-
-
-def _native_behind_shim(script: str) -> Optional[str]:
-    """The native ``claude.exe`` an npm ``claude.cmd`` starts. Newer npm
-    installs of Claude Code put the same native program in node_modules, and
-    started directly it takes its arguments as they are, so it is as safe as
-    the native installer's."""
-    try:
-        text = Path(script).read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return None
-    match = _SHIM_TARGET.search(text)
-    if not match:
-        return None
-    exe = Path(script).parent / match.group(1).replace("\\", "/")
-    return str(exe) if exe.is_file() else None
-
-
-def _is_node_script(path: str) -> bool:
-    """An old npm install's ``claude``: a JavaScript file run by Node, which
-    an app started from the Finder can't find."""
-    try:
-        with open(path, "rb") as f:
-            first = f.read(128)
-    except OSError:
-        return False
-    return first.startswith(b"#!") and b"node" in first.split(b"\n", 1)[0]
+def _not_native_reason(refused: str, platform: Optional[str] = None) -> str:
+    """Why a ``claude`` that isn't the native program isn't used, for this
+    system. Refused everywhere, as a second guard: a wrapper could set an
+    API key or another endpoint after the app has removed them (#910)."""
+    if (platform or sys.platform) == "win32":
+        return ("The claude command on this computer isn't the native claude program (it may "
+                "be a script, such as an older npm install of Claude Code). The Chat Place "
+                "needs the native program, because Windows runs a script through cmd.exe, "
+                f"which would let a session title be read as a command. ({refused})")
+    return ("The claude command on this computer isn't the Claude Code program itself: it's a "
+            "script or wrapper, such as an older npm install of Claude Code or a version "
+            "manager's shim, or a program you can't run. So The Chat Place can't be sure what "
+            "it runs. Install Claude Code with its native installer, which puts the program "
+            f"itself in ~/.local/bin. ({refused})")
 
 
 def find_claude(which=None, native_candidates=None) -> ClaudeLookup:
-    """Find the native ``claude`` executable.
+    """Find the native ``claude`` executable, through app-kit's
+    ``cli_agents.find_claude`` (#910).
 
-    A ``claude.cmd`` / ``.bat`` (the npm install) is never run: Windows runs
-    those through cmd.exe, which re-parses the command line, so a session
-    title containing ``&`` or ``"`` could run a second command. The native
-    installer's ``claude.exe`` takes its arguments as they are, and so does the
-    native program a newer npm install's shim starts, which is used instead.
+    Only a native program is ever returned: a file with a Windows, Linux or
+    Mac program header that this user can run. A ``claude.cmd`` / ``.bat``
+    (the npm install) is never run: Windows runs those through cmd.exe,
+    which re-parses the command line, so a session title containing ``&``
+    or ``"`` could run a second command. The native program a newer npm
+    install's shim starts is used instead. A shell-script wrapper, a Node
+    script or an empty file isn't taken for claude either.
     """
-    import shutil
-
-    which = which or shutil.which
     if native_candidates is None:
         native_candidates = _native_candidates()
-    found = which("claude")
-    if found and not found.lower().endswith(_SCRIPT_SUFFIXES) and not _is_node_script(found):
-        return ClaudeLookup(found)
-    if found and found.lower().endswith(_SCRIPT_SUFFIXES):
-        native = _native_behind_shim(found)
-        if native:
-            return ClaudeLookup(native)
-    for candidate in native_candidates:
-        if Path(candidate).is_file() and not _is_node_script(str(candidate)):
-            return ClaudeLookup(str(candidate))
-    if found:
-        return ClaudeLookup(None, (
-            "The claude command on this computer is an older npm install of Claude Code, "
-            "which runs as a script. The Chat Place needs the native claude program, "
-            f"because a script would let a session title be read as a command. ({found})"),
-            claude_install_help())
+    found = cli_agents.find_claude(which, native_candidates)
+    if found.path:
+        return ClaudeLookup(found.path)
+    if found.reason == cli_agents.CLAUDE_IS_SCRIPT:
+        return ClaudeLookup(None, _not_native_reason(found.refused), claude_install_help())
     return ClaudeLookup(None, (
         "Claude Code isn't installed, or The Chat Place can't find it. The Claude desktop "
         "app's own copy isn't on the PATH and isn't meant for other programs."),
@@ -1654,195 +1675,13 @@ def start_claude_install(env: Optional[dict] = None):
                            "Installing Claude Code with its native installer.")
 
 
-CREATE_SUSPENDED = 0x00000004
-
-
-class ProcessTree:
-    """Lets a child process be killed together with everything it started.
-
-    On Windows the child goes into a Job Object with KILL_ON_JOB_CLOSE, so
-    terminating the job, closing it when the turn ends, or The Chat Place
-    exiting ends the whole tree: claude runs tools as child processes, and
-    killing only claude.exe would leave a long build or test run going. It
-    also means anything Claude started and left running ends with the turn.
-
-    The child is created suspended and only resumed once it is in the job, so
-    nothing it starts can escape the job in between. If the job can't be set
-    up the child is still resumed, and ``kill`` falls back to
-    ``taskkill /T /F``. Elsewhere the child gets its own process group.
-    """
-
-    def __init__(self) -> None:
-        self._job = None
-        self._pid: Optional[int] = None
-
-    @staticmethod
-    def popen_kwargs() -> dict:
-        if sys.platform == "win32":
-            return {"creationflags": hidden_window_flags() | CREATE_SUSPENDED}
-        return {"start_new_session": True}
-
-    def attach(self, process) -> None:
-        """Put a (suspended) child into the job, then let it run. Raises if a
-        real Windows child can't be resumed, after killing it, so a turn never
-        hangs on a process that was never started."""
-        self._pid = getattr(process, "pid", None)
-        handle = getattr(process, "_handle", None)
-        if sys.platform != "win32" or not isinstance(self._pid, int) or handle is None:
-            return
-        try:
-            self._job = _create_kill_on_close_job()
-            if self._job is not None and not _assign_to_job(self._job, int(handle)):
-                _close_handle(self._job)
-                self._job = None
-        except Exception:  # noqa: BLE001 - fall back to taskkill
-            self._job = None
-        if not _resume_process(int(handle)):
-            try:
-                process.kill()
-            except OSError:
-                pass
-            raise OSError("Couldn't start claude (it could not be resumed).")
-
-    def kill(self) -> None:
-        if self._pid is None:
-            return
-        if sys.platform == "win32":
-            if self._job is not None and _kernel32().TerminateJobObject(self._job, 1):
-                return
-            import subprocess
-
-            subprocess.run(["taskkill", "/T", "/F", "/PID", str(self._pid)],
-                           capture_output=True, creationflags=hidden_window_flags())
-            return
-        import signal
-
-        try:
-            os.killpg(self._pid, signal.SIGKILL)
-        except OSError:
-            pass
-
-    def members(self) -> frozenset:
-        """The processes running in this tree now, as far as can be told: the
-        job's on Windows, otherwise only the one started."""
-        own = frozenset() if self._pid is None else frozenset((self._pid,))
-        job = self._job
-        return own | _job_process_ids(job) if job is not None else own
-
-    def close(self) -> None:
-        """Close the job. KILL_ON_JOB_CLOSE ends anything still in it."""
-        if self._job is not None:
-            _close_handle(self._job)
-            self._job = None
-
-
-_K32 = None
-
-
-def _kernel32():
-    """kernel32 with argument and result types declared, so 64-bit handles
-    are passed whole instead of being truncated to C ints."""
-    global _K32
-    if _K32 is not None:
-        return _K32
-    import ctypes
-    from ctypes import wintypes
-
-    k = ctypes.WinDLL("kernel32", use_last_error=True)
-    k.CreateJobObjectW.argtypes = [wintypes.LPVOID, wintypes.LPCWSTR]
-    k.CreateJobObjectW.restype = wintypes.HANDLE
-    k.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int,
-                                          wintypes.LPVOID, wintypes.DWORD]
-    k.SetInformationJobObject.restype = wintypes.BOOL
-    k.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
-    k.AssignProcessToJobObject.restype = wintypes.BOOL
-    k.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
-    k.TerminateJobObject.restype = wintypes.BOOL
-    k.QueryInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID,
-                                            wintypes.DWORD, wintypes.LPVOID]
-    k.QueryInformationJobObject.restype = wintypes.BOOL
-    k.CloseHandle.argtypes = [wintypes.HANDLE]
-    k.CloseHandle.restype = wintypes.BOOL
-    _K32 = k
-    return k
-
-
-def _resume_process(handle: int) -> bool:
-    """Resume a process created with CREATE_SUSPENDED (its only thread)."""
-    import ctypes
-    from ctypes import wintypes
-
-    ntdll = ctypes.WinDLL("ntdll")
-    ntdll.NtResumeProcess.argtypes = [wintypes.HANDLE]
-    ntdll.NtResumeProcess.restype = ctypes.c_long
-    return ntdll.NtResumeProcess(handle) == 0
-
-
-def _create_kill_on_close_job():
-    import ctypes
-    from ctypes import wintypes
-
-    class IO_COUNTERS(ctypes.Structure):
-        _fields_ = [(n, ctypes.c_ulonglong) for n in (
-            "ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
-            "ReadTransferCount", "WriteTransferCount", "OtherTransferCount")]
-
-    class BASIC(ctypes.Structure):
-        _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64),
-                    ("PerJobUserTimeLimit", ctypes.c_int64),
-                    ("LimitFlags", wintypes.DWORD),
-                    ("MinimumWorkingSetSize", ctypes.c_size_t),
-                    ("MaximumWorkingSetSize", ctypes.c_size_t),
-                    ("ActiveProcessLimit", wintypes.DWORD),
-                    ("Affinity", ctypes.c_size_t),
-                    ("PriorityClass", wintypes.DWORD),
-                    ("SchedulingClass", wintypes.DWORD)]
-
-    class EXTENDED(ctypes.Structure):
-        _fields_ = [("BasicLimitInformation", BASIC), ("IoInfo", IO_COUNTERS),
-                    ("ProcessMemoryLimit", ctypes.c_size_t),
-                    ("JobMemoryLimit", ctypes.c_size_t),
-                    ("PeakProcessMemoryUsed", ctypes.c_size_t),
-                    ("PeakJobMemoryUsed", ctypes.c_size_t)]
-
-    k = _kernel32()
-    job = k.CreateJobObjectW(None, None)
-    if not job:
-        return None
-    info = EXTENDED()
-    info.BasicLimitInformation.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-    if not k.SetInformationJobObject(job, 9,  # JobObjectExtendedLimitInformation
-                                     ctypes.byref(info), ctypes.sizeof(info)):
-        _close_handle(job)
-        return None
-    return job
-
-
-def _job_process_ids(job, rooms=(1024, 65536)) -> frozenset:
-    """The process ids in a job (none if Windows won't say). A big build's
-    processes count too, so a list too small for them is tried once larger."""
-    import ctypes
-    from ctypes import wintypes
-
-    for room in rooms:
-        class PROCESS_ID_LIST(ctypes.Structure):
-            _fields_ = [("NumberOfAssignedProcesses", wintypes.DWORD),
-                        ("NumberOfProcessIdsInList", wintypes.DWORD),
-                        ("ProcessIdList", ctypes.c_size_t * room)]
-
-        found = PROCESS_ID_LIST()
-        if _kernel32().QueryInformationJobObject(job, 3, ctypes.byref(found),  # BasicProcessIdList
-                                                 ctypes.sizeof(found), None):
-            return frozenset(found.ProcessIdList[:found.NumberOfProcessIdsInList])
-    return frozenset()
-
-
-def _assign_to_job(job, process_handle: int) -> bool:
-    return bool(_kernel32().AssignProcessToJobObject(job, process_handle))
-
-
-def _close_handle(handle) -> None:
-    _kernel32().CloseHandle(handle)
+#: A child process killed together with everything it started: a
+#: kill-on-close job on Windows, a process group elsewhere. app-kit's
+#: ``cli_agents.ProcessTree`` (#910), reached from here so tests can replace it.
+#: ``close`` is final, and outside Windows it kills the group only while the
+#: child hasn't been reaped, so a reused process id is never signalled.
+CREATE_SUSPENDED = cli_agents.CREATE_SUSPENDED
+ProcessTree = cli_agents.ProcessTree
 
 
 def bring_window_forward(title_matches) -> bool:
@@ -1893,6 +1732,151 @@ def list_box_caret(hwnd: int):
     return user32.SendMessageW(hwnd, 0x019F, 0, 0)  # LB_GETCARETINDEX
 
 
+def notify_win_event(event: int, hwnd: int, object_id: int, child: int) -> None:
+    """Tell screen readers of a change to ``hwnd``'s part ``object_id``,
+    child ``child`` (NotifyWinEvent). Windows only; nothing elsewhere.
+    Called directly: a name change sent through wx.Accessible.NotifyEvent
+    never reached a WinEvent hook on CI (#876)."""
+    if sys.platform != "win32" or not hwnd:
+        return
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.WinDLL("user32")  # its own, so these types are no one else's
+    user32.NotifyWinEvent.restype = None
+    user32.NotifyWinEvent.argtypes = (wintypes.DWORD, wintypes.HWND, wintypes.LONG,
+                                      wintypes.LONG)
+    user32.NotifyWinEvent(event, hwnd, object_id, child)
+
+
+def list_box_item_rect(hwnd: int, index: int):
+    """Row ``index`` of Windows' list box ``hwnd`` as (left, top, right,
+    bottom) in the list's client coordinates (LB_GETITEMRECT), or None: a
+    row object's location (``ui.list_accessible``). Windows only."""
+    if sys.platform != "win32" or not hwnd:
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.WinDLL("user32")  # its own, so these types are no one else's
+    user32.SendMessageW.restype = ctypes.c_ssize_t
+    user32.SendMessageW.argtypes = (wintypes.HWND, wintypes.UINT, ctypes.c_size_t,
+                                    ctypes.c_void_p)
+    rect = wintypes.RECT()
+    if user32.SendMessageW(hwnd, 0x0198, index, ctypes.addressof(rect)) == -1:  # LB_GETITEMRECT
+        return None
+    return (rect.left, rect.top, rect.right, rect.bottom)
+
+
+#: Whether Windows' menu mode can be read (``in_menu_mode``, ``watch_menu_mode``).
+MENU_MODE_KNOWN = sys.platform == "win32"
+
+
+@functools.lru_cache(maxsize=1)
+def _menu_mode_api():
+    """user32 and kernel32 with the types the menu-mode calls need, and the
+    callback type, kept apart from ``ctypes.windll`` so no one else's types change."""
+    import ctypes
+    from ctypes import wintypes
+
+    class GuiThreadInfo(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("flags", wintypes.DWORD),
+                    ("hwndActive", wintypes.HWND), ("hwndFocus", wintypes.HWND),
+                    ("hwndCapture", wintypes.HWND), ("hwndMenuOwner", wintypes.HWND),
+                    ("hwndMoveSize", wintypes.HWND), ("hwndCaret", wintypes.HWND),
+                    ("rcCaret", wintypes.RECT)]
+
+    user32 = ctypes.WinDLL("user32")
+    kernel32 = ctypes.WinDLL("kernel32")
+    proc = ctypes.WINFUNCTYPE(None, wintypes.HANDLE, wintypes.DWORD, wintypes.HWND,
+                              wintypes.LONG, wintypes.LONG, wintypes.DWORD, wintypes.DWORD)
+    user32.SetWinEventHook.restype = wintypes.HANDLE
+    user32.SetWinEventHook.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.HMODULE, proc,
+                                       wintypes.DWORD, wintypes.DWORD, wintypes.DWORD]
+    user32.UnhookWinEvent.argtypes = [wintypes.HANDLE]
+    user32.GetAncestor.restype = wintypes.HWND
+    user32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+    user32.GetGUIThreadInfo.argtypes = [wintypes.DWORD, ctypes.POINTER(GuiThreadInfo)]
+    return user32, kernel32, proc, GuiThreadInfo
+
+
+def in_menu_mode() -> bool:
+    """This (the window's) thread is in Windows' menu mode: the menu bar or a
+    drop-down active (F10 with none open included), or a popup menu. False
+    off Windows."""
+    if not MENU_MODE_KNOWN:
+        return False
+    import ctypes
+    user32, kernel32, _proc, info_type = _menu_mode_api()
+    info = info_type()
+    info.cbSize = ctypes.sizeof(info)
+    if not user32.GetGUIThreadInfo(kernel32.GetCurrentThreadId(), ctypes.byref(info)):
+        return False
+    return bool(info.flags & (0x4 | 0x10))  # GUI_INMENUMODE | GUI_POPUPMENUMODE
+
+
+_menu_watchers: list = []
+_menu_hook = None
+_menu_proc = None
+
+
+def _menu_event(_hook, event, hwnd, _obj, _child, _thread, _time):
+    if event not in (0x4, 0x5):  # EVENT_SYSTEM_MENUSTART, MENUEND
+        return
+    on = event == 0x4 or in_menu_mode()
+    root = _menu_mode_api()[0].GetAncestor(hwnd, 2) if hwnd else None  # GA_ROOT
+    for watcher in list(_menu_watchers):
+        try:
+            watcher(on, root)
+        except Exception:  # noqa: BLE001 - an exception can't cross into Windows
+            pass
+
+
+def watch_menu_mode(callback) -> None:
+    """``callback(on, root_window)`` as a menu bar's menu mode starts and ends
+    in this process: EVENT_SYSTEM_MENUSTART and MENUEND, hooked out of
+    context, so they arrive as messages on the thread that hooked (the
+    window's; call this from it). The hook catches a menu mode too short for
+    a timer to see (F10 then Escape, quickly). Nothing off Windows."""
+    global _menu_hook, _menu_proc
+    if not MENU_MODE_KNOWN:
+        return
+    user32, _kernel32, proc_type, _info = _menu_mode_api()
+    _menu_watchers.append(callback)
+    if _menu_hook is None:
+        if _menu_proc is None:
+            _menu_proc = proc_type(_menu_event)  # one for the life of the process
+        _menu_hook = user32.SetWinEventHook(0x4, 0x5, None, _menu_proc, os.getpid(), 0,
+                                            0)  # WINEVENT_OUTOFCONTEXT
+
+
+def unwatch_menu_mode(callback) -> None:
+    """The end of ``watch_menu_mode``'s ``callback``; the hook goes with the last."""
+    global _menu_hook
+    if callback in _menu_watchers:
+        _menu_watchers.remove(callback)
+    if not _menu_watchers and _menu_hook:
+        _menu_mode_api()[0].UnhookWinEvent(_menu_hook)
+        _menu_hook = None
+        # _menu_proc is kept: an event Windows queued before the unhook may
+        # still be delivered, and must not call into freed memory.
+
+
+def window_enabled(hwnd: int) -> bool:
+    """Whether Windows has ``hwnd`` enabled. Windows' own dialogs (the file
+    picker) disable their owner without wx knowing, so wx's IsEnabled can say
+    True behind one (#933's review). True elsewhere, or with no window."""
+    if sys.platform != "win32" or not hwnd:
+        return True
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.windll.user32
+    user32.IsWindowEnabled.restype = wintypes.BOOL
+    user32.IsWindowEnabled.argtypes = (wintypes.HWND,)
+    return bool(user32.IsWindowEnabled(hwnd))
+
+
 def bring_last_popup_forward(hwnd: int) -> bool:
     """Bring forward ``hwnd``'s open dialog: the frontmost visible, enabled
     window it owns, directly or through another dialog, so the innermost of
@@ -1937,15 +1921,13 @@ def bring_last_popup_forward(hwnd: int) -> bool:
 
 @functools.lru_cache(maxsize=1)
 def _user32_for_dialogs():
-    """user32, with the argument types the two calls below need, kept apart
+    """user32, with the argument types the call below needs, kept apart
     from ``ctypes.windll.user32`` so other callers' types are left alone."""
     import ctypes
     from ctypes import wintypes
     user32 = ctypes.WinDLL("user32", use_last_error=True)
     user32.GetWindowLongW.restype = ctypes.c_long
     user32.GetWindowLongW.argtypes = (wintypes.HWND, ctypes.c_int)
-    user32.IsDialogMessageW.restype = wintypes.BOOL
-    user32.IsDialogMessageW.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.MSG))
     return user32
 
 
@@ -1961,35 +1943,6 @@ def has_default_button_look(hwnd: int) -> bool:
     except (OSError, AttributeError):
         return False
     return (style & bs_typemask) == bs_defpushbutton
-
-
-def press_access_key(container: int, focus: int, char: str, flags: int) -> bool:
-    """Alt+``char``, pressed with focus on the window ``focus``, handled by
-    Windows' dialog manager for the whole of ``container``, the panel holding
-    every control in the window: the control whose label has that access key
-    gets it, wherever it is in ``container``, and with none the key goes on
-    to the menu bar, as it does from a control directly in ``container``.
-    ``flags`` are the key's own (its scan code and the Alt bit). True if it was
-    handled there. Windows only; False elsewhere.
-
-    For a control in a panel inside ``container`` (the main window's reply
-    area): wx gives Alt keys to the dialog manager of the innermost panel, which
-    knows only that panel's labels, so Alt+L and Alt+M did nothing from there
-    (bld12's acceptance test)."""
-    if sys.platform != "win32" or not container or not focus or len(char) != 1:
-        return False
-    import ctypes
-    from ctypes import wintypes
-    wm_syschar = 0x0106
-    message = wintypes.MSG()
-    message.hWnd = focus
-    message.message = wm_syschar
-    message.wParam = ord(char)
-    message.lParam = flags
-    try:
-        return bool(_user32_for_dialogs().IsDialogMessageW(container, ctypes.byref(message)))
-    except (OSError, AttributeError, ctypes.ArgumentError):
-        return False
 
 
 #: How long a check waits for git. These run on the thread reading Copilot's
@@ -2143,11 +2096,7 @@ def git_has_submodules(folder: str) -> bool:
 
 def hidden_window_flags() -> int:
     """creationflags that keep a console window from flashing up on Windows."""
-    if sys.platform == "win32":
-        import subprocess
-
-        return subprocess.CREATE_NO_WINDOW
-    return 0
+    return cli_agents.hidden_window_flags()
 
 
 # -- thechatplace:// links (#144) --------------------------------------------------------
@@ -2333,36 +2282,11 @@ def backup_session_store(path: Path) -> Path:
     return Path(name)
 
 
-def _codex_npm_candidates(roots) -> List[Path]:
-    """Use upstream's native package layout without executing its JS shim.
-
-    https://github.com/openai/codex/blob/main/codex-cli/bin/codex.js
-    Both the older codex/codex and current bin/codex layouts are supported.
-    """
-    import platform
-
-    arm = platform.machine().lower() in ("arm64", "aarch64")
-    arch = "arm64" if arm else "x64"
-    cpu = "aarch64" if arm else "x86_64"
-    triple = cpu + ("-apple-darwin" if sys.platform == "darwin"
-                    else "-pc-windows-msvc" if sys.platform == "win32"
-                    else "-unknown-linux-musl")
-    name = "codex.exe" if sys.platform == "win32" else "codex"
-    package = "codex-" + sys.platform + "-" + arch
-    candidates = []
-    for root in roots:
-        scope = root / "@openai"
-        for vendor in (scope / "codex/vendor", scope / package / "vendor",
-                       scope / "codex/node_modules/@openai" / package / "vendor"):
-            candidates.extend(vendor / triple / folder / name for folder in ("bin", "codex"))
-    return candidates
-
-
 def codex_home() -> Path:
     """Codex's local profile, including a user's CODEX_HOME override. Only
     read, for What AI Knows About You (#305), so a relative or network
-    CODEX_HOME is taken as given; ``_codex_package_candidates`` refuses those
-    because it finds programs to run."""
+    CODEX_HOME is taken as given; app-kit's ``codex_native_candidates``
+    refuses those because it finds programs to run."""
     return Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
 
 
@@ -2372,116 +2296,25 @@ def agents_skills_dir() -> Path:
     return Path.home() / ".agents" / "skills"
 
 
-def _codex_package_candidates(home: Path, name: str):
-    """Codex's own installer packages under CODEX_HOME (#283).
-
-    https://github.com/openai/codex/blob/main/codex-rs/app-server-daemon/README.md
-    and scripts/install/install.ps1: the installer unpacks each release into a
-    staging folder, moves it into releases/, then retargets the ``current``
-    link. Only ``current`` is used, so a half-written release is never chosen
-    and no version sorting is needed. ``packages/standalone`` is the CLI
-    install (``bin/`` layout, or the older flat one); ``app-server-daemon`` is
-    the daemon-only install with no command on PATH. ``.sandbox-bin`` is a
-    sandbox helper copy and is deliberately not a candidate.
-    """
-    configured = os.environ.get("CODEX_HOME")
-    # A relative or network (UNC) CODEX_HOME falls back to the default, as
-    # codex_rule_inventory refuses network paths: never launch from a share.
-    usable = (configured and os.path.isabs(configured)
-              and not configured.startswith(("//", "\\\\")))
-    root = (Path(configured) if usable else home / ".codex") / "packages"
-    standalone = [root / "standalone/current/bin" / name,
-                  root / "standalone/current" / name]
-    return standalone, [root / "app-server-daemon/current/bin" / name]
-
-
 def codex_native_candidates() -> List[Path]:
-    """Native install locations, also available to Finder launches (#277)."""
-    home = Path.home()
-    if sys.platform == "darwin":
-        bundled = Path("Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex")
-        standalone, daemon = _codex_package_candidates(home, "codex")
-        return ([Path("/opt/homebrew/bin/codex"), Path("/usr/local/bin/codex"),
-                 home / ".local/bin/codex", home / ".npm-global/bin/codex"] + standalone
-                + [Path("/Applications/ChatGPT.app") / bundled,
-                   home / "Applications/ChatGPT.app" / bundled] + _codex_npm_candidates([
-                       Path("/opt/homebrew/lib/node_modules"), Path("/usr/local/lib/node_modules"),
-                       home / ".npm-global/lib/node_modules"]) + daemon)
-    if sys.platform == "win32":
-        local = Path(os.environ.get("LOCALAPPDATA") or home / "AppData/Local")
-        roaming = Path(os.environ.get("APPDATA") or home / "AppData/Roaming")
-        standalone, daemon = _codex_package_candidates(home, "codex.exe")
-        candidates = [home / ".local/bin/codex.exe",
-                      local / "Microsoft/WinGet/Links/codex.exe",
-                      local / "Programs/OpenAI/Codex/bin/codex.exe"] + standalone
-        # The Store app relocates its bundled CLI outside WindowsApps. Inspect
-        # only direct build folders, never recursively traverse app data.
-        cache = local / "OpenAI/Codex/bin"
-        try:
-            builds = sorted((p for p in cache.iterdir() if p.is_dir()
-                             and not p.name.startswith(".")),
-                            key=lambda p: p.stat().st_mtime_ns, reverse=True)[:64]
-            candidates.extend(p / "codex.exe" for p in builds)
-        except OSError:
-            pass
-        # The app can leave an older top-level executable beside its current,
-        # hash-named build. Prefer the newest managed build (#301); an old CLI
-        # may no longer understand the config written by the current app.
-        candidates.append(cache / "codex.exe")
-        return candidates + _codex_npm_candidates([roaming / "npm/node_modules"]) + daemon
-    # Linux: an app started from the desktop's menu gets the session's PATH,
-    # without what the shell's profile adds (~/.local/bin, nvm's Node).
-    standalone, daemon = _codex_package_candidates(home, "codex")
-    return ([home / ".local/bin/codex", Path("/usr/local/bin/codex"),
-             home / ".npm-global/bin/codex", Path("/home/linuxbrew/.linuxbrew/bin/codex"),
-             Path("/usr/bin/codex")] + standalone
-            + _codex_npm_candidates([
-                Path("/usr/local/lib/node_modules"), Path("/usr/lib/node_modules"),
-                home / ".npm-global/lib/node_modules",
-                Path("/home/linuxbrew/.linuxbrew/lib/node_modules"), *_nvm_node_modules(home)])
-            + daemon)
-
-
-def _nvm_node_modules(home: Path) -> List[Path]:
-    """The global node_modules of each Node that nvm installed, newest
-    first: where ``npm install -g`` puts packages on most Linux setups."""
-    versions = home / ".nvm/versions/node"
-    try:
-        folders = [p for p in versions.iterdir() if p.is_dir() and p.name.startswith("v")]
-    except OSError:
-        return []
-    folders.sort(key=lambda p: [int(n) if n.isdigit() else 0
-                                for n in p.name[1:].split(".")], reverse=True)
-    return [p / "lib/node_modules" for p in folders[:16]]
+    """Native install locations, also available to Finder launches (#277):
+    app-kit's list (#910)."""
+    return cli_agents.codex_native_candidates()
 
 
 def find_codex(which=None, native_candidates=None) -> Optional[str]:
-    """Find a native CLI, including ChatGPT's bundle; never run shell shims."""
-    import shutil
-
-    found = (which or shutil.which)("codex")
+    """Find a native CLI, including ChatGPT's bundle; never run shell shims
+    (app-kit's ``cli_agents.find_codex``, #910)."""
     if native_candidates is None:
         native_candidates = codex_native_candidates()
-    for candidate in ([found] if found else []) + list(native_candidates):
-        if _native_codex(str(candidate)):
-            return str(candidate)
-    return None
+    return cli_agents.find_codex(which, native_candidates)
 
 
 def _native_codex(path: str) -> bool:
-    if path.lower().endswith(_SCRIPT_SUFFIXES):
-        return False
-    try:
-        with open(path, "rb") as stream:
-            header = stream.read(4)
-        native = (header.startswith(b"MZ") or header == b"\x7fELF"
-                  or header in (b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe",
-                                b"\xfe\xed\xfa\xcf", b"\xcf\xfa\xed\xfe",
-                                b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca",
-                                b"\xca\xfe\xba\xbf", b"\xbf\xba\xfe\xca"))
-        return native and os.access(path, os.X_OK)
-    except OSError:
-        return False
+    """Whether ``path`` is a native program this user can run, never a
+    script (app-kit's ``cli_agents.is_native_program``). Used for Codex and
+    Copilot alike."""
+    return cli_agents.is_native_program(str(path))
 
 
 def codex_downgrades_workspace_write() -> bool:
@@ -2594,100 +2427,64 @@ def _linux_drives_folder(root: Path) -> bool:
     return root == Path("/mnt")
 
 
-class CodexServerProcess:
-    """Own the app-server process and its pipes, including forced cleanup."""
-    def __init__(self, process, tree):
-        import threading
+#: The app-server process and its pipes, with forced cleanup: app-kit's
+#: ``codex_app_server.CodexServerProcess`` (#910). ``close`` always finishes
+#: cleanup (the tree, both pipes, a wait for the reader thread) and then
+#: raises the first failure, which may be a TimeoutExpired from the fallback
+#: kill's wait, so every caller catches it; ``_attached`` does for the starts.
+CodexServerProcess = codex_app_server.CodexServerProcess
 
-        self.process, self.tree = process, tree
-        self.stdin, self.stdout = process.stdin, process.stdout
-        self._lock = threading.Lock()
-        self._closed = False
-
-    def close(self):
-        import errno
-        import subprocess
-
-        with self._lock:
-            if self._closed:
-                return
-            self._closed = True
-            # Kill the process group even if the parent has already exited;
-            # descendants must not keep pipe readers or the app alive.
-            try:
-                self.tree.kill()
-                self.process.wait(timeout=5)
-            except (OSError, subprocess.TimeoutExpired):
-                self.process.kill()
-                self.process.wait(timeout=5)
-            finally:
-                failure = None
-                try:
-                    self.tree.close()
-                except Exception as exc:
-                    failure = exc
-                for stream in (self.stdin, self.stdout):
-                    if stream is not None:
-                        try:
-                            stream.close()
-                        except OSError as exc:
-                            # Killing a child during a buffered handshake write
-                            # makes stdin's final flush fail. It is already
-                            # closed; still close stdout instead of leaking it.
-                            # Windows may report EINVAL for the same closed
-                            # pipe (CPython bpo-35754). Require completed cleanup
-                            # before treating either final flush as harmless.
-                            expected_flush = (stream is self.stdin and stream.closed
-                                              and self.process.poll() is not None
-                                              and (isinstance(exc, BrokenPipeError)
-                                                   or (sys.platform == "win32" and exc.errno == errno.EINVAL)))
-                            if not expected_flush and failure is None:
-                                failure = exc
-                        except Exception as exc:
-                            if failure is None:
-                                failure = exc
-                if failure is not None:
-                    raise failure
-
-
-CODEX_BILLING_VARS = frozenset({
-    "CODEX_API_KEY", "CODEX_BASE_URL", "CODEX_CHATGPT_BASE_URL",
-    "CODEX_AUTH_TOKEN", "CHATGPT_BASE_URL", "AZURE_API_KEY",
-})
+#: Would move Codex off the ChatGPT sign-in or to another endpoint.
+CODEX_BILLING_VARS = cli_agents.CODEX_BILLING_VARS
+#: Whole families removed for Codex too: every OpenAI and Azure OpenAI setting.
+CODEX_BILLING_PREFIXES = cli_agents.CODEX_BILLING_PREFIXES
 
 
 def codex_child_environment(environ=None) -> dict:
-    """Keep ChatGPT sign-in while dropping inherited billing/endpoint overrides.
+    """Keep ChatGPT sign-in while dropping inherited billing/endpoint overrides
+    (app-kit's ``cli_agents.codex_child_environment``, #910).
 
-    Match case-insensitively because Windows environment names are insensitive.
-    Preserve PATH, HOME and CODEX_HOME so the native CLI can find its login
-    (#184) (#171). Configured providers still need validation before inference.
+    Matched case-insensitively because Windows environment names are
+    insensitive. PATH, HOME and CODEX_HOME are kept so the native CLI can find
+    its login (#184) (#171). Configured providers still need validation before
+    inference.
     """
-    source = os.environ if environ is None else environ
-    return {key: value for key, value in source.items()
-            if key.upper() not in CODEX_BILLING_VARS
-            and not key.upper().startswith(("OPENAI_", "AZURE_OPENAI_"))}
+    return cli_agents.codex_child_environment(environ)
+
+
+def _attached(tree, process, owned: CodexServerProcess) -> CodexServerProcess:
+    """Let a server child run in its tree, or end it: if it can't be put in
+    the tree, it's closed and the attach failure is raised, never a failure
+    of that cleanup (a TimeoutExpired from the fallback kill's wait, #910)."""
+    try:
+        tree.attach(process)
+    except BaseException:
+        try:
+            owned.close()
+        except Exception:  # noqa: BLE001 - the attach failure is the one to report
+            pass
+        raise
+    return owned
 
 
 def start_codex_server(executable: Optional[str] = None) -> CodexServerProcess:
-    """Start stdio without a shell, in the existing kill-on-close tree."""
+    """Start stdio without a shell, in the existing kill-on-close tree.
+
+    app-kit's ``codex_app_server.start_app_server``, built here from this
+    module's names so tests can replace the tree or the native check, and
+    so the message says what to do."""
     import subprocess
 
     executable = executable or find_codex()
     if not executable or not _native_codex(executable):
         raise OSError("Install the Codex app or CLI, then restart.")
     tree = ProcessTree()
-    process = subprocess.Popen([executable, "app-server", "--listen", "stdio://"],
+    process = subprocess.Popen([executable, *codex_app_server.APP_SERVER_ARGUMENTS],
                                env=codex_child_environment(),
                                stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.DEVNULL, **tree.popen_kwargs())
     owned = CodexServerProcess(process, tree)
-    try:
-        tree.attach(process)
-    except Exception:
-        owned.close()
-        raise
-    return owned
+    return _attached(tree, process, owned)
 
 
 def codex_api_home() -> Path:
@@ -2731,12 +2528,7 @@ def start_codex_api_server(executable=None, *, home=None) -> CodexServerProcess:
         tree.close()
         raise
     owned = CodexServerProcess(process, tree)
-    try:
-        tree.attach(process)
-    except BaseException:
-        owned.close()
-        raise
-    return owned
+    return _attached(tree, process, owned)
 
 
 # ---------------------------------------------------------------------------
@@ -2881,12 +2673,7 @@ def start_copilot_acp(executable: Optional[str] = None,
                                stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.DEVNULL, **tree.popen_kwargs())
     owned = CodexServerProcess(process, tree)
-    try:
-        tree.attach(process)
-    except Exception:
-        owned.close()
-        raise
-    return owned
+    return _attached(tree, process, owned)
 
 
 def start_copilot_sdk(executable: Optional[str] = None) -> CodexServerProcess:
@@ -2903,12 +2690,7 @@ def start_copilot_sdk(executable: Optional[str] = None) -> CodexServerProcess:
         env=copilot_child_environment(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL, **tree.popen_kwargs())
     owned = CodexServerProcess(process, tree)
-    try:
-        tree.attach(process)
-    except Exception:
-        owned.close()
-        raise
-    return owned
+    return _attached(tree, process, owned)
 
 
 # -- Linux desktop entry -------------------------------------------------------------------
@@ -3024,12 +2806,7 @@ def start_codex_archive_server(profile: Path, executable=None) -> CodexServerPro
         tree.close()
         raise
     owned = CodexServerProcess(process, tree)
-    try:
-        tree.attach(process)
-    except BaseException:
-        owned.close()
-        raise
-    return owned
+    return _attached(tree, process, owned)
 
 
 # Secrets: the scheduled-backup passphrase (#442) and the Claude API key (#658)

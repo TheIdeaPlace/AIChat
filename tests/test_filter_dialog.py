@@ -75,7 +75,7 @@ def test_choices_change_the_count_and_the_filter(dialog):
     for index in range(len(status.items)):
         status.check(index, False)
     dialog._update_count()
-    assert dialog.count.GetValue() == "Shows 0 chats: nothing ticked under Status."
+    assert dialog.count.GetValue() == "Shows 0 chats: nothing checked under Status."
 
 
 def test_reset_puts_every_list_back_and_says_so(dialog):
