@@ -22,6 +22,8 @@ shipped.
 | [peer-messages.md](peer-messages.md): the shapes a message from another Claude session takes in the transcript and on `claude -p`'s output, what was seen with Claude Code 2.1.333, and what hasn't been captured | #123, #891, #906 |
 | [sound-design.md](sound-design.md): the rules for The Chat Place's sounds, the families, and every event's sound and notes | #250 |
 | [speech-routing.md](speech-routing.md): how The Chat Place chooses what speaks, why NVDA users hear a Windows voice, and the options for fixing it | #98 |
+| [main-window-access-keys.md](main-window-access-keys.md): every Alt key in the main window in each state, the rules for labels, check boxes, buttons and hidden targets, the status bar, and the plan | #795, #830, #812 |
+| [list-control.md](list-control.md): the one list control: why, the requirements and accessibility contract, the prototype's measurements under JAWS, NVDA, VoiceOver and Orca, the owner's decisions, and the plan for moving every list, one pull request each | #876 |
 | [linux-port.md](linux-port.md): Linux and Orca: naming controls through ATK, reading message rows, which way announcements reach Orca, the formatted page, and what the AppImage keeps of the system's libraries | Linux port |
 
 - [Provider integration review slices](provider-integration-slices.md): release scope, layer boundaries and review gates (#184, #171, #225).
@@ -44,3 +46,4 @@ shipped.
 - [Approval noise post-mortem](approval-noise-postmortem.md): how automatic approval review buried the chat, the cross-project changes (#566), and the fix (#564).
 
 - [Model information in New Session](model-information.md): sources, discovery boundaries and acceptance criteria.
+- [Settings' focus](settings-focus.md): the one design for where focus starts and where the tab keys take it in Settings, with the path on each platform (#939).

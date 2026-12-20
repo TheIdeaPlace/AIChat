@@ -284,10 +284,18 @@ def test_child_environment_strips_session_and_billing_vars_only():
 # -- finding claude ----------------------------------------------------------------------
 
 
+def _native(path: Path) -> Path:
+    """A file with a Windows program's header that this user may run."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"MZ\x90\x00")
+    path.chmod(0o755)
+    return path
+
+
 def test_find_claude_prefers_native_exe(tmp_path):
-    lookup = platform_paths.find_claude(which=lambda n: "C:\\x\\claude.exe",
-                                        native_candidates=[])
-    assert lookup.path == "C:\\x\\claude.exe"
+    exe = _native(tmp_path / "x" / "claude.exe")
+    lookup = platform_paths.find_claude(which=lambda n: str(exe), native_candidates=[])
+    assert lookup.path == str(exe)
 
 
 @pytest.mark.parametrize("script", ["C:\\npm\\claude.CMD", "C:\\npm\\claude.bat",
@@ -295,10 +303,39 @@ def test_find_claude_prefers_native_exe(tmp_path):
 def test_find_claude_refuses_scripts(script, tmp_path):
     lookup = platform_paths.find_claude(which=lambda n: script, native_candidates=[])
     assert lookup.path is None and "native" in lookup.problem
-    native = tmp_path / "claude.exe"
-    native.write_bytes(b"")
+    native = _native(tmp_path / "claude.exe")
     lookup = platform_paths.find_claude(which=lambda n: script, native_candidates=[native])
     assert lookup.path == str(native)
+
+
+@pytest.mark.parametrize("content", [b"#!/bin/sh\nexec /opt/claude/claude \"$@\"\n", b"",
+                                     b"not a program"])
+def test_find_claude_never_takes_a_wrapper_or_an_empty_file_for_claude(content, tmp_path):
+    """#910's second bug: any file that wasn't a .cmd, .bat, .ps1 or Node
+    script was taken for claude, a shell-script wrapper or an empty file
+    included. Only a native program is, now (app-kit's find_claude)."""
+    wrapper = tmp_path / "bin" / "claude"
+    wrapper.parent.mkdir()
+    wrapper.write_bytes(content)
+    wrapper.chmod(0o755)
+    lookup = platform_paths.find_claude(which=lambda n: str(wrapper), native_candidates=[])
+    assert lookup.path is None and "script" in lookup.problem and str(wrapper) in lookup.problem
+    assert "claude.ai/install" in lookup.install_help
+    # Nor is one off the PATH, where an installer might have put claude.
+    lookup = platform_paths.find_claude(which=lambda n: None, native_candidates=[wrapper])
+    assert lookup.path is None and "isn't installed" in lookup.problem
+    native = _native(tmp_path / "native" / "claude")
+    lookup = platform_paths.find_claude(which=lambda n: str(wrapper),
+                                        native_candidates=[wrapper, native])
+    assert lookup.path == str(native)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no execute permission")
+def test_find_claude_refuses_a_program_this_user_cant_run(tmp_path):
+    exe = _native(tmp_path / "claude")
+    exe.chmod(0o644)
+    lookup = platform_paths.find_claude(which=lambda n: str(exe), native_candidates=[exe])
+    assert lookup.path is None
 
 
 def test_find_claude_missing():
@@ -315,9 +352,7 @@ def test_find_claude_uses_the_native_program_behind_an_npm_shim(tmp_path):
     """A newer npm install's claude.cmd starts the native claude.exe, which
     is used directly, never through cmd.exe."""
     npm = tmp_path / "npm"
-    exe = npm / "node_modules" / "@anthropic-ai" / "claude-code" / "bin" / "claude.exe"
-    exe.parent.mkdir(parents=True)
-    exe.write_bytes(b"")
+    exe = _native(npm / "node_modules" / "@anthropic-ai" / "claude-code" / "bin" / "claude.exe")
     shim = npm / "claude.cmd"
     shim.write_text("@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n"
                     ":start\r\nSETLOCAL\r\nCALL :find_dp0\r\n"
@@ -347,6 +382,7 @@ def test_find_claude_refuses_a_node_script(tmp_path):
     script.write_text("#!/usr/bin/env node\nrequire('./cli.js')\n")
     native = tmp_path / "native-claude"
     native.write_bytes(b"\xcf\xfa\xed\xfe")
+    native.chmod(0o755)
     lookup = platform_paths.find_claude(which=lambda n: str(script), native_candidates=[])
     assert lookup.path is None and "older npm install" in lookup.problem
     lookup = platform_paths.find_claude(which=lambda n: str(script),
@@ -655,6 +691,77 @@ def test_runner_reports_exit_without_result(tmp_path):
     assert [e.kind for e in events] == ["failed"]
     assert "exit code 1" in events[0].text and "not logged in" in events[0].text
     assert not runner.session_started
+    # Claude Code ending by itself isn't a Stop (#915): never marked stopped.
+    assert not cli.is_stopped(events[0])
+
+
+def test_a_refusal_is_never_marked_as_a_stop(tmp_path):
+    # #915: a turn the runner ends for you (here an API key that would be
+    # billed) still fails, unmarked, so the window says it failed.
+    process = FakeProcess([
+        ev(type="system", subtype="init", session_id="s1", apiKeySource="ANTHROPIC_API_KEY"),
+        ev(type="result", subtype="success", result="billed!"),
+    ])
+    _runner, events, _ = run_turn(process, tmp_path)
+    assert events[-1].kind == "failed" and not cli.is_stopped(events[-1])
+
+
+def test_a_reply_already_in_the_pipe_when_stop_comes_finishes_unmarked(tmp_path):
+    # Stop racing the turn's natural end (#915): the result was already
+    # written when Stop came, so the turn finished with its reply, and
+    # that's how it ends, not as stopped.
+    process = FakeProcess([
+        ev(type="system", subtype="init", session_id="s1", apiKeySource="none"),
+        ev(type="assistant", message={"content": [{"type": "text", "text": "pong"}]}),
+        ev(type="result", subtype="success", result="pong", session_id="s1"),
+    ])
+    events = []
+    done = threading.Event()
+    holder = {}
+
+    def on_event(event):
+        events.append(event)
+        if event.kind == "text":
+            holder["runner"].cancel()  # Stop, as the reply arrives
+        if event.kind in ("finished", "failed"):
+            done.set()
+    runner = TurnRunner(["claude", "-p"], str(tmp_path), "hi", on_event,
+                        popen=lambda *a, **k: process, env={"PATH": "x"})
+    holder["runner"] = runner
+    runner.start()
+    assert done.wait(5)
+    runner.join(5)
+    assert runner.cancelled
+    assert events[-1].kind == "finished" and events[-1].text == "pong"
+    assert not cli.is_stopped(events[-1])
+
+
+def test_the_interrupts_own_error_result_is_a_stop(tmp_path):
+    # Stop's interrupt brings an error_during_execution result: that's the
+    # Stop, so it's marked stopped, not a failure (#658, #915).
+    process = FakeProcess([
+        ev(type="system", subtype="init", session_id="s1", apiKeySource="none"),
+        ev(type="assistant", message={"content": [{"type": "text", "text": "half"}]}),
+        ev(type="result", subtype="error_during_execution", is_error=True, result="",
+           session_id="s1"),
+    ])
+    events = []
+    done = threading.Event()
+    holder = {}
+
+    def on_event(event):
+        events.append(event)
+        if event.kind == "text":
+            holder["runner"].cancel()
+        if event.kind in ("finished", "failed"):
+            done.set()
+    runner = TurnRunner(["claude", "-p"], str(tmp_path), "hi", on_event,
+                        popen=lambda *a, **k: process, env={"PATH": "x"})
+    holder["runner"] = runner
+    runner.start()
+    assert done.wait(5)
+    runner.join(5)
+    assert events[-1].kind == "failed" and cli.is_stopped(events[-1])
 
 
 def test_runner_missing_folder(tmp_path):
@@ -707,6 +814,7 @@ def test_cancel_during_popen_kills_at_once(tmp_path):
     assert done.wait(5)
     assert process.killed
     assert events[-1].kind == "failed" and events[-1].text == "Stopped."
+    assert cli.is_stopped(events[-1])  # the Stop you asked for (#915)
 
 
 def test_cancel_before_start_never_launches(tmp_path):
@@ -718,7 +826,7 @@ def test_cancel_before_start_never_launches(tmp_path):
     runner.cancel()
     runner.start()
     assert done.wait(5)
-    assert events[0].text == "Stopped."
+    assert events[0].text == "Stopped." and cli.is_stopped(events[0])
 
 
 def test_runner_survives_a_broken_callback(tmp_path):
@@ -818,6 +926,7 @@ def test_real_child_process_pipes_bytes_exactly(tmp_path):
 def test_real_child_process_cancel_kills_the_tree(tmp_path):
     events, seen = run_real(tmp_path, "wait", mode="hang", cancel_when_started=True)
     assert events[-1].kind == "failed" and events[-1].text == "Stopped."
+    assert cli.is_stopped(events[-1])
     grandchild = int((tmp_path / "grandchild.pid").read_text())
     import time
     deadline = time.time() + 5

@@ -141,7 +141,7 @@ def set_rows(listbox, lines, row: int) -> None:
         listbox.SetSelection(row)
 
 
-def select_row(listbox, row: int) -> None:
+def select_row(listbox, row: int) -> bool:
     """``row`` selected, with Windows' caret (its focus, what a screen reader
     reads) on it too, and nothing done if both already are: selecting a row
     again can be read twice. For after rows are deleted or added: deleting a
@@ -153,7 +153,10 @@ def select_row(listbox, row: int) -> None:
     such caret: there only the selection is looked at (#634).
 
     After ``delete_rows`` gave your row a new number, with nothing else
-    reporting focus on it since, focus is reported on it here, once."""
+    reporting focus on it since, focus is reported on it here, once.
+
+    True if the row was selected now (and Windows told screen readers so),
+    False if it already was."""
     moved = getattr(listbox, "_hub_row_moved", None)
     listbox._hub_row_moved = None
     if listbox.GetSelection() == row:
@@ -162,8 +165,9 @@ def select_row(listbox, row: int) -> None:
         if caret is None or caret == row:
             if moved == row:
                 _focus_row_again(listbox, row)
-            return
+            return False
     listbox.SetSelection(row)
+    return True
 
 
 class _NamedAccessible(wx.Accessible):
@@ -459,6 +463,35 @@ def set_accessible_name(control: wx.Window, label: str, read_only_box: bool = Fa
         pass
 
 
+class _PropertyPageAccessible(_NamedAccessible):
+    """A tab's page, exposed as a Windows property sheet's page is: role
+    property page, named as its tab. Everything else is Windows' own."""
+
+    def GetRole(self, childId):
+        if childId:
+            return (wx.ACC_NOT_IMPLEMENTED, 0)
+        return (wx.ACC_OK, wx.ROLE_SYSTEM_PROPERTYPAGE)
+
+
+def make_property_page(page: wx.Window, title: str) -> None:
+    """On Windows, ``page`` (a notebook's page) is a property page named
+    ``title``, as each page of Windows' own tabbed dialogs is, so a screen
+    reader says which tab is showing as focus enters it ("Settings dialog,
+    tab control, Speech property page", #939). Named alone, as a plain
+    window, it was silent: NVDA passed over a plain window's name.
+    Its window text is the title too, never wx's "panel" (#829). Nothing
+    elsewhere: a Mac's and GTK's tab views say their tab themselves."""
+    if wx.Platform != "__WXMSW__":
+        return
+    page.SetLabel(title)
+    try:
+        accessible = _PropertyPageAccessible(page, title)
+        page.SetAccessible(accessible)
+        page._hub_accessible = accessible  # keep it alive
+    except (NotImplementedError, AttributeError):
+        pass
+
+
 #: The text wx gives the window of a panel, or of a scrolling area, when the app
 #: gives none: wx's own name for it, never anything meant to be read.
 WX_PANEL_TEXT = "panel"
@@ -704,6 +737,12 @@ def _list_accessible(listbox: wx.ListBox):
     existing = getattr(listbox, "_hub_accessible", None)
     if isinstance(existing, ListAccessible):
         return existing
+    from .list_accessible import ListAccessible as ControlAccessible
+    if isinstance(existing, ControlAccessible):
+        # The one list control's list (#876): its name, description and empty
+        # text are its ListState, set through AccessibleList. Replaced here,
+        # its rows as objects (#800) and held-row names would be lost unheard.
+        return None
     try:
         accessible = ListAccessible(listbox)
         listbox.SetAccessible(accessible)
