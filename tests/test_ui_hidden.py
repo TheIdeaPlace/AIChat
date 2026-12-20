@@ -332,6 +332,9 @@ def test_the_session_list_changes_live_under_a_menu_and_its_command_keeps_your_c
     Windows' own list box, and the command chosen acts on the chat you were
     on as the menu opened, even if a refresh took it away meanwhile."""
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
+    # Active, as the window is while you use its menus: on Windows the capture
+    # lasts while it isn't (a native message box of the command's is up).
+    monkeypatch.setattr(frame, "IsActive", lambda: True)
     select(frame, "Quiet one")
     quiet = frame.session_rows.focused_key
     seen = []
