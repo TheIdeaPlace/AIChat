@@ -1478,9 +1478,13 @@ def muse_approval(frame, env) -> None:
     Deny or Not Yet, with the request read-only for review."""
     import wx
     from thechatplace.ui.dialogs import MuseApprovalDialog
+    # As the window builds it from a 1.5.0 request (and as ui_probe's
+    # surface is): the heading says what it would do and the tool, the box
+    # holds the command (#701).
     dialog = MuseApprovalDialog(frame, "Muse probe chat",
-                                "Run the synthetic test command",
-                                "pytest -q tests/test_muse_execution.py", "approval")
+                                "pytest -q tests/test_muse_execution.py",
+                                '{"command": "pytest -q tests/test_muse_execution.py"}', "approval",
+                                heading="Muse Code wants to run a command, using powershell")
     wx.CallAfter(frame._modal, dialog)
 
 

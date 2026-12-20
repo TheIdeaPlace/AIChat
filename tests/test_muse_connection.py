@@ -861,19 +861,24 @@ def test_a_status_read_keeps_the_usual_limit(host):
 
 def test_a_new_chat_isnt_waited_for_forever(host, monkeypatch):
     """However busy the host is answering others, a request that makes
-    something is given up on after PATIENT_SECONDS (#701)."""
+    something is given up on after PATIENT_SECONDS (#701). Its waits leave
+    room for a loaded machine: a tenth of a second per request failed once
+    in the macOS build's run, where a routine read took longer and the
+    connection gave up on the host (2026-12-19). Same proportions, so the
+    same is tested: each request's own limit well under the patient wait,
+    and the host answering the others all along."""
     from thechatplace.providers import muse_connection
-    monkeypatch.setattr(muse_connection, "PATIENT_SECONDS", .3)
+    monkeypatch.setattr(muse_connection, "PATIENT_SECONDS", 1.5)
     later = _Later(host, {"session/start": 30})
     try:
-        with ExecutionConnection("fake", start=lambda exe: host, timeout=.1,
+        with ExecutionConnection("fake", start=lambda exe: host, timeout=.5,
                                  slow_requests={}) as connection:
             errors = []
             maker = threading.Thread(target=lambda: errors.append(pytest.raises(
                 MuseRequestTimeout, connection.request, "session/start", {})))
             maker.start()
             started = time.monotonic()
-            while maker.is_alive() and time.monotonic() - started < 3:
+            while maker.is_alive() and time.monotonic() - started < 15:
                 connection.request("session/read", {})  # answered meanwhile
                 time.sleep(.03)
             assert errors and not connection.closed
