@@ -1110,3 +1110,114 @@ def test_latched_runtime_problem_keeps_safe_actionable_reason(tmp_path):
         assert safe_reason(caught.value) == reason
     finally:
         service.close()
+
+
+@pytest.mark.parametrize("case", ["stopping", "reopening", "problem", "closing"])
+def test_a_send_refused_at_the_last_check_is_not_sent(case):
+    """Refused in the locked re-check before anything is written: a
+    CodexNotSent, so the window gives back the attachments (#701)."""
+    from types import SimpleNamespace
+    from thechatplace.providers.codex_rpc import CodexNotSent
+    service, _connection, _updates = runtime()
+    proof, executor = SimpleNamespace(native_id="n"), object()
+    service._context = lambda record, **kw: (proof, executor)
+    service._proofs["n"] = proof
+    service._executor = executor
+    if case == "stopping":
+        service._stopping.add("n")
+    elif case == "reopening":
+        service._reopening.add("n")
+    elif case == "problem":
+        service._problems["n"] = "A latched problem."
+    else:
+        service._stop.set()
+    try:
+        with pytest.raises(CodexNotSent):
+            service.send(object(), "Synthetic question")
+    finally:
+        service._stop.clear()
+        service.close()
+
+
+
+def test_a_chat_needing_reopening_says_so_for_stop_and_answers_too():
+    """The shared check is said for Stop and answers as well as for a send:
+    its words fit them all (#701)."""
+    from thechatplace.own_store import OwnSession
+    from thechatplace.providers.codex_rpc import CodexNotSent
+    service, _connection, _updates = runtime()
+    record = OwnSession("n", "Synthetic", "C:\\synthetic", provider="codex", started=True)
+    try:
+        with pytest.raises(CodexNotSent) as error:
+            service._context(record)
+        assert "send" not in str(error.value).lower()
+    finally:
+        service.close()
+
+
+def test_a_turn_start_refused_before_sending_is_not_sent_and_latches_nothing():
+    """A refusal raised before the request is written (the connection not
+    ready) stays a CodexNotSent, so the window gives back what was attached,
+    and the chat isn't marked as having an unconfirmed turn."""
+    from thechatplace.providers.codex_rpc import CodexNotSent
+    service, connection, _ = runtime()
+    try:
+        record = service.create('/workspace', 'New chat')
+        original = connection.request
+        def not_ready(method, params):
+            if method == 'turn/start':
+                raise CodexNotSent("Codex's connection is not initialized yet. Try again in a moment.")
+            return original(method, params)
+        connection.request = not_ready
+        with pytest.raises(CodexNotSent):
+            service.send(record, 'Not sent')
+        assert not service._problems.get(record.cli_session_id)
+    finally:
+        service.close()
+
+
+def test_a_queued_message_refused_before_sending_comes_back_once():
+    """Refused before anything was written (the connection not ready): the
+    queued message and those behind it come back once each, not twice."""
+    from thechatplace.providers.codex_rpc import CodexNotSent
+    service, connection, updates = runtime()
+    deferred = []
+    service._launch_queued = deferred.append
+    try:
+        record = service.create('/workspace', 'Owned')
+        service.send(record, 'First')
+        service.send(record, 'Second')
+        service.send(record, 'Third')
+        original = connection.request
+        def not_ready(method, params):
+            if method == 'turn/start':
+                raise CodexNotSent("Codex's connection is not initialized yet. Try again in a moment.")
+            return original(method, params)
+        connection.request = not_ready
+        connection.events.append(CodexEvent('turn_completed', record.cli_session_id,
+                                            'turn-1', status='completed'))
+        wait(lambda: len(deferred) == 1)
+        deferred.pop()()
+        assert [text for state in updates for text in state.unsent] == ['Second', 'Third']
+        assert not service.snapshot(record.cli_session_id).problem
+    finally:
+        service.close()
+
+
+def test_a_queued_steer_refused_before_sending_stays_queued():
+    """Signing in failed before turn/steer was written: nothing was taken,
+    so the queued message stays where it was, as the window says."""
+    from thechatplace.providers.codex_rpc import CodexNotSent
+    service, c, updates = steer_runtime()
+    try:
+        record = service.create('/workspace', 'Owned')
+        service.send(record, 'First')
+        service.send(record, 'Steer me')
+        c.steer_release.set()
+        c.steer_result = CodexNotSent('OpenAI API-key sign-in could not be verified. Nothing was sent.')
+        with pytest.raises(CodexNotSent):
+            service.steer(record, 'Steer me', index=0)
+        assert service.snapshot(record.cli_session_id).queued == ('Steer me',)
+        assert not any(u.unsent for u in updates)
+    finally:
+        service.close()

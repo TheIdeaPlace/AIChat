@@ -29,6 +29,8 @@ IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
 #: The API's limit for one image, which applies to the base64 data: a file
 #: up to about 3.75 MB once encoded.
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
+#: As many attachments as one message takes, whichever AI it's for.
+MAX_ATTACHMENTS = 20
 #: The first bytes of each image type the API takes.
 _SIGNATURES = [(b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg"),
                (b"GIF87a", "image/gif"), (b"GIF89a", "image/gif")]
