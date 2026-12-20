@@ -383,6 +383,31 @@ def label_target_is_inner(label, control) -> bool | None:
         return None
 
 
+def clear_focus(window) -> bool:
+    """Take the keyboard focus off every widget in `window`'s top-level
+    window, for the moment before Settings changes tab (#939). GtkNotebook,
+    switching pages while a page has the focus, gives it to the control the
+    new page last had, and Orca said that before the page's first setting;
+    with nothing focused it leaves the focus alone. True if done, never an
+    exception."""
+    if not IS_LINUX:
+        return False
+    try:
+        libs = _load()
+        widget = _widget(window) if libs else None
+        if widget is None:
+            return False
+        gtk = libs[0]
+        toplevel = gtk.gtk_widget_get_toplevel(widget)
+        if not toplevel:
+            return False
+        gtk.gtk_window_set_focus.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        gtk.gtk_window_set_focus(ctypes.c_void_p(toplevel), None)
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def forget_labels(window) -> int:
     """Take away the labels wxGTK gave `window` on its own. When a control
     is made, wxGTK makes the label of the control before it (a static text,

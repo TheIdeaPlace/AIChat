@@ -9752,12 +9752,17 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if isinstance(getattr(outcome, "hidden", None), list):
             outcome.hidden[:] = hidden   # the summary says only what was hidden
 
-    def on_settings(self, _event=None):
+    def on_settings(self, _event=None, page=None, focus=None):
+        """Tools, Settings. ``page`` opens it on that tab (``SETTINGS_PAGES``),
+        for the visual probe, and ``focus`` on that setting (an attribute of
+        the dialog's, such as "agent_auto"); the menu and Ctrl+Comma open it
+        on Speech."""
         previous_providers = (self.speech.includes_codex(), self.speech.copilot_enabled)
         before = self.speech
         options = self._speech_options or default_options()
         dialog = SettingsDialog(self, self.speech, options,
-                                clear_recent=self._clear_recent_folders, say=self._feedback)
+                                clear_recent=self._clear_recent_folders, say=self._feedback,
+                                page=page, focus=focus)
         try:
             if dialog.ShowModal() != wx.ID_OK:
                 return

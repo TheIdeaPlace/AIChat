@@ -230,13 +230,24 @@ def _not_in_front(in_front: str):
     pytest.skip(why)
 
 
-def settings(frame):
+def settings_chats(frame):
+    """Settings' Chats tab: Express's check box and count, then Recent
+    folders' count and Clear Recent Folders, as Tab reaches them."""
     from thechatplace.ui.dialogs import SettingsDialog
     dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options(),
-                            clear_recent=lambda: None)
-    return dialog, [dialog.marks_choice, dialog.recent_limit, dialog.clear_recent_btn,
-                    dialog.express, dialog.express_count, dialog.wait_limit,
-                    dialog.online_hours, dialog.remote_control]
+                            clear_recent=lambda: None, page="chats")
+    return dialog, [dialog.express, dialog.express_count, dialog.recent_limit,
+                    dialog.clear_recent_btn]
+
+
+def settings_claude(frame):
+    """Settings' Claude tab: Remote Control, then the chats kept open at
+    once and the hours online, on one row, then the task list's check box."""
+    from thechatplace.ui.dialogs import SettingsDialog
+    dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options(),
+                            page="claude")
+    return dialog, [dialog.remote_control, dialog.wait_limit, dialog.online_hours,
+                    dialog.task_list]
 
 
 def backup_schedule(frame):
@@ -256,8 +267,10 @@ def agent_conversation(frame):
 
 
 @msaa
-@pytest.mark.parametrize("make", [settings, backup_schedule, agent_conversation],
-                         ids=["settings", "backup-schedule", "agent-conversation"])
+@pytest.mark.parametrize("make", [settings_chats, settings_claude, backup_schedule,
+                                  agent_conversation],
+                         ids=["settings-chats", "settings-claude", "backup-schedule",
+                              "agent-conversation"])
 def test_a_number_box_tells_a_screen_reader_no_more_than_windows_own(frame, make):
     """Every one of the app's six number boxes, entered and left with Tab and
     with Shift+Tab, from and to another number box, a check box, a button and
