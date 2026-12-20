@@ -3922,7 +3922,7 @@ def test_needs_you_button_goes_to_the_session(frame, env, monkeypatch):
     button = frame.status_parts.get("needs_you")
     assert button.IsShown() and button.GetLabel() == "1 session needs you"
     went = []
-    monkeypatch.setattr(frame, "focus_sessions", lambda: went.append(True))
+    monkeypatch.setattr(frame.session_list, "SetFocus", lambda: went.append(True))
     frame._go_to_needs_you()
     assert went == [True]
     assert frame.session_list.GetStringSelection().startswith("Blocked one")

@@ -226,8 +226,7 @@ class ExpressView:
 
     def _express_back_to_list(self):
         """Escape (or Backspace) in Express: the session list, on its row."""
-        self._express_select_row(EXPRESS_KEY)
-        self.focus_sessions()
+        self.focus_sessions(EXPRESS_KEY)
 
     # -- Go to Express, and back (#824) -----------------------------------------
 
@@ -358,8 +357,11 @@ class ExpressView:
             if place.control is self.chat_list or not self._express_can_focus(place.control):
                 self._express_back_to_list()
                 return
-            self._express_select_row(place.row)
-            place.control.SetFocus()
+            if place.control is self.session_list:
+                self.focus_sessions(place.row)  # the row read once (#876)
+            else:
+                self._express_select_row(place.row)
+                place.control.SetFocus()
             return
         info = self._express_place_chat(place)
         if info is None:

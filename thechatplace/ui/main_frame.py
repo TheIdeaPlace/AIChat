@@ -731,7 +731,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._pool.submit(attachments.remove_old_pastes)  # pasted pictures over 30 days old
         self._pool.submit(remove_whole_chat_page)
         self._pool.submit(codex_long_messages.sweep_temp)  # last run's long messages (#625)
-        self.session_list.SetFocus()
+        self.session_rows.focus()
         if check_updates_at_start:
             # A few seconds in, so the list is read first. Settings can turn
             # it off: someone who went back to an older release isn't offered
@@ -1248,8 +1248,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             # first in the list's order, and said (#548).
             self._show_in_list(sort_sessions(waiting, self.speech.session_order)[0])
             key = next((k for k in self._list_keys if k in {s.key for s in waiting}), None)
-        self._select_session_row(key)
-        self.focus_sessions()
+        self.focus_sessions(key)
 
     def _say(self, text: Optional[str], force: bool = False, interrupt: bool = True,
              window: Optional[wx.Window] = None, about: str = "", resay: bool = True):
@@ -2307,10 +2306,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self.express_note_panel.Hide()  # (#737) open_express shows it after unloading
         self.session_view.Layout()
 
-    def focus_sessions(self):
-        """Back to the sessions list, still on the same session."""
+    def focus_sessions(self, key: Optional[str] = None):
+        """Back to the sessions list, still on the same session, or on
+        ``key``'s row if the list has it: the focus and the row moved in the
+        order that has the row read once (the list control's ``focus_on``,
+        #876, #933)."""
         self._save_draft()
-        self.session_rows.focus()
+        self.session_rows.focus_on(key)
 
     def focus_messages(self):
         self.chat_list.SetFocus()
@@ -11153,9 +11155,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         replaces #933's wait of 150 ms between selecting the row and focusing
         the list, which rested on timing (dev-notes/main-window-access-keys.md,
         section 7)."""
-        self._save_draft()
-        key = EXPRESS_KEY if self._express_open else self._open.key if self._open else None
-        self.session_rows.focus_on(key)
+        self.focus_sessions(
+            EXPRESS_KEY if self._express_open else self._open.key if self._open else None)
 
     @staticmethod
     def _is_within(window, panel) -> bool:
