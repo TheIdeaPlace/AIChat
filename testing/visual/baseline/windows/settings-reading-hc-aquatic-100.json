@@ -113,7 +113,7 @@
   {
    "class": "StaticText",
    "name": "staticText",
-   "label": "Mark c&hanged lines with:",
+   "label": "&Mark changed lines with:",
    "rect": [
     22,
     125,

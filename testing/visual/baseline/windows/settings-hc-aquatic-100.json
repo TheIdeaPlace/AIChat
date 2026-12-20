@@ -132,7 +132,7 @@
   {
    "class": "CheckBox",
    "name": "check",
-   "label": "Announce when &any listed session finishes a turn, not just the open one",
+   "label": "Announce &when any listed session finishes a turn, not just the open one",
    "rect": [
     22,
     143,
@@ -209,7 +209,7 @@
   {
    "class": "StaticText",
    "name": "staticText",
-   "label": "Speaking &rate:",
+   "label": "Speaking ra&te:",
    "rect": [
     22,
     237,

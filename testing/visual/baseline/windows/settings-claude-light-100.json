@@ -56,7 +56,7 @@
   {
    "class": "CheckBox",
    "name": "check",
-   "label": "T&urn on Remote Control for The Chat Place's sessions, so you can reach them from claude.ai and other\ndevices. Their conversations are copied to claude.ai and kept there. (Session, Remote Control changes one\nsession.)",
+   "label": "&Turn on Remote Control for The Chat Place's sessions, so you can reach them from claude.ai and other\ndevices. Their conversations are copied to claude.ai and kept there. (Session, Remote Control changes one\nsession.)",
    "rect": [
     22,
     42,
