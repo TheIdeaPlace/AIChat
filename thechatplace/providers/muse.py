@@ -867,17 +867,25 @@ class MuseSent(str):
         return value
 
 
-def _copy_refused(error, running: str) -> str:
+def _copy_refused(error, running: str = "", whole: bool = False) -> str:
     """Why Muse Code wouldn't copy a chat (Retry, Branch, Continue Here), or
     "" for an error it isn't. -32023 (forkBoundaryInvalid) is a turn still
     running, or, on 1.5.0 after a compaction, Muse Code unable to read its
-    own record at the cut (MalformedJsonl): which, it doesn't say. -32603 is
-    its internal error: 1.4.25 and 1.5.0 gave it for an old chat with a line
-    longer than they read (#701)."""
+    own record at the cut (MalformedJsonl): which, it doesn't say.
+    ``running``: what to do if a turn may be running, "" when the chat was
+    read just before with none running, so only the record can be why.
+    ``whole``: a copy of the whole chat (Continue Here), with no point
+    chosen. -32603 is its internal error: 1.4.25 and 1.5.0 gave it for an
+    old chat with a line longer than they read (#701)."""
     if error.code == -32023:
-        return (f"Muse Code couldn't copy this chat from there. {running} If not, Muse Code "
-                "couldn't read its own record of the chat at that point, which can happen "
-                "after the chat was compacted.")
+        where = "" if whole else " from there"
+        record = ("its own record of the chat" if whole
+                  else "its own record of the chat at that point")
+        if not running:
+            return (f"Muse Code couldn't copy this chat{where}: it couldn't read {record}, "
+                    "which can happen after the chat was compacted.")
+        return (f"Muse Code couldn't copy this chat{where}. {running} If not, Muse Code "
+                f"couldn't read {record}, which can happen after the chat was compacted.")
     if error.code == -32603:
         return ("Muse Code couldn't open this chat to copy it: it reported an internal error, "
                 "which a very long chat can cause. Its messages can still be read here.")
@@ -1792,15 +1800,19 @@ class MuseOwnedChats:
             return PROFILE_LABELS[profile]
 
     def _history_turns(self, record: OwnSession, message_key: str, kinds: tuple, refusal: str):
-        """(the chosen history item, the chat's turn ids in order). The item
-        is found by its key ("muse:<chat>:<item>") and must be one of
-        ``kinds``; otherwise ``refusal`` is raised."""
+        """(the chosen history item, the chat's turn ids in order, whether a
+        turn was running as it was read). The item is found by its key
+        ("muse:<chat>:<item>") and must be one of ``kinds``; otherwise
+        ``refusal`` is raised."""
         prefix = f"muse:{record.cli_session_id}:"
         if not isinstance(message_key, str) or not message_key.startswith(prefix):
             raise MuseHistoryError(refusal)
         result = self.execution.request("session/read", {"sessionId": record.cli_session_id,
                                                          "excludeItems": False})
-        self._session(result, record.cli_session_id)
+        session = self._session(result, record.cli_session_id)
+        # Anything but plainly idle counts as running: a refused copy then
+        # gives both causes rather than one it can't be sure of (#701).
+        running = not (session.get("status") == "idle" and not session.get("activeTurnId"))
         items = [item for item in _history_items(result) if isinstance(item, dict)]
         target = next((item for item in items if item.get("itemId") == message_key[len(prefix):]
                        and item.get("kind") in kinds), None)
@@ -1811,9 +1823,10 @@ class MuseOwnedChats:
             turn = item.get("turnId")
             if _identity(turn) and turn not in turns:
                 turns.append(turn)
-        return target, turns
+        return target, turns, running
 
-    def _fork_copy(self, record: OwnSession, last_turn: str, title: str) -> OwnSession:
+    def _fork_copy(self, record: OwnSession, last_turn: str, title: str,
+                   running: bool = True) -> OwnSession:
         """A new chat of this one's history through ``last_turn`` (session/fork
         cuts inclusively, natively), made safe to send in: a fork starts on
         approval mode onRequest, so it's set to promptUnmatched and to this
@@ -1823,7 +1836,9 @@ class MuseOwnedChats:
                 "sessionId": record.cli_session_id, "commandId": _command_id(),
                 "cutPoint": {"lastTurnId": last_turn}, "excludeItems": True})
         except MuseRequestError as error:
-            refused = _copy_refused(error, "If its turn is still running, try again once it ends.")
+            # ``running``: as read just before; idle, only the record is why.
+            refused = _copy_refused(error, "If its turn is still running, try again once it ends."
+                                    if running else "")
             if refused:
                 raise MuseHistoryError(refused) from None
             raise
@@ -1871,8 +1886,9 @@ class MuseOwnedChats:
             forked = self.execution.request("session/fork", {
                 "sessionId": native_id, "commandId": _command_id(), "excludeItems": True})
         except MuseRequestError as error:
+            # Not read first (the original is only copied), so both causes.
             refused = _copy_refused(error, "If its turn is still running in Muse Code, try again "
-                                           "once it ends.")
+                                           "once it ends.", whole=True)
             if refused:
                 raise MuseHistoryError(refused) from None
             raise
@@ -1918,13 +1934,13 @@ class MuseOwnedChats:
             self._check(record)
             self._require_available()
         # Muse Code's requests go outside the shared lock (#701).
-        target, turns = self._history_turns(
+        target, turns, running = self._history_turns(
             record, message_key, ("userMessage",),
             "Choose one of your own messages in this chat to retry from.")
         index = turns.index(target["turnId"])
         if index == 0:
             return self._keep_profile(record, self.create(record.cwd, title))
-        return self._fork_copy(record, turns[index - 1], title)
+        return self._fork_copy(record, turns[index - 1], title, running)
 
     @_opens_chat
     def branch(self, record: OwnSession, message_key: str, title: str) -> OwnSession:
@@ -1935,11 +1951,11 @@ class MuseOwnedChats:
             self._check(record)
             self._require_available()
         # Muse Code's requests go outside the shared lock (#701).
-        target, _turns = self._history_turns(
+        target, _turns, running = self._history_turns(
             record, message_key, ("userMessage", "agentMessage"),
             "Choose one of your messages or one of Muse Code's replies in this chat to "
             "branch from.")
-        return self._fork_copy(record, target["turnId"], title)
+        return self._fork_copy(record, target["turnId"], title, running)
 
     def _task_rows(self, record: OwnSession) -> list:
         result = self.execution.request("task/list", {"sessionId": record.cli_session_id})

@@ -40,10 +40,7 @@ def test_an_effort_cleared_back_to_the_default_reads_as_the_default(owned):
     assert owned._standing_effort(own) == ""
 
 
-@pytest.mark.parametrize("how", ["retry", "branch"])
-def test_a_copy_refused_at_its_cut_says_both_reasons(host, how):
-    """-32023 is a turn still running, or, on 1.5.0 after a compaction,
-    Muse Code unable to read its own record there: not only the first."""
+def _refused_copy(host, how):
     own = record(host)
     host.execution.refuse_cut = True
     with pytest.raises(MuseHistoryError) as refused:
@@ -51,18 +48,42 @@ def test_a_copy_refused_at_its_cut_says_both_reasons(host, how):
             host.retry(own, key("u-b"), "Synthetic chat (retry)")
         else:
             host.branch(own, key("r-b"), "Synthetic chat (branch)")
-    text = str(refused.value)
+    return str(refused.value)
+
+
+@pytest.mark.parametrize("how", ["retry", "branch"])
+def test_a_copy_refused_while_a_turn_runs_says_both_reasons(host, how):
+    """-32023 is a turn still running, or, on 1.5.0 after a compaction,
+    Muse Code unable to read its own record there. With a turn running,
+    either could be why."""
+    from test_muse_retry import TURN_B
+    host.execution.session.update(status="running", activeTurnId=TURN_B)
+    text = _refused_copy(host, how)
     assert "couldn't copy" in text and "still running" in text
     assert "couldn't read its own record" in text and "compacted" in text
 
 
-def test_continue_here_refused_says_both_reasons(continue_host):
+@pytest.mark.parametrize("how", ["retry", "branch"])
+def test_a_copy_refused_with_nothing_running_says_the_one_reason(host, how):
+    """Read just before: no turn running, so the cause is Muse Code's
+    record, said plainly, not as one of two."""
+    text = _refused_copy(host, how)
+    assert "couldn't read its own record of the chat at that point" in text
+    assert "compacted" in text
+    assert "still running" not in text and "If not" not in text
+
+
+def test_continue_here_refused_says_both_reasons_without_a_point(continue_host):
+    """Continue Here copies the whole chat, and doesn't read it first (it
+    never touches the original but to copy it), so both reasons, and no
+    "from there" or "at that point": there's no point chosen."""
     continue_host.execution.refuse_cut = True
     with pytest.raises(MuseHistoryError) as refused:
         continue_host.continue_copy(NATIVE_ID, FOLDER, "Copy")
     text = str(refused.value)
-    assert "couldn't copy" in text and "still running in Muse Code" in text
-    assert "couldn't read its own record" in text and "compacted" in text
+    assert "couldn't copy this chat" in text and "still running in Muse Code" in text
+    assert "couldn't read its own record of the chat" in text and "compacted" in text
+    assert "from there" not in text and "at that point" not in text
 
 
 @pytest.mark.parametrize("how", ["retry", "continue"])

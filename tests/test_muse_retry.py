@@ -132,6 +132,7 @@ def test_another_chats_message_is_refused(host):
 def test_an_unfinished_turn_is_refused_with_why(host):
     own = record(host)
     host.execution.refuse_cut = True
+    host.execution.session.update(status="running", activeTurnId=TURN_B)  # its turn runs on
     with pytest.raises(MuseHistoryError, match="still running"):
         host.retry(own, key("u-b"), "Synthetic chat (retry)")
 
@@ -169,6 +170,7 @@ def test_only_your_messages_and_replies_can_be_branched_from(host, item):
 def test_branching_from_an_unfinished_turn_is_refused_with_why(host):
     own = record(host)
     host.execution.refuse_cut = True
+    host.execution.session.update(status="running", activeTurnId=TURN_B)  # its turn runs on
     with pytest.raises(MuseHistoryError, match="still running"):
         host.branch(own, key("r-b"), "Synthetic chat (branch)")
 
