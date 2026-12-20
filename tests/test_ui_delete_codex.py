@@ -196,7 +196,14 @@ def test_completion_preserves_other_selection_or_refocuses_unloaded_chat(
     info, work = chat
     other = frame._snapshot.sessions[0]
     from thechatplace.list_model import Row
+    # Focus elsewhere (the loaded chat's messages) from the start. With the
+    # list focused, the control holds the row you're on with its old text
+    # and writes it at the next update after the list loses the focus; on
+    # Windows, writing the selected row selects it again. That write, not
+    # the deletion, was the second selection this test saw on Windows CI.
+    monkeypatch.setattr(wx.Window, 'FindFocus', staticmethod(lambda: frame.chat_list))
     frame.session_rows.update([Row(info.key, 'Deleted chat'), Row(other.key, 'Other chat')])
+    assert frame.session_rows.held is None
     frame.session_list.SetSelection(0)
     monkeypatch.setattr(frame, 'refresh_sessions', lambda *a, **k: None)
     if dropped:
@@ -219,34 +226,22 @@ def test_completion_preserves_other_selection_or_refocuses_unloaded_chat(
     # Selecting the row again when the list already has it selected can make a
     # screen reader say it twice, so it's selected again only if it isn't.
     after_delete, reselected = [], []
-    from thechatplace import platform_paths as _pp
-    import traceback as _tb
-    _diag = [('before', frame.session_list.GetSelection(),
-              _pp.list_box_caret(frame.session_list.GetHandle()))]
     delete_now = frame.session_list.Delete
     def watch_delete(index):
         delete_now(index)
         after_delete.append(frame.session_list.GetSelection())
-        _diag.append(('deleted', index, frame.session_list.GetSelection(),
-                      _pp.list_box_caret(frame.session_list.GetHandle())))
     monkeypatch.setattr(frame.session_list, 'Delete', watch_delete)
     select_now = frame.session_list.SetSelection
     def watch_select(row):
         reselected.append(row)
-        _diag.append(('select', row, frame.session_list.GetSelection(),
-                      _pp.list_box_caret(frame.session_list.GetHandle()),
-                      ''.join(_tb.format_stack(limit=7))))
         select_now(row)
     monkeypatch.setattr(frame.session_list, 'SetSelection', watch_select)
-    # Focus elsewhere (the loaded chat's messages): coming back to the list
-    # is a SetFocus, which the list control skips when it's there already.
-    monkeypatch.setattr(wx.Window, 'FindFocus', staticmethod(lambda: frame.chat_list))
+    # Coming back to the list is a SetFocus, which the list control skips
+    # when it's there already (focus is elsewhere, above).
     work[0][1]({}, False)
     assert frame._list_keys == [other.key]
     assert frame.session_list.GetSelection() == 0
-    if reselected != ([] if after_delete == [0] else [0]):
-        print('::error title=diag954::' + repr(_diag).replace('%', '%25'))
-    assert reselected == ([] if after_delete == [0] else [0]), _diag
+    assert reselected == ([] if after_delete == [0] else [0])
     assert frame._open is (None if loaded else other)
     assert focus_rows == ([ [other.key] ] if loaded else [])
 
