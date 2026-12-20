@@ -1368,6 +1368,13 @@ bare or in inline code, quotes, angle brackets or Markdown link targets. Paths c
 need one of those delimiters. A line suffix such as `:12` means the file itself. Clear relative
 file references use the session's working folder when it is known.
 
+Inline code with a space in it is listed as a file only if that file or folder is on this
+computer, such as `My Notes.txt` in the chat's folder. Otherwise it can't be told from a
+command, such as `winget install Kitware.CMake`, so it stays code. So does a path among a
+command's words. A program named on its own, such as `app.exe` or `./build.sh`, stays code too,
+unless it's in the chat's folder. A full path with no space, such as `C:\Tools\app.exe`, is
+always a file. Folders on another computer aren't looked in.
+
 - **Open** opens an existing safe file in its default app.
 - **Open containing folder** selects the file in File Explorer or Finder. On Linux it uses the
   file manager, or opens the containing folder.
