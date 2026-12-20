@@ -289,7 +289,45 @@ STEPS = [
          refuse=["scroll pane"]),
     Step("Alt+L from the message box, the session list", ["alt+l"], expect=["Visual probe"],
          refuse=["scroll pane"]),
-    Step("back in the messages", ["ctrl+2"], expect=["Messages in Visual probe"]),
+    # On the open chat's row, whatever row you'd gone to (#830): from within
+    # the list, and from the message box. The arrow keys go on from that row.
+    Step("Up, another chat's row", ["Up"], expect=["Fix the flaky upload test"]),
+    Step("Alt+L in the list, the open chat's row", ["alt+l"], expect=["Visual probe"],
+         refuse=["Fix the flaky upload test", "scroll pane"]),
+    Step("Up again", ["Up"], expect=["Fix the flaky upload test"]),
+    Step("Your message, from another chat's row", ["ctrl+3"], expect=["Your message"]),
+    Step("Alt+L from the message box, the open chat's row", ["alt+l"], expect=["Visual probe"],
+         refuse=["Fix the flaky upload test", "scroll pane"]),
+    Step("Up from the open chat's row", ["Up"], expect=["Fix the flaky upload test"]),
+    Step("Alt+L, the open chat's row once more", ["alt+l"], expect=["Visual probe"]),
+    # The window's access keys from the status bar (#795, #870): they did
+    # nothing there on Windows. Orca reads the status bar's text there: the
+    # last message, which is still the columns' from the steps above.
+    Step("the status bar", ["ctrl+9"], expect=["Message list columns saved"],
+         refuse=["Session list", "Messages in"]),
+    Step("Alt+M from the status bar, the messages", ["alt+m"],
+         expect=["Make the uploader flush before it signals"], refuse=["scroll pane"]),
+    Step("the status bar again", ["ctrl+9"], expect=["Message list columns saved"],
+         refuse=["Messages in"]),
+    Step("Alt+Y from the status bar, Your message", ["alt+y"], expect=["Your message"]),
+    Step("the status bar once more", ["ctrl+9"], expect=["Message list columns saved"],
+         refuse=["Your message"]),
+    Step("Alt+L from the status bar, the open chat's row", ["alt+l"], expect=["Visual probe"],
+         refuse=["Fix the flaky upload test", "scroll pane"]),
+    # Show tool activity changes in place, as Ctrl+T does (#812): the check
+    # box isn't focused, and the arrow keys still move in the messages.
+    Step("back in the messages for Alt+A", ["ctrl+2"], expect=["Messages in Visual probe"]),
+    Step("Alt+A, tool activity shown", ["alt+a"], refuse=["check box"],
+         expect_dbus=["Tool activity shown in Visual probe"]),
+    Step("Alt+A again, hidden", ["alt+a"], refuse=["check box"],
+         expect_dbus=["Tool activity hidden in Visual probe"]),
+    Step("still in the messages", ["Down"], expect=["What changed."]),
+    Step("and back up", ["Up"], expect=["Make the uploader flush before it signals"]),
+    # Stop with nothing running says so, and the focus stays (#795).
+    Step("Alt+P with nothing running", ["alt+p"], refuse=["push button"],
+         expect_dbus=["Nothing is running"]),
+    Step("still in the messages after Stop", ["Down"], expect=["What changed."]),
+    Step("and back up again", ["Up"], expect=["Make the uploader flush before it signals"]),
     Step("F10, the menu bar", ["F10"], expect=["File", "menu"]),
     Step("menu closed, back in the messages", ["Escape"], expect=["Messages in Visual probe"]),
     Step("Alt alone, the menu bar", ["alt"], expect=["File", "menu"]),
@@ -443,7 +481,20 @@ STEPS = [
     Step("Claude asks a question", [], trigger="question", expect=["needs you"]),
     # Orca reads the Question box's first line as it lands there.
     Step("answer it", ["ctrl+shift+a"], expect=["Question", "Here's the draft"]),
-    Step("Tab to the choices", ["Tab"], expect=["Keep it as is"],
+    # Send Answers with nothing chosen asks for a choice, and OK goes back to
+    # the question's line in the Question box, not to an option, which
+    # Windows would choose as it got the focus (#946). Not under Orca: on
+    # wxGTK a group of radio buttons always has one chosen (#429), so Send
+    # Answers would send it.
+    # The warning is a real message box for these steps (the probe's stand-in
+    # answers at once), and the stand-in again from the next.
+    Step("Send Answers with nothing chosen", ["alt+s"], trigger="real-boxes", after_trigger=True,
+         expect=["Choose an answer for: How should it read?"], orca=False),
+    Step("OK goes back to the question, nothing chosen", ["Return"],
+         expect=["Question", "How should it read?"], refuse=["radio button", "Keep it as is"],
+         orca=False),
+    Step("Tab to the choices", ["Tab"], trigger="stand-in-boxes", after_trigger=True,
+         expect=["Keep it as is"],
          refuse=["your own answer"]),
     # The own answer is a multi-line box now (Enter starts a new line): Tab
     # still reaches it, and leaves it for the Preview box.
@@ -1098,6 +1149,23 @@ def ask_question(frame, question=None, said="Here's the draft release note for L
                          TurnEvent("permission", text=request.summary(), request=request))
 
 
+_STAND_IN_BOX = []
+
+
+def real_message_boxes(real: bool) -> None:
+    """Real message boxes from now (``real``), or the probe's stand-in back,
+    which answers Yes at once so a box is never shown or read. The Answer
+    dialog's "Choose an answer" has to be seen and closed by a key (#946)."""
+    import wx
+    import wx._core
+    if real:
+        if not _STAND_IN_BOX:
+            _STAND_IN_BOX.append(wx.MessageBox)
+        wx.MessageBox = wx._core.MessageBox
+    elif _STAND_IN_BOX:
+        wx.MessageBox = _STAND_IN_BOX.pop()
+
+
 #: The plan "plan" has Claude send (STEPS above).
 PLAN = "Add a note for Linux to the README.\n\n1. Write it.\n2. Run the tests."
 
@@ -1429,6 +1497,8 @@ TRIGGERS = {
     'openai-unpriced-confirm': lambda frame, env: _codex_dialog('d_openai_unpriced', frame, env),
     "usage-credits": lambda frame, env: usage_credits(frame),
     "question": lambda frame, env: ask_question(frame),
+    "real-boxes": lambda frame, env: real_message_boxes(True),
+    "stand-in-boxes": lambda frame, env: real_message_boxes(False),
     "question-checks": lambda frame, env: ask_question(
         frame, QUESTION_CHECKS, said="Before the release, some checks."),
     "elicitation": lambda frame, env: ask_elicitation(frame),

@@ -765,6 +765,19 @@ Ctrl+4 goes to Express, if it's on, and from there back to where you were. F6
 and Shift+F6 move between the parts and the <strong>status bar</strong>; Ctrl+9 goes straight to the status
 bar. Escape in the messages, the reply box or the status bar takes you back to the session
 list, on the same chat.</p>
+<p><strong>Access keys</strong> (Windows and Linux) work from anywhere in the window, the status bar included:</p>
+<ul>
+<li><strong>Alt+L</strong> goes to the session list, on the chat you have open. <strong>Alt+M</strong> goes to the messages,
+  and <strong>Alt+Y</strong> to the reply box.</li>
+<li><strong>Alt+D</strong> sends and <strong>Alt+P</strong> stops. <strong>Alt+O</strong> is Commands, <strong>Alt+I</strong> is Attach Files (Open in
+  Claude in a desktop app chat), <strong>Alt+E</strong> is Continue Here, <strong>Alt+N</strong> is New Session and
+  <strong>Alt+R</strong> is Refresh. You stay where you were, and come back there when a dialog closes.
+  After attaching files, you're in the reply box with them.</li>
+<li><strong>Alt+A</strong> turns Show tool activity on or off, as Ctrl+T does, and you stay where you were.</li>
+<li>When a key's control isn't there, such as Alt+Y in a chat you can't reply to here, it says so
+  and you stay where you are.</li>
+</ul>
+<p>On a Mac, use Cmd+1, Cmd+2, Cmd+3 and Cmd+9 and the menus instead.</p>
 <p>If you haven't started any supported chats yet, the session list is empty and the messages say
 so: start a chat with File, New Session (Ctrl+N), or in a supported desktop app or a terminal,
 and it appears in the list.</p>
@@ -2823,7 +2836,9 @@ text field, has no new line to start: Enter sends there, and Shift+Enter does no
   single Tab stop, on your choice, or on its first choice until you've made one (the arrow keys
   move between choices); in a question with several answers, each choice is a stop.
   A question with several answers has check boxes, and you can leave them all unchecked: Claude
-  is told "None of these". A question with one answer needs a choice. If you choose or check
+  is told "None of these". A question with one answer needs a choice: if you press Send Answers
+  without one, you're told which question, and OK takes you to that question in the
+  Question box, with nothing chosen for you. Tab goes to its choices. If you choose or check
   Other and type nothing, you're asked to type your answer before anything is sent.</li>
 <li><strong>Claude, a plan:</strong> read it (Read Formatted shows it as a page, by heading), then <strong>Approve</strong>,
   choosing how Claude carries on; <strong>Approve, Don't Start</strong> (Alt+D), when the plan is right but

@@ -119,6 +119,10 @@ LAYOUT = (
     "are default session-list columns; View, Session List Columns can remove or reorder them."
 )
 
+#: The group of the main window's access keys, which a Mac doesn't have.
+ACCESS_KEYS_GROUP = ("Access keys, from anywhere in the window, the status bar included "
+                     "(Windows and Linux)")
+
 #: Every shortcut, grouped. The Help dialog and the README both list these.
 SHORTCUTS = [
     ("Moving around", [
@@ -135,6 +139,18 @@ SHORTCUTS = [
         ("Escape in the messages or the reply box",
          "Back to the session list, on the same session"),
         ("Backspace in the messages", "Also back to the session list"),
+    ]),
+    # The window's own access keys (#795): window_keys.KEYS. Left out of the
+    # list on a Mac, which has none.
+    (ACCESS_KEYS_GROUP, [
+        ("Alt+L", "Go to the session list, on the chat you have open"),
+        ("Alt+M", "Go to the messages"),
+        ("Alt+Y", "Go to the reply box; in a chat you can't reply to here, it says so"),
+        ("Alt+D, Alt+P", "Send, Stop; you stay where you were"),
+        ("Alt+O, Alt+I", "Commands, Attach Files (Open in Claude in a desktop app chat)"),
+        ("Alt+E", "Continue Here, in a chat you reply to somewhere else"),
+        ("Alt+A", "Show or hide tool activity, as Ctrl+T does; you stay where you were"),
+        ("Alt+N, Alt+R", "New Session, Refresh"),
     ]),
     ("Session list", [
         ("Enter", "Load that session and move to its messages"),
@@ -633,6 +649,14 @@ def shortcuts_with_yours(keys=None):
     return groups
 
 
+def _shown_groups(keys, platform):
+    """``shortcuts_with_yours``, without the window's access keys on a Mac,
+    which has none (#795). ``platform`` "all" (the published pages) keeps them."""
+    mac = (platform or sys.platform) == "darwin"
+    return [(group, items) for group, items in shortcuts_with_yours(keys)
+            if not (mac and group == ACCESS_KEYS_GROUP)]
+
+
 def shortcuts_html(*, platform=None, keys=None) -> str:
     """The same list as a page body: a heading and a table per group, with
     the keys as row headers, so a screen reader moves by heading (H) and
@@ -642,7 +666,7 @@ def shortcuts_html(*, platform=None, keys=None) -> str:
     parts = ["<h1>Keyboard shortcuts</h1>", f"<p>{html.escape(LAYOUT)}</p>"]
     if platform == "all":
         parts.append(f"<p>{html.escape(SHORTCUTS_PLATFORM_NOTE)}</p>")
-    for number, (group, items) in enumerate(shortcuts_with_yours(keys), start=1):
+    for number, (group, items) in enumerate(_shown_groups(keys, platform), start=1):
         # The table takes its name from the heading above it, so the group
         # is named once, not as a heading and again as a separate label.
         parts.append(f'<h2 id="group{number}">{html.escape(group)}</h2>')
@@ -662,7 +686,7 @@ def shortcuts_text(*, platform=None, keys=None) -> str:
     lines: List[str] = [LAYOUT, ""]
     if platform == "all":
         lines += [SHORTCUTS_PLATFORM_NOTE, ""]
-    for group, items in shortcuts_with_yours(keys):
+    for group, items in _shown_groups(keys, platform):
         lines.append(f"{group}:")
         for key, action in items:
             if platform != "all":

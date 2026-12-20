@@ -15,6 +15,16 @@ Moving around:
   Escape in the messages or the reply box: Back to the session list, on the same session
   Backspace in the messages: Also back to the session list
 
+Access keys, from anywhere in the window, the status bar included (Windows and Linux):
+  Alt+L: Go to the session list, on the chat you have open
+  Alt+M: Go to the messages
+  Alt+Y: Go to the reply box; in a chat you can't reply to here, it says so
+  Alt+D, Alt+P: Send, Stop; you stay where you were
+  Alt+O, Alt+I: Commands, Attach Files (Open in Claude in a desktop app chat)
+  Alt+E: Continue Here, in a chat you reply to somewhere else
+  Alt+A: Show or hide tool activity, as Ctrl+T does; you stay where you were
+  Alt+N, Alt+R: New Session, Refresh
+
 Session list:
   Enter: Load that session and move to its messages
   Ctrl+O: Open the selected session in the Claude desktop app

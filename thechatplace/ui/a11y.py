@@ -141,7 +141,7 @@ def set_rows(listbox, lines, row: int) -> None:
         listbox.SetSelection(row)
 
 
-def select_row(listbox, row: int) -> None:
+def select_row(listbox, row: int) -> bool:
     """``row`` selected, with Windows' caret (its focus, what a screen reader
     reads) on it too, and nothing done if both already are: selecting a row
     again can be read twice. For after rows are deleted or added: deleting a
@@ -153,7 +153,10 @@ def select_row(listbox, row: int) -> None:
     such caret: there only the selection is looked at (#634).
 
     After ``delete_rows`` gave your row a new number, with nothing else
-    reporting focus on it since, focus is reported on it here, once."""
+    reporting focus on it since, focus is reported on it here, once.
+
+    True if the row was selected now (and Windows told screen readers so),
+    False if it already was."""
     moved = getattr(listbox, "_hub_row_moved", None)
     listbox._hub_row_moved = None
     if listbox.GetSelection() == row:
@@ -162,8 +165,9 @@ def select_row(listbox, row: int) -> None:
         if caret is None or caret == row:
             if moved == row:
                 _focus_row_again(listbox, row)
-            return
+            return False
     listbox.SetSelection(row)
+    return True
 
 
 class _NamedAccessible(wx.Accessible):
