@@ -10211,7 +10211,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # since the check, say): say why and stop, rather than asking to
         # restart or saying it's installing, only to refuse after (#747).
         if blocker:
-            self._say(later, force=True)
+            self._update_refused(later)
             return
         # The download took a while; things may have changed since the yes.
         # Chats only waiting for Claude's checks were in the question (#749).
@@ -10288,7 +10288,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # while the announcement played would be lost.
         if self._update_blocked_by_turns() or self._modal_open() or self._unsent_text():
             self._restart_timers()
-            self._say(self._install_later_text(result, self._update_blocker()), force=True)
+            blocker = self._update_blocker()
+            later = self._install_later_text(result, blocker)
+            if blocker:
+                self._update_refused(later)
+            else:
+                self._say(later, force=True)
             return
         # Asked again before anything is ended: something put in the portable
         # folder while "Installing" was said would be refused anyway, and the
@@ -10296,7 +10301,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         blocker = self._update_blocker()
         if blocker:
             self._restart_timers()
-            self._say(f"Couldn't install the update: {blocker}.", force=True)
+            self._update_refused(f"Couldn't install the update: {blocker}.")
             return
         self._end_waiting_chats_for_update()
         speaker.stop()
@@ -10308,9 +10313,26 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._restart_timers()
             # Why it refused, as it worked it out, rather than asking again.
             blocker = str(getattr(self.updates, "refusal", "") or "")
-            self._say(f"Couldn't install the update: {blocker}." if blocker else
-                      "Couldn't install the update. It will be tried again the next time "
-                      "The Chat Place starts.", force=True)
+            if blocker:
+                self._update_refused(f"Couldn't install the update: {blocker}.")
+            else:
+                self._say("Couldn't install the update. It will be tried again the next "
+                          "time The Chat Place starts.", force=True)
+
+    def _update_refused(self, text: str):
+        """Why a downloaded update can't be installed, in a message box as
+        well as on the status bar: after a long download, speech alone is
+        easy to miss (#955). As for the app's other message boxes, nothing is
+        spoken over it; the screen reader reads the box as it opens, and
+        Repeat Last Announcement still has the text. With a dialog of ours
+        already open, a box would stack on it, so the reason is spoken
+        instead, as before."""
+        if self._modal_open():
+            self._say(text, force=True)
+            return
+        self._last_announcement = text
+        self._status(text)
+        wx.MessageBox(text, "Update The Chat Place", wx.OK | wx.ICON_WARNING, self)
 
     # ------------------------------------------- slash commands and skills (#23)
 
