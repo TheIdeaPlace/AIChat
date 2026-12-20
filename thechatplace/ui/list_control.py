@@ -489,6 +489,11 @@ class AccessibleList:
             self.focus()
             return
         if self.has_focus():
+            if gtk_a11y.IS_LINUX:
+                # GTK's cursor, which selects the row too: wx's selection alone
+                # leaves the cursor where it was, so Orca read nothing and the
+                # arrow keys went on from the old row (CI's Orca run).
+                gtk_a11y.set_list_cursor(self.window, index)
             self.update(self._wanted, Landing.on(key))
             return
         if IS_WINDOWS:
