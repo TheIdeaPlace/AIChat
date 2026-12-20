@@ -10184,7 +10184,14 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                       f"{self._update_item_spoken()} again later.", force=True)
             return
         self._record_update_applied(result.version)
-        later = self._install_later_text(result, self._update_blocker())
+        blocker = self._update_blocker()
+        later = self._install_later_text(result, blocker)
+        # Known now that it can't be installed (the portable folder changed
+        # since the check, say): say why and stop, rather than asking to
+        # restart or saying it's installing, only to refuse after (#747).
+        if blocker:
+            self._say(later, force=True)
+            return
         # The download took a while; things may have changed since the yes.
         # Chats only waiting for Claude's checks were in the question (#749).
         if self._update_blocked_by_turns() or self._modal_open():

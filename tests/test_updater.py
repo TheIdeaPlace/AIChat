@@ -529,14 +529,16 @@ def test_portable_test_build_never_updates_itself(portable_zip, monkeypatch):
 
 def test_built_copy_without_its_updater_says_so_not_running_from_source(portable_zip,
                                                                          monkeypatch):
-    # current\ copied on its own, or Update.exe gone.
+    # current\ copied on its own, or Update.exe gone; or Velopack can't say
+    # whether it's portable and its .portable file can't be read either.
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(sys, "platform", "win32")
     unsure = FakeManager(Update("0.2.0"))
 
-    def cannot_tell():
+    def cannot_tell(*_a):
         raise RuntimeError("Update.exe not found")
     unsure.get_is_portable = cannot_tell
+    monkeypatch.setattr(updater, "portable_folder", cannot_tell)
     for svc in (UpdateService("0.1.0", manager_factory=not_installed, latest=lambda: "0.2.0"),
                 service(unsure)):
         result = svc.check()
@@ -544,6 +546,45 @@ def test_built_copy_without_its_updater_says_so_not_running_from_source(portable
         assert result.describe() == (
             "The Chat Place can't update itself here: it's missing the updater it came with. "
             "Download the installer or the portable zip again. The latest release is 0.2.0.")
+
+
+@pytest.mark.parametrize("dot_portable", [False, True])
+def test_when_velopack_cannot_say_the_portable_file_decides(portable_zip, monkeypatch,
+                                                            dot_portable):
+    # An installed copy whose get_is_portable() raises still updates, as it
+    # did before #747: no .portable file means installed, as at start
+    # (auto_apply_allowed). With one, it's the portable zip, folder checked.
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    if not dot_portable:
+        (portable_zip / ".portable").unlink()
+    manager = FakeManager(Update("0.2.0"))
+
+    def cannot_tell():
+        raise RuntimeError("Velopack couldn't read its locator")
+    manager.get_is_portable = cannot_tell
+    svc = service(manager)
+    assert svc.check().status == AVAILABLE
+    assert svc.installed_copy is (not dot_portable)
+    assert svc.portable_folder == (str(portable_zip.resolve()) if dot_portable else "")
+    if dot_portable:
+        # Taken for the portable zip, so its folder is checked like any other.
+        (portable_zip / "nvda.exe").write_text("")
+        assert "folder of its own" in svc.check().describe()
+
+
+def test_an_error_working_out_the_data_folder_refuses_with_a_reason(monkeypatch):
+    # Asked on the window's thread: an error there left the timers stopped
+    # and the update half started. It's a reason, never an exception.
+    manager = FakeManager(Update("0.2.0"))
+    svc = service(manager)
+    assert svc.check().status == AVAILABLE and svc.download()
+
+    def broken(*_a, **_k):
+        raise OSError("The network path was not found")
+    monkeypatch.setattr(updater, "data_is_outside_install_dir", broken)
+    assert svc.install_blocker().startswith("it couldn't tell whether its settings and "
+                                            "sessions are outside the folder")
+    assert svc.apply_and_restart() is False and manager.applied == []
 
 
 @pytest.mark.parametrize("platform", ["darwin", "linux"])

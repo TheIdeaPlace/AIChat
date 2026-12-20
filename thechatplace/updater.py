@@ -615,13 +615,22 @@ class UpdateService:
     def _this_copy(self, manager) -> Optional["_Copy"]:
         """Whether this Windows copy is the portable zip, its build label and
         its folder, worked out once: they don't change while it runs. None
-        when that can't be told, which counts as a missing updater."""
+        when that can't be told, which counts as a missing updater. If
+        Velopack can't say whether it's portable, the ``.portable`` file it
+        goes by decides, as in ``auto_apply_allowed``: without one, it's an
+        installed copy, which updates as it always has."""
         with self._lock:
             if self._copy is not None:
                 return self._copy
         try:
             copy = _Copy(portable=False)
-            if manager.get_is_portable():
+            try:
+                portable = manager.get_is_portable()
+            except Exception as exc:  # noqa: BLE001
+                portable = (portable_folder() / ".portable").exists()
+                logger.info("Velopack couldn't say whether this copy is portable (%s); its "
+                            ".portable file says %s", exc, portable)
+            if portable:
                 from . import build_info
                 label = build_info.current().label
                 # A test build is run from the numbered folder it was
@@ -763,8 +772,16 @@ class UpdateService:
         if it can. The portable folder is looked at again: it may have
         changed since the check (a program put beside the copy, say, in a
         session left running for days). Said instead of promising a retry
-        that would be refused too, at the next start, silently."""
-        if not data_is_outside_install_dir():
+        that would be refused too, at the next start, silently. Never
+        raises: it's asked on the window's thread, where an error would
+        leave the update half started."""
+        try:
+            outside = data_is_outside_install_dir()
+        except Exception as exc:  # noqa: BLE001 - an unreadable path, say
+            logger.error("refusing to update: couldn't tell where the data folder is: %s", exc)
+            return ("it couldn't tell whether its settings and sessions are outside the folder "
+                    "an update replaces. Try again later")
+        if not outside:
             logger.error("refusing to update: the data folder is inside the install folder")
             return ("its settings and sessions are inside the folder an update replaces. "
                     "Download The Chat Place again")

@@ -1570,12 +1570,14 @@ class FakeUpdates:
     portable_folder = ""   # not a portable zip, so no What's New record (#747)
 
     def __init__(self, result, download_ok=True, apply_ok=True, during_download=None,
-                 blocker=""):
+                 blocker="", blocker_at_apply=""):
         self.result = result
         self.download_ok = download_ok
         self.apply_ok = apply_ok
         self.during_download = during_download
         self.blocker = blocker
+        # Found only when applying: the folder changed after the download.
+        self.blocker_at_apply = blocker_at_apply
         self.calls = []
 
     def install_blocker(self):
@@ -1596,6 +1598,9 @@ class FakeUpdates:
 
     def apply_and_restart(self):
         self.calls.append("apply")
+        if self.blocker_at_apply:
+            self.blocker = self.blocker_at_apply
+            return False
         return self.apply_ok
 
 
@@ -1683,17 +1688,50 @@ def test_failed_apply_restarts_the_timers_and_says_so(frame, env, monkeypatch):
 
 def test_an_update_that_cant_be_installed_says_why_not_that_it_will_retry(frame, env,
                                                                           monkeypatch):
-    # #747: the portable folder changed since the check. The next start would
-    # refuse too, silently, so no retry is promised: the reason is said.
+    # #747: the portable folder changed after the download, found only as it
+    # was applied. The next start would refuse too, silently, so no retry is
+    # promised: the reason is said.
     from thechatplace.updater import AVAILABLE, CheckResult
     why = "it isn't in a folder of its own. Unzip it into a new, empty folder"
-    frame.updates = FakeUpdates(CheckResult(AVAILABLE, "0.1.0", "0.2.0"), apply_ok=False,
-                                blocker=why)
+    frame.updates = FakeUpdates(CheckResult(AVAILABLE, "0.1.0", "0.2.0"),
+                                blocker_at_apply=why)
     monkeypatch.setattr(wx, "MessageBox", lambda *a, **k: wx.YES)
+    spoken_before = len(env["spoken"])
     run_check(frame)
     assert pump(lambda: "apply" in frame.updates.calls and not frame._update_busy)
-    assert env["spoken"][-1] == f"Couldn't install the update: {why}."
-    assert "next time" not in env["spoken"][-1]
+    said = env["spoken"][spoken_before:]
+    assert said == ["Installing The Chat Place 0.2.0 and restarting.",
+                    f"Couldn't install the update: {why}."]
+    assert frame._list_timer.IsRunning()
+
+
+def test_an_update_known_to_be_blocked_says_why_before_asking_or_installing(frame, env,
+                                                                            monkeypatch):
+    # #747: the folder changed between the check and the end of the download.
+    # The reason is said first, and nothing else: no "Restart now?" question
+    # (there's unsent text, which would ask it), no "Installing… and
+    # restarting", no attempt to apply.
+    from thechatplace.updater import AVAILABLE, CheckResult
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    frame.reply_text.SetValue("half a thought")
+    why = "it isn't in a folder of its own. Unzip it into a new, empty folder"
+    frame.updates = FakeUpdates(CheckResult(AVAILABLE, "0.1.0", "0.2.0"))
+    asked = []
+
+    def answer(text, *a, **k):
+        asked.append(text)
+        frame.updates.blocker = why   # a program put beside the copy meanwhile
+        return wx.YES
+    monkeypatch.setattr(wx, "MessageBox", answer)
+    spoken_before = len(env["spoken"])
+    run_check(frame)
+    assert pump(lambda: "download" in frame.updates.calls and not frame._update_busy)
+    assert len(asked) == 1 and "Install it now?" in asked[0]   # only the check's question
+    said = env["spoken"][spoken_before:]
+    assert said == [f"The Chat Place 0.2.0 is downloaded, but can't be installed: {why}."]
+    assert "apply" not in frame.updates.calls
+    assert frame._list_timer.IsRunning()
 
 
 def test_install_later_says_why_it_cant_rather_than_promising(frame, env, monkeypatch):

@@ -2243,8 +2243,11 @@ folder. It says so too when it can't change that folder (a read-only drive, say,
 Files): unzip it into a new folder in your user folder, such as `C:\Users\you\Apps\TheChatPlace`
 (not Documents, which OneDrive may sync and Controlled Folder Access may keep apps out of). And it
 says so when the copy is missing the updater it came with (only `current` was copied, say):
-download it again. An update downloaded earlier isn't installed at start where Check for Updates
-wouldn't offer one. A test build (one whose Help, About names a build, such as
+download it again. The folder is checked again once the update is downloaded and just before it's
+installed: if something was put in it meanwhile, you hear why the update can't be installed,
+such as "The Chat Place 0.2.0 is downloaded, but can't be installed: it isn't in a folder of its
+own.", and nothing restarts. An update downloaded earlier isn't installed at start where Check for
+Updates wouldn't offer one. A test build (one whose Help, About names a build, such as
 "build bld05") never updates itself from the portable zip, so its folder and its About box keep
 matching; Check for Updates says it's a test build. An installed test build still updates to the
 release.

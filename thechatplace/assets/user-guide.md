@@ -3950,7 +3950,8 @@ be its own: an update closes every program running from anywhere in it, so in a 
 with other portable apps (NVDA portable, say) it would close them too. If the folder holds
 anything else, or it can't change the folder (a read-only drive, say, or one in Program Files),
 Check for Updates says so instead of offering the update: unzip it into a new, empty folder in
-your user folder, such as `C:\Users\you\Apps\TheChatPlace`. A test build (Help, About names its build, such as "build bld05") never updates
+your user folder, such as `C:\Users\you\Apps\TheChatPlace`. If the folder changes after the
+update is downloaded, you hear why it can't be installed, and nothing restarts. A test build (Help, About names its build, such as "build bld05") never updates
 itself from the zip, and Check for Updates says it's a test build.
 
 **Stay on the version you have.** In Settings (Ctrl+Comma), clear
