@@ -73,6 +73,24 @@ def test_a_copy_refused_with_nothing_running_says_the_one_reason(host, how):
     assert "still running" not in text and "If not" not in text
 
 
+@pytest.mark.parametrize("how", ["retry", "branch"])
+def test_a_turn_that_starts_after_the_read_is_still_allowed_for(host, how):
+    """Retry and Branch don't hold the chat (a copy never makes Stop wait),
+    so a turn can start between their read and the copy, from an agent
+    conversation, say. Read again after the refusal: running now, so both
+    causes, not the record alone."""
+    from test_muse_retry import TURN_B
+    real = host.execution.request
+
+    def request(method, params, *, limit=None):
+        if method == "session/fork":  # a send lands just before the copy
+            host.execution.session.update(status="running", activeTurnId=TURN_B)
+        return real(method, params, limit=limit)
+    host.execution.request = request
+    text = _refused_copy(host, how)
+    assert "still running" in text and "couldn't read its own record" in text
+
+
 def test_continue_here_refused_says_both_reasons_without_a_point(continue_host):
     """Continue Here copies the whole chat, and doesn't read it first (it
     never touches the original but to copy it), so both reasons, and no

@@ -1825,6 +1825,16 @@ class MuseOwnedChats:
                 turns.append(turn)
         return target, turns, running
 
+    def _running_now(self, record: OwnSession) -> bool:
+        """Whether a turn runs in the chat now, by a status read outside the
+        shared lock, as the copy is made. A read that fails isn't proof of
+        idle, so it counts as running: both causes are then given (#701)."""
+        try:
+            session = self._session(self._read(record, outside=True), record.cli_session_id)
+        except MuseHistoryError:
+            return True
+        return not (session.get("status") == "idle" and not session.get("activeTurnId"))
+
     def _fork_copy(self, record: OwnSession, last_turn: str, title: str,
                    running: bool = True) -> OwnSession:
         """A new chat of this one's history through ``last_turn`` (session/fork
@@ -1837,6 +1847,10 @@ class MuseOwnedChats:
                 "cutPoint": {"lastTurnId": last_turn}, "excludeItems": True})
         except MuseRequestError as error:
             # ``running``: as read just before; idle, only the record is why.
+            # The chat isn't held meanwhile (a copy never makes Stop wait),
+            # so a turn may have started since: read again to be sure.
+            if error.code == -32023 and not running:
+                running = self._running_now(record)
             refused = _copy_refused(error, "If its turn is still running, try again once it ends."
                                     if running else "")
             if refused:
