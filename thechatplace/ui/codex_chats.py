@@ -15,7 +15,7 @@ import wx
 from ..providers.codex_requests import QUESTIONS, ELICITATION
 from ..providers.codex_rpc import MAX_MESSAGE_CHARS, CodexMessageTooLong, CodexNotSent, CodexRpcError, CodexSteerRefused, CodexTurnRejected
 from ..providers.codex_runtime import STOP_TO_RECHECK, CodexThreadGone
-from ..sessions import IDLE, WORKING, STATUS_UNAVAILABLE, home_app
+from ..sessions import IDLE, STOPPED_DETAIL, WORKING, STATUS_UNAVAILABLE, home_app
 from ..agents import provider_name
 from .. import announce, sound_events
 from ..claude_cli import describe_elapsed
@@ -365,7 +365,7 @@ class CodexChats(SoundHost, CodexExtras):
         if state is not None and state.problem and not message:
             self._say(f'{record.title}: {with_stop_key(state.problem)}', interrupt=False)
 
-    def _change_copilot_model(self, info):
+    def _change_copilot_model(self, info, prepared=False):
         """Chat, Chat Settings, Change Model for a Copilot chat: the models Copilot offers
         that chat, each with the premium requests a message costs. From its
         next turn (what a turn already running does is Copilot's; unchecked)."""
@@ -385,6 +385,24 @@ class CodexChats(SoundHost, CodexExtras):
             return
         state = self._codex_states.get(info.key)
         models = tuple(getattr(state, 'models', ()) or ())
+        if not models and not prepared and self._agent_membership(info) is not None:
+            # Asked for from its agent conversation (#885): the chat may not
+            # be open in Copilot yet, and opening it can take a while.
+            mark = self._codex_mark()
+            self._feedback("Getting Copilot's models.")
+
+            def ready(result, error):
+                if error:
+                    self._feedback(result or "Copilot model choices are unavailable.")
+                    return
+                if self.store.get(info.cli_session_id, provider='copilot') is not record:
+                    self._feedback("That chat is gone.")
+                    return
+                if self._codex_may_open(mark, "Copilot's models are"):
+                    self._change_copilot_model(info, prepared=True)
+
+            self._codex_work(lambda: self.sessions.owned_action('prepare', record), ready)
+            return
         if not models:
             self._feedback(f"{info.title} isn't open in Copilot yet, so its models aren't known. "
                            "Select it, wait until it's ready, then change its model.")
@@ -871,6 +889,9 @@ class CodexChats(SoundHost, CodexExtras):
                 del self._codex_send_pending[key]
             if saved and error and refused:
                 self._drop_long_message(key, saved)
+            if error and not remaining:
+                # A Stop waiting for this send's turn: none is coming (#915).
+                self._sound_stop_drop_after(key)
             if error and not restore:
                 self._sound(sound_events.NOT_SENT, key, on_its_own=True)
             elif error:
@@ -1051,9 +1072,12 @@ class CodexChats(SoundHost, CodexExtras):
         record = self.store.get(info.cli_session_id, provider=info.provider)
         if record is None:
             return
-        self._sound_note_stop(info.key)
         name = provider_name(record.provider)
         state = self._codex_states.get(info.key)
+        # Tied to the turn it's for (#915): only that turn's ending is the
+        # Stop you asked for.
+        self._sound_note_stop(info.key, state,
+                              sending=bool(self._codex_send_pending.get(info.key)))
         recover_idle = (record.provider in ('codex', 'codex-api') and state is not None
                         and state.outcome in ('idle', 'completed', 'failed', 'interrupted'))
         # Copilot's Stop always goes to the runtime, never decided from the
@@ -1063,10 +1087,15 @@ class CodexChats(SoundHost, CodexExtras):
         # (Kelly, #372, #386).
         def done(result, error):
             if error:
+                self._sound_stop_for_turn(info.key, '')  # nothing was stopped
                 self._feedback(result or f'Could not stop or recover this {name} chat. Check its state in {name}.')
                 self._update_send_state()
                 return
             reconnected, waiting, stopped = result
+            if reconnected:
+                # Recovered, not stopped: no turn was running to tie it to,
+                # and none is coming (#915).
+                self._sound_stop_for_turn(info.key, '')
             if waiting and take_back is not None:
                 waiting = tuple(take_back(waiting))
             if waiting:
@@ -1082,15 +1111,21 @@ class CodexChats(SoundHost, CodexExtras):
             elif reconnected:
                 text = f'{name} chat reconnected after verifying its previous turn ended. No message was resent.'
             elif record.provider in ('codex', 'codex-api'):
-                text = f'Stop requested. If the turn does not finish, press Stop again to check whether {name} has ended it.'
+                # As a Claude chat's Stop says (#915); "<chat>: stopped."
+                # follows when the turn ends. If Codex hasn't confirmed it a
+                # while later, that's said once, with what to do.
+                text = 'Stopping.'
+                self._codex_watch_stop(info.key, name)
             elif stopped is not None:
                 # Worded only from what the runtime's record of the turn said
                 # (copilot_runtime.Stopped.report, #758).
                 text = stopped.said(record.title, name, waiting)
+                # Which turn it ended, the runtime's state says itself
+                # (stopped_turn, #915), whichever reaches the window first.
+                # The window's own tie is dropped: its state can lag.
+                self._sound_stop_for_turn(info.key, '')
             else:
-                from ..providers.copilot_runtime import CANCEL_GRACE_SECONDS
-                text = (f'Stop requested. If {name} does not stop within '
-                        f'{CANCEL_GRACE_SECONDS:g} seconds, The Chat Place closes it.')
+                text = 'Stopping.'
             self._feedback(text + back)
             self._update_send_state()
         def recover():
@@ -1118,6 +1153,31 @@ class CodexChats(SoundHost, CodexExtras):
             # nothing, is taken to have cancelled.
             return False, (tuple(stopped) if isinstance(stopped, tuple) else ()), None
         self._codex_work(stop_or_recover, done)
+
+    def _codex_watch_stop(self, key, name):
+        """After a Codex Stop's "Stopping." (#915): if Codex hasn't ended the
+        turn the Stop is for within the time it's given to answer a request
+        (codex_rpc.REQUEST_SECONDS), say so once, with what to do. A second
+        Stop starts the wait again; the turn ending ends it."""
+        from ..providers.codex_rpc import REQUEST_SECONDS
+        token = object()
+        self._codex_stop_watch[key] = token
+        self._later(int(REQUEST_SECONDS * 1000), self._codex_stop_unconfirmed, key, name, token)
+
+    def _codex_stop_unconfirmed(self, key, name, token=None):
+        """The wait's end: said only if this is still the latest Stop's wait,
+        and the turn it was for is still running."""
+        if self._gone() or self._codex_stop_watch.get(key) is not token:
+            return
+        self._codex_stop_watch.pop(key, None)
+        state = self._codex_states.get(key)
+        if (state is None or state.outcome != 'inProgress'
+                or not self._stop_pending_for(key, state.turn_id)):
+            return
+        record = self.store.get(state.native_id, provider=key.split(':', 1)[0])
+        title = f'{record.title}: ' if record is not None else ''
+        # Named, as it may come once you've moved to another chat.
+        self._feedback(f"{title}{name} hasn't stopped yet. Press Stop again to check.")
 
     def _usage_check_slot(self, provider):
         """Each provider's own pending/again pair, so one provider's check
@@ -1323,6 +1383,11 @@ class CodexChats(SoundHost, CodexExtras):
         if (state.turn_id and state.outcome == 'inProgress' and not state.problem
                 and (previous is None or previous.turn_id != state.turn_id)):
             self._status(f'{record.title}: {name} is working.')
+            if getattr(record, 'detail', '') == STOPPED_DETAIL:
+                # A new turn: the last one's "stopped" no longer says how it
+                # stands (#915).
+                self._store_write(self.store.update, state.native_id, provider=provider,
+                                  detail='', stopped_ms=0)
         from ..providers.copilot_runtime import MODE_PROBLEMS
         if (state.problem and (previous is None or previous.problem != state.problem)
                 and key not in getattr(self, '_codex_policy_pending', ())
@@ -1375,11 +1440,26 @@ class CodexChats(SoundHost, CodexExtras):
                           and finished not in self._codex_finished)
         if fresh_terminal:
             # Taken whatever the ending, so a Stop that came too late can't label a later turn.
-            stop_asked = self._sound_stop_was_asked(key)
+            # Only the turn the Stop was pressed for (#915), never a later one.
+            stop_asked = self._sound_stop_was_asked(key, state.turn_id)
+            # Copilot's runtime says itself which turn your Stop ended, so
+            # it doesn't matter whether this ending or the Stop's answer
+            # reaches the window first.
+            stop_asked = stop_asked or getattr(state, 'stopped_turn', '') == state.turn_id
             self._codex_finished.add(finished)
-            self._store_write(self.store.update, state.native_id, provider=provider,
-                              state=IDLE, unread=not loaded,
-                              last_activity_ms=int(time.time() * 1000))
+            getattr(self, '_codex_stop_watch', {}).pop(key, None)
+            # The turn you stopped (#915): "stopped", not a failure, and the
+            # row stays where it was, as a Claude chat's does. One the
+            # provider or its runtime ended without your Stop isn't this.
+            stopped = stop_asked and state.outcome == 'interrupted'
+            if stopped:
+                self._store_write(self.store.update, state.native_id, provider=provider,
+                                  state=IDLE, detail=STOPPED_DETAIL,
+                                  stopped_ms=int(time.time() * 1000))
+            else:
+                self._store_write(self.store.update, state.native_id, provider=provider,
+                                  state=IDLE, detail='', unread=not loaded, stopped_ms=0,
+                                  last_activity_ms=int(time.time() * 1000))
             reply = '\n\n'.join(text for _identity, text in state.replies)
             # /compact runs as a turn of its own, which answers nothing (#467).
             compacted = getattr(state, 'compaction', False) and state.outcome == 'completed'
@@ -1403,7 +1483,11 @@ class CodexChats(SoundHost, CodexExtras):
                     f'{record.title}: {name} answered.' if state.outcome == 'completed'
                     else f'{record.title}: {name} turn {state.outcome}.')
             # Use the same configured announcement level as Claude replies.
-            if reply and not compacted:
+            if stopped:
+                # What it wrote before Stop is in the chat; the ending says
+                # only that it stopped, as a Claude chat's does (#915).
+                text = announce.stopped_text(record.title)
+            elif reply and not compacted:
                 text = announce.reply_text(record.title, reply, self.speech.announce)
             if not quiet:  # an agent conversation says it, by its own name (#248)
                 self._say(text, interrupt=False)

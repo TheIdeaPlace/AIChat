@@ -13,6 +13,8 @@ import queue
 import re
 import threading
 
+from theideaplace_appkit import codex_app_server
+
 from .. import __version__, platform_paths
 from .codex_billing import account_matches, config_matches
 from .codex_events import decode_event, CodexTokenUsageEvent, CodexEvent, _text
@@ -73,6 +75,10 @@ class CodexConnectionFailure(CodexRpcError):
 
 #: One Codex message, at most; longer is refused before anything is sent.
 MAX_MESSAGE_CHARS = 32_000
+#: How long The Chat Place waits for Codex to answer a request, Stop's
+#: turn/interrupt included, before treating it as unanswered. Also how long
+#: after a Stop Codex may take to end the turn before that's said (#915).
+REQUEST_SECONDS = 20.0
 
 #: Every source a chat can come from, for thread/list (it defaults to
 #: interactive sources only).
@@ -261,11 +267,9 @@ def check_startable(connection, native_id, thread, *, not_loaded=False, check_tu
         raise CodexTurnRejected('status_unclear', f'{said}, no turns')
 
 
-def is_chatgpt_account(result):
-    """Whether an ``account/read`` answer is the account turns accept."""
-    return (isinstance(result, dict) and isinstance(result.get("account"), dict)
-            and result["account"].get("type") == "chatgpt"
-            and result.get("requiresOpenaiAuth") is True)
+#: Whether an ``account/read`` answer is the account turns accept: a ChatGPT
+#: sign-in with the default model provider (app-kit's, #910).
+is_chatgpt_account = codex_app_server.is_chatgpt_account
 
 
 def verify_codex_rule_layers(result):
@@ -335,7 +339,7 @@ class ReadOnlyCodexConnection:
     MAX_PENDING = 32
     MAX_EVENTS = 32
 
-    def __init__(self, executable=None, *, timeout=20.0, start=None, initialize=True,
+    def __init__(self, executable=None, *, timeout=REQUEST_SECONDS, start=None, initialize=True,
                  receive_events=False, receive_requests=False):
         if timeout <= 0:
             raise ValueError("Codex request timeout must be positive")
@@ -351,9 +355,7 @@ class ReadOnlyCodexConnection:
         self._display_events = {}
         self._display_truncated = {}
         self._deferred_event = None
-        self._abandoned = set()
         self._retired_turns = {}
-        self._abandoned_before = 0
         self._timeout = timeout
         self._lock = threading.Lock()
         self._initialize_lock = threading.Lock()
@@ -368,6 +370,10 @@ class ReadOnlyCodexConnection:
         self._process = (start or platform_paths.start_codex_server)(executable)
         self._reader = threading.Thread(target=self._read, daemon=True)
         self._writer = threading.Thread(target=self._write, daemon=True)
+        if hasattr(self._process, "reader_thread"):
+            # app-kit's CodexServerProcess waits for this reader before
+            # closing the pipe it reads, rather than hang on its lock (#910).
+            self._process.reader_thread = self._reader
         self._reader.start()
         self._writer.start()
         if initialize:
@@ -533,13 +539,9 @@ class ReadOnlyCodexConnection:
             on_sent()
         if not pending.ready.wait(self._timeout):
             with self._lock:
+                # Its late answer, if one comes, is dropped by _receive: an
+                # id already sent that nothing waits for (#910).
                 expired = self._pending.pop(request_id, None) is pending
-                if expired:
-                    self._abandoned.add(request_id)
-                    if len(self._abandoned) > 1024:
-                        oldest = min(self._abandoned)
-                        self._abandoned.remove(oldest)
-                        self._abandoned_before = max(self._abandoned_before, oldest)
             if expired:
                 # Only an uncertain inference send can poison other turns.
                 if method in ('turn/start', 'turn/steer'):
@@ -699,11 +701,15 @@ class ReadOnlyCodexConnection:
         with self._lock:
             if self._closed:
                 return
-            if (request_id in getattr(self, '_abandoned', ())
-                    or request_id <= getattr(self, '_abandoned_before', 0)):
-                return  # a late reply cannot resurrect a timed-out request
             pending = self._pending.get(request_id)
             if pending is None:
+                # Ids only go up, so one already sent that nothing waits for
+                # is a late reply to a timed-out request, and can't resurrect
+                # it. Each is recognized by its id alone: a set of abandoned
+                # ids, trimmed past 1024, once dropped the real answer of a
+                # request still waiting (#910). As in app-kit's CodexAppServer.
+                if request_id <= getattr(self, '_next_id', 0):
+                    return
                 raise ValueError("Unknown response id")
             if "error" in message and "result" not in message:
                 pending.error = CodexRpcError("Codex request failed")
@@ -810,5 +816,9 @@ class ReadOnlyCodexConnection:
     def close(self):
         """Wait for process cleanup, including a failure on another worker."""
         self._fail("Codex connection closed")
-        if not self._cleanup_done.wait(10) or self._cleanup_failed:
+        # The cleanup this waits for is app-kit's CodexServerProcess.close,
+        # which can take about 25 seconds: a taskkill (10), two process waits
+        # (5 each) and the reader's (5). Waiting only 10 would call a slow but
+        # successful cleanup a failure; app-kit's own client waits the same (#910).
+        if not self._cleanup_done.wait(codex_app_server.CLOSE_SECONDS) or self._cleanup_failed:
             raise CodexRpcError("Codex process cleanup failed")
