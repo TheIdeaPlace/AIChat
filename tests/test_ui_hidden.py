@@ -1687,9 +1687,12 @@ def test_failed_apply_restarts_the_timers_and_says_so(frame, env, monkeypatch):
     assert frame._list_timer.IsRunning()
 
 
-def _record_boxes(monkeypatch, answer=wx.YES, then=None):
+def _record_boxes(frame, monkeypatch, answer=wx.YES, then=None, in_front=True):
     """wx.MessageBox recorded as (text, caption, style); ``then(text)`` runs
-    as each opens. The download's question gets ``answer``."""
+    as each opens. The download's question gets ``answer``. ``in_front``:
+    the window is the active one (the hidden test window never is)."""
+    monkeypatch.setattr(frame, "IsActive", lambda: in_front)
+    monkeypatch.setattr(frame, "IsIconized", lambda: False)
     boxes = []
 
     def box(text, caption="", style=0, *a, **k):
@@ -1718,7 +1721,7 @@ def test_an_update_that_cant_be_installed_says_why_not_that_it_will_retry(frame,
     why = "it isn't in a folder of its own. Unzip it into a new, empty folder"
     frame.updates = FakeUpdates(CheckResult(AVAILABLE, "0.1.0", "0.2.0"),
                                 blocker_at_apply=why)
-    boxes = _record_boxes(monkeypatch)
+    boxes = _record_boxes(frame, monkeypatch)
     spoken_before = len(env["spoken"])
     run_check(frame)
     assert pump(lambda: "apply" in frame.updates.calls and not frame._update_busy)
@@ -1746,7 +1749,7 @@ def test_an_update_known_to_be_blocked_says_why_before_asking_or_installing(fram
 
     def program_put_beside_the_copy(text):
         frame.updates.blocker = why
-    boxes = _record_boxes(monkeypatch, then=program_put_beside_the_copy)
+    boxes = _record_boxes(frame, monkeypatch, then=program_put_beside_the_copy)
     spoken_before = len(env["spoken"])
     run_check(frame)
     assert pump(lambda: "download" in frame.updates.calls and not frame._update_busy
@@ -1777,7 +1780,7 @@ def test_a_folder_changed_while_installing_is_said_ends_nothing(frame, env, monk
     monkeypatch.setattr(frame, "_say", say)
     ended = []
     monkeypatch.setattr(frame, "_end_waiting_chats_for_update", lambda: ended.append(1))
-    boxes = _record_boxes(monkeypatch)
+    boxes = _record_boxes(frame, monkeypatch)
     spoken_before = len(env["spoken"])
     frame._on_update_downloaded(result, True, "")
     assert pump(lambda: not frame._update_busy and boxes)
@@ -1795,7 +1798,7 @@ def test_install_later_says_why_it_cant_rather_than_promising(frame, env, monkey
     why = "it can't change the folder it's running from"
     frame.updates = FakeUpdates(result, blocker=why)
     monkeypatch.setattr(frame, "_active_owned_turn_count", lambda: 1)   # installs later
-    boxes = _record_boxes(monkeypatch)
+    boxes = _record_boxes(frame, monkeypatch)
     frame._on_update_downloaded(result, True)
     assert _refused_box(boxes) == [(f"The Chat Place 0.2.0 is downloaded, but can't be "
                                     f"installed: {why}.", "Update The Chat Place",
@@ -1814,38 +1817,83 @@ def test_update_refused_with_a_dialog_open_is_spoken_not_boxed(frame, env, monke
     why = "it isn't in a folder of its own. Unzip it into a new, empty folder"
     frame.updates = FakeUpdates(result, blocker=why)
     monkeypatch.setattr(frame, "_modal_open", lambda: True)
-    boxes = _record_boxes(monkeypatch)
+    boxes = _record_boxes(frame, monkeypatch)
     frame._on_update_downloaded(result, True, why)          # refused before asking
     assert env["spoken"][-1] == (f"The Chat Place 0.2.0 is downloaded, but can't be "
                                  f"installed: {why}.")
-    frame._apply_update_when_quiet(0.0, result)              # refused when applying
+    # The dialog that opened during "Installing…" holds the install back, so
+    # it's the install-later words, with the reason, that are spoken.
+    frame._apply_update_when_quiet(0.0, result)
     assert env["spoken"][-1] == (f"The Chat Place 0.2.0 is downloaded, but can't be "
                                  f"installed: {why}.")
     assert boxes == []
     assert "apply" not in frame.updates.calls
 
 
-def test_update_refused_by_the_updater_itself_is_boxed(frame, env, monkeypatch):
-    # #955: the updater's own refusal, worked out as it applied, is in the box;
-    # a failure with no reason is still only said, as it's tried again at the
-    # next start.
+def test_update_refused_while_a_turn_holds_the_install_is_boxed(frame, env, monkeypatch):
+    # #955: a turn sent during "Installing…" holds the install back, and the
+    # folder has changed too: the install-later words with the reason go in
+    # the box, not spoken over it.
     from thechatplace.updater import AVAILABLE, CheckResult
     result = CheckResult(AVAILABLE, "0.1.0", "0.2.0")
-    frame.updates = FakeUpdates(result)
-    monkeypatch.setattr(frame.updates, "install_blocker",
-                        lambda: "")                      # the gate saw nothing
-    frame.updates.blocker_at_apply = "its settings are inside the folder an update replaces"
-    boxes = _record_boxes(monkeypatch)
+    why = "it isn't in a folder of its own. Unzip it into a new, empty folder"
+    frame.updates = FakeUpdates(result, blocker=why)
+    monkeypatch.setattr(frame, "_active_owned_turn_count", lambda: 1)
+    boxes = _record_boxes(frame, monkeypatch)
+    spoken_before = len(env["spoken"])
+    frame._apply_update_when_quiet(0.0, result)
+    assert _refused_box(boxes) == [(f"The Chat Place 0.2.0 is downloaded, but can't be "
+                                    f"installed: {why}.", "Update The Chat Place",
+                                    wx.OK | wx.ICON_WARNING)]
+    assert env["spoken"][spoken_before:] == []
+    assert "apply" not in frame.updates.calls
+
+
+def test_update_refused_with_the_app_behind_another_is_spoken_too(frame, env, monkeypatch):
+    # #955: with another app in front, the box can't come forward and isn't
+    # read until you come back, so the reason is spoken as well, once. On a
+    # Mac, where an open alert can't be told from another app in front, it's
+    # only spoken, so a box never stacks on an alert.
+    from thechatplace.updater import AVAILABLE, CheckResult
+    result = CheckResult(AVAILABLE, "0.1.0", "0.2.0")
+    why = "it isn't in a folder of its own. Unzip it into a new, empty folder"
+    frame.updates = FakeUpdates(result, blocker=why)
+    boxes = _record_boxes(frame, monkeypatch, in_front=False)
+    spoken_before = len(env["spoken"])
+    frame._on_update_downloaded(result, True, why)
+    text = f"The Chat Place 0.2.0 is downloaded, but can't be installed: {why}."
+    assert env["spoken"][spoken_before:] == [text]
+    assert _refused_box(boxes) == ([] if sys.platform == "darwin" else
+                                   [(text, "Update The Chat Place", wx.OK | wx.ICON_WARNING)])
+    assert frame._last_announcement == text
+
+
+def test_update_refused_keeps_its_reason_after_other_announcements(frame, env, monkeypatch):
+    # #955: announcements made while the box is up don't take the reason off
+    # the status bar or out of Repeat Last once it closes.
+    from thechatplace import announce
+    from thechatplace.updater import AVAILABLE, CheckResult
+    result = CheckResult(AVAILABLE, "0.1.0", "0.2.0")
+    why = "it isn't in a folder of its own. Unzip it into a new, empty folder"
+    frame.updates = FakeUpdates(result, blocker=why)
+    _record_boxes(frame, monkeypatch, then=lambda text: frame._say("Fix the build: done."))
+    frame._on_update_downloaded(result, True, why)
+    text = f"The Chat Place 0.2.0 is downloaded, but can't be installed: {why}."
+    assert frame._last_announcement == text
+    assert frame._status_latest == announce.status_text(text)
+
+
+def test_update_failure_with_no_reason_is_only_said(frame, env, monkeypatch):
+    # #955: applying failed for no reason it can name: it's tried again at
+    # the next start, so it's said, as before, not boxed.
+    from thechatplace.updater import AVAILABLE, CheckResult
+    result = CheckResult(AVAILABLE, "0.1.0", "0.2.0")
+    frame.updates = FakeUpdates(result, apply_ok=False)
+    boxes = _record_boxes(frame, monkeypatch)
     monkeypatch.setattr(frame, "_end_waiting_chats_for_update", lambda: None)
     frame._apply_update_when_quiet(0.0, result)
-    assert _refused_box(boxes) == [("Couldn't install the update: its settings are inside "
-                                    "the folder an update replaces.", "Update The Chat Place",
-                                    wx.OK | wx.ICON_WARNING)]
-    frame.updates.blocker_at_apply = ""
-    frame.updates.apply_ok = False
-    frame._apply_update_when_quiet(0.0, result)
     assert env["spoken"][-1].startswith("Couldn't install the update. It will be tried again")
-    assert len(boxes) == 1
+    assert boxes == []
 
 
 def test_unsent_text_is_warned_about(frame, env, monkeypatch):

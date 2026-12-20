@@ -10326,13 +10326,28 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         spoken over it; the screen reader reads the box as it opens, and
         Repeat Last Announcement still has the text. With a dialog of ours
         already open, a box would stack on it, so the reason is spoken
-        instead, as before."""
-        if self._modal_open():
+        instead, as before. On a Mac an open native alert isn't among wx's
+        windows and wx has no active window, so there the window not being
+        active counts as a dialog being open.
+
+        With the app behind another one, the box can't come to the front,
+        and a screen reader reads a box only when it does: the reason is
+        spoken as well, once, and the box is read when you come back."""
+        active = self.IsActive() and not self.IsIconized()
+        if self._modal_open() or (sys.platform == "darwin" and not active):
             self._say(text, force=True)
             return
-        self._last_announcement = text
-        self._status(text)
+        if active:
+            self._last_announcement = text
+            self._status(text)
+        else:
+            self._say(text, force=True)
         wx.MessageBox(text, "Update The Chat Place", wx.OK | wx.ICON_WARNING, self)
+        # The box's modal loop goes on delivering announcements; the reason
+        # stays the last thing on the status bar and for Repeat Last.
+        if not self._gone():
+            self._last_announcement = text
+            self._status(text)
 
     # ------------------------------------------- slash commands and skills (#23)
 
