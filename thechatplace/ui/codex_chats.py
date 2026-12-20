@@ -13,8 +13,8 @@ from types import SimpleNamespace
 import wx
 
 from ..providers.codex_requests import QUESTIONS, ELICITATION
-from ..providers.codex_rpc import (MAX_MESSAGE_CHARS, CodexMessageTooLong, CodexRpcError,
-                                   CodexSteerRefused, CodexTurnRejected)
+from ..providers.codex_rpc import (MAX_MESSAGE_CHARS, CodexMessageTooLong, CodexNotSent,
+                                   CodexRpcError, CodexSteerRefused, CodexTurnRejected)
 from ..providers.muse import BUSY_STATES as MUSE_BUSY, ENDED_STATES as MUSE_ENDED
 from ..providers.muse_connection import MuseHistoryError, MuseSendUncertain
 from ..providers.codex_runtime import STOP_TO_RECHECK, CodexThreadGone
@@ -259,28 +259,38 @@ class CodexChats(SoundHost, CodexExtras):
         if say:
             self._feedback(READYING_REFUSAL + note)
 
+    @staticmethod
+    def _shrunk_note(text) -> str:
+        """Said once a Muse Code message went with smaller copies of its
+        images, as they were too large together (#701)."""
+        count = getattr(text, 'shrunk', 0)
+        if not count:
+            return ""
+        return (f" {count} image{'s were' if count != 1 else ' was'} sent smaller, to fit "
+                "the most Muse Code takes in one message.")
+
     def _give_back_refused(self, key, typed, attached=(), text=None) -> str:
         """A refused send, given back: what you typed to the reply box, its
-        attachments, and (Codex) the skills picked for it. The one way every
-        refusal does it, so none misses a part (#701). Returns the note for
-        attachments left out, said with the caller's own message."""
+        attachments, and the skills picked for it. The one way every refusal
+        does it, so none misses a part. Returns the note for attachments left
+        out, said with the caller's own message."""
         self._restore_codex_text(key, (typed,))
-        note = self._give_back_attachments(key, attached)
-        if text is not None:
-            self._give_back_skills(key, text)
-        return note
+        skills = self._give_back_skills(key, text) if text is not None else 0
+        return self._give_back_attachments(key, attached, skills)
 
-    def _give_back_attachments(self, key, paths) -> str:
+    def _give_back_attachments(self, key, paths, skills=0) -> str:
         """A refused send's attachments, attached again, ahead of any you
-        attached since, up to as many as a message takes (#701). What's left
-        out is handed back as a note for the caller to say with its own
-        message, so neither talks over the other."""
+        attached since, up to as many as a message takes, less the ``skills``
+        it named (files and skills share the limit, so it can be sent again).
+        What's left out is handed back as a note for the caller to say with
+        its own message, so neither talks over the other."""
         if not paths or not hasattr(self, '_attachments'):
             return ""
         from ..attachments import MAX_ATTACHMENTS  # every provider's
+        room = max(MAX_ATTACHMENTS - skills, 0)
         since = [p for p in self._attachments.get(key, []) if p not in paths]
         back = list(dict.fromkeys(paths))
-        kept = (back + since)[:MAX_ATTACHMENTS]
+        kept = (back + since)[:room]
         self._attachments[key] = kept
         left_out = [p for p in back + since if p not in kept]
         show = getattr(self, '_show_attachments', None)
@@ -292,31 +302,43 @@ class CodexChats(SoundHost, CodexExtras):
         return (f" Not attached, as a message takes {MAX_ATTACHMENTS}: {names}. "
                 "Attach them again after this one goes.")
 
-    def _give_back_skills(self, key, text) -> None:
-        """A refused Codex send's picked skills ($review), picked again, so
-        sending it once more uses the skill, not just its name (#701). The
-        window let go of them as the message went."""
+    def _give_back_maybe_sent(self, key, text, attached) -> str:
+        """A send or steer that may have reached Codex, given back: the
+        message as it was sent, with its line for each file, so none goes
+        unnamed, and its skills. The files aren't attached again, as sent
+        again they'd go twice; the note returned says so."""
+        skills = self._message_skills(text)
+        # The message ends with a "$name" line for each skill (build_input);
+        # given back with the skill, sending again adds it once more.
+        blocks = str(text).split('\n\n')
+        while len(blocks) > 1 and blocks[-1] in {'$' + name for name in skills}:
+            blocks.pop()
+        self._restore_codex_text(key, ('\n\n'.join(blocks),))
+        self._give_back_skills(key, text)
+        return (" Your attachments weren't attached again, as it may have gone; "
+                "the message names them." if attached else "")
+
+    @staticmethod
+    def _message_skills(text) -> dict:
+        """The skills a message carries, by name: {name: path}."""
         parts = getattr(text, 'parts', None)
         if parts is None:
             parts = [dict(part) for part in getattr(text, '_parts', ())]
-        skills = {part['name']: part['path'] for part in parts
-                  if part.get('type') == 'skill' and part.get('name') and part.get('path')}
+        return {part['name']: part['path'] for part in parts
+                if part.get('type') == 'skill' and part.get('name') and part.get('path')}
+
+    def _give_back_skills(self, key, text) -> int:
+        """A message's picked skills ($review), picked again, so sending it
+        once more uses the skill, not just its name. The window let go of them
+        as the message went. Returns how many it named."""
+        skills = self._message_skills(text)
         if not skills:
-            return
+            return 0
         chosen = getattr(self, '_codex_skills', None)
         if chosen is None:
             chosen = self._codex_skills = {}
         chosen.setdefault(key, {}).update(skills)
-
-    @staticmethod
-    def _shrunk_note(text) -> str:
-        """Said once a Muse Code message went with smaller copies of its
-        images, as they were too large together (#701)."""
-        count = getattr(text, 'shrunk', 0)
-        if not count:
-            return ""
-        return (f" {count} image{'s were' if count != 1 else ' was'} sent smaller, to fit "
-                "the most Muse Code takes in one message.")
+        return len(skills)
 
     def _restore_codex_text(self, key, texts):
         text = '\n\n'.join(texts)
@@ -1770,18 +1792,17 @@ class CodexChats(SoundHost, CodexExtras):
         says what was sent, and keeps the text if it fails (``on_result``).
         ``refused(problem)``: told instead, before anything goes, when API
         credits stop it (no key, a limit, Cancel at the question); the caller
-        keeps the text (Express's reply box, #737). False is returned then."""
+        keeps the text (Express's reply box, #737). False is returned then.
+        ``attached``, ``typed``: the files attached to it, which the window
+        cleared as it went, and the text as you typed it (the message itself
+        carries a line for each file); a send refused before it went gives
+        them back."""
         key = record.to_info().key
         # What comes back if it's refused: what you typed (the message itself
         # may carry its attachments' lines) and the attachments, which the
-        # window cleared as it went (#701).
+        # window cleared as it went (#701, #928).
         typed = getattr(text, 'typed', text) if typed is None else typed
         attached = getattr(text, 'attached', ()) if attached is None else attached
-        muse = record.provider == "muse"
-        if not muse:
-            # A Codex send gives back what was sent, as it always has: giving
-            # back its attachments and skills is a pull request of its own.
-            typed, attached = text, ()
         if not readied and self._is_readying(key):
             # From anywhere (the reply box, Express, an agent conversation, a
             # relay): none goes ahead of a message still being readied, which
@@ -1792,7 +1813,7 @@ class CodexChats(SoundHost, CodexExtras):
                 return False
             # The caller (an agent conversation) says it, once, if it can (#701).
             self._say_readying_refusal(
-                key, self._give_back_refused(key, typed, attached, text if muse else None) if restore else "",
+                key, self._give_back_refused(key, typed, attached, text) if restore else "",
                 say=restore or on_result is None)
             if on_result is not None:
                 on_result(problem, True)
@@ -1803,7 +1824,7 @@ class CodexChats(SoundHost, CodexExtras):
                 refused(problem)
                 return False
             if problem is not None:
-                note = self._give_back_refused(key, typed, attached, text if muse else None) if restore else ""
+                note = self._give_back_refused(key, typed, attached, text) if restore else ""
                 self._feedback((problem or "Not sent. Your message is in the reply box.") + note)
                 if on_result is not None:
                     on_result(problem or 'No message was sent.', True)
@@ -1814,12 +1835,12 @@ class CodexChats(SoundHost, CodexExtras):
                 self._say_or_hold_read_back(key, announce.sent_text(record.title, text,
                     self.speech.announce, self.speech.announce_own, api=True), True, True)
         sendable, saved = text, None
-        refused = []  # refused before anything went: its file can go (#625)
+        not_sent = []  # refused before anything went: its file can go (#625)
         unsaved = []  # a Muse Code send that went, its state not saved (#701)
         self._codex_send_pending[key] = self._codex_send_pending.get(key, 0) + 1
         def done(queued, error):
             remaining = self._send_pending_done(key)
-            if saved and error and refused:
+            if saved and error and not_sent:
                 self._drop_long_message(key, saved)
             if error and not remaining:
                 # A Stop waiting for this send's turn: none is coming (#915).
@@ -1828,21 +1849,14 @@ class CodexChats(SoundHost, CodexExtras):
                 self._sound(sound_events.NOT_SENT, key, on_its_own=True)
             elif error:
                 self._sound(sound_events.NOT_SENT, key)
-                # What you typed, and your attachments, back as they were: a
-                # Muse Code message's text names its images, and sent again
-                # without them it went with only their names (#701).
-                # Any provider's attachments, as the window cleared them as
-                # the message went; but not when it may have gone, as sent
-                # again they'd go twice (#701). Every provider alike: only a
-                # known refusal gives them back, as any other error may have
-                # come after the message went.
-                may_have_gone = not refused
-                if may_have_gone:
-                    self._give_back_refused(key, typed)
-                    note = (" Your attachments weren't put back, as it may have gone."
-                            if attached else "")
+                # Only a known refusal gives back the attachments: any other
+                # error may have come after the message went, and sent again
+                # they'd go twice. Then the message comes back as it was sent,
+                # with its line for each file, so none goes unnamed.
+                if not_sent:
+                    note = self._give_back_refused(key, typed, attached, text)
                 else:
-                    note = self._give_back_refused(key, typed, attached, text if muse else None)
+                    note = self._give_back_maybe_sent(key, text, attached)
                 self._feedback((queued or f'{provider_name(record.provider)} could not confirm this send. Check the chat history before sending again.') + note)
             elif record.provider == 'codex-api' and not queued:
                 self._sound(sound_events.SENT, key)
@@ -1883,7 +1897,7 @@ class CodexChats(SoundHost, CodexExtras):
         # conversations and relays use this mixin on windows without rewinding.
         going_back = getattr(self, '_files_going_back_in', None)
         if going_back is not None and going_back(getattr(record, 'cwd', '')):
-            refused.append(True)  # nothing went: a refusal (#701)
+            not_sent.append(True)  # nothing went: a refusal
             done('Still putting files back in this folder. Send again in a moment.', True)
             return
         from ..providers.codex_input import prepend_context
@@ -1898,7 +1912,7 @@ class CodexChats(SoundHost, CodexExtras):
             sendable, saved = self._codex_sendable(record, prepend_context(
                 text, record.api_context if record.provider == "codex-api" else ""))
         except (ValueError, OSError) as error:
-            refused.append(True)  # couldn't be prepared: nothing went (#701)
+            not_sent.append(True)  # couldn't be prepared: nothing went
             done(str(error), True)
             return
 
@@ -1911,37 +1925,42 @@ class CodexChats(SoundHost, CodexExtras):
                         unsaved.append(True)
                     return False
                 return self.sessions.owned_action('send', record, sendable)
-            except (CodexTurnRejected, CodexMessageTooLong, ValueError):
-                # Refusals before anything is sent; any other error may have
-                # reached Codex, so
-                # its file is kept (until close). A failed write isn't one: it
-                # can follow the bytes, and fails the requests already sent.
-                refused.append(True)
+            except (CodexTurnRejected, CodexMessageTooLong, CodexNotSent, ValueError):
+                # Refusals before anything is sent (the chat needing reopening
+                # included); any other error may have reached Codex, so its
+                # file is kept (until close).
+                not_sent.append(True)
                 raise
             except MuseSendUncertain:
                 raise  # it may have gone: not a refusal (#701)
             except MuseHistoryError:
                 # Muse Code's own refusals: every one raised after the message
                 # was written is a MuseSendUncertain (#701).
-                refused.append(True)
+                not_sent.append(True)
                 raise
         self._codex_work(send, done)
 
-    def _steer_codex_owned(self, record, text, index=None):
+    def _steer_codex_owned(self, record, text, index=None, attached=None, typed=None):
         """Steer (#239): ``text`` into the running turn, or the queued message
         at ``index``. Said once Codex has accepted it. Refused (the turn has
         just ended, or another steer is on its way): the text comes back to
         the reply box, or a queued message stays queued, with why. Never sent
-        as a new turn without Kelly choosing to."""
+        as a new turn without Kelly choosing to. ``attached``, ``typed``: as
+        for a send, the files the window cleared and the text as you typed
+        it, given back with the skills when it's refused before it went."""
         key = record.to_info().key
         name = provider_name(record.provider)
+        typed = text if typed is None else typed
+        attached = () if attached is None else attached
         if record.provider == 'codex-api':
             problem = self._api_send_problem(key, ask=False)
             if problem is not None:
+                note = (self._give_back_refused(key, typed, attached, text)
+                        if index is None else "")
                 if problem:
-                    self._feedback(problem)
-                if index is None:
-                    self._restore_codex_text(key, (text,))
+                    self._feedback(problem + note)
+                elif note:
+                    self._feedback(note.strip())
                 return
         if index is None:
             sendable, saved = self._codex_sendable(record, text, steer=True)
@@ -1964,7 +1983,7 @@ class CodexChats(SoundHost, CodexExtras):
                     turn = self.sessions.owned_action('steer', record, sendable)
                 else:
                     turn = self.sessions.owned_action('steer_queued', record, index, text)
-            except (CodexSteerRefused, CodexTurnRejected, CodexMessageTooLong) as exc:
+            except (CodexSteerRefused, CodexTurnRejected, CodexMessageTooLong, CodexNotSent) as exc:
                 # ``returned``: a queued one that Stop sent back to the box.
                 return (safe_reason(exc) or f'{name} could not take it.',
                         getattr(exc, 'returned', False))
@@ -2002,15 +2021,14 @@ class CodexChats(SoundHost, CodexExtras):
                     entry['mode'] = 'waiting'  # still queued (or back, as unsent)
             if error:
                 # Not known whether it arrived: back in the box, never resent.
-                if index is None:
-                    self._restore_codex_text(key, (text,))
+                note = self._give_back_maybe_sent(key, text, attached) if index is None else ""
                 self._feedback(f'{name} could not confirm your message. Check the chat '
-                               'history before sending again.')
+                               'history before sending again.' + note)
             elif refused:
                 reason, returned = refused
                 if index is None:
-                    self._restore_codex_text(key, (text,))
-                    self._feedback(f'{reason} Your message is back in the reply box.')
+                    note = self._give_back_refused(key, typed, attached, text)
+                    self._feedback(f'{reason} Your message is back in the reply box.' + note)
                 elif returned:
                     self._feedback(f'{reason} It is back in the reply box.')
                 else:

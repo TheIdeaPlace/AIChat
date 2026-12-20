@@ -1522,6 +1522,13 @@ bare or in inline code, quotes, angle brackets or Markdown link targets. Paths c
 need one of those delimiters. A line suffix such as `:12` means the file itself. Clear relative
 file references use the session's working folder when it is known.
 
+Inline code with a space in it is listed as a file only if that file or folder is on this
+computer, such as `My Notes.txt` in the chat's folder. Otherwise it can't be told from a
+command, such as `winget install Kitware.CMake`, so it stays code. So does a path among a
+command's words. A program named on its own, such as `app.exe` or `./build.sh`, stays code too,
+unless it's in the chat's folder. A full path with no space, such as `C:\Tools\app.exe`, is
+always a file. Folders on another computer aren't looked in.
+
 - **Open** opens an existing safe file in its default app.
 - **Open containing folder** selects the file in File Explorer or Finder. On Linux it uses the
   file manager, or opens the containing folder.
@@ -1906,8 +1913,11 @@ editable.
   reply box attaches a picture on the clipboard, such as a screenshot, or files you copied in
   File Explorer (the Finder on a Mac). Pictures reach Codex as
   images; other files are named for it to read. You can send attachments with an empty reply box,
-  and queued messages keep their image and skill inputs. If a send fails, the recovered draft
-  names its files; attach images again to resend them as images.
+  and queued messages keep their image and skill inputs. If a message you send or steer is refused
+  before it goes (the chat needs reopening, a turn is still stopping, or you cancel the question
+  before a message on API credits), your text, your attachments and the skills you picked come
+  back, ready to send again. If Codex may have had it, the message comes back as it was sent,
+  naming its files without attaching them again, so they aren't sent twice, and you hear so.
 - **Insert Command or Skill** (Ctrl+/) lists enabled skills for the folder and Codex chat
   controls. Type to filter, Down to the list, Enter to choose. A skill inserts `$name` in the
   reply box and sends the skill with your next message. Controls include `/model`, `/reasoning`,
@@ -2649,6 +2659,12 @@ These are for Claude and Codex chats started here:
   Enter to choose: it goes at the start of the reply box, ready to finish and send. In a Codex
   chat, the same picker offers enabled skills and chat controls, such as `/plan` and `/compact`;
   see "More controls for Codex chats started here". Copilot doesn't have this picker yet.
+- **Console output you paste** (Ctrl+V), in the reply box or New Session's First message, goes
+  in as a code block, whichever AI the chat uses: output with a prompt such as `PS C:\work>`,
+  an error from PowerShell or Python, or lines padded with spaces as a console window copies
+  them. The padding is trimmed, and you hear "Pasted console output as a code block" with its
+  lines. It's in the box before you send, so you can change it; to send it as plain text,
+  delete the two lines of backticks around it. Other text pastes as it is.
 - **Ctrl+Shift+F** (or Attach Files) adds files and pictures to your next message, and **Ctrl+V**
   in the reply box attaches a picture on the clipboard, such as a screenshot, or files you
   copied. The attachments are
