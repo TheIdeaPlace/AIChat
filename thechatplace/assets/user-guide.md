@@ -39,6 +39,10 @@ device code, then choose **Open Browser** to sign in. **Cancel** stops waiting;
 the app checks your status again afterward. An older Muse build may need an
 update before the app can check its account. If Muse reports a stored API key,
 manage it in Muse Code first: it takes precedence over browser sign-in.
+Muse Code chats send only on your sign-in: before each message, Ask Aside or `/compact`,
+The Chat Place asks Muse Code which account it would use. If that's an API key, a service
+set up to need no sign-in, no sign-in at all, or something it can't confirm, nothing is
+sent and it says why. A message you sent goes back in the reply box.
 With Muse Code installed and its preview on, its stored conversations appear automatically in the
 session list. **Filter Sessions** (Ctrl+Shift+V) with only Muse Code checked under AI
 shows only those chats.
@@ -54,7 +58,10 @@ asks you first, with No as the default, before Auto-review or Unrestricted. If M
 Code doesn't take the model or effort you chose, you hear that the chat started on its
 default instead, before your first message is sent. The chat streams replies, and each
 pending request is announced with its chat title, even while you read another
-conversation. Press Ctrl+Shift+A in that chat to choose Muse Code's one-time Allow once
+conversation. It says what Muse Code would do and which tool is asking: run a command,
+read or write a file, connect to a site or a local socket, control a process, use a tool or
+take over computer use, for example "Muse Code asks to write src/app.py, using write_file".
+Press Ctrl+Shift+A in that chat to choose Muse Code's one-time Allow once
 or Reject for a request (Reject also ends the turn), or to answer its questions.
 While a turn runs, Chat, Steer (Ctrl+Alt+Enter) sends what you've typed into it; if
 the turn ends just then, Muse Code refuses it and your message comes back to the
@@ -149,10 +156,14 @@ History supports Muse Code 1.4.18, 1.4.20, 1.4.24, 1.4.25 and 1.4.28; execution 
 1.4.24, 1.4.25 and 1.4.28.
 Sending is unavailable if Muse Code can't confirm the chat's permission profile. Muse Code
 updates itself. If it updates to a version The Chat Place hasn't been checked with, the app
-says which version it is and that it isn't compatible with this version of The Chat Place
-yet. Muse Code chats listed before stay in the list but may be out of date, new ones don't
-appear, and the Muse Code view points to Help, Check for Updates, as an update of the app is
-what brings them back.
+says once which version it is, and Muse Code chats become read-only until The Chat Place is
+updated (Help, Check for Updates): they're listed and read as before, and Stop and answering
+requests still work, but sending, Steer, a new Muse Code chat, Retry, Branch, Ask Aside,
+`/compact` and changing a chat's model, effort or permissions are refused before anything is
+sent, each saying why. If Muse Code changes its protocol altogether, the app says that
+version isn't compatible with this version of The Chat Place yet: chats listed before stay
+but may be out of date, new ones don't appear, and the Muse Code view points to Help, Check
+for Updates.
 In the Status column, a Muse Code chat started
 here says Working, Needs you or Idle. One started in Muse Code says status unavailable:
 The Chat Place can't see what another Muse Code program is doing. If a refresh fails, the
