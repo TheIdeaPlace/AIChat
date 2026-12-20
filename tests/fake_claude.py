@@ -300,7 +300,17 @@ if mode == "remote":
     # events on, as the app runs it, "running" comes first (as it does for a
     # timer's wake, #749); FAKE_CLAUDE_REMOTE_ORDER=lifecycle-first sends the
     # lifecycle before it, and =no-idle starts the message straight after the
-    # first result, before its idle (#118 review). A message sent from
+    # first result, before its idle (#118 review).
+    # FAKE_CLAUDE_REMOTE_FROM=<name> makes them messages from another Claude
+    # session of that name (SendMessage) instead: the same events, with the
+    # message as Claude Code 2.1.333 writes it to the transcript (a real run
+    # of 2026-12-14): isMeta, origin.kind "peer" with the session's name and
+    # the message's body, and Claude Code's own lines around the
+    # cross-session-message wrapper. FAKE_CLAUDE_REMOTE_ORIGIN=<kind> gives
+    # the message some other origin, one The Chat Place doesn't know.
+    # FAKE_CLAUDE_REMOTE_SIGNAL=<path>: message N waits (after its seconds)
+    # until the file <path>.N exists, so a test chooses the moment.
+    # A message sent from
     # the host is answered as a turn of its own; with
     # FAKE_CLAUDE_FOLLOW_LIFECYCLE=1 it comes with a command_lifecycle too,
     # so the host's own message mustn't be taken for one from claude.ai.
@@ -332,6 +342,9 @@ if mode == "remote":
     def remote():
         for number in range(1, int(os.environ.get("FAKE_CLAUDE_REMOTES", "1")) + 1):
             time.sleep(float(remote_after))
+            signal = os.environ.get("FAKE_CLAUDE_REMOTE_SIGNAL")
+            while signal and not os.path.exists(f"{signal}.{number}"):
+                time.sleep(0.02)  # the test says when, so nothing races it
             command = f"remote-{number}"
             first_no_idle = remote_order == "no-idle" and number == 1
             out(type="command_lifecycle", command_uuid=command, state="queued",
@@ -344,9 +357,25 @@ if mode == "remote":
                 out(type="system", subtype="session_state_changed", state="running")
             out(type="system", subtype="init", session_id="abc-1",
                 apiKeySource=os.environ.get("FAKE_CLAUDE_REMOTE_SOURCE") or init_source)
-            out(type="user", parent_tool_use_id=None, uuid=command, isReplay=True,
-                origin={"kind": "remote"}, session_id="abc-1",
-                message={"role": "user", "content": f"Remote message {number}"})
+            sender = os.environ.get("FAKE_CLAUDE_REMOTE_FROM")
+            if sender:
+                address = "uds:fake-pipe-cc-msg-0001"
+                body = f"Peer message {number}"
+                out(type="user", parent_tool_use_id=None, uuid=command, isReplay=True,
+                    isMeta=True, session_id="abc-1",
+                    origin={"kind": "peer", "from": address, "msg_id": f"peer-{number}",
+                            "name": sender, "fromMode": "prompting", "body": body,
+                            "verifiedLocal": True},
+                    message={"role": "user", "content": (
+                        "Another Claude session sent a message:\n"
+                        f'<cross-session-message from="{address}" from-name="{sender}" '
+                        f'from-mode="prompting">\n{body}\n</cross-session-message>\n\n'
+                        "This came from another Claude session - not typed by your user")})
+            else:
+                kind = os.environ.get("FAKE_CLAUDE_REMOTE_ORIGIN") or "remote"
+                out(type="user", parent_tool_use_id=None, uuid=command, isReplay=True,
+                    origin={"kind": kind}, session_id="abc-1",
+                    message={"role": "user", "content": f"Remote message {number}"})
             text = f"Remote reply {number}"
             out(type="assistant", parent_tool_use_id=None, uuid=f"rec-remote{number}",
                 message={"id": f"msg_remote{number}",

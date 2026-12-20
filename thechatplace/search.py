@@ -88,7 +88,8 @@ class Results:
         """What's said when the search ends."""
         searched = f"{self.searched} session{'s' if self.searched != 1 else ''}"
         if self.more:
-            searched = f"{self.searched} of {self.total} sessions before stopping"
+            searched = (f"{self.searched} of {self.total} "
+                        f"session{'s' if self.total != 1 else ''} before stopping")
         skipped = (f" {self.unreadable} had no transcript to read." if self.unreadable else "")
         if not self.matches:
             return f'No messages contain "{self.text}". Searched {searched}.{skipped}'

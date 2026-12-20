@@ -291,6 +291,71 @@ def test_voiceover_follows_every_go_to_command_and_f6(active, tmp_path, monkeypa
         ui_probe.close_frame(frame)
 
 
+def _focus_is(control) -> bool:
+    """The focus is on ``control``, or, for a spin control, on the text box
+    inside it, a window of its own, where a Mac puts it."""
+    focus = wx.Window.FindFocus()
+    return focus is control or (isinstance(control, wx.SpinCtrl)
+                                and isinstance(focus, wx.TextCtrl)
+                                and focus.GetParent() is control)
+
+
+def test_settings_tab_keys_land_on_each_tabs_first_setting(active, tmp_path, monkeypatch):
+    # Cmd+Shift+] round every tab of Settings (#939): a Mac's tab strip takes
+    # no focus, so each lands on its tab's first setting, which VoiceOver
+    # reads, never on nothing or a control on a tab that's hidden. Every
+    # tab is checked.
+    from thechatplace import speech
+    from thechatplace.ui import mac_a11y
+    from thechatplace.ui.dialogs import SETTINGS_PAGES, SettingsDialog
+    fake_env.install(tmp_path, monkeypatch.setattr)
+    owner = wx.Frame(None)
+    dialog = SettingsDialog(owner, speech.SpeechSettings(), speech.default_options(),
+                            clear_recent=lambda: None)
+    try:
+        _activate(owner)
+        _activate(dialog)
+        problems, checked = [], 0
+        for step in range(len(SETTINGS_PAGES)):
+            before = mac_a11y.focused_element()
+            event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+            event.SetKeyCode(ord("]"))
+            event.SetControlDown(True)  # Command
+            event.SetShiftDown(True)
+            dialog._on_char_hook(event)
+            page = dialog.book.GetCurrentPage()
+            first = dialog._first_control(page)
+            tab = dialog.current_page()
+            if first is None:
+                # Nothing on the tab takes the focus here (keyboard access
+                # to controls off, as on CI's Mac): it mustn't stay on a tab
+                # that's hidden.
+                fake_env.pump(lambda: False, timeout=0.5)
+                focus = wx.Window.FindFocus()
+                on = focus
+                while on is not None and on not in dialog.pages.values():
+                    on = on.GetParent()
+                if on is not None and on is not page:
+                    problems.append(f"{tab}: focus left on {_describe(focus)}, on a hidden tab")
+                checked += 1
+                continue
+            if not fake_env.pump(lambda: _focus_is(first), timeout=2):
+                focus = wx.Window.FindFocus()
+                problems.append(f"{tab}: focus on "
+                                f"{_describe(focus) if focus else 'nothing'}, not {_describe(first)}")
+                continue
+            problem = _problem(_landed(before and before["id"]))
+            checked += 1
+            if problem:
+                problems.append(f"{tab}: {problem}")
+        assert dialog.current_page() == "speech"  # round to the first again
+        assert problems == []
+        assert checked == len(SETTINGS_PAGES)  # every tab checked, none passed over
+    finally:
+        dialog.Destroy()
+        owner.Destroy()
+
+
 def test_a_formatted_page_copies_what_you_select(active):
     # Command+C in the page runs wx's Copy, a script it runs through eval,
     # which the page's rules refused: nothing copied, an error shown (#725).
@@ -309,6 +374,10 @@ def test_a_formatted_page_copies_what_you_select(active):
     try:
         _activate(dialog)
         assert fake_env.pump(lambda: dialog._loaded, timeout=10), "the page never loaded"
+        # Under wxPython 4.4.0 the page took the web view's first blank page
+        # for the message and turned the message away, and this test said
+        # only that nothing was copied (refs #922).
+        assert "The build passes." in dialog.view.GetPageText(), "the message isn't in the page"
         if wx.TheClipboard.Open():
             wx.TheClipboard.SetData(wx.TextDataObject("before"))
             wx.TheClipboard.Close()

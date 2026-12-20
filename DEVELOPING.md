@@ -19,21 +19,34 @@ Toolkit's do. Each replaces an existing `.venv`.
 | Mac | `./macsetup.sh`, or double-click `macsetup.command` | `.venv/bin/python -m thechatplace` | `.venv/bin/python -m pytest tests` |
 | Linux | `./linuxsetup.sh` | `.venv/bin/python -m thechatplace` | `.venv/bin/python -m pytest tests` |
 
-wxPython publishes no Linux wheels, and building it takes an hour or more (longer on an Arm
-board), so on Linux `.venv` uses your distribution's: `linuxsetup.sh` makes it with
+On Linux the app is tested and built on your distribution's wxPython (PyPI has Linux wheels
+only from 4.4.0, for x86_64, and building wxPython takes an hour or more, longer on an Arm
+board), so `.venv` uses it: `linuxsetup.sh` makes it with
 `--system-site-packages` from the system's Python, and says what to install first if it's missing
 (`sudo apt install python3-venv python3-wxgtk4.0 python3-wxgtk-webview4.0` on Debian and Ubuntu).
 The window tests need a display; without one, run them under `GDK_BACKEND=x11 xvfb-run -a` (the
 `GDK_BACKEND` keeps GTK off a Wayland desktop you're logged in to elsewhere).
 
+On Windows and the Mac, `requirements.txt` holds wxPython at one version (4.3.2), so the tests
+and a release build use the wxPython the app was last tested with, not whatever PyPI published
+that day. Dependabot leaves wxPython alone. To take a newer one, change that line and run the
+tests on every platform, the visual probe and a screen reader pass before it merges. 4.4.0 needs
+#922 done first: under it a formatted page opens empty on a Mac.
+
 `python -m thechatplace` works on Windows too. A copy run from source doesn't update itself; Help, Check
 for Updates says so, and names the newest release.
 
 One package comes from The Idea Place's own [app-kit](https://github.com/TheIdeaPlace/app-kit):
-`theideaplace-appkit`, which Changed Files and GHManage share (#174). `requirements.txt` pins
-it to an archive of one app-kit commit, so installing it needs no git. To take a newer app-kit,
-change that commit, then run the setup script again or `pip install -r requirements.txt`. An
-existing `.venv` made before #174 needs that too.
+`theideaplace-appkit`, which Changed Files and GHManage share (#174). Finding and running
+`claude` and `codex` is also app-kit's, shared with Image Description Toolkit (#910): its
+`cli_agents` (finding the native programs, the child environments, the sign-in checks and
+`ProcessTree`) and `codex_app_server` (`CodexServerProcess`, the account check and the model
+list). `platform_paths`, `claude_cli`, `signin`, `codex_signin` and `providers/codex_models` reach
+them through thin wrappers that keep The Chat Place's wording, so tests can still replace them
+there. `requirements.txt` pins app-kit to an archive of one commit (the one tag `python-v0.5.0` points
+to), so installing it needs no git. Moving it is a safety change: `tests/test_appkit_cli_agents.py`
+must pass and app-kit's diff gets a review. To take a newer app-kit, change that commit, then run the setup script again or
+`pip install -r requirements.txt`. An existing `.venv` made before #174 needs that too.
 
 ## Build it yourself
 
@@ -150,7 +163,7 @@ feed, and Linux copies stay on the release before.
   know its version before it's kept.
 
 Run by hand or for a pull request, it does everything but publish, and keeps the files as
-workflow artifacts; tick "sign" on a hand run, or label a pull request `sign-build`, to sign (and
+workflow artifacts; check "sign" on a hand run, or label a pull request `sign-build`, to sign (and
 notarize) and check them too.
 
 Releases come from tags named `v<version>`, and
@@ -165,10 +178,63 @@ in `thechatplace/updater.py`).
 The Chat Place is used with JAWS on Kelly's PC; the
 installer, uninstaller and update check have been tested in the vmtest VM. Downloading and
 installing an update needs two published releases, so it is first tried with 0.1.1. It has not
-yet had a pass with NVDA. The Mac build is used with VoiceOver on Kelly's Mac, and since 0.1.2
+yet had a full hand pass with NVDA, though CI checks what NVDA says (below). The Mac build is used with VoiceOver on Kelly's Mac, and since 0.1.2
 the release workflow signs and notarizes it. The Linux build (AppImages for x64 and arm64) is a
 preview. It has been tested with Orca 51 on an MNT Pocket Reform, with Orca 48 on Debian 13
-(arm64) in a virtual machine, and on Ubuntu 26.04 (arm64) in a virtual machine.
+(arm64) in a virtual machine, and on Ubuntu 26.04 (arm64) in a virtual machine. The
+AppImage's own update (#420) is checked by `tools/linux_update_check.sh OLD_VERSION`: it starts
+that release's AppImage on a virtual screen, uses Help, Check for Updates, answers Yes, and
+checks that the AppImage was replaced in place by the latest release and started again. 0.6.4
+to 0.6.5 passed on Ubuntu 24.04 (arm64).
+
+**What NVDA says is checked in CI.** The non-blocking **NVDA (Windows)** job runs real NVDA
+on a GitHub-hosted Windows runner (#936), so an NVDA speech pass doesn't wait for the test VM:
+
+- The runner has a real desktop (session 2, input desktop "Default", 1024x768).
+  `tools/nvda_ci_install.ps1` installs a pinned NVDA, with its SHA-256 and NV Access's
+  signature checked. Its settings are seeded: no welcome dialog, no update check, and the
+  `silence` synth, as the runner has no sound card.
+- `tools/nvda_speech.py check` starts NVDA with its input/output log (`--log-level=12`), the
+  log the sr-test rig reads in the VM, which has every utterance as text. It runs the app from
+  source on the visual probe's made-up sessions, through `orca_speech.py`'s `serve`. It presses
+  real keys with `SendInput`, and never brings the window forward between keys.
+- **One list of steps drives both screen readers.** It runs `STEPS` from
+  `tools/orca_speech.py`, each step with `nvda=True`. NVDA's words differ from Orca's in places
+  ("button", not "push button"). There a step's `expect_nvda` and `refuse_nvda` say what NVDA
+  must and mustn't say, otherwise it's `expect` plus `expect_dbus`, the app's own
+  announcements. A step only one reader can check has `orca=False` or `nvda=False`, and only
+  where leaving it out leaves the app as the next step expects.
+- **Focus is proven by typing.** A step with `reply_is` reads the reply box's text back from
+  the app after its keys. Both readers run those steps.
+- **A step passes** only if NVDA says everything expected and nothing refused, the reply box
+  holds `reply_is`, the app is still running and still in front, and speech went quiet.
+- **A result that changes between runs fails the job.** `--repeat 3` runs the whole list
+  three times, a fresh app each time, and fails any step that passed in one run and failed in
+  another. One pass of the steps takes about 10 minutes, so the job takes about 32. Five passes
+  would take nearly an hour on every pull request, and three were enough to find the one unstable
+  result in the spike.
+- Something said twice in a row fails a step, unless its `doubles_ok` names the issue or the
+  probe setup that explains it (Filter Sessions' lists, #938). Those are listed as warnings.
+- A self-test step gives a step an expectation the app never says. The job fails unless the
+  check exits 3, which it does only when that mismatch is all that failed.
+- If the app crashes, Windows Error Reporting keeps a minidump in the job's artifact, and the run
+  stops, saying so.
+- `orca_speech.serve` doesn't turn on Python's `faulthandler` on Windows. There, it dumps every
+  thread's stack on each first-chance exception, even one COM then handles, and a dump hit an
+  access violation that killed the app in two runs of three. The app never turns it on.
+
+It never runs on Kelly's PC: it presses keys into whatever window is in front. It refuses to run outside
+GitHub Actions unless given `--here`; in the test VM, run it with `--here`, as the sr-test
+skill runs NVDA.
+
+**What CI can't replace.** These still need the test VM or a person:
+
+- JAWS, which needs a licence. Run the same keys under JAWS in the VM before a keyboard, focus
+  or speech change reaches Kelly.
+- Braille.
+- The owner's own screen reader settings, voices and verbosity, and how speech sounds or gets
+  cut off.
+- Anything that needs a real signed-in Claude, Codex or Copilot session.
 
 **What VoiceOver lands on is tested, not tried by hand.** `tests/test_mac_voiceover.py` runs on
 a Mac (CI's macOS job included): it focuses each control on every surface the visual probe
@@ -467,10 +533,13 @@ the combined figure, because each skips the others' tests.
 | `thechatplace/rewind.py`, `thechatplace/ui/rewind_chats.py` | Retry from Here (named Rewind to Here until #596) and Branch from Here (#468): where to cut a Claude chat's history, what each choice does, putting files back with `--rewind-files` |
 | `thechatplace/express.py`, `thechatplace/ui/express.py` | Express (#737): which chats it lists and in what order, its rows' words, and the window's side: the pinned row, the list in the messages, its keys, Go to Express and back, and R's reply through the reply box's own sends |
 | `thechatplace/ui/typing_box.py` | `TypingBox` (#841), every rich edit box you type in (the reply box, a first message, a prompt's text, Ask Aside's question and the rest): a multi-line box whose text reads with a line break where Shift+Enter, in a Windows rich edit box, puts a vertical tab |
+| `thechatplace/ui/clipboard.py` | The one way text is put on the clipboard, so it's still there after the app quits: `wx.TheClipboard.Flush()` with each copy on Windows, once as the app quits on Linux (GTK waits on the clipboard manager), and not at all on a Mac, which needs none |
 | `thechatplace/ui/message_rows.py` | The rows of the messages list and of a subagent's conversation (#799): each message in words, its first line if Settings says so, and the row you're on held while its message grows |
+| `thechatplace/list_model.py`, `thechatplace/list_target.py`, `thechatplace/ui/list_control.py`, `thechatplace/ui/list_accessible.py` | The one list control (#876, `dev-notes/list-control.md`): rows by key and the plan from what a list shows to what it should (no wx), the chat a menu command acts on (#826), the list box that keeps the accessibility contract, and its MSAA accessible on Windows, rows answered as objects. The app's lists move to it one at a time in 0.6.8 |
 | `thechatplace/subagents.py`, `thechatplace/ui/subagent_host.py`, `thechatplace/ui/subagent_chat.py` | Subagents (#468): finding and reading them, keeping the loaded chat's up to date and saying when one ends, and the window that shows one's conversation |
 | `thechatplace/hub.py` | Gathering the list, noticing finished turns |
 | `thechatplace/announce.py` | What gets announced |
+| `thechatplace/console_paste.py`, `thechatplace/ui/paste.py` | Console output pasted into the reply box or New Session's First message goes in as a trimmed `console` code block (#701) |
 | `thechatplace/commands.py` | Every menu command once (#575): its id, label, access key, key, and which menu it's in. `MainFrame._build_menu` builds the menu bar from it, and `_command_handlers` says what each id does. Ids are kept once released: customizable keys (#635) store them |
 | `thechatplace/keymap.py` | Your keyboard shortcuts (#635): `keys.json` (only the keys you changed, by command id, in Windows names; ids it doesn't know are kept), the one name for a key, which keys can't be given and why (`FIXED`, `refusal`), and which command a key runs. `MainFrame.apply_keys` shows a change at once, and feeds `ui_text.your_key`, through which everything the app says names a changeable key (`test_key_names` fails on a default key said any other way) |
 | `thechatplace/ui/keys_dialog.py` | Tools, Customize Keyboard Shortcuts and Change Key (#635), and `event_key`, a key press in keymap's names |

@@ -119,6 +119,10 @@ LAYOUT = (
     "are default session-list columns; View, Session List Columns can remove or reorder them."
 )
 
+#: The group of the main window's access keys, which a Mac doesn't have.
+ACCESS_KEYS_GROUP = ("Access keys, from anywhere in the window, the status bar included "
+                     "(Windows and Linux)")
+
 #: Every shortcut, grouped. The Help dialog and the README both list these.
 SHORTCUTS = [
     ("Moving around", [
@@ -135,6 +139,18 @@ SHORTCUTS = [
         ("Escape in the messages or the reply box",
          "Back to the session list, on the same session"),
         ("Backspace in the messages", "Also back to the session list"),
+    ]),
+    # The window's own access keys (#795): window_keys.KEYS. Left out of the
+    # list on a Mac, which has none.
+    (ACCESS_KEYS_GROUP, [
+        ("Alt+L", "Go to the session list, on the chat you have open"),
+        ("Alt+M", "Go to the messages"),
+        ("Alt+Y", "Go to the reply box; in a chat you can't reply to here, it says so"),
+        ("Alt+D, Alt+P", "Send, Stop; you stay where you were"),
+        ("Alt+O, Alt+I", "Commands, Attach Files (Open in Claude in a desktop app chat)"),
+        ("Alt+E", "Continue Here, in a chat you reply to somewhere else"),
+        ("Alt+A", "Show or hide tool activity, as Ctrl+T does; you stay where you were"),
+        ("Alt+N, Alt+R", "New Session, Refresh"),
     ]),
     ("Session list", [
         ("Enter", "Load that session and move to its messages"),
@@ -187,7 +203,7 @@ SHORTCUTS = [
                      "with it on)"),
         ("Ctrl+G", "Add the selected session to a group (or a new one); Remove from "
                    "Group and Manage Groups are on the Session menu"),
-        ("Delete", "Hide the selected session; tick Hidden under Show in Filter Sessions to "
+        ("Delete", "Hide the selected session; check Hidden under Show in Filter Sessions to "
                    "list hidden sessions, and Session, Bring Back Session returns one"),
         ("Shift+Delete", "Delete a Claude or Codex chat started here permanently, conversation and "
                          "all, after you confirm, or The Chat Place's copy of a restored or kept chat "
@@ -319,7 +335,9 @@ SHORTCUTS = [
                       "Option+Return on a Mac"),
         ("F1", "This list of shortcuts"),
         ("Alt+H, G", "The user guide, read by heading"),
-        ("Ctrl+Comma", "Settings: announcements, speech, notifications and more"),
+        ("Ctrl+Comma", "Settings, in six tabs: Speech, Reading, Chats, Claude, API Credits and "
+                       "Updates. Ctrl+Page Down and Ctrl+Page Up change the tab (also "
+                       "Cmd+Shift+] and Cmd+Shift+[ on a Mac)"),
         ("Ctrl+Shift+R", "Repeat the last announcement"),
         ("Ctrl+Shift+X", "Mute All Sounds: silence every sound at once, or bring them back "
                          "(Tools, Sounds chooses them)"),
@@ -491,6 +509,36 @@ def one_line(text: str, limit: int = LAST_MESSAGE_LIMIT) -> str:
     return cut_line(text.replace("|", " "), limit)
 
 
+#: What already ends a sentence, so nothing is added after it: a full stop,
+#: a question or exclamation mark (and the full-width ones), an ellipsis, and
+#: a colon, which the next sentence follows well enough ("Pick a file:." is
+#: no better than "Which file?.").
+_SENTENCE_ENDS = ".?!…:。？！"
+#: A quote or bracket closing after one of those: 'He asked "which file?"'.
+_CLOSERS = "\"'”’»)]"
+
+
+def end_sentence(text: str) -> str:
+    """``text`` with a full stop after it, unless it already ends a
+    sentence: "Claude asks: Which file?" rather than "Which file?." (#291),
+    and a text cut short keeps its "…" rather than "….". Every line that puts
+    a sentence after someone else's words joins them with this (Turn Status
+    said "…on every push?. Ctrl+Shift+A answers.", 0.6.7 bld12's acceptance
+    test)."""
+    text = text.rstrip()
+    return text if text.rstrip(_CLOSERS).endswith(tuple(_SENTENCE_ENDS)) else f"{text}."
+
+
+def answer_words(asked: str) -> str:
+    """What a chat is waiting for, then the key that answers it: "Claude
+    asks: Which test? Ctrl+Shift+A answers." One wording for the line under
+    the reply box (which the status bar shows), Turn Status, the "needs you"
+    announcement and its notification, and "Next:" after an answer, for
+    every AI, so none of them puts a full stop after a question mark or
+    after the "…" of a command cut short, or leaves one out."""
+    return f"{end_sentence(asked)} {key_name(your_key('Ctrl+Shift+A'))} answers."
+
+
 def cut_line(text: str, limit: int = LAST_MESSAGE_LIMIT) -> str:
     """Plain text as one line of about ``limit`` characters: all whitespace
     one space, and a long one cut at a word with "…". Nothing else changed,
@@ -601,6 +649,14 @@ def shortcuts_with_yours(keys=None):
     return groups
 
 
+def _shown_groups(keys, platform):
+    """``shortcuts_with_yours``, without the window's access keys on a Mac,
+    which has none (#795). ``platform`` "all" (the published pages) keeps them."""
+    mac = (platform or sys.platform) == "darwin"
+    return [(group, items) for group, items in shortcuts_with_yours(keys)
+            if not (mac and group == ACCESS_KEYS_GROUP)]
+
+
 def shortcuts_html(*, platform=None, keys=None) -> str:
     """The same list as a page body: a heading and a table per group, with
     the keys as row headers, so a screen reader moves by heading (H) and
@@ -610,7 +666,7 @@ def shortcuts_html(*, platform=None, keys=None) -> str:
     parts = ["<h1>Keyboard shortcuts</h1>", f"<p>{html.escape(LAYOUT)}</p>"]
     if platform == "all":
         parts.append(f"<p>{html.escape(SHORTCUTS_PLATFORM_NOTE)}</p>")
-    for number, (group, items) in enumerate(shortcuts_with_yours(keys), start=1):
+    for number, (group, items) in enumerate(_shown_groups(keys, platform), start=1):
         # The table takes its name from the heading above it, so the group
         # is named once, not as a heading and again as a separate label.
         parts.append(f'<h2 id="group{number}">{html.escape(group)}</h2>')
@@ -630,7 +686,7 @@ def shortcuts_text(*, platform=None, keys=None) -> str:
     lines: List[str] = [LAYOUT, ""]
     if platform == "all":
         lines += [SHORTCUTS_PLATFORM_NOTE, ""]
-    for group, items in shortcuts_with_yours(keys):
+    for group, items in _shown_groups(keys, platform):
         lines.append(f"{group}:")
         for key, action in items:
             if platform != "all":

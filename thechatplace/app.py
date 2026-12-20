@@ -191,6 +191,17 @@ def smoke_test(out_path: str) -> int:
         problems.append(f"sound schemes: {exc}")
     if not (report["sound_schemes"] and report["sound_gallery"]):
         problems.append("sound schemes or the sound gallery can't work in this build")
+    # Finding and running claude and codex is app-kit's (#910): bundled, and
+    # its native-program check takes this very program for one.
+    try:
+        import theideaplace_appkit
+        from theideaplace_appkit import cli_agents, codex_app_server  # noqa: F401
+        report["cli_agents"] = theideaplace_appkit.__version__
+        if report["frozen"] and not cli_agents.is_native_program(sys.executable):
+            problems.append("cli_agents doesn't take this program for a native one")
+    except Exception as exc:  # noqa: BLE001 - reported, not raised
+        report["cli_agents"] = ""
+        problems.append(f"cli_agents: {exc}")
     scripts = speech._script_dir()
     for name in speech.engine_script_names():
         if not (scripts / name).is_file():

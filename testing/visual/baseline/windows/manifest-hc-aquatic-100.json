@@ -39,7 +39,7 @@
    "kind": "window",
    "png": "main-own-hc-aquatic-100.png",
    "json": "main-own-hc-aquatic-100.json",
-   "title": "Visual probe â€” The Chat Place",
+   "title": "Visual probe — The Chat Place",
    "class": "MainFrame",
    "size": [
     1000,
@@ -53,7 +53,7 @@
    "kind": "window",
    "png": "main-own-working-hc-aquatic-100.png",
    "json": "main-own-working-hc-aquatic-100.json",
-   "title": "Visual probe â€” The Chat Place",
+   "title": "Visual probe — The Chat Place",
    "class": "MainFrame",
    "size": [
     1000,
@@ -67,7 +67,7 @@
    "kind": "window",
    "png": "main-attachments-hc-aquatic-100.png",
    "json": "main-attachments-hc-aquatic-100.json",
-   "title": "Visual probe â€” The Chat Place",
+   "title": "Visual probe — The Chat Place",
    "class": "MainFrame",
    "size": [
     1000,
@@ -81,7 +81,7 @@
    "kind": "window",
    "png": "main-desktop-hc-aquatic-100.png",
    "json": "main-desktop-hc-aquatic-100.json",
-   "title": "Fix the flaky upload test â€” The Chat Place",
+   "title": "Fix the flaky upload test — The Chat Place",
    "class": "MainFrame",
    "size": [
     1000,
@@ -95,7 +95,7 @@
    "kind": "window",
    "png": "main-activity-hc-aquatic-100.png",
    "json": "main-activity-hc-aquatic-100.json",
-   "title": "Fix the flaky upload test â€” The Chat Place",
+   "title": "Fix the flaky upload test — The Chat Place",
    "class": "MainFrame",
    "size": [
     1000,
@@ -123,7 +123,7 @@
    "kind": "window",
    "png": "main-status-bar-hc-aquatic-100.png",
    "json": "main-status-bar-hc-aquatic-100.json",
-   "title": "Visual probe â€” The Chat Place",
+   "title": "Visual probe — The Chat Place",
    "class": "MainFrame",
    "size": [
     1000,
@@ -137,7 +137,7 @@
    "kind": "window",
    "png": "main-narrow-hc-aquatic-100.png",
    "json": "main-narrow-hc-aquatic-100.json",
-   "title": "Visual probe â€” The Chat Place",
+   "title": "Visual probe — The Chat Place",
    "class": "MainFrame",
    "size": [
     640,
@@ -225,11 +225,11 @@
    "class": "SettingsDialog",
    "size": [
     680,
-    1032
+    434
    ],
    "capture": "PrintWindow",
    "problems": [],
-   "about": "Settings with no Codex installation"
+   "about": "Settings, Speech tab"
   },
   "new-session": {
    "kind": "dialog",
@@ -543,7 +543,7 @@
    "kind": "window",
    "png": "main-compacted-hc-aquatic-100.png",
    "json": "main-compacted-hc-aquatic-100.json",
-   "title": "Visual probe â€” The Chat Place",
+   "title": "Visual probe — The Chat Place",
    "class": "MainFrame",
    "size": [
     1000,
@@ -561,11 +561,11 @@
    "class": "SettingsDialog",
    "size": [
     680,
-    1002
+    419
    ],
    "capture": "PrintWindow",
    "problems": [],
-   "about": "Settings with Codex automatically included"
+   "about": "Settings, Chats tab, with Codex automatically included"
   },
   "codex-new": {
    "kind": "dialog",
@@ -725,7 +725,7 @@
    "kind": "window",
    "png": "main-codex-hc-aquatic-100.png",
    "json": "main-codex-hc-aquatic-100.json",
-   "title": "Codex history preview â€” The Chat Place",
+   "title": "Codex history preview — The Chat Place",
    "class": "MainFrame",
    "size": [
     1000,
@@ -739,7 +739,7 @@
    "kind": "window",
    "png": "main-codex-owned-hc-aquatic-100.png",
    "json": "main-codex-owned-hc-aquatic-100.json",
-   "title": "Codex history preview â€” The Chat Place",
+   "title": "Codex history preview — The Chat Place",
    "class": "MainFrame",
    "size": [
     1000,
@@ -753,7 +753,7 @@
    "kind": "window",
    "png": "main-codex-interrupted-hc-aquatic-100.png",
    "json": "main-codex-interrupted-hc-aquatic-100.json",
-   "title": "Codex history preview â€” The Chat Place",
+   "title": "Codex history preview — The Chat Place",
    "class": "MainFrame",
    "size": [
     1000,
@@ -767,7 +767,7 @@
    "kind": "window",
    "png": "main-codex-request-declined-hc-aquatic-100.png",
    "json": "main-codex-request-declined-hc-aquatic-100.json",
-   "title": "Codex history preview â€” The Chat Place",
+   "title": "Codex history preview — The Chat Place",
    "class": "MainFrame",
    "size": [
     1000,
@@ -781,7 +781,7 @@
    "kind": "window",
    "png": "main-codex-context-hc-aquatic-100.png",
    "json": "main-codex-context-hc-aquatic-100.json",
-   "title": "Codex history preview â€” The Chat Place",
+   "title": "Codex history preview — The Chat Place",
    "class": "MainFrame",
    "size": [
     1000,
@@ -795,7 +795,7 @@
    "kind": "window",
    "png": "main-codex-filter-hc-aquatic-100.png",
    "json": "main-codex-filter-hc-aquatic-100.json",
-   "title": "Codex history preview â€” The Chat Place",
+   "title": "Codex history preview — The Chat Place",
    "class": "MainFrame",
    "size": [
     1000,
@@ -809,7 +809,7 @@
    "kind": "window",
    "png": "main-codex-last-message-hc-aquatic-100.png",
    "json": "main-codex-last-message-hc-aquatic-100.json",
-   "title": "Codex history preview â€” The Chat Place",
+   "title": "Codex history preview — The Chat Place",
    "class": "MainFrame",
    "size": [
     1000,
@@ -823,7 +823,7 @@
    "kind": "window",
    "png": "main-codex-unavailable-hc-aquatic-100.png",
    "json": "main-codex-unavailable-hc-aquatic-100.json",
-   "title": "Codex history preview â€” The Chat Place",
+   "title": "Codex history preview — The Chat Place",
    "class": "MainFrame",
    "size": [
     1000,
@@ -1005,7 +1005,7 @@
    "kind": "window",
    "png": "main-agents-hc-aquatic-100.png",
    "json": "main-agents-hc-aquatic-100.json",
-   "title": "Uploader fix â€” The Chat Place",
+   "title": "Uploader fix — The Chat Place",
    "class": "MainFrame",
    "size": [
     1000,
@@ -1065,17 +1065,17 @@
    "class": "SettingsDialog",
    "size": [
     680,
-    1032
+    459
    ],
    "capture": "PrintWindow",
    "problems": [],
-   "about": "Settings once Copilot CLI has a session: its check box shows"
+   "about": "Settings, Chats tab, once Copilot CLI has a session: its check box shows"
   },
   "main-copilot": {
    "kind": "window",
    "png": "main-copilot-hc-aquatic-100.png",
    "json": "main-copilot-hc-aquatic-100.json",
-   "title": "Copilot history preview â€” The Chat Place",
+   "title": "Copilot history preview — The Chat Place",
    "class": "MainFrame",
    "size": [
     1000,
@@ -1089,7 +1089,7 @@
    "kind": "window",
    "png": "main-copilot-filter-hc-aquatic-100.png",
    "json": "main-copilot-filter-hc-aquatic-100.json",
-   "title": "Copilot history preview â€” The Chat Place",
+   "title": "Copilot history preview — The Chat Place",
    "class": "MainFrame",
    "size": [
     1000,
@@ -1187,7 +1187,7 @@
    "kind": "window",
    "png": "main-copilot-owned-hc-aquatic-100.png",
    "json": "main-copilot-owned-hc-aquatic-100.json",
-   "title": "Copilot history preview â€” The Chat Place",
+   "title": "Copilot history preview — The Chat Place",
    "class": "MainFrame",
    "size": [
     1000,
@@ -1201,7 +1201,7 @@
    "kind": "window",
    "png": "main-own-steering-hc-aquatic-100.png",
    "json": "main-own-steering-hc-aquatic-100.json",
-   "title": "Visual probe â€” The Chat Place",
+   "title": "Visual probe — The Chat Place",
    "class": "MainFrame",
    "size": [
     1000,
@@ -1233,7 +1233,7 @@
    "class": "SettingsDialog",
    "size": [
     680,
-    1032
+    434
    ],
    "capture": "PrintWindow",
    "problems": [],
@@ -1327,7 +1327,7 @@
    "kind": "window",
    "png": "main-copilot-copy-hc-aquatic-100.png",
    "json": "main-copilot-copy-hc-aquatic-100.json",
-   "title": "Copilot history preview (continued) â€” The Chat Place",
+   "title": "Copilot history preview (continued) — The Chat Place",
    "class": "MainFrame",
    "size": [
     1000,
@@ -1355,7 +1355,7 @@
    "kind": "window",
    "png": "main-kept-hc-aquatic-100.png",
    "json": "main-kept-hc-aquatic-100.json",
-   "title": "Fix the flaky upload test â€” The Chat Place",
+   "title": "Fix the flaky upload test — The Chat Place",
    "class": "MainFrame",
    "size": [
     1000,
@@ -1439,7 +1439,7 @@
    "kind": "window",
    "png": "codex-attachments-hc-aquatic-100.png",
    "json": "codex-attachments-hc-aquatic-100.json",
-   "title": "Codex history preview â€” The Chat Place",
+   "title": "Codex history preview — The Chat Place",
    "class": "MainFrame",
    "size": [
     1000,
@@ -1481,7 +1481,7 @@
    "kind": "window",
    "png": "main-copilot-auto-hc-aquatic-100.png",
    "json": "main-copilot-auto-hc-aquatic-100.json",
-   "title": "Copilot history preview â€” The Chat Place",
+   "title": "Copilot history preview — The Chat Place",
    "class": "MainFrame",
    "size": [
     1000,
@@ -2097,7 +2097,7 @@
    "kind": "window",
    "png": "main-suggestion-hc-aquatic-100.png",
    "json": "main-suggestion-hc-aquatic-100.json",
-   "title": "Visual probe â€” The Chat Place",
+   "title": "Visual probe — The Chat Place",
    "class": "MainFrame",
    "size": [
     1000,
@@ -2330,6 +2330,118 @@
    "capture": "PrintWindow",
    "problems": [],
    "about": "View, Message List Columns"
+  },
+  "agent-members-own": {
+   "kind": "dialog",
+   "png": "agent-members-own-hc-aquatic-100.png",
+   "json": "agent-members-own-hc-aquatic-100.json",
+   "title": "Members: Uploader fix",
+   "class": "SingleChoiceDialog",
+   "size": [
+    432,
+    189
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Members from a member's own chat"
+  },
+  "agent-model": {
+   "kind": "dialog",
+   "png": "agent-model-hc-aquatic-100.png",
+   "json": "agent-model-hc-aquatic-100.json",
+   "title": "Change Model: Uploader fix",
+   "class": "SingleChoiceDialog",
+   "size": [
+    446,
+    189
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Choose an agent's model"
+  },
+  "agent-effort": {
+   "kind": "dialog",
+   "png": "agent-effort-hc-aquatic-100.png",
+   "json": "agent-effort-hc-aquatic-100.json",
+   "title": "Change Effort: Uploader fix",
+   "class": "SingleChoiceDialog",
+   "size": [
+    346,
+    189
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Choose an agent's effort"
+  },
+  "settings-reading": {
+   "kind": "dialog",
+   "png": "settings-reading-hc-aquatic-100.png",
+   "json": "settings-reading-hc-aquatic-100.json",
+   "title": "Settings",
+   "class": "SettingsDialog",
+   "size": [
+    680,
+    434
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Settings, Reading tab"
+  },
+  "settings-chats": {
+   "kind": "dialog",
+   "png": "settings-chats-hc-aquatic-100.png",
+   "json": "settings-chats-hc-aquatic-100.json",
+   "title": "Settings",
+   "class": "SettingsDialog",
+   "size": [
+    680,
+    434
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Settings, Chats tab, with no Codex installation"
+  },
+  "settings-claude": {
+   "kind": "dialog",
+   "png": "settings-claude-hc-aquatic-100.png",
+   "json": "settings-claude-hc-aquatic-100.json",
+   "title": "Settings",
+   "class": "SettingsDialog",
+   "size": [
+    680,
+    434
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Settings, Claude tab"
+  },
+  "settings-api-credits": {
+   "kind": "dialog",
+   "png": "settings-api-credits-hc-aquatic-100.png",
+   "json": "settings-api-credits-hc-aquatic-100.json",
+   "title": "Settings",
+   "class": "SettingsDialog",
+   "size": [
+    680,
+    434
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Settings, API Credits tab"
+  },
+  "settings-updates": {
+   "kind": "dialog",
+   "png": "settings-updates-hc-aquatic-100.png",
+   "json": "settings-updates-hc-aquatic-100.json",
+   "title": "Settings",
+   "class": "SettingsDialog",
+   "size": [
+    680,
+    434
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Settings, Updates tab"
   }
  },
  "seconds": 280.2,

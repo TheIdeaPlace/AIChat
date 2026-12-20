@@ -28,12 +28,28 @@ from typing import Callable, Dict, Iterable, List, Optional, Set
 
 from . import platform_paths
 from .transcript import SessionFactsCache
-from .ui_text import cut_line
+from .ui_text import cut_line, end_sentence  # noqa: F401 - end_sentence is used from here too
 
 WORKING = "working"
 NEEDS_YOU = "needs you"
 IDLE = "idle"
 STATUS_UNAVAILABLE = "status unavailable"
+#: The detail of an idle chat whose last turn you stopped (#915): "idle,
+#: stopped". It isn't waiting on you, so it isn't NEEDS_YOU.
+STOPPED_DETAIL = "stopped"
+#: How much later than a Stop was recorded the chat's own files may say it
+#: was last written and still be the stopped turn's ending (file times are
+#: coarse, and a provider can finish writing the turn just after the window
+#: hears it ended).
+STOPPED_SLACK_MS = 5000
+
+
+def ran_since_stop(stopped_ms: int, activity_ms: int) -> bool:
+    """Whether a chat stopped at ``stopped_ms`` (0: not known) has worked
+    since, going by when its own records were last written (#915): a turn
+    run elsewhere, in a terminal or the provider's own app. Then the row's
+    "stopped" no longer says how it stands."""
+    return bool(stopped_ms) and activity_ms > stopped_ms + STOPPED_SLACK_MS
 #: Backends whose chats come from the other app's own list (#184, #352): only
 #: an explicit idle finishes a turn there, and their history is read in that
 #: app's terms ("Reply in Copilot CLI"), never as a Claude transcript.
@@ -77,13 +93,6 @@ def state_with_detail(state: str, detail: str, joiner: str = ": ") -> str:
     return f"{state}{joiner}{detail}" if detail else state
 
 
-def end_sentence(text: str) -> str:
-    """``text`` with a full stop after it, unless it already ends in one,
-    a question or exclamation mark or an ellipsis ("Claude asks: Which
-    file?" rather than "Which file?.", #291)."""
-    text = text.rstrip()
-    return text if text.endswith((".", "?", "!", "…")) else f"{text}."
-
 #: postTurnSummary.status_category values that mean "waiting on Kelly".
 _NEEDS_YOU_CATEGORIES = {"blocked", "review_ready", "needs_input", "waiting",
                          "needs_action", "needs_you"}
@@ -105,6 +114,11 @@ class SessionInfo:
     last_activity_ms: int = 0
     #: When the session began, for the Started column (#209); 0 if unknown.
     created_ms: int = 0
+    #: When its latest turn began, where its provider can tell that apart
+    #: from other writes (Copilot's log, which a resume or shutdown also
+    #: touches); 0 if it can't, and last activity stands in. Read only to
+    #: see whether a turn ran after a Stop (#915).
+    turn_started_ms: int = 0
     state: str = IDLE
     detail: str = ""            # needs_action text, error, etc.
     permission_mode: str = ""

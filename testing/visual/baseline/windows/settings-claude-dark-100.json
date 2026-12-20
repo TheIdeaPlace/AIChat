@@ -1,0 +1,248 @@
+{
+ "title": "Settings",
+ "class": "SettingsDialog",
+ "size": [
+  680,
+  434
+ ],
+ "client": [
+  664,
+  395
+ ],
+ "dpi": [
+  96,
+  96
+ ],
+ "content_scale": 1.0,
+ "controls": [
+  {
+   "class": "Notebook",
+   "name": "notebook",
+   "label": "",
+   "rect": [
+    8,
+    8,
+    648,
+    348
+   ],
+   "best": [
+    646,
+    44
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "ScrolledWindow",
+   "name": "panel",
+   "label": "Claude",
+   "rect": [
+    12,
+    32,
+    640,
+    320
+   ],
+   "best": [
+    638,
+    16
+   ],
+   "depth": 1,
+   "parent": 0,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "CheckBox",
+   "name": "check",
+   "label": "T&urn on Remote Control for The Chat Place's sessions, so you can reach them from claude.ai and other\ndevices. Their conversations are copied to claude.ai and kept there. (Session, Remote Control changes one\nsession.)",
+   "rect": [
+    22,
+    42,
+    595,
+    45
+   ],
+   "best": [
+    595,
+    45
+   ],
+   "depth": 2,
+   "parent": 1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "StaticText",
+   "name": "staticText",
+   "label": "Claude chats kept open at once:",
+   "rect": [
+    22,
+    100,
+    170,
+    16
+   ],
+   "best": [
+    170,
+    16
+   ],
+   "depth": 2,
+   "parent": 1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "SpinCtrl",
+   "name": "Claude chats kept open at once",
+   "label": "",
+   "rect": [
+    202,
+    99,
+    44,
+    23
+   ],
+   "best": [
+    44,
+    23
+   ],
+   "depth": 2,
+   "parent": 1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "StaticText",
+   "name": "staticText",
+   "label": "Hours a Remote Control chat stays online:",
+   "rect": [
+    260,
+    100,
+    223,
+    16
+   ],
+   "best": [
+    223,
+    16
+   ],
+   "depth": 2,
+   "parent": 1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "SpinCtrl",
+   "name": "Hours a Remote Control chat stays online",
+   "label": "",
+   "rect": [
+    493,
+    99,
+    44,
+    23
+   ],
+   "best": [
+    44,
+    23
+   ],
+   "depth": 2,
+   "parent": 1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "CheckBox",
+   "name": "check",
+   "label": "Let Claude &keep a task list in The Chat Place's sessions, as it does in the desktop app, so Tools, Tasks shows\nhow far along it is (from the next turn)",
+   "rect": [
+    22,
+    130,
+    598,
+    30
+   ],
+   "best": [
+    598,
+    30
+   ],
+   "depth": 2,
+   "parent": 1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "CheckBox",
+   "name": "check",
+   "label": "Let Claude use Chrome in Claude chats on your subscription (needs the Claude in Chrome extension; from the\nnext turn)",
+   "rect": [
+    22,
+    170,
+    618,
+    30
+   ],
+   "best": [
+    618,
+    30
+   ],
+   "depth": 2,
+   "parent": 1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "CheckBox",
+   "name": "check",
+   "label": "Suggest what to send next after each reply in Claude chats on your subscription (from the next turn)",
+   "rect": [
+    22,
+    210,
+    547,
+    15
+   ],
+   "best": [
+    547,
+    15
+   ],
+   "depth": 2,
+   "parent": 1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "Button",
+   "name": "button",
+   "label": "OK",
+   "rect": [
+    494,
+    364,
+    75,
+    23
+   ],
+   "best": [
+    75,
+    23
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "Button",
+   "name": "button",
+   "label": "Cancel",
+   "rect": [
+    577,
+    364,
+    75,
+    23
+   ],
+   "best": [
+    75,
+    23
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  }
+ ],
+ "capture": "PrintWindow"
+}

@@ -225,6 +225,26 @@ def _plural(count: int, word: str) -> str:
     return f"{count} {word}{'s' if count != 1 else ''}"
 
 
+def counted(count: int, word: str) -> str:
+    """A count and what it counts, agreeing in number: "1 session", "0
+    sessions", "12 sessions"."""
+    return _plural(count, word)
+
+
+def session_counts(total: int, need_you: int, working: int) -> str:
+    """The session list's totals, said at start-up and on F5: "12 sessions:
+    1 needs you, 3 working." Each count agrees in number: "1 session: 0
+    need you, 0 working." """
+    return f"{counted(total, 'session')}: {state_counts(need_you, working)}"
+
+
+def state_counts(need_you: int, working: int) -> str:
+    """How many need you and how many are working: "1 needs you, 3
+    working." On F5 with a filter on, it follows the filter's line and
+    counts only the chats the list shows (#908)."""
+    return f"{need_you} need{'s' if need_you == 1 else ''} you, {working} working."
+
+
 def _own_words(message: str, level: str, read_back: bool) -> Optional[str]:
     """The part of Kelly's own message to read back. None means don't.
 
@@ -421,6 +441,13 @@ def steered_text(title: str, message: str, level: str, read_back: bool,
         return (f"Steered {title}. It has your message." if accepted
                 else f"Steering {title}. It takes your message at its next step.")
     return f"{'Steered' if accepted else 'Steering'} {title}: {words}"
+
+
+def stopped_text(title: str) -> str:
+    """A turn you stopped has ended (#915), for Claude, Codex and Copilot
+    alike: it isn't a failure, so it doesn't say one. "Stopping." was said
+    as you pressed Stop."""
+    return f"{title}: stopped."
 
 
 def steer_taken_text(title: str, late: bool) -> str:

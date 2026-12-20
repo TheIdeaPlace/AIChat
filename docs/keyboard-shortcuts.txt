@@ -15,6 +15,16 @@ Moving around:
   Escape in the messages or the reply box: Back to the session list, on the same session
   Backspace in the messages: Also back to the session list
 
+Access keys, from anywhere in the window, the status bar included (Windows and Linux):
+  Alt+L: Go to the session list, on the chat you have open
+  Alt+M: Go to the messages
+  Alt+Y: Go to the reply box; in a chat you can't reply to here, it says so
+  Alt+D, Alt+P: Send, Stop; you stay where you were
+  Alt+O, Alt+I: Commands, Attach Files (Open in Claude in a desktop app chat)
+  Alt+E: Continue Here, in a chat you reply to somewhere else
+  Alt+A: Show or hide tool activity, as Ctrl+T does; you stay where you were
+  Alt+N, Alt+R: New Session, Refresh
+
 Session list:
   Enter: Load that session and move to its messages
   Ctrl+O: Open the selected session in the Claude desktop app
@@ -35,7 +45,7 @@ Session list:
   Alt+C, N: Chat Settings: the selected (or loaded) chat's Change Model (M), Change Effort (E), Change Permission Mode (P), Chat Permissions (C) and Chat Options (O)
   Alt+S, C: Remote Control (Claude chats): reach the selected session from claude.ai and your phone (a desktop app session can be continued here with it on)
   Ctrl+G: Add the selected session to a group (or a new one); Remove from Group and Manage Groups are on the Session menu
-  Delete: Hide the selected session; tick Hidden under Show in Filter Sessions to list hidden sessions, and Session, Bring Back Session returns one
+  Delete: Hide the selected session; check Hidden under Show in Filter Sessions to list hidden sessions, and Session, Bring Back Session returns one
   Shift+Delete: Delete a Claude or Codex chat started here permanently, conversation and all, after you confirm, or The Chat Place's copy of a restored or kept chat (other chats can only be hidden); on an agent conversation, delete the conversation and keep its chats
   Ctrl+F: Show only sessions whose title, folder or what they need contains some text; Escape in the list shows them all again
 
@@ -92,7 +102,7 @@ Anywhere:
   Alt+Enter: Properties: what can be known about the selected session (or, in the messages, the selected message, and in Express, the chat you're on), one line each; Ctrl+C copies a line. Option+Return on a Mac
   F1: This list of shortcuts
   Alt+H, G: The user guide, read by heading
-  Ctrl+Comma: Settings: announcements, speech, notifications and more
+  Ctrl+Comma: Settings, in six tabs: Speech, Reading, Chats, Claude, API Credits and Updates. Ctrl+Page Down and Ctrl+Page Up change the tab (also Cmd+Shift+] and Cmd+Shift+[ on a Mac)
   Ctrl+Shift+R: Repeat the last announcement
   Ctrl+Shift+X: Mute All Sounds: silence every sound at once, or bring them back (Tools, Sounds chooses them)
   Alt+F4: Quit

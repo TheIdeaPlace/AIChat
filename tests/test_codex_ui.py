@@ -1013,6 +1013,38 @@ def test_codex_requests_and_completion_notify_once_with_short_request_summary():
     assert len(w.notified) == 2 and 'Done' in w.notified[-1][0][-1]
 
 
+def test_what_codex_asks_is_a_sentence_before_the_key_that_answers_it():
+    """Each kind of request ends its own way ("Question: Which file?",
+    "Command…: git status", "File changes need approval."): one sentence
+    each, then the key, with no "?." and no command running into "Ctrl+Shift+A"
+    (0.6.7 bld12's acceptance test, for Claude's line). A long one is cut at
+    a word, with "…"."""
+    from thechatplace.providers.codex_requests import (CodexQuestion, CodexRequest, COMMAND,
+                                                       FILES, QUESTIONS)
+    from thechatplace.ui_text import key_name
+    answers = key_name('Ctrl+Shift+A') + ' answers.'
+
+    def said(request):
+        w = Window()
+        w._on_codex_update(CodexChatState('owned', 'needs you', 'turn', 'inProgress',
+                                          requests=(request,)))
+        assert w.said[-1].startswith('My chat: Codex needs your answer. ')
+        return w.said[-1][len('My chat: Codex needs your answer. '):], w.notified[-1][0][-1]
+
+    command = CodexRequest('r', COMMAND, 'owned', 'turn', 'cmd', command='git status')
+    assert said(command)[0] == ('Command that may run outside the sandbox: git status. '
+                                + answers)
+    files = CodexRequest('r', FILES, 'owned', 'turn', 'f')
+    assert said(files)[0] == 'File changes need approval. ' + answers
+    question = CodexRequest('r', QUESTIONS, 'owned', 'turn', 'q', questions=(
+        CodexQuestion('q1', 'Test', 'Which test should run on every push?'),))
+    assert said(question)[0] == 'Question: Which test should run on every push? ' + answers
+    long = CodexRequest('r', COMMAND, 'owned', 'turn', 'cmd', command='echo ' + 'word ' * 80)
+    spoken, notified = said(long)
+    assert spoken.endswith('word… ' + answers) and len(notified) <= 200
+    assert notified.endswith('word…')
+
+
 def test_failed_codex_turn_is_a_needs_you_notification_but_stop_is_quiet():
     w = Window()
     w._on_codex_update(CodexChatState('owned', 'idle', 'failed', 'failed'))
@@ -1504,3 +1536,279 @@ def test_continue_selection_defaults_legacy_billing_and_honors_explicit_route(mo
     assert calls[0][1]['provider'] == ('codex-api' if billing == 'api' else 'codex')
     assert calls[0][1]['source'] is source
     assert calls[0][0][2] == 'My message'
+
+
+def _refusing_codex(w):
+    """Codex refuses the turn before anything goes: a certain refusal."""
+    from thechatplace.providers.codex_rpc import CodexTurnRejected
+
+    def run(action, done, **kw):
+        try:
+            done(action(), False)
+        except Exception as error:  # noqa: BLE001 - the worker's way
+            done(str(error), True)
+
+    def refuse(*args, **kwargs):
+        raise CodexTurnRejected(-32600, 'Refused.')
+    w._codex_work = run
+    w.sessions = SimpleNamespace(owned_action=refuse)
+
+
+def test_a_refused_codex_send_gives_back_its_attachments():
+    """As a Muse Code chat's do (#701): the window clears them as the message
+    goes, so a send refused before it went gives them back with its text."""
+    w = Window()
+    w._attachments = {}
+    _refusing_codex(w)
+    w._send_codex_owned(w.record, 'What is this?', attached=['/workspace/shot.png'])
+    assert w._attachments[w._open.key] == ['/workspace/shot.png']
+
+
+def test_a_refused_codex_send_gives_back_what_you_typed_not_its_attachment_lines():
+    """The files come back attached, so the text comes back as you typed it:
+    with its "Attached image" lines too, sending again named each twice."""
+    w = Window()
+    w._attachments = {}
+    _refusing_codex(w)
+    w.reply_text.SetValue('')
+    w._send_codex_owned(w.record, 'What is this?\n\nAttached image: /workspace/shot.png',
+                        attached=['/workspace/shot.png'], typed='What is this?')
+    assert w.reply_text.GetValue() == 'What is this?'
+    assert w._attachments[w._open.key] == ['/workspace/shot.png']
+
+
+def test_a_codex_api_send_refused_before_it_goes_gives_back_its_attachments():
+    """No key, a limit, or Cancel at the API-credits question: the text and
+    the attachments come back (#701)."""
+    w = Window()
+    w.record = OwnSession('owned', 'My chat', '/workspace', provider='codex-api')
+    w._open = w.record.to_info()
+    w._attachments = {}
+    w._api_send_problem = lambda key, ask=True: 'Add an OpenAI key first.'
+    w.reply_text.SetValue('')
+    w._send_codex_owned(w.record, 'What is this?', attached=['/workspace/shot.png'], typed='What is this?')
+    assert w._attachments[w._open.key] == ['/workspace/shot.png']
+
+
+def test_a_codex_send_held_back_by_rewind_gives_back_its_attachments():
+    """Still putting files back: nothing went, so it's a refusal and the
+    attachments come back (#701)."""
+    w = Window()
+    w._attachments = {}
+    w._files_going_back_in = lambda folder: True
+    w._send_codex_owned(w.record, 'What is this?', attached=['/workspace/shot.png'], typed='What is this?')
+    assert w._attachments[w._open.key] == ['/workspace/shot.png']
+
+
+def test_a_codex_message_that_cant_be_prepared_gives_back_its_attachments(monkeypatch):
+    w = Window()
+    w._attachments = {}
+
+    def cant(record, text, steer=False):
+        raise ValueError("A file has gone.")
+    w._codex_sendable = cant
+    w._send_codex_owned(w.record, 'What is this?', attached=['/workspace/shot.png'], typed='What is this?')
+    assert w._attachments[w._open.key] == ['/workspace/shot.png']
+
+
+def test_a_codex_chat_gives_back_as_many_attachments_as_a_message_takes(monkeypatch):
+    """One limit for every provider's messages, in one place."""
+    from thechatplace import attachments
+    from thechatplace.providers import codex_input
+    assert codex_input.MAX_ATTACHMENTS is attachments.MAX_ATTACHMENTS
+    monkeypatch.setattr(attachments, "MAX_ATTACHMENTS", 2)
+    w = Window()
+    w._attachments = {}
+    w._give_back_attachments(w._open.key, ["/a.png", "/b.png", "/c.png"])
+    assert w._attachments[w._open.key] == ["/a.png", "/b.png"]
+
+
+def _not_sent_codex(w, words):
+    from thechatplace.providers.codex_rpc import CodexNotSent
+
+    def run(action, done, **kw):
+        try:
+            done(action(), False)
+        except Exception as error:  # noqa: BLE001 - the worker's way
+            done(str(error), True)
+
+    def not_sent(*args, **kwargs):
+        raise CodexNotSent(words)
+    w._codex_work = run
+    w.sessions = SimpleNamespace(owned_action=not_sent)
+
+
+def test_a_codex_send_refused_before_it_was_written_gives_back_its_attachments():
+    """The chat needed reopening, or its connection couldn't write: nothing
+    went, so the attachments come back."""
+    w = Window()
+    w._attachments = {}
+    _not_sent_codex(w, 'Reopen this Codex chat before sending')
+    w._send_codex_owned(w.record, 'What is this?', attached=['/workspace/shot.png'], typed='What is this?')
+    assert w._attachments[w._open.key] == ['/workspace/shot.png']
+
+
+def test_a_refused_codex_send_gives_back_its_skills(tmp_path):
+    """The $review picked for it comes back too, so sending again uses the
+    skill, not the word."""
+    from thechatplace.providers.codex_input import build_input
+    skill = tmp_path / "SKILL.md"
+    skill.write_text("synthetic", encoding="utf-8")
+    w = Window()
+    w._attachments = {}
+    w._codex_skills = {}
+    _not_sent_codex(w, "Reopen this Codex chat before sending. Nothing was sent.")
+    message = build_input("Use $review", skills=[("review", str(skill))])
+    w._send_codex_owned(w.record, message, typed="Use $review")
+    assert w._codex_skills[w._open.key] == {"review": str(skill.resolve())}
+
+
+def test_a_codex_send_that_may_have_gone_gives_back_only_your_text():
+    """Any other error may have come after the message went: sent again, the
+    files would go twice, so only your text comes back, and you hear why."""
+    w = Window()
+    w._attachments = {}
+    heard = []
+    w._feedback = heard.append
+
+    def run(action, done, **kw):
+        done('Codex could not confirm this send.', True)
+    w._codex_work = run
+    w._send_codex_owned(w.record, 'What is this?', attached=['/workspace/shot.png'], typed='What is this?')
+    assert not w._attachments.get(w._open.key)
+    assert w.reply_text.GetValue().startswith('What is this?')
+    assert "weren't attached again" in heard[-1] and 'names them' in heard[-1]
+
+
+def test_a_codex_send_that_may_have_gone_keeps_naming_its_files():
+    """The files aren't attached again, so the message comes back as it
+    was sent, with its line for each file: nothing you attached goes unnamed."""
+    w = Window()
+    w._attachments = {}
+
+    def run(action, done, **kw):
+        done('Codex could not confirm this send.', True)
+    w._codex_work = run
+    w.reply_text.SetValue('')
+    w._send_codex_owned(w.record, 'What is this?\n\nAttached image: /workspace/shot.png',
+                        attached=['/workspace/shot.png'], typed='What is this?')
+    assert 'Attached image: /workspace/shot.png' in w.reply_text.GetValue()
+    assert not w._attachments.get(w._open.key)
+
+
+def test_files_given_back_leave_room_for_the_skills_given_back(monkeypatch, tmp_path):
+    """Files and skills share one limit for a message: a refused message given
+    back can always be sent again, and what didn't fit is named."""
+    from thechatplace import attachments
+    from thechatplace.providers.codex_input import build_input
+    monkeypatch.setattr(attachments, "MAX_ATTACHMENTS", 2)
+    skill = tmp_path / "SKILL.md"
+    skill.write_text("synthetic", encoding="utf-8")
+    w = Window()
+    w._attachments = {w._open.key: ['/workspace/later.png']}
+    w._codex_skills = {}
+    message = build_input("Use $review", skills=[("review", str(skill))])
+    note = w._give_back_refused(w._open.key, "Use $review",
+                                ['/workspace/a.png', '/workspace/b.png'], message)
+    assert w._attachments[w._open.key] == ['/workspace/a.png']
+    assert w._codex_skills[w._open.key] == {"review": str(skill.resolve())}
+    assert 'b.png' in note and 'later.png' in note
+
+
+def _steer_window():
+    w = Window()
+    w._attachments = {}
+    w._codex_skills = {}
+    w._steer_row = lambda *a, **k: None
+    w._steer_status = lambda *a, **k: None
+
+    def run(action, done, **kw):
+        try:
+            done(action(), False)
+        except Exception as error:  # noqa: BLE001 - the worker's way
+            done(str(error), True)
+    w._codex_work = run
+    return w
+
+
+def test_a_refused_steer_gives_back_its_attachments_and_skills(tmp_path):
+    """Steering (Ctrl+Enter during a turn) as Send does: refused before it
+    went, what you typed, the files and the skill come back."""
+    from thechatplace.providers.codex_input import build_input
+    from thechatplace.providers.codex_rpc import CodexSteerRefused
+    skill = tmp_path / "SKILL.md"
+    skill.write_text("synthetic", encoding="utf-8")
+    w = _steer_window()
+
+    def refuse(*args, **kwargs):
+        raise CodexSteerRefused('The turn has just ended.')
+    w.sessions = SimpleNamespace(owned_action=refuse)
+    w.reply_text.SetValue('')
+    message = build_input("Use $review", skills=[("review", str(skill))])
+    w._steer_codex_owned(w.record, message, attached=['/workspace/shot.png'], typed='Use $review')
+    assert w.reply_text.GetValue() == 'Use $review'
+    assert w._attachments[w._open.key] == ['/workspace/shot.png']
+    assert w._codex_skills[w._open.key] == {"review": str(skill.resolve())}
+
+
+def test_a_steer_refused_for_api_credits_gives_back_its_attachments():
+    w = _steer_window()
+    w.record = OwnSession('owned', 'My chat', '/workspace', provider='codex-api')
+    w._open = w.record.to_info()
+    w._api_send_problem = lambda key, ask=True: 'Add an OpenAI key first.'
+    w.reply_text.SetValue('')
+    w._steer_codex_owned(w.record, 'What is this?', attached=['/workspace/shot.png'], typed='What is this?')
+    assert w._attachments[w._open.key] == ['/workspace/shot.png']
+    assert w.reply_text.GetValue() == 'What is this?'
+
+
+def test_a_steer_that_may_have_gone_says_its_files_werent_attached_again():
+    """As for Send: the message comes back naming its files, and you hear why
+    they aren't attached again."""
+    w = _steer_window()
+    heard = []
+    w._feedback = heard.append
+
+    def unknown(*args, **kwargs):
+        raise RuntimeError('timed out')
+    w.sessions = SimpleNamespace(owned_action=unknown)
+    w.reply_text.SetValue('')
+    w._steer_codex_owned(w.record, 'What is this?\n\nAttached image: /workspace/shot.png',
+                         attached=['/workspace/shot.png'], typed='What is this?')
+    assert 'Attached image: /workspace/shot.png' in w.reply_text.GetValue()
+    assert not w._attachments.get(w._open.key)
+    assert "weren't attached again" in heard[-1]
+
+
+def test_a_send_that_may_have_gone_gives_back_its_skills(tmp_path):
+    """The message comes back naming $review, so the skill comes back with
+    it: sent again, it runs the skill, not the word."""
+    from thechatplace.providers.codex_input import build_input
+    skill = tmp_path / "SKILL.md"
+    skill.write_text("synthetic", encoding="utf-8")
+    w = Window()
+    w._attachments = {}
+    w._codex_skills = {}
+
+    def run(action, done, **kw):
+        done('Codex could not confirm this send.', True)
+    w._codex_work = run
+    message = build_input("Use $review", skills=[("review", str(skill))])
+    w.reply_text.SetValue('')
+    w._send_codex_owned(w.record, message, typed="Use $review")
+    assert w._codex_skills[w._open.key] == {"review": str(skill.resolve())}
+    # The "$review" line the message added for the skill isn't given back
+    # too: sending again adds it, so it would be named twice.
+    assert w.reply_text.GetValue() == "Use $review"
+
+
+def test_only_the_skills_a_message_names_take_room_from_its_files(monkeypatch):
+    """Skills picked earlier in the chat that this message doesn't use don't
+    count against its files."""
+    from thechatplace import attachments
+    monkeypatch.setattr(attachments, "MAX_ATTACHMENTS", 2)
+    w = Window()
+    w._attachments = {}
+    w._codex_skills = {w._open.key: {"old": "/skills/old/SKILL.md", "other": "/skills/o/SKILL.md"}}
+    note = w._give_back_refused(w._open.key, "Look", ['/workspace/a.png', '/workspace/b.png'], "Look")
+    assert w._attachments[w._open.key] == ['/workspace/a.png', '/workspace/b.png'] and not note
