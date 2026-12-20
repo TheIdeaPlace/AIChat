@@ -399,20 +399,19 @@ Since #939, Settings opens on the Chats tab in this picture. The dialog is 680 b
 
 **What looks off:** Nothing.
 
-## settings-muse: Settings with Muse Code installed (Windows)
+## settings-muse: Settings, Chats tab, with Muse Code installed and its preview on (Windows)
 
-Out of date since 2026-12-13: an "Include Muse Code chats (preview; restart required)"
-check box (Alt+N) now comes before the two below, and hasn't been captured yet. The probe
-needs running on this surface in the test VM, and this description rewriting from it.
-
-No baseline yet: described from a capture on a contributor's PC (Windows 11, 850
-by 1020, light), 2026-12-09, to be retaken in the test VM. The same layout as
-Settings, which already scrolls at that size. One check box sits between the Codex
-and agent-conversation check boxes: "Use Git's OpenSSL connection in Muse Code
-chats …", checked, its label wrapped onto two lines with the C of "connection"
-underlined. It lines up at the left with the other check boxes. Nothing was cut
-off or overlapping (the probe flagged no layout problems). Described before the
-GitHub sign-in check box below it was removed (#701); retake to confirm.
+Not captured yet: no baseline, and no picture to describe from. Since #939 this
+surface opens Settings on the Chats tab, with Muse Code installed and its preview
+on for as long as it shows (#701). Expected there, between "Include GitHub Copilot
+CLI chats" (when shown) and the agent-conversation check box: "Include Muse Code
+chats (preview; restart required)", checked, with the Q of "required" underlined
+(Alt+Q); then "Use Git's OpenSSL connection in Muse Code chats …", checked, its
+long label wrapped onto several lines, with the C of "connection" underlined
+(Alt+C). The Git check box shows only while the preview is on. The probe needs
+running on this surface in the test VM (light-100 and a High Contrast variant),
+and this description writing from the pictures. An earlier capture, of the
+single-page Settings before #939, no longer applies.
 
 ## settings-speech-problem: Settings after an announcement wasn't spoken
 

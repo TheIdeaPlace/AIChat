@@ -196,12 +196,16 @@ def _dollars(amount: float) -> str:
 # Scheduled backups (#437): how often to look whether one is due, and how
 # long after starting to look first (after the first list and sign-in checks).
 BACKUP_CHECK_MS = 10 * 60 * 1000
-def _muse_preview_off() -> str:
-    """Said where Muse Code would be, while its preview is off (#701); its
-    key named as this computer names it."""
+def _muse_preview_off(platform=None) -> str:
+    """Said where Muse Code would be, while its preview is off (#701), with
+    the tab it's on (#939) and their keys. A Mac has no access keys, and
+    Option and a letter types a character there, so it names them alone."""
+    if (platform or sys.platform) == "darwin":
+        return ("Muse Code's chats are a preview, off until you turn it on: Tools, Settings, "
+                "Chats tab, Include Muse Code chats, then restart The Chat Place.")
     return key_name("Muse Code's chats are a preview, off until you turn it on: Tools, Settings, "
                     "Chats tab (Alt+H), Include Muse Code chats (Alt+Q), then restart The Chat "
-                    "Place.")
+                    "Place.", platform)
 #: How long closing waits for the image worker's current file (#701): long
 #: enough for one screenshot, not for a slow network share.
 IMAGE_CLOSE_WAIT = 2.0

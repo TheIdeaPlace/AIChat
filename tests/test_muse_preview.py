@@ -39,10 +39,21 @@ def test_the_preview_option_has_a_key_of_its_own_in_settings():
     assert MUSE_PREVIEW_SETTING_LABEL.replace("&", "") == (
         "Include Muse Code chats (preview; restart required)")
     from thechatplace.ui.main_frame import _muse_preview_off
-    assert "Alt+Q" in _muse_preview_off() or "Option+Q" in _muse_preview_off()
-    assert "Alt+N" not in _muse_preview_off()
     # Settings has tabs (#939): Alt+Q works on the Chats tab, so it's named.
-    assert "Chats tab" in _muse_preview_off()
+    said = _muse_preview_off(platform="win32")
+    assert "Chats tab (Alt+H)" in said and "Include Muse Code chats (Alt+Q)" in said
+    assert "Alt+N" not in said
+
+
+def test_on_a_mac_the_way_to_the_preview_names_no_keys():
+    """A Mac has no access keys (Settings' own note): "Option+H" and
+    "Option+Q" would type characters, so the tab and the option are named
+    alone."""
+    pytest.importorskip("wx")
+    from thechatplace.ui.main_frame import _muse_preview_off
+    said = _muse_preview_off(platform="darwin")
+    assert "Tools, Settings, Chats tab, Include Muse Code chats, then restart" in said
+    assert "Option+" not in said and "Alt+" not in said
 
 
 def test_the_probes_muse_settings_show_both_options(monkeypatch):
