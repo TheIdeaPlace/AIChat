@@ -114,7 +114,7 @@ from ..transcript import (ASSISTANT, COMPACTION, COMMAND_ERROR, COMMAND_OUTPUT, 
                           clean_command_output)
 from ..updater import (AVAILABLE, FAILED, CheckResult, UpdateService, installed_notice,
                        release_notes_url)
-from . import clipboard, gtk_a11y, mac_a11y
+from . import clipboard, gtk_a11y, mac_a11y, paste
 from .sizes import dialog_size, dip
 from .typing_box import TypingBox
 from .a11y import (refresh_list_item, select_row,
@@ -1704,8 +1704,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
 
         The row you're on, changed only in its clock (its age, when it
         started) or in a new last message while its chat is working (#146),
-        is quiet: the list holds it as it was while you're on it, so it isn't
-        read again, and Claude can write several messages a turn. A change of
+        is quiet: its text is left as it was while it's yours, the list
+        focused or not, so it isn't read again, and Claude can write several
+        messages a turn. A change of
         status is heard (announced, once), bringing the last message with it;
         so is a new last message in a chat that isn't working (its turn ended
         between two refreshes), and any change after the columns changed
@@ -1732,6 +1733,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         here = self._session_row_key()
         announce = set()
         written: Dict[str, Tuple[str, str]] = {}
+        #: The quiet row's text as last given, kept as it is.
+        kept: Dict[str, str] = {}
         for key in keys:
             now_basis = basis(by_key[key])
             before = self._row_basis.get(key)
@@ -1739,15 +1742,25 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                     before[0] == now_basis[0]
                     and (before[1] == now_basis[1] or by_key[key].state == WORKING)):
                 # Quiet: what it was last heard from is kept, so its turn
-                # ending brings the new last message with it.
+                # ending brings the new last message with it. So is its text,
+                # whether or not the list has the focus: given new text, the
+                # list control writes your row once you leave the list or on
+                # the next refresh after, and on Windows rewriting the selected
+                # row selects it again, a focus report from a list without the
+                # focus. NVDA then read the focused message twice as Enter
+                # opened a chat whose age had just ticked (#876's NVDA run).
+                given = self.session_rows.row(key)
+                if given is not None:
+                    kept[key] = given.text
                 written[key] = before
                 continue
             if key == here:
                 announce.add(key)
             written[key] = now_basis
         self._row_basis = written
-        self.session_rows.update([Row(key, by_key[key].list_line(now, fields)) for key in keys],
-                                 announce=announce)
+        self.session_rows.update(
+            [Row(key, kept.get(key) or by_key[key].list_line(now, fields)) for key in keys],
+            announce=announce)
         self._sync_no_session_line()  # the first, empty, list lands here too
 
     def _announce_if_list_emptied(self):
@@ -6411,7 +6424,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
     def _on_reply_paste(self, event):
         """Ctrl+V with files copied in File Explorer or the Finder attaches
         them, and so does a picture on the clipboard (a screenshot from
-        Win+Shift+S, say); text pastes as usual."""
+        Win+Shift+S, say); console output goes in as a code block (#701), and
+        other text pastes as usual."""
         info = self._open
         own = info is not None and info.is_own and info.provider in ('claude', 'codex', 'codex-api')
         copied, folders = self._clipboard_files() if own else ([], [])
@@ -6424,7 +6438,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return
         bitmap = self._clipboard_image() if own else None
         if bitmap is None:
-            event.Skip()
+            if not paste.paste_console_as_code(self.reply_text, self._feedback):
+                event.Skip()
             return
         path = attachments.pasted_image_path()
         try:
@@ -6778,18 +6793,24 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                     # the picture, so sending again gave Codex the path (#468).
                     self._feedback('Still putting files back in this folder. Send again in a moment.')
                     return
+                typed = message
                 if info.provider in ('codex', 'codex-api'):
                     try:
                         message = self._codex_message(info, message)
                     except (ValueError, OSError) as error:
                         self._feedback(str(error))  # too long, too many, or a file gone
                         return
+                attached = list(self._attachments.get(self._attachment_key(info), []))
                 self.reply_text.SetValue("")
                 self._codex_drafts.pop(info.key, None)
-                self._send_codex_owned(record, message)
                 if info.provider in ('codex', 'codex-api'):
+                    # Cleared before it goes: a send refused at once gives
+                    # them back, and clearing after would lose them again.
                     self._clear_attachments(self._attachment_key(info))
                     getattr(self, '_codex_skills', {}).pop(info.key, None)
+                    self._send_codex_owned(record, message, attached=attached, typed=typed)
+                else:
+                    self._send_codex_owned(record, message)
             return
         if info is not None and info.provider != "claude" and not self._require_capability("send", info):
             return
@@ -8238,18 +8259,24 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 return
             if self._history_unknown():
                 return
-            if info.provider in ('codex', 'codex-api'):
-                try:
-                    message = self._codex_message(info, message)
-                except (ValueError, OSError) as error:
-                    self._feedback(str(error))
-                    return
+            if info.provider not in ('codex', 'codex-api'):
+                self.reply_text.SetValue("")
+                self._codex_drafts.pop(info.key, None)
+                self._steer_codex_owned(record, message)
+                return
+            typed = message
+            try:
+                message = self._codex_message(info, message)
+            except (ValueError, OSError) as error:
+                self._feedback(str(error))
+                return
+            attached = list(self._attachments.get(self._attachment_key(info), []))
             self.reply_text.SetValue("")
             self._codex_drafts.pop(info.key, None)
-            self._steer_codex_owned(record, message)
-            if info.provider in ('codex', 'codex-api'):
-                self._clear_attachments(self._attachment_key(info))
-                getattr(self, '_codex_skills', {}).pop(info.key, None)
+            # Cleared before it goes, as for Send: a refusal gives them back.
+            self._clear_attachments(self._attachment_key(info))
+            getattr(self, '_codex_skills', {}).pop(info.key, None)
+            self._steer_codex_owned(record, message, attached=attached, typed=typed)
             return
         if info.provider != "claude":
             self.on_send()

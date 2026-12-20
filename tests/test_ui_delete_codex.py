@@ -219,14 +219,23 @@ def test_completion_preserves_other_selection_or_refocuses_unloaded_chat(
     # Selecting the row again when the list already has it selected can make a
     # screen reader say it twice, so it's selected again only if it isn't.
     after_delete, reselected = [], []
+    from thechatplace import platform_paths as _pp
+    import traceback as _tb
+    _diag = [('before', frame.session_list.GetSelection(),
+              _pp.list_box_caret(frame.session_list.GetHandle()))]
     delete_now = frame.session_list.Delete
     def watch_delete(index):
         delete_now(index)
         after_delete.append(frame.session_list.GetSelection())
+        _diag.append(('deleted', index, frame.session_list.GetSelection(),
+                      _pp.list_box_caret(frame.session_list.GetHandle())))
     monkeypatch.setattr(frame.session_list, 'Delete', watch_delete)
     select_now = frame.session_list.SetSelection
     def watch_select(row):
         reselected.append(row)
+        _diag.append(('select', row, frame.session_list.GetSelection(),
+                      _pp.list_box_caret(frame.session_list.GetHandle()),
+                      ''.join(_tb.format_stack(limit=7))))
         select_now(row)
     monkeypatch.setattr(frame.session_list, 'SetSelection', watch_select)
     # Focus elsewhere (the loaded chat's messages): coming back to the list
@@ -235,7 +244,7 @@ def test_completion_preserves_other_selection_or_refocuses_unloaded_chat(
     work[0][1]({}, False)
     assert frame._list_keys == [other.key]
     assert frame.session_list.GetSelection() == 0
-    assert reselected == ([] if after_delete == [0] else [0])
+    assert reselected == ([] if after_delete == [0] else [0]), _diag
     assert frame._open is (None if loaded else other)
     assert focus_rows == ([ [other.key] ] if loaded else [])
 

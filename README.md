@@ -330,6 +330,13 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   file: URLs, bare or inside inline code, quotes, angle brackets or Markdown links. Paths with
   spaces need one of those delimiters. A `:12` line number means the file itself. Clear relative
   file references, such as `[main.py](src/main.py)`, use the session's working folder when known.
+  Inline code with a space in it is a file only if that file or folder is on this computer,
+  such as `My Notes.txt` in the session's folder or `C:\Program Files\Tool`. Otherwise it can't
+  be told from a command, such as `winget install Kitware.CMake`, so it stays code, and so does
+  any path among its words. A program named on its own, such as `app.exe` or `./build.sh`,
+  stays code too, unless it's in the session's folder. A full path with no space, such as
+  `C:\Tools\app.exe`, is always a file. Folders on another computer, including mapped drives
+  and network shares, aren't looked in.
   **Open** opens an existing safe file in its default app. **Open containing folder** selects
   it in File Explorer or Finder (on Linux, the file manager or its folder). A folder offers
   **Open folder** and Copy. Executable, script and shortcut types offer folder access and Copy;
@@ -662,13 +669,21 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   Prompts are kept in `%APPDATA%\TheChatPlace\prompts.json` (on a Mac,
   `~/Library/Application Support/TheChatPlace/prompts.json`). The Chat Place doesn't read Claude
   Code's own history of what you've typed.
+- **Console output you paste** (Ctrl+V) into the reply box or New Session's First message goes in
+  as a code block, with the console's padding spaces trimmed, for every provider: output with a
+  prompt such as `PS C:\work>`, a PowerShell or Python error, or lines padded as a console window
+  copies them. You hear "Pasted console output as a code block"; delete the two lines of
+  backticks around it to send it as plain text. Other text pastes as it is.
 - **Attachments**, in The Chat Place's own Claude and Codex sessions: **Attach Files** (Alt+I, after Commands;
   Ctrl+Shift+F) adds files and images to your next message, and **Ctrl+V** in the reply box
   attaches a picture on the clipboard, such as a screenshot from Win+Shift+S. They're listed
   under the reply box in the Attachments list, one file a row; Delete there removes one.
   Images go to the provider as images, so it can describe what's on screen; other files are named
   in the message for it to read. For Claude, this uses `@"path"`. A message can be
-  just attachments. Each session keeps its own until they're sent. Pasted pictures are saved
+  just attachments. Each session keeps its own until they're sent. A Codex message, sent or
+  steered, that's refused before it went gives back your text, its attachments and its skills;
+  if Codex may have had it, the message comes back as it was sent, naming its files, without
+  attaching them again, so they aren't sent twice. Pasted pictures are saved
   in `%APPDATA%\TheChatPlace\pasted images` (on a Mac,
   `~/Library/Application Support/TheChatPlace/pasted images`).
 

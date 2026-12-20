@@ -90,8 +90,20 @@ def _content(line: str, quotes: int, indent: int) -> str:
     return line[strip:]
 
 
+def ends_in_open_block(text: str) -> bool:
+    """Whether ``text`` ends inside a code block it opened and didn't close,
+    by the same rules as the blocks listed and drawn: text put there (a
+    pasted block's fences, say) would be inside that block."""
+    return _scan(text)[1]
+
+
 def _parts(text: str) -> List[Union[str, CodeBlock]]:
     """The text's lines, with each code block's lines as one CodeBlock."""
+    return _scan(text)[0]
+
+
+def _scan(text: str) -> Tuple[List[Union[str, CodeBlock]], bool]:
+    """_parts, and whether the last block was still open at the end."""
     parts: List[Union[str, CodeBlock]] = []
     fence = ""
     language = ""
@@ -120,6 +132,7 @@ def _parts(text: str) -> List[Union[str, CodeBlock]]:
         fence, info, quotes, indent = opened
         words = info.strip().split()
         language = words[0] if words else ""
+    still_open = bool(fence)
     if fence:
         parts.append(CodeBlock(language, "\n".join(lines)))
-    return parts
+    return parts, still_open

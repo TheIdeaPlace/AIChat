@@ -1314,6 +1314,81 @@ def local_file_status(value: str, *, quick: bool = False):
         return FileStatus(path)
 
 
+#: Whether a file was in a chat's folder, for a few seconds (#253): inline
+#: code is checked each time a page is drawn and Links is read, and a file the
+#: AI has just written should be found soon after.
+_FILES_IN_FOLDERS = {}
+_FILES_IN_FOLDERS_SECONDS = 10.0
+_FILES_IN_FOLDERS_LIMIT = 2048
+#: Each drive letter's type, asked again after a minute: a letter mapped to
+#: a server since it was first asked is then known as the network it is.
+_REMOTE_DRIVES = {}
+_DRIVE_TYPE_SECONDS = 60.0
+#: Where a Mac and Linux mount network shares (and removable drives): a
+#: share whose server is gone holds a call for the OS's network timeout.
+_POSIX_MOUNTS = ('/Volumes/', '/mnt/', '/media/', '/net/', '/run/user/', '/afs/')
+
+
+def _now() -> float:
+    import time
+    return time.monotonic()
+
+
+def _drive_type(root: str) -> int:
+    import ctypes
+    return ctypes.windll.kernel32.GetDriveTypeW(root)
+
+
+def _drive_is_remote(drive: str) -> bool:
+    """Whether a Windows drive letter is mapped to another computer, which
+    can hold a call for the OS's network timeout."""
+    if sys.platform != 'win32':
+        return False
+    key = drive.upper()
+    known = _REMOTE_DRIVES.get(key)
+    now = _now()
+    if known is None or now - known[1] >= _DRIVE_TYPE_SECONDS:
+        try:
+            remote = _drive_type(key + '\\') == 4  # DRIVE_REMOTE
+        except (AttributeError, OSError):
+            remote = True  # not known: treated as a network drive
+        known = _REMOTE_DRIVES[key] = (remote, now)
+    return known[0]
+
+
+def exists_here(path: str) -> bool:
+    """Whether ``path`` is a file or folder on this computer, for telling
+    inline code that names one from a command (#253). Never asked of
+    another computer (a \\\\server path, a mapped drive, or a share mounted
+    on a Mac or Linux), as listing and drawing a page don't touch the
+    network; remembered for a few seconds."""
+    from .local_files import network_path
+    if not path or network_path(path):
+        return False
+    drive = ntpath.splitdrive(path)[0]
+    if re.fullmatch(r'[A-Za-z]:', drive or '') and _drive_is_remote(drive):
+        return False
+    if path.startswith('/') and (path + '/').startswith(_POSIX_MOUNTS):
+        return False
+    now = _now()
+    known = _FILES_IN_FOLDERS.get(path)
+    if known is not None and now - known[1] < _FILES_IN_FOLDERS_SECONDS:
+        return known[0]
+    try:
+        found = os.path.exists(path)
+    except (OSError, ValueError):
+        found = False
+    if len(_FILES_IN_FOLDERS) >= _FILES_IN_FOLDERS_LIMIT:
+        _FILES_IN_FOLDERS.clear()
+    _FILES_IN_FOLDERS[path] = (found, now)
+    return found
+
+
+def forget_files_in_folders() -> None:
+    """Forget what exists_here found (tests start afresh with it)."""
+    _FILES_IN_FOLDERS.clear()
+
+
 def open_local_file(value: str, *, containing: bool = False) -> None:
     """Act only on the item the user chose; recheck it immediately (#253)."""
     status = local_file_status(value)

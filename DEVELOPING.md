@@ -181,7 +181,11 @@ installing an update needs two published releases, so it is first tried with 0.1
 yet had a full hand pass with NVDA, though CI checks what NVDA says (below). The Mac build is used with VoiceOver on Kelly's Mac, and since 0.1.2
 the release workflow signs and notarizes it. The Linux build (AppImages for x64 and arm64) is a
 preview. It has been tested with Orca 51 on an MNT Pocket Reform, with Orca 48 on Debian 13
-(arm64) in a virtual machine, and on Ubuntu 26.04 (arm64) in a virtual machine.
+(arm64) in a virtual machine, and on Ubuntu 26.04 (arm64) in a virtual machine. The
+AppImage's own update (#420) is checked by `tools/linux_update_check.sh OLD_VERSION`: it starts
+that release's AppImage on a virtual screen, uses Help, Check for Updates, answers Yes, and
+checks that the AppImage was replaced in place by the latest release and started again. 0.6.4
+to 0.6.5 passed on Ubuntu 24.04 (arm64).
 
 **What NVDA says is checked in CI.** The non-blocking **NVDA (Windows)** job runs real NVDA
 on a GitHub-hosted Windows runner (#936), so an NVDA speech pass doesn't wait for the test VM:
@@ -535,6 +539,7 @@ the combined figure, because each skips the others' tests.
 | `thechatplace/subagents.py`, `thechatplace/ui/subagent_host.py`, `thechatplace/ui/subagent_chat.py` | Subagents (#468): finding and reading them, keeping the loaded chat's up to date and saying when one ends, and the window that shows one's conversation |
 | `thechatplace/hub.py` | Gathering the list, noticing finished turns |
 | `thechatplace/announce.py` | What gets announced |
+| `thechatplace/console_paste.py`, `thechatplace/ui/paste.py` | Console output pasted into the reply box or New Session's First message goes in as a trimmed `console` code block (#701) |
 | `thechatplace/commands.py` | Every menu command once (#575): its id, label, access key, key, and which menu it's in. `MainFrame._build_menu` builds the menu bar from it, and `_command_handlers` says what each id does. Ids are kept once released: customizable keys (#635) store them |
 | `thechatplace/keymap.py` | Your keyboard shortcuts (#635): `keys.json` (only the keys you changed, by command id, in Windows names; ids it doesn't know are kept), the one name for a key, which keys can't be given and why (`FIXED`, `refusal`), and which command a key runs. `MainFrame.apply_keys` shows a change at once, and feeds `ui_text.your_key`, through which everything the app says names a changeable key (`test_key_names` fails on a default key said any other way) |
 | `thechatplace/ui/keys_dialog.py` | Tools, Customize Keyboard Shortcuts and Change Key (#635), and `event_key`, a key press in keymap's names |
