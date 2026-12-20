@@ -16560,16 +16560,20 @@ def test_settings_has_no_github_sign_in_option_for_muse_code(frame, monkeypatch,
         dialog.Destroy()
 
 
+@pytest.mark.parametrize("preview", [True, False])
 @pytest.mark.parametrize("offered, enabled, shown", [
     (False, True, False), (True, True, True), (False, False, True), (True, False, True)])
-def test_muse_openssl_setting_shows_where_it_can_work(frame, monkeypatch, offered, enabled, shown):
+def test_muse_openssl_setting_shows_where_it_can_work(frame, monkeypatch, offered, enabled, shown,
+                                                      preview):
     """On by default. Shown on Windows with Muse Code installed, or once off
     so it can be turned on again; elsewhere never (its key, C, is GTK's
-    Cancel there), and a hidden one keeps its saved choice."""
+    Cancel there), and a hidden one keeps its saved choice. Never while the
+    Muse Code preview is off (Kelly's review, #701): nothing of Muse Code's
+    runs then, so it would only be in the way."""
     from thechatplace.ui.dialogs import SettingsDialog
     monkeypatch.setattr(platform_paths, "offers_muse_git_options", lambda: offered)
-    shown = shown and sys.platform == "win32"
-    settings = speech.SpeechSettings()
+    shown = shown and sys.platform == "win32" and preview
+    settings = speech.SpeechSettings(muse_enabled=preview)
     settings.muse_git_openssl = enabled
     dialog = SettingsDialog(frame, settings, speech.default_options())
     try:

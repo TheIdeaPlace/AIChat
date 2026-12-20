@@ -29,7 +29,7 @@ Ollama, is planned. Provider-specific features name their provider and are avail
 provider supports them.
 
 Muse Code chats are a preview, off until you turn on **Include Muse Code chats (preview; restart required)** in
-Settings (Alt+N) and restart. Then Muse Code's conversations are listed and read, and Muse
+Settings (Alt+Q) and restart. Then Muse Code's conversations are listed and read, and Muse
 Code chats of your own run here. Muse Code support is contributed and maintained by Doug
 Lawlor.
 
@@ -2065,7 +2065,7 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   key, a service set up to need no sign-in, no sign-in at all, or something it can't confirm,
   nothing is sent and it says why. A message you sent goes back in the reply box.
 - **Muse Code is a preview, off at first.** Turn on **Include Muse Code chats (preview; restart required)** in
-  Settings (Alt+N), save and restart. The option appears once Muse Code is installed (or while
+  Settings (Alt+Q), save and restart. The option appears once Muse Code is installed (or while
   it's on, so it can be turned off); with it off, The Chat Place looks for nothing else of Muse
   Code's, and starts and reads none of it. Tools, Sign In, Muse Code still checks the
   installation and sign-in, and says how to turn the preview on. Muse Code support is
@@ -2183,7 +2183,7 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   before it reaches the site. Muse Code chats started here use Git's other connection
   (OpenSSL) instead, so `git clone`, `git pull` and `git push` over HTTPS reach GitHub and
   other sites. That's **Use Git's OpenSSL connection in Muse Code chats** in Tools, Settings
-  (Alt+C; Windows only, shown once Muse Code is installed), on unless you turn it off. Turn it
+  (Alt+C; Windows only, shown once Muse Code is installed and its preview is on), on unless you turn it off. Turn it
   off only if your organisation's certificates are in Windows alone and you run Muse Code
   chats Unrestricted, outside the sandbox: off, Git in sandboxed chats can't reach any site
   over HTTPS. A change counts from the next restart. The account also can't see your Windows

@@ -27,7 +27,7 @@ OpenAI products; GitHub Copilot is a product of GitHub, a Microsoft company.
 ## Before you start
 
 Muse Code is a preview, off at first, contributed and maintained by Doug Lawlor. Turn on
-**Include Muse Code chats (preview; restart required)** in Settings (Alt+N), save and restart: then its chats are
+**Include Muse Code chats (preview; restart required)** in Settings (Alt+Q), save and restart: then its chats are
 listed and read, and chats of your own run here. The option appears once Muse Code is
 installed. With it off, nothing else of Muse Code's is looked for, started or read.
 
@@ -3664,11 +3664,11 @@ setting moves straight to it.
 - **Include GitHub Copilot CLI chats (preview; restart required)** (Alt+I): shown only once
   Copilot CLI is installed or has saved a session on your computer. Off at first. Restart for a
   change to count.
-- **Include Muse Code chats (preview; restart required)** (Alt+N): shown only once Muse Code is installed. Off
+- **Include Muse Code chats (preview; restart required)** (Alt+Q): shown only once Muse Code is installed. Off
   at first. Restart for a change to count. Muse Code support is contributed and maintained by
   Doug Lawlor.
 - **Use Git's OpenSSL connection in Muse Code chats (needed in Muse Code's sandbox; turn off only if your organisation's certificates are in Windows alone; from the next restart)** (Alt+C):
-  Windows only, shown once Muse Code is installed. On at first. Restart for a change to count.
+  Windows only, shown once Muse Code is installed and its preview is on. On at first. Restart for a change to count.
   See Troubleshooting, Muse Code.
 - **Let agent conversations hand replies across automatically** (Alt+G): off at first. With it
   on, each agent conversation can choose automatic hand-offs.

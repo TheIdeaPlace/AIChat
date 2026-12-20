@@ -200,7 +200,7 @@ def _muse_preview_off() -> str:
     """Said where Muse Code would be, while its preview is off (#701); its
     key named as this computer names it."""
     return key_name("Muse Code's chats are a preview, off until you turn it on: Tools, Settings, "
-                    "Include Muse Code chats (Alt+N), then restart The Chat Place.")
+                    "Include Muse Code chats (Alt+Q), then restart The Chat Place.")
 #: How long closing waits for the image worker's current file (#701): long
 #: enough for one screenshot, not for a slow network share.
 IMAGE_CLOSE_WAIT = 2.0

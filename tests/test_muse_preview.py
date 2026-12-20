@@ -21,6 +21,28 @@ def test_the_preview_is_off_until_turned_on(tmp_path, saved, loaded):
     assert SpeechSettings.load(path).muse_enabled is loaded
 
 
+def _key(label):
+    """A label's access key: the letter after its "&"."""
+    at = label.index("&")
+    return label[at + 1].lower()
+
+
+def test_the_preview_option_has_a_key_of_its_own_in_settings():
+    """Alt+N was already Windows notifications in Settings (Kelly's review,
+    #701): the preview option is Alt+Q, free there, and said as Alt+Q."""
+    pytest.importorskip("wx")
+    from thechatplace.ui.dialogs import MUSE_PREVIEW_SETTING_LABEL, MUSE_OPENSSL_SETTING_LABEL
+    from thechatplace.ui.notify import SETTING_LABEL as NOTIFY_SETTING_LABEL
+    assert _key(MUSE_PREVIEW_SETTING_LABEL) == "q"
+    assert _key(MUSE_PREVIEW_SETTING_LABEL) != _key(NOTIFY_SETTING_LABEL)
+    assert _key(MUSE_PREVIEW_SETTING_LABEL) != _key(MUSE_OPENSSL_SETTING_LABEL)
+    assert MUSE_PREVIEW_SETTING_LABEL.replace("&", "") == (
+        "Include Muse Code chats (preview; restart required)")
+    from thechatplace.ui.main_frame import _muse_preview_off
+    assert "Alt+Q" in _muse_preview_off() or "Option+Q" in _muse_preview_off()
+    assert "Alt+N" not in _muse_preview_off()
+
+
 @pytest.mark.parametrize("enabled, said", [(True, "preview on"), (False, "preview off")])
 def test_the_report_says_whether_the_preview_is_on(enabled, said):
     """So "preview off" reads apart from "not installed" (#464, #701)."""
