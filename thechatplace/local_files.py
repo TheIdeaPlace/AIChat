@@ -28,6 +28,13 @@ BLOCKED_SUFFIXES = frozenset("""
 .theme .themepack .deskthemepack .ins .isp .mshxml .msh .msh1 .msh2
 """.split())
 
+#: Programs run by name. In inline code a bare one (`directcut-rs.exe`) is
+#: something to run, not a file to open, and opening it is blocked anyway.
+RUN_BY_NAME_SUFFIXES = frozenset("""
+.exe .com .bat .cmd .ps1 .msi .msix .msixbundle .appx .appxbundle .appinstaller
+.sh .bash .zsh .command .run .app
+""".split())
+
 WINDOWS_ABSOLUTE = re.compile(r"^(?:[A-Za-z]:[/\\]|\\\\[^\\/]+[/\\][^\\/]+)")
 _LINE = re.compile(r":\d+(?::\d+)?$")
 _RELATIVE = re.compile(r"^[\w .-]+(?:[/\\][\w .-]+)*\.[A-Za-z][\w.-]*$")
@@ -146,6 +153,45 @@ class LocalReference:
     in_code: bool = False
 
 
+def _run_by_name(word: str) -> bool:
+    return ntpath.splitext(word.rstrip(' .'))[1].lower() in RUN_BY_NAME_SUFFIXES
+
+
+def _exists_here(value: str, cwd: str) -> bool:
+    """Whether ``value`` (a full path, or one in the chat's folder) is a file
+    or folder on this computer. platform_paths looks, never on another
+    computer, and remembers the answer a few seconds."""
+    path = local_path(value, cwd)
+    if not path:
+        return False
+    from . import platform_paths
+    return platform_paths.exists_here(path)
+
+
+def inline_command(value: str, cwd: str = '') -> bool:
+    """Whether inline code is a command, and so stays code, whole, rather
+    than a file reference.
+
+    Inline code with a space is a reference only when that file or folder is
+    on this computer (`My Notes.txt`, `C:\\Program Files\\Tool`); otherwise it
+    can't be told from a command (`winget install Kitware.CMake`, whose
+    ".CMake" looked like an extension; `/usr/bin/python3 script.py`;
+    `/model opus`), so it stays code. So does a program named on its own
+    (`directcut-rs.exe`, `./build.sh`, `./scripts/build.sh`) unless it's
+    there. A file:// address, or one word that's a path, is a reference."""
+    value = value.strip()
+    if value.lower().startswith('file:'):
+        return False
+    name = _LINE.sub('', value)
+    if len(value.split()) > 1:
+        return not _exists_here(value, cwd)
+    absolute = bool(WINDOWS_ABSOLUTE.match(name)) or name.startswith('/')
+    run_here = re.match(r'^\.[/\\]', name) or ('/' not in name and '\\' not in name)
+    if not absolute and run_here and _run_by_name(name):
+        return not _exists_here(value, cwd)
+    return False
+
+
 def local_references(text: str, cwd: str = '', *, markdown: bool = True):
     """References with source spans, shared by Links and formatted reading.
 
@@ -158,6 +204,10 @@ def local_references(text: str, cwd: str = '', *, markdown: bool = True):
     def add(start, end, value, words='', code=False):
         if re.fullmatch(r'/[A-Za-z][\w:-]*', value):
             return False  # a closing HTML/XML tag, such as </h1>
+        if code and inline_command(value, cwd):
+            # Kept whole as code: no later pass links a path among its words.
+            taken[start:end] = ' ' * (end - start)
+            return False
         path = local_path(value, cwd)
         if not path:
             return False
