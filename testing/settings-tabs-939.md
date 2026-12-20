@@ -79,6 +79,19 @@ to Settings' focus, tabs or page names.
 | 9 Saving | Passed | Keys passed (7 saved, own messages unchecked); speech not read, JAWS's 40 minutes ran out first |
 | 10 Lists | Passed | Passed; the first Ctrl+Tab said "List: Auto Approvals" twice |
 
+### Final commit, 2026-12-19 (setting letters left to Windows)
+
+Steps 5, 6, 6a, 6b and 6c again, on the code as merged. Step 6d (a probe build) wasn't run again;
+its code didn't change.
+
+| Check | NVDA | JAWS |
+| --- | --- | --- |
+| Alt+R, H, L, A, U, S from a setting | Passed: each says "<tab> property page" and its first setting | Passed: each first setting |
+| The same from the tab strip | Passed: "Reading tab selected Alt+r" and so on; Tab then goes into Speech | Passed: "Reading Tab selected" and so on |
+| Alt+M on Speech, then on Reading | Passed: own messages unchecked; then "Mark changed lines with combo box" | Passed |
+| Alt+T on Speech | Passed: goes to Windows notifications; on Claude (Ctrl+4) Remote Control still "not checked" | Passed, the same |
+| Alt+F, then 7 | Passed: "selected 20", then "selected 7" | Passed: 20, then 7 |
+
 ## Compared with Internet Options
 
 - **Opening.** NVDA says "property page" and its name in both. JAWS names neither page on opening.
