@@ -8,7 +8,7 @@
 #   tools/linux_update_check.sh OLD_VERSION            # e.g. 0.6.4
 #
 # Needs the same packages as the Orca check (Xvfb, dbus-run-session, a GTK 3
-# desktop's libraries), plus xdotool, curl and FUSE 2. It runs inside
+# desktop's libraries), plus xdotool, curl, python3 and FUSE 2. It runs inside
 # tools/linux_a11y_session.sh, so it never touches your own desktop. HOME is a
 # folder of its own, so your settings and ~/Applications are left alone.
 # Exit status 0 only if the update was applied and the new version started.
@@ -25,7 +25,7 @@ if [ -z "${TCP_UPDATE_CHECK_INNER:-}" ]; then
     exec "$(dirname "$0")/linux_a11y_session.sh" "$(realpath "$0")" "$OLD"
 fi
 
-for tool in xdotool curl sha256sum; do
+for tool in xdotool curl sha256sum python3; do
     command -v "$tool" >/dev/null 2>&1 || { echo "needs $tool" >&2; exit 2; }
 done
 case "$(uname -m)" in
@@ -35,6 +35,8 @@ case "$(uname -m)" in
 esac
 
 WORK="$(mktemp -d)"
+# Removed however the check ends, a failure included.
+trap 'rm -rf "$WORK"' EXIT
 export HOME="$WORK/home"
 mkdir -p "$HOME/Applications"
 APPIMAGE="$HOME/Applications/TheChatPlace.AppImage"
@@ -51,6 +53,22 @@ updater_version() {
     APPIMAGE_EXTRACT_AND_RUN=1 "$APPIMAGE" --smoke-test "$out" >/dev/null 2>&1
     sed -n 's/.*"updater": *"\([^"]*\)".*/\1/p' "$out" 2>/dev/null
 }
+
+# The version the update should reach: the newest published release with
+# this architecture's AppImage, pre-releases included, as the updater passes
+# over a release without its platform's feed.
+LATEST="$(curl -fsSL "https://api.github.com/repos/TheIdeaPlace/AIChat/releases?per_page=30" |
+    python3 -c '
+import json, sys
+name = "TheChatPlace-linux-" + sys.argv[1] + ".AppImage"
+for release in json.load(sys.stdin):
+    if not release.get("draft") and any(a.get("name") == name for a in release.get("assets", [])):
+        print(release["tag_name"].lstrip("v"))
+        break
+' "$ARCH")"
+[ -n "$LATEST" ] || fail "couldn't find the latest release with a linux-$ARCH AppImage"
+[ "$LATEST" != "$OLD" ] || fail "$OLD is already the latest release; give an older version"
+echo "latest release: $LATEST"
 
 echo "downloading $URL"
 curl -fsSL -o "$APPIMAGE" "$URL" || fail "couldn't download version $OLD"
@@ -116,6 +134,5 @@ pkill -f '/tmp/.mount_TheCha' >/dev/null 2>&1
 [ -n "$restarted" ] || fail "the new version didn't start after the update"
 
 after="$(updater_version)"
-[ -n "$after" ] && [ "$after" != "$OLD" ] || fail "the replaced AppImage reports '$after'"
-echo "PASS: $OLD updated itself to $after in place, and the new version started"
-rm -rf "$WORK"
+[ "$after" = "$LATEST" ] || fail "the replaced AppImage reports '$after', not the latest release, $LATEST"
+echo "PASS: $OLD updated itself to $after, the latest release, in place, and the new version started"
