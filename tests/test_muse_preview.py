@@ -43,6 +43,35 @@ def test_the_preview_option_has_a_key_of_its_own_in_settings():
     assert "Alt+N" not in _muse_preview_off()
 
 
+def test_the_probes_muse_settings_show_both_options(monkeypatch):
+    """The probe's Settings with Muse Code installed shows its preview and its
+    Git option, which is hidden while the preview is off (#701): the preview
+    is on while it shows, so the layout check and the pictures measure both,
+    and put back afterwards."""
+    pytest.importorskip("wx")
+    import sys
+    from pathlib import Path
+    from types import SimpleNamespace
+    tools = str(Path(__file__).resolve().parent.parent / "tools")  # whatever folder it's run from
+    sys.path.insert(0, tools)
+    try:
+        import ui_probe
+    finally:
+        sys.path.remove(tools)
+    from thechatplace import platform_paths
+    frame = SimpleNamespace(speech=SimpleNamespace(muse_enabled=False))
+    seen = []
+
+    def opened(frame_, env):
+        return lambda: seen.append((frame_.speech.muse_enabled,
+                                    platform_paths.offers_muse_git_options(),
+                                    bool(platform_paths.find_muse().path)))
+    monkeypatch.setattr(ui_probe, "d_settings", opened)
+    ui_probe.d_settings_muse(frame, {})()
+    assert seen == [(True, True, True)]
+    assert frame.speech.muse_enabled is False  # put back
+
+
 @pytest.mark.parametrize("enabled, said", [(True, "preview on"), (False, "preview off")])
 def test_the_report_says_whether_the_preview_is_on(enabled, said):
     """So "preview off" reads apart from "not installed" (#464, #701)."""
