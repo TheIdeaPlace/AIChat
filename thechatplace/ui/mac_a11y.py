@@ -178,13 +178,16 @@ def set_help(window, text: str) -> bool:
     text beside it, where JAWS and NVDA read a dialog's text as it opens:
     "Use usage credits?" starts on Cancel, so its question is Cancel's help
     on a Mac (#722)."""
-    if not IS_MACOS or not text:
+    if not IS_MACOS:
         return False
     try:
         view = _target_view(window)
         if view is None or not _responds(view, "setAccessibilityHelp:"):
             return False
-        _send(view, "setAccessibilityHelp:", ctypes.c_void_p(_nsstring(text)),
+        # Empty text clears it (nil): a description that's no longer true,
+        # such as the session list's filter once cleared (#548), must go.
+        _send(view, "setAccessibilityHelp:",
+              ctypes.c_void_p(_nsstring(text) if text else None),
               argtypes=(ctypes.c_void_p,))
         return True
     except Exception:  # noqa: BLE001 - never break the window over a hint
@@ -225,6 +228,23 @@ def set_static_text(window, text: str) -> bool:
               argtypes=(ctypes.c_void_p,))
         return True
     except Exception:  # noqa: BLE001 - never break the window over a name
+        return False
+
+
+def key_is_repeating() -> bool:
+    """Whether the key being handled now is one held down, repeating (#824).
+    The menu bar takes a Command key before wx sees it, so only AppKit can
+    say. False off a Mac, or when it isn't a key (a menu item chosen)."""
+    if not IS_MACOS or _runtime() is None:
+        return False
+    try:
+        app = _send(_runtime().objc_getClass(b"NSApplication"), "sharedApplication")
+        event = _send(ctypes.c_void_p(app), "currentEvent") if app else None
+        # isARepeat is only for key events: NSEventTypeKeyDown is 10.
+        return bool(event and _send(ctypes.c_void_p(event), "type",
+                                    restype=ctypes.c_ulong) == 10
+                    and _send(ctypes.c_void_p(event), "isARepeat", restype=ctypes.c_bool))
+    except Exception:  # noqa: BLE001
         return False
 
 

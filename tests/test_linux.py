@@ -435,6 +435,33 @@ def test_a_lists_access_key_goes_to_the_list_not_its_scroll_pane(app):
 
 
 @atk
+def test_gtks_cursor_goes_to_the_selected_row(app):
+    """wx's SetSelection leaves GTK's cursor behind, so the arrow keys went on
+    from another row (#830)."""
+    import wx
+    frame = wx.Frame(None)
+    try:
+        listbox = wx.ListBox(frame, choices=["One", "Two", "Three"])
+        chosen = []
+        listbox.Bind(wx.EVT_LISTBOX, lambda e: chosen.append(e.GetSelection()))
+        frame.Show()
+        listbox.SetSelection(0)
+        gtk_a11y.set_list_cursor(listbox, 0)
+        assert gtk_a11y.list_cursor(listbox) == 0
+        # One event came by here on CI, for row 0, as the first cursor was made;
+        # moving it to the selected row, which is what Alt+L does, sends none.
+        chosen.clear()
+        listbox.SetSelection(2)
+        assert gtk_a11y.list_cursor(listbox) == 0, "what this is against"
+        assert gtk_a11y.set_list_cursor(listbox, 2)
+        assert (listbox.GetSelection(), gtk_a11y.list_cursor(listbox)) == (2, 2)
+        assert not gtk_a11y.set_list_cursor(listbox, 2)  # there already
+        assert chosen == []
+    finally:
+        frame.Destroy()
+
+
+@atk
 def test_the_selected_row_gets_the_rest_of_its_message(app):
     import wx
     from thechatplace.ui.a11y import refresh_list_item, set_list_items_accessible
@@ -587,3 +614,38 @@ def test_alt_puts_the_keyboard_in_the_menu_bar_as_f10_does(app):
         gtk.gtk_menu_shell_deactivate(shell)
     finally:
         frame.Destroy()
+
+
+@atk
+def test_no_event_being_handled_is_no_activation():
+    """The real call (#824): nothing is being pressed here. Real keys are in
+    tools/orca_speech.py's Express steps."""
+    pytest.importorskip("wx")
+    from thechatplace.ui import gtk_a11y
+    assert gtk_a11y.activated_by() is None
+
+
+@atk
+def test_settings_check_boxes_after_a_group_keep_their_own_label(app):
+    """wxGTK makes a group box's or radio box's label the label of the
+    control after it, and Orca read that instead of the control's name:
+    "Reading messages check box" for Open full messages as a formatted page,
+    and "Announcements, Announce when..." (#939). Settings takes them away
+    at idle; none is left once it has shown."""
+    import wx
+    from thechatplace.ui.dialogs import SettingsDialog
+    owner = wx.Frame(None)
+    dialog = SettingsDialog(owner, speech.SpeechSettings(), speech.default_options(),
+                            clear_recent=lambda: None)
+    try:
+        dialog.Show()
+        for _ in range(25):
+            wx.GetApp().ProcessPendingEvents()
+            wx.WakeUpIdle()
+            wx.YieldIfNeeded()
+        assert gtk_a11y.forget_labels(dialog.formatted) == 0
+        assert gtk_a11y.forget_labels(dialog.all_sessions) == 0
+    finally:
+        dialog.Destroy()
+        owner.Destroy()
+

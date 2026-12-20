@@ -12,10 +12,24 @@ This guide uses Windows key names. On a Mac, use Command (Cmd) for Ctrl, Option 
 | Ctrl+1 | Go to the session list |
 | Ctrl+2 | Go to the messages |
 | Ctrl+3 | Go to the reply box (or the note, for a read-only session) |
+| Ctrl+4 | Go to Express, or from Express back to where you were |
 | F6, Shift+F6 | Next or previous part of the window: session list, messages, reply box (when a session is loaded), status bar, and round again |
 | Ctrl+9 | Go to the status bar: what was last said, the loaded session, and buttons for how full the context is, sessions that need you and an update; Left and Right move between them, Tab leaves |
 | Escape in the messages or the reply box | Back to the session list, on the same session |
 | Backspace in the messages | Also back to the session list |
+
+## Access keys, from anywhere in the window, the status bar included (Windows and Linux)
+
+| Keys | What it does |
+| --- | --- |
+| Alt+L | Go to the session list, on the chat you have open |
+| Alt+M | Go to the messages |
+| Alt+Y | Go to the reply box; in a chat you can't reply to here, it says so |
+| Alt+D, Alt+P | Send, Stop; you stay where you were |
+| Alt+O, Alt+I | Commands, Attach Files (Open in Claude in a desktop app chat) |
+| Alt+E | Continue Here, in a chat you reply to somewhere else |
+| Alt+A | Show or hide tool activity, as Ctrl+T does; you stay where you were |
+| Alt+N, Alt+R | New Session, Refresh |
 
 ## Session list
 
@@ -30,15 +44,17 @@ This guide uses Windows key names. On a Mac, use Command (Cmd) for Ctrl, Option 
 | Ctrl+Shift+H | Chat Permissions: the selected (or loaded) Chat Place chat's permission mode, and the commands and tools it may use without asking: for a Claude chat, those it keeps and the rules from Claude Code's own settings for its folder; for a Copilot chat, the commands allowed for it and your rules for Copilot (Delete or Remove takes one back, and Remove All takes them all) |
 | F5 | Refresh the list now and put it back in order (it also refreshes itself every few seconds, without moving rows while you're in it) |
 | Alt+V, O | Sort Sessions: by status, newest first, oldest first, by title or by folder; the choice is remembered |
-| Alt+V, H | Show Sessions: all, needs you or working, needs you, working, with a new reply, idle, desktop app, Cowork, The Chat Place, terminal, Remote Control, ungrouped (in no group), Claude chats, Codex chats, GitHub Copilot chats, archived, hidden, or one of your groups |
+| Ctrl+Shift+V | Filter Sessions: choose which sessions are listed, by AI, session type, status, new reply, Remote Control, group, and whether archived or hidden ones show; the choice is remembered |
+| Alt+V, H | Show Sessions: Filter Sessions (F), or Clear Filter (C) to list every session that isn't archived or hidden |
 | Alt+V, C | Session List Columns: choose what each session's line says and in what order, such as status first; in the dialog, Enter adds, Delete removes, and Alt+Up, Alt+Down, Alt+Home and Alt+End move |
+| Alt+V, U | Message List Columns: choose what each message's line says (who sent it, the message, its cost, its time) and in what order |
 | Ctrl+E | Export the selected (or loaded) session as Markdown, a web page or plain text |
 | F2 | Rename the selected session (a desktop app or terminal session's new name shows only in The Chat Place) |
 | Applications key / Shift+F10 | The session's menu: load, provider-specific actions, copy its link, rename, Remote Control, groups, export, hide or delete |
 | Alt+C, N | Chat Settings: the selected (or loaded) chat's Change Model (M), Change Effort (E), Change Permission Mode (P), Chat Permissions (C) and Chat Options (O) |
 | Alt+S, C | Remote Control (Claude chats): reach the selected session from claude.ai and your phone (a desktop app session can be continued here with it on) |
 | Ctrl+G | Add the selected session to a group (or a new one); Remove from Group and Manage Groups are on the Session menu |
-| Delete | Hide the selected session; View, Show Sessions, Hidden lists hidden sessions, and Session, Bring Back Session returns one |
+| Delete | Hide the selected session; check Hidden under Show in Filter Sessions to list hidden sessions, and Session, Bring Back Session returns one |
 | Shift+Delete | Delete a Claude or Codex chat started here permanently, conversation and all, after you confirm, or The Chat Place's copy of a restored or kept chat (other chats can only be hidden); on an agent conversation, delete the conversation and keep its chats |
 | Ctrl+F | Show only sessions whose title, folder or what they need contains some text; Escape in the list shows them all again |
 
@@ -47,13 +63,15 @@ This guide uses Windows key names. On a Mac, use Command (Cmd) for Ctrl, Option 
 | Keys | What it does |
 | --- | --- |
 | Alt+V, X | Express on or off: one row at the top of the session list that lists what each chat the list is showing is doing, for the chats with the newest activity (Settings sets how many) |
-| Alt+V, P | Sort Express: needs you first, the same as the session list, or by name |
+| Alt+V, P | Sort Express: the same as the session list, or any order the session list has |
+| Ctrl+4 | Go to Express from anywhere in the window; in Express, back to where you were |
 | Enter on the Express row | Open Express in the messages, on its first chat |
 | Up, Down, Home and End in Express | Move between the chats, each read with what it's doing and its newest line |
 | Enter in Express | Open that chat |
 | Shift+Enter in Express | Read that chat's whole latest reply |
-| R in Express | Reply to that chat, in a box named for it: Enter sends, Shift+Enter starts a new line, and you stay in Express |
+| R in Express | Reply to that chat, in a box named for it: Ctrl+Enter sends, Enter starts a new line, and you stay in Express |
 | Ctrl+C in Express | Copy that chat's latest reply |
+| Alt+Enter in Express | That chat's Properties |
 | Escape in Express | Back to the session list, on the Express row |
 
 ## Messages
@@ -86,7 +104,6 @@ This guide uses Windows key names. On a Mac, use Command (Cmd) for Ctrl, Option 
 | Ctrl+/ | Insert a command or skill (Claude and Codex chats; type to search); it goes at the start of the reply box. Codex offers enabled skills and chat controls such as /plan and /compact |
 | Ctrl+Shift+F | Attach files or images to your next Claude or Codex message (Attach Files button, Alt+I); Delete in the attachments list removes one |
 | Ctrl+V with a picture or files copied | Attach the picture (a screenshot from Win+Shift+S, say), or files copied in File Explorer or the Finder, to a Claude or Codex message |
-| Ctrl+Shift+M | Other machines: list your sessions on other computers and send one a message, through Claude in the loaded Chat Place session (it needs Remote Control on) |
 | Ctrl+Shift+E | Send Reply to Another Chat: the selected reply (or the latest one) goes to another Chat Place chat, Claude, Codex or Copilot, or a new one, labelled with who wrote it; read and change it first, then Enter sends and you go to that chat. In an agent conversation, hands the waiting reply to the other agent |
 | Ctrl+Shift+G | New Agent Conversation: two chats, Claude, Codex or Copilot, new or your own, that pass replies to each other; you approve each hand-off, or, once Settings allows it, let them go automatically up to a turn limit |
 | Ctrl+Shift+D | Lists, on Changed Files (Claude, Codex and Copilot chats): what changed in the selected message's turn (your latest, if none is selected) or in the whole chat; Enter on a file reads its changes line by line |
@@ -99,14 +116,14 @@ This guide uses Windows key names. On a Mac, use Command (Cmd) for Ctrl, Option 
 | --- | --- |
 | Ctrl+Shift+S | Find in All Sessions: search the messages of every session in the list; Enter on a result loads that session on that message. Pressed again while it searches, it stops |
 | Ctrl+N | New Session: start a chat here, from anywhere in the window |
-| Ctrl+Shift+A | Answer: approve or deny a tool, answer the provider's questions, or approve its plan (the loaded session first, then another chat waiting for an answer). Escape in the dialog answers later. In your own answer, What to Change, or a reason for Deny, Shift+Enter starts a new line |
+| Ctrl+Shift+A | Answer: approve or deny a tool, answer the provider's questions, or approve its plan (the loaded session first, then another chat waiting for an answer). Escape in the dialog answers later. In your own answer, a plan's note, or a reason for Deny, Enter starts a new line and Ctrl+Enter sends |
 | Ctrl+Shift+Y | Ask Aside (Claude and Codex chats): a quick question about the selected (or loaded) chat, answered without the question or answer being added to it; Ctrl+Enter asks, and the answer is read and goes in the Answer box |
 | Ctrl+Shift+K | What AI knows about you: choose Claude or Codex, then read local instructions, memories, skills and settings, or open them in your editor |
 | Ctrl+Shift+P | Prompts: your saved prompts, to use (Enter puts one in the reply box), add, edit, reorder or delete |
-| Alt+Enter | Properties: what can be known about the selected session (or, in the messages, the selected message), one line each; Ctrl+C copies a line. Option+Return on a Mac |
+| Alt+Enter | Properties: what can be known about the selected session (or, in the messages, the selected message, and in Express, the chat you're on), one line each; Ctrl+C copies a line. Option+Return on a Mac |
 | F1 | This list of shortcuts |
 | Alt+H, G | The user guide, read by heading |
-| Ctrl+Comma | Settings: announcements, speech, notifications and more |
+| Ctrl+Comma | Settings, in six tabs: Speech, Reading, Chats, Claude, API Credits and Updates. Ctrl+Page Down and Ctrl+Page Up change the tab (also Cmd+Shift+] and Cmd+Shift+[ on a Mac) |
 | Ctrl+Shift+R | Repeat the last announcement |
 | Ctrl+Shift+X | Mute All Sounds: silence every sound at once, or bring them back (Tools, Sounds chooses them) |
 | Alt+F4 | Quit |

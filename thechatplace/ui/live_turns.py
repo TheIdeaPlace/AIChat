@@ -203,7 +203,10 @@ class LiveTurns:
         if runner is None or not entries:
             self._feedback(f"No background work is running in {info.title}.")
             return
-        now = runner.started_at + runner.elapsed()
+        # One read of the turn's clock: ``started_at`` moves when a turn
+        # starts in a chat kept open, so adding ``elapsed()`` to it isn't one.
+        clock = getattr(runner, "now", None)
+        now = clock() if callable(clock) else runner.started_at + runner.elapsed()
         index = self._choose("Stop Background Task",
                              f"Background work in {info.title}. Stop which?",
                              [live_turn.background_choice(e, now) for e in entries])

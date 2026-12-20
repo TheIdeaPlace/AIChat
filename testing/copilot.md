@@ -107,8 +107,8 @@ that isn't a git repository with hooks. Each message uses Copilot requests.
 6. **Waiting and Stop.** Send `Without using any tools, write a 1500-word story about a
    lighthouse`. Straight away, while it's still answering, type and send `And then stop`: it
    waits its turn (Copilot would run a command for a list of numbers, and finish too soon).
-   Press Ctrl+Period: "Stop requested…", "1 waiting message is back in the message box,
-   unsent.", and "And then stop" is back in the message box.
+   Press Ctrl+Period: "Stopping. 1 waiting message is back in the message box, unsent.", then
+   "<title>: stopped.", and "And then stop" is back in the message box.
 6a. **Both replies, when one waited.** Send `Reply with just the word: one`, and straight away,
    while it's answering, send `Reply with just the word: two`. Let both finish: you hear "one"
    and then "two", each once, and nothing is put back in the message box.

@@ -176,6 +176,11 @@ def _default_fields() -> List[str]:
     return list(DEFAULT_FIELDS)
 
 
+def _default_message_fields() -> List[str]:
+    from .message_columns import DEFAULT_MESSAGE_FIELDS
+    return list(DEFAULT_MESSAGE_FIELDS)
+
+
 def _default_express_fields() -> List[str]:
     from .sessions import DEFAULT_EXPRESS_FIELDS
     return list(DEFAULT_EXPRESS_FIELDS)
@@ -213,9 +218,16 @@ class SpeechSettings:
     #: Each message's row in the messages list is the whole message in words,
     #: not just its first line (#11, #799).
     full_messages_in_list: bool = True
-    #: Which sessions the list shows (View, Show Sessions, #32): a value from
-    #: ``sessions.VIEWS`` or "group:<name>".
+    #: Which sessions the list showed in releases before the filter (View,
+    #: Show Sessions, #32): "all", "needs", "provider:codex", "group:<name>"
+    #: and so on. Read once, to make the first filter
+    #: (``session_filter.from_old_view``), and kept as it was, so an older
+    #: release still finds the view it saved.
     session_view: str = "all"
+    #: Which sessions the list shows (View, Show Sessions, Filter Sessions,
+    #: #548): ``SessionFilter.to_json``, what's cleared in each category.
+    #: None until the first filter is made.
+    session_filter: Optional[dict] = None
     #: Windows notifications when The Chat Place isn't the active window: a
     #: value from ``NOTIFY_LEVELS``.
     notifications: str = NOTIFY_ALL
@@ -235,6 +247,9 @@ class SpeechSettings:
     #: The session list's columns, in the order each row reads them (View,
     #: Session List Columns, #134): ids from ``sessions.FIELD_IDS``.
     session_fields: List[str] = field(default_factory=_default_fields)
+    #: The messages list's columns, in the order each row reads them (View,
+    #: Message List Columns): ids from ``message_columns.MESSAGE_FIELD_IDS``.
+    message_fields: List[str] = field(default_factory=_default_message_fields)
     #: One-time Provider-column upgrade (#184). Save this even if the user
     #: removes Provider, so later starts respect that choice.
     provider_column_added: bool = True
@@ -255,6 +270,16 @@ class SpeechSettings:
     portable_updates: Dict[str, str] = field(default_factory=dict)
     #: How many recent folders New Session offers (#215); 0 offers none.
     recent_folder_limit: int = 20
+    #: How many Claude chats may stay open at once for the checks Claude set
+    #: for later (#749), or to stay online for Remote Control (#118): the
+    #: rest end with the reply, saying which checks won't run. 0 keeps none
+    #: open. Default in ``scheduled_waits.DEFAULT_WAIT_LIMIT``.
+    wait_limit: int = 3
+    #: How many hours a chat on Remote Control stays online after each turn
+    #: (#118), so a message sent from claude.ai or the Claude app starts a
+    #: turn. 0 keeps none online between turns. Default in
+    #: ``scheduled_waits.DEFAULT_ONLINE_HOURS``.
+    online_hours: int = 3
     #: Claude connected tools that new chats start without and that are never
     #: warned about (Connected Tools, Turn Off for New Chats). The server names.
     mcp_off_for_new_chats: List[str] = field(default_factory=list)
@@ -307,8 +332,8 @@ class SpeechSettings:
     express_count: int = EXPRESS_COUNT_DEFAULT
     #: Express's own columns, ids from ``sessions.EXPRESS_FIELD_IDS``.
     express_fields: List[str] = field(default_factory=_default_express_fields)
-    #: View, Sort Express: one of ``express.ORDER_VALUES``, needs you first
-    #: unless chosen.
+    #: View, Sort Express: one of ``express.ORDER_VALUES``, the same as the
+    #: session list unless chosen (#848).
     express_order: str = field(default_factory=_default_express_order)
 
     def includes_codex(self) -> bool:
@@ -361,11 +386,10 @@ class SpeechSettings:
         order = str(raw.get("session_order", SORT_STATUS))
         settings.session_order = order if order in SORT_VALUES else SORT_STATUS
         settings.full_messages_in_list = bool(raw.get("full_messages_in_list", True))
-        from .sessions import GROUP_VIEW_PREFIX, VIEWS
-        view = str(raw.get("session_view", "all"))
-        known = view in [v for v, _label in VIEWS] or (
-            view.startswith(GROUP_VIEW_PREFIX) and len(view) > len(GROUP_VIEW_PREFIX))
-        settings.session_view = view if known else "all"
+        view = raw.get("session_view", "all")
+        settings.session_view = view if isinstance(view, str) and view else "all"
+        saved_filter = raw.get("session_filter")
+        settings.session_filter = saved_filter if isinstance(saved_filter, dict) else None
         notify = str(raw.get("notifications", NOTIFY_ALL))
         settings.notifications = notify if notify in NOTIFY_LEVELS else NOTIFY_ALL
         settings.remote_control = raw.get("remote_control") is True
@@ -411,6 +435,16 @@ class SpeechSettings:
         limit = raw.get("recent_folder_limit", RECENT_LIMIT)
         settings.recent_folder_limit = limit if isinstance(limit, int) \
             and not isinstance(limit, bool) and 0 <= limit <= RECENT_MAX else RECENT_LIMIT
+        from .scheduled_waits import DEFAULT_WAIT_LIMIT, MAX_WAIT_LIMIT
+        waits = raw.get("wait_limit", DEFAULT_WAIT_LIMIT)
+        settings.wait_limit = waits if isinstance(waits, int) \
+            and not isinstance(waits, bool) and 0 <= waits <= MAX_WAIT_LIMIT \
+            else DEFAULT_WAIT_LIMIT
+        from .scheduled_waits import DEFAULT_ONLINE_HOURS, MAX_ONLINE_HOURS
+        hours = raw.get("online_hours", DEFAULT_ONLINE_HOURS)
+        settings.online_hours = hours if isinstance(hours, int) \
+            and not isinstance(hours, bool) and 0 <= hours <= MAX_ONLINE_HOURS \
+            else DEFAULT_ONLINE_HOURS
         from .claude_mcp import is_safe_server_name
         names = raw.get("mcp_off_for_new_chats")
         settings.mcp_off_for_new_chats = list(dict.fromkeys(
@@ -454,6 +488,8 @@ class SpeechSettings:
         from .sessions import clean_express_fields, upgrade_express_fields
         settings.express_fields = upgrade_express_fields(
             clean_express_fields(raw.get("express_fields")), "express_order" not in raw)
+        from .message_columns import clean_message_fields
+        settings.message_fields = clean_message_fields(raw.get("message_fields"))
         from .express import clean_order
         settings.express_order = clean_order(raw.get("express_order"))
         return settings

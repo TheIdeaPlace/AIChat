@@ -225,11 +225,11 @@
    "class": "SettingsDialog",
    "size": [
     680,
-    1003
+    434
    ],
    "capture": "PrintWindow",
    "problems": [],
-   "about": "Settings with no Codex installation"
+   "about": "Settings, Speech tab"
   },
   "new-session": {
    "kind": "dialog",
@@ -239,7 +239,7 @@
    "class": "NewSessionDialog",
    "size": [
     680,
-    620
+    637
    ],
    "capture": "PrintWindow",
    "problems": [],
@@ -561,11 +561,11 @@
    "class": "SettingsDialog",
    "size": [
     680,
-    963
+    419
    ],
    "capture": "PrintWindow",
    "problems": [],
-   "about": "Settings with Codex automatically included"
+   "about": "Settings, Chats tab, with Codex automatically included"
   },
   "codex-new": {
    "kind": "dialog",
@@ -575,7 +575,7 @@
    "class": "NewSessionDialog",
    "size": [
     680,
-    697
+    728
    ],
    "capture": "PrintWindow",
    "problems": [],
@@ -589,7 +589,7 @@
    "class": "NewSessionDialog",
    "size": [
     680,
-    697
+    728
    ],
    "capture": "PrintWindow",
    "problems": [],
@@ -719,7 +719,7 @@
    ],
    "capture": "PrintWindow",
    "problems": [],
-   "about": "View, Lists: Decisions"
+   "about": "Tools, Lists: Decisions"
   },
   "main-codex": {
    "kind": "window",
@@ -1065,11 +1065,11 @@
    "class": "SettingsDialog",
    "size": [
     680,
-    1003
+    459
    ],
    "capture": "PrintWindow",
    "problems": [],
-   "about": "Settings once Copilot CLI has a session: its check box shows"
+   "about": "Settings, Chats tab, once Copilot CLI has a session: its check box shows"
   },
   "main-copilot": {
    "kind": "window",
@@ -1135,7 +1135,7 @@
    "class": "NewSessionDialog",
    "size": [
     680,
-    666
+    697
    ],
    "capture": "PrintWindow",
    "problems": [],
@@ -1149,7 +1149,7 @@
    "class": "NewSessionDialog",
    "size": [
     680,
-    651
+    682
    ],
    "capture": "PrintWindow",
    "problems": [],
@@ -1233,7 +1233,7 @@
    "class": "SettingsDialog",
    "size": [
     680,
-    1032
+    434
    ],
    "capture": "PrintWindow",
    "problems": [],
@@ -1303,7 +1303,7 @@
    "class": "NewSessionDialog",
    "size": [
     680,
-    651
+    682
    ],
    "capture": "PrintWindow",
    "problems": [],
@@ -1657,7 +1657,7 @@
    ],
    "capture": "PrintWindow",
    "problems": [],
-   "about": "View, Subagents: one finished subagent and one at work"
+   "about": "Tools, Subagents: one finished subagent and one at work"
   },
   "subagent-chat": {
    "kind": "dialog",
@@ -1765,7 +1765,7 @@
    "class": "NewSessionDialog",
    "size": [
     680,
-    620
+    637
    ],
    "capture": "PrintWindow",
    "problems": [],
@@ -1849,7 +1849,7 @@
    "class": "NewSessionDialog",
    "size": [
     680,
-    620
+    637
    ],
    "capture": "PrintWindow",
    "problems": [],
@@ -1943,7 +1943,7 @@
    "kind": "window",
    "png": "main-api-chat-hc-aquatic-100.png",
    "json": "main-api-chat-hc-aquatic-100.json",
-   "title": "Release notes on credits, API credits — The Chat Place",
+   "title": "Release notes on credits, API credits â€” The Chat Place",
    "class": "MainFrame",
    "size": [
     1000,
@@ -1961,7 +1961,7 @@
    "class": "NewSessionDialog",
    "size": [
     680,
-    637
+    713
    ],
    "capture": "PrintWindow",
    "problems": [],
@@ -2115,7 +2115,7 @@
    "class": "NewSessionDialog",
    "size": [
     680,
-    651
+    682
    ],
    "capture": "PrintWindow",
    "problems": [],
@@ -2204,6 +2204,244 @@
    "capture": "PrintWindow",
    "problems": [],
    "about": "Express's R on a chat that can't be replied to: Continue Here or Cancel"
+  },
+  "about-models-api": {
+   "kind": "dialog",
+   "png": "about-models-api-hc-aquatic-100.png",
+   "json": "about-models-api-hc-aquatic-100.json",
+   "title": "About models: Codex, API credits",
+   "class": "ModelDetailsDialog",
+   "size": [
+    740,
+    620
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "About models, dated API prices"
+  },
+  "new-session-openai": {
+   "kind": "dialog",
+   "png": "new-session-openai-hc-aquatic-100.png",
+   "json": "new-session-openai-hc-aquatic-100.json",
+   "title": "New Chat Place Session",
+   "class": "NewSessionDialog",
+   "size": [
+    680,
+    728
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Codex New Session charged to OpenAI API credits"
+  },
+  "about-models": {
+   "kind": "dialog",
+   "png": "about-models-hc-aquatic-100.png",
+   "json": "about-models-hc-aquatic-100.json",
+   "title": "About models: Claude",
+   "class": "ModelDetailsDialog",
+   "size": [
+    740,
+    620
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "New Session, About models, Claude"
+  },
+  "about-models-codex": {
+   "kind": "dialog",
+   "png": "about-models-codex-hc-aquatic-100.png",
+   "json": "about-models-codex-hc-aquatic-100.json",
+   "title": "About models: Codex",
+   "class": "ModelDetailsDialog",
+   "size": [
+    740,
+    620
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "About models, Codex provider descriptions"
+  },
+  "about-models-copilot": {
+   "kind": "dialog",
+   "png": "about-models-copilot-hc-aquatic-100.png",
+   "json": "about-models-copilot-hc-aquatic-100.json",
+   "title": "About models: Copilot",
+   "class": "ModelDetailsDialog",
+   "size": [
+    740,
+    620
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "About models, cached Copilot choices"
+  },
+  "new-session-unpriced": {
+   "kind": "dialog",
+   "png": "new-session-unpriced-hc-aquatic-100.png",
+   "json": "new-session-unpriced-hc-aquatic-100.json",
+   "title": "New Chat Place Session",
+   "class": "NewSessionDialog",
+   "size": [
+    680,
+    728
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "New Session offers a model with price unknown"
+  },
+  "about-models-copilot-empty": {
+   "kind": "dialog",
+   "png": "about-models-copilot-empty-hc-aquatic-100.png",
+   "json": "about-models-copilot-empty-hc-aquatic-100.json",
+   "title": "About models: Copilot",
+   "class": "ModelDetailsDialog",
+   "size": [
+    740,
+    620
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "About models before Copilot has saved choices"
+  },
+  "new-session-claude-versions": {
+   "kind": "dialog",
+   "png": "new-session-claude-versions-hc-aquatic-100.png",
+   "json": "new-session-claude-versions-hc-aquatic-100.json",
+   "title": "New Chat Place Session",
+   "class": "NewSessionDialog",
+   "size": [
+    680,
+    637
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "New Session with Claude Code's model list read: versions, a pinned Haiku 4.5 and its Effort (#843)"
+  },
+  "message-columns": {
+   "kind": "dialog",
+   "png": "message-columns-hc-aquatic-100.png",
+   "json": "message-columns-hc-aquatic-100.json",
+   "title": "Message List Columns",
+   "class": "SessionColumnsDialog",
+   "size": [
+    640,
+    560
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "View, Message List Columns"
+  },
+  "agent-members-own": {
+   "kind": "dialog",
+   "png": "agent-members-own-hc-aquatic-100.png",
+   "json": "agent-members-own-hc-aquatic-100.json",
+   "title": "Members: Uploader fix",
+   "class": "SingleChoiceDialog",
+   "size": [
+    432,
+    189
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Members from a member's own chat"
+  },
+  "agent-model": {
+   "kind": "dialog",
+   "png": "agent-model-hc-aquatic-100.png",
+   "json": "agent-model-hc-aquatic-100.json",
+   "title": "Change Model: Uploader fix",
+   "class": "SingleChoiceDialog",
+   "size": [
+    446,
+    189
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Choose an agent's model"
+  },
+  "agent-effort": {
+   "kind": "dialog",
+   "png": "agent-effort-hc-aquatic-100.png",
+   "json": "agent-effort-hc-aquatic-100.json",
+   "title": "Change Effort: Uploader fix",
+   "class": "SingleChoiceDialog",
+   "size": [
+    346,
+    189
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Choose an agent's effort"
+  },
+  "settings-reading": {
+   "kind": "dialog",
+   "png": "settings-reading-hc-aquatic-100.png",
+   "json": "settings-reading-hc-aquatic-100.json",
+   "title": "Settings",
+   "class": "SettingsDialog",
+   "size": [
+    680,
+    434
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Settings, Reading tab"
+  },
+  "settings-chats": {
+   "kind": "dialog",
+   "png": "settings-chats-hc-aquatic-100.png",
+   "json": "settings-chats-hc-aquatic-100.json",
+   "title": "Settings",
+   "class": "SettingsDialog",
+   "size": [
+    680,
+    434
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Settings, Chats tab, with no Codex installation"
+  },
+  "settings-claude": {
+   "kind": "dialog",
+   "png": "settings-claude-hc-aquatic-100.png",
+   "json": "settings-claude-hc-aquatic-100.json",
+   "title": "Settings",
+   "class": "SettingsDialog",
+   "size": [
+    680,
+    434
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Settings, Claude tab"
+  },
+  "settings-api-credits": {
+   "kind": "dialog",
+   "png": "settings-api-credits-hc-aquatic-100.png",
+   "json": "settings-api-credits-hc-aquatic-100.json",
+   "title": "Settings",
+   "class": "SettingsDialog",
+   "size": [
+    680,
+    434
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Settings, API Credits tab"
+  },
+  "settings-updates": {
+   "kind": "dialog",
+   "png": "settings-updates-hc-aquatic-100.png",
+   "json": "settings-updates-hc-aquatic-100.json",
+   "title": "Settings",
+   "class": "SettingsDialog",
+   "size": [
+    680,
+    434
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Settings, Updates tab"
   }
  },
  "seconds": 280.2,

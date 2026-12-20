@@ -479,11 +479,15 @@ def test_stop_and_failures_say_what_they_cost(frame, env, monkeypatch):
     asked(frame, monkeypatch)
     open_chat(frame, "api-1")
     _send(frame)
-    ended(frame, kind="failed", text="Stopped.", cost_usd=0.02)
-    assert env["spoken"][-1] == "Paid: the turn failed. Stopped. It cost 2 cents."
+    frame.on_stop()
+    ended(frame, kind="failed", text="Stopped.", cost_usd=0.02, stopped=True)
+    # A Stop you asked for isn't a failure (#915), and still says its cost.
+    assert env["spoken"][-1] == "Paid: stopped. It cost 2 cents."
     _send(frame)
-    ended(frame, kind="failed", text="Stopped.", cost_usd=0.02, cost_complete=False)
-    assert env["spoken"][-1].endswith("It cost at least 2 cents.")
+    frame.on_stop()
+    ended(frame, kind="failed", text="Stopped.", cost_usd=0.02, cost_complete=False,
+          stopped=True)
+    assert env["spoken"][-1] == "Paid: stopped. It cost at least 2 cents."
     _send(frame)
     ended(frame, kind="failed", text="Claude exited.", cost_usd=None)
     assert env["spoken"][-1].endswith("Claude exited. Cost not known.")
@@ -878,7 +882,8 @@ def test_an_aside_says_sent_when_written_and_its_cost_from_its_window(frame, env
         assert (SENT_PAID, "aside:api-1") in env["about"]
         runner.on_event(AsideEvent("done", "ZEPHYR-42", cost_usd=0.03, sent=True))
         assert pump(lambda: not dialog.asking)
-        assert env["spoken"][-1] == "Answer, 3 cents. ZEPHYR-42"
+        # In a reply announcement's words, which end a sentence (#870).
+        assert env["spoken"][-1] == "Answer, 3 cents. ZEPHYR-42."
         assert (env["spoken"][-1], dialog) in windows
         # With its cost, the answer settles the notice, and the aside's end forgets it.
         assert (env["spoken"][-1], "aside:api-1") in env["about"]
@@ -1078,7 +1083,7 @@ def test_codex_charge_preserves_model_identity_and_effort(frame, folder):
                                  CodexModel('gpt-5.4-mini', 'Mini', ('low', 'high'), 'low', False),
                                  CodexModel('gpt-5-nano', 'Nano', ('low', 'high'), 'low', False)), False)
         dialog.model.SetSelection(3)  # nano, not API-list position 3
-        dialog._on_codex_model()
+        dialog._on_model()
         dialog.effort_choice.SetSelection(2)  # high
         dialog.charge.SetSelection(1)
         dialog._on_charge()
@@ -1091,7 +1096,8 @@ def test_codex_charge_preserves_model_identity_and_effort(frame, folder):
         dialog._set_codex_models((), True)
         dialog.charge.SetSelection(0)
         dialog._on_charge()
-        assert dialog.model.GetSelection() == 0 and dialog.values()[-1] == ''
+        # Refresh failures retain the last usable subscription catalog (#843).
+        assert dialog.values()[-1] == 'gpt-5-nano' and dialog.effort() == 'high'
     finally:
         dialog.Destroy()
 
@@ -1189,7 +1195,7 @@ def test_api_picker_uses_separate_catalog_and_preserves_unknown_id(frame, folder
         dialog._on_charge()
         assert 'Subscription' not in dialog.model.GetStrings()
         dialog.model.SetSelection(dialog.model.GetStrings().index('Future (price unknown)'))
-        dialog._on_codex_model()
+        dialog._on_model()
         assert dialog.values()[-1] == 'future-model'
         assert 'ultra' not in dialog.effort_choice.GetStrings()
     finally:

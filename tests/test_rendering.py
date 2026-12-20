@@ -109,13 +109,14 @@ def test_formatted_setting_round_trips(tmp_path):
 def test_shortcuts_page_has_a_heading_and_a_table_per_group():
     from thechatplace.rendering import html_page
     from thechatplace.ui_text import SHORTCUTS, shortcuts_html
-    body = shortcuts_html()
+    # As on Windows: a Mac's list leaves out the window's access keys (#795).
+    body = shortcuts_html(platform="win32")
     assert body.startswith("<h1>Keyboard shortcuts</h1>")
     assert body.count("<h2 ") == len(SHORTCUTS) == body.count("<table ")
     assert '<th scope="col">Keys</th><th scope="col">What it does</th>' in body
     assert '<tr><th scope="row">F1</th><td>This list of shortcuts</td></tr>' in body
     # Each table is named by the heading above it, not by a second label.
-    assert '<h2 id="group2">Session list</h2>\n<table aria-labelledby="group2">' in body
+    assert '<h2 id="group3">Session list</h2>\n<table aria-labelledby="group3">' in body
     assert "aria-label=" not in body
     # Every shortcut is in it.
     rows = sum(len(items) for _group, items in SHORTCUTS)

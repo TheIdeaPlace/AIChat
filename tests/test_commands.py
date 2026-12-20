@@ -1,7 +1,7 @@
 """The menu commands, checked without wx (#575, #635)."""
 import re
 
-from thechatplace import commands
+from thechatplace import commands, window_keys
 from thechatplace.commands import Command, Menu, access_key, menu_label
 
 
@@ -45,7 +45,7 @@ def test_stock_items_are_the_ones_a_mac_moves_into_its_app_menu():
 
 def test_the_dynamic_submenus_are_named_and_empty():
     named = {m.id: m for m in commands.walk() if isinstance(m, Menu) and m.id}
-    assert set(named) == {"sort_sessions", "show_sessions", "sort_express"}
+    assert set(named) == {"sort_sessions", "sort_express"}
     assert all(not m.items for m in named.values())
 
 
@@ -149,15 +149,18 @@ GOLDEN = [
     ('Chat > Chat Settings', 'Change &Permission Mode...\tCtrl+Shift+O'),
     ('Chat > Chat Settings', '&Chat Permissions...\tCtrl+Shift+H'),
     ('Chat > Chat Settings', 'Chat &Options...'),
-    ('Chat', 'Other &Machines...\tCtrl+Shift+M'),
     ('View', 'Go to &Sessions\tCtrl+1'),
     ('View', 'Go to &Messages\tCtrl+2'),
     ('View', 'Go to &Reply\tCtrl+3'),
+    ('View', '&Go to Express\tCtrl+4'),
     ('View', 'Go to Status &Bar\tCtrl+9'),
     ('View', '---'),
     ('View', 'S&ort Sessions'),
     ('View', 'S&how Sessions'),
+    ('View > Show Sessions', '&Filter Sessions...\tCtrl+Shift+V'),
+    ('View > Show Sessions', '&Clear Filter'),
     ('View', 'Session List &Columns...'),
+    ('View', 'Message List Col&umns...'),
     ('View', 'E&xpress'),
     ('View', 'Sort Ex&press'),
     ('View', 'Show &Tool Activity\tCtrl+T'),
@@ -235,10 +238,10 @@ def test_every_item_has_an_access_key():
 
 #: Access keys of controls always in the main window, or on one of the reply
 #: areas (Your message, Send, Stop, Commands, Attach Files; Open in Claude,
-#: Continue Here).
-#: A visible control's key wins over the menu bar's (#575), so no menu may
-#: share one. tests/test_ui_menus.py checks this list against the window.
-WINDOW_ACCESS_KEYS = set("lmydpoinera")
+#: Continue Here): window_keys' table, which the window takes itself (#795).
+#: No menu may share one (#575). tests/test_ui_menus.py checks this list
+#: against the window.
+WINDOW_ACCESS_KEYS = set(window_keys.LETTERS)
 
 
 def test_no_menu_shares_a_letter_with_a_control_in_the_window():

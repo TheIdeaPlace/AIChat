@@ -570,19 +570,29 @@ def s_main_own(frame, env):
 
 
 def _agents_world(frame, env, pending=True):
-    """An agent conversation (#248): the probe's own session and a second
-    one that reviewed it, with a reply waiting to be handed on."""
+    """An agent conversation (#248): a chat that built a fix and a second
+    one that reviewed it, with a reply waiting to be handed on. Both are its
+    own, not the probe's "Visual probe", so a surface or an Orca step with it
+    can come anywhere among the others, and it can be asked for twice (#885)."""
     import fake_env
     from records import assistant_block, text_block, user_text
     from thechatplace import agents
     from thechatplace.own_store import OwnSession
+    made = next((c for c in frame.agents.all() if c.title == "Uploader fix"), None)
+    if made is not None:
+        return made
     cwd = env["folders"]["Scratch"]
-    probe = agents.Member("claude", "own-1", "Claude", "Build the uploader fix")
+    builder = agents.Member("claude", "probe-builder", "Claude", "Build the uploader fix")
     reviewer = agents.Member("claude", "probe-review", "Claude 2", "Review each change")
-    members = [probe, reviewer]
+    members = [builder, reviewer]
     members[0].name, members[1].name = agents.member_names(members)
     conversation = agents.new_conversation("Uploader fix", members)
     conversation.briefed = [0, 1]
+    fake_env.add_transcript(env, cwd, "probe-builder", [
+        user_text("Make the uploader flush before it signals."),
+        assistant_block(text_block(LONG_MESSAGE), "b1")])
+    frame.store.add(OwnSession("probe-builder", "Uploader build", cwd,
+                               last_activity_ms=fake_env.now_ms()))
     fake_env.add_transcript(env, cwd, "probe-review", [
         user_text(agents.outgoing(agents.new_conversation("Uploader fix", members), 1,
                                   agents.relay_text(conversation, 0, "Flushed before signalling."))),
@@ -597,6 +607,16 @@ def _agents_world(frame, env, pending=True):
     frame.refresh_sessions(force=True)
     fake_env.pump(lambda: any(k.startswith("agents:") for k in frame._list_keys), timeout=10)
     return conversation
+
+
+def _keep_agent_conversations(frame):
+    """A session controller a surface made for itself reads agent
+    conversations too, as the window's own does (MainFrame.__init__): without
+    them a conversation couldn't be opened after a Codex or Copilot surface
+    (#885, found by the Orca steps)."""
+    from thechatplace.providers.agents import AgentConversations
+    frame.sessions.add_provider(AgentConversations(
+        frame.agents, frame._agent_member_info, frame.sessions.open_reader))
 
 
 def s_main_agents(frame, env):
@@ -666,6 +686,27 @@ def d_agent_new_copilot(frame, env):
 def d_agent_hand_off(frame, env):
     s_main_agents(frame, env)
     return frame.on_send_reply_to
+
+
+def d_agent_members_own(frame, env):
+    import fake_env
+    conversation = _agents_world(frame, env)
+    frame.open_session(frame._agent_member_info(conversation.members[0]))
+    fake_env.pump(lambda: frame._chat_loaded)
+    frame.reply_text.SetFocus()
+    return frame.on_agent_members
+
+
+def d_agent_model(frame, env):
+    s_main_agents(frame, env)
+    frame.reply_text.SetFocus()
+    return frame.on_change_model
+
+
+def d_agent_effort(frame, env):
+    s_main_agents(frame, env)
+    frame.reply_text.SetFocus()
+    return frame.on_change_effort
 
 
 def s_main_compacted(frame, env):
@@ -813,6 +854,7 @@ def s_main_codex(frame, env, *, file_changes=False):
 
     frame._list_timer.Stop()  # keep the injected fixture, never enable live discovery
     frame.sessions = SessionController([ClaudeConversations(), CodexProvider(Connection())])
+    _keep_agent_conversations(frame)
     snapshot = dataclasses.replace(frame._snapshot,
                                    sessions=[*frame._snapshot.sessions, session_from_thread(thread, False)])
     frame._apply_snapshot(snapshot, [], {}, False)
@@ -820,11 +862,12 @@ def s_main_codex(frame, env, *, file_changes=False):
 
 
 def s_main_codex_filter(frame, env):
-    from thechatplace.sessions import FIELD_PROVIDER, VIEW_CODEX
+    from thechatplace.sessions import FIELD_PROVIDER
+    from thechatplace import session_filter as sf
 
     s_main_codex(frame, env)
     frame.speech.session_fields = ["title", FIELD_PROVIDER, "folder", "status"]
-    frame._apply_view(VIEW_CODEX)
+    frame._apply_filter(sf.from_old_view("provider:codex", frame._filter_context()))
 
 
 def s_main_codex_owned(frame, env):
@@ -859,13 +902,14 @@ def s_main_codex_owned(frame, env):
 
 
 def s_main_codex_last_message(frame, env):
-    from thechatplace.sessions import FIELD_LAST_MESSAGE, FIELD_PROVIDER, VIEW_CODEX
+    from thechatplace.sessions import FIELD_LAST_MESSAGE, FIELD_PROVIDER
+    from thechatplace import session_filter as sf
 
     s_main_codex(frame, env)
     frame.speech.session_fields = ["title", FIELD_PROVIDER, FIELD_LAST_MESSAGE]
     frame.sessions._providers["codex"].fill_last_messages(
         s for s in frame._snapshot.sessions if s.provider == "codex")
-    frame._apply_view(VIEW_CODEX)
+    frame._apply_filter(sf.from_old_view("provider:codex", frame._filter_context()))
 
 
 def s_main_codex_interrupted(frame, env):
@@ -940,6 +984,7 @@ def s_main_copilot(frame, env, events=None, title="Copilot history preview", cli
     frame._list_timer.Stop()  # keep the injected fixture, never enable live discovery
     provider = CopilotProvider(root)
     frame.sessions = SessionController([ClaudeConversations(), provider])
+    _keep_agent_conversations(frame)
     snapshot = dataclasses.replace(frame._snapshot,
                                    sessions=[*frame._snapshot.sessions,
                                              *provider.collect().sessions])
@@ -1058,11 +1103,12 @@ def s_main_copilot_auto(frame, env):
 
 
 def s_main_copilot_filter(frame, env):
-    from thechatplace.sessions import FIELD_PROVIDER, VIEW_COPILOT
+    from thechatplace.sessions import FIELD_PROVIDER
+    from thechatplace import session_filter as sf
 
     s_main_copilot(frame, env)
     frame.speech.session_fields = ["title", FIELD_PROVIDER, "folder", "status"]
-    frame._apply_view(VIEW_COPILOT)
+    frame._apply_filter(sf.from_old_view("provider:copilot", frame._filter_context()))
 
 
 def s_main_activity(frame, env):
@@ -1184,14 +1230,35 @@ def d_message_plain(frame, env):
     return frame.on_read_message
 
 
-def d_settings(frame, env):
+def d_settings(frame, env, page=None):
+    """Settings on its first tab, Speech, or on ``page`` (``SETTINGS_PAGES``)."""
     def show():
         # Made-up files are tiny. Finish their queued copies so the retention
         # count is stable across probe captures, independently of scheduling.
         from thechatplace.history_keeper import keeper
         keeper().wait_idle()
-        frame.on_settings()
+        frame.on_settings(page=page)
     return show
+
+
+def d_settings_reading(frame, env):
+    return d_settings(frame, env, "reading")
+
+
+def d_settings_chats(frame, env):
+    return d_settings(frame, env, "chats")
+
+
+def d_settings_claude(frame, env):
+    return d_settings(frame, env, "claude")
+
+
+def d_settings_api_credits(frame, env):
+    return d_settings(frame, env, "api-credits")
+
+
+def d_settings_updates(frame, env):
+    return d_settings(frame, env, "updates")
 
 
 def d_sounds(frame, env):
@@ -1262,9 +1329,10 @@ def d_sound_gallery(frame, env):
 
 
 def d_settings_codex(frame, env):
+    """Settings' Chats tab, where Include Codex chats is."""
     from thechatplace import platform_paths
     platform_paths.find_codex = lambda: "synthetic-native-codex"
-    return d_settings(frame, env)
+    return d_settings(frame, env, "chats")
 
 
 def d_settings_copilot(frame, env):
@@ -1272,7 +1340,7 @@ def d_settings_copilot(frame, env):
     folder = env["tmp"] / "copilot" / "session-state" / "synthetic-copilot"
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "events.jsonl").touch()
-    return d_settings(frame, env)
+    return d_settings(frame, env, "chats")
 
 
 def d_settings_speech_problem(frame, env):
@@ -1291,6 +1359,95 @@ def d_settings_speech_problem(frame, env):
 
 def d_new_session(frame, env):
     return frame.on_new_session
+
+
+def _claude_probe_catalog():
+    """A synthetic Claude Code model list, shaped like initialize's (#843)."""
+    from thechatplace.claude_cli import ClaudeModel
+    every = ("low", "medium", "high", "xhigh", "max")
+    return (ClaudeModel("", "Default (recommended)", "Opus 5.5 · Best for everyday, complex tasks",
+                        "claude-opus-5-5", every, True),
+            ClaudeModel("opus", "Opus 5.5", "For complex work and everyday tasks",
+                        "claude-opus-5-5", every, True),
+            ClaudeModel("sonnet", "Sonnet 5.5", "Most efficient for simpler tasks",
+                        "claude-sonnet-5-5", every),
+            ClaudeModel("haiku", "Haiku 5.5", "Fastest for quick answers", "claude-haiku-5-5", every),
+            ClaudeModel("claude-opus-4-8", "Opus 4.8", "Best for everyday, complex tasks",
+                        "claude-opus-4-8", every, True, True),
+            ClaudeModel("claude-haiku-4-5-20251001", "Haiku 4.5", "Fastest for quick answers",
+                        "claude-haiku-4-5-20251001", (), False, True))
+
+
+def d_model_details(frame, env):
+    """About models for Claude, from New Session with Claude Code's list read."""
+    from thechatplace.ui.dialogs import ModelDetailsDialog, NewSessionDialog
+    owner = NewSessionDialog(frame, str(env["folders"]["Scratch"]))
+    owner._claude_catalogs["subscription"] = _claude_probe_catalog()
+    owner._claude_status["subscription"] = ("Claude Code's own list, read at 2:41 PM. The "
+                                            "versions and effort levels are what Claude Code reported.")
+    owner._on_provider()
+    choices, status = owner._model_info_choices(), owner._model_info_status()
+    owner.Destroy()
+    return lambda: frame._modal(ModelDetailsDialog(frame, "Claude", choices, "sonnet", status,
+        lambda done: done(choices, status), frame._feedback))
+
+
+def d_new_session_claude_versions(frame, env):
+    """New Session once Claude Code's list is read: each model with its
+    version, and Effort as the chosen model takes it (#843)."""
+    from thechatplace.ui.dialogs import NewSessionDialog
+    dialog = NewSessionDialog(frame, str(env["folders"]["Scratch"]))
+    dialog._claude_catalogs["subscription"] = _claude_probe_catalog()
+    dialog._on_provider()
+    dialog._choose_model("claude-haiku-4-5-20251001")
+    return lambda: frame._modal(dialog)
+
+
+def d_model_details_codex(frame, env):
+    from thechatplace.model_details import describe_models
+    from thechatplace.providers.codex_models import CodexModel
+    from thechatplace.ui.dialogs import ModelDetailsDialog
+    choices = describe_models("codex", "subscription", (
+        CodexModel("probe-fast", "Synthetic fast model", ("low", "high"), "low", False,
+                   "For small tasks that need a quick response.", ("text",)),
+        CodexModel("probe-deep", "Synthetic reasoning model", ("medium", "high"), "medium", True,
+                   "For difficult analysis across several files.", ("text", "image"))))
+    status = "Synthetic provider catalog fetched for the visual probe."
+    return lambda: frame._modal(ModelDetailsDialog(frame, "Codex", choices, "probe-fast", status,
+        lambda done: done(choices, status), frame._feedback))
+
+
+def d_model_details_copilot(frame, env):
+    from thechatplace.model_details import describe_models
+    from thechatplace.ui.dialogs import ModelDetailsDialog
+    choices = describe_models("copilot", "subscription", (("", "Copilot's configured model"),
+        ("probe", "Synthetic Copilot model (1x)")))
+    status = ("The models Copilot offered its latest chat here. Refresh reads that list "
+              "again; it doesn't start a chat.")
+    return lambda: frame._modal(ModelDetailsDialog(frame, "Copilot", choices, "probe", status,
+        lambda done: done(choices, status), frame._feedback))
+
+
+def d_model_details_copilot_empty(frame, env):
+    from thechatplace.ui.dialogs import ModelDetailsDialog, NewSessionDialog
+    owner = NewSessionDialog(frame, str(env["folders"]["Scratch"]),
+                             providers=("copilot",), provider="copilot")
+    choices, status = owner._model_info_choices(), owner._model_info_status()
+    owner.Destroy()
+    return lambda: frame._modal(ModelDetailsDialog(frame, "Copilot", choices, "", status,
+        lambda done: done(choices, status), frame._feedback))
+
+
+def d_model_details_api(frame, env):
+    from thechatplace.model_details import describe_models
+    from thechatplace.providers.codex_models import CodexModel
+    from thechatplace.ui.dialogs import ModelDetailsDialog
+    choices = describe_models("codex", "api", (
+        CodexModel("gpt-5-nano", "GPT-5 nano", ("low", "medium", "high"), "low", True, catalog_source="dated"),
+        CodexModel("probe-unpriced", "Synthetic unpriced model", (), "", False)))
+    status = "Dated API choices. Live choices may be unavailable; refresh does not update the dated price table."
+    return lambda: frame._modal(ModelDetailsDialog(frame, "Codex, API credits", choices, "gpt-5-nano", status,
+        lambda done: done(choices, status), frame._feedback))
 
 
 def d_new_session_worktree(frame, env):
@@ -1403,6 +1560,7 @@ def d_new_session_unpriced(frame, env):
     dialog._api_models = (CodexModel('future-model', 'Future model', ('low',), 'low', False),)
     dialog.charge.SetSelection(1)
     dialog._on_charge()
+    dialog._choose_model("future-model")
     return lambda: frame._modal(dialog)
 
 
@@ -1647,7 +1805,7 @@ def d_codex_models(frame, env):
         dialog._set_codex_models((CodexModel('synthetic', 'Synthetic Codex model',
             ('low', 'medium', 'high', 'xhigh'), 'medium', True),), False)
         dialog.model.SetSelection(1)
-        dialog._on_codex_model()
+        dialog._on_model()
         dialog.effort_choice.SetSelection(4)
         frame._modal(dialog)
     return show
@@ -1765,7 +1923,10 @@ def d_ask_aside(frame, env, provider='Claude'):
     def ask(question, on_event):
         runners.append(on_event)
         return Asked()
-    dialog = AskAsideDialog(frame, "Visual probe", ask, provider=provider)
+    # Its feedback is the window's, as the app gives it (codex_extras.py,
+    # claude_extras.py), so "Stopped asking" reaches a screen reader (#936).
+    dialog = AskAsideDialog(frame, "Visual probe", ask, provider=provider,
+                            feedback=frame._feedback)
     dialog.question.SetValue("Which file did you change for the upload bug?")
     dialog.on_ask()
     runners[0](AsideEvent("done", "uploader.py: it now flushes and closes the file before it "
@@ -2009,6 +2170,18 @@ def d_manage_groups(frame, env):
     for session in frame._snapshot.sessions[:2]:
         frame.groups.add("Releases", session.key)
     return frame.on_manage_groups
+
+
+def d_filter_sessions(frame, env):
+    """View, Show Sessions, Filter Sessions (#548), with two groups and a
+    filter that narrows two categories, so cleared rows show beside ticked
+    ones."""
+    from thechatplace import session_filter as sf
+    frame.groups.create("Releases")
+    frame.groups.create("Website")
+    frame._set_filter(sf.DEFAULT.with_cleared(sf.AI, {"copilot"}).with_cleared(
+        sf.STATUS, {"idle"}))
+    return frame.on_filter_sessions
 
 
 def d_command_picker(frame, env):
@@ -2399,6 +2572,12 @@ def d_session_columns(frame, env):
     return frame.on_session_columns
 
 
+def d_message_columns(frame, env):
+    """View, Message List Columns, with no chat open: its preview is a
+    made-up reply with a cost."""
+    return frame.on_message_columns
+
+
 def d_prompts(frame, env):
     frame.prompts.add("Review", "Review this change for bugs, then for accessibility.")
     frame.prompts.add("Release notes", "Draft release notes for what changed since the last tag.")
@@ -2663,6 +2842,14 @@ def d_rename(frame, env):
 #: name -> (kind, function, what it shows). Order is the order photographed:
 #: main-window states first, then dialogs.
 SURFACES = {
+    "agent-members-own": ("dialog", d_agent_members_own, "Members from a member's own chat"),
+    "agent-model": ("dialog", d_agent_model, "Choose an agent's model"),
+    "agent-effort": ("dialog", d_agent_effort, "Choose an agent's effort"),
+    "about-models": ("dialog", d_model_details, "New Session, About models, Claude"),
+    "about-models-codex": ("dialog", d_model_details_codex, "About models, Codex provider descriptions"),
+    "about-models-copilot-empty": ("dialog", d_model_details_copilot_empty, "About models before Copilot has saved choices"),
+    "about-models-copilot": ("dialog", d_model_details_copilot, "About models, cached Copilot choices"),
+    "about-models-api": ("dialog", d_model_details_api, "About models, dated API prices"),
     'main-openai-unpriced': ('window', s_main_openai_unpriced, 'Status bar with priced spending, unpriced tokens and an allowance'),
     "main-compacted": ("window", s_main_compacted,
                        "Compaction and command output remain visible with tool activity off."),
@@ -2726,8 +2913,15 @@ SURFACES = {
                           "A message read as a formatted page: heading, list, code, table, link"),
     "whole-chat": ("dialog", d_whole_chat, "A whole chat as one page, on the selected message"),
     "message-plain": ("dialog", d_message_plain, "The same message as plain text"),
-    "settings": ("dialog", d_settings, "Settings with no Codex installation"),
-    "settings-codex": ("dialog", d_settings_codex, "Settings with Codex automatically included"),
+    "settings": ("dialog", d_settings, "Settings, Speech tab"),
+    "settings-reading": ("dialog", d_settings_reading, "Settings, Reading tab"),
+    "settings-chats": ("dialog", d_settings_chats,
+                       "Settings, Chats tab, with no Codex installation"),
+    "settings-claude": ("dialog", d_settings_claude, "Settings, Claude tab"),
+    "settings-api-credits": ("dialog", d_settings_api_credits, "Settings, API Credits tab"),
+    "settings-updates": ("dialog", d_settings_updates, "Settings, Updates tab"),
+    "settings-codex": ("dialog", d_settings_codex,
+                       "Settings, Chats tab, with Codex automatically included"),
     "sounds": ("dialog", d_sounds, "Tools, Sounds"),
     "sounds-own-scheme": ("dialog", d_sounds_own_scheme, "Tools, Sounds on a scheme of your own"),
     "sound-gallery": ("dialog", d_sound_gallery, "Tools, Sounds, Browse Gallery: two schemes, one added"),
@@ -2735,7 +2929,7 @@ SURFACES = {
     "sound-tutorial-from-sounds": ("dialog", d_sound_tutorial_from_sounds,
                                    "Tools, Sounds, Sound Tutorial: the scheme Sounds shows"),
     "settings-copilot": ("dialog", d_settings_copilot,
-                         "Settings once Copilot CLI has a session: its check box shows"),
+                         "Settings, Chats tab, once Copilot CLI has a session: its check box shows"),
     "settings-speech-problem": ("dialog", d_settings_speech_problem,
                                 "Settings after an announcement wasn't spoken: the reason box"),
     "new-session": ("dialog", d_new_session, "File, New Session"),
@@ -2745,6 +2939,9 @@ SURFACES = {
     "new-session-fable-plan": ("dialog", d_new_session_fable_plan,
                                "New Session on a Max plan, with Fable chosen and its note "
                                "(#722)"),
+    "new-session-claude-versions": ("dialog", d_new_session_claude_versions,
+                                    "New Session with Claude Code's model list read: versions, "
+                                    "a pinned Haiku 4.5 and its Effort (#843)"),
     'new-session-openai': ('dialog', d_new_session_openai, 'Codex New Session charged to OpenAI API credits'),
     'new-session-unpriced': ('dialog', d_new_session_unpriced, 'New Session offers a model with price unknown'),
     'openai-unpriced-confirm': ('dialog', d_openai_unpriced, 'Mandatory price-unknown warning, Cancel default'),
@@ -2821,6 +3018,7 @@ SURFACES = {
                          "Claude asks about text it wrote just before, with an option's preview"),
     "plan": ("dialog", d_plan, "Claude's plan to approve"),
     "manage-groups": ("dialog", d_manage_groups, "Session, Manage Groups"),
+    "filter-sessions": ("dialog", d_filter_sessions, "View, Show Sessions, Filter Sessions"),
     "command-picker": ("dialog", d_command_picker, "Insert Command or Skill"),
     "bug-report": ("dialog", d_bug_report, "Help, Report a Bug"),
     "code-blocks": ("dialog", d_code_blocks, "Tools, Lists: a message's code blocks"),
@@ -2859,6 +3057,7 @@ SURFACES = {
     "about-you": ("dialog", d_about_you, "Tools, What AI Knows About You: Claude"),
     "about-you-codex": ("dialog", d_about_you_codex, "What AI Knows About You: Codex"),
     "session-columns": ("dialog", d_session_columns, "View, Session List Columns"),
+    "message-columns": ("dialog", d_message_columns, "View, Message List Columns"),
     "prompts": ("dialog", d_prompts, "Chat, Prompts"),
     "keyboard-shortcuts": ("dialog", d_keyboard_shortcuts,
                            "Tools, Customize Keyboard Shortcuts: one key changed, one removed"),
@@ -2913,6 +3112,14 @@ NOT_PHOTOGRAPHED = {
 #: Which of our dialog classes each dialog surface shows. "rename" shows
 #: wx's own TextEntryDialog.
 DIALOG_CLASSES = {
+    "agent-members-own": "SingleChoiceDialog",
+    "agent-model": "SingleChoiceDialog",
+    "agent-effort": "SingleChoiceDialog",
+    "about-models": "ModelDetailsDialog",
+    "about-models-codex": "ModelDetailsDialog",
+    "about-models-copilot": "ModelDetailsDialog",
+    "about-models-copilot-empty": "ModelDetailsDialog",
+    "about-models-api": "ModelDetailsDialog",
     "shortcuts-page": "FormattedMessageDialog",
     "shortcuts-plain": "ShortcutsDialog",
     "user-guide": "FormattedMessageDialog",
@@ -2920,6 +3127,11 @@ DIALOG_CLASSES = {
     "whole-chat": "FormattedMessageDialog",
     "message-plain": "MessageDialog",
     "settings": "SettingsDialog",
+    "settings-reading": "SettingsDialog",
+    "settings-chats": "SettingsDialog",
+    "settings-claude": "SettingsDialog",
+    "settings-api-credits": "SettingsDialog",
+    "settings-updates": "SettingsDialog",
     "settings-codex": "SettingsDialog",
     "sounds": "SoundsDialog",
     "sounds-own-scheme": "SoundsDialog",
@@ -2931,6 +3143,7 @@ DIALOG_CLASSES = {
     "new-session": "NewSessionDialog",
     "new-session-api-credits": "NewSessionDialog",
     "new-session-fable-plan": "NewSessionDialog",
+    "new-session-claude-versions": "NewSessionDialog",
     'new-session-openai': 'NewSessionDialog',
     'new-session-unpriced': 'NewSessionDialog',
     'openai-unpriced-confirm': 'UnpricedApiDialog',
@@ -2985,6 +3198,7 @@ DIALOG_CLASSES = {
     "question-preview": "QuestionDialog",
     "plan": "PlanDialog",
     "manage-groups": "ManageGroupsDialog",
+    "filter-sessions": "SessionFilterDialog",
     "command-picker": "CommandPickerDialog",
     "bug-report": "BugReportDialog",
     "code-blocks": "ListsDialog",
@@ -3016,6 +3230,7 @@ DIALOG_CLASSES = {
     "about-you": "AboutYouDialog",
     "about-you-codex": "AboutYouDialog",
     "session-columns": "SessionColumnsDialog",
+    "message-columns": "SessionColumnsDialog",
     "prompts": "PromptsDialog",
     "keyboard-shortcuts": "KeyboardShortcutsDialog",
     "key-capture": "KeyCaptureDialog",

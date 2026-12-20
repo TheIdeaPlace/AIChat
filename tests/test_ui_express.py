@@ -1,5 +1,6 @@
 """Express (#737) in the window: the pinned row, the list, its keys and R.
 These tests construct windows: run them in the VM or CI only."""
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -10,9 +11,11 @@ from test_ui_hidden import env, fake_runner, frame, select, settle, tab_order  #
 from fake_env import add_transcript, pump, status_field  # noqa: E402
 from records import assistant_block, text_block, user_text  # noqa: E402
 from thechatplace import express as express_text  # noqa: E402
+from thechatplace import session_filter as sf  # noqa: E402
 from thechatplace.express import EXPRESS_KEY  # noqa: E402
-from thechatplace.sessions import SORT_VALUES  # noqa: E402
+from thechatplace.sessions import SORT_VALUES, sort_sessions  # noqa: E402
 from thechatplace.ui import express as express_ui  # noqa: E402
+from thechatplace.ui.dialogs import ExpressReplyDialog  # noqa: E402
 
 
 def replies(env):
@@ -86,11 +89,11 @@ def test_on_it_is_the_first_row_under_every_sort_and_filter(frame, env):
         frame.on_sort(order)
         settle(frame)
         assert frame._list_keys[0] == EXPRESS_KEY
-    frame._set_session_filter("Quiet")
+    frame._set_session_search("Quiet")
     assert frame._list_keys[0] == EXPRESS_KEY
     assert frame.session_list.GetString(0) == "Express, 1 chat"
     assert frame.session_list.GetCount() == 2
-    frame._set_session_filter("")
+    frame._set_session_search("")
     frame._express_set(False, say=False)
     assert EXPRESS_KEY not in frame._list_keys
 
@@ -114,7 +117,8 @@ def test_enter_opens_the_list_on_its_first_chat(frame, env):
     turn_on(frame)
     open_express(frame)
     assert frame.chat_list.GetCount() == 3 and frame.chat_list.GetSelection() == 0
-    # Needs you first, then working, then the rest, unless Sort Express says.
+    # In the session list's order (#848), here by status: needs you first,
+    # then working, then the rest.
     rows = [frame._express_rows[k] for k in frame._express_keys]
     assert [r.key for r in rows] == [r.key for r in sort_sessions(rows, SORT_STATUS)]
     quiet = frame._express_rows[next(k for k in frame._express_keys
@@ -129,9 +133,28 @@ def test_enter_opens_the_list_on_its_first_chat(frame, env):
     assert callable(frame.express_reply)  # R's handler, never hidden by a control's name
     assert frame.express_note.GetValue() == "Press R to reply to the chat you're on."
     # Alt+M still reaches the list (it's "Messages in ...", as a chat's is).
-    assert frame.messages_label.GetLabel() == "&Messages in Express, 3 chats:"
+    # Only the label: how many is in the status bar, not the list's name (#870).
+    assert frame.messages_label.GetLabel() == "&Messages in Express:"
+    assert frame.chat_list.GetName() == "Messages in Express"
     assert status_field(frame.GetStatusBar(), 1) == "Express, 3 chats"
     assert frame._open is None
+
+
+def test_answer_with_nothing_waiting_says_r_replies_in_express(frame, env):
+    """Express has no reply box: an answer in words goes with R on the
+    chat's row (#814)."""
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    frame.on_answer()
+    said = env["feedback"][-1]
+    assert said == ("No session is waiting for an answer. If a chat asked you something in its "
+                    "reply, press R on its row to reply.")
+    # Leaving Express for a chat brings the reply box, and its words, back.
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    frame.on_answer()
+    assert "type your answer in the reply box" in env["feedback"][-1]
 
 
 def test_sort_express_reorders_on_the_same_chat_and_is_kept(frame, env):
@@ -141,22 +164,82 @@ def test_sort_express_reorders_on_the_same_chat_and_is_kept(frame, env):
     frame.chat_list.SetFocus()
     row_of(frame, "Quiet one")
     items = frame.express_sort_items
-    assert items[express_text.ORDER_NEEDS_YOU].IsChecked()
+    # Every order Sort Sessions has, after the session list's own (#848),
+    # which it starts on.
+    assert list(items) == express_text.ORDER_VALUES
+    assert items[express_text.ORDER_LIST].IsChecked()
     env["feedback"].clear()
-    frame.on_sort_express(express_text.ORDER_NAME)
+    frame.on_sort_express("title")
     titles = [frame._express_rows[k].title for k in frame._express_keys]
     assert titles == sorted(titles, key=str.casefold)
     assert frame._express_rows[frame._express_keys[frame.chat_list.GetSelection()]].title == "Quiet one"
-    assert items[express_text.ORDER_NAME].IsChecked()
-    assert env["feedback"][-1] == "Express sorted by name."
-    assert frame.speech.express_order == express_text.ORDER_NAME
-    frame.on_sort_express(express_text.ORDER_NAME)
-    assert env["feedback"][-1] == "Express is already sorted by name."
-    # The session list's own order is untouched by it.
+    assert items["title"].IsChecked()
+    assert env["feedback"][-1] == "Express sorted by title."
+    assert frame.speech.express_order == "title"
+    frame.on_sort_express("title")
+    assert env["feedback"][-1] == "Express is already sorted by title."
+    # Newest first in Express, whatever the session list's order; the
+    # session list's own order is untouched by it.
     before = list(frame._list_keys)
+    frame.on_sort_express("newest")
+    times = [frame._express_rows[k].last_activity_ms for k in frame._express_keys]
+    assert times == sorted(times, reverse=True)
+    assert env["feedback"][-1] == "Express sorted newest first."
     frame.on_sort_express(express_text.ORDER_LIST)
     settle(frame)
     assert frame._list_keys == before
+    # Back in the session list's order.
+    rows = [frame._express_rows[k] for k in frame._express_keys]
+    assert [r.key for r in rows] == [r.key for r in sort_sessions(rows, frame.speech.session_order)]
+
+
+def test_a_resort_sets_every_row_then_selects_yours_once(frame, env, monkeypatch):
+    """#853: rewriting the rows one at a time with yours selected left JAWS
+    reading the chat that used to be on your new row. As a native list
+    re-sorted in place, and the messages list for its columns (#846): every
+    row set at once, then yours selected on its new row, once."""
+    from thechatplace.platform_paths import list_box_caret
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    frame.chat_list.SetFocus()
+    frame.on_sort_express("newest")
+    row_of(frame, "Quiet one")
+    quiet = frame._express_keys[frame.chat_list.GetSelection()]
+    before = list(frame._express_keys)
+    calls = []
+    listbox = frame.chat_list
+    for name in ("Set", "SetString", "SetSelection"):
+        real = getattr(listbox, name)
+        monkeypatch.setattr(listbox, name,
+                            lambda *a, _n=name, _r=real: (calls.append(_n), _r(*a))[1])
+    frame.on_sort_express("oldest")
+    assert frame._express_keys != before and set(frame._express_keys) == set(before)
+    mine = frame._express_keys.index(quiet)
+    assert calls == ["Set", "SetSelection"]
+    assert listbox.GetSelection() == mine
+    assert list_box_caret(listbox.GetHandle()) in (None, mine)
+
+
+def test_sort_sessions_resorts_an_express_that_follows_it(frame, env):
+    """With Sort Express on Same as the Session List (#848), choosing another
+    order in Sort Sessions puts Express in it at once, on the same chat, even
+    with you in Express's list, where a refresh holds the order still. An
+    Express with an order of its own stays as it is."""
+    from thechatplace.sessions import SORT_OLDEST
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    frame.chat_list.SetFocus()
+    row_of(frame, "Quiet one")
+    frame.on_sort(SORT_OLDEST)
+    times = [frame._express_rows[k].last_activity_ms for k in frame._express_keys]
+    assert times == sorted(times)
+    assert frame._express_rows[frame._express_keys[frame.chat_list.GetSelection()]].title == "Quiet one"
+    frame.on_sort_express("title")
+    by_title = list(frame._express_keys)
+    frame.on_sort("newest")
+    assert frame._express_keys == by_title
 
 
 def _set_chat(frame, title, **changes):
@@ -213,7 +296,7 @@ def test_sorting_keeps_you_on_a_chat_no_longer_one_of_the_newest(frame, env):
     frame.speech.express_count = 1
     frame._express_fill(frozen=True)  # kept, frozen, though not the newest one
     assert on.key in frame._express_keys
-    frame.on_sort_express(express_text.ORDER_NAME)
+    frame.on_sort_express("title")
     assert on.key in frame._express_keys
     assert frame._express_keys[frame.chat_list.GetSelection()] == on.key
 
@@ -308,9 +391,8 @@ def test_enter_on_a_row_opens_that_chat(frame, env):
 
 def test_a_chat_opened_from_express_names_the_list_at_once(frame, env, monkeypatch):
     """bld02: JAWS heard "Messages in Express" while a chat opened from it
-    loaded. With focus in the list, the new name was taken as a change of
-    the chat's state and held back, as it is for the same chat; and the chat
-    opened was the one open before Express. It's named as soon as it opens."""
+    loaded, with focus in the list, when the chat opened was the one open
+    before Express. It's named as soon as it opens."""
     replies(env)
     select(frame, "Blocked one")
     frame.on_open_session()
@@ -322,8 +404,8 @@ def test_a_chat_opened_from_express_names_the_list_at_once(frame, env, monkeypat
     row_of(frame, "Blocked one")
     frame.express_open_chat()
     assert "Express" not in frame.messages_label.GetLabel()
-    assert "Blocked one" in frame.messages_label.GetLabel()
-    assert frame._pending_messages_label is None or "Express" not in frame._pending_messages_label
+    assert frame.messages_label.GetLabel() == "&Messages in Blocked one:"
+    assert frame.chat_list.GetName() == "Messages in Blocked one"
 
 
 def test_escape_goes_back_to_the_express_row_and_enter_comes_back(frame, env):
@@ -484,15 +566,25 @@ def test_turning_it_off_while_open_empties_the_messages(frame, env):
     assert EXPRESS_KEY not in frame._list_keys
 
 
-def test_screen_readers_read_more_of_the_reply_than_the_row_shows(frame, env):
+def test_a_rows_text_is_as_much_of_the_reply_as_a_screen_reader_reads(frame, env):
+    """#816: the row says what its name does, as a message's row does (#799),
+    not a line cut short with more of the reply in its name."""
     long = " ".join(["word"] * 300)
     add_transcript(env, "C:\\G\\Scratch", "own-1", [assistant_block(text_block(long), "o1")])
     turn_on(frame)
     open_express(frame)
     index = row_of(frame, "Hub probe")
-    shown = frame.chat_list.GetString(index)
-    read = frame._message_item_text(index)
-    assert len(read) > len(shown) and long[:900] in read
+    assert long[:900] in frame.chat_list.GetString(index)
+    assert frame._message_item_text(index) is None  # the row's own text
+    # Settings reading first lines only: every row cut short at once, the one
+    # you're on too, which would otherwise be held as it was.
+    import copy
+    before = frame.speech
+    frame.speech = copy.copy(before)
+    frame.speech.full_messages_in_list = False
+    frame._express_settings_changed(before)
+    assert long[:900] not in frame.chat_list.GetString(index)
+    assert frame.chat_list.GetSelection() == index
 
 
 def test_shift_enter_reads_the_whole_reply(frame, env, monkeypatch):
@@ -600,6 +692,66 @@ def test_express_columns_leaves_focus_that_is_already_back(frame, env, monkeypat
     monkeypatch.setattr(dialogs.SessionColumnsDialog, "ShowModal", lambda self: wx.ID_CANCEL)
     frame.on_session_columns()
     assert focus["window"] is frame.session_list and not focus["set"]
+
+
+def test_express_columns_ok_writes_the_rows_before_the_dialog_closes(frame, env, monkeypatch,
+                                                                     focus):
+    """#857: the rows were written after OK, under the focus Windows had put
+    back, and JAWS read your row twice. They're written as OK is pressed,
+    while the dialog has the focus, and not again after."""
+    from thechatplace.ui import dialogs
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    row = row_of(frame, "Blocked one")
+    seen = {}
+
+    def show(self):
+        focus["window"] = self.shown
+        self._shown = ["title", "status"]
+        event = wx.CommandEvent(wx.wxEVT_BUTTON, wx.ID_OK)
+        self._ok_pressed(event)
+        seen["during"] = frame.chat_list.GetString(row)
+        focus["window"] = frame.chat_list  # Windows puts it back as it closes
+        return wx.ID_OK
+    monkeypatch.setattr(dialogs.SessionColumnsDialog, "ShowModal", show)
+    written = []
+    real = frame._express_fill
+    monkeypatch.setattr(frame, "_express_fill", lambda **kw: (written.append(kw), real(**kw)))
+    frame.on_session_columns()
+    assert seen["during"].startswith("Blocked one")
+    assert seen["during"] == frame.chat_list.GetString(row)
+    assert written == [{"frozen": True}]  # once, as OK was pressed
+    assert frame.speech.express_fields == ["title", "status"]
+    assert focus["window"] is frame.chat_list
+    assert env["feedback"][-1].startswith("Express columns saved.")
+
+
+@pytest.mark.parametrize("back", [True, False], ids=["windows-put-it-back", "nowhere"])
+def test_express_reply_leaves_focus_already_back_alone(frame, env, monkeypatch, focus, back):
+    """#805: after R, the list was given the focus again even when Windows
+    had already put it back, which can read the row twice."""
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    row_of(frame, "Blocked one")
+    monkeypatch.setattr(frame, "_can_edit", lambda info: True)
+
+    class Reply:
+        def __init__(self, *args, **kwargs):
+            self.text = None
+
+        def ShowModal(self):
+            focus["set"][:] = []
+            focus["window"] = frame.chat_list if back else None
+            return wx.ID_CANCEL
+
+        def Destroy(self):
+            pass
+    monkeypatch.setattr(express_ui, "ExpressReplyDialog", Reply)
+    frame.express_reply()
+    assert focus["window"] is frame.chat_list
+    assert focus["set"] == ([] if back else ["chat_list"])
 
 
 def test_express_columns_goes_to_express_when_where_it_opened_is_hidden(frame, env, monkeypatch,
@@ -741,6 +893,110 @@ def test_a_refresh_during_a_reply_keeps_you_on_your_chat(frame, env, monkeypatch
     assert focus["window"] is frame.chat_list
 
 
+@pytest.mark.skipif(sys.platform == "darwin", reason="a Mac's CI runner may not let a test post keys")
+def test_enter_starts_a_new_line_in_the_reply_box_and_ctrl_enter_sends(frame, monkeypatch):
+    """Real keys, as in the reply box: Enter sent here at first, and messages
+    went before they were finished. Windows gives a Ctrl+Enter nobody takes to
+    the default button, Send, whatever else is held with it."""
+    sent, seen, beeps = [], {}, []
+    monkeypatch.setattr(wx, "Bell", lambda: beeps.append(1))
+    frame.Show()
+    frame.Raise()
+    pump(lambda: False, timeout=0.2)
+    box = ExpressReplyDialog(frame, "Reply to Quiet one (Claude)",
+                             lambda text: sent.append(text) or True)
+    keys = wx.UIActionSimulator()
+
+    def lines():
+        return [line.lower() for line in box.text.GetValue().splitlines()]
+
+    # (what to wait for, the key then pressed). Each key only once the last
+    # has arrived, so a slow machine is waited for rather than guessed at.
+    steps = [
+        (lambda: wx.Window.FindFocus() is box.text, (ord("A"), 0)),
+        (lambda: lines() == ["a"], (wx.WXK_RETURN, 0)),
+        (lambda: box.text.GetNumberOfLines() == 2, (ord("B"), 0)),
+        (lambda: lines() == ["a", "b"], (wx.WXK_RETURN, wx.MOD_CONTROL | wx.MOD_SHIFT)),
+        (lambda: len(beeps) == 1, (wx.WXK_RETURN, wx.MOD_CONTROL | wx.MOD_ALT)),
+        (lambda: len(beeps) == 2, (wx.WXK_RETURN, wx.MOD_CONTROL)),
+    ]
+
+    def run(tries=200):
+        if seen.get("over"):
+            return
+        ready, (key, modifiers) = steps[0]
+        if sent or not ready():
+            if sent or not tries:
+                seen["stuck"] = (len(steps), box.text.GetValue(), list(sent), len(beeps))
+                box.EndModal(wx.ID_ABORT)  # nothing more is pressed
+            else:
+                wx.CallLater(25, run, tries - 1)
+            return
+        steps.pop(0)
+        keys.Char(key, modifiers)
+        if steps:
+            wx.CallLater(50, run)
+    wx.CallLater(50, run)
+    guard = wx.CallLater(30000, lambda: box.EndModal(wx.ID_ABORT))
+    try:
+        result = box.ShowModal()
+    finally:
+        seen["over"] = True
+        guard.Stop()
+        box.Destroy()
+    assert "stuck" not in seen, seen
+    assert not steps and result == wx.ID_OK
+    assert [text.lower().splitlines() for text in sent] == [["a", "b"]]
+
+
+@pytest.mark.parametrize("code", [wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER], ids=["Enter", "keypad"])
+@pytest.mark.parametrize("ctrl, shift, alt, what", [
+    (False, False, False, "line"), (False, True, False, "line"), (True, False, False, "sends"),
+    (True, True, False, "beeps"), (True, False, True, "beeps")])
+def test_only_ctrl_enter_sends_from_the_express_reply_box(frame, monkeypatch, code, ctrl, shift,
+                                                          alt, what):
+    sent, beeps = [], []
+    monkeypatch.setattr(wx, "Bell", lambda: beeps.append(1))
+    box = ExpressReplyDialog(frame, "Reply to Quiet one (Claude)",
+                             lambda text: bool(sent.append(text)), text="Half a thought")
+
+    def press(focus):
+        monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: focus))
+        event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+        event.SetKeyCode(code)
+        event.SetControlDown(ctrl)
+        event.SetShiftDown(shift)
+        event.SetAltDown(alt)
+        box._on_key(event)
+        return event.GetSkipped()
+    try:
+        skipped = press(box.text)
+        assert sent == (["Half a thought"] if what == "sends" else [])
+        assert len(beeps) == (what == "beeps")
+        # The box has an Enter that starts a line. One with Ctrl is always
+        # taken: left alone, Windows would press Send for it.
+        assert skipped is (what == "line")
+        # On Cancel, nothing here sends.
+        sent.clear()
+        press(box.FindWindow(wx.ID_CANCEL))
+        assert sent == []
+    finally:
+        box.Destroy()
+
+
+def test_a_line_shift_enter_started_goes_as_a_line_break(frame):
+    """Shift+Enter in a Windows RichEdit starts the line with a vertical tab
+    (seen with real keys in the VM); it goes as a line break, not as \\v."""
+    sent = []
+    box = ExpressReplyDialog(frame, "Reply to Quiet one (Claude)",
+                             lambda text: bool(sent.append(text)), text="alpha\nbravo\vcharlie")
+    try:
+        box.on_send()
+        assert sent == ["alpha\nbravo\ncharlie"]
+    finally:
+        box.Destroy()
+
+
 @pytest.mark.parametrize("where", [None, "session_list", "chat_list"])
 def test_a_refresh_keeps_you_on_your_chat_wherever_the_focus_is(frame, env, focus, where):
     """None: another app in front, or focus in no window of ours."""
@@ -801,11 +1057,12 @@ def test_a_hidden_or_deleted_chat_still_leaves(frame, env, focus, where, how):
 
 @pytest.mark.parametrize("where", [None, "chat_list"])
 def test_a_chat_whose_status_leaves_the_view_stays_while_you_are_on_it(frame, env, focus, where):
-    """In Show Sessions, Needs You, the chat you're on is answered: it stays,
-    until you hide it or change the view. None: a dialog or another app."""
-    from thechatplace.sessions import IDLE, NEEDS_YOU, VIEW_NEEDS_YOU, VIEW_WORKING
+    """With only Needs you ticked, the chat you're on is answered: it stays,
+    until you hide it or change the filter. None: a dialog or another app."""
+    from thechatplace.sessions import IDLE, NEEDS_YOU
+    from old_views import VIEW_NEEDS_YOU, VIEW_WORKING
     replies(env)
-    frame.speech.session_view = VIEW_NEEDS_YOU
+    frame._set_filter(sf.from_old_view(VIEW_NEEDS_YOU, frame._filter_context()))
     turn_on(frame)
     open_express(frame)
     row_of(frame, "Blocked one")
@@ -826,7 +1083,7 @@ def test_a_chat_whose_status_leaves_the_view_stays_while_you_are_on_it(frame, en
     frame._express_focused(wx.FocusEvent(wx.wxEVT_SET_FOCUS))  # back in the list
     assert frame._express_keys == [key] and still_on(frame, key)
     frame._express_fill()
-    frame.speech.session_view = VIEW_WORKING
+    frame._set_filter(sf.from_old_view(VIEW_WORKING, frame._filter_context()))
     frame._express_fill()
     assert frame._express_keys == []
 
@@ -834,9 +1091,10 @@ def test_a_chat_whose_status_leaves_the_view_stays_while_you_are_on_it(frame, en
 def answered_in_needs_you(frame, env):
     """On "Blocked one" in Needs You, with "Quiet one" above or below it
     needing you too; then yours is answered, with you in Express."""
-    from thechatplace.sessions import IDLE, NEEDS_YOU, VIEW_NEEDS_YOU
+    from thechatplace.sessions import IDLE, NEEDS_YOU
+    from old_views import VIEW_NEEDS_YOU
     replies(env)
-    frame.speech.session_view = VIEW_NEEDS_YOU
+    frame._set_filter(sf.from_old_view(VIEW_NEEDS_YOU, frame._filter_context()))
     turn_on(frame)
     _set_chat(frame, "Quiet one", state=NEEDS_YOU)
     open_express(frame)
@@ -1096,15 +1354,16 @@ def test_deleting_the_selected_row_leaves_it_to_the_caller(frame, env):
 
 
 @pytest.mark.skipif(wx.Platform != "__WXMSW__", reason="Windows' accessibility events")
-def test_a_row_gone_from_above_sends_no_focus_event(app):
+def test_a_row_gone_from_above_sends_one_focus_event_for_its_new_place(app):
     """What Windows tells a screen reader, on a list that has the focus: rows
-    destroyed and created, never FOCUS or SELECTION, which would read your
-    row again. Selecting a row is heard first, so silence means something."""
+    destroyed and created, never SELECTION, and FOCUS once, on your row's new
+    child id, which NVDA otherwise didn't learn of (0.6.7 bld01, #822).
+    Selecting a row is heard first, so what's heard means something."""
     import ctypes
     import time
     from ctypes import wintypes
     from thechatplace.platform_paths import list_box_caret
-    from thechatplace.ui.a11y import delete_rows
+    from thechatplace.ui.a11y import delete_rows, select_row
     user32 = ctypes.WinDLL("user32")
     proc_type = ctypes.WINFUNCTYPE(None, wintypes.HANDLE, wintypes.DWORD, wintypes.HWND,
                                    wintypes.LONG, wintypes.LONG, wintypes.DWORD, wintypes.DWORD)
@@ -1146,10 +1405,12 @@ def test_a_row_gone_from_above_sends_no_focus_event(app):
         assert heard, "selecting a row should have been heard"
         heard.clear()
         delete_rows(listbox, [0, 5])
-        deliver()
-        assert heard == []
-        assert listbox.GetStringSelection() == "Row 3"
         assert listbox.GetSelection() == list_box_caret(handle) == 2
+        select_row(listbox, 2)  # as every list does after its writes, in the same handler
+        deliver()
+        assert listbox.GetStringSelection() == "Row 3"
+        assert heard == [(0x8005, 3)]
+        heard.clear()
         # Down, as a key press arrives: the next row, and its focus event,
         # though it has the number yours had.
         user32.PostMessageW(wintypes.HWND(handle), 0x0100, 0x28, 0x01500001)
@@ -1197,3 +1458,25 @@ def test_a_chat_gone_from_above_leaves_the_focus_on_your_row(frame, env, on):
 
 def test_text_used_in_the_list():
     assert express_text.REPLY_NOTE == "Press R to reply to the chat you're on."
+
+
+def test_filter_sessions_lands_on_the_first_chat_not_express(frame, monkeypatch):
+    """After OK, the first chat the filter shows, not Express's row above it
+    (#548 review)."""
+    turn_on(frame)
+
+    class Chooses:
+        def __init__(self, *a, apply=None, **k):
+            self._apply = apply
+
+        def ShowModal(self):
+            self._apply(self.result)  # OK applies it before the dialog closes
+            return wx.ID_OK
+
+        def Destroy(self):
+            pass
+        result = sf.DEFAULT.with_cleared(sf.STATUS, {"idle"})
+    monkeypatch.setattr("thechatplace.ui.main_frame.SessionFilterDialog", Chooses)
+    frame.on_filter_sessions()
+    assert frame._list_keys[0] == EXPRESS_KEY
+    assert frame.session_list.GetSelection() == 1

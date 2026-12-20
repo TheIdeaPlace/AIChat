@@ -152,21 +152,29 @@ MENU_BAR: Tuple[Menu, ...] = (
             # Agent, instructions, output style and more folders (#468).
             Command("chat_options", "Chat &Options..."),
         )),
-        Command("other_machines", "Other &Machines...", "Ctrl+Shift+M"),
     )),
     # Moving around, what the list shows, and reading (#575).
     Menu("&View", (
         Command("go_to_sessions", "Go to &Sessions", "Ctrl+1"),
         Command("go_to_messages", "Go to &Messages", "Ctrl+2"),
         Command("go_to_reply", "Go to &Reply", "Ctrl+3"),
+        # To Express, and back to where you were (#824).
+        Command("go_to_express", "&Go to Express", "Ctrl+4"),
         Command("go_to_status_bar", "Go to Status &Bar", "Ctrl+9"),
         SEPARATOR,
         # Radio items: a screen reader says which order is checked.
         Menu("S&ort Sessions", id="sort_sessions"),
-        # Which sessions to list (#32): radio items, groups at the end (#31).
-        Menu("S&how Sessions", id="show_sessions"),
+        # Which sessions to list (#548): a filter of several categories that
+        # combine, in place of #32's views, of which only one could be chosen.
+        # A submenu, so Alt+V, H still leads there.
+        Menu("S&how Sessions", (
+            Command("filter_sessions", "&Filter Sessions...", "Ctrl+Shift+V"),
+            Command("clear_filter", "&Clear Filter"),
+        )),
         # What each row says, and in what order (#134).
         Command("session_list_columns", "Session List &Columns..."),
+        # The same for the messages list (#845): who, the message, cost and time.
+        Command("message_list_columns", "Message List Col&umns..."),
         # A row at the top of the list with what every chat is doing (#737).
         Command("express_toggle", "E&xpress", check=True),
         # Express's own order, apart from the session list's: radio items.

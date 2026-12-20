@@ -78,6 +78,25 @@
    "selection": 0
   },
   {
+   "class": "Button",
+   "name": "button",
+   "label": "&Add",
+   "rect": [
+    8,
+    369,
+    75,
+    23
+   ],
+   "best": [
+    75,
+    23
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
    "class": "StaticText",
    "name": "staticText",
    "label": "&Shown columns, in the order they're read:",
@@ -117,6 +136,8 @@
    "items": [
     "Title",
     "Provider (Claude, Codex or Copilot)",
+    "Charged to (subscription, plan or API credits)",
+    "Cost (what a chat on API credits has spent)",
     "Folder",
     "Status (needs you, working or idle)",
     "New reply",
@@ -124,29 +145,9 @@
     "Kind (desktop app, Cowork, terminal or The Chat Place)",
     "Remote Control",
     "Archived",
-    "Hidden",
-    "Groups"
+    "Hidden"
    ],
    "selection": 0
-  },
-  {
-   "class": "Button",
-   "name": "button",
-   "label": "&Add",
-   "rect": [
-    8,
-    369,
-    75,
-    23
-   ],
-   "best": [
-    75,
-    23
-   ],
-   "depth": 0,
-   "parent": -1,
-   "enabled": true,
-   "problems": []
   },
   {
    "class": "Button",
