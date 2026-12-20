@@ -879,7 +879,7 @@ class CodexChats(SoundHost, CodexExtras):
                 self._say_or_hold_read_back(key, announce.sent_text(record.title, text,
                     self.speech.announce, self.speech.announce_own, api=True), True, True)
         sendable, saved = text, None
-        refused = []  # refused before anything went: its file can go (#625)
+        not_sent = []  # refused before anything went: its file can go (#625)
         self._codex_send_pending[key] = self._codex_send_pending.get(key, 0) + 1
         def done(queued, error):
             remaining = self._codex_send_pending[key] - 1
@@ -887,7 +887,7 @@ class CodexChats(SoundHost, CodexExtras):
                 self._codex_send_pending[key] = remaining
             else:
                 del self._codex_send_pending[key]
-            if saved and error and refused:
+            if saved and error and not_sent:
                 self._drop_long_message(key, saved)
             if error and not remaining:
                 # A Stop waiting for this send's turn: none is coming (#915).
@@ -900,7 +900,7 @@ class CodexChats(SoundHost, CodexExtras):
                 # error may have come after the message went, and sent again
                 # they'd go twice. Then the message comes back as it was sent,
                 # with its line for each file, so none goes unnamed.
-                if refused:
+                if not_sent:
                     note = self._give_back_refused(key, typed, attached, text)
                 else:
                     note = self._give_back_maybe_sent(key, text, attached)
@@ -937,7 +937,7 @@ class CodexChats(SoundHost, CodexExtras):
         # conversations and relays use this mixin on windows without rewinding.
         going_back = getattr(self, '_files_going_back_in', None)
         if going_back is not None and going_back(getattr(record, 'cwd', '')):
-            refused.append(True)  # nothing went: a refusal
+            not_sent.append(True)  # nothing went: a refusal
             done('Still putting files back in this folder. Send again in a moment.', True)
             return
         from ..providers.codex_input import prepend_context
@@ -950,7 +950,7 @@ class CodexChats(SoundHost, CodexExtras):
             sendable, saved = self._codex_sendable(record, prepend_context(
                 text, record.api_context if record.provider == "codex-api" else ""))
         except (ValueError, OSError) as error:
-            refused.append(True)  # couldn't be prepared: nothing went
+            not_sent.append(True)  # couldn't be prepared: nothing went
             done(str(error), True)
             return
 
@@ -961,7 +961,7 @@ class CodexChats(SoundHost, CodexExtras):
                 # Refusals before anything is sent (the chat needing reopening
                 # included); any other error may have reached Codex, so its
                 # file is kept (until close).
-                refused.append(True)
+                not_sent.append(True)
                 raise
         self._codex_work(send, done)
 
