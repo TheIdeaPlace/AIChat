@@ -6933,7 +6933,10 @@ def test_no_choice_starts_chosen_and_send_asks_for_one(frame, monkeypatch):
             assert not set(dialog._unanswered) & set(dialog.tab_stops())
         else:
             assert dialog._unanswered == []
-        assert set(dialog.answers().values()) == {""}
+        # The one-answer questions have none; Second's check boxes, left
+        # unchecked, are "None of these" (#943).
+        answers = dialog.answers()
+        assert [answers[q] for q in ("First?", "Third?", "Fourth?")] == ["", "", ""]
         asked = []
         monkeypatch.setattr(wx, "MessageBox", lambda text, *a, **k: asked.append(text))
         ended = []
@@ -7004,11 +7007,12 @@ def test_only_plain_arrows_on_a_radio_are_taken(frame, monkeypatch):
         dialog.Destroy()
 
 
-def test_gtk_arrows_move_through_a_question_with_none_chosen(frame, monkeypatch):
+def test_gtk_arrows_move_through_a_question_and_wrap(frame, monkeypatch):
     """#429: on Linux a question with none chosen holds its choice in a
-    hidden radio button, and GTK's Up from the first option stayed put.
-    With none chosen the dialog moves Up and Down itself, as on a Mac; once
-    one is chosen, GTK's own arrows go on as before."""
+    hidden radio button, and GTK's Up from the first option stayed put
+    (its arrows stop at a group's ends). The dialog moves the arrows itself,
+    as on a Mac, chosen or not, wrapping as Windows does and never to the
+    hidden button."""
     from thechatplace.ui.dialogs import QuestionDialog
     monkeypatch.setattr(wx, "Platform", "__WXGTK__")
     dialog = QuestionDialog(frame, "Probe", _Questions())
@@ -7039,8 +7043,12 @@ def test_gtk_arrows_move_through_a_question_with_none_chosen(frame, monkeypatch)
         assert not red.GetValue() and not blue.GetValue()
         none_chosen()
         assert not press(red, wx.WXK_DOWN) and blue.GetValue()
-        # Chosen now: GTK's own arrows, untouched.
-        assert press(blue, wx.WXK_UP) and blue.GetValue()
+        # Chosen now: the same keys, the same moves, wrapping at both ends
+        # (GTK's own stopped there).
+        assert not press(blue, wx.WXK_UP) and red.GetValue()
+        assert not press(red, wx.WXK_LEFT) and other.GetValue()
+        assert not press(other, wx.WXK_DOWN) and red.GetValue()
+        assert not press(red, wx.WXK_RIGHT) and blue.GetValue()
         # Modifiers, other controls and check boxes are left alone.
         none_chosen()
         for focus, key, shift in [(red, wx.WXK_UP, True), (other_text, wx.WXK_UP, False),

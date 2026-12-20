@@ -4501,9 +4501,11 @@ class QuestionDialog(wx.Dialog):
                     # chosen: the first came up chosen, Orca said so, and
                     # Send Answers sent it unchosen (#429). As wx does for
                     # wxRB_SINGLE, a hidden button in the group is chosen
-                    # instead. GTK passes over a hidden one, for the arrow
-                    # keys and for Tab into the group, and it isn't one of
-                    # ``controls``, so it's never an answer or a Tab stop.
+                    # instead. It isn't one of ``controls``, so it's never an
+                    # answer, a Tab stop or a place the arrow keys go
+                    # (_on_char_hook). GTK's own Tab won't enter a group whose
+                    # chosen button isn't the one it would focus, so it's the
+                    # dialog's Tab order (_tab_from) that reaches the options.
                     # Windows and the Mac start with none chosen and never
                     # get one.
                     unanswered = wx.RadioButton(parent_window, label=f"{header}: not answered")
@@ -4664,24 +4666,14 @@ class QuestionDialog(wx.Dialog):
         # On a Mac the arrow keys did nothing in a group of radio buttons,
         # and Tab treats the group as one stop, so only the first option
         # could be reached (#121). Windows moves through the group itself.
-        # On Linux GTK does too, except in a question with none chosen, where
-        # the chosen button is the hidden one (#429): Up from the first option
-        # stayed put there. With none chosen the arrows move here, as on a Mac.
-        step = RADIO_ARROW_STEPS.get(event.GetKeyCode())
-        if not (wx.Platform == "__WXMAC__"
-                or (wx.Platform == "__WXGTK__" and self._none_chosen_around(focus))):
-            step = None
+        # GTK's arrows stop at the ends of a group instead of wrapping (Up on
+        # the first option stayed put), so on Linux they move here too, the
+        # same whether or not an option is chosen yet (#429).
+        step = (RADIO_ARROW_STEPS.get(event.GetKeyCode())
+                if wx.Platform in ("__WXMAC__", "__WXGTK__") else None)
         if (step is None or event.HasAnyModifiers() or not isinstance(focus, wx.RadioButton)
                 or not self.move_in_radio_group(focus, step)):
             event.Skip()
-
-    def _none_chosen_around(self, focus) -> bool:
-        """True when ``focus`` is an option of a one-answer question none of
-        whose options is chosen (#429)."""
-        for kind, controls, _other_text in self._controls:
-            if kind == "single" and focus in controls:
-                return not any(c.GetValue() for c in controls)
-        return False
 
     def move_in_radio_group(self, radio, step: int) -> bool:
         """Choose and focus the option `step` places from `radio` in its

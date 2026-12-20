@@ -496,9 +496,10 @@ STEPS = [
     Step("Tab to the choices", ["Tab"], trigger="stand-in-boxes", after_trigger=True,
          expect=["Keep it as is", "not selected"], expect_nvda=["Keep it as is"],
          refuse=["your own answer"]),
-    # With none chosen, Up and Down move through the choices, never to the
-    # hidden radio button that holds "none chosen" on Linux (#429): Up from
-    # the first wraps to Other. Orca only, so Windows stays on the first.
+    # Up and Down move through the choices and wrap at the ends, as on
+    # Windows, never to the hidden radio button that holds "none chosen" on
+    # Linux (#429): Up from the first goes to Other, Down from Other back to
+    # the first. Orca only, so Windows stays on the first.
     Step("Up from the first choice, none chosen", ["Up"], expect=["Other"],
          refuse=["not answered"], nvda=False),
     Step("Down back to the first choice", ["Down"], expect=["Keep it as is"],
