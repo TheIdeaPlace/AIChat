@@ -4281,13 +4281,24 @@ def _empty_snapshot(frame):
     return dataclasses.replace(frame._snapshot, sessions=[])
 
 
+def _record_emptied(monkeypatch, told):
+    """The session list's "it's empty now" report (the list control's
+    ``report_empty``, #649): focus reported on the empty row of an empty
+    list, recorded as the list it was sent for."""
+    from thechatplace.ui import list_control
+
+    def notify(window, event, child):
+        if event == wx.ACC_EVENT_OBJECT_FOCUS and child == 1 and not window.GetCount():
+            told.append(window)
+    monkeypatch.setattr(list_control, "notify", notify)
+
+
 @msaa
 def test_the_session_list_emptying_under_you_says_no_sessions(frame, monkeypatch):
     # A refresh that takes the last session from the view while you're in the list: Windows
     # says nothing, so the screen reader is told focus is on the empty row (#649).
-    from thechatplace.ui import main_frame
     told = []
-    monkeypatch.setattr(main_frame, "announce_list_emptied", told.append)
+    _record_emptied(monkeypatch, told)
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
     frame._apply_snapshot(_empty_snapshot(frame), [], {}, False)
     assert frame.session_list.GetCount() == 0
@@ -4299,9 +4310,8 @@ def test_the_session_list_emptying_under_you_says_no_sessions(frame, monkeypatch
 
 @msaa
 def test_the_session_list_emptying_elsewhere_says_nothing(frame, monkeypatch):
-    from thechatplace.ui import main_frame
     told = []
-    monkeypatch.setattr(main_frame, "announce_list_emptied", told.append)
+    _record_emptied(monkeypatch, told)
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
     frame._apply_snapshot(_empty_snapshot(frame), [], {}, False)
     assert frame.session_list.GetCount() == 0
@@ -4317,9 +4327,8 @@ def test_the_session_list_emptying_elsewhere_says_nothing(frame, monkeypatch):
 
 @msaa
 def test_f5_emptying_the_list_leaves_it_to_the_count_it_says(frame, monkeypatch):
-    from thechatplace.ui import main_frame
     told = []
-    monkeypatch.setattr(main_frame, "announce_list_emptied", told.append)
+    _record_emptied(monkeypatch, told)
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
     frame._apply_snapshot(_empty_snapshot(frame), [], {}, True)
     assert frame.session_list.GetCount() == 0
@@ -4330,9 +4339,8 @@ def test_f5_emptying_the_list_leaves_it_to_the_count_it_says(frame, monkeypatch)
 def test_a_tool_hiding_the_last_session_under_you_says_no_sessions(frame, monkeypatch):
     # A session tool takes the row out at once and refreshes after, so the refresh finds the
     # list already empty (#649): it says so itself. Your own Hide says "Hid ..." instead.
-    from thechatplace.ui import main_frame
     told = []
-    monkeypatch.setattr(main_frame, "announce_list_emptied", told.append)
+    _record_emptied(monkeypatch, told)
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
     frame._set_session_search("Quiet one")
     assert frame.session_list.GetCount() == 1
@@ -4353,16 +4361,20 @@ def test_a_tool_hiding_the_last_session_under_you_says_no_sessions(frame, monkey
 
 
 @msaa
-def test_announce_list_emptied_reports_focus_on_the_empty_row(frame, monkeypatch):
-    from thechatplace.ui import a11y
+def test_the_emptied_report_goes_straight_to_windows(frame, monkeypatch):
+    """Through NotifyWinEvent, which reaches a screen reader's hook, not
+    wx.Accessible.NotifyEvent, which didn't on CI (#942)."""
+    from thechatplace import platform_paths
     sent = []
-    monkeypatch.setattr(wx.Accessible, "NotifyEvent",
-                        staticmethod(lambda *args: sent.append(args)))
-    a11y.announce_list_emptied(frame.session_list)
+    monkeypatch.setattr(platform_paths, "notify_win_event", lambda *args: sent.append(args))
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
+    frame._announce_if_list_emptied()
     assert sent == []  # it has rows: nothing to say
     frame._set_session_search("nothing matches this")
-    a11y.announce_list_emptied(frame.session_list)
-    assert sent == [(wx.ACC_EVENT_OBJECT_FOCUS, frame.session_list, wx.OBJID_CLIENT, 1)]
+    sent.clear()
+    frame._announce_if_list_emptied()
+    assert sent == [(wx.ACC_EVENT_OBJECT_FOCUS, frame.session_list.GetHandle(),
+                     wx.OBJID_CLIENT, 1)]
 
 
 def test_whole_message_setting_round_trips_and_is_in_settings(frame, tmp_path):

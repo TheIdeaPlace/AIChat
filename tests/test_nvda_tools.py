@@ -138,3 +138,16 @@ def test_it_refuses_to_run_outside_ci_without_here(monkeypatch):
     monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
     with pytest.raises(SystemExit, match="never on a PC someone is using"):
         nvda_speech.main(["check"])
+
+
+def test_once_fails_a_phrase_said_twice_or_not_at_all():
+    """``Step.once`` (#876): the session list's Alt+L reads the open chat's row
+    once; NVDA reading it twice (#933) fails the step, under Orca too."""
+    step = Step("Alt+L", ["alt+l"], once=["Visual probe"])
+    assert orca_speech.not_once(step, ["Session list", "Visual probe, needs you"]) == []
+    assert orca_speech.not_once(step, ["Visual probe", "Visual  probe"]) == [
+        "'Visual probe' said 2 times"]
+    assert orca_speech.not_once(step, ["Fix the flaky upload test"]) == [
+        "'Visual probe' said 0 times"]
+    alt_l = [s for s in orca_speech.STEPS if s.keys == ["alt+l"]]
+    assert alt_l and all(s.once == ["Visual probe"] for s in alt_l)

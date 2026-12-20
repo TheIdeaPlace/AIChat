@@ -195,8 +195,8 @@ def test_completion_preserves_other_selection_or_refocuses_unloaded_chat(
         frame, env, chat, monkeypatch, loaded, dropped):
     info, work = chat
     other = frame._snapshot.sessions[0]
-    frame.session_list.Set(['Deleted chat', 'Other chat'])
-    frame._list_keys = [info.key, other.key]
+    from thechatplace.list_model import Row
+    frame.session_rows.update([Row(info.key, 'Deleted chat'), Row(other.key, 'Other chat')])
     frame.session_list.SetSelection(0)
     monkeypatch.setattr(frame, 'refresh_sessions', lambda *a, **k: None)
     if dropped:

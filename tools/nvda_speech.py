@@ -488,6 +488,7 @@ def run_once(log: NvdaLog, run_steps: List[Step], record: bool, world: Path,
             reply = orca_speech.read_reply(world) if step.reply_is is not None else None
             missing = [] if record else [e for e in expect if not found(e, spoken)]
             said_wrong = [] if record else [r for r in refuse if found(r, spoken)]
+            said_wrong += [] if record else orca_speech.not_once(step, spoken)
             reply_ok = record or step.reply_is is None or reply == step.reply_is
             twice = doubled(spoken)
             in_front = foreground_pid() == pid

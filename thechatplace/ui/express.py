@@ -205,10 +205,7 @@ class ExpressView:
 
     def _express_select_row(self, key: Optional[str]):
         """The session list on ``key``'s row, if it has one and isn't there."""
-        if key in self._list_keys:
-            row = self._list_keys.index(key)
-            if self.session_list.GetSelection() != row:
-                self.session_list.SetSelection(row)
+        self._select_session_row(key)
 
     def _express_close(self, show_nothing=False, hide_note=True):
         """Express leaves the messages list: a chat is being opened, or
@@ -298,9 +295,7 @@ class ExpressView:
 
     def _express_here(self, focus) -> _Place:
         """Where you are, before Express takes the chat's place."""
-        index = self.session_list.GetSelection()
-        place = _Place(focus, self._list_keys[index]
-                       if 0 <= index < len(self._list_keys) else None)
+        place = _Place(focus, self._session_row_key())
         if self._open is not None:
             # A copy: the window changes its own in place.
             place.chat = replace(self._open, hidden=self._open.key in self.hidden)

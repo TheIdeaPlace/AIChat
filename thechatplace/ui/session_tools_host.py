@@ -149,17 +149,9 @@ class SessionToolsHost:
         if info.key in self._list_keys:
             # The list's description without it (#548).
             self._describe_before_removing(info.key)
-            index = self.session_list.GetSelection()
-            selected = (self._list_keys[index]
-                        if 0 <= index < len(self._list_keys) else None)
-            gone = self._list_keys.index(info.key)
-            self.session_list.Delete(gone)
-            del self._list_keys[gone]
-            if self._list_keys:
-                if selected is not None and selected != info.key:
-                    self.session_list.SetSelection(self._list_keys.index(selected))
-                elif selected is not None:
-                    self.session_list.SetSelection(min(gone, len(self._list_keys) - 1))
+            # You stay on your row; if it was this one, on the row that takes
+            # its place (the list control, #876).
+            self._remove_session_row(info.key)
             self._announce_if_list_emptied()  # it took the last one, under you (#649)
         self.refresh_sessions()
         self._status(f"Hid {info.title}, archived by a session tool. Session, Bring Back "

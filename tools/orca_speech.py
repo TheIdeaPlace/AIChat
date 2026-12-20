@@ -133,6 +133,10 @@ class Step:
     #: app (the "reply-text" trigger): typing landing there proves the focus
     #: was there, which speech alone doesn't.
     reply_is: Optional[str] = None
+    #: Each must be said exactly once in the step, not twice and not never:
+    #: a row read once as the focus lands on it (the session list's Alt+L,
+    #: #876, where NVDA read it twice before the list control, #933).
+    once: List[str] = field(default_factory=list)
     #: The issue that explains something said twice in a row in this step,
     #: under NVDA; anywhere else that fails the step (tools/nvda_speech.py).
     doubles_ok: str = ""
@@ -288,18 +292,21 @@ STEPS = [
     Step("Alt+Y, Your message again", ["alt+y"], expect=["Your message"],
          refuse=["scroll pane"]),
     Step("Alt+L from the message box, the session list", ["alt+l"], expect=["Visual probe"],
-         refuse=["scroll pane"]),
+         refuse=["scroll pane"], once=["Visual probe"]),
     # On the open chat's row, whatever row you'd gone to (#830): from within
     # the list, and from the message box. The arrow keys go on from that row.
+    # Read once, with no other row read on the way (the list control's
+    # focus_on, #876; #933 had NVDA read it twice, or the old row first).
     Step("Up, another chat's row", ["Up"], expect=["Fix the flaky upload test"]),
     Step("Alt+L in the list, the open chat's row", ["alt+l"], expect=["Visual probe"],
-         refuse=["Fix the flaky upload test", "scroll pane"]),
+         refuse=["Fix the flaky upload test", "scroll pane"], once=["Visual probe"]),
     Step("Up again", ["Up"], expect=["Fix the flaky upload test"]),
     Step("Your message, from another chat's row", ["ctrl+3"], expect=["Your message"]),
     Step("Alt+L from the message box, the open chat's row", ["alt+l"], expect=["Visual probe"],
-         refuse=["Fix the flaky upload test", "scroll pane"]),
+         refuse=["Fix the flaky upload test", "scroll pane"], once=["Visual probe"]),
     Step("Up from the open chat's row", ["Up"], expect=["Fix the flaky upload test"]),
-    Step("Alt+L, the open chat's row once more", ["alt+l"], expect=["Visual probe"]),
+    Step("Alt+L, the open chat's row once more", ["alt+l"], expect=["Visual probe"],
+         refuse=["Fix the flaky upload test"], once=["Visual probe"]),
     # The window's access keys from the status bar (#795, #870): they did
     # nothing there on Windows. Orca reads the status bar's text there: the
     # last message, which is still the columns' from the steps above.
@@ -313,7 +320,7 @@ STEPS = [
     Step("the status bar once more", ["ctrl+9"], expect=["Message list columns saved"],
          refuse=["Your message"]),
     Step("Alt+L from the status bar, the open chat's row", ["alt+l"], expect=["Visual probe"],
-         refuse=["Fix the flaky upload test", "scroll pane"]),
+         refuse=["Fix the flaky upload test", "scroll pane"], once=["Visual probe"]),
     # Show tool activity changes in place, as Ctrl+T does (#812): the check
     # box isn't focused, and the arrow keys still move in the messages.
     Step("back in the messages for Alt+A", ["ctrl+2"], expect=["Messages in Visual probe"]),
@@ -1680,6 +1687,19 @@ def press(keys: List[str]) -> None:
 
 # -- the check ------------------------------------------------------------------------------
 
+def said_count(needle: str, spoken: List[str]) -> int:
+    """How many times ``needle`` was said in ``spoken`` (whitespace collapsed,
+    case ignored), for ``Step.once``."""
+    text = " ".join(" ".join(spoken).split()).casefold()
+    return text.count(" ".join(needle.split()).casefold())
+
+
+def not_once(step: "Step", spoken: List[str]) -> List[str]:
+    """``step.once``'s phrases not said exactly once, each with its count."""
+    return [f"{phrase!r} said {said_count(phrase, spoken)} times"
+            for phrase in step.once if said_count(phrase, spoken) != 1]
+
+
 def _found(needle: str, spoken: List[str]) -> bool:
     # Whitespace collapsed: a wrapped paragraph's label (WrappingText) has
     # line breaks wherever the font put them, which mustn't split a phrase.
@@ -1726,6 +1746,7 @@ def run_steps(log: OrcaLog, steps: List[Step], version: tuple, record: bool,
         said = [s for s in spoken if s.casefold().rstrip(".") not in _KEY_ECHO]
         missing = [] if record else [e for e in expect if not _found(e, said)]
         refused = [] if record else [r for r in step.refuse if _found(r, said)]
+        refused += [] if record else not_once(step, said)
         reply_ok = record or step.reply_is is None or reply == step.reply_is
         results.append({"step": step.name, "keys": step.keys, "spoken": said, "heard": spoken,
                          "missing": missing, "refused": refused,

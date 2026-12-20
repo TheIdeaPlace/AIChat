@@ -191,6 +191,10 @@ class _ListBox:
         if not self.rows:
             return None
         if IS_WINDOWS:
+            if self.selected_index() is None:
+                # Nothing selected (the list does that only when told): no
+                # row is yours, whatever the caret's index says.
+                return None
             caret = platform_paths.list_box_caret(self.window.GetHandle())
             return caret if caret is not None and 0 <= caret < len(self.rows) else None
         return self.selected_index()
@@ -463,6 +467,48 @@ class AccessibleList:
         if not self.has_focus():
             self.window.SetFocus()
 
+    def focus_on(self, key: Hashable) -> None:
+        """Keyboard focus into the list on ``key``'s row, read once (the
+        session list's Alt+L, #830, #876). ``key`` None, or not in the list:
+        the row you're on.
+
+        On Windows the focus goes in first and the row is selected after, in
+        the same call. A Windows list box reports focus on a row it selects
+        even while it doesn't have the focus, and a screen reader handles that
+        report late, once the list has the focus, then reads the row again
+        for the list's own focus report (#933: NVDA read it twice every time).
+        Focused first, the list's report and the selection's come together,
+        and accFocus answers the row the selection lands on. Elsewhere the row
+        is selected first: GTK's cursor with it, so Orca never reads the old
+        row with the focus already in the list (#830), and a Mac has no such
+        report."""
+        if not self._live():
+            return
+        index = self.index_of(key) if key is not None else None
+        if index is None or key == self.focused_key:
+            self.focus()
+            return
+        if self.has_focus():
+            self.update(self._wanted, Landing.on(key))
+            return
+        if IS_WINDOWS:
+            self.window.SetFocus()
+            self.update(self._wanted, Landing.on(key))
+            return
+        if gtk_a11y.IS_LINUX:
+            gtk_a11y.set_list_cursor(self.window, index)
+        self.update(self._wanted, Landing.on(key))
+        self.focus()
+
+    def report_empty(self) -> None:
+        """The list, focused, has just lost its last row: focus reported on
+        Windows' empty row, which answers as the list's empty text (#649).
+        Windows' list box says nothing when it empties, and a screen reader
+        stays on the row that went. Sent through ``NotifyWinEvent``, which
+        reaches a screen reader's hook (#942). Nothing on a Mac or Linux."""
+        if self._live() and not self._backing.rows and self.has_focus():
+            notify(self.window, wx.ACC_EVENT_OBJECT_FOCUS, 1)
+
     # -- what it shows -------------------------------------------------------------
 
     @property
@@ -714,6 +760,23 @@ class AccessibleList:
                 # now, not at the next tick (JAWS read the chat that went in the
                 # ~50 ms before it, bld02's step 14).
                 self._tick(None)
+            elif self._live():
+                self.write_held()
+
+    def menu_choice(self, menu: wx.Menu, position=wx.DefaultPosition) -> int:
+        """A context menu over the list whose choice the caller runs itself
+        once it has closed (``GetPopupMenuSelectionFromUser``): the chosen id,
+        or wx.ID_NONE. Under ``Policy.menus`` the row you're on as it opens
+        stays ``command_key`` while the caller runs the command (#826): the
+        capture ends at the list's next timer tick, which comes after it."""
+        if self.policy.menus:
+            self.target.popup(True, self.focused_key, platform_paths.in_menu_mode())
+            self._start_ticking()
+        try:
+            return self.window.GetPopupMenuSelectionFromUser(menu, position)
+        finally:
+            if self.policy.menus and self._live():
+                self.target.popup(False)
             elif self._live():
                 self.write_held()
 

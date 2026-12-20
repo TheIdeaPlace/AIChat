@@ -117,9 +117,11 @@ from ..updater import (AVAILABLE, FAILED, CheckResult, UpdateService, installed_
 from . import clipboard, gtk_a11y, mac_a11y
 from .sizes import dialog_size, dip
 from .typing_box import TypingBox
-from .a11y import (announce_list_emptied, delete_rows, refresh_list_item, select_row,
-                   set_accessible_name, set_empty_list_text, set_list_description, set_list_state,
+from .a11y import (refresh_list_item, select_row,
+                   set_accessible_name, set_list_description, set_list_state,
                    set_list_items_accessible, set_row_text, set_voiceover_menu)
+from ..list_model import Landing, ListState, Row
+from .list_control import AccessibleList, Policy
 from .notify import Notifier
 from .statusbar import StatusParts
 from .codex_chats import CodexChats
@@ -474,7 +476,6 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._snapshot_busy = False
         self._previous_states: Dict[str, str] = {}
         self._first_snapshot = True
-        self._list_keys: List[str] = []
         #: What each row was last written from, apart from its age and last
         #: message, and that last message: so a refresh can tell when the
         #: row under the reader changed only in those (#146).
@@ -962,16 +963,22 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         left = wx.BoxSizer(wx.VERTICAL)
         self.sessions_label = wx.StaticText(root, label="Session &list:")
         left.Add(self.sessions_label, 0, wx.LEFT | wx.TOP, 8)
-        self.session_list = wx.ListBox(root, style=wx.LB_SINGLE, name="Session list")
+        # On the one list control (#876): rows by session key, the row you're
+        # on kept through every refresh, a change to it held while you're on
+        # it unless it should be heard (_write_session_rows), and a menu's
+        # command acting on the chat you were on as it opened (#826). Named
+        # by its label; what the filter shows is its description (#548).
+        # Enter is left to the window's keys (on_open_session), as before.
+        self.session_rows = AccessibleList(
+            root, ListState("Session list", empty_text="No sessions"), Policy(menus=True))
+        #: The list box itself.
+        self.session_list = self.session_rows.window
         # A list box's best width is its longest row, and the sizer won't go
         # below it. On a Mac, real session titles made the session list take
         # nearly the whole window and squeezed the reply box to one point
         # wide, so VoiceOver read one letter per line. Fixed minimums let the
         # lists share the width by proportion instead.
         self.session_list.SetMinSize(dip(self, LIST_MIN_WIDTH))
-        set_accessible_name(self.session_list, "Session list")
-        # Read as "No sessions", not "unknown", when nothing is listed (#621).
-        set_empty_list_text(self.session_list, "No sessions")
         left.Add(self.session_list, 1, wx.EXPAND | wx.ALL, 8)
         self.session_list.Bind(wx.EVT_LISTBOX_DCLICK, self.on_open_session)
         self.session_list.Bind(wx.EVT_SET_FOCUS, self._express_session_list_focused)
@@ -1019,10 +1026,6 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         #: The status bar part that had the focus when the window last lost
         #: it, to go back to when it's active again (_on_activate).
         self._status_focus = None
-        #: Alt+L's focus still to come on Windows (_focus_open_row), and the
-        #: letter that asked for it.
-        self._alt_l_pending = None
-        self._alt_l_letter = None
         for listing in (self.session_list, self.chat_list):
             listing.Bind(wx.EVT_KEY_UP, self._on_list_key_up)
 
@@ -1245,8 +1248,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             # first in the list's order, and said (#548).
             self._show_in_list(sort_sessions(waiting, self.speech.session_order)[0])
             key = next((k for k in self._list_keys if k in {s.key for s in waiting}), None)
-        if key is not None:
-            self.session_list.SetSelection(self._list_keys.index(key))
+        self._select_session_row(key)
         self.focus_sessions()
 
     def _say(self, text: Optional[str], force: bool = False, interrupt: bool = True,
@@ -1339,10 +1341,38 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return self._express_selected()
         if self._open is not None and wx.Window.FindFocus() is not self.session_list:
             return self._current_info(self._open.key) or self._open
-        index = self.session_list.GetSelection()
-        if index == wx.NOT_FOUND or index >= len(self._list_keys):
-            return None
-        return self._current_info(self._list_keys[index])
+        # The chat you were on as a menu opened, while its command runs, even
+        # if a refresh has moved the rows since (#826); else the row you're on.
+        key = self.session_rows.command_key()
+        return self._current_info(key) if key is not None else None
+
+    @property
+    def _list_keys(self) -> List[str]:
+        """The session list's keys, in its order (Express's row first when
+        it's on): the list control's rows (#876)."""
+        rows = getattr(self, "session_rows", None)
+        return [row.key for row in rows.shown_rows()] if rows is not None else []
+
+    def _session_row_key(self) -> Optional[str]:
+        """The key of the session list's row you're on: Windows' caret, which
+        a screen reader reads, else the selection."""
+        return self.session_rows.focused_key
+
+    def _select_session_row(self, key: Optional[str]) -> None:
+        """The session list on ``key``'s row, if it has one and isn't on it
+        already: one focus report if the list has the focus, none if it's on
+        the row already (#822)."""
+        if key is not None and key != self.session_rows.focused_key and (
+                self.session_rows.index_of(key) is not None):
+            self.session_rows.update(self.session_rows.rows, Landing.on(key))
+
+    def _remove_session_row(self, key: str) -> None:
+        """Row ``key`` out of the session list now, not at the next read: you
+        stay on your row, or if it was yours, on the one that takes its place
+        (the next, else the one before), read once (#822, #634)."""
+        rows = self.session_rows.rows
+        if any(row.key == key for row in rows):
+            self.session_rows.update([row for row in rows if row.key != key])
 
     def _current_info(self, key: str) -> Optional[SessionInfo]:
         for info in self._snapshot.sessions:
@@ -1541,26 +1571,28 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             # A session leaving the view (it stopped needing you) stays while
             # you're on it, so the row under you doesn't change; F5 or leaving
             # the list puts the view right.
-            index = self.session_list.GetSelection()
-            if 0 <= index < len(self._list_keys):
-                selected = self._list_keys[index]
-                if selected not in {s.key for s in shown}:
-                    shown += [s for s in snap.sessions if s.key == selected]
-        if self._a_menu_is_open() and not self._menu_hold_too_long():
-            # Not while a menu is open over the lists (#826): a chat hidden or
-            # deleted elsewhere would take the selection to its neighbour, and
-            # the command chosen (Hide, Rename, Delete) would act on that one.
-            # The lists are brought up to date once the menu closes.
+            selected = self._session_row_key()
+            if selected is not None and selected not in {s.key for s in shown}:
+                shown += [s for s in snap.sessions if s.key == selected]
+        # The session list changes live under a menu, as Windows' own list
+        # box does: its commands act on the chat you were on as the menu
+        # opened (the list control's command_key, #826, #876). Express, not
+        # on the list control yet, still holds still while a menu is open
+        # over the lists, and is brought up to date once it closes.
+        hold_express = (self._express_open and self._a_menu_is_open()
+                        and not self._menu_hold_too_long())
+        if hold_express:
             held = self._lists_held_for_menu or (False, False)
             if self._lists_held_for_menu is None:
                 self._lists_held_since = time.monotonic()
             self._lists_held_for_menu = (held[0] or force, held[1] or resort)
         else:
             self._lists_held_for_menu = None  # written now: nothing owed
-            had_rows = self.session_list.GetCount() > 0
-            self._update_session_list(shown, keep_order=keep_order, let_go=force)
-            if had_rows and not force:  # F5 says how many sessions there are itself
-                self._announce_if_list_emptied()
+        had_rows = self.session_list.GetCount() > 0
+        self._update_session_list(shown, keep_order=keep_order, let_go=force,
+                                  express=not hold_express)
+        if had_rows and not force:  # F5 says how many sessions there are itself
+            self._announce_if_list_emptied()
 
         if not first and self._open is not None and not (
                 self._runtime_announces(self._open)) and any(
@@ -1640,11 +1672,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._run_pending_refresh()
 
     def _update_session_list(self, sessions: List[SessionInfo], keep_order: bool = False,
-                             rewrite: bool = False, let_go: bool = False):
+                             rewrite: bool = False, let_go: bool = False,
+                             express: bool = True):
         """The rows for ``sessions``, with Express's first when it's on
         (#737), whatever the sort, view or filter; and Express's own list,
         if it's open, from the same sessions (``let_go``: F5 or Refresh,
-        ``_express_shown``).
+        ``_express_shown``). ``express`` False: Express waits (a menu is open
+        over the lists, #826).
 
         The list's description, what the filter shows, is set with the rows
         (#548)."""
@@ -1656,33 +1690,33 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             # the end with the new ones.
             keep_order = False
         self._write_session_rows(rows, keep_order=keep_order, rewrite=rewrite)
-        if self._express_open:
+        if self._express_open and express:
             self._express_fill(let_go=let_go)
 
     def _write_session_rows(self, sessions: List[SessionInfo], keep_order: bool = False,
                             rewrite: bool = False):
-        """Rewrite only what changed, keeping the selection on the same session.
+        """The session list's rows, given whole to the list control (#876),
+        which writes only what changed and keeps you on the same session.
 
         With ``keep_order`` the rows stay where they are (new sessions are
         added at the end, vanished ones removed), so a refresh never moves the
         row under the reader. The proper order comes back on F5, on returning
         from a session, or on a refresh while the list doesn't have focus.
 
-        ``rewrite`` rewrites the selected row even when only its age differs:
-        the columns changed (#134), so moving or removing Last activity isn't
-        a clock tick.
-
-        The selected row isn't rewritten for a clock tick, nor for a new last
-        message (#146) while its session is working: rewriting it makes a
-        screen reader read it again, and Claude can write several messages a
-        turn. A change of status rewrites it, as before, bringing the last
-        message with it; so does a new last message in a session that isn't
-        working (its turn ended between two refreshes).
+        The row you're on, changed only in its clock (its age, when it
+        started) or in a new last message while its chat is working (#146),
+        is quiet: the list holds it as it was while you're on it, so it isn't
+        read again, and Claude can write several messages a turn. A change of
+        status is heard (announced, once), bringing the last message with it;
+        so is a new last message in a chat that isn't working (its turn ended
+        between two refreshes), and any change after the columns changed
+        (``rewrite``, #134: moving or removing Last activity isn't a clock
+        tick).
         """
         now = int(time.time() * 1000)
         by_key = {s.key: s for s in sessions}
         fields = self.speech.session_fields
-        # Columns a clock moves: a row isn't rewritten (and read again) for them.
+        # Columns a clock moves: a row isn't read again for them.
         steady_fields = [f for f in fields
                          if f not in (FIELD_ACTIVITY, FIELD_STARTED, FIELD_LAST_MESSAGE)]
 
@@ -1690,97 +1724,38 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             message = info.last_message if FIELD_LAST_MESSAGE in fields else ""
             return info.list_line(now, steady_fields), message
 
-        def quiet(key: str) -> bool:
-            """Leave the selected row as it is: only quiet parts changed."""
-            if rewrite or key != selected_key:
-                return False
-            before = self._row_basis.get(key)
-            if before is None:
-                return False  # not known what it was written from: write it
-            steady, message = basis(by_key[key])
-            return before[0] == steady and (before[1] == message
-                                            or by_key[key].state == WORKING)
-
-        def wrote(key: str):
-            self._row_basis[key] = basis(by_key[key])
-        index = self.session_list.GetSelection()
-        selected_key = (self._list_keys[index]
-                        if index != wx.NOT_FOUND and index < len(self._list_keys) else None)
-
         if keep_order:
-            keys = [k for k in self._list_keys if k in by_key]
-            keys += [s.key for s in sessions if s.key not in set(self._list_keys)]
+            listed = self._list_keys
+            keys = [k for k in listed if k in by_key]
+            keys += [s.key for s in sessions if s.key not in set(listed)]
         else:
             keys = [s.key for s in sessions]
-        lines = [by_key[k].list_line(now, fields) for k in keys]
-        self._row_basis = {k: v for k, v in self._row_basis.items() if k in by_key}
-
-        if keys == self._list_keys:
-            for i, line in enumerate(lines):
-                if self.session_list.GetString(i) == line:
-                    wrote(keys[i])
-                    continue
-                if quiet(keys[i]):
-                    continue  # don't make the reader re-read for a clock tick
-                set_row_text(self.session_list, i, line)
-                wrote(keys[i])
-            self._sync_no_session_line()  # the first, empty, list lands here
-            return
-
-        if keep_order:
-            # Vanished rows out, then the rest updated and new ones appended.
-            # Out by delete_rows, as in Express: a row going from above yours
-            # leaves Windows' caret on yours, not on a neighbour that Enter
-            # wouldn't act on, and select_row below reports your row's new
-            # place once (#822).
-            delete_rows(self.session_list, [i for i, key in enumerate(self._list_keys)
-                                            if key not in by_key])
-            kept = [k for k in self._list_keys if k in by_key]
-            for i, key in enumerate(kept):
-                line = lines[i]
-                if self.session_list.GetString(i) == line:
-                    wrote(key)
-                elif not quiet(key):
-                    set_row_text(self.session_list, i, line)
-                    wrote(key)
-            if len(keys) > len(kept):
-                self.session_list.Append(lines[len(kept):])
-                for key in keys[len(kept):]:
-                    wrote(key)
-            self._list_keys = keys
-            self._sync_no_session_line()
-            # select_row: selected, with the caret on it, and nothing done
-            # (nothing read again) if both are already (#822).
-            if selected_key in keys:
-                select_row(self.session_list, keys.index(selected_key))
-            elif keys:
-                select_row(self.session_list, self._list_keys_before_delete(index, len(keys)))
-            return
-
-        self.session_list.Set(lines)
-        self._list_keys = keys
+        here = self._session_row_key()
+        announce = set()
+        written: Dict[str, Tuple[str, str]] = {}
         for key in keys:
-            wrote(key)
-        self._sync_no_session_line()
-        if not lines:
-            return
-        if selected_key in keys:
-            self.session_list.SetSelection(keys.index(selected_key))
-        else:
-            self.session_list.SetSelection(min(max(index, 0), len(keys) - 1))
+            now_basis = basis(by_key[key])
+            before = self._row_basis.get(key)
+            if key == here and not rewrite and before is not None and (
+                    before[0] == now_basis[0]
+                    and (before[1] == now_basis[1] or by_key[key].state == WORKING)):
+                # Quiet: what it was last heard from is kept, so its turn
+                # ending brings the new last message with it.
+                written[key] = before
+                continue
+            if key == here:
+                announce.add(key)
+            written[key] = now_basis
+        self._row_basis = written
+        self.session_rows.update([Row(key, by_key[key].list_line(now, fields)) for key in keys],
+                                 announce=announce)
+        self._sync_no_session_line()  # the first, empty, list lands here too
 
     def _announce_if_list_emptied(self):
-        """Call after the session list may have lost its last row: if it's now empty and has
-        focus, tell the screen reader, which otherwise stays on the row that had gone; Windows
-        says nothing when a list box empties (#649)."""
-        if not self.session_list.GetCount() and wx.Window.FindFocus() is self.session_list:
-            announce_list_emptied(self.session_list)
-
-    @staticmethod
-    def _list_keys_before_delete(index: int, count: int) -> int:
-        """Where the selection goes when its row vanished: the row that took
-        its place, or the new last row."""
-        return min(max(index, 0), count - 1)
+        """Call after the session list may have lost its last row: if it's now
+        empty and has focus, it says so; Windows says nothing when a list box
+        empties, and the screen reader stayed on the row that had gone (#649)."""
+        self.session_rows.report_empty()
 
     def on_hide(self):
         """Session, Hide Session (Delete): out of the list, into View, Show
@@ -2099,42 +2074,28 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if self._open is not None and self._open.key == info.key:
             self.unload_session()
             refocus = True
-        index = self._list_keys.index(info.key) if info.key in self._list_keys else -1
-        if index >= 0:
+        if info.key in self._list_keys:
             self._describe_before_removing(info.key, deleted=deleted)
-            selected = self.session_list.GetSelection()
-            # delete_rows: a row going from above yours leaves Windows' caret
-            # on yours, not on the row below it (#822).
-            delete_rows(self.session_list, [index])
-            del self._list_keys[index]
-            # The selected row stays selected, set again explicitly: Windows
-            # moves the selection up with the rows after a deletion, but GTK
-            # and macOS drop it (#634). The deleted row's own selection goes
-            # to its neighbour, which moves into its place.
-            if self._list_keys and selected != wx.NOT_FOUND:
-                target = (min(index, len(self._list_keys) - 1) if selected == index
-                          else selected - 1 if selected > index else selected)
-                # select_row does nothing when the row and Windows' caret are
-                # both there already: selecting it again can make a screen
-                # reader say it twice.
-                select_row(self.session_list, target)
+            # The list control keeps you on your row, Windows' caret too, when
+            # a row goes above it (#822), and keeps the selection on GTK and a
+            # Mac (#634); if it was yours, its neighbour moves into its place.
+            self._remove_session_row(info.key)
             # Emptied by your own Hide or Delete: no focus event here (#649). What the command
             # says ("Hid ...") is the announcement, and in the test VM NVDA dropped the event's
             # "No sessions" behind it anyway; NVDA+Tab reads "No sessions" either way.
         if refocus:
             # Its messages and reply box are gone: don't leave focus on them.
-            self.session_list.SetFocus()
+            self.session_rows.focus()
         self.refresh_sessions()
 
     # ----------------------------------------------------------- session view
 
     def on_open_session(self, _event=None):
-        index = self.session_list.GetSelection()
-        if 0 <= index < len(self._list_keys) and self._list_keys[index] == EXPRESS_KEY:
+        key = self.session_rows.command_key()
+        if key == EXPRESS_KEY:
             self.open_express()  # #737
             return
-        info = (self._current_info(self._list_keys[index])
-                if index != wx.NOT_FOUND and index < len(self._list_keys) else None)
+        info = self._current_info(key) if key is not None else None
         if info is None:
             self._feedback("No session selected.")
             return
@@ -2262,10 +2223,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         else:  # it names the messages list, which land does in its turn
             self._name_reply_box(self._is_api_chat(info))
         self._update_send_state()
-        if land is None and info.key in self._list_keys:  # else land's to choose
-            row = self._list_keys.index(info.key)
-            if self.session_list.GetSelection() != row:
-                self.session_list.SetSelection(row)
+        if land is None:  # else land's to choose
+            self._select_session_row(info.key)
         self._show_attachments()
         # Put back quietly: the sound was for its coming (#709 review).
         self._place_suggestion(sound=False)
@@ -2351,7 +2310,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
     def focus_sessions(self):
         """Back to the sessions list, still on the same session."""
         self._save_draft()
-        self.session_list.SetFocus()
+        self.session_rows.focus()
 
     def focus_messages(self):
         self.chat_list.SetFocus()
@@ -4272,8 +4231,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
     def _on_session_menu(self, event=None):
         """Right-click, the Applications key or Shift+F10 in the session list.
         The choice runs once the menu has closed and focus is back on the
-        list, so the command means the highlighted session, not the loaded
-        one (see _selected_session)."""
+        list, so the command means the session you were on as the menu
+        opened, not the loaded one (see _selected_session), even if a refresh
+        moved the rows meanwhile (#826)."""
         if self._closing:
             return
         position = event.GetPosition() if event is not None else wx.DefaultPosition
@@ -4291,9 +4251,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             menu.Destroy()
             self._feedback("No session selected.")
             return
-        self._popups_open += 1  # the lists hold still while it's open (#826)
+        # Express holds still while it's open (#826). The session list's rows
+        # change live, and the command acts on the chat you were on as it
+        # opened (menu_choice, command_key), until it has finished.
+        self._popups_open += 1
         try:
-            chosen = self.session_list.GetPopupMenuSelectionFromUser(
+            chosen = self.session_rows.menu_choice(
                 menu, self._message_menu_position(event, self.session_list))
         finally:
             menu.Destroy()
@@ -5105,10 +5068,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                                + sf.said(flt, self._filter_context(), len(shown)))
             elif searching:
                 self._feedback(f"Showing every session the filter shows, to show {info.title}.")
-        if info.key in self._list_keys:
-            row = self._list_keys.index(info.key)
-            if self.session_list.GetSelection() != row:
-                self.session_list.SetSelection(row)
+        self._select_session_row(info.key)
 
     def _sound_claude_turn_end(self, session_id, event, denials, runner, prompt, command_result,
                                quiet=False, stopped=False):
@@ -8646,10 +8606,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                               matching=self._session_search)
         if rest != self.session_list_description:
             self.session_list_description = rest
-            set_list_description(self.session_list, rest)
+            self.session_rows.set_description(rest)
         if not shown:
             # Set before the rows go: the list is about to be empty.
-            set_empty_list_text(self.session_list, self._empty_list_text(context))
+            self.session_rows.set_state(dataclasses.replace(
+                self.session_rows.state, empty_text=self._empty_list_text(context)))
 
     def _empty_list_text(self, context: sf.Context) -> str:
         """What the list reads while it shows no chat (#204): when the filter
@@ -8677,10 +8638,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             # changed after, JAWS read an old chat (bld02).
             shown[:] = self._apply_filter(chosen)
             # The first chat, not Express's row above it (#737).
-            first = next((i for i, key in enumerate(self._list_keys) if key != EXPRESS_KEY),
-                         None)
-            if first is not None and self.session_list.GetSelection() != first:
-                self.session_list.SetSelection(first)
+            self._select_session_row(next(
+                (key for key in self._list_keys if key != EXPRESS_KEY), None))
 
         # Said from the dialog, which VoiceOver needs while it's in front
         # (as API Keys does); ``dialog`` is set by the time Reset says anything.
@@ -10832,7 +10791,6 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         ctrl = event.ControlDown()
         in_session = focus is not None and focus is not self.session_list and \
             self._is_in_session_view(focus)
-        self._alt_l_key_meanwhile(event)  # first: any key may act on where you are
         # Go to Express goes one way and then the other, so a key held a
         # moment too long would flip to and fro (#824). Taken here, before
         # the menu's accelerator; a Mac's menu bar takes it before this.
@@ -11110,7 +11068,6 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         control = getattr(self, entry.control)
         if entry.kind == window_keys.FOCUS:
             if control is self.session_list:
-                self._alt_l_letter = letter
                 self._focus_open_row()
             elif control is self.chat_list:
                 self.focus_messages()
@@ -11189,83 +11146,16 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
 
     def _focus_open_row(self) -> None:
         """Alt+L: the focus in the session list, on the open chat's row
-        (#830). When the row is selected now from outside the list, on
-        Windows the focus follows a moment later (ALT_L_FOCUS_DELAY_MS).
-
-        Measured in the test VM with a WinEvent log (#795's key walk). A
-        Windows list box selecting a row reports focus on it even without the
-        focus; given the focus, it reports focus on the list and on its caret
-        row. Selected and focused at once, a screen reader gets the row's
-        focus twice, the first only handled once the list has the focus, and
-        NVDA read the row twice every time. Focused first and then selected,
-        the list's focus is reported on the old row, then the new one, within
-        a few milliseconds, and NVDA read the old row too, now and then.
-        With the selection's reports handled before the list has the focus,
-        they're passed over, and the focus is reported on the right row
-        once: read once every time.
-
-        In that moment the focus is still where you were. Another key
-        pressed then wins: the focus stays for it (_alt_l_key_meanwhile),
-        so Alt+M straight after isn't undone, nor an arrow key followed by a
-        jump. Alt+L again leaves the first one's to come, rather than focus
-        at once, which would be read twice. Nor does the focus move if it's
-        gone anywhere else meanwhile: another window, a dialog (native ones
-        leave wx no focus), or a disabled window. On Linux GTK's cursor goes
-        first, as _select_open_row says, and Orca reads the row once."""
-        if self._alt_l_pending is not None:
-            return  # Alt+L again: the focus is on its way
-        was = wx.Window.FindFocus()
-        if not self._select_open_row() or was is self.session_list or gtk_a11y.IS_LINUX:
-            self.focus_sessions()
-            return
-        state = {}
-
-        def arrive():
-            state["done"] = True
-            self._alt_l_pending = None
-            if self.IsEnabled() and wx.Window.FindFocus() is was:
-                self.focus_sessions()
-
-        timer = self._later(self.ALT_L_FOCUS_DELAY_MS, arrive)
-        if not state.get("done"):  # a stand-in that calls at once has
-            self._alt_l_pending = timer
-
-    def _alt_l_key_meanwhile(self, event: wx.KeyEvent) -> None:
-        """A key pressed while Alt+L's focus is still to come
-        (_focus_open_row): it stays where it is, for this key. Not a
-        modifier on its own (Alt, as Alt+L is let go), nor Alt+L again."""
-        pending = self._alt_l_pending
-        if pending is None or event.GetKeyCode() in _MODIFIER_KEYS:
-            return
-        if self._alt_l_letter is not None and window_keys.letter_for(
-                event.GetKeyCode(), event.AltDown(), event.ControlDown(),
-                event.ShiftDown(), wx.Platform == "__WXMSW__") == self._alt_l_letter:
-            return
-        self._alt_l_pending = None
-        pending.Stop()
-        self._delayed.discard(pending)
-
-    #: How long after selecting the open chat's row Alt+L moves the focus to
-    #: the session list on Windows (_focus_open_row).
-    ALT_L_FOCUS_DELAY_MS = 150
-
-    def _select_open_row(self) -> bool:
-        """The session list's selection, and Windows' caret or GTK's cursor,
-        on the open chat's row, or on Express's row when Express is open
-        (_focus_open_row). Nothing is touched if they're there already, so
-        the row isn't read twice, or if the list doesn't have the row (no
-        chat is open, or the view or filter leaves it out): then it's the row
-        you were on. True if the row was selected now."""
+        (#830), or Express's row when Express is open; on the row you were on
+        if the list doesn't have the open chat's (no chat is open, or the view
+        or filter leaves it out). Read once: the list control moves the focus
+        and the row in the order its platform needs (``focus_on``, #876). It
+        replaces #933's wait of 150 ms between selecting the row and focusing
+        the list, which rested on timing (dev-notes/main-window-access-keys.md,
+        section 7)."""
+        self._save_draft()
         key = EXPRESS_KEY if self._express_open else self._open.key if self._open else None
-        if key in self._list_keys:
-            row = self._list_keys.index(key)
-            # GTK's cursor first, which selects the row too: the selection
-            # moving with the cursor still on the old row could have Orca read
-            # that row, with the focus already in the list. Off Linux this
-            # does nothing, and select_row does it all.
-            gtk_a11y.set_list_cursor(self.session_list, row)
-            return select_row(self.session_list, row)
-        return False
+        self.session_rows.focus_on(key)
 
     @staticmethod
     def _is_within(window, panel) -> bool:
@@ -11454,12 +11344,6 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             state["timer"] = timer
             self._delayed.add(timer)
         return timer
-
-
-#: Keys that are only modifiers, which don't count as another key pressed
-#: (MainFrame._alt_l_key_meanwhile).
-_MODIFIER_KEYS = frozenset((wx.WXK_ALT, wx.WXK_SHIFT, wx.WXK_CONTROL, wx.WXK_RAW_CONTROL,
-                            wx.WXK_WINDOWS_LEFT, wx.WXK_WINDOWS_RIGHT))
 
 
 def _active_top_level() -> Optional[wx.Window]:

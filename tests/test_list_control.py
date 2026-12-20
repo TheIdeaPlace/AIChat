@@ -774,3 +774,126 @@ def test_the_old_list_helpers_leave_the_controls_accessible_alone(make):
     assert lst.window._hub_accessible is acc
     from thechatplace.ui.list_accessible import ListAccessible
     assert isinstance(lst.window.GetAccessible(), ListAccessible)
+
+
+@pytest.fixture
+def make_with_button(app):
+    """A list with a button before it, to arrive from (``focus_on``)."""
+    made = []
+
+    def build(policy=None):
+        frame = wx.Frame(None, size=(400, 300))
+        panel = wx.Panel(frame)
+        button = wx.Button(panel, label="Elsewhere")
+        lst = AccessibleList(panel, ListState("Chats"), policy or Policy())
+        sizer = wx.BoxSizer(wx.VERTICAL)
+        sizer.Add(button, 0)
+        sizer.Add(lst.window, 1, wx.EXPAND)
+        panel.SetSizer(sizer)
+        frame.Show()
+        frame.Raise()
+        pump(0.3)
+        made.append(frame)
+        return lst, button
+    yield build
+    for frame in made:
+        if frame:
+            frame.Destroy()
+    pump(0.2)
+
+
+def from_button(lst, button, row):
+    """On ``row``, with the focus on the button; skips where the window can't
+    take the focus."""
+    lst.focus()
+    move_to(lst, row)
+    button.SetFocus()
+    pump(0.3)
+    if wx.Window.FindFocus() is not button or not button.GetTopLevelParent().IsActive():
+        pytest.skip("the window couldn't take the focus here")
+
+
+def test_focus_on_brings_the_focus_to_the_row_asked_for(make_with_button):
+    """The session list's Alt+L (#830, #876): into the list, on the open
+    chat's row, wherever you were; on the row you're on for a key it hasn't;
+    and in the list already, the row moves and nothing else."""
+    lst, button = make_with_button()
+    lst.update(rows("a", "b", "c", "d"))
+    from_button(lst, button, 0)
+    lst.focus_on("c")
+    pump(0.2)
+    assert lst.has_focus() and lst.focused_key == "c" and lst.selected_key == "c"
+    lst.focus_on("b")  # in the list already
+    pump(0.2)
+    assert lst.has_focus() and lst.focused_key == "b"
+    button.SetFocus()
+    pump(0.2)
+    lst.focus_on("gone")  # not listed: the row you're on
+    pump(0.2)
+    assert lst.has_focus() and lst.focused_key == "b"
+    button.SetFocus()
+    pump(0.2)
+    lst.focus_on(None)
+    pump(0.2)
+    assert lst.has_focus() and lst.focused_key == "b"
+
+
+@msaa
+def test_focus_on_from_outside_ends_on_the_row_asked_for_once(make_with_button):
+    """#933: Windows' list box reports focus on a row it selects while it
+    doesn't have the focus, and a screen reader read the row twice when the
+    row was selected and the list focused at once. ``focus_on`` focuses
+    first, then selects: the row asked for is reported once, and last. (The
+    list box still reports its caret's row as it takes the focus, before the
+    selection: what JAWS and NVDA make of that is checked by ear in the VM.)"""
+    lst, button = make_with_button()
+    lst.update(rows("a", "b", "c", "d"))
+    from_button(lst, button, 0)
+    with recorder(lst) as rec:
+        rec.take(None)
+        lst.focus_on("c")
+        heard = rec.take(None)
+    focus = [child for event, child in heard if event == "focus"]
+    assert focus and focus[-1] == 3 and focus.count(3) == 1, heard
+    assert lst.focused_key == "c"
+
+
+def test_a_menu_choice_run_after_its_menu_acts_on_the_chat_it_opened_on(make, monkeypatch):
+    """The session list's context menu runs its choice once the menu has
+    closed (``menu_choice``): the command still acts on the chat you were on
+    as it opened, though a refresh took it away meanwhile (#826), and the
+    capture ends at the list's next tick."""
+    lst = make(Policy(menus=True))
+    lst.update(rows("a", "b", "c", "d"))
+    on_row(lst, 1)
+
+    def choose(_menu, _position):
+        lst.update(rows("a", "c", "d"))  # "b" goes while the menu is up
+        return 7
+    monkeypatch.setattr(lst.window, "GetPopupMenuSelectionFromUser", choose)
+    assert lst.menu_choice(wx.Menu()) == 7
+    assert lst.command_key() == "b" and lst.focused_key != "b"
+    lst._tick(None)
+    assert not lst.target.active and lst.command_key() == lst.focused_key
+
+
+@msaa
+def test_report_empty_tells_of_the_empty_list_once_it_has_emptied(make):
+    """#649: Windows' list box says nothing as it loses its last row; the
+    list reports focus on its empty row, which answers as its empty text,
+    through NotifyWinEvent (#942). Not while it still has rows."""
+    import win_events
+    lst = make()
+    lst.set_state(ListState("Chats", empty_text="No chats"))
+    lst.update(rows("a"))
+    on_row(lst, 0)
+    with recorder(lst) as rec:
+        rec.take(None)
+        lst.report_empty()
+        assert focus_reports(rec.take(None)) == []
+        lst.update([])
+        rec.take(None)
+        lst.report_empty()
+        heard = rec.take(None)
+    assert focus_reports(heard) == [1], heard
+    assert win_events.name_from_event(lst.window.GetHandle(), 1) == "No chats"
