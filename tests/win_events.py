@@ -143,3 +143,63 @@ class Watcher:
         """What was heard since the last take."""
         got, self.heard = self.heard, []
         return got
+
+
+# -- asked as a screen reader asks (the list control, #876) ------------------------
+
+
+
+def _oleacc():
+    from comtypes.client import GetModule
+    return GetModule("oleacc.dll")
+
+
+def _name(accessible, child) -> str:
+    try:
+        return accessible.accName(child)
+    except Exception:  # noqa: BLE001
+        try:
+            return accessible._IAccessible__com__get_accName(child)
+        except Exception as exc:  # noqa: BLE001
+            return f"<error {exc}>"
+
+
+def name_from_event(hwnd, child) -> str:
+    """The name of the object a focus event points at, asked now, as NVDA's
+    say-line asks the object it took from the last focus event."""
+    import comtypes
+    from comtypes.automation import VARIANT
+    oleacc = _oleacc()
+    accessible = ctypes.POINTER(oleacc.IAccessible)()
+    var = VARIANT()
+    hr = ctypes.oledll.oleacc.AccessibleObjectFromEvent(
+        ctypes.c_void_p(hwnd), ctypes.c_long(-4), ctypes.c_long(child),
+        ctypes.byref(accessible), ctypes.byref(var))
+    if hr != 0 or not accessible:
+        return f"<no object {hr}>"
+    del comtypes
+    return _name(accessible, var.value)
+
+
+def acc_focus(hwnd) -> str:
+    """What accFocus on the list answers: "self", a child id, or a row
+    object's name."""
+    oleacc = _oleacc()
+    accessible = ctypes.POINTER(oleacc.IAccessible)()
+    if ctypes.oledll.oleacc.AccessibleObjectFromWindow(
+            ctypes.c_void_p(hwnd), ctypes.c_uint(0xFFFFFFFC),
+            ctypes.byref(oleacc.IAccessible._iid_), ctypes.byref(accessible)) != 0:
+        return "<no accessible>"
+    try:
+        answer = accessible.accFocus
+    except Exception as exc:  # noqa: BLE001
+        return f"<error {exc}>"
+    if answer is None:
+        return "none"
+    if isinstance(answer, int):
+        return "self" if answer == 0 else f"child {answer}: {_name(accessible, answer)}"
+    try:
+        row = answer.QueryInterface(oleacc.IAccessible)
+        return f"object: {_name(row, 0)}"
+    except Exception as exc:  # noqa: BLE001
+        return f"<object {exc}>"

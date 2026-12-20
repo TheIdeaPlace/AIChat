@@ -267,6 +267,47 @@ installed and signed in to the same claude.ai account as Claude Code. Then:
 - It isn't available in chats on API credits: Claude Code keeps it off with an API key. Claude is
   told so, so it says so rather than sending you to a setting.
 
+**You stay in The Chat Place.** You ask, answer Claude's permission requests and hear its
+answer here. Claude works in the browser in the background. You go to the browser mainly to sign
+in to a site, solve a CAPTCHA or close a pop-up box. Claude stops when it needs you; ask it to
+say what to do there (see "Working from here, not in Chrome"). The browser does need to be open:
+open it yourself, maximized (see "Known problems"), or ask Claude to start it. Claude asks to run
+a command to do that.
+
+**When the site doesn't need a sign-in:**
+
+1. In a Claude chat, ask for what you want, such as "Using Chrome, find today's opening hours on
+   the library's website."
+2. Answer the permission requests here as they come (see above). **Allow for This Chat** covers
+   that site for the rest of the chat.
+3. Claude gives you the answer in the chat. Before you let it send, submit or buy anything, check
+   what it's about to do (see "What it won't do").
+
+**When the site needs you to sign in:**
+
+1. Ask the same way, such as "Using Edge, tell me how my bank accounts are doing today."
+2. If the site isn't signed in, Claude stops at its sign-in page and says so in its reply.
+3. Switch to the browser with Alt+Tab and sign in yourself, including any security code. Claude
+   never types passwords, codes or account numbers.
+4. Come back to The Chat Place and tell Claude you're signed in. It carries on from there.
+
+While the browser stays open, you may not need to sign in again: Claude works in the site as you
+until the site signs you out. Some sites sign you out after a while idle, and some when you close
+the browser, so leave it open between tasks.
+
+**More than one browser.** If the extension is in more than one browser, such as Chrome and Edge,
+or on another computer, Claude asks you here which one to use, and usually sticks with it for
+later messages in the chat. Pick the one where you're already signed in to the sites you need. A
+browser on another computer can stay in the list for hours after you've closed it there. If you
+can't tell the browsers apart by their names, ask Claude to send a Connect request to every
+browser, then go to the one you want and choose Connect in its Claude in Chrome extension.
+
+**Keep the work in a chat here.** The extension also has its own Claude panel in the browser.
+Chats you start in that panel are claude.ai chats: they're listed in your claude.ai chat history,
+and The Chat Place can't list or search them. Start web tasks in a Claude chat here instead, and
+they stay in the session list with your other chats. With Remote Control on, you can also reach
+that chat from claude.ai or the Claude app on your phone (see "Remote Control").
+
 **What Claude can do in Chrome.** More than open pages and click. Its tools let it:
 
 - Go to pages, go back and forward, and open, switch between and close its own tabs.
@@ -279,7 +320,8 @@ installed and signed in to the same claude.ai account as Claude Code. Then:
 - Upload a file to a page's upload field, up to 10 MB. The file has to be one the chat can read:
   in its folder, or a folder you've added to the chat. It refuses key and password files, such as
   `.env`, `.pem` and `.key` files and anything in `.ssh`.
-- Resize the window, and choose between browsers when more than one has the extension.
+- Resize the window, and choose between browsers when more than one has the extension (see "More
+  than one browser" above).
 - Work in sites you're already signed in to, such as Gmail, Google Docs or GitHub, as you.
 
 Things to ask, for example: "In Chrome, open my calendar and list tomorrow's meetings", "Fill in
@@ -804,6 +846,20 @@ and Shift+F6 move between the parts and the **status bar**; Ctrl+9 goes straight
 bar. Escape in the messages, the reply box or the status bar takes you back to the session
 list, on the same chat.
 
+**Access keys** (Windows and Linux) work from anywhere in the window, the status bar included:
+
+- **Alt+L** goes to the session list, on the chat you have open. **Alt+M** goes to the messages,
+  and **Alt+Y** to the reply box.
+- **Alt+D** sends and **Alt+P** stops. **Alt+O** is Commands, **Alt+I** is Attach Files (Open in
+  Claude in a desktop app chat), **Alt+E** is Continue Here, **Alt+N** is New Session and
+  **Alt+R** is Refresh. You stay where you were, and come back there when a dialog closes.
+  After attaching files, you're in the reply box with them.
+- **Alt+A** turns Show tool activity on or off, as Ctrl+T does, and you stay where you were.
+- When a key's control isn't there, such as Alt+Y in a chat you can't reply to here, it says so
+  and you stay where you are.
+
+On a Mac, use Cmd+1, Cmd+2, Cmd+3 and Cmd+9 and the menus instead.
+
 If you haven't started any supported chats yet, the session list is empty and the messages say
 so: start a chat with File, New Session (Ctrl+N), or in a supported desktop app or a terminal,
 and it appears in the list.
@@ -930,6 +986,11 @@ that summary after every turn, so a desktop chat can be waiting on you and still
 By default, chats that need you come first, then the ones that are working, then the rest,
 newest first. The list refreshes itself every few seconds. While you're in it, rows stay where
 they are, so nothing moves under you; F5 puts the list back in order.
+
+F5 also says how many chats there are: "10 sessions: 2 need you, 0 working." With a filter on,
+every count is about the chats in the list: what the filter shows and how many of all your chats
+that is, then how many of those need you and are working, such as "Showing needs you: 2 of 14. 2
+need you, 0 working."
 
 To find one chat among many, press **Ctrl+F** in the list and type part of its title, its
 folder or what it needs. The list shows only the matches, you hear how many, and the list's
@@ -1403,7 +1464,7 @@ through it a line at a time.
 
 ### How lines are marked
 
-Settings (Ctrl+Comma), **Mark changed lines with** (Alt+H), chooses how each line starts. Every
+Settings (Ctrl+Comma), **Mark changed lines with** (Alt+M), chooses how each line starts. Every
 style gives one line for each line of the change, with the mark first. Here is the same change in
 each: a greeting function whose print line was replaced with two lines.
 
@@ -2319,8 +2380,15 @@ tests." When the AI finishes, its answer is announced.
 While the AI is working, you can still send. Your message is **queued** ("Queued for Fix the
 build: …"), shown at the end of the messages as "Queued: …", and sent once the current turn
 finishes. **Stop** (Ctrl+Period) ends the turn, and anything it started, such as a build; queued
-messages then go back into the reply box, to change and send again. What else you can do with a
-queued message depends on the provider:
+messages then go back into the reply box, to change and send again. You hear "Stopping.", then
+"Fix the build: stopped." once it has. The chat isn't moved to the top of the list or marked as new, its row says
+"idle: stopped", and it isn't counted as needing you. A turn that ends for a reason you didn't ask
+for, such as the AI's program closing or a charge being refused, says the turn failed, and needs
+you. If the answer finishes just as you press Stop, you hear the answer instead. If Codex still hasn't
+stopped about 20 seconds later, you hear "Fix the build: Codex hasn't stopped yet. Press Stop again
+to check." Once the chat has a turn somewhere else, such as in a terminal, its row no longer says
+"stopped". What else you
+can do with a queued message depends on the provider:
 
 - **Claude:** on a queued message, Ctrl+Enter sends it now, and Claude answers it straight away,
   in the same turn. Its menu can also edit or remove it, and Delete removes it (on a Mac,
@@ -2618,6 +2686,31 @@ The conversation is one row in the session list, with Provider "Claude + Codex" 
 conversation". Its chats leave the list while they're in it;
 **Session, Agent Conversation Members** goes to any of them.
 
+**Each agent's own chat, and getting back:** the conversation's row shows every agent's
+messages together. Each agent also keeps a chat of its own, which isn't a row in the session
+list while it's in the conversation.
+
+1. To open one, choose **Session, Agent Conversation Members**, arrow to the agent and press
+   Enter. You hear whose chat it is: "Claude 1's own chat, in Uploader fix."
+2. To get back, choose **Session, Agent Conversation Members** again from the chat's
+   messages or reply box. Its first entry, **The whole conversation**, is already selected,
+   so Enter takes you back to the conversation and selects its row.
+
+In that list, the agents follow The whole conversation, in order, with the chat you're in
+marked "(you're here)"; choose another agent to go straight to its chat. The session list's
+highlight stays on the conversation's row while you're in an agent's chat, so Enter on that
+row takes you back too. While you're in an agent's own chat, Properties (Alt+Enter) and Turn Status (Ctrl+Shift+T)
+also say which conversation it belongs to.
+
+**Changing an agent's model or effort:** on the conversation,
+**Chat, Chat Settings, Change Model** and **Change Effort** first ask which agent ("Model for which agent?"), listing each
+agent's name, chat title and current setting. Choose one, and that agent's usual model or
+effort list follows. When only one agent can take the setting, the question is skipped.
+Copilot agents are offered for model only. In an agent's own chat, the commands change that
+agent directly. Each provider keeps its usual behavior for a running turn, and the message
+says when the change takes effect. Properties on the conversation lists each agent's model
+and effort.
+
 **Reading it:** the messages list has every agent's messages in order. Each starts with who said
 it: "Claude: …", "Codex: …", "You, to Codex: …". The relay's own lines start with "Relay", such as
 "Relay: Claude's reply passed to Codex." If you changed a reply before handing it on, that line
@@ -2742,6 +2835,11 @@ What each provider offers:
   preview of the choice you're on. Send Answers, or Don't Answer. A question with one answer is a
   single Tab stop, on your choice, or on its first choice until you've made one (the arrow keys
   move between choices); in a question with several answers, each choice is a stop.
+  A question with several answers has check boxes, and you can leave them all unchecked: Claude
+  is told "None of these". A question with one answer needs a choice: if you press Send Answers
+  without one, you're told which question, and OK takes you to that question in the
+  Question box, with nothing chosen for you. Tab goes to its choices. If you choose or check
+  Other and type nothing, you're asked to type your answer before anything is sent.
 - **Claude, a plan:** read it (Read Formatted shows it as a page, by heading), then **Approve**,
   choosing how Claude carries on; **Approve, Don't Start** (Alt+D), when the plan is right but
   you'll build it another day, so Claude stays in plan mode, makes no changes and stops; or
@@ -3348,31 +3446,50 @@ the announcement is enough and no notification is shown.
 Press **Ctrl+Comma** (Tools, Settings; on a Mac, Command+Comma, in the app menu, The Chat Place).
 Each setting applies to every chat, unless it says otherwise below. **OK** saves them and you
 hear "Settings saved."; they count straight away unless it says otherwise. **Cancel** or Escape
-leaves everything as it was, except Clear Recent Folders. On Windows and Linux, the Alt key after each
-setting moves straight to it.
+leaves everything as it was, except Clear Recent Folders.
 
-- **Announcements:** Full, Summary or Silent (see "Announcements and notifications"). You start
-  here when Settings opens.
-- **Announce when any listed session finishes a turn, not just the open one** (Alt+A). On at
+Settings is in six tabs: Speech, Reading, Chats, Claude, API Credits and Updates. It opens on
+the Speech tab, on Announcements.
+
+- **Ctrl+Tab** and **Ctrl+Shift+Tab** go to the next or previous tab from anywhere in Settings,
+  and so do **Ctrl+Page Down** and **Ctrl+Page Up**. **Ctrl+1** to **Ctrl+6** go straight to one.
+- From a setting, each takes you to the new tab's first setting, as in a Windows property sheet.
+  On Windows, from the tab itself, you stay on the tab, and Tab goes on into it.
+- On a Mac, **Command+Shift+]** and **Command+Shift+[** (or Command+Page Down and Command+Page
+  Up) change tab and leave you on its first setting.
+- On Windows and Linux, each tab has an Alt key too: **Alt+S** Speech, **Alt+R** Reading,
+  **Alt+H** Chats, **Alt+L** Claude, **Alt+A** API Credits and **Alt+U** Updates. It works from
+  any tab, as Ctrl+Tab does.
+- The Alt key after a setting moves straight to it, on its own tab: go to the tab first. A
+  letter can belong to one setting on one tab and another setting on another, and only the tab
+  showing answers it. An Alt key for a setting on another tab does nothing.
+
+### Settings: Speech tab
+
+- **Announcements:** Full, Summary or Silent (see "Announcements and notifications"). Settings
+  opens here.
+- **Announce when any listed session finishes a turn, not just the open one** (Alt+W). On at
   first.
 - **Read your own messages back when they're sent** (Alt+M). At Full, you hear the message; at
   Summary, its first sentence; at Silent, nothing. On at first.
-- **Reading messages:**
-    - **Open full messages as a formatted page** (Alt+P): Enter on a message opens the formatted
-      page. Off, it opens the plain text box. On at first (off on Linux).
-    - **Read the whole message on each item in the messages list** (Alt+W): off, each item is
-      only the message's first line. On at first.
 - **Speech engine** (Alt+E): Automatic, the default, speaks through your screen reader when one
   is running, otherwise a system voice. You can also choose a screen reader (JAWS or NVDA on
   Windows, VoiceOver on a Mac) or one system voice. With both JAWS and NVDA running, choosing one
   decides which is tried first.
-- **Speaking rate** (Alt+R): Default, Slow, Normal, Fast or Fastest, for a system voice. A screen
+- **Speaking rate** (Alt+T): Default, Slow, Normal, Fast or Fastest, for a system voice. A screen
   reader uses its own voice and rate, and the note beside the rate says so.
 - **Speech problem** (Windows): shown only when the last announcement couldn't be spoken, saying
   why.
 - **Windows notifications** (Alt+N; on a Mac and on Linux, **Notifications**): "When your sessions finish a
   turn, or any session needs you" (the default), "Only when a session needs you", or "Off".
-- **Mark changed lines with** (Alt+H): how Changed Files starts each line of a change.
+
+### Settings: Reading tab
+
+- **Open full messages as a formatted page** (Alt+P): Enter on a message opens the formatted
+  page. Off, it opens the plain text box. On at first (off on Linux).
+- **Read the whole message on each item in the messages list** (Alt+W): off, each item is
+  only the message's first line. On at first.
+- **Mark changed lines with** (Alt+M): how Changed Files starts each line of a change.
     - **Words**, the default: "Added: x", "Removed: x", "Unchanged: x".
     - **Short words:** "Add x", "Del x", "Same x".
     - **Diff symbols:** "+ x", "- x", and "= x" for a line that didn't change.
@@ -3382,12 +3499,34 @@ setting moves straight to it.
   Symbols are spoken only if your screen reader's punctuation level reads them, and you hear that
   when you move the choice onto one. Text you copy from Changed Files is marked the same way.
   "Reviewing changed files" has an example of each.
+
+### Settings: Chats tab
+
+- **Show Express at the top of the session list** (no access key; Tab to it): the same as
+  View, Express (Alt+V, X). Off at first. See "You want several chats or agents working at once".
+- **Chats Express shows at most** (no access key; on the same row, Tab to it next): 10 at first,
+  1 to 50.
 - **Recent folders New Session offers** (Alt+F): how many of your recent folders New Session's
   Folder list offers, 20 at first, up to 100; 0 offers none. It counts the next time New Session
   opens.
-- **Clear Recent Folders** (Alt+L) asks first, with No as the default, and then clears the list
+- **Clear Recent Folders** (Alt+E) asks first, with No as the default, and then clears the list
   at once: Cancel in Settings doesn't bring it back. A folder comes back when a chat works in it
   again.
+- **Include Codex chats (restart required)** (Alt+X): on once Codex is found. Restart The Chat
+  Place for a change to count; you hear that when you press OK.
+- **Include GitHub Copilot CLI chats (preview; restart required)** (Alt+I): shown only once
+  Copilot CLI is installed or has saved a session on your computer. Off at first. Restart for a
+  change to count.
+- **Let agent conversations hand replies across automatically** (Alt+G): off at first. With it
+  on, each agent conversation can choose automatic hand-offs.
+- **History retention and kept copies** (Alt+Y): how long each AI keeps chats, and what The Chat
+  Place has kept. **Open Claude's retention settings** opens Claude's settings file in your editor.
+
+### Settings: Claude tab
+
+- **Turn on Remote Control for The Chat Place's sessions** (Alt+T): Claude chats started here
+  only, and off at first. It counts from each chat's next turn. Session, Remote Control can set one
+  chat on or off instead (see "Remote Control").
 - **Claude chats kept open at once** (no access key; Tab to it): how many Claude chats can stay
   open waiting for a check Claude set, or online for Remote Control, 3 at first, up to 20; 0 keeps
   none open. Each one keeps its own copy of Claude Code running, about 250 MB of memory. A chat
@@ -3397,9 +3536,6 @@ setting moves straight to it.
 - **Hours a Remote Control chat stays online** (no access key; on the same row, Tab to it next):
   how long a chat stays online after each turn, 3 at first, 0 to 24. 0 keeps none online after a
   turn. A change counts at once, for chats already online too. See "Remote Control".
-- **Turn on Remote Control for The Chat Place's sessions** (Alt+U): Claude chats started here
-  only, and off at first. It counts from each chat's next turn. Session, Remote Control can set one
-  chat on or off instead (see "Remote Control").
 - **Let Claude keep a task list** (Alt+K): Claude chats started here only, from your next
   message. On at first.
 - **Let Claude use Chrome** (no access key; Tab to it): Claude in Chrome in Claude chats started here on your
@@ -3408,18 +3544,21 @@ setting moves straight to it.
 - **Suggest what to send next after each reply** (no access key; Tab to it): suggested messages in
   Claude chats started here on your subscription, from each chat's next message. Off at first
   (see "Suggested messages").
-- **Include Codex chats (restart required)** (Alt+X): on once Codex is found. Restart The Chat
-  Place for a change to count; you hear that when you press OK.
-- **Include GitHub Copilot CLI chats (preview; restart required)** (Alt+I): shown only once
-  Copilot CLI is installed or has saved a session on your computer. Off at first. Restart for a
-  change to count.
-- **Let agent conversations hand replies across automatically** (Alt+G): off at first. With it
-  on, each agent conversation can choose automatic hand-offs.
+
+### Settings: API Credits tab
+
+- **On API credits, say each send by** (Alt+N): Say "Sent on API credits", or Play the API
+  credits sound. Shown once Sounds has that sound; until then every send is said.
+- **Ask before the first API-credit message in each chat** (Alt+B). On at first. See "You want
+  to use API credits instead of your plan".
+- **Give the cost of each API-credit reply** (Alt+V). On at first; the cost is said even when
+  announcements are off, unless you turn this off.
+
+### Settings: Updates tab
+
 - **Check for updates when The Chat Place starts** (Alt+D). On at first. Off, The Chat Place
   checks only when you choose Help, Check for Updates (see "Updates").
 - **Tell me when an update has been installed, with a link to what's new** (Alt+T). On at first.
-- **History retention and kept copies** (Alt+Y): how long each AI keeps chats, and what The Chat
-  Place has kept. **Open Claude's retention settings** opens Claude's settings file in your editor.
 
 ## Usage and context
 
@@ -3638,7 +3777,7 @@ grows. When Claude Code deletes a chat's transcript, the chat stays in the list 
 keeps the session type it had before, such as Terminal or Chat Place, in Filter Sessions. A chat
 deleted before its first copy was made can't be recovered.
 
-**Settings** (Ctrl+Comma) shows how long each AI keeps chats. **History retention and kept copies** (Alt+Y) is that
+**Settings** (Ctrl+Comma) shows how long each AI keeps chats. **History retention and kept copies** (Alt+Y, on its Chats tab) is that
 report, and the button after it opens Claude's settings file in your editor; The Chat Place
 never changes it.
 
@@ -3981,7 +4120,7 @@ was sent. Remove that key from the environment or settings that set it, then try
 
 **Codex chats don't appear.** They're listed once The Chat Place finds a native Codex CLI: the
 Codex app's copy, the copy in the ChatGPT app on a Mac, or a Codex CLI you installed. In
-Settings (Ctrl+Comma), check **Include Codex chats (restart required)** (Alt+X), save and
+Settings (Ctrl+Comma), check **Include Codex chats (restart required)** (Alt+X, on its Chats tab), save and
 restart. If Codex isn't found, that option says to install the Codex app or CLI, then restart.
 Existing chats are listed even when Codex isn't signed in; only starting chats, sending and
 usage need the sign-in for subscription chats. API-credit chats use their separate OpenAI key.
@@ -4006,7 +4145,7 @@ again doesn't reconnect it.
 ### GitHub Copilot CLI
 
 **Copilot chats aren't listed, or Copilot isn't offered in New Session.** Turn on
-**Include GitHub Copilot CLI chats (preview; restart required)** in Settings (Alt+I), save and
+**Include GitHub Copilot CLI chats (preview; restart required)** in Settings (Alt+I, on its Chats tab), save and
 restart. The option appears only once Copilot CLI is installed or has saved a session on this
 computer. If the option is on and Copilot still isn't offered in New Session, The Chat Place
 hasn't found a native Copilot CLI: install it as below. New Session checks again each time.

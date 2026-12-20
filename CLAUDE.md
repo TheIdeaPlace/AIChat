@@ -148,11 +148,20 @@ formats are undocumented, and it never writes to them:
 - `own_store.py`, `groups.py`: the app's own state in `%APPDATA%\TheChatPlace` (`~/.config/TheChatPlace`
   on Linux; the only place it writes, apart from the AppImage's desktop entry).
   `desktop_groups.py` reads the desktop app's groups without changing them.
-- `platform_paths.py`: **every** path and OS call (`win32`, `darwin` and Linux branches; Linux is
-  `sys.platform.startswith("linux")`) (Windows job objects, pid checks, opening URLs,
-  finding `claude.exe`). OS-specific code goes here, so a port changes only this file and the speech
-  scripts. Tests monkeypatch its functions (`desktop_sessions_dirs`, `projects_dir`,
-  `app_data_dir`, …) to point at `tmp_path`.
+- `platform_paths.py`: every path and OS call of the app's own (`win32`, `darwin` and Linux
+  branches; Linux is `sys.platform.startswith("linux")`): pid checks, opening URLs, data folders,
+  and the entry points for finding and starting `claude` and `codex`, which call app-kit (below).
+  OS-specific code goes here or in app-kit, so a port changes only those and the speech scripts.
+  Tests monkeypatch its functions (`desktop_sessions_dirs`, `projects_dir`, `app_data_dir`,
+  `find_claude`, `start_codex_server`, …) to point at `tmp_path` or a fake.
+
+**Shared with app-kit (#910).** The program finders (`find_claude`, `find_codex`, the native-program
+check), job objects and process trees (`ProcessTree`), the child environment strip lists and the
+API-key checks live in app-kit's `theideaplace_appkit.cli_agents`, and the Codex app-server process,
+sign-in check and model list in `codex_app_server`. `platform_paths`, `claude_cli`, `billing`,
+`signin`, `codex_signin` and `codex_models` wrap them in this app's words. Bumping the app-kit pin
+in `requirements.txt` is a safety change: `tests/test_appkit_cli_agents.py` (which names every
+stripped variable itself) must pass, and app-kit's diff since the old pin needs a review.
 
 **Running turns (`claude_cli.py`).** Builds the `claude -p` command lines, runs a turn in a
 kill-on-close Windows job (started suspended, then assigned to the job), parses stream-json into
@@ -208,9 +217,18 @@ WebView2 formatted view), `usage.py`, `changes.py`, `codeblocks.py`, `attachment
 - **Linux is never tested by hand for a release** (Kelly's rule). CI's non-blocking `Orca (Linux)`
   job runs real Orca headless (`tools/linux_a11y_session.sh`): `tools/orca_speech.sh` checks what
   Orca says for each key step, and `tools/orca_names.py` fails on any unnamed control in the probe's
-  Orca audit. A change to a keyboard path (focus, menus, dialogs, Escape) adds or updates a step in
-  `STEPS` in `tools/orca_speech.py`. To run it on the Ubuntu VM, use the `tcptest` user (Orca runs
-  one copy per user). DEVELOPING.md's "How it's been tested" has the details.
+  Orca audit. To run it on the Ubuntu VM, use the `tcptest` user (Orca runs one copy per user).
+- **NVDA in CI too** (#936). The non-blocking `NVDA (Windows)` job runs real NVDA on a hosted
+  Windows runner (`tools/nvda_speech.py`, installed by `tools/nvda_ci_install.ps1`), on the same
+  `STEPS`, three times over. A step whose result changes between runs fails. Something said twice
+  in a row fails too, unless the step's `doubles_ok` cites the issue (#938) or probe setup.
+  - **A change to a keyboard path** (focus, menus, dialogs, Escape) adds or updates a step in
+    `STEPS` in `tools/orca_speech.py`, which both Orca and NVDA run. Give it `expect_nvda` or
+    `refuse_nvda` where NVDA's words differ (it says "button", not "push button"). Give it
+    `reply_is` where typing should land in the reply box.
+  - **What CI can't replace:** JAWS (licensed; run it in the VM), braille, the owner's own screen
+    reader settings, and anything needing a real sign-in.
+  - Neither job runs on Kelly's PC. DEVELOPING.md's "How it's been tested" has the details.
 - **Kelly is not the manual tester.** On a Mac, `tests/test_mac_voiceover.py` focuses every
   control on every probe surface, and each Go to command and F6 stop, and asks macOS what VoiceOver
   lands on (`mac_a11y.focused_element`): it fails on the bare window or an unnamed element (#726).
