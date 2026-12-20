@@ -1567,12 +1567,22 @@ def test_a_turn_ending_in_an_unloaded_session_marks_it_and_leaves_the_loaded_one
 
 
 class FakeUpdates:
-    def __init__(self, result, download_ok=True, apply_ok=True, during_download=None):
+    portable_folder = ""   # not a portable zip, so no What's New record (#747)
+
+    def __init__(self, result, download_ok=True, apply_ok=True, during_download=None,
+                 blocker="", blocker_at_apply=""):
         self.result = result
         self.download_ok = download_ok
         self.apply_ok = apply_ok
         self.during_download = during_download
+        self.blocker = blocker
+        # Found only when applying: the folder changed after the download.
+        self.blocker_at_apply = blocker_at_apply
+        self.refusal = ""
         self.calls = []
+
+    def install_blocker(self):
+        return self.blocker
 
     def check(self, manual=True):
         self.calls.append("check" if manual else "quiet check")
@@ -1589,6 +1599,9 @@ class FakeUpdates:
 
     def apply_and_restart(self):
         self.calls.append("apply")
+        self.refusal = self.blocker_at_apply or self.blocker
+        if self.refusal:
+            return False
         return self.apply_ok
 
 
@@ -1672,6 +1685,95 @@ def test_failed_apply_restarts_the_timers_and_says_so(frame, env, monkeypatch):
     assert pump(lambda: "apply" in frame.updates.calls and not frame._update_busy)
     assert env["spoken"][-1].startswith("Couldn't install the update.")
     assert frame._list_timer.IsRunning()
+
+
+def test_an_update_that_cant_be_installed_says_why_not_that_it_will_retry(frame, env,
+                                                                          monkeypatch):
+    # #747: the portable folder changed after the download, found only as it
+    # was applied. The next start would refuse too, silently, so no retry is
+    # promised: the reason is said.
+    from thechatplace.updater import AVAILABLE, CheckResult
+    why = "it isn't in a folder of its own. Unzip it into a new, empty folder"
+    frame.updates = FakeUpdates(CheckResult(AVAILABLE, "0.1.0", "0.2.0"),
+                                blocker_at_apply=why)
+    monkeypatch.setattr(wx, "MessageBox", lambda *a, **k: wx.YES)
+    spoken_before = len(env["spoken"])
+    run_check(frame)
+    assert pump(lambda: "apply" in frame.updates.calls and not frame._update_busy)
+    said = env["spoken"][spoken_before:]
+    assert said == ["Installing The Chat Place 0.2.0 and restarting.",
+                    f"Couldn't install the update: {why}."]
+    assert frame._list_timer.IsRunning()
+
+
+def test_an_update_known_to_be_blocked_says_why_before_asking_or_installing(frame, env,
+                                                                            monkeypatch):
+    # #747: the folder changed between the check and the end of the download.
+    # The reason is said first, and nothing else: no "Restart now?" question
+    # (there's unsent text, which would ask it), no "Installing… and
+    # restarting", no attempt to apply.
+    from thechatplace.updater import AVAILABLE, CheckResult
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    frame.reply_text.SetValue("half a thought")
+    why = "it isn't in a folder of its own. Unzip it into a new, empty folder"
+    frame.updates = FakeUpdates(CheckResult(AVAILABLE, "0.1.0", "0.2.0"))
+    asked = []
+
+    def answer(text, *a, **k):
+        asked.append(text)
+        frame.updates.blocker = why   # a program put beside the copy meanwhile
+        return wx.YES
+    monkeypatch.setattr(wx, "MessageBox", answer)
+    spoken_before = len(env["spoken"])
+    run_check(frame)
+    assert pump(lambda: "download" in frame.updates.calls and not frame._update_busy)
+    assert len(asked) == 1 and "Install it now?" in asked[0]   # only the check's question
+    said = env["spoken"][spoken_before:]
+    assert said == [f"The Chat Place 0.2.0 is downloaded, but can't be installed: {why}."]
+    assert "apply" not in frame.updates.calls
+    assert frame._list_timer.IsRunning()
+
+
+def test_a_folder_changed_while_installing_is_said_ends_nothing(frame, env, monkeypatch):
+    # #747: something put in the portable folder while "Installing… and
+    # restarting" was said. The gate is asked again before the chats waiting
+    # for checks are ended, so they aren't ended for an update that's refused.
+    from thechatplace.updater import AVAILABLE, CheckResult
+    why = "it isn't in a folder of its own. Unzip it into a new, empty folder"
+    result = CheckResult(AVAILABLE, "0.1.0", "0.2.0")
+    frame.updates = FakeUpdates(result)
+    real_say = frame._say
+
+    def say(text, *a, **k):
+        if text.startswith("Installing"):
+            frame.updates.blocker = why
+        return real_say(text, *a, **k)
+    monkeypatch.setattr(frame, "_say", say)
+    ended = []
+    monkeypatch.setattr(frame, "_end_waiting_chats_for_update", lambda: ended.append(1))
+    spoken_before = len(env["spoken"])
+    frame._on_update_downloaded(result, True, "")
+    assert pump(lambda: not frame._update_busy and len(env["spoken"]) > spoken_before + 1)
+    assert env["spoken"][spoken_before:] == ["Installing The Chat Place 0.2.0 and restarting.",
+                                             f"Couldn't install the update: {why}."]
+    assert ended == [] and "apply" not in frame.updates.calls
+    assert frame._list_timer.IsRunning()
+
+
+def test_install_later_says_why_it_cant_rather_than_promising(frame, env, monkeypatch):
+    # The same for "installed the next time The Chat Place starts".
+    from thechatplace.updater import AVAILABLE, CheckResult
+    result = CheckResult(AVAILABLE, "0.1.0", "0.2.0")
+    why = "it can't change the folder it's running from"
+    frame.updates = FakeUpdates(result, blocker=why)
+    monkeypatch.setattr(frame, "_active_owned_turn_count", lambda: 1)   # installs later
+    frame._on_update_downloaded(result, True)
+    assert env["spoken"][-1] == (f"The Chat Place 0.2.0 is downloaded, but can't be "
+                                 f"installed: {why}.")
+    frame.updates.blocker = ""
+    frame._on_update_downloaded(result, True)
+    assert "installed the next time" in env["spoken"][-1]
 
 
 def test_unsent_text_is_warned_about(frame, env, monkeypatch):
@@ -9604,12 +9706,13 @@ def test_help_update_item_names_the_running_version_then_the_update(frame, env, 
 
 
 class NoticeUpdates:
-    def __init__(self, installed):
-        self.can_update = installed
+    def __init__(self, installed, folder=""):
+        self.installed_copy = installed
+        self.portable_folder = folder
 
 
-def run_notice(frame, installed=True):
-    frame.updates = NoticeUpdates(installed)
+def run_notice(frame, installed=True, folder=""):
+    frame.updates = NoticeUpdates(installed, folder)
     frame.check_update_installed()
     frame._pool.submit(lambda: None).result()
     pump(lambda: False, timeout=0.2)
@@ -9620,6 +9723,8 @@ def notice(frame, monkeypatch):
     """The frame running 0.1.4, with the dialog recorded instead of shown."""
     from thechatplace.ui import main_frame
     monkeypatch.setattr(main_frame, "__version__", "0.1.4")
+    # The made-up portable folders below aren't looked for on this disk.
+    monkeypatch.setattr(main_frame, "gone_portable_folders", lambda records: [])
     shown = []
     monkeypatch.setattr(frame, "_show_update_installed_when_free",
                         lambda version, tries: shown.append(version))
@@ -9645,6 +9750,88 @@ def test_update_installed_notice_decision(frame, env, notice, previous, installe
     assert frame.speech.last_run_version == recorded
     if recorded != previous:
         assert SpeechSettings.load(env["tmp"] / "speech.json").last_run_version == recorded
+
+
+ZIP_HERE = r"D:\Tools\TheChatPlace"
+ZIP_THERE = r"E:\Stick\TheChatPlace"
+
+
+@pytest.mark.parametrize("folder,records,shown,left", [
+    # The portable zip that updated itself to 0.1.4: told once.
+    (ZIP_HERE, {ZIP_HERE: "0.1.4"}, ["0.1.4"], {}),
+    # Another copy already on 0.1.4: nothing, and the record waits for its copy.
+    (ZIP_THERE, {ZIP_HERE: "0.1.4"}, [], {ZIP_HERE: "0.1.4"}),
+    # Someone unzipped a different copy: no record, nothing said.
+    (ZIP_HERE, {}, [], {}),
+    # A source run or a test build has no folder, so never reads one.
+    ("", {ZIP_HERE: "0.1.4"}, [], {ZIP_HERE: "0.1.4"}),
+    # This copy's record of an update it has long since passed.
+    (ZIP_HERE, {ZIP_HERE: "0.1.2", ZIP_THERE: "0.1.4"}, [], {ZIP_THERE: "0.1.4"}),
+])
+def test_portable_update_installed_notice_needs_its_own_update(frame, env, notice, folder,
+                                                                records, shown, left):
+    # #747: a portable copy tells only when it's running the update it applied.
+    from thechatplace.speech import SpeechSettings
+    frame.speech.last_run_version = "0.1.3"
+    frame.speech.portable_updates = dict(records)
+    run_notice(frame, installed=False, folder=folder)
+    assert notice == shown
+    assert frame.speech.last_run_version == "0.1.3"   # never recorded by the zip
+    assert frame.speech.portable_updates == left
+    if left != records:   # done with: gone from the file too
+        assert SpeechSettings.load(env["tmp"] / "speech.json").portable_updates == left
+
+
+def test_records_of_deleted_portable_folders_are_dropped_at_start(frame, env, notice,
+                                                                  monkeypatch):
+    # #747: looked for off the UI thread, then dropped with the save; a
+    # waiting copy on a drive that's out isn't (gone_portable_folders).
+    from thechatplace.speech import SpeechSettings
+    from thechatplace.ui import main_frame
+    looked = []
+
+    def gone(records):
+        looked.append(threading.current_thread() is threading.main_thread())
+        return [ZIP_THERE]
+    monkeypatch.setattr(main_frame, "gone_portable_folders", gone)
+    frame.speech.last_run_version = "0.1.4"
+    frame.speech.portable_updates = {ZIP_HERE: "0.1.5", ZIP_THERE: "0.1.5"}
+    run_notice(frame, installed=False, folder=ZIP_HERE)
+    assert looked == [False]                      # on the worker, not the UI thread
+    assert frame.speech.portable_updates == {ZIP_HERE: "0.1.5"}
+    assert SpeechSettings.load(env["tmp"] / "speech.json").portable_updates == {
+        ZIP_HERE: "0.1.5"}
+
+
+def test_installed_copy_leaves_the_portable_zips_records_alone(frame, env, notice):
+    frame.speech.last_run_version = "0.1.3"
+    frame.speech.portable_updates = {ZIP_HERE: "0.1.4"}
+    run_notice(frame, installed=True)
+    assert notice == ["0.1.4"]
+    assert frame.speech.portable_updates == {ZIP_HERE: "0.1.4"}
+
+
+@pytest.mark.parametrize("folder,recorded", [
+    (ZIP_HERE, {ZIP_HERE: "0.1.4"}),   # the portable zip that updates itself
+    ("", {}),                          # an installed copy, a test build or a source run
+])
+def test_downloaded_update_is_recorded_before_it_is_applied(frame, env, monkeypatch, folder,
+                                                            recorded):
+    # Applied now or at the next start, the version is recorded first (#747).
+    from thechatplace.speech import SpeechSettings
+    from thechatplace.updater import AVAILABLE, CheckResult
+    result = CheckResult(AVAILABLE, "0.1.3", "0.1.4")
+    frame.updates = FakeUpdates(result)
+    frame.updates.portable_folder = folder
+    frame.speech.portable_updates = {}
+    monkeypatch.setattr(frame, "_active_owned_turn_count", lambda: 1)  # installs later
+    frame._on_update_downloaded(result, False)
+    assert frame.speech.portable_updates == {}
+    frame._on_update_downloaded(result, True)
+    assert frame.speech.portable_updates == recorded
+    if recorded:
+        assert SpeechSettings.load(env["tmp"] / "speech.json").portable_updates == recorded
+    assert "installed the next time" in env["spoken"][-1]
 
 
 def test_update_installed_notice_survives_a_failed_settings_save(frame, env, notice,
