@@ -6819,18 +6819,24 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                     # the picture, so sending again gave Codex the path (#468).
                     self._feedback('Still putting files back in this folder. Send again in a moment.')
                     return
+                typed = message
                 if info.provider in ('codex', 'codex-api'):
                     try:
                         message = self._codex_message(info, message)
                     except (ValueError, OSError) as error:
                         self._feedback(str(error))  # too long, too many, or a file gone
                         return
+                attached = list(self._attachments.get(self._attachment_key(info), []))
                 self.reply_text.SetValue("")
                 self._codex_drafts.pop(info.key, None)
-                self._send_codex_owned(record, message)
                 if info.provider in ('codex', 'codex-api'):
+                    # Cleared before it goes: a send refused at once gives
+                    # them back, and clearing after would lose them again.
                     self._clear_attachments(self._attachment_key(info))
                     getattr(self, '_codex_skills', {}).pop(info.key, None)
+                    self._send_codex_owned(record, message, attached=attached, typed=typed)
+                else:
+                    self._send_codex_owned(record, message)
             return
         if info is not None and info.provider != "claude" and not self._require_capability("send", info):
             return
@@ -8279,18 +8285,24 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 return
             if self._history_unknown():
                 return
-            if info.provider in ('codex', 'codex-api'):
-                try:
-                    message = self._codex_message(info, message)
-                except (ValueError, OSError) as error:
-                    self._feedback(str(error))
-                    return
+            if info.provider not in ('codex', 'codex-api'):
+                self.reply_text.SetValue("")
+                self._codex_drafts.pop(info.key, None)
+                self._steer_codex_owned(record, message)
+                return
+            typed = message
+            try:
+                message = self._codex_message(info, message)
+            except (ValueError, OSError) as error:
+                self._feedback(str(error))
+                return
+            attached = list(self._attachments.get(self._attachment_key(info), []))
             self.reply_text.SetValue("")
             self._codex_drafts.pop(info.key, None)
-            self._steer_codex_owned(record, message)
-            if info.provider in ('codex', 'codex-api'):
-                self._clear_attachments(self._attachment_key(info))
-                getattr(self, '_codex_skills', {}).pop(info.key, None)
+            # Cleared before it goes, as for Send: a refusal gives them back.
+            self._clear_attachments(self._attachment_key(info))
+            getattr(self, '_codex_skills', {}).pop(info.key, None)
+            self._steer_codex_owned(record, message, attached=attached, typed=typed)
             return
         if info.provider != "claude":
             self.on_send()

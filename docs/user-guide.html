@@ -1851,8 +1851,11 @@ editable.</p>
   reply box attaches a picture on the clipboard, such as a screenshot, or files you copied in
   File Explorer (the Finder on a Mac). Pictures reach Codex as
   images; other files are named for it to read. You can send attachments with an empty reply box,
-  and queued messages keep their image and skill inputs. If a send fails, the recovered draft
-  names its files; attach images again to resend them as images.</li>
+  and queued messages keep their image and skill inputs. If a message you send or steer is refused
+  before it goes (the chat needs reopening, a turn is still stopping, or you cancel the question
+  before a message on API credits), your text, your attachments and the skills you picked come
+  back, ready to send again. If Codex may have had it, the message comes back as it was sent,
+  naming its files without attaching them again, so they aren't sent twice, and you hear so.</li>
 <li><strong>Insert Command or Skill</strong> (Ctrl+/) lists enabled skills for the folder and Codex chat
   controls. Type to filter, Down to the list, Enter to choose. A skill inserts <code>$name</code> in the
   reply box and sends the skill with your next message. Controls include <code>/model</code>, <code>/reasoning</code>,
