@@ -1124,9 +1124,10 @@ def test_stop_during_readying_with_a_turn_running_says_it_once(world, tmp_path, 
     assert world.frame.reply_text.GetValue() == "What do these show?"
 
 
-def test_a_send_that_may_have_gone_gives_back_only_your_text(world, tmp_path, monkeypatch):
+def test_a_send_that_may_have_gone_gives_back_the_message_as_sent(world, tmp_path, monkeypatch):
     """Muse Code couldn't confirm it: it may have gone, so the images aren't
-    put back to be sent twice; you're told (#701)."""
+    attached again to be sent twice; the message comes back as it was sent,
+    naming each one, as every provider's does (#928), and you're told (#701)."""
     from test_muse_input import png
     from thechatplace.providers.muse_connection import MuseSendUncertain
     put_in_case(world, "idle")
@@ -1140,9 +1141,11 @@ def test_a_send_that_may_have_gone_gives_back_only_your_text(world, tmp_path, mo
     world.said.clear()
     world.frame.reply_text.SetValue("What is this?")
     world.frame.on_send()
-    assert world.frame.reply_text.GetValue() == "What is this?"
+    assert world.frame.reply_text.GetValue() == (
+        "What is this?\n\nAttached image: Screenshot (12).png")
     assert not world.frame._attachments.get(world.frame._attachment_key(world.owned))
-    assert any("may have gone" in text for text in world.said), world.said
+    assert any("weren't attached again, as it may have gone; the message names them" in text
+               for text in world.said), world.said
 
 
 def test_held_back_updates_go_once_readying_ends(world, tmp_path, monkeypatch):
