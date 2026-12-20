@@ -9891,7 +9891,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
 
         def work():
             ok = self.updates.download()
-            wx.CallAfter(self._on_update_downloaded, result, ok)
+            # Asked here, off the window's thread: the portable folder check
+            # makes and lists files, slow on a USB stick or a network share.
+            blocker = self._update_blocker() if ok else ""
+            wx.CallAfter(self._on_update_downloaded, result, ok, blocker)
 
         self._pool.submit(work)
 
@@ -10175,7 +10178,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         active = _active_top_level()
         return active is not None and active is not self
 
-    def _on_update_downloaded(self, result: CheckResult, ok: bool):
+    def _on_update_downloaded(self, result: CheckResult, ok: bool,
+                              blocker: Optional[str] = None):
+        """``blocker`` is why the update can't be installed, worked out by
+        the download's worker ("" if it can); None asks now."""
         self._update_busy = False
         if self._gone():
             return
@@ -10184,7 +10190,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                       f"{self._update_item_spoken()} again later.", force=True)
             return
         self._record_update_applied(result.version)
-        blocker = self._update_blocker()
+        if blocker is None:
+            blocker = self._update_blocker()
         later = self._install_later_text(result, blocker)
         # Known now that it can't be installed (the portable folder changed
         # since the check, say): say why and stop, rather than asking to
@@ -10269,6 +10276,14 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._restart_timers()
             self._say(self._install_later_text(result, self._update_blocker()), force=True)
             return
+        # Asked again before anything is ended: something put in the portable
+        # folder while "Installing" was said would be refused anyway, and the
+        # chats waiting for checks would have been ended for nothing (#747).
+        blocker = self._update_blocker()
+        if blocker:
+            self._restart_timers()
+            self._say(f"Couldn't install the update: {blocker}.", force=True)
+            return
         self._end_waiting_chats_for_update()
         speaker.stop()
         shown = self.IsShown()
@@ -10277,7 +10292,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             if shown and not self.IsShown():
                 self.Show()  # hidden for the clipboard's wait (Linux), and still here
             self._restart_timers()
-            blocker = self._update_blocker()
+            # Why it refused, as it worked it out, rather than asking again.
+            blocker = str(getattr(self.updates, "refusal", "") or "")
             self._say(f"Couldn't install the update: {blocker}." if blocker else
                       "Couldn't install the update. It will be tried again the next time "
                       "The Chat Place starts.", force=True)

@@ -1578,6 +1578,7 @@ class FakeUpdates:
         self.blocker = blocker
         # Found only when applying: the folder changed after the download.
         self.blocker_at_apply = blocker_at_apply
+        self.refusal = ""
         self.calls = []
 
     def install_blocker(self):
@@ -1598,8 +1599,8 @@ class FakeUpdates:
 
     def apply_and_restart(self):
         self.calls.append("apply")
-        if self.blocker_at_apply:
-            self.blocker = self.blocker_at_apply
+        self.refusal = self.blocker_at_apply or self.blocker
+        if self.refusal:
             return False
         return self.apply_ok
 
@@ -1731,6 +1732,32 @@ def test_an_update_known_to_be_blocked_says_why_before_asking_or_installing(fram
     said = env["spoken"][spoken_before:]
     assert said == [f"The Chat Place 0.2.0 is downloaded, but can't be installed: {why}."]
     assert "apply" not in frame.updates.calls
+    assert frame._list_timer.IsRunning()
+
+
+def test_a_folder_changed_while_installing_is_said_ends_nothing(frame, env, monkeypatch):
+    # #747: something put in the portable folder while "Installing… and
+    # restarting" was said. The gate is asked again before the chats waiting
+    # for checks are ended, so they aren't ended for an update that's refused.
+    from thechatplace.updater import AVAILABLE, CheckResult
+    why = "it isn't in a folder of its own. Unzip it into a new, empty folder"
+    result = CheckResult(AVAILABLE, "0.1.0", "0.2.0")
+    frame.updates = FakeUpdates(result)
+    real_say = frame._say
+
+    def say(text, *a, **k):
+        if text.startswith("Installing"):
+            frame.updates.blocker = why
+        return real_say(text, *a, **k)
+    monkeypatch.setattr(frame, "_say", say)
+    ended = []
+    monkeypatch.setattr(frame, "_end_waiting_chats_for_update", lambda: ended.append(1))
+    spoken_before = len(env["spoken"])
+    frame._on_update_downloaded(result, True, "")
+    assert pump(lambda: not frame._update_busy and len(env["spoken"]) > spoken_before + 1)
+    assert env["spoken"][spoken_before:] == ["Installing The Chat Place 0.2.0 and restarting.",
+                                             f"Couldn't install the update: {why}."]
+    assert ended == [] and "apply" not in frame.updates.calls
     assert frame._list_timer.IsRunning()
 
 

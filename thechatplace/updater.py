@@ -429,16 +429,27 @@ def is_installed_copy(version: str, factory: Optional[Callable[[str], object]] =
                       frozen: Optional[bool] = None) -> bool:
     """Whether this is a copy Velopack installed (Windows), not the portable
     zip or a source run: what link registration and bug reports go by.
-    Never raises; False when it can't tell."""
+    If Velopack can't say whether it's portable, the ``.portable`` file
+    decides, as for ``UpdateService``. Never raises; False when it can't tell."""
     frozen = bool(getattr(sys, "frozen", False)) if frozen is None else frozen
     if not frozen:
         return False
     try:
         manager = (factory or _velopack_manager)(feed_url(version))
-        return not manager.get_is_portable()
     except Exception as exc:  # noqa: BLE001
         logger.info("couldn't tell whether this copy is installed: %s", exc)
         return False
+    try:
+        return not manager.get_is_portable()
+    except Exception as exc:  # noqa: BLE001
+        try:   # Windows only: the one place a .portable file means anything
+            installed = (sys.platform == "win32"
+                         and not (portable_folder() / ".portable").exists())
+        except Exception:  # noqa: BLE001
+            installed = False
+        logger.info("Velopack couldn't say whether this copy is portable (%s); its "
+                    ".portable file says installed=%s", exc, installed)
+        return installed
 
 
 def data_is_outside_install_dir(data_dir: Optional[Path] = None,
@@ -573,6 +584,7 @@ class UpdateService:
         self._lock = threading.Lock()
         self._copy: Optional[_Copy] = None   # worked out once (_this_copy)
         self._blocker: Optional[str] = None  # the last folder check (_folder_blocker)
+        self.refusal = ""  # why apply_and_restart last refused, in words
 
     # -- the manager --------------------------------------------------------------
 
@@ -796,12 +808,15 @@ class UpdateService:
     def apply_and_restart(self) -> bool:
         """Install the downloaded update and start the new version. The
         process exits on success, so a True return is rarely seen. When it
-        refuses, ``install_blocker`` says why."""
+        refuses, ``refusal`` says why ("" when it refused for no reason it
+        can name, or applying itself failed)."""
+        self.refusal = ""
         with self._lock:
             manager, pending = self._manager, self._pending
         if manager is None or pending is None or not self._downloaded:
             return False
-        if self.install_blocker():
+        self.refusal = self.install_blocker()
+        if self.refusal:
             return False
         try:
             manager.apply_updates_and_restart(pending)

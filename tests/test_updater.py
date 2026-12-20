@@ -572,6 +572,26 @@ def test_when_velopack_cannot_say_the_portable_file_decides(portable_zip, monkey
         assert "folder of its own" in svc.check().describe()
 
 
+@pytest.mark.parametrize("dot_portable", [False, True])
+def test_links_and_bug_reports_go_by_the_portable_file_too(portable_zip, monkeypatch,
+                                                           dot_portable):
+    # So the updater, link registration and bug reports agree on what the
+    # copy is when Velopack can't say.
+    monkeypatch.setattr(sys, "platform", "win32")
+    if not dot_portable:
+        (portable_zip / ".portable").unlink()
+    manager = FakeManager()
+
+    def cannot_tell():
+        raise RuntimeError("Velopack couldn't read its locator")
+    manager.get_is_portable = cannot_tell
+    assert updater.is_installed_copy("0.1.0", lambda url: manager,
+                                     frozen=True) is (not dot_portable)
+    # A Mac or Linux copy has no .portable file to go by: still "can't tell".
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert updater.is_installed_copy("0.1.0", lambda url: manager, frozen=True) is False
+
+
 def test_an_error_working_out_the_data_folder_refuses_with_a_reason(monkeypatch):
     # Asked on the window's thread: an error there left the timers stopped
     # and the update half started. It's a reason, never an exception.
@@ -585,6 +605,7 @@ def test_an_error_working_out_the_data_folder_refuses_with_a_reason(monkeypatch)
     assert svc.install_blocker().startswith("it couldn't tell whether its settings and "
                                             "sessions are outside the folder")
     assert svc.apply_and_restart() is False and manager.applied == []
+    assert svc.refusal.startswith("it couldn't tell")   # said, not worked out again
 
 
 @pytest.mark.parametrize("platform", ["darwin", "linux"])
