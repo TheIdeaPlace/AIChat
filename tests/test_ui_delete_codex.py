@@ -244,6 +244,8 @@ def test_completion_preserves_other_selection_or_refocuses_unloaded_chat(
     work[0][1]({}, False)
     assert frame._list_keys == [other.key]
     assert frame.session_list.GetSelection() == 0
+    if reselected != ([] if after_delete == [0] else [0]):
+        print('::error title=diag954::' + repr(_diag).replace('%', '%25'))
     assert reselected == ([] if after_delete == [0] else [0]), _diag
     assert frame._open is (None if loaded else other)
     assert focus_rows == ([ [other.key] ] if loaded else [])
