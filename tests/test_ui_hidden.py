@@ -326,35 +326,54 @@ def test_a_message_added_above_your_queued_one_leaves_the_caret_on_it(frame, env
     assert _caret_with_selection(frame.chat_list)
 
 
-def test_the_lists_wait_while_a_menu_is_open(frame, env, monkeypatch):
-    """#826: a refresh landing while a menu is open could take the selection
-    to the next chat, and the command chosen would act on that one. The lists
-    are brought up to date once every menu has closed."""
+def test_the_session_list_changes_live_under_a_menu_and_its_command_keeps_your_chat(
+        frame, env, monkeypatch):
+    """#826 on the list control (#876): rows change live under a menu, as in
+    Windows' own list box, and the command chosen acts on the chat you were
+    on as the menu opened, even if a refresh took it away meanwhile."""
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
     select(frame, "Quiet one")
-    before = list(frame.session_list.GetStrings())
+    quiet = frame.session_rows.focused_key
+    seen = []
+
+    def choose(menu, position):
+        add_desktop(env, "local_c", "cli-c", "Newcomer",
+                    postTurnSummary={"status_category": "blocked"})
+        frame.refresh_sessions(force=True)
+        settle(frame)
+        seen.append(frame.session_list.GetCount())  # written at once
+        frame._apply_session_search("Blocked")  # your chat leaves the list
+        seen.append(frame.session_rows.focused_key != quiet)
+        seen.append(frame._selected_session().key)
+        return wx.ID_NONE
+    monkeypatch.setattr(frame.session_list, "GetPopupMenuSelectionFromUser", choose)
+    frame._on_session_menu()
+    assert seen == [4, True, quiet] and frame._popups_open == 0
+    frame.session_rows._tick(None)  # the command has finished
+    assert frame._selected_session().key == frame.session_rows.focused_key != quiet
+
+
+def test_express_waits_while_a_menu_is_open(frame, env, monkeypatch):
+    """#826 for Express, not on the list control yet: a refresh while a menu
+    is open writes the session list but leaves Express until every menu has
+    closed."""
+    from thechatplace.express import EXPRESS_KEY
+    frame._express_set(True, say=False)
+    settle(frame)
+    frame.session_list.SetSelection(frame._list_keys.index(EXPRESS_KEY))
+    frame.on_open_session()
+    assert frame._express_open
+    filled = []
+    real = frame._express_fill
+    monkeypatch.setattr(frame, "_express_fill", lambda *a, **k: (filled.append(1), real(*a, **k)))
     frame._on_menu_open_close(wx.MenuEvent(wx.wxEVT_MENU_OPEN), True)
     add_desktop(env, "local_c", "cli-c", "Newcomer",
                 postTurnSummary={"status_category": "blocked"})
     frame.refresh_sessions(force=True)
     settle(frame)
-    assert list(frame.session_list.GetStrings()) == before
-    assert frame.session_list.GetStringSelection().startswith("Quiet one")
+    assert filled == [] and any(r.startswith("Newcomer") for r in frame.session_list.GetStrings())
     frame._on_menu_open_close(wx.MenuEvent(wx.wxEVT_MENU_CLOSE), False)
-    assert pump(lambda: frame.session_list.GetCount() == 4)
-    assert frame.session_list.GetStringSelection().startswith("Quiet one")
-    # A context menu holds them too, and lets go once its command has run.
-    seen = []
-
-    def choose(menu, position):
-        add_desktop(env, "local_d", "cli-d", "Later one")
-        frame.refresh_sessions()
-        settle(frame)
-        seen.append(frame.session_list.GetCount())
-        return wx.ID_NONE
-    monkeypatch.setattr(frame.session_list, "GetPopupMenuSelectionFromUser", choose)
-    frame._on_session_menu()
-    assert seen == [4] and frame._popups_open == 0
-    assert pump(lambda: frame.session_list.GetCount() == 5)
+    assert pump(lambda: filled)
 
 
 def test_focused_list_keeps_its_order_until_f5(frame, env, monkeypatch):
@@ -3923,6 +3942,7 @@ def test_needs_you_button_goes_to_the_session(frame, env, monkeypatch):
     assert button.IsShown() and button.GetLabel() == "1 session needs you"
     went = []
     monkeypatch.setattr(frame.session_list, "SetFocus", lambda: went.append(True))
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
     frame._go_to_needs_you()
     assert went == [True]
     assert frame.session_list.GetStringSelection().startswith("Blocked one")
@@ -4199,58 +4219,52 @@ def test_rows_that_are_not_messages_read_as_shown(frame):
 @msaa
 def test_an_empty_session_list_reads_no_sessions_not_unknown(frame, monkeypatch):
     # Windows reports focus on row 1 of an empty list box, which doesn't exist, so NVDA read
-    # "unknown" (#621). While the list is empty its accessible answers for that row; with rows,
-    # the rows are Windows' as before.
-    from thechatplace.ui.a11y import ListAccessible
+    # "unknown" (#621). On the list control (#876) the list's accessible answers for that row
+    # while the list is empty; with rows, each row's name is its text.
+    from thechatplace.ui.list_accessible import ListAccessible
     accessible = frame.session_list.GetAccessible()
     assert isinstance(accessible, ListAccessible)
-    assert accessible is frame.session_list._hub_accessible
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
     assert frame.session_list.GetCount() == 3
-    assert accessible.GetName(0) == (wx.ACC_NOT_IMPLEMENTED, "")  # the label names the list
-    assert accessible.GetName(1) == (wx.ACC_NOT_IMPLEMENTED, "")  # the row's own text
-    assert accessible.GetRole(1)[0] == wx.ACC_NOT_IMPLEMENTED
-    assert accessible.GetState(1)[0] == wx.ACC_NOT_IMPLEMENTED
-    assert accessible.GetLocation(1)[0] == wx.ACC_NOT_IMPLEMENTED
+    assert accessible.GetName(0) == (wx.ACC_OK, "Session list")  # its label, never its state
+    assert accessible.GetName(1) == (wx.ACC_OK, frame.session_list.GetString(0))
+    assert accessible.GetRole(1)[0] == wx.ACC_NOT_IMPLEMENTED  # Windows' own row
 
     frame._set_session_search("nothing matches this")
     assert frame.session_list.GetCount() == 0
     assert accessible.GetName(1) == (wx.ACC_OK, 'No sessions matching "nothing matches this"')
     assert accessible.GetRole(1) == (wx.ACC_OK, wx.ROLE_SYSTEM_LISTITEM)
     assert accessible.GetState(1) == (wx.ACC_OK, wx.ACC_STATE_SYSTEM_FOCUSED)
-    assert accessible.GetFocus() == (wx.ACC_OK, 0, accessible)
     # "Where is this" on the empty row: the list's own rectangle, on the screen.
     assert accessible.GetLocation(1) == (wx.ACC_OK, frame.session_list.GetScreenRect())
-    assert accessible.GetLocation(0)[0] == wx.ACC_NOT_IMPLEMENTED  # the list: Windows'
-    # The list's own name is still Windows', from its label; what's shown is
-    # in its description (#548).
-    assert accessible.GetName(0) == (wx.ACC_NOT_IMPLEMENTED, "")
+    # The list's name is still its label; what's shown is its description (#548).
+    assert accessible.GetName(0) == (wx.ACC_OK, "Session list")
     assert frame.sessions_label.GetLabel() == "Session &list:"
     assert accessible.GetDescription(0)[1].startswith("matching")
-    assert accessible.GetName(2) == (wx.ACC_NOT_IMPLEMENTED, "")  # only Windows' row 1
-    # Without focus, Windows answers for the list, and the row isn't focused.
+    # Without focus, the empty row isn't focused.
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
     assert accessible.GetFocus() == (wx.ACC_NOT_IMPLEMENTED, 0, None)
     assert accessible.GetState(1) == (wx.ACC_OK, 0)
 
     frame._set_session_search("")
     assert frame.session_list.GetCount() == 3
-    assert accessible.GetName(1) == (wx.ACC_NOT_IMPLEMENTED, "")
+    assert accessible.GetName(1) == (wx.ACC_OK, frame.session_list.GetString(0))
     # Describing the list again (what the filter shows) keeps the same accessible.
     frame._update_list_description(1)
     assert frame.session_list.GetAccessible() is accessible
 
 
 @msaa
-def test_the_session_list_with_rows_says_it_has_focus_so_nvda_reads_the_row_once(frame,
-                                                                                 monkeypatch):
-    # Windows reports focus on the list, then on its row, and NVDA read the row for both
-    # (#647). While the list has focus, its accessible says the list itself has it, as the
-    # dialogs' lists do (#616); without focus, Windows answers.
+def test_the_session_lists_focus_is_its_row_so_a_row_is_read_after_a_menu(frame, monkeypatch):
+    # #800: after a menu closed, NVDA asked the list who had focus, got the list (#647's
+    # answer) and read no row. On the list control accFocus answers the row you're on, as an
+    # object of its own; without focus, Windows answers.
     accessible = frame.session_list.GetAccessible()
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
     assert frame.session_list.GetCount() == 3
-    assert accessible.GetFocus() == (wx.ACC_OK, 0, accessible)
+    status, child, row = accessible.GetFocus()
+    assert (status, child) == (wx.ACC_OK, 0) and row is not None and row is not accessible
+    assert row.GetName(0) == (wx.ACC_OK, frame.session_list.GetStringSelection())
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
     assert accessible.GetFocus() == (wx.ACC_NOT_IMPLEMENTED, 0, None)
 
@@ -4266,8 +4280,9 @@ def test_every_list_in_the_main_window_reads_its_row_once_and_says_when_empty(fr
                 yield child
             yield from lists(child)
 
-    found = {box: box.GetAccessible() for box in lists(frame)}
-    assert len(found) >= 3
+    found = {box: box.GetAccessible() for box in lists(frame)
+             if box is not frame.session_list}  # on the list control (#876)
+    assert len(found) >= 2
     for box, accessible in found.items():
         assert isinstance(accessible, ListAccessible), box.GetName()
         assert accessible._empty_text != EMPTY_LIST_TEXT, box.GetName()
@@ -10225,6 +10240,7 @@ def test_a_new_last_message_on_your_row_waits_while_it_works(frame, env, monkeyp
     quiet.last_message, blocked.last_message = "Claude: one", "You: a"
     select(frame, "Quiet one")
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
+    monkeypatch.setattr(frame, "IsActive", lambda: True)  # the list control holds only then
     frame._refresh_list_in_place(rewrite=True)
     assert frame.session_list.GetStringSelection().startswith("Quiet one, idle, Claude: one,")
     # No patching of the list itself: an attribute put on a wx control can
@@ -10263,6 +10279,7 @@ def test_the_started_column_is_a_clock_too_and_never_rereads_your_row(frame, env
     then 6), and the row you're on mustn't be read again for that."""
     select(frame, "Quiet one")
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
+    monkeypatch.setattr(frame, "IsActive", lambda: True)  # the list control holds only then
     quiet = _session(frame, "Quiet one")
     quiet.created_ms = int(time.time() * 1000) - 5 * 60_000
     _choose_columns(monkeypatch, ["title", "status", "started"])
@@ -10317,6 +10334,7 @@ def test_your_working_row_waits_in_a_kept_order_and_changes_for_a_rename(frame, 
     quiet.state, quiet.last_message = WORKING, "Claude: one"
     select(frame, "Quiet one")
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
+    monkeypatch.setattr(frame, "IsActive", lambda: True)  # the list control holds only then
     frame._refresh_list_in_place(rewrite=True)
     assert frame.session_list.GetStringSelection() == "Quiet one, working, Claude: one"
     quiet.last_message = "Claude: two"
@@ -12144,7 +12162,6 @@ def test_turning_remote_control_off_rewrites_the_chats_row_once(frame, env, fake
     """0.6.7 bld12's real run: the row was written twice, first without
     "Remote Control" at its end but still "online until 8:37 AM", then
     again at the turn's end, and a screen reader read both."""
-    from thechatplace.ui import main_frame
     frame.speech.remote_control = True
     runner = _start(frame, fake_runner)
     _online(frame, runner)
@@ -12158,13 +12175,20 @@ def test_turning_remote_control_off_rewrites_the_chats_row_once(frame, env, fake
                     if frame.session_list.GetString(i).startswith("Hub probe"))
     assert pump(lambda: "online until 4:00 PM" in row())
     written = []
-    real = main_frame.set_row_text
+    lb = frame.session_list
+    set_string, set_all = lb.SetString, lb.Set
 
-    def set_row_text(listbox, index, text):
-        if listbox is frame.session_list and text.startswith("Hub probe"):
+    def write_one(index, text):
+        if text.startswith("Hub probe"):
             written.append(text)
-        real(listbox, index, text)
-    monkeypatch.setattr(main_frame, "set_row_text", set_row_text)
+        set_string(index, text)
+
+    def write_all(lines):
+        written.extend(t for t in lines if t.startswith("Hub probe"))
+        set_all(lines)
+    # The list control writes a row with SetString, every row with Set (#876).
+    monkeypatch.setattr(lb, "SetString", write_one)
+    monkeypatch.setattr(lb, "Set", write_all)
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
     select(frame, "Hub probe")
     monkeypatch.setattr(frame, "_choose", lambda title, prompt, choices, selection=None, **_:

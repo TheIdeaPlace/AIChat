@@ -229,6 +229,9 @@ def test_completion_preserves_other_selection_or_refocuses_unloaded_chat(
         reselected.append(row)
         select_now(row)
     monkeypatch.setattr(frame.session_list, 'SetSelection', watch_select)
+    # Focus elsewhere (the loaded chat's messages): coming back to the list
+    # is a SetFocus, which the list control skips when it's there already.
+    monkeypatch.setattr(wx.Window, 'FindFocus', staticmethod(lambda: frame.chat_list))
     work[0][1]({}, False)
     assert frame._list_keys == [other.key]
     assert frame.session_list.GetSelection() == 0

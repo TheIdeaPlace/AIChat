@@ -118,7 +118,7 @@ def test_alt_l_m_and_y_move_the_focus_from_everywhere_in_an_own_chat(frame, env,
             seen.clear()
             env["feedback"].clear()
             assert alt(frame, monkeypatch, place, letter), (place, letter)
-            if place is target:
+            if place is target and letter == "l":
                 # Already there: nothing is moved, so nothing's read again.
                 assert ("focus", target) not in seen, (place, letter, seen)
             else:
@@ -460,6 +460,7 @@ def test_alt_l_puts_windows_caret_right(frame, env, monkeypatch, seen, later):
 def test_go_to_sessions_still_goes_to_the_row_you_were_on(frame, env, monkeypatch, seen):
     row = open_chat(frame, "Hub probe")
     other = away(frame, seen, row)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
     frame.focus_sessions()
     assert seen == [("focus", frame.session_list)]
     assert frame.session_list.GetSelection() == other
@@ -608,5 +609,8 @@ def test_back_from_the_picker_the_focus_is_never_left_on_nothing(frame, env, mon
     assert seen == [("focus", frame.reply_text)]
     seen.clear()
     monkeypatch.setattr(frame.own_reply, "IsShown", lambda: False)  # can't be replied to now
+    # Nothing has the focus as the picker closes (the list control focuses
+    # only a list that hasn't it, #876).
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: None))
     type(frame).on_attach_files(frame, return_to=frame.stop_btn)
     assert [s for s in seen if s[0] == "focus"] == [("focus", frame.session_list)]
