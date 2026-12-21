@@ -533,11 +533,12 @@ STEPS = [
          expect=["Question: Muse probe chat", "Muse Code asks"],
          refuse=["unlabeled", "unlabelled"]),
     Step("Muse question text", ["Tab"], expect=["Question"]),
-    Step("Muse question choices", ["Tab"], expect=["choose one"]),
-    # Orca reads the label shown just before the box (GTK ties it to the box);
-    # NVDA reads the box's own name, its question and "typed answer" (#936).
-    Step("Muse typed answer", ["Tab"], expect=["type a different answer"],
-         expect_nvda=["Which synthetic checks?", "typed answer", "edit"]),
+    # Each is named by the short label shown before it, not by the question
+    # again, which has its own box (#701).
+    Step("Muse question choices", ["Tab"], expect=["Choices"],
+         refuse=["Which synthetic checks?"]),
+    Step("Muse typed answer", ["Tab"], expect=["Your own answer"],
+         refuse=["Which synthetic checks?"], expect_nvda=["Your own answer", "edit"]),
     Step("Muse Send Answers", ["Tab"], expect=["Send Answers"]),
     Step("Muse Cancel Question", ["Tab"], expect=["Cancel Question"]),
     Step("Muse question Not Yet", ["Tab"], expect=["Not Yet"]),

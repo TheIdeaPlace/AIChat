@@ -95,9 +95,60 @@ def test_muse_login_dialog_names_selectable_code_and_actions(app):
         assert dialog.code.GetName() == "Device code"
         assert dialog.open_button.GetLabelText() == "Open Browser"
         assert dialog.cancel_button.GetLabelText() == "Cancel"
+        for _ in range(2):  # it stays on: a page closed by mistake opens again
+            dialog.open_button.ProcessEvent(wx.CommandEvent(wx.wxEVT_BUTTON,
+                                                            dialog.open_button.GetId()))
+            assert dialog.open_button.IsEnabled()
+        assert opened == [True, True]
+    finally:
+        dialog.Destroy()
+
+
+def test_open_browser_is_never_turned_off_under_the_focus(app, monkeypatch):
+    """A button turned off while it has the focus leaves a screen reader
+    nowhere (#701, second review)."""
+    from thechatplace.ui.dialogs import MuseLoginDialog
+    dialog = MuseLoginDialog(None, "https://example.test/device", "ABCD-EFGH", lambda: True)
+    turned = []  # recorded: wx swallows a failure raised in a button's handler
+    try:
+        monkeypatch.setattr(dialog.open_button, "Disable", lambda: turned.append("off"))
+        monkeypatch.setattr(dialog.open_button, "Enable", lambda on=True: turned.append(on))
         dialog.open_button.ProcessEvent(wx.CommandEvent(wx.wxEVT_BUTTON,
                                                         dialog.open_button.GetId()))
-        assert opened == [True]
+        assert turned == []
+    finally:
+        dialog.Destroy()
+
+
+def _labels_and_names(dialog):
+    """(each control's name, the label shown just before it), in order."""
+    body = dialog.summary.GetParent()
+    pairs, before = [], None
+    for child in body.GetChildren():
+        if isinstance(child, wx.StaticText):
+            before = child.GetLabelText()
+        elif isinstance(child, (wx.TextCtrl, wx.Choice, wx.CheckListBox)):
+            pairs.append((child.GetName(), before))
+            before = None
+    return pairs
+
+
+@pytest.mark.parametrize("questions, names", [
+    ([{"id": "a", "question": "Which synthetic scope?", "options": [{"label": "One"}]}],
+     ["Question", "Choices", "Your own answer"]),
+    ([{"id": "a", "question": "Which synthetic checks?", "options": [{"label": "One"}],
+       "selection": {"mode": "multiple"}},
+      {"id": "b", "question": "Name this fixture", "options": []}],
+     ["Question 1", "Choices for question 1", "Your own answer to question 1",
+      "Question 2", "Your answer to question 2"])])
+def test_an_answer_controls_name_is_the_short_label_shown(app, questions, names):
+    """The question has its own box: repeating it, and how to answer, in the
+    name of every control is a lot to hear at each Tab (#701)."""
+    from thechatplace.ui.dialogs import MuseApprovalDialog
+    dialog = MuseApprovalDialog(None, "Synthetic", "Questions need answers", "", "question",
+                                questions=questions)
+    try:
+        assert _labels_and_names(dialog)[1:] == [(name, name) for name in names]
     finally:
         dialog.Destroy()
 
@@ -209,14 +260,12 @@ def test_muse_browser_failure_ok_notice_belongs_to_device_dialog(frame, monkeypa
     assert "private" not in shown[0][0]
 
 
-def test_muse_browser_retry_button_regains_focus_after_failure(app, monkeypatch):
+def test_open_browser_can_be_pressed_again_after_a_failure(app, monkeypatch):
     from thechatplace.ui.dialogs import MuseLoginDialog
     dialog = MuseLoginDialog(None, "https://example.test/device", "ABC", lambda: False)
-    focused = []
     try:
-        monkeypatch.setattr(dialog.open_button, "SetFocus", lambda: focused.append(True))
         dialog.open_button.ProcessEvent(wx.CommandEvent(wx.wxEVT_BUTTON, dialog.open_button.GetId()))
-        assert dialog.open_button.IsEnabled() and focused == [True]
+        assert dialog.open_button.IsEnabled()
     finally:
         dialog.Destroy()
 

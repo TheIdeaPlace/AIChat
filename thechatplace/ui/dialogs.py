@@ -3243,18 +3243,12 @@ class MuseLoginDialog(wx.Dialog):
         self.open_button = wx.Button(self, wx.ID_ANY, "Open Browser")
         self.cancel_button = wx.Button(self, wx.ID_CANCEL, "Cancel")
         def open():
-            self.open_button.Disable()
-            opened = False
+            # It stays on: turned off while focused, it left the focus on
+            # nothing usable, and the page may be wanted again (#701).
             try:
-                opened = open_browser() is not False
+                open_browser()
             except Exception:  # noqa: BLE001 - the caller reports a fixed error
                 pass
-            if not opened:
-                try:
-                    self.open_button.Enable()
-                    self.open_button.SetFocus()
-                except RuntimeError:
-                    pass  # login may have completed while the warning was open
         self.open_button.Bind(wx.EVT_BUTTON, lambda _event: open())
         buttons.Add(self.open_button, 0, wx.RIGHT, 8)
         buttons.Add(self.cancel_button, 0)
@@ -3266,6 +3260,18 @@ class MuseLoginDialog(wx.Dialog):
 
 #: The longest typed answer Muse Code accepts (the provider refuses more).
 MUSE_ANSWER_MAX = 500
+
+
+def muse_answer_labels(number: int, total: int, options: bool) -> tuple:
+    """The labels of question ``number`` of ``total`` in Muse Code's Answer
+    dialog: its text, its choices and the box for an answer of your own. Each
+    is shown before its control and is its name (#701): short, as the
+    question has its own box, with a number only when there are several."""
+    typed = "Your own answer" if options else "Your answer"
+    if total < 2:
+        return "Question", "Choices", typed
+    return (f"Question {number}", f"Choices for question {number}",
+            f"{typed} to question {number}")
 
 
 class MuseApprovalDialog(wx.Dialog):
@@ -3312,35 +3318,39 @@ class MuseApprovalDialog(wx.Dialog):
             set_accessible_name(self.details, "Details")
             content.Add(self.details, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
         from ..providers.muse import shown as muse_shown
-        for prompt in self._questions:
+        def labelled(label):
+            content.Add(wx.StaticText(body, label=label), 0, wx.LEFT | wx.RIGHT, 10)
+        for number, prompt in enumerate(self._questions, start=1):
+            options = prompt.get("options", ())
+            question_label, choices_label, typed_label = muse_answer_labels(
+                number, len(self._questions), bool(options))
+            labelled(question_label)
             # Shown escaped: it comes from the model (#701). Answers use the
             # options by position, so their labels go back as they came.
-            label = muse_shown(prompt["question"])
-            question_text = wx.TextCtrl(body, value=label,
+            question_text = wx.TextCtrl(body, value=muse_shown(prompt["question"]),
                 style=wx.TE_READONLY | wx.TE_RICH2 | wx.TE_MULTILINE)
             question_text.SetMinSize(dip(self, -1, 60))
-            set_accessible_name(question_text, "Question")
+            set_accessible_name(question_text, question_label)
             self.question_texts.append(question_text)
-            content.Add(question_text, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 10)
-            options = prompt.get("options", ())
+            content.Add(question_text, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
             shown = [muse_shown(option["label"] + (" - " + option["description"]
                                 if option.get("description") else "")) for option in options]
             multiple = prompt.get("selection", {}).get("mode") == "multiple"
             pick = None
             if shown:
+                labelled(choices_label)
                 pick = (wx.CheckListBox(body, choices=shown) if multiple
                         else wx.Choice(body, choices=shown))
                 if not multiple:
                     pick.SetSelection(wx.NOT_FOUND)
-                set_accessible_name(pick, label + ("; choose one or more" if multiple else "; choose one"))
+                set_accessible_name(pick, choices_label)
                 content.Add(pick, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
-            content.Add(wx.StaticText(body, label="Type an answer" if not shown else
-                                      "Or type a different answer"), 0, wx.LEFT | wx.RIGHT, 10)
+            labelled(typed_label)
             # No SetMaxLength: GTK's multi-line box has none (it asserts, so
             # the dialog never opened on Linux), and on Windows it silently
             # drops the end of a paste. Send Answers says it's too long.
             text = wx.TextCtrl(body, style=ANSWER_BOX_STYLE)
-            set_accessible_name(text, label + "; typed answer")
+            set_accessible_name(text, typed_label)
             content.Add(text, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
             self.answer_controls.append((pick, text))
         body.SetSizer(content)
