@@ -1691,3 +1691,78 @@ def test_a_turn_that_breaks_after_a_result_keeps_the_reservation(tmp_path, book,
     assert events[-1].kind == "failed" and events[-1].data["cost_complete"] is False
     assert book.totals().spent == pytest.approx(0.2)
     assert book.totals().held == pytest.approx(1.8)
+
+
+# -- a chat's earlier cost and the spending limits (#960) ------------------------------------
+
+
+def _over_budget(total, session, restored):
+    """The result of a turn stopped at --max-budget-usd."""
+    lines = _turn_lines(total, session, restored=restored)
+    data = json.loads(lines[-1])
+    data.update(subtype="error_max_budget_usd", is_error=True, errors=["Reached maximum budget"])
+    return [*lines[:-1], json.dumps(data)]
+
+
+def test_an_earlier_cost_leaves_the_limits_whole(tmp_path, book, saved):
+    # $122.69 on the subscription, under a $60 message limit and $180 overall:
+    # the turn gets the whole $60, and only its own 21 cents comes off.
+    book.set_limits(180, 60)
+    saved("sub", (122.6945728, 4000))
+    _r, events, captured = run(
+        FakeProcess(_turn_lines(122.6945728 + 0.21, "paid", restored=4000)), tmp_path, book,
+        command=_fork("sub", "paid"))
+    cmd = captured["cmd"]
+    assert float(cmd[cmd.index("--max-budget-usd") + 1]) == 60
+    assert events[-1].kind == "finished"
+    totals = book.totals()
+    assert totals.held == 0 and totals.left == pytest.approx(179.79)
+    assert book.reserve("paid").amount == 60
+
+
+def test_a_turn_that_reaches_its_limit_records_only_its_own_cost(tmp_path, book, saved):
+    book.set_limits(180, 2)
+    saved("sub", (122.69, 4000))
+    _r, events, _ = run(FakeProcess(_over_budget(122.69 + 2.03, "paid", 4000)), tmp_path, book,
+                        command=_fork("sub", "paid"))
+    assert events[-1].is_error and "per-message limit of $2.00" in events[-1].text
+    assert "$2.03" in events[-1].text and events[-1].data["cost_usd"] == pytest.approx(2.03)
+    assert book.totals().spent == pytest.approx(2.03) and book.totals().held == 0
+
+
+def test_a_little_saved_past_the_limit_is_at_least(tmp_path, book, saved):
+    book.set_limits(180, 2)
+    saved("c", (10.0, 4000))
+    process = _SavesAtEnd(_over_budget(12.03, "c", 4000),
+                          lambda: saved("c", (10.0, 4000), (12.04, 4100)))
+    _r, events, _ = run(process, tmp_path, book, command=_resume("c"))
+    assert events[-1].data["cost_usd"] == pytest.approx(2.03)
+    assert events[-1].data["cost_complete"] is False
+    assert book.totals().spent == pytest.approx(2.03)
+
+
+@pytest.mark.parametrize("returncode", [0, -9])
+def test_several_results_and_the_end_add_up_to_the_processs_own_cost(tmp_path, book, saved,
+                                                                     returncode):
+    # Send Now and follow-ups: 0.10, 0.25 and 0.40 so far, then 0.45 saved.
+    book.set_limits(180, 2)
+    saved("c", (10.0, 4000))
+    first = _turn_lines(10.10, "c", restored=4000)
+    more = [_turn_lines(total, "c", restored=4000)[-1] for total in (10.25, 10.40)]
+    process = _SavesAtEnd([*first, *more], lambda: saved("c", (10.0, 4000), (10.45, 4500)),
+                          returncode=returncode)
+    _r, events, _ = run(process, tmp_path, book, command=_resume("c"))
+    assert events[-1].data["cost_usd"] == pytest.approx(0.45)
+    assert book.totals().spent == pytest.approx(0.45) and book.totals().held == 0
+
+
+def test_an_aside_leaves_a_chats_earlier_cost_out_and_keeps_its_own_limit(tmp_path, book, saved):
+    # The fake's results total 0.0123; the rest of it is the chat's.
+    book.set_limits(180, 2)
+    saved("chat-5", (0.0100, 4000))
+    events, log = run_aside(tmp_path, book, FAKE_CLAUDE_ACCOUNT="api",
+                            FAKE_CLAUDE_RESTORED_TOKENS="4000")
+    args = log["args"]
+    assert float(args[args.index("--max-budget-usd") + 1]) == 2
+    assert events[-1].cost_usd == pytest.approx(0.0023)
+    assert book.totals().spent == pytest.approx(0.0023) and book.totals().held == 0

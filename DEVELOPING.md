@@ -257,6 +257,7 @@ with `fake_env.close_frame`.
 `tests/test_live_api.py` runs Test Key, a new chat and its second message, and Stop through
 the app's own code, on a real key, for about a cent on Haiku:
 `TCP_LIVE_API=1 TCP_LIVE_API_KEY_FILE=<file with the key> python -m pytest tests/test_live_api.py`.
+With `TCP_LIVE_API_KEY_FILE=app` it uses the key The Chat Place already keeps on this computer.
 It's skipped otherwise, and never runs in CI. The other API-credit tests use a fake Claude
 Code, which is only as right as what we believe the real one says: #662 reached a test build
 because every fake reported a key the way the real one doesn't.

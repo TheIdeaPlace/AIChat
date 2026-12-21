@@ -3046,6 +3046,8 @@ class TurnRunner:
             added, by_model = self.costs.finish(_saved_cost_of(self.cwd, chat))
             if added:
                 self.ledger.settle(self.reservation, added, by_model)
+            if self.costs.incomplete:
+                self._cost_lost = True
         except Exception:  # noqa: BLE001 - not known, so the reservation stays held
             self._cost_lost = True
 

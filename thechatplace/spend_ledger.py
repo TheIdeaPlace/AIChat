@@ -411,6 +411,9 @@ class CostTracker:
         #: couldn't be told (#663): what this process cost isn't known, and
         #: the turn says so rather than saying the guess.
         self.guessed = False
+        #: Something was spent past what the results said, and how much isn't
+        #: known (``finish``): the cost is at least what they said.
+        self.incomplete = False
         #: Everything this process has cost so far, and by model.
         self.total = 0.0
         self.models: Dict[str, float] = {}
@@ -468,9 +471,14 @@ class CostTracker:
         by_model = {m: c - base_models.get(m, 0.0) for m, c in saved.models.items()
                     if c - base_models.get(m, 0.0) > _SAME}
         left = None if self.cap is None else max(0.0, self.cap - self.total)
+        if left is not None and left <= _SAME:
+            # Already at or over the limit: what the results said is known,
+            # and there's a little more that can't be told: "at least".
+            self.incomplete = True
+            return 0.0, {}
         if left is not None and delta > left + _SAME:
             self.guessed = True
-            by_model = {m: c * left / delta for m, c in by_model.items()} if left else {}
+            by_model = {m: c * left / delta for m, c in by_model.items()}
             delta = left
         self._first = False
         self._last_total, self._last_models = saved.total, dict(saved.models)
