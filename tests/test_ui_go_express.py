@@ -307,6 +307,7 @@ def another_of_your_own(frame, env):
 
 
 def activate(frame, active):
+    frame.IsActive = lambda: active  # a hidden window's own answer means nothing
     frame._on_activate(wx.ActivateEvent(wx.wxEVT_ACTIVATE, active))
 
 
@@ -400,6 +401,52 @@ def test_away_as_the_chat_loads_the_note_waits_for_you(frame, env, keys, slow, m
     activate(frame, True)
     assert keys.given == (["chat_list"] if start == "express_note" else [])
     assert not frame.express_note_panel.IsShown() and not frame._hide_on_arrival
+
+
+@msaa
+@pytest.mark.parametrize("modal", [False, True])
+@pytest.mark.parametrize("start", ["reply_text", "express_note"])
+def test_back_from_a_real_window_the_focus_is_in_the_messages(shown, frame, slow, start, modal):
+    """With wx giving the focus back itself, as another window or a dialog of
+    the app's closes, and the chat read meanwhile."""
+    hold, gate = slow
+    if start == "express_note":
+        shown.on(frame.chat_list)
+        shown.go()
+    shown.on(getattr(frame, start))
+    title = "Hub probe" if start == "express_note" else "Quiet one"
+    hold()
+    seen = []
+
+    def meanwhile(over):
+        box.SetFocus()
+        pump(0.1)
+        seen.append(wx.Window.FindFocus() is box)
+        frame.open_session(chat(frame, title))
+        gate.set()
+        assert loaded(frame, title)
+        seen.append(wx.Window.FindFocus() is box)  # not taken
+        if modal:
+            over.EndModal(wx.ID_CANCEL)
+    over = wx.Dialog(frame, title="Over") if modal else wx.Frame(None, title="Over")
+    box = wx.TextCtrl(over)
+    if modal:
+        wx.CallLater(100, meanwhile, over)
+        over.ShowModal()
+    else:
+        over.Show()
+        over.Raise()
+        meanwhile(over)
+    over.Destroy()
+    frame.Raise()
+    if not seen[0]:
+        pytest.skip("the other window couldn't take the focus here")
+    assert seen[1]
+    assert pump(lambda: wx.Window.FindFocus() is frame.chat_list, timeout=3), \
+        wx.Window.FindFocus()
+    assert not frame.express_note_panel.IsShown() and not frame.own_reply.IsShown() \
+        or start == "express_note" and not frame.express_note_panel.IsShown()
+    assert not frame._hide_on_arrival and not frame._leave_on_return
 
 
 def test_back_before_the_chat_is_read_you_stay_in_the_note_until_it_is(frame, env, keys, slow):
