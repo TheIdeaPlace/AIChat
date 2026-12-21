@@ -1766,12 +1766,15 @@ def cost_tracker_for(command: List[str], baselines=None, cap: Optional[float] = 
     # Only a turn that spends needs it: a subscription turn (no cap) doesn't
     # read a long chat's transcript for a figure it never uses.
     saved = _saved_cost_of(cwd, source) if cap is not None else None
+
+    def reread():
+        return _saved_cost_of(cwd, source)
     if found is None:
-        return CostTracker(start=None, cap=cap, resumed=True, saved=saved)
+        return CostTracker(start=None, cap=cap, resumed=True, saved=saved, reread=reread)
     latest, clean = found
     return CostTracker(start=latest.total, start_models=latest.models,
                        start_tokens=latest.tokens, clean=clean, cap=cap, resumed=True,
-                       saved=saved)
+                       saved=saved, reread=reread)
 
 
 def build_key_test_command(executable: str) -> List[str]:
@@ -3019,16 +3022,31 @@ class TurnRunner:
 
     def _note_clean_end(self, process) -> None:
         """The process ended cleanly (stdin closed, exit code 0, never
-        killed): Claude Code saved the chat's cost as its last result said,
-        so that's the chat's clean baseline (#663; spend_ledger, "Which
-        baseline was restored"). A stopped or killed process saved nothing,
-        and leaves the clean one as it was."""
+        killed): Claude Code saved the chat's cost, taken to be what its
+        last result said, so that's the chat's clean baseline (#663;
+        spend_ledger, "Which baseline was restored"). Any other end leaves
+        the clean one as it was, though Claude Code may have saved a cost
+        then too, which is why what it saved is read first (#960)."""
         if (self._last_reported is None or self._killed or process is None
                 or process.returncode != 0 or self.baselines is None):
             return
         try:
             self.baselines.set_baseline(*self._last_reported, clean=True)
         except Exception:  # noqa: BLE001 - a lost baseline is counted from the latest
+            pass
+
+    def _settle_unreported(self) -> None:
+        """An API turn's process is over: settle what it spent after its
+        last result, which only the cost it saved in the chat has (#960)."""
+        if (self.billing != ROUTE_API or self.reservation is None
+                or "--no-session-persistence" in self.command):
+            return
+        chat = self.parser.session_id or _session_of(self.command)
+        try:
+            added, by_model = self.costs.finish(_saved_cost_of(self.cwd, chat))
+            if added:
+                self.ledger.settle(self.reservation, added, by_model)
+        except Exception:  # noqa: BLE001 - the results' costs are settled already
             pass
 
     @property
@@ -3815,6 +3833,7 @@ class TurnRunner:
             process.wait()
             err_thread.join(timeout=2)
             self._note_clean_end(process)
+            self._settle_unreported()
             if (final is not None and not final.is_error and not said_while_waiting
                     and not self._cancelled and process.returncode
                     and self.background_tasks):

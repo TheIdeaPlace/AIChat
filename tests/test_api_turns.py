@@ -1555,3 +1555,77 @@ def test_an_aside_counts_from_the_saved_cost_too(tmp_path, book, saved):
     saved("c", (5.0, 4000))
     tracker = cost_tracker_for(_fork("c", "a"), book, 2.0, str(tmp_path))
     assert tracker.add(5.03, None, (10, 4010))[0] == pytest.approx(0.03)
+
+
+def _tracker(tmp_path, book, session="c", cap=2.0):
+    return cli.cost_tracker_for(_resume(session), book, cap, str(tmp_path))
+
+
+def test_an_overrun_with_a_subagents_tokens_is_counted_in_full(tmp_path, book, saved):
+    # The review of #960: a subagent's tokens are in modelUsage alone, so a
+    # right baseline doesn't match; the saved one is believed anyway.
+    saved("c", (10.0, 4000))
+    tracker = _tracker(tmp_path, book)
+    assert tracker.add(12.4, None, (10, 4360))[0] == pytest.approx(2.4)
+    assert tracker.known_total == pytest.approx(2.4)
+
+
+def test_a_cost_saved_as_the_process_started_is_read_again(tmp_path, book, saved):
+    # The chat being copied was still running, and saved between the two.
+    saved("c", (10.0, 4000))
+    tracker = _tracker(tmp_path, book)
+    saved("c", (10.0, 4000), (90.0, 7000))
+    assert tracker.add(90.3, None, (10, 7010))[0] == pytest.approx(0.3)
+    assert not tracker.guessed
+    # With other tokens in it too, which was restored can't be told: capped.
+    saved("c", (10.0, 4000))
+    tracker = _tracker(tmp_path, book)
+    saved("c", (10.0, 4000), (90.0, 7000))
+    assert tracker.add(90.3, None, (10, 7360))[0] == pytest.approx(2.0)
+    assert tracker.guessed
+
+
+class _SavesAtEnd(FakeProcess):
+    """Claude Code saving the chat's cost as its process ends."""
+
+    def __init__(self, stdout_lines, save, **kwargs):
+        super().__init__(stdout_lines, **kwargs)
+        self._save = save
+
+    def wait(self, timeout=None):
+        if self.returncode is None and self._save is not None:
+            self._save()
+        return super().wait(timeout)
+
+
+def test_what_was_spent_after_the_last_result_is_counted_once(tmp_path, book, saved):
+    process = _SavesAtEnd(_turn_lines(10.2, "c", restored=4000),
+                          lambda: saved("c", (10.0, 4000), (10.7, 4600)))
+    saved("c", (10.0, 4000))
+    _r, events, _ = run(process, tmp_path, book, command=_resume("c"))
+    assert book.totals().spent == pytest.approx(0.7)       # 0.2 reported, 0.5 after it
+    assert events[-1].data["cost_usd"] == pytest.approx(0.7)
+    # The next turn starts from what was saved, so nothing is counted twice.
+    _r, events, _ = run(FakeProcess(_turn_lines(10.8, "c", restored=4600)), tmp_path, book,
+                        command=_resume("c"))
+    assert events[-1].data["cost_usd"] == pytest.approx(0.1)
+    assert book.totals().spent == pytest.approx(0.8)
+
+
+def test_a_process_that_saved_nothing_new_adds_nothing_at_its_end(tmp_path, book, saved):
+    saved("c", (10.0, 4000))
+    run(FakeProcess(_turn_lines(10.2, "c", restored=4000), returncode=-9), tmp_path, book,
+        command=_resume("c"))
+    assert book.totals().spent == pytest.approx(0.2)
+
+
+def test_the_end_of_a_process_with_no_result(tmp_path, book, saved):
+    saved("c", (10.0, 4000))
+    tracker = _tracker(tmp_path, book)
+    assert tracker.finish(spend_ledger.Baseline(10.0, {}, 4000)) == (0.0, {})
+    assert tracker.finish(spend_ledger.Baseline(10.4, {"m": 10.4}, 4100))[0] == pytest.approx(0.4)
+    new = cli.cost_tracker_for(["claude", "--session-id", "n"], book, 2.0, str(tmp_path))
+    assert new.finish(None) == (0.0, {})
+    assert new.finish(spend_ledger.Baseline(0.3, {"m": 0.3}))[0] == pytest.approx(0.3)
+    unknown = _tracker(tmp_path, book, "never-saved")       # its earlier cost isn't known
+    assert unknown.finish(spend_ledger.Baseline(50.0, {})) == (0.0, {})
