@@ -4411,6 +4411,7 @@ class QuestionDialog(wx.Dialog):
         self._answer_boxes = []  # the multi-line Other boxes (answer_box_key)
         self._one_line_boxes = []  # the secret ones (shift_enter_in_one_line_box)
         self._previews = {}  # option control -> its preview
+        self._unanswered = []  # GTK's hidden "none chosen" radio buttons (#429)
         self.preview_text = None
         outer = wx.BoxSizer(wx.VERTICAL)
         said = str(getattr(request, "said", "") or "") if said is None else str(said or "")
@@ -4495,6 +4496,22 @@ class QuestionDialog(wx.Dialog):
                 box.Add(other_text, 0, wx.EXPAND | wx.ALL, 4)
                 other_text.Bind(wx.EVT_TEXT, lambda e, o=other: o.SetValue(True)
                                 if e.GetString().strip() else None)
+                if not multi and any(c.GetValue() for c in controls):
+                    # GTK can't leave a group of radio buttons with none
+                    # chosen: the first came up chosen, Orca said so, and
+                    # Send Answers sent it unchosen (#429). As wx does for
+                    # wxRB_SINGLE, a hidden button in the group is chosen
+                    # instead. It isn't one of ``controls``, so it's never an
+                    # answer, a Tab stop or a place the arrow keys go
+                    # (_on_char_hook). GTK's own Tab won't enter a group whose
+                    # chosen button isn't the one it would focus, so it's the
+                    # dialog's Tab order (_tab_from) that reaches the options.
+                    # Windows and the Mac start with none chosen and never
+                    # get one.
+                    unanswered = wx.RadioButton(parent_window, label=f"{header}: not answered")
+                    unanswered.SetValue(True)
+                    unanswered.Hide()
+                    self._unanswered.append(unanswered)
                 if not allow_other:
                     controls.remove(other)
                     other.Hide()
@@ -4649,7 +4666,11 @@ class QuestionDialog(wx.Dialog):
         # On a Mac the arrow keys did nothing in a group of radio buttons,
         # and Tab treats the group as one stop, so only the first option
         # could be reached (#121). Windows moves through the group itself.
-        step = RADIO_ARROW_STEPS.get(event.GetKeyCode()) if wx.Platform == "__WXMAC__" else None
+        # GTK's arrows stop at the ends of a group instead of wrapping (Up on
+        # the first option stayed put), so on Linux they move here too, the
+        # same whether or not an option is chosen yet (#429).
+        step = (RADIO_ARROW_STEPS.get(event.GetKeyCode())
+                if wx.Platform in ("__WXMAC__", "__WXGTK__") else None)
         if (step is None or event.HasAnyModifiers() or not isinstance(focus, wx.RadioButton)
                 or not self.move_in_radio_group(focus, step)):
             event.Skip()

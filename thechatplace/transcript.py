@@ -1475,6 +1475,71 @@ def latest_relocation(path: Path, tails=(64 * 1024, 1024 * 1024)) -> str:
     return ""
 
 
+#: The token counts in a model's part of a ``cost-state`` record, the ones
+#: claude_cli.result_tokens adds up in a result's modelUsage.
+_COST_TOKENS = ("inputTokens", "outputTokens", "cacheReadInputTokens",
+                "cacheCreationInputTokens")
+
+
+def saved_cost(path: Path, block: int = 1024 * 1024
+               ) -> Optional[Tuple[float, Dict[str, float], Optional[int]]]:
+    """(total dollars, {model: dollars}, tokens) Claude Code last saved as
+    what a chat had cost, or None if it saved nothing that can be read
+    (#960). It writes a ``cost-state`` record when the chat's process ends,
+    and the newest is what a ``--resume`` or a fork restores into its
+    ``total_cost_usd`` (checked with 2.1.347). Read from the end, a block at
+    a time and all the way if need be: a turn can run for days and write
+    many megabytes after the last one."""
+    try:
+        with open(path, "rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            offset, rest = handle.tell(), b""
+            while offset > 0:
+                size = min(block, offset)
+                offset -= size
+                handle.seek(offset)
+                lines = (handle.read(size) + rest).split(b"\n")
+                # The first may be cut short: it goes with the block before.
+                rest = lines.pop(0) if offset > 0 else b""
+                for line in reversed(lines):
+                    found = _cost_state(line)
+                    if found is not None:
+                        return found
+    except OSError:
+        return None
+    return None
+
+
+def _cost_state(line: bytes) -> Optional[Tuple[float, Dict[str, float], Optional[int]]]:
+    """A ``cost-state`` line's cost (``saved_cost``), or None if it isn't one."""
+    if b'"cost-state"' not in line:
+        return None
+    record = _json_line(line)
+    if record is None or record.get("type") != "cost-state":
+        return None
+    total = record.get("totalCostUSD")
+    if not _is_cost(total):
+        return None
+    usage = record.get("modelUsage")
+    usage = usage if isinstance(usage, dict) else {}
+    models, tokens = {}, 0
+    for model, used in usage.items():
+        used = used if isinstance(used, dict) else {}
+        if _is_cost(used.get("costUSD")):
+            models[model] = float(used["costUSD"])
+        counts = [used.get(name, 0) for name in _COST_TOKENS]
+        if tokens is not None and all(type(n) is int and n >= 0 for n in counts):
+            tokens += sum(counts)
+        else:
+            tokens = None
+    return float(total), models, tokens if usage else None
+
+
+def _is_cost(value) -> bool:
+    return (isinstance(value, (int, float)) and not isinstance(value, bool)
+            and 0 <= value < float("inf"))
+
+
 class _FactsReader:
     """One transcript's facts, read as the file grows (whole lines only)."""
 

@@ -186,6 +186,9 @@ def test_a_chat_keeps_its_total_across_a_reset(tmp_path):
     totals = ledger.totals()
     assert round(totals.by_chat["chat-1"], 6) == 0.12  # since the reset
     assert round(totals.chat_all_time["chat-1"], 6) == 0.42  # in all
+    # Usage says both, as the session list has the second (#960).
+    lines = usage.api_credit_lines(totals, {"chat-1": "Fix the build"})
+    assert "API credits in Fix the build: 12 cents since the total was reset, 42 cents in all" in lines
 
 
 def test_usage_says_a_problem_with_the_tally(tmp_path):

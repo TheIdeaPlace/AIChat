@@ -214,7 +214,14 @@ def api_credit_lines(totals, chat_names: Optional[dict] = None) -> List[str]:
     gone = 0.0
     for chat, cost in sorted(totals.by_chat.items(), key=lambda item: -item[1]):
         if chat in names:
-            lines.append(f"API credits in {names[chat]}: {money(cost)}")
+            line = f"API credits in {names[chat]}: {money(cost)}"
+            whole = totals.chat_all_time.get(chat, 0.0)
+            if money(whole) != money(cost):
+                # The session list, status bar and Properties give what the
+                # chat has cost in all, which Reset leaves; so the two don't
+                # look like a mistake, say both (#960).
+                line += f" since the total was reset, {money(whole)} in all"
+            lines.append(line)
         else:
             gone += cost
     if gone:

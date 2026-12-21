@@ -851,7 +851,10 @@ question, cost setting and API-credit labels also apply to Codex:
   than run them on your subscription.
 - **Usage and Properties.** In a chat on API credits, Tools, Usage and Context (Ctrl+Shift+U)
   has an API credits section at the end: today, the last 7 days, since the total was reset,
-  what's held, what's left of the limit, and spending by model and by chat. In a chat on your
+  what's held, what's left of the limit, and spending by model and by chat. A chat that also
+  spent before the reset has both amounts: "API credits in Fix the build: $3.07 since the total
+  was reset, $4.78 in all". The session list, the status bar and Properties give a chat's cost
+  in all, which Reset Total doesn't change. In a chat on your
   subscription, API credits are one line (what's spent and what's left) just before your plan's
   limits, so the last line is still a plan limit. Properties (Alt+Enter) on a chat says "Charged to: API
   credits" or "Claude subscription", and for API credits what the chat has spent. Every cost
@@ -2259,10 +2262,12 @@ Files): unzip it into a new folder in your user folder, such as `C:\Users\you\Ap
 (not Documents, which OneDrive may sync and Controlled Folder Access may keep apps out of). And it
 says so when the copy is missing the updater it came with (only `current` was copied, say):
 download it again. The folder is checked again once the update is downloaded and just before it's
-installed: if something was put in it meanwhile, you hear why the update can't be installed,
-such as "The Chat Place 0.2.0 is downloaded, but can't be installed: it isn't in a folder of its
-own.", and nothing restarts. An update downloaded earlier isn't installed at start where Check for
-Updates wouldn't offer one. A test build (one whose Help, About names a build, such as
+installed: if something was put in it meanwhile, a message box says why the update can't be
+installed, such as "The Chat Place 0.2.0 is downloaded, but can't be installed: it isn't in a
+folder of its own.", and nothing restarts. The status bar keeps the reason. If another dialog is
+open then, the reason is spoken instead of shown in a box; if another app is in front, it's spoken
+as well. An update downloaded earlier isn't installed at start where Check for Updates wouldn't
+offer one. A test build (one whose Help, About names a build, such as
 "build bld05") never updates itself from the portable zip, so its folder and its About box keep
 matching; Check for Updates says it's a test build. An installed test build still updates to the
 release.
