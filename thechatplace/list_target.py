@@ -1,5 +1,5 @@
-"""The chat a menu command acts on, with rows live under menus (the owner's
-decision after the prototype's bld03, dev-notes/list-control.md, #826, #876).
+"""The chat a menu command acts on, whatever becomes of its row meanwhile
+(dev-notes/list-control.md, #826, #876).
 Plain Python, so every case is tested without a window
 (tests/test_list_target.py). ``ui.list_control`` feeds it, for a list whose
 ``Policy`` has ``menus`` on.

@@ -138,7 +138,7 @@ selection event.
 | Arrival (Tab, access key, F6, dialog or menu return) | Windows' own pair: focus on the list, then on the row, once each. Nothing added: no SetFocus if it's already there, no reselect | n/a | Windows' list box and list view send the same pair |
 | First fill, or fill after busy | One focus report, on the landing row | Selection set, no focus report | List box: Set then one SetSelection sends one report (#870) |
 | Rows appended below yours | Nothing about focus. Rows added (CREATE / `children-changed:add` / row count changed) | Same | Both native controls: nothing about focus |
-| Rows added or removed above yours | Your row keeps the focus and the selection. Its MSAA child id changes, so one focus report at its new place (0.6.7 P5, approved after bld01), with rows as objects too: without it, the next focus report repeats the old child id and NVDA drops it (bld01's acceptance test). Never a report on a neighbour | Nothing | List box: selection moves, caret doesn't (#822). List view: both stay with the item, no event |
+| Rows added or removed above yours | Your row keeps the focus and the selection. Its MSAA child id changes, so one focus report at its new place (0.6.7 P5, approved after bld01), with rows as objects too: without it, the next focus report repeats the old child id and NVDA drops it (bld01's acceptance test). The session list reports nothing (`renumber="silent"`, 2026-12-21). Never a report on a neighbour | Nothing | List box: selection moves, caret doesn't (#822). List view: both stay with the item, no event |
 | Your row's text changes, "quiet" (the default) | No event. The next question (say-line, Insert+Tab, braille refresh) gets the new text. Where the backing can't change text without an event (Windows' list box), the row is held as it was and written when you leave it | Written, no event | List box can't. List view: LVM_SETITEMTEXT (see Measurements). Virtual list view: no event, new text on request |
 | Your row's text changes, "announce" | One name change (EVENT_OBJECT_NAMECHANGE / `property-change:accessible-name`), or where the backing has no name change, one focus report | Written, no event | |
 | Other rows' text changes | No event that a screen reader reads; the row is written | Same | |
@@ -150,7 +150,7 @@ selection event.
 | The list's description changes | No event while focused (it's read on request); EVENT_OBJECT_DESCRIPTIONCHANGE is allowed, never a name change | Same | |
 | The list's name | Never changes while the list has focus | Changes allowed | |
 | Busy | The list's state is busy (STATE_SYSTEM_BUSY with EVENT_OBJECT_STATECHANGE on the list; ATK `busy`); its description is the busy text; no rows, and no report on a row. Any update ends it | Same | |
-| Menu open over the list | Rows change live, as in Windows' own list box (decided after bld03). A command acts on the row you were on as its menu started (`command_key`, #826); a held row is written once a real menu is over | n/a | Windows' list box changes rows under an open menu |
+| Menu open over the list | Nothing is written or reported until it closes, then once ("While a menu is open"; changed 2026-12-21, #954). A command acts on the row you were on as its menu started (`command_key`, #826) | n/a | Windows' list box changes rows under an open menu, and a screen reader reads them over it |
 
 What every answer gives (MSAA. UI Automation reads the list box and wx's generic data view through
 its MSAA proxy. Windows' list view has a UI Automation proxy of its own; whether wx's IAccessible
@@ -495,7 +495,7 @@ Decided after bld03's acceptance test (2026-12-12), made for bld04:
    row does. **An announced change ends any hold on its row**: if the row was held showing what's now
    given (Ctrl+R's reset was held, then Ctrl+6 gave "needs you" back), the screen doesn't change, but
    the change from what was given before is told once, as a name change.
-2. **Rows change live while a menu is open**, as Windows' own list box does (bld03's step 14: JAWS read
+2. **Rows change live while a menu is open** (since changed: they wait, "While a menu is open"), as Windows' own list box does (bld03's step 14: JAWS read
    the chat that went, because we held the removal). `Policy.hold_during_menus` is now off by default;
    the menu hold (`hold.py`) is fed only under that policy. #826's safety moves to the command: the
    list captures the chat you're on as a menu starts (a drop-down, a context menu, a menu item's
@@ -673,9 +673,8 @@ Brought in by the first pull request of the migration (#937), from the prototype
 
 Left out, on purpose:
 
-- **The menu hold** (`hold.py`, `Policy.hold_during_menus`). Decided against after bld03: rows are
-  live under menus, and #826's safety is the command target. With nothing using it, it would be
-  code to maintain for no list.
+- **The menu hold** (`hold.py`, `Policy.hold_during_menus`). #826's safety is the command target. The
+  control does hold rows while a menu is open since #954, more simply ("While a menu is open").
 - **The other backings** and the prototype's measuring switches (`LISTPROTO_GOES`,
   `LISTPROTO_NO_ACC`, `LISTPROTO_LOG`).
 - **Menus are opt-in** (`Policy(menus=True)`): only a list whose menus' commands act on its row
@@ -899,7 +898,8 @@ The prototype's measuring tools (`measure.py`, `orca_run.py`, `native.ps1`) stay
    last given, so NVDA's say-line can be right while the row on screen still shows the held text.
    That's a name that differs from the text shown, for as long as the row is held (#799 asked for
    them to match). Keep it, or keep them always equal (say-line old under NVDA too)?
-5. **Rows coming or going above yours.** Rows as objects make removals silent. Today's list box
+5. **Rows coming or going above yours.** Decided for the session list (2026-12-21, #954): nothing is
+   reported, as Windows' own list box. As asked: Rows as objects make removals silent. Today's list box
    reports focus once at the row's new place (P5, approved after bld01). Keep P5 where row objects
    can't help (a row inserted above yours still moves Windows' caret)?
 6. **Loading.** "Loading messages…" becomes the list's busy state and description, not a row; NVDA
@@ -909,8 +909,8 @@ The prototype's measuring tools (`measure.py`, `orca_run.py`, `native.ps1`) stay
 7. **A re-sort from a menu reads twice under JAWS (P4), on every backing and Windows' own.** Leave it
    as native, or keep your row where it is on a re-sort (the list moves around you), which avoids
    the second read but isn't how native lists behave?
-8. **Context menus.** Decided after bld03: rows change live under a menu, and a command acts on the
-   chat captured as the menu opened (see Decision).
+8. **Context menus.** Decided (2026-12-21, #954): nothing is read over an open menu, and a command acts
+   on the chat captured as the menu opened ("While a menu is open").
 9. **Narrator and braille.** Not run. Should Narrator be part of acceptance for this (rows as objects
    have no UI Automation runtime id of their own)?
 10. **The migration order.** Decided (2026-12-18): every list in 0.6.8, one pull request per list,

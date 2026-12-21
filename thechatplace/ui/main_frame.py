@@ -1578,11 +1578,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             selected = self._session_row_key()
             if selected is not None and selected not in {s.key for s in shown}:
                 shown += [s for s in snap.sessions if s.key == selected]
-        # The session list changes live under a menu, as Windows' own list
-        # box does: its commands act on the chat you were on as the menu
-        # opened (the list control's command_key, #826, #876). Express, not
-        # on the list control yet, still holds still while a menu is open
-        # over the lists, and is brought up to date once it closes.
+        # The session list's control waits for an open menu to close by
+        # itself, and a command acts on the chat you were on as the menu
+        # opened (command_key, #826, #876). Express, not on the control yet,
+        # is held here, and brought up to date once the menu closes.
         hold_express = (self._express_open and self._a_menu_is_open()
                         and not self._menu_hold_too_long())
         if hold_express:
