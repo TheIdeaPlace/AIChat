@@ -719,9 +719,6 @@ class ListAccessible(wx.Accessible):
 
         After focus was reported on a row again (``focus_row``), that row, while it's still the
         selected one and the list still has the focus."""
-        from . import _diag951
-        if _diag951._hook:
-            _diag951.say(f"accFocus asked on {self.GetWindow().GetName()}: has_focus={self._has_focus()} child={self._focus_child} | {_diag951.focus_now()}")
         if self._has_focus():
             child = self._focus_child
             window = self.GetWindow()

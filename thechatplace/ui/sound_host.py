@@ -330,15 +330,10 @@ class SoundHost:
         ("No sound.") is said even with announcements silent, because you pressed Space to hear
         something. From the dialog's own window, so VoiceOver doesn't drop it for coming from the
         window behind."""
-        from . import _diag951
-        _diag951.start()
-        _diag951.say("tutorial: making dialog | " + _diag951.focus_now())
         dialog = SoundTutorialDialog(self, self.speech, self._sound_player,
                                      say=lambda text: self._say(text, force=True, interrupt=False,
                                                                 window=dialog))
         try:
-            _diag951.say("tutorial: ShowModal | " + _diag951.focus_now())
-            wx.CallAfter(lambda: _diag951.say("tutorial: first CallAfter in modal | " + _diag951.focus_now()))
             dialog.ShowModal()
         finally:
             dialog.Destroy()  # which stops a sound still playing
