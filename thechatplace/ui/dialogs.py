@@ -3317,8 +3317,12 @@ class MuseApprovalDialog(wx.Dialog):
             set_accessible_name(self.details, "Details")
             content.Add(self.details, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
         from ..providers.muse import shown as muse_shown
+        self._body, self._drop_downs, self._last_focus = body, {}, None
+
         def labelled(label):
-            content.Add(wx.StaticText(body, label=label), 0, wx.LEFT | wx.RIGHT, 10)
+            shown_label = wx.StaticText(body, label=label)
+            content.Add(shown_label, 0, wx.LEFT | wx.RIGHT, 10)
+            return shown_label
         for number, prompt in enumerate(self._questions, start=1):
             options = prompt.get("options", ())
             question_label, choices_label, typed_label = muse_answer_labels(
@@ -3337,11 +3341,12 @@ class MuseApprovalDialog(wx.Dialog):
             multiple = prompt.get("selection", {}).get("mode") == "multiple"
             pick = None
             if shown:
-                labelled(choices_label)
+                pick_label = labelled(choices_label)
                 pick = (wx.CheckListBox(body, choices=shown) if multiple
                         else wx.Choice(body, choices=shown))
                 if not multiple:
                     pick.SetSelection(wx.NOT_FOUND)
+                    self._drop_downs[pick] = pick_label
                 set_accessible_name(pick, choices_label)
                 content.Add(pick, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
             labelled(typed_label)
@@ -3386,7 +3391,30 @@ class MuseApprovalDialog(wx.Dialog):
         outer.Add(buttons, 0, wx.ALIGN_RIGHT | wx.ALL, 10)
         self.SetSizer(outer)
         self.SetEscapeId(wx.ID_CANCEL)
+        self.Bind(wx.EVT_IDLE, self._show_focused_drop_down)
         wx.CallAfter(self.summary.SetFocus)
+
+    def _show_focused_drop_down(self, event):
+        """Scroll a drop-down that has just got the focus into view, with its
+        label. wx does it for every control on Windows and a Mac; on Linux GTK
+        sends wx no focus event for a drop-down, so it stayed out of sight
+        (#701). Once for each arrival, so the mouse wheel still works."""
+        event.Skip()
+        focused = wx.Window.FindFocus()
+        if focused is self._last_focus:
+            return
+        self._last_focus = focused
+        label = self._drop_downs.get(focused)
+        if label is None:
+            return
+        top = label.GetPosition().y
+        bottom = focused.GetPosition().y + focused.GetSize().height
+        below = bottom - self._body.GetClientSize().height
+        move = top if top < 0 else max(0, below)
+        if move:
+            unit = self._body.GetScrollPixelsPerUnit()[1]
+            units = move // unit if move < 0 else -(-move // unit)  # past it, not short of it
+            self._body.Scroll(-1, self._body.GetViewStart()[1] + units)
 
     def _wrap_heading(self, width):
         """Wrap the heading to a dialog ``width`` wide, less its margins, the

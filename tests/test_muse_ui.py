@@ -8,6 +8,9 @@ pytest_plugins = ["test_ui_hidden"]
 
 wx = pytest.importorskip("wx")
 
+import fake_env  # noqa: E402
+from markers import atk  # noqa: E402
+
 
 def test_muse_sign_in_is_available_from_tools_sign_in_submenu(frame, monkeypatch):
     """Setup stays available alongside the other providers even when Muse is absent."""
@@ -116,6 +119,41 @@ def test_open_browser_is_never_turned_off_under_the_focus(app, monkeypatch):
         dialog.open_button.ProcessEvent(wx.CommandEvent(wx.wxEVT_BUTTON,
                                                         dialog.open_button.GetId()))
         assert turned == []
+    finally:
+        dialog.Destroy()
+
+
+@atk
+def test_a_drop_down_reached_by_tab_scrolls_into_view_on_linux(app):
+    """GTK tells wx nothing when a drop-down gets the focus, so a lower
+    question's stayed out of sight, with its label (#701). Not when only the
+    mouse wheel moves the page: that's you looking elsewhere."""
+    from thechatplace.ui.dialogs import MuseApprovalDialog
+    options = [{"label": "One"}, {"label": "Two"}]
+    dialog = MuseApprovalDialog(None, "Synthetic", "Questions need answers", "", "question",
+                                questions=[{"id": str(n), "question": f"Synthetic question {n}?",
+                                            "options": options} for n in range(4)])
+    body = dialog.summary.GetParent()
+
+    def in_view(pick):
+        label = pick.GetPrevSibling()
+        return (label.GetPosition().y >= 0
+                and pick.GetPosition().y + pick.GetSize().height <= body.GetClientSize().height)
+    try:
+        dialog.Show()
+        fake_env.pump(lambda: body.GetVirtualSize().height > body.GetClientSize().height)
+        dialog.summary.SetFocus()
+        dialog.ProcessWindowEvent(wx.IdleEvent())
+        first, last = dialog.answer_controls[0][0], dialog.answer_controls[-1][0]
+        assert in_view(first) and not in_view(last)
+        for pick in (last, first):  # down to it, and back up
+            pick.SetFocus()
+            assert wx.Window.FindFocus() is pick
+            dialog.ProcessWindowEvent(wx.IdleEvent())
+            assert in_view(pick)
+        body.Scroll(0, 1000)
+        dialog.ProcessWindowEvent(wx.IdleEvent())
+        assert not in_view(first)
     finally:
         dialog.Destroy()
 
