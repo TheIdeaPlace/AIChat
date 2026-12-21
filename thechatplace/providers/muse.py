@@ -2055,13 +2055,15 @@ class MuseOwnedChats:
                 # seconds (#701).
                 self._note_status(record.cli_session_id, {"state": "idle"})
                 return "idle"
-            said = self._stop_open(record, self.prepare(record, stopping=True, read=first))
-            self._note_status(record.cli_session_id, {"state": said})  # as Stop says it
-            return said
+            return self._stop_open(record, self.prepare(record, stopping=True, read=first))
 
     def _stop_open(self, record: OwnSession, result: dict) -> str:
+        """Stop, on an open chat. What it says is noted before the chat's
+        lock is let go: noted after, it could replace what a check found in
+        between, the turn already over (#701)."""
         with self._alone(record):
             if self._reconcile(record, result) == "idle":
+                self._note_status(record.cli_session_id, {"state": "idle"})
                 return "idle"
             command = self._in_flight.get(record.cli_session_id) or self._saved(record)
             turn_id = command.get("turn_id")
@@ -2079,6 +2081,7 @@ class MuseOwnedChats:
                 raise
             command = {**command, "state": "cancelling"}
             self._in_flight[record.cli_session_id] = command
+            self._note_status(record.cli_session_id, command)
             self._remember(record, command)
             return "cancelling"
 

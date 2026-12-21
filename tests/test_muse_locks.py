@@ -11,7 +11,7 @@ from test_muse_execution import (NATIVE_ID, Execution, approval, question, recor
 from thechatplace.providers.base import Snapshot
 from thechatplace.providers.muse import MuseOwnedChats, MuseProvider
 from thechatplace.session_controller import SessionController
-from thechatplace.sessions import IDLE, NEEDS_YOU, SORT_STATUS
+from thechatplace.sessions import IDLE, NEEDS_YOU, SORT_STATUS, WORKING
 
 OTHER_ID = "019a84c2-a1f0-7e3b-9c1e-0000000000bb"
 
@@ -311,3 +311,23 @@ def test_a_check_reports_a_request_that_came_with_a_turn_started_meanwhile():
     chats, own, update = _checked_across(next_turn)
     assert update["state"] == "waiting" and len(update["pending"]) == 1
     assert chats.last_status(own) == NEEDS_YOU
+
+
+def test_stop_never_notes_an_older_status_over_a_checks_newer_one():
+    """The turn can end, and a check say Idle, the moment Muse Code takes the
+    Stop: Stop's own "Working" is noted before that check can be, not after."""
+    chats = MuseOwnedChats(Execution())
+    chats.set_persistence(lambda record: None)
+    own = record(chats)
+    chats.send(own, "Synthetic question")
+    cancel = chats._stop_open
+
+    def then_a_check(rec, result):
+        said = cancel(rec, result)
+        assert chats.last_status(rec) == WORKING  # cancelling: not over yet
+        chats.execution.complete("cancelled")
+        assert chats.poll(rec)["state"] == "idle"
+        return said
+    chats._stop_open = then_a_check
+    assert chats.stop(own) == "cancelling"
+    assert chats.last_status(own) == IDLE
