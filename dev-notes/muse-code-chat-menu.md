@@ -392,8 +392,8 @@ Code's terminal (`01a1da72-...`), forked with no cut point and never resumed:
 - The original stayed `notLoaded`, with the same items (12), turns and
   `lastActivityAt`. But its `updatedAt` moved to the fork's time and its
   `logBytes` grew by about 2.6 KB: Muse Code records the fork in the
-  original's log. Kelly chose this over a text copy (2026-12-03), as it's
-  the only way to keep Muse Code's own tool calls in the copy.
+  original's log. It's still used rather than a text copy, as it's the
+  only way to keep Muse Code's own tool calls in the copy.
 - The copy has `forkedFrom` the original, the user message, the three tool
   calls and the final reply; not the original's five `reminderChild` items
   or its two intermediate replies.

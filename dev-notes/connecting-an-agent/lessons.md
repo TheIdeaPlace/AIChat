@@ -113,8 +113,8 @@ Expect a new agent to surprise you in the same places.
 - **"Read-only" can still change the original's record.** `session/fork` of a
   chat started elsewhere never loads or resumes it, but the agent appends a
   note to the original's log (its `updatedAt` and size grow; its items don't).
-  That's a product call: the user chose it (2026-12-03) because a text copy
-  loses the tool calls. Rule: measure the original before and after any
+  That's a product call: it's used for Muse because a text copy loses the
+  tool calls. Rule: measure the original before and after any
   "read-only" action on a chat you didn't start, and ask when it changes.
 
 ## 3. State, completion and restarts
@@ -190,7 +190,7 @@ Expect a new agent to surprise you in the same places.
   Windows. So: real status for chats started here, "status unavailable" for
   the rest.
 - **Durable side effects.** Each side chat was a permanent chat in the
-  agent's list; the user chose to build Ask Aside and hide them here.
+  agent's list; Ask Aside is built all the same, and hides them here.
 - **Sub-agents: the status field lies.** A sub-agent item's `status` stayed
   `inProgress` after the work was done; `controlStatus` (`running`,
   `resultReady`, `recoveryPending`) is the truth, and a `running` one in a chat
@@ -268,8 +268,8 @@ Expect a new agent to surprise you in the same places.
 
 ## 7. Consistency across providers
 
-The user's rule: features behave the same across providers unless the agent
-truly can't. Before deciding how a command treats the new provider, check what
+The rule: features behave the same across providers unless the agent truly
+can't. Before deciding how a command treats the new provider, check what
 Claude, Codex and Copilot do in the same situation, and match it.
 
 - **Read-only chats aren't refused by default.** Usage and Context works for

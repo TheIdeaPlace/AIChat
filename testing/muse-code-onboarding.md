@@ -1,15 +1,11 @@
 # Muse Code setup validation
 
-## Screen-reader versions
+## Screen readers
 
-Use these versions for Muse Code project testing unless the user specifies an
-update:
+Test Muse Code with a current NVDA and a current JAWS.
 
-- NVDA 2026.3.1 (2026.3.1.58288).
-- JAWS 2027.2610.428 (Script Revision: 0).
-
-Record pass/fail results for each flow when it is tested; these standard
-versions do not imply that untested flows have passed.
+Record pass/fail results for each flow when it is tested; naming the screen
+readers here does not imply that untested flows have passed.
 
 Use a disposable test account/workspace and a supported native Muse build.
 Record the app version, Muse version, operating system and screen reader.
@@ -57,12 +53,10 @@ from hidden-window tests. Mac validation and Linux Orca CI cover their own
 native controls; a Windows result does not establish either one.
 
 The user supplied light-theme screenshots of the Help menu and missing-Muse
-dialog, and confirmed that live JAWS 2027.2610.428 (Script Revision: 0) and
-NVDA 2026.3.1 (2026.3.1.58288) testing passes for that flow.
+dialog, and confirmed that live JAWS and NVDA testing passes for that flow.
 Those screenshots predate the upstream menu merge. The user subsequently
 completed manual testing of the updated Tools, Sign In, Muse Code flow and
-confirmed it works as expected with both JAWS 2027.2610.428 (Script Revision: 0)
-and NVDA 2026.3.1 (2026.3.1.58288). This records a user-confirmed pass for the
+confirmed it works as expected with both JAWS and NVDA. This records a user-confirmed pass for the
 updated menu flow; it does not infer results for individual authentication cases
 that were not specified.
 The subsequent conversion of all remaining status/error notices to native OK

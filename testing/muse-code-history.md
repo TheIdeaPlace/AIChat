@@ -1,8 +1,7 @@
 # Muse Code history validation
 
-Use NVDA 2026.3.1 (2026.3.1.58288) and JAWS 2027.2610.428
-(Script Revision: 0), unless the user specifies updated versions. Use synthetic
-conversation content and record manual results separately from automated tests.
+Use a current NVDA and a current JAWS, and record the versions used with the
+results. Use synthetic conversation content and record manual results separately from automated tests.
 
 ## Installed Muse
 

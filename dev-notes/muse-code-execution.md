@@ -303,8 +303,7 @@ Acceptance: focused and full tests pass with skips/limitations recorded.
 Review Windows VM light-100 and one High Contrast run, compare pictures,
 measure contrast, and accept baselines only after review. Update descriptions
 from actual pictures. Walk real Tab, Shift+Tab, arrows, Enter and Escape,
-checking every stop and focus return. Validate with NVDA 2026.3.1
-(2026.3.1.58288) and JAWS 2027.2610.428 (Script Revision: 0).
+checking every stop and focus return. Validate with NVDA and JAWS.
 Record Mac runtime and Linux Orca CI separately. Prior onboarding passes do
 not establish an execution pass; no screenshot means no visual-pass claim.
 
@@ -464,7 +463,7 @@ the three new dialogs (`muse-new`, `muse-approval`, `muse-permissions`
 triggers; expectations unconfirmed until the VM run). Sandbox checks:
 188 passed, 2 skipped across approvals, all Muse modules, provider store,
 docs, and Orca tools. The full wx suite, VM visuals, and native execution
-still need Kelly's machine.
+were still to be run then.
 
 ## Risks and non-goals
 

@@ -3,9 +3,8 @@
 Historical evidence from before the upstream six-menu merge: sign-in now lives
 under Tools, Sign In, Muse Code. The Help-menu screenshot and reader passes
 below describe the earlier layout. Separately, the user has confirmed manual
-testing passes for the updated Tools submenu flow with JAWS 2027.2610.428
-(Script Revision: 0) and NVDA 2026.3.1 (2026.3.1.58288). This does not update the
-visual evidence for the new menu layout.
+testing passes for the updated Tools submenu flow with JAWS and NVDA. This
+does not update the visual evidence for the new menu layout.
 
 Reviewed the two supplied 1920 by 1080 PNGs with the checklist in
 `tools/ui_review_prompt.md`. The verdicts below apply to the Muse menu item and
@@ -86,12 +85,7 @@ used as evidence that the warning has clipped text.
 
 The user also reports that live JAWS and NVDA testing passes for the Help-menu
 and missing-Muse dialog flow reviewed here. This is user-confirmed runtime
-evidence, separate from the screenshot measurements, using:
-
-- NVDA 2026.3.1 (2026.3.1.58288).
-- JAWS 2027.2610.428 (Script Revision: 0).
-
-It does not establish the installed-agent authentication flow.
+evidence, separate from the screenshot measurements. It does not establish the installed-agent authentication flow.
 
 These are user-supplied screenshots, without probe JSON or a matching baseline.
 The pictures support visible layout and pixel contrast checks; they do not

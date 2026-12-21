@@ -51,16 +51,15 @@ Ask the user (AskUserQuestion) when the answer is a product or safety call:
   act without a person approving (Muse: all four, warning before the two
   without human review).
 - Anything that leaves traces in the agent's own data (Muse's side chats are
-  durable; the user chose "build it, hide them here"). That includes a
+  durable, so the app hides them in its own list). That includes a
   "read-only" action on a chat the app didn't start: Muse's fork never loads
   the original but notes the copy in its record. Measure the original before
-  and after, and ask (the user chose the real copy, to keep the tool calls).
+  and after, and ask (Muse: the real copy, as it keeps the tool calls).
 - Whether a refusal is better than a partial feature.
 
 Decide yourself, and say so, when it's purely technical.
 
-**Match the other providers.** The user's standing rule is consistency:
-before deciding how a command treats the new agent's chats, look at what
+**Match the other providers.** Consistency is the rule: before deciding how a command treats the new agent's chats, look at what
 Claude, Codex and Copilot do in the same situation (read-only chats too) and
 do the same, unless the agent truly can't. Muse examples: Usage and Context
 works for read-only chats as for the others; `/compact` is a chat control like

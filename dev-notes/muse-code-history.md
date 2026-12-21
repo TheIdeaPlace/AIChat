@@ -72,8 +72,8 @@ history. New chats and execution remain a later milestone.
   shutdown. Late results cannot replace another conversation or reach a closed
   window. Unknown live state cannot trigger a false finished-turn announcement.
 - Keyboard navigation, existing conversation reading, copy and focus restoration
-  work with NVDA 2026.3.1 (2026.3.1.58288) and JAWS 2027.2610.428
-  (Script Revision: 0). User-reported passes are recorded separately from tests.
+  work with NVDA and JAWS. User-reported passes are recorded separately from
+  tests.
 - Any new status/error notice uses the application's native OK-dialog pattern;
   persistent read-only history remains in the normal conversation controls.
 - Changed visual states have probe coverage and reviewed light/High Contrast

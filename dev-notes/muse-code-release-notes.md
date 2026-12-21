@@ -4,8 +4,8 @@ Muse Code ships as a preview, off by default, in the release after 0.6.9 at the
 earliest (the order is in #884). Its entries wait here, not
 in an open release's notes, so they don't conflict each time main's notes change. When
 the release is chosen, they go into its `release-notes/vX.Y.Z.md` under Added, Changed
-and Fixed, worded for the preview, and named as contributed and maintained by Doug
-Lawlor. Every change this branch makes that users notice is here.
+and Fixed, worded for the preview, with the contributor credit the README and user
+guide give. Every change this branch makes that users notice is here.
 
 ## Added
 
@@ -13,8 +13,7 @@ Lawlor. Every change this branch makes that users notice is here.
   (preview; restart required)** (Alt+Q, on its Chats tab), save and restart, and Muse Code's chats are listed
   here, and chats of your own run here. It's off at first, and shown once Muse Code is
   installed; with it off, nothing of Muse Code's is looked for, started or read. Tools, Sign
-  In, Muse Code still checks the installation and sign-in, and says how to turn it on. Muse
-  Code support is contributed and maintained by Doug Lawlor. (#701)
+  In, Muse Code still checks the installation and sign-in, and says how to turn it on. (#701)
 
 **Muse Code**
 

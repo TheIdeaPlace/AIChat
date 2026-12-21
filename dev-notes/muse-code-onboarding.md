@@ -139,13 +139,12 @@ as `muse_sign_in` in the shared command list, under Tools, Sign In, Muse Code,
 with its matching window handler. The command remains available without Muse
 installed and participates in the upstream keyboard-customization system.
 All status/error notices now use native OK dialogs with information or warning
-icons and focus restoration, following the user's sign-in consistency request.
+icons and focus restoration, as the other providers' sign-in commands do.
 The interactive device-code dialog retains its browser and cancellation actions.
 Earlier Help-menu screenshots are historical. After the merge, the user
 completed manual testing and confirmed the updated Tools submenu flow works as
-expected with NVDA 2026.3.1 (2026.3.1.58288) and JAWS 2027.2610.428
-(Script Revision: 0). This is a user-confirmed runtime pass, separate from the
-earlier screenshot measurements and automated tests.
+expected with NVDA and JAWS. This is a user-confirmed runtime pass, separate from the earlier screenshot measurements
+and automated tests.
 
 Upstream integration verification: 185 focused Muse, menu, shortcut,
 documentation and Orca-tooling tests passed. The full merged suite passed
@@ -185,9 +184,8 @@ small wire implementation include:
 
 Tests use synthetic account messages and a synthetic subprocess; they never use
 a real account. Packaged smoke testing imports both new backend modules without
-starting Muse. The user subsequently confirmed that JAWS 2027.2610.428
-(Script Revision: 0) and NVDA 2026.3.1 (2026.3.1.58288) testing passes for the
-Help-menu and missing-Muse dialog flow, alongside the supplied
+starting Muse. The user subsequently confirmed that JAWS and NVDA testing
+passes for the Help-menu and missing-Muse dialog flow, alongside the supplied
 light-theme screenshots. Live authentication, Windows VM keyboard walkthrough,
 High Contrast pictures, Mac testing and Linux Orca CI remain separate validation work. See
 [the validation guide](../testing/muse-code-onboarding.md).
