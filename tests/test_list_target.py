@@ -24,7 +24,7 @@ def linux():
 
 def test_nothing_captured_ends_nothing():
     t = windows()
-    assert not t.active and t.tick(False, True) is None and not t.command_running(False)
+    assert not t.active and t.tick(False, True) is None
 
 
 def test_menu_bar_drop_down_command_then_the_tick():
@@ -34,9 +34,7 @@ def test_menu_bar_drop_down_command_then_the_tick():
     t.wx_menu_opened("d", menu_mode_on=True)   # rows moved; the drop-down keeps "c"
     assert t.key == "c"
     assert t.tick(True, True) is None          # still in the menus
-    assert not t.command_running(True)
     t.wx_menu_closed()
-    assert t.command_running(False)            # menu mode over: the command runs
     assert t.key == "c"
     assert t.tick(False, True) is True and not t.active
 
@@ -51,7 +49,7 @@ def test_a_late_menu_start_event_keeps_the_first_capture():
 def test_a_shortcut_key_alone_is_not_a_real_menu():
     t = windows()
     t.wx_menu_opened("c", menu_mode_on=False)
-    assert t.active and not t.real and not t.command_running(False)
+    assert t.active and not t.real
     assert t.tick(False, True) is False        # ended; no held row to write
     t.wx_menu_closed()                         # its late close: nothing left
 
@@ -101,13 +99,8 @@ def test_a_context_menu():
     t.popup(True, "c", menu_mode_on=False)
     t.menu_mode_started("d", menu_mode_on=True)   # its menu mode
     assert t.key == "c" and t.real
-    assert not t.command_running(True)             # the menu is up
     assert t.tick(False, True) is None             # PopupMenu hasn't returned
-    # Its command runs inside PopupMenu with menu mode off: an update now
-    # writes the held row (the review of c90c8245, finding 1).
-    assert t.command_running(False)
-    t.wrote()
-    assert not t.command_running(False)            # once
+    t.wrote()                                      # with what waited for it
     t.popup(False)
     assert t.tick(False, True) is False            # written already
 
@@ -115,9 +108,7 @@ def test_a_context_menu():
 def test_the_held_row_is_written_once_after_a_real_menu():
     t = windows()
     t.menu_mode_started("c", menu_mode_on=True)
-    assert t.command_running(False)
     t.wrote()
-    assert not t.command_running(False)            # a streamed piece next holds as usual
     assert t.tick(False, True) is False
 
 

@@ -289,6 +289,7 @@ def test_a_menu_bar_command_acts_on_the_chat_you_opened_the_menu_on(make, monkey
     monkeypatch.setattr(platform_paths, "in_menu_mode", lambda: False)
     menu_mode(lst, False)
     assert lst.command_key() == "c"   # the command runs now
+    pump(0.2)                         # Windows: a moment after the menu
     lst._tick(None)
     assert keys(lst) == ["a", "b", "d"]
     assert lst.command_key() == lst.focused_key == "d" and not lst.target.active
@@ -408,8 +409,11 @@ def test_a_context_menu_command_acts_on_the_chat_you_opened_it_on(make, monkeypa
         return True
     monkeypatch.setattr(lst.window, "PopupMenu", popup)
     lst.popup_menu(wx.Menu())
-    assert seen == [("b", "b")] and keys(lst) == ["a", "c", "d"] and lst.focused_key == "c"
-    assert not lst.target.active      # ended as PopupMenu returned
+    assert seen == [("b", "b")]
+    pump(0.2)                         # Windows: a moment after the menu
+    lst._tick(None)                   # elsewhere: the next tick
+    assert keys(lst) == ["a", "c", "d"] and lst.focused_key == "c"
+    assert not lst.target.active
 
 
 def test_a_reload_during_a_menu_keeps_the_chat_a_command_acts_on(make):
@@ -542,9 +546,9 @@ def test_a_held_row_is_written_as_its_window_comes_back(make):
 
 @msaa
 def test_a_menu_command_that_moves_a_held_row_writes_it_once(make):
-    """Your row's change is held, then a menu command moves the rows. Your row
-    is written as the menu ends, which is when a screen reader reads it, and
-    is then reported once at its new place."""
+    """Your row's change is held, then a menu command moves the rows. Both
+    wait for a moment after the menu, so the row a screen reader reads as it
+    ends is yours as it was; then your row is reported once at its new place."""
     lst = make(Policy(menus=True))
     lst.update(rows("a", "b", "c", "d", "e"))
     on_row(lst, 2)
@@ -554,8 +558,10 @@ def test_a_menu_command_that_moves_a_held_row_writes_it_once(make):
         rec.take(None)
         menu_mode(lst, True)          # Alt+V
         menu_mode(lst, False)         # a command chosen: the menu is over
-        assert lst.held is None and focus_reports(rec.take(None)) == [3]
+        assert lst.held == "c" and rec.take(None) == []
         lst.update([Row(k, f"{k}, new" if k == "c" else k) for k in "ace"])
+        assert rec.take(None) == [] and keys(lst) == list("abcde")
+        pump(0.2)
         assert lst.held is None and lst.window.GetString(1) == "c, new"
         lst._tick(None)
         assert focus_reports(rec.take(None)) == [2]
@@ -570,9 +576,14 @@ def test_a_held_row_is_written_when_a_real_menu_ends_with_no_command(make):
     lst.update([Row("a", "a"), Row("b", "b, new"), Row("c", "c")])
     menu_mode(lst, True)
     menu_mode(lst, False)
-    # At once, before the list's next tick (#954).
-    assert lst.held is None and lst.window.GetString(1) == "b, new"
     assert lst.command_key() == "b" and lst.target.active  # its command is to come
+    if IS_WINDOWS:
+        # Not yet: a screen reader reads your row as the menu ends (#954).
+        assert lst.held == "b" and lst.window.GetString(1) == "b"
+        pump(0.2)
+    else:
+        lst._tick(None)               # the first tick with no menu open
+    assert lst.held is None and lst.window.GetString(1) == "b, new"
     lst._tick(None)
     assert not lst.target.active and lst.held is None
 
@@ -596,6 +607,9 @@ def test_after_a_real_menu_updates_hold_as_usual(make):
     lst.update([Row("a", "a"), Row("b", "b, 1"), Row("c", "c")])
     menu_mode(lst, True)
     menu_mode(lst, False)
+    pump(0.2)
+    lst._tick(None)
+    assert lst.held is None and lst.window.GetString(1) == "b, 1"
     lst.update([Row("a", "a"), Row("b", "b, 2"), Row("c", "c")])
     assert lst.held == "b" and lst.window.GetString(1) == "b, 1"
     lst._tick(None)
@@ -616,6 +630,8 @@ def test_a_context_menu_command_that_moves_a_held_row_writes_it_once(make, monke
     with recorder(lst) as rec:
         rec.take(None)
         lst.popup_menu(wx.Menu())
+        assert rec.take(None) == [] and lst.held == "c"
+        pump(0.2)
         assert focus_reports(rec.take(None)) == [2]
     assert lst.held is None and lst.window.GetString(1) == "c, new"
 
@@ -1168,84 +1184,184 @@ def test_a_menu_choice_run_after_its_menu_acts_on_the_chat_it_opened_on(make, mo
         return 7
     monkeypatch.setattr(lst.window, "GetPopupMenuSelectionFromUser", choose)
     assert lst.menu_choice(wx.Menu()) == 7
-    assert lst.command_key() == "b" and lst.focused_key != "b"
+    assert lst.command_key() == "b"
+    pump(0.2)                         # Windows: a moment after the menu
     lst._tick(None)
+    assert lst.focused_key != "b"
     assert not lst.target.active and lst.command_key() == lst.focused_key
 
 
 MENU_MARKS = {"0x4": "menu start", "0x5": "menu end"}
 
 #: What changes while a menu is open over your row, "c" of a to d: the rows,
-#: what's announced, and what's told as it closes.
+#: what's announced, and what's told a moment after it ends.
 UNDER_A_MENU = {
     "your row's text": (new_text("c", "a", "b", "c", "d"), (), [("focus", 3)]),
     "your row's text, announced": (new_text("c", "a", "b", "c", "d"), ("c",), None),
     "another's text": (new_text("a", "a", "b", "c", "d"), (), []),
     "a move": (rows("c", "a", "b", "d"), (), [("focus", 1)]),
-    "one above goes": (rows("a", "c", "d"), (), []),
+    "one above comes": (rows("a", "x", "b", "c", "d"), (), [("focus", 4)]),
+    "one above goes": (rows("a", "c", "d"), (), [("focus", 2)]),
+    # JAWS's first finding on 2e8faacf: rewritten at its new place as the
+    # menu ended, so JAWS read the row now at yours, the neighbour.
+    "one above goes, yours rewritten": (new_text("c", "a", "c", "d"), (), [("focus", 2)]),
+    # Its old number past the end: "No selected item".
+    "one above goes, yours last": (rows("a", "c"), (), [("focus", 2)]),
     "yours goes": (rows("a", "b", "d"), (), [("focus", 3)]),
 }
+
+
+def _real_menu(lst, keys_pressed, during=None, chosen=None):
+    """A real context menu over the list, closed by ``keys_pressed`` (posted
+    from outside: the menu's own loop runs in this thread). ``during`` runs
+    while it's open; ``chosen``, given what was chosen, as the command does,
+    once ``menu_choice`` returns. What the list's client and the menu sent,
+    with the name a screen reader gets for the row it last heard of as the
+    menu returns."""
+    import ctypes
+    import threading
+    import win_events
+    handle = lst.window.GetHandle()
+    post = ctypes.WinDLL("user32").PostMessageW
+    menu = wx.Menu()
+    menu.Append(wx.ID_ANY, "One")
+    timer = wx.CallLater(400, during) if during else None
+
+    def press():
+        for key in keys_pressed:
+            post(ctypes.c_void_p(handle), 0x100, key, 0)
+    keys_timer = threading.Timer(1.2, press)
+    with win_events.Watcher() as watcher:
+        watcher.settle(handle)
+        watcher.take()
+        keys_timer.start()
+        choice = lst.menu_choice(menu)
+        told = lst._backing.told_index
+        at_return = (keys(lst), lst._backing.acc.GetName(told + 1)[1], lst.command_key())
+        if chosen is not None:
+            chosen(choice)
+        pump(0.3)  # a moment after the end, what waited
+        watcher.settle(handle)
+        heard = [MENU_MARKS.get(event) or (event, child)
+                 for hwnd, part, child, event in watcher.take()
+                 if event in MENU_MARKS or (hwnd == handle and part == "client")]
+    del timer
+    return choice, at_return, heard
+
+
+def _menu_and_after(heard):
+    """What came between the menu's start and end, and its focus, selection
+    and name events after."""
+    assert heard[0] == "menu start", heard
+    ended = heard.index("menu end")
+    return heard[1:ended], [e for e in heard[ended + 1:]
+                            if e[0] in ("focus", "name")]
 
 
 @msaa
 @pytest.mark.parametrize("change", list(UNDER_A_MENU))
 def test_nothing_is_told_over_an_open_context_menu(make, change):
     """A real context menu over your row (#954's walk: JAWS and NVDA read rows
-    over it). Nothing of the list's while it's open; as it closes, before
-    Windows says menu mode has ended, what a screen reader then asks about is
-    right, and your row's change is reported once."""
-    import ctypes
-    import threading
-    import win_events
+    over it). Nothing at all changes in the list box from the menu's start
+    until a moment after it ends: as it ends, JAWS reads the row it had
+    before the menu by its number, which must still be yours. Then what
+    waited is written, and your row is reported once where it is."""
     lst = make(Policy(menus=True, renumber="silent"))
     lst.update(rows("a", "b", "c", "d"))
     on_row(lst, 2)
     given, announce, told = UNDER_A_MENU[change]
-    handle = lst.window.GetHandle()
-    post = ctypes.WinDLL("user32").PostMessageW
-    during = []
-    menu = wx.Menu()
-    menu.Append(wx.ID_ANY, "One")
+    seen = []
 
     def refresh():
         lst.update(given, announce=announce)
-        during.append((platform_paths.in_menu_mode(), keys(lst), lst.command_key()))
-    timer = wx.CallLater(400, refresh)
-    # Escape, from outside: the menu's own loop is running in this thread.
-    escape = threading.Timer(1.2, post, (ctypes.c_void_p(handle), 0x100, 0x1B, 0))
-    with win_events.Watcher() as watcher:
-        watcher.settle(handle)
-        watcher.take()
-        escape.start()
-        assert lst.menu_choice(menu) == wx.ID_NONE
-        assert lst.command_key() == "c"   # its command would run here
-        lst._tick(None)
-        pump(0.2)  # a moment after the end, your row's place if it changed
-        watcher.settle(handle)
-        heard = [MENU_MARKS.get(event) or (event, child)
-                 for hwnd, part, child, event in watcher.take()
-                 if event in MENU_MARKS or (hwnd == handle and part == "client"
-                                            and event in ("focus", "selection", "name"))]
-    del timer
-    assert during == [(True, ["a", "b", "c", "d"], "c")]
-    ended = heard.index("menu end")
-    assert heard[0] == "menu start", heard
-    # Your row's child id changed with nothing told: said once, after the end,
-    # as JAWS had asked for the old one ("No selected item").
-    assert heard[ended + 1:] == ([("focus", 2)] if change == "one above goes" else []), heard
-    told_now = [e for e in heard[1:ended] if e[0] != "selection"]
+        seen.append((platform_paths.in_menu_mode(), keys(lst), lst.command_key()))
+    choice, at_return, heard = _real_menu(lst, (0x1B,), during=refresh)   # Escape
+    assert choice == wx.ID_NONE
+    assert seen == [(True, ["a", "b", "c", "d"], "c")]
+    assert at_return == (["a", "b", "c", "d"], "c", "c")   # its command would run here
+    under, after = _menu_and_after(heard)
+    assert under == [], heard
     if told is None:  # wx selects the rewritten row, and it's named once
-        assert told_now.count(("name", 3)) == 1 and told_now.count(("focus", 3)) <= 1, heard
+        assert after.count(("name", 3)) == 1 and after.count(("focus", 3)) <= 1, heard
     else:
-        assert told_now == told, heard
+        assert after == told, heard
     assert keys(lst) == [r.key for r in given]
     assert lst.focused_key == ("d" if change == "yours goes" else "c")
-    assert lst.held is None and not lst.target.active
+    assert lst.held is None
+    lst._tick(None)
+    assert not lst.target.active
+
+
+@msaa
+def test_a_command_that_only_speaks_changes_the_list_a_moment_after_its_menu(make):
+    """Open in Claude, say: the command runs as the menu returns, and its
+    update (a chat above yours gone) waits with the rest."""
+    lst = make(Policy(menus=True, renumber="silent"))
+    lst.update(rows("a", "b", "c", "d"))
+    on_row(lst, 2)
+    done = []
+
+    def command(choice):
+        done.append((choice != wx.ID_NONE, lst.update(rows("a", "c", "d"))))
+    _choice, at_return, heard = _real_menu(lst, (0x28, 0x0D), chosen=command)  # Down, Enter
+    assert done == [(True, None)]          # held, not written
+    assert at_return == (["a", "b", "c", "d"], "c", "c")
+    under, after = _menu_and_after(heard)
+    assert under == [] and after == [("focus", 2)], heard
+    assert keys(lst) == ["a", "c", "d"] and lst.focused_key == "c"
+
+
+@msaa
+def test_a_command_with_a_dialog_reports_nothing_under_it(make):
+    """Rename: the command's dialog takes the focus a moment after the menu.
+    Nothing is reported under it; back from it, the list reports its own
+    focus, on your row where it is now, and nothing more."""
+    lst = make(Policy(menus=True, renumber="silent"))
+    lst.update(rows("a", "b", "c", "d"))
+    on_row(lst, 2)
+    frame = lst.window.GetTopLevelParent()
+    under_dialog = []
+
+    def ask(_choice):
+        dialog = wx.Dialog(frame, title="Rename Session")
+        wx.TextCtrl(dialog)
+
+        def close():
+            under_dialog.append(lst.has_focus())
+            dialog.EndModal(wx.ID_OK)
+        wx.CallLater(400, close)
+        dialog.ShowModal()
+        dialog.Destroy()
+    _choice, at_return, heard = _real_menu(lst, (0x28, 0x0D), chosen=ask,
+                                           during=lambda: lst.update(rows("a", "c", "d")))
+    if not frame.IsActive():
+        pytest.skip("the window didn't come back to the front here")
+    assert under_dialog == [False]
+    assert at_return == (["a", "b", "c", "d"], "c", "c")
+    under, after = _menu_and_after(heard)
+    assert under == [], heard
+    # Unheard under the dialog; the list's own focus event as you come back.
+    assert after == [("focus", 2)], heard
+    assert keys(lst) == ["a", "c", "d"] and lst.has_focus()
+
+
+@msaa
+def test_whats_reported_in_menu_mode_isnt_taken_as_told(make, monkeypatch):
+    """A screen reader goes back to the row it held before the menu as it
+    ends, so a report made in menu mode isn't the one it has (#954)."""
+    lst = make(Policy(renumber="silent"))
+    lst.update(rows("a", "b", "c", "d"))
+    on_row(lst, 2)
+    told = lst._backing.told_index
+    monkeypatch.setattr(platform_paths, "in_menu_mode", lambda: True)
+    lst.update(rows("x", "a", "b", "c", "d"))     # reports yours at 3
+    lst.focus_on("c")
+    assert lst._backing.told_index == told == 2
 
 
 @msaa
 def test_nothing_is_told_over_the_open_menu_bar(make, monkeypatch):
-    """The menu bar the same: told once its menu mode is over."""
+    """The menu bar the same: written a moment after its menu mode is over."""
     lst = make(Policy(menus=True, renumber="silent"))
     lst.update(rows("a", "b", "c", "d"))
     on_row(lst, 2)
@@ -1258,11 +1374,12 @@ def test_nothing_is_told_over_the_open_menu_bar(make, monkeypatch):
         lst.update(rows("c", "a", "b"))
         lst.report_empty()
         lst._tick(None)
-        assert rec.take(("focus", "selection", "name")) == []
+        assert rec.take(None) == []
         menus[0] = False
         menu_mode(lst, False)
-        assert keys(lst) == ["c", "a", "b"]  # as it ends, not at the next tick
         lst._tick(None)
+        assert keys(lst) == ["a", "b", "c", "d"] and rec.take(None) == []  # not yet
+        pump(0.2)
         assert focus_reports(rec.take(None)) == [1]
     assert keys(lst) == ["c", "a", "b"] and lst.focused_key == "c"
 
@@ -1550,6 +1667,8 @@ def test_a_list_emptied_under_a_menu_says_so_however_its_written(make, monkeypat
             lst.report_empty()      # its caller asks as well: said once
         else:
             menu_mode(lst, False)
+            assert focus_reports(rec.take(None)) == []
+            pump(0.2)
         assert focus_reports(rec.take(None)) == [1]
 
 

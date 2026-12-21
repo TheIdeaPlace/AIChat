@@ -15,9 +15,9 @@ Two questions:
   first still acts on your chat. Arrowing to another row ends it at once (a
   menu can't be open then). A command reads it as it runs, not later.
 - **When is a held row written?** After a real menu (Windows' menu mode, or a
-  context menu): once the menu is over, by the first update after it (the
-  command's own, usually: ``command_running``, then ``wrote``), else when the
-  capture ends. A menu item's shortcut key alone is no real menu and writes
+  context menu): with what waited for the menu, a moment after it's over
+  (``list_control``'s ``_after_menu``, then ``wrote``), else when the capture
+  ends. A menu item's shortcut key alone is no real menu and writes
   nothing.
 
 Where Windows' menu mode can't be read, wx's balanced menu-open and close
@@ -139,21 +139,9 @@ class CommandTarget:
             return None
         return self._end()
 
-    def command_running(self, menu_mode_on: bool) -> bool:
-        """After a real menu, with no menu open now, and the held row not yet
-        written: an update now writes it, once (``wrote``), rather than leave
-        it to the end of the capture, a second report (bld03's step 22). A
-        context menu's command runs inside PopupMenu, with the popup still
-        counted; where menu mode can be read, that it's off is enough."""
-        if not (self.active and (self.real or self._owed)) or self._written or menu_mode_on:
-            return False
-        if self.watch_wx:
-            return not self._popups and not self._wx
-        return True
-
     def wrote(self) -> None:
-        """The held row was written by an update after the menu: later updates
-        hold as usual again, and the capture's end writes nothing."""
+        """The held row was written after the menu: later updates hold as
+        usual again, and the capture's end writes nothing."""
         self._written = True
 
     # -- state ---------------------------------------------------------------------

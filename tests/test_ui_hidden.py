@@ -354,6 +354,7 @@ def test_the_session_list_waits_for_a_menu_and_its_command_keeps_your_chat(
     frame._on_session_menu()
     assert seen == [3, False, quiet] and frame._popups_open == 0
     frame.session_rows.target.grace_s = 0.0  # a Mac's
+    frame.session_rows._after_menu_now(left_window=True)  # Windows: a moment after the menu
     frame.session_rows._tick(None)  # the command has finished
     assert frame._selected_session().key == frame.session_rows.focused_key != quiet
 

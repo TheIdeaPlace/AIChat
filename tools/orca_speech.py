@@ -152,6 +152,9 @@ class Step:
 #: messages are the user's request and Claude's long reply.
 #: The Copilot chat "copilot" opens (tools/ui_probe.py s_main_copilot's).
 COPILOT_TITLE = "Copilot history preview"
+#: The chat just above "Visual probe", which the "above-..." triggers take
+#: out of the list and bring back (#954).
+NEIGHBOUR = "Fix the flaky upload test"
 
 STEPS = [
     Step("start", [], expect=["Fix the flaky upload test", "needs you"],
@@ -1081,6 +1084,50 @@ STEPS = [
          expect=["Claude: What changed"], expect_dbus=["Loaded Visual probe"],
          refuse=["Loading messages", "You: Make the uploader"], once=["Claude: What changed"]),
     Step("Escape, the session list once more", ["Escape"], expect=["Visual probe"]),
+    # A chat above yours goes, or comes, while a menu is open over your row
+    # (#954): about 0.6 s after the keys, so under the menu. Nothing of the
+    # list's is read over the menu, and as it closes your row is, never the
+    # neighbour now at your row's old place. NVDA reads your row again as the
+    # list is written a moment after the menu: the same row, twice.
+    Step("Apps, a chat above goes under the menu", ["Menu"], trigger="above-goes-soon",
+         expect=["Load Session"], refuse=[NEIGHBOUR, "Visual probe"]),
+    Step("Escape, your row", ["Escape"], expect=["Visual probe"], refuse=[NEIGHBOUR],
+         doubles_ok="#954: your row, read as the menu ends and as it's written after"),
+    Step("Apps, it comes back under the menu", ["Menu"], trigger="above-comes-soon",
+         expect=["Load Session"], refuse=[NEIGHBOUR, "Visual probe"]),
+    Step("Escape, your row after it came", ["Escape"], expect=["Visual probe"],
+         refuse=[NEIGHBOUR],
+         doubles_ok="#954: your row, read as the menu ends and as it's written after"),
+    Step("Apps, it goes and your row changes under the menu", ["Menu"],
+         trigger="above-goes-yours-changes-soon",
+         expect=["Load Session"], refuse=[NEIGHBOUR, "Visual probe"]),
+    Step("Escape, your row rewritten", ["Escape"], expect=["Visual probe"], refuse=[NEIGHBOUR],
+         doubles_ok="#954: your row, read as the menu ends and as it's written after"),
+    Step("Apps, it comes back again", ["Menu"], trigger="above-comes-soon",
+         expect=["Load Session"], refuse=[NEIGHBOUR, "Visual probe"]),
+    Step("Escape, your row once more", ["Escape"], expect=["Visual probe"],
+         refuse=[NEIGHBOUR],
+         doubles_ok="#954: your row, read as the menu ends and as it's written after"),
+    # Rename's dialog takes the focus a moment after the menu: nothing of the
+    # list's under it, and back from it, your row once.
+    Step("Apps, a chat above goes before Rename", ["Menu"], trigger="above-goes-soon",
+         expect=["Load Session"], refuse=[NEIGHBOUR, "Visual probe"]),
+    Step("Rename", ["n"], expect=["Rename Session"], refuse=[NEIGHBOUR]),
+    Step("Rename cancelled, your row once", ["Escape"], expect=["Visual probe"],
+         refuse=[NEIGHBOUR], once=["Visual probe"]),
+    Step("Apps, it comes back before Rename", ["Menu"], trigger="above-comes-soon",
+         expect=["Load Session"], refuse=[NEIGHBOUR, "Visual probe"]),
+    Step("Rename again", ["n"], expect=["Rename Session"], refuse=[NEIGHBOUR]),
+    Step("Rename cancelled again, your row once", ["Escape"], expect=["Visual probe"],
+         refuse=[NEIGHBOUR], once=["Visual probe"]),
+    # The menu bar the same.
+    Step("Session menu, a chat above goes under it", ["alt+s"], trigger="above-goes-soon",
+         expect=["Load Session"], refuse=[NEIGHBOUR, "Visual probe"]),
+    Step("Session menu closed, your row", ["Escape"], keys_nvda=["Escape"] * 2,
+         expect=["Visual probe"], refuse=[NEIGHBOUR],
+         doubles_ok="#954: your row, read as the menu ends and as it's written after"),
+    Step("it comes back, your row once", [], trigger="above-comes", after_trigger=True,
+         expect=["Visual probe"], refuse=[NEIGHBOUR], once=["Visual probe"]),
     # An agent conversation deleted: the list is written once, so only the
     # row you land on is read, never the chat that came to be where it was
     # (#954). Yes is answered for the probe.
@@ -1584,6 +1631,45 @@ def usage_credits(frame) -> None:
     frame._say(f"Usage credits answer: {answer}", force=True)
 
 
+#: The neighbour's key, kept as it's hidden.
+_ABOVE = {}
+
+
+def above(frame, there: bool, yours_working: Optional[bool] = None,
+          soon: bool = True) -> None:
+    """NEIGHBOUR out of the session list (hidden) or back in, and with
+    ``yours_working``, Visual probe's row changed too (a turn running or
+    not), as the list's next read finds them (#954). ``soon``: about 0.6 s
+    from now, so under a menu the step's keys open; else now, read before
+    the step's keys."""
+    import fake_env
+    import wx
+
+    def change():
+        sessions = {info.title: info for info in frame._snapshot.sessions}
+        if NEIGHBOUR in sessions:
+            _ABOVE["key"] = sessions[NEIGHBOUR].key
+        if there:
+            frame.hidden.show(_ABOVE["key"])
+        else:
+            frame.hidden.hide(_ABOVE["key"])
+        if yours_working is not None:
+            session = sessions["Visual probe"].cli_session_id
+            if yours_working:
+                frame._runners[session] = fake_env.FakeRunner([], "", "", None)
+            else:
+                frame._runners.pop(session, None)
+        elif there:
+            frame._runners.pop(sessions["Visual probe"].cli_session_id, None)
+        frame.refresh_sessions(force=True)
+    if soon:
+        wx.CallLater(600, change)
+        return
+    change()
+    fake_env.pump(lambda: not frame._snapshot_busy and frame._pending_refresh is None,
+                  timeout=10)
+
+
 def express(frame, on: bool) -> None:
     """Express (#737) on or off, as View, Express does, and on, the chats'
     latest replies read before the step's keys."""
@@ -1681,6 +1767,10 @@ TRIGGERS = {
     "agents": lambda frame, env: agent_conversation(frame, env, True),
     "agents-gone": lambda frame, env: agent_conversation(frame, env, False),
     "express-on": lambda frame, env: express(frame, True),
+    "above-goes-soon": lambda frame, env: above(frame, False),
+    "above-goes-yours-changes-soon": lambda frame, env: above(frame, False, yours_working=True),
+    "above-comes-soon": lambda frame, env: above(frame, True),
+    "above-comes": lambda frame, env: above(frame, True, soon=False),
     "express-off": lambda frame, env: express(frame, False),
 }
 

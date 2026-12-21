@@ -718,9 +718,9 @@ What the control does:
 |---|---|---|
 | Your row's text changes | Held until you leave the row or the list, or a menu is over; or announced once, if the caller says so. A sort that moves your row brings its new text: it reports your row once anyway | Written at once, nothing reported |
 | The selection moves | One report, on the new row | Moved at once, no focus reported; one selection event if it's another chat now. GTK's cursor goes with it (#830) |
-| Rows go from above yours | Nothing on the session list (`renumber="silent"`), until a menu closes ("Your row's place after a menu"); else one report at its new place | Nothing |
+| Rows go from above yours | Nothing on the session list (`renumber="silent"`), until a moment after a menu ("Menus"); else one report at its new place | Nothing |
 | Rows come in above yours | One report, on your row at its new place | Nothing |
-| A menu is open | It all waits for the menu to close | The same |
+| A menu is open | It all waits until a moment after the menu ("Menus") | The same |
 | The focus arrives (`focus_on`, `focus`, Tab, a dialog closing) | Nothing: it's here | The list's own report only: the list, then your row, as for any Windows list box |
 
 So "select, then focus" is always right, whichever call does which part: what's done before the focus
@@ -757,31 +757,44 @@ from the last tick that saw one, a stall longer than that ended it before its co
 that time captures afresh, and arrowing ends it, as does the app moving you (`focus_on`). A key the window
 takes itself (Enter, Delete) is about the row you're on, whatever is captured (`_session_command_key`).
 
-**While a menu is open** the control writes nothing and tells nothing (`_under_menu`). The list box
-keeps Windows' focus under a menu, and rows changing live, as decided after bld03, were read over it by
-JAWS and NVDA (#954's walk). The newest rows wait, with any landing and announcement asked for, and are
-written once as the menu closes, the row you're on too. Measured for a context menu: menu start, wx's
-menu-open, wx's menu-close, menu end, `GetPopupMenuSelectionFromUser` returns. So they're written at wx's
-menu-close: when Windows says the menu has ended, and a screen reader reads the focused row, it's the
-right one. The menu bar's are written as Windows says its menu mode has ended, before its command runs, so
-a command that moves your row then reports it once more at its new place.
-The command still acts on the chat you opened the menu on. `UNDER_A_MENU` in `tests/test_list_control.py`
-checks the exact events with a real menu.
+**Menus** (redesigned 2026-12-21, after JAWS failed two steps on 2e8faacf). From the moment a menu starts
+until 80 ms after Windows says it has ended (`MENU_END_REPORT_MS`), the list box doesn't change at all: no
+create, destroy, focus, selection or name events (`_holding`). The newest rows wait (`_under_menu`), with
+any landing and announcement asked for, and the menu's command's own update with them. Then one write sends
+whatever the net change needs (`_after_menu`): what waited, the row you're on with it, held or not, and, if
+your row's number is still not the one last reported (rows went from above it, which reports nothing),
+focus on your row where it is now. The command acts on the chat you opened the menu on (`command_key`).
+
+- **Why the list must not change.** As a menu ends, JAWS reads the row it held before the menu, by its child
+  id. Anything written between the menu's start and its end, or between wx's menu-close and Windows'
+  menu-end, gave that id to another row: JAWS read the neighbour (a chat above yours gone, your row rewritten
+  at its new place), or "No selected item" (your old number past the end, with Rename's dialog then up). Both
+  JAWS failures on 2e8faacf had this one cause: the list was written at wx's menu-close, before menu-end.
+- **What counts as told.** `told_index` (the index your row was last reported at: an arrival, your own move,
+  or a report of ours) changes only for reports made outside menu mode. One made in menu mode isn't the one
+  a screen reader has afterwards, since it goes back to the row it held before the menu.
+- **The 80 ms** is a margin measured in the test VM: JAWS and NVDA act on Windows' menu-end, and the write
+  must come after they've read the row. Nothing Windows sends says a screen reader has finished. Each menu
+  end restarts it (a context menu's command runs as `menu_choice` returns, and Windows' menu-end can come
+  later).
+- **Cut short.** A dialog the command opens takes the focus: what waited is written at once, unheard, and
+  coming back to the list reports your row where it is. The same if the window loses the activation.
+  Rename's dialog over the list is the case that read "No selected item".
+- **Only Windows waits the 80 ms.** On Linux and a Mac what waited is written at the list's first timer
+  tick with no menu open.
+- **Accepted:** your own row going under a menu reads the gone chat as the menu ends, then the row you land
+  on, as main did. NVDA reads your row twice when it moved (once as the menu ends, once at its new place).
+- **Known, filed separately:** after a chat above yours goes with no menu open, the next context menu's
+  close reads the old neighbour before correcting itself. Reporting your place before the menu opens was
+  considered and not done.
+
+`UNDER_A_MENU` in `tests/test_list_control.py` checks the exact events with a real menu: nothing of any
+kind from the list between menu start and menu end, then exactly the expected reports. The speech steps
+(`tools/orca_speech.py`, which NVDA runs too) change the list about 0.6 s after the Applications key,
+Rename and the menu bar, and refuse the neighbour.
 
 **A dialog that changes your row** changes it before it closes (Remote Control, #920:
 `_choose(before_close=...)`). Changed after, the focus came back to the old text, then the new was read.
-
-**Your row's place after a menu** (approved 2026-12-21). A row going from above yours reports nothing, so a
-screen reader still has your row's old child id. JAWS asks for that one after a menu closes, and past the
-end of the list says "No selected item". So the control remembers the index your row was last reported at
-(`told_index`: an arrival, your own move, or a report of ours). When a menu has ended, if your row is
-somewhere else now, focus is reported on it there, once (`_report_place`). Nothing more if it isn't, if the
-list hasn't the focus (a dialog the command opened: coming back reports it), or if another menu is open.
-
-- It follows Windows' own menu-end event, by 80 ms (`MENU_END_REPORT_MS`). JAWS and NVDA act on that same
-  event, so a report sent as it arrives can reach them before they've read the row. 80 ms after it was
-  tried under JAWS in the test VM and worked; nothing Windows sends says a screen reader has finished.
-- NVDA then reads the row twice in that one case, which was accepted.
 
 **A row coming in above yours** (F5 with a new chat sorted first) reports your row once, at its new place.
 Windows' list box moves the selection with its row but leaves the caret, and with the focus in it, the caret
