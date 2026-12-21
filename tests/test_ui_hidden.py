@@ -2109,6 +2109,12 @@ def _start(frame, fake_runner, text="first"):
     return fake_runner.instances[-1]
 
 
+def _until_read(frame):
+    """The chat read: until then its list has no rows, a queued or steered
+    message's included (#954)."""
+    assert pump(lambda: not frame._chat_arrival.loading)
+
+
 def _start_steering(frame, fake_runner, text="first"):
     """_start, for a test that steers. Hub probe has no transcript here, so
     whether its history counts as known depends on whether the first read
@@ -2203,6 +2209,7 @@ def test_a_sent_queued_row_waits_for_the_read_after_a_short_turn(frame, env, fak
 def test_stop_on_a_queued_row_keeps_no_sent_row(frame, env, fake_runner):
     """Review: Stop gives a queued message back, it doesn't send it."""
     _start(frame, fake_runner)
+    _until_read(frame)
     frame.reply_text.SetValue("queued words")
     frame.on_send()
     frame.chat_list.SetSelection(frame._chat_keys.index("queued:own-1:0"))
@@ -2213,6 +2220,7 @@ def test_stop_on_a_queued_row_keeps_no_sent_row(frame, env, fake_runner):
 
 def test_a_queued_message_that_doesnt_go_takes_its_row_with_it(frame, env, fake_runner):
     _start(frame, fake_runner)
+    _until_read(frame)
     frame.reply_text.SetValue("follow up")
     frame.on_send()
     frame.chat_list.SetSelection(frame._chat_keys.index("queued:own-1:0"))
@@ -6840,6 +6848,7 @@ def test_empty_parts_and_the_update_button_going_away(frame, env):
 def test_queued_messages_are_in_the_list_to_edit_or_remove(frame, env, fake_runner, monkeypatch):
     frame.speech.full_messages_in_list = False  # rows are first lines (#799)
     _start(frame, fake_runner)
+    _until_read(frame)
     for text in ("second", "third"):
         frame.reply_text.SetValue(text)
         frame.on_send()
@@ -7954,6 +7963,7 @@ def test_remote_control_address_copied_and_a_refusal_said_once(frame, env, monke
 
 def test_send_now_takes_a_queued_message_into_the_running_turn(frame, env, fake_runner):
     runner = _start(frame, fake_runner)
+    _until_read(frame)
     for text in ("second", "third"):
         frame.reply_text.SetValue(text)
         frame.on_send()
@@ -8033,6 +8043,7 @@ def test_steer_into_a_turn_that_just_ended_keeps_the_text(frame, env, fake_runne
 def test_steer_on_a_queued_message_takes_it_into_the_turn(frame, env, fake_runner,
                                                           monkeypatch):
     runner = _start_steering(frame, fake_runner)
+    _until_read(frame)
     for text in ("second", "third"):
         frame.reply_text.SetValue(text)
         frame.on_send()
@@ -12959,6 +12970,7 @@ def test_stop_takes_a_chat_offline_and_says_nothing_is_lost(frame, env, fake_run
 def test_send_now_on_a_queued_message_while_waiting_sends_it_without_stopping(frame, env,
                                                                           fake_runner):
     runner = _start(frame, fake_runner)
+    _until_read(frame)
     frame.reply_text.SetValue("second")
     frame.on_send()
     runner.waiting_on_background = True
@@ -19512,6 +19524,7 @@ def test_a_late_steer_says_the_reply_it_follows(frame, env, fake_runner):
 
 def test_steer_on_a_queued_message_after_the_turn_ended_says_so(frame, env, fake_runner):
     _start_steering(frame, fake_runner)
+    _until_read(frame)
     frame.reply_text.SetValue("second")
     frame.on_send()
     frame._runners.pop("own-1")
@@ -19526,6 +19539,7 @@ def test_a_steered_message_is_a_row_until_the_chat_has_it(frame, env, fake_runne
     frame.speech.full_messages_in_list = False  # rows are first lines (#799)
     from thechatplace.transcript import USER, ChatMessage
     _start_steering(frame, fake_runner)
+    _until_read(frame)
     frame.reply_text.SetValue("Also update the README")
     frame.on_steer()
     last = frame.chat_list.GetString(frame.chat_list.GetCount() - 1)
@@ -19603,6 +19617,7 @@ def test_a_steering_row_keeps_new_messages_inserted_above_it(frame, env, fake_ru
     # A tail row like a queued one: the list isn't reset under the reader.
     from thechatplace.transcript import ASSISTANT, ChatMessage
     _start_steering(frame, fake_runner)
+    _until_read(frame)
     frame.reply_text.SetValue("Also update the README")
     frame.on_steer()
     calls = []
