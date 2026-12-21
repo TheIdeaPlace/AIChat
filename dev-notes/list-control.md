@@ -747,7 +747,7 @@ hold of every refresh while a menu was open.
 selected with the focus already in the messages, and then the message you land on: two reports, both on
 row 1 when it's the first message, and NVDA read it twice. Main sent both as well, but the session list's
 report just before them, which is gone now, hid it (none in 57 CI passes; 4 in 6 without it). Until that
-list is on the control, whose `loading` state has no such row, the row is selected only if the chat takes
+list is on the control, whose busy state has no such row, the row is selected only if the chat takes
 longer than `LOADING_ROW_MS` to load (`_select_loading_row`).
 
 What the big three will need that isn't there yet, each added with its list and its tests:
