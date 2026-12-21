@@ -980,7 +980,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # A double click, or a screen reader's default action on a row, opens
         # that row; Enter is left to the window's keys (_on_char_hook).
         self.session_rows = AccessibleList(
-            root, ListState("Session list", empty_text="No sessions"), Policy(menus=True),
+            root, ListState("Session list", empty_text="No sessions"),
+            Policy(menus=True, renumber="silent"),
             on_activate=self._open_row, takes_enter=False)
         #: The list box itself.
         self.session_list = self.session_rows.window
@@ -4331,8 +4332,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             menu.Destroy()
             self._feedback("No session selected.")
             return
-        # Express holds still while it's open (#826). The session list's rows
-        # change live, and the command acts on the chat you were on as it
+        # Express holds still while it's open (#826), and so does the session
+        # list (its own doing). The command acts on the chat you were on as it
         # opened (menu_choice, command_key), until it has finished.
         self._popups_open += 1
         try:
@@ -5349,19 +5350,34 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if own.remote_url:
             values.append("copy")
             labels.append(f"Copy its claude.ai address ({own.remote_url})")
+        in_list = wx.Window.FindFocus() is self.session_list
+        done = {}  # the value chosen: what's said once the dialog has closed
+
+        def change(index):
+            if index not in done and values[index] not in ("copy", own.remote_control):
+                done[index] = self._set_remote_control(info, values[index], in_list)
         index = self._choose("Remote Control",
                              f"Remote Control for {info.title}. When it's on, the "
                              "conversation is copied to claude.ai and kept there:",
-                             labels, selection=now, list_name="Remote Control")
-        if index is None or values[index] == own.remote_control:
+                             labels, selection=now, list_name="Remote Control",
+                             before_close=change)
+        if index is None:
             return
         if values[index] == "copy":
             if self._copy_text(own.remote_url):
                 self._feedback(f"Copied {info.title}'s claude.ai address.")
             return
+        change(index)
+        self._feedback(done.get(index, ""))
+
+    def _set_remote_control(self, info: SessionInfo, value: str, in_list: bool) -> str:
+        """``info``'s Remote Control set, and its row written, before the
+        dialog that asked closes. What to say of it; "" if it couldn't be
+        saved, which is said. ``in_list``: you were in the session list, so
+        its rows keep their order."""
         if not self._store_write(self.store.update, info.cli_session_id,
-                                 remote_control=values[index]):
-            return
+                                 remote_control=value):
+            return ""
         own = self.store.get(info.cli_session_id, provider=info.provider)
         on = self._remote_control_on(own)
         # Only online for it (#118): its process ends now, and its row is
@@ -5379,13 +5395,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             if offline and was_online:
                 self._open.detail = ""
             self._update_heading()
-        self._refresh_list_in_place()
+        self._refresh_list_in_place(keep_order=in_list)
         if offline:
             # Kept online for it (#118): not reachable from claude.ai any more.
-            self._feedback(f"Remote Control off for {info.title}. It's offline now.")
-            return
-        self._feedback(f"Remote Control {'on' if on else 'off'} for {info.title}, "
-                       "from its next turn.")
+            return f"Remote Control off for {info.title}. It's offline now."
+        return (f"Remote Control {'on' if on else 'off'} for {info.title}, "
+                "from its next turn.")
 
     def _desktop_remote_control(self, info: SessionInfo):
         """Remote Control for a desktop app session (#96). The Chat Place
@@ -9087,16 +9102,30 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         return info
 
     def _choose(self, title: str, prompt: str, choices: List[str],
-                selection: Optional[int] = None, list_name: str = "") -> Optional[int]:
+                selection: Optional[int] = None, list_name: str = "",
+                before_close=None) -> Optional[int]:
         """A standard single-choice list (wx's own dialog, which screen
         readers handle well). The chosen index, or None. ``list_name``: the
-        list's own name, for a prompt that explains rather than labels."""
+        list's own name, for a prompt that explains rather than labels.
+        ``before_close(index)``: run on OK while the dialog is still up, for
+        a change to the row you come back to: made after, its old text is
+        read as the focus returns, and then the new (#920)."""
         # Over the dialog it was chosen from (Chat Permissions' Change, #329),
         # so closing it returns there rather than to the disabled window.
         dialog = single_choice_dialog(self._open_modal() or self, prompt, title, choices,
                                       list_name=list_name)
         if selection is not None:
             dialog.SetSelection(selection)  # on the current choice, not the first
+        if before_close is not None:
+            box = next(c for c in dialog.GetChildren() if isinstance(c, wx.ListBox))
+
+            def chosen(event):
+                # The list's row: the dialog takes its own answer from it after this.
+                if box.GetSelection() != wx.NOT_FOUND:
+                    before_close(box.GetSelection())
+                event.Skip()  # on to the dialog, which closes
+            dialog.Bind(wx.EVT_BUTTON, chosen, id=wx.ID_OK)
+            box.Bind(wx.EVT_LISTBOX_DCLICK, chosen)
         try:
             if dialog.ShowModal() != wx.ID_OK:
                 return None
@@ -9191,12 +9220,15 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._check_filter_groups(before=before, renamed=renamed)
         self._refresh_list_in_place()
 
-    def _refresh_list_in_place(self, rewrite: bool = False):
+    def _refresh_list_in_place(self, rewrite: bool = False, keep_order: Optional[bool] = None):
         """The rows and the view again, from the sessions already read: their
-        groups (or the columns, ``rewrite``) changed, not the sessions."""
+        groups (or the columns, ``rewrite``) changed, not the sessions.
+        ``keep_order`` None: if you're in the list."""
+        if keep_order is None:
+            keep_order = wx.Window.FindFocus() is self.session_list
         shown = self._in_current_view(list(self._snapshot.sessions))
         self._update_session_list(shown,
-                                  keep_order=wx.Window.FindFocus() is self.session_list,
+                                  keep_order=keep_order,
                                   rewrite=rewrite)
 
     def on_sort(self, order: str):

@@ -19,9 +19,11 @@ once:
   so. Elsewhere the row is written quietly: GTK's tree view and a Mac's table
   take new text with no event, and the next question gets it.
 - **Menus** (``Policy.menus``, for lists with commands that act on their row).
-  Rows change live under a menu, as in Windows' own list box. A command acts on
+  A list box keeps Windows' focus under an open menu, and what it reports
+  then is read over the menu. So while one is open the newest rows wait, and
+  nothing is told; they're written, once, as it closes. A command acts on
   the chat you were on as its menu started (``command_key``, ``list_target``,
-  #826), and a held row is written once a real menu is over.
+  #826).
 - **Loading.** ``set_busy`` says the rows are coming as the list's own state,
   without a placeholder row a screen reader could land on and then read late as
   whatever real row 1 is by then (#858, #861). Any update ends it.
@@ -469,6 +471,10 @@ class AccessibleList:
         self._alive = True
         self._top = parent.GetTopLevelParent()
         self._top.Bind(wx.EVT_ACTIVATE, self._activated_window)
+        #: The newest rows given while a menu is open, until it closes.
+        self._under_menu = None
+        self._empty_due = False  # ``report_empty`` asked for meanwhile
+        self._popup: Optional[wx.Menu] = None  # the list's context menu, while open
         #: The chat a menu's command acts on (#826), under ``Policy.menus``.
         self.target = CommandTarget(watch_wx=not platform_paths.MENU_MODE_KNOWN and not IS_MAC,
                                     grace_s=MAC_MENU_GRACE_S if IS_MAC else 0.0)
@@ -549,6 +555,9 @@ class AccessibleList:
         Windows' list box says nothing when it empties, and a screen reader
         stays on the row that went. Sent through ``NotifyWinEvent``, which
         reaches a screen reader's hook (#942). Nothing on a Mac or Linux."""
+        if self._under_menu is not None:
+            self._empty_due = True  # it empties, if it does, as the menu closes
+            return
         if self._live() and not self._backing.rows and self.has_focus():
             notify(self.window, wx.ACC_EVENT_OBJECT_FOCUS, 1)
 
@@ -601,7 +610,7 @@ class AccessibleList:
         self._backing.set_state(state)
         if state.busy_text and not was_busy:
             self._wanted, self._given = [], {}
-            self.held = None
+            self.held = self._under_menu = None
             self._applying = True  # emptying it isn't you arrowing
             try:
                 self._backing.fill([], None)
@@ -623,12 +632,20 @@ class AccessibleList:
                announce: Iterable[Hashable] = ()) -> Optional[Plan]:
         """Show ``rows``. ``landing``: where the focus goes (KEEP: on your key).
         ``announce``: keys whose change should be read if you're on them.
-        Returns what was done; None once the list is gone."""
+        Returns what was done; None once the list is gone, or while a menu is
+        open (``Policy.menus``), when it waits for the menu to close."""
         if not wx.IsMainThread():
             raise RuntimeError("AccessibleList.update is for the window's thread: use post()")
         if not self._live():
             return None
-        return self._apply(list(rows), landing, frozenset(announce))
+        given = _merge(self._under_menu, (list(rows), landing, frozenset(announce)))
+        if self._menu_is_open():
+            self._under_menu = given
+            self._wanted, self._given = given[0], {r.key: r for r in given[0]}
+            self._start_ticking()  # in case nothing else says it closed
+            return None
+        self._under_menu = None
+        return self._apply(*given)
 
     def post(self, rows: Sequence[Row], landing: Landing = Landing(),
              announce: Iterable[Hashable] = ()) -> None:
@@ -744,9 +761,26 @@ class AccessibleList:
     # -- menus (Policy.menus) ------------------------------------------------------------
 
     def _start_ticking(self) -> None:
-        if self._timer is not None and self.target.active and not self._timer.IsRunning() \
-                and self._live():
+        if (self._timer is not None and not self._timer.IsRunning() and self._live()
+                and (self.target.active or self._under_menu is not None)):
             self._timer.Start(MENU_TICK_MS)
+
+    def _menu_is_open(self) -> bool:
+        return self.policy.menus and self.target.menu_open(platform_paths.in_menu_mode())
+
+    def _menu_done(self) -> None:
+        """A menu has closed, or is just closing: what waited for it is
+        written, the row you're on too, held or not, so your row is reported
+        once, as it is now. Nothing if nothing waited."""
+        waiting, self._under_menu = self._under_menu, None
+        empty_due, self._empty_due = self._empty_due, False
+        if not self._live() or (waiting is None and self.held is None):
+            return
+        rows, landing, announce = waiting or (self._wanted, Landing(), frozenset())
+        self.target.wrote()
+        self._apply(rows, landing, announce, write=True)
+        if empty_due:
+            self.report_empty()
 
     def _menu_opened(self, event) -> None:
         event.Skip()
@@ -758,6 +792,11 @@ class AccessibleList:
 
     def _menu_closed(self, event) -> None:
         event.Skip()
+        if IS_WINDOWS and self._popup is not None and event.GetMenu() == self._popup:
+            # The context menu itself, not a submenu. Windows tells screen
+            # readers that menu mode has ended only after this, and they read
+            # the focused row then: it's the right one already.
+            self._menu_done()
         if not IS_MAC:
             self.target.wx_menu_closed()
 
@@ -795,12 +834,14 @@ class AccessibleList:
             # Seen open, so the next menu along the bar goes on with this
             # capture (menu-open came before AppKit started tracking it).
             self.target.real = True
+        if self._under_menu is not None and not self._menu_is_open():
+            self._menu_done()
         write = self.target.tick(menu_mode, self._ready())
         if write and self.held is not None:
             # A real menu is over with no update since: the row you're on is
             # written now (bld01's acceptance proposal 1).
             self._apply(self._wanted, Landing(), frozenset(), write=True)
-        if not self.target.active and self._timer is not None:
+        if not self.target.active and self._under_menu is None and self._timer is not None:
             self._timer.Stop()
 
     def popup_menu(self, menu: wx.Menu) -> None:
@@ -810,9 +851,11 @@ class AccessibleList:
         if self.policy.menus:
             self.target.popup(True, self.focused_key, platform_paths.in_menu_mode())
             self._start_ticking()
+            self._popup = menu
         try:
             self.window.PopupMenu(menu)
         finally:
+            self._popup = None
             if self.policy.menus and self._live():
                 self.target.popup(False)
                 # wx has run the command by now, and the menu is gone: written
@@ -831,11 +874,15 @@ class AccessibleList:
         if self.policy.menus:
             self.target.popup(True, self.focused_key, platform_paths.in_menu_mode())
             self._start_ticking()
+            self._popup = menu
         try:
             return self.window.GetPopupMenuSelectionFromUser(menu, position)
         finally:
+            self._popup = None
             if self.policy.menus and self._live():
                 self.target.popup(False)
+                if not self._menu_is_open():
+                    self._menu_done()  # before the caller runs the command
             elif self._live():
                 self.write_held()
 

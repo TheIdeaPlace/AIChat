@@ -326,11 +326,12 @@ def test_a_message_added_above_your_queued_one_leaves_the_caret_on_it(frame, env
     assert _caret_with_selection(frame.chat_list)
 
 
-def test_the_session_list_changes_live_under_a_menu_and_its_command_keeps_your_chat(
+def test_the_session_list_waits_for_a_menu_and_its_command_keeps_your_chat(
         frame, env, monkeypatch):
-    """#826 on the list control (#876): rows change live under a menu, as in
-    Windows' own list box, and the command chosen acts on the chat you were
-    on as the menu opened, even if a refresh took it away meanwhile."""
+    """#826 on the list control (#876): rows wait for a menu to close, as what
+    the list tells is read over it (#954), and the command chosen acts on the
+    chat you were on as the menu opened, even if a refresh took it away
+    meanwhile."""
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
     # Active, as the window is while you use its menus: on Windows the capture
     # lasts while it isn't (a native message box of the command's is up).
@@ -344,14 +345,14 @@ def test_the_session_list_changes_live_under_a_menu_and_its_command_keeps_your_c
                     postTurnSummary={"status_category": "blocked"})
         frame.refresh_sessions(force=True)
         settle(frame)
-        seen.append(frame.session_list.GetCount())  # written at once
+        seen.append(frame.session_list.GetCount())  # not written yet
         frame._apply_session_search("Blocked")  # your chat leaves the list
-        seen.append(frame.session_rows.focused_key != quiet)
+        seen.append(quiet in [row.key for row in frame.session_rows.rows])
         seen.append(frame._selected_session().key)
         return wx.ID_NONE
     monkeypatch.setattr(frame.session_list, "GetPopupMenuSelectionFromUser", choose)
     frame._on_session_menu()
-    assert seen == [4, True, quiet] and frame._popups_open == 0
+    assert seen == [3, False, quiet] and frame._popups_open == 0
     frame.session_rows.target.grace_s = 0.0  # a Mac's
     frame.session_rows._tick(None)  # the command has finished
     assert frame._selected_session().key == frame.session_rows.focused_key != quiet
@@ -374,10 +375,10 @@ def test_hide_from_a_menu_hides_the_chat_it_was_opened_on(frame, env, monkeypatc
                         postTurnSummary={"status_category": "blocked"})
             frame.refresh_sessions(force=True, resort=True)
             settle(frame)
-            assert frame._list_keys.index(quiet) != row
+            assert [r.key for r in frame.session_rows.rows].index(quiet) != row
         else:
             frame._apply_session_search("Blocked")
-            assert quiet not in frame._list_keys
+            assert quiet not in [r.key for r in frame.session_rows.rows]
     if menu == "context":
         def choose(items, _position):
             rows_change()
@@ -8955,6 +8956,34 @@ def test_turning_remote_control_on_shows_in_the_row_heading_and_view(frame, env,
     assert not any(r.startswith("Hub probe") and "Remote Control" in r
                    for r in frame.session_list.GetStrings())
     assert not frame.session_heading.GetLabel().endswith(", Remote Control on.")
+
+
+@pytest.mark.parametrize("how", ["OK", "double click"])
+def test_remote_controls_row_is_written_before_its_dialog_closes(frame, env, monkeypatch, how):
+    """#920: written after, its old text was read as the focus came back,
+    then the new."""
+    select(frame, "Hub probe")
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
+    before, seen = list(frame._list_keys), []
+    env["feedback"].clear()
+
+    def choose():
+        dialog = next(w for w in wx.GetTopLevelWindows() if isinstance(w, wx.SingleChoiceDialog))
+        box = next(c for c in dialog.GetChildren() if isinstance(c, wx.ListBox))
+        box.SetSelection(1)
+        if how == "OK":
+            event, target = wx.CommandEvent(wx.wxEVT_BUTTON, wx.ID_OK), dialog
+        else:
+            event, target = wx.CommandEvent(wx.wxEVT_LISTBOX_DCLICK, box.GetId()), box
+        event.SetEventObject(target)
+        target.GetEventHandler().ProcessEvent(event)
+        # The dialog's loop hasn't ended yet, so the focus isn't back.
+        seen.append(("Remote Control" in _hub_row(frame), list(env["feedback"])))
+    timer = wx.CallLater(300, choose)
+    frame.on_remote_control()
+    assert seen == [(True, [])] and not timer.IsRunning()
+    assert env["feedback"] == ["Remote Control on for Hub probe, from its next turn."]
+    assert frame.store.get("own-1").remote_control == "on" and frame._list_keys == before
 
 
 def _hub_row(frame):
