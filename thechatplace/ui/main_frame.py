@@ -2233,7 +2233,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 self._update_messages_label()
         if land is None:
             show_loading()
-        leaving = land is None and not reopened and self._leave_reply_box()
+        # Reopened from its own reply box, you stay in it: not moved now, nor
+        # to its messages once they're in.
+        staying = reopened and land is None and self._focus_in(self.own_reply)
+        leaving = land is None and not staying and self._leave_reply_box()
         editable = self._can_edit(info)
         if editable and info.provider in RUNTIME_PROVIDERS:
             record = self.store.get(info.cli_session_id, provider=info.provider)
@@ -2271,7 +2274,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if land is not None:
             land(show_loading)
             self._update_heading()
-        elif not leaving:
+        elif not leaving and not staying:
             self._chat_arrival.ask()  # you stay where you are until it's read (#954)
         self._refresh_chat()
         self._chat_timer.Start(CHAT_REFRESH_MS)

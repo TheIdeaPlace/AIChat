@@ -365,8 +365,12 @@ class _OpensAnother:
     def __init__(self, frame, keys, other, answer):
         self.frame, self.keys, self.other, self.answer = frame, keys, other, answer
 
-    def show(self, dialog):
-        self.keys.window = dialog
+    class _Dialog:
+        def GetTopLevelParent(self):
+            return self
+
+    def show(self, _dialog):
+        self.keys.window = self._Dialog()
         self.frame.open_session(self.other)
         self.keys.window = None  # back to the window, which says where to go
         return self.answer

@@ -558,13 +558,13 @@ def test_a_menu_command_that_moves_a_held_row_writes_it_once(make):
         rec.take(None)
         menu_mode(lst, True)          # Alt+V
         menu_mode(lst, False)         # a command chosen: the menu is over
-        assert lst.held == "c" and rec.take(None) == []
+        assert lst.held == "c"
         lst.update([Row(k, f"{k}, new" if k == "c" else k) for k in "ace"])
-        assert rec.take(None) == [] and keys(lst) == list("abcde")
-        pump(0.2)
+        assert keys(lst) == list("abcde") and lst.window.GetString(2) == "c"
+        assert focus_reports(rec.take(None)) == [2]   # take runs messages: a moment after
         assert lst.held is None and lst.window.GetString(1) == "c, new"
         lst._tick(None)
-        assert focus_reports(rec.take(None)) == [2]
+        assert rec.take(None) == []
     assert lst.focused_key == "c" and not lst.target.active
 
 
@@ -630,9 +630,8 @@ def test_a_context_menu_command_that_moves_a_held_row_writes_it_once(make, monke
     with recorder(lst) as rec:
         rec.take(None)
         lst.popup_menu(wx.Menu())
-        assert rec.take(None) == [] and lst.held == "c"
-        pump(0.2)
-        assert focus_reports(rec.take(None)) == [2]
+        assert lst.held == "c" and keys(lst) == list("abcde")
+        assert focus_reports(rec.take(None)) == [2]   # take runs messages: a moment after
     assert lst.held is None and lst.window.GetString(1) == "c, new"
 
 
@@ -1242,11 +1241,24 @@ def _real_menu(lst, keys_pressed, during=None, chosen=None):
             chosen(choice)
         pump(0.3)  # a moment after the end, what waited
         watcher.settle(handle)
-        heard = [MENU_MARKS.get(event) or (event, child)
+        heard = [MENU_MARKS.get(event) or TEST_MARKS.get(child) or (event, child)
                  for hwnd, part, child, event in watcher.take()
-                 if event in MENU_MARKS or (hwnd == handle and part == "client")]
+                 if event in MENU_MARKS or (hwnd == handle and part == "client")
+                 or (hwnd == handle and event == "help" and child in TEST_MARKS)]
     del timer
     return choice, at_return, heard
+
+
+#: Marks a test sends among the list's events (``mark``).
+TEST_MARKS = {961: "dialog focused", 962: "dialog closing"}
+
+
+def mark(lst, name):
+    import ctypes
+    from ctypes import wintypes
+    child = next(c for c, n in TEST_MARKS.items() if n == name)
+    ctypes.WinDLL("user32").NotifyWinEvent(0x8010, wintypes.HWND(lst.window.GetHandle()),
+                                           0, child)
 
 
 def _menu_and_after(heard):
@@ -1278,7 +1290,10 @@ def test_nothing_is_told_over_an_open_context_menu(make, change):
     choice, at_return, heard = _real_menu(lst, (0x1B,), during=refresh)   # Escape
     assert choice == wx.ID_NONE
     assert seen == [(True, ["a", "b", "c", "d"], "c")]
-    assert at_return == (["a", "b", "c", "d"], "c", "c")   # its command would run here
+    # As its command would run: the list as it was, and the row a screen
+    # reader last heard of is yours, by the text it was last given.
+    yours = next((r.text for r in given if r.key == "c"), "c")
+    assert at_return == (["a", "b", "c", "d"], yours, "c")
     under, after = _menu_and_after(heard)
     assert under == [], heard
     if told is None:  # wx selects the rewritten row, and it's named once
@@ -1324,10 +1339,12 @@ def test_a_command_with_a_dialog_reports_nothing_under_it(make):
 
     def ask(_choice):
         dialog = wx.Dialog(frame, title="Rename Session")
-        wx.TextCtrl(dialog)
+        box = wx.TextCtrl(dialog)
+        box.Bind(wx.EVT_SET_FOCUS, lambda event: (mark(lst, "dialog focused"), event.Skip()))
 
         def close():
             under_dialog.append(lst.has_focus())
+            mark(lst, "dialog closing")
             dialog.EndModal(wx.ID_OK)
         wx.CallLater(400, close)
         dialog.ShowModal()
@@ -1338,10 +1355,17 @@ def test_a_command_with_a_dialog_reports_nothing_under_it(make):
         pytest.skip("the window didn't come back to the front here")
     assert under_dialog == [False]
     assert at_return == (["a", "b", "c", "d"], "c", "c")
-    under, after = _menu_and_after(heard)
+    under, _after = _menu_and_after(heard)
     assert under == [], heard
-    # Unheard under the dialog; the list's own focus event as you come back.
-    assert after == [("focus", 2)], heard
+    ended, focused = heard.index("menu end"), heard.index("dialog focused")
+    closing = heard.index("dialog closing")
+    # Before the dialog has the focus, the write may come first (the 80 ms
+    # can pass while it's made): then it reports your row, at its place now.
+    assert all(e == ("focus", 2) for e in heard[ended + 1:focused]
+               if e[0] in ("focus", "name")), heard
+    assert heard[focused + 1:closing] == [], heard    # nothing under the dialog
+    back = [e for e in heard[closing + 1:] if e[0] in ("focus", "name") and e[1]]
+    assert back == [("focus", 2)], heard              # the list's own, coming back
     assert keys(lst) == ["a", "c", "d"] and lst.has_focus()
 
 
@@ -1378,9 +1402,8 @@ def test_nothing_is_told_over_the_open_menu_bar(make, monkeypatch):
         menus[0] = False
         menu_mode(lst, False)
         lst._tick(None)
-        assert keys(lst) == ["a", "b", "c", "d"] and rec.take(None) == []  # not yet
-        pump(0.2)
-        assert focus_reports(rec.take(None)) == [1]
+        assert keys(lst) == ["a", "b", "c", "d"]  # not yet
+        assert focus_reports(rec.take(None)) == [1]   # take runs messages: a moment after
     assert keys(lst) == ["c", "a", "b"] and lst.focused_key == "c"
 
 
@@ -1667,8 +1690,7 @@ def test_a_list_emptied_under_a_menu_says_so_however_its_written(make, monkeypat
             lst.report_empty()      # its caller asks as well: said once
         else:
             menu_mode(lst, False)
-            assert focus_reports(rec.take(None)) == []
-            pump(0.2)
+            assert keys(lst) == ["a"]                 # a moment after
         assert focus_reports(rec.take(None)) == [1]
 
 
