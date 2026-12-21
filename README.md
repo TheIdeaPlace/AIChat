@@ -2202,7 +2202,7 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   (OpenSSL) instead, so `git clone`, `git pull` and `git push` over HTTPS reach GitHub and
   other sites. That's **Use Git's OpenSSL connection in Muse Code chats** in Tools, Settings
   (Alt+C; Windows only, shown once Muse Code is installed and its preview is on), on unless you turn it off. Turn it
-  off only if your organisation's certificates are in Windows alone and you run Muse Code
+  off only if your organization's certificates are in Windows alone and you run Muse Code
   chats Unrestricted, outside the sandbox: off, Git in sandboxed chats can't reach any site
   over HTTPS. A change counts from the next restart. The account also can't see your Windows
   Credential Manager, where `gh` and Git Credential Manager keep your GitHub sign-in, and The

@@ -158,7 +158,7 @@ guide give. Every change this branch makes that users notice is here.
   `pull` and `push` over HTTPS failed in Muse Code chats started here, before
   even reaching the site, because Muse Code's sandbox account can't use Git's
   usual Windows connection. Those chats now use Git's other one, which works
-  there. If your organisation's certificates are only in Windows and you run
+  there. If your organization's certificates are only in Windows and you run
   Muse Code chats outside the sandbox, turn off Tools, Settings, **Use Git's
   OpenSSL connection in Muse Code chats** (Alt+C) and restart. (#701)
 

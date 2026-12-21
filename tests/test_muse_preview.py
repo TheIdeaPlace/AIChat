@@ -38,6 +38,21 @@ def test_the_preview_option_has_a_key_of_its_own_in_settings():
     assert _key(MUSE_PREVIEW_SETTING_LABEL) != _key(MUSE_OPENSSL_SETTING_LABEL)
     assert MUSE_PREVIEW_SETTING_LABEL.replace("&", "") == (
         "Include Muse Code chats (preview; restart required)")
+
+
+def test_the_git_option_is_named_shortly_and_the_guide_explains_it():
+    """A check box is read whole each time it's reached: when to turn it off
+    is the user guide's to say (#701, second review)."""
+    pytest.importorskip("wx")
+    from pathlib import Path
+    from thechatplace.ui.dialogs import MUSE_OPENSSL_SETTING_LABEL
+    label = MUSE_OPENSSL_SETTING_LABEL.replace("&", "")
+    assert label == "Use Git's OpenSSL connection in Muse Code chats (restart required)"
+    assert _key(MUSE_OPENSSL_SETTING_LABEL) == "c"
+    root = Path(__file__).resolve().parent.parent
+    guide = (root / "thechatplace" / "assets" / "user-guide.md").read_text(encoding="utf-8")
+    entry = guide.partition(f"**{label}** (Alt+C):")[2].partition("\n- ")[0]
+    assert "sandbox" in " ".join(entry.split()) and "organization's certificates" in entry
     from thechatplace.ui.main_frame import _muse_preview_off
     # Settings has tabs (#939): Alt+Q works on the Chats tab, so it's named.
     said = _muse_preview_off(platform="win32")

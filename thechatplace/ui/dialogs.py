@@ -49,9 +49,8 @@ CHROME_SETTING_LABEL = ("Let Claude use Chrome in Claude chats on your subscript
 MUSE_PREVIEW_SETTING_LABEL = "Include Muse Code chats (preview; restart re&quired)"
 #: Settings' OpenSSL choice for Muse Code chats' git. Its access key, C, is
 #: free on Windows, the only place it's shown (GTK's Cancel button has C).
-MUSE_OPENSSL_SETTING_LABEL = ("Use Git's OpenSSL &connection in Muse Code chats (needed in Muse "
-                              "Code's sandbox; turn off only if your organisation's certificates "
-                              "are in Windows alone; from the next restart)")
+#: Who should turn it off is in the user guide, not in a label heard whole.
+MUSE_OPENSSL_SETTING_LABEL = "Use Git's OpenSSL &connection in Muse Code chats (restart required)"
 #: Settings' prompt suggestions check box (#474). No access key, for the
 #: same reason as the Chrome one: every letter in it is taken.
 SUGGESTIONS_SETTING_LABEL = ("Suggest what to send next after each reply in Claude chats on "
@@ -2790,7 +2789,7 @@ class SettingsDialog(wx.Dialog):
 
         # Muse Code chats run commands as a sandbox account with no Windows
         # profile, where git's Windows TLS fails; OpenSSL works. On unless
-        # turned off, for someone whose organisation's certificates are only in
+        # turned off, for someone whose organization's certificates are only in
         # Windows' store, running chats outside the sandbox. Shown where it
         # can matter, or once off so it can be turned on again; never while
         # the preview is off, as nothing of Muse Code's runs then (Kelly's

@@ -110,7 +110,7 @@ def test_the_callers_environment_is_not_changed():
 
 
 def test_openssl_off_leaves_gits_own_connection():
-    """For someone whose organisation's certificates are only in Windows' store
+    """For someone whose organization's certificates are only in Windows' store
     and who runs chats outside the sandbox: git keeps its own choice."""
     env = build(git_openssl=False)
     assert "GIT_CONFIG_COUNT" not in env

@@ -406,9 +406,8 @@ surface opens Settings on the Chats tab, with Muse Code installed and its previe
 on for as long as it shows (#701). Expected there, between "Include GitHub Copilot
 CLI chats" (when shown) and the agent-conversation check box: "Include Muse Code
 chats (preview; restart required)", checked, with the Q of "required" underlined
-(Alt+Q); then "Use Git's OpenSSL connection in Muse Code chats …", checked, its
-long label wrapped onto several lines, with the C of "connection" underlined
-(Alt+C). The Git check box shows only while the preview is on. The probe needs
+(Alt+Q); then "Use Git's OpenSSL connection in Muse Code chats (restart
+required)", checked, with the C of "connection" underlined (Alt+C). The Git check box shows only while the preview is on. The probe needs
 running on this surface in the test VM (light-100 and a High Contrast variant),
 and this description writing from the pictures. An earlier capture, of the
 single-page Settings before #939, no longer applies.

@@ -2749,7 +2749,7 @@ def muse_execution_environment(*, environ=None, windows: Optional[bool] = None,
     env = muse_child_environment(environ)
     if not (sys.platform == "win32" if windows is None else windows):
         return env
-    # On unless turned off in Settings: off is for someone whose organisation's
+    # On unless turned off in Settings: off is for someone whose organization's
     # certificates are only in Windows' store, running chats outside the sandbox.
     config = [("http.sslBackend", "openssl")] if git_openssl else []
     if not config:
