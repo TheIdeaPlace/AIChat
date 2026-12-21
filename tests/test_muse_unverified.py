@@ -86,7 +86,8 @@ def test_a_different_schema_version_is_still_refused(unknown, monkeypatch):
 
 @pytest.mark.parametrize("method", STARTS_OR_CHANGES_WORK)
 def test_an_unknown_build_starts_and_changes_work_as_a_checked_one_does(unknown, method):
-    """Kelly's change to point 7: read-only cost more than it protected."""
+    """Point 7 of the review, changed on 2026-12-21: read-only cost more than
+    it protected."""
     with ExecutionConnection("fake", start=lambda exe: unknown) as connection:
         assert connection.request(method, {"sessionId": "synthetic"}) == {"ok": True}
     assert method in sent(unknown)
@@ -241,9 +242,9 @@ def test_the_first_request_to_a_new_host_is_checked_against_the_block_list(block
 
 
 def test_new_session_on_a_blocked_build_makes_no_chat_in_muse_code(blocked):
-    """Kelly's third point: New Session made a Muse Code chat with no turns,
-    then refused its message. On a blocked build the chat is refused before
-    Muse Code makes it."""
+    """The review's third point (#701): a blocked build never makes a chat.
+    Starting one is refused before Muse Code is asked, so New Session can't
+    leave an empty chat behind."""
     from test_muse_execution import LABELS, REVIEWERS
     from thechatplace.providers.muse import MuseOwnedChats
 

@@ -738,8 +738,8 @@ def test_new_muse_chat_with_muse_defaults_sets_nothing_after_start(frame, monkey
 
 
 def test_new_muse_chat_on_a_blocked_build_keeps_the_message_and_says_why(frame, monkeypatch):
-    """Kelly's third point (#701): no chat is saved, the first message is kept
-    and said where, and the block is said in its own words."""
+    """The review's third point (#701): no chat is saved, the first message is
+    kept and said where, and the block is said in its own words."""
     from thechatplace.codex_diagnostics import safe_reason
     from thechatplace.providers.muse_connection import MuseBlockedBuild
     refusal = MuseBlockedBuild("1.5.9", "it loses chats.")

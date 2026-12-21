@@ -226,20 +226,20 @@ A build the app hasn't checked (an unknown fingerprint pair on schema
 version 1) works as a checked one does, with a warning: `initialize` marks
 the connection `verified = False`, and discovery adds the warning
 (`Snapshot.provider_notices`, said once by the window and shown in an empty
-Muse Code list). It was read-only from 2026-12-20 until Kelly's change to
-point 7 on 2026-12-21: Muse Code updates itself often, so the preview would
-have been read-only much of the time, what broke on 1.5.1 on his machine
-was reading, which read-only didn't cover (it reads normally on another
-computer), and what protects you (the billing check before each send, a
-refused send giving its text back, Stop and answers) doesn't depend on the
-version. Only a version in `BLOCKED_BUILDS` (by `serverInfo.version`, each
-with why; empty so far) refuses: the execution connection refuses
-`BLOCKED_REFUSED` (starting, steering or making a chat, compacting,
-changing its model, effort or permissions) with `MuseBlockedBuild` before
-writing anything, and discovery's warning is `blocked_notice`. Stop,
-answers and reads still go, so a turn under way is seen to its end.
-`compatibilityEpoch` doesn't decide it: 1.5.0 raised it from 0 to 1 and
-still works. A different schema
+Muse Code list). It was read-only from 2026-12-20 until point 7 of the
+review changed on 2026-12-21: Muse Code updates itself often, so the
+preview would have been read-only much of the time, what broke on 1.5.1 on
+the computer it was reported from was reading, which read-only didn't cover
+(it reads normally on another computer), and what protects you (the billing
+check before each send, a refused send giving its text back, Stop and
+answers) doesn't depend on the version. Only a version in `BLOCKED_BUILDS`
+(by `serverInfo.version`, each with why; empty so far) refuses: the
+execution connection refuses `BLOCKED_REFUSED` (starting, steering or
+making a chat, compacting, changing its model, effort or permissions) with
+`MuseBlockedBuild` before writing anything, and discovery's warning is
+`blocked_notice`. Stop, answers and reads still go, so a turn under way is
+seen to its end. `compatibilityEpoch` doesn't decide it: 1.5.0 raised it
+from 0 to 1 and still works. A different schema
 version fails `initialize` with `MuseUnsupportedBuild`, which names the
 build from `serverInfo.version` (a plain version number only) and is a
 `ShownReason`: discovery says it ("Muse Code 1.4.99 isn't compatible with
