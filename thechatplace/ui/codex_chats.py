@@ -732,6 +732,17 @@ class CodexChats(SoundHost, CodexExtras):
         if heading:  # not for your own Stop: you did it
             self._notify(chat_key, f"{record.title}: {heading}", ended, needs_you=needs_you)
 
+    def _running_muse_keys(self) -> set:
+        """The Muse Code chats whose work would end with the app: at work or
+        waiting for you, as last checked, or with a turn this watch saw start
+        and not yet end (just sent, or its last check failed). Quitting asks
+        about them, and an update waits (#701)."""
+        idents = {ident for ident, runtime in getattr(self, "_muse_runtime", {}).items()
+                  if muse_working(runtime)}
+        idents.update(ident for ident, token in getattr(self, "_muse_turn_seen", {}).items()
+                      if self._muse_monitors.get(ident) is token)
+        return {f"muse:{ident}" for ident in idents}
+
     def _muse_note_stop(self, info, sending=False):
         """You pressed Stop on a Muse Code chat: tied to the turn running, as
         Codex's and Copilot's are (#915), from the monitor's last state. A

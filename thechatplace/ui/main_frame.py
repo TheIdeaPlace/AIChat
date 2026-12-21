@@ -10587,6 +10587,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         keys = set(self._codex_send_pending)
         keys.update(key for key, state in self._codex_states.items()
                     if state.state == WORKING or state.outcome == 'inProgress' or state.requests)
+        # Muse Code's state is its monitor's, not in _codex_states (#701).
+        keys.update(getattr(self, "_running_muse_keys", set)())
         return keys
 
     def _online_seconds(self) -> float:
