@@ -244,6 +244,37 @@ class _Shown(ShownReason):
     pass
 
 
+@pytest.mark.parametrize("provider_id", ["codex", "copilot", "muse"])
+def test_a_failure_is_logged_once_until_it_changes(provider_id, monkeypatch):
+    """The list refreshes every few seconds: a provider that stays down would
+    fill the log with one line over and over, pushing out what matters. It's
+    logged when it starts, when its reason changes, and when it's back and
+    fails again (#701)."""
+    import time
+    from thechatplace import codex_diagnostics
+    logged = []
+    monkeypatch.setattr(codex_diagnostics, "record_discovery_failure",
+                        lambda ident, error: logged.append((ident, str(error))))
+    foreign = Provider(provider_id, Snapshot())
+    registry = DiscoveryRegistry([Provider("claude", Snapshot()), foreign])
+    monkeypatch.setattr(registry, "PROVIDER_WAIT_SECONDS", 5)
+
+    def refresh(error):
+        foreign.error = error
+        for _ in range(3):
+            assert bool(registry.collect().provider_errors) == (error is not None)
+    refresh(TimeoutError("first"))
+    refresh(TimeoutError("another path, the same failure"))
+    assert logged == [(provider_id, "first")]
+    refresh(OSError("a new kind"))
+    refresh(_Shown("Reason one."))
+    refresh(_Shown("Reason two."))
+    assert [text for _, text in logged[1:]] == ["a new kind", "Reason one.", "Reason two."]
+    refresh(None)
+    refresh(_Shown("Reason two."))
+    assert len(logged) == 5
+
+
 def _failing(registry, reason):
     import time
     for _ in range(200):  # the worker thread reports on a later refresh

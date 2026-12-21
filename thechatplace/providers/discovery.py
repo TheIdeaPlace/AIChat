@@ -51,6 +51,8 @@ class DiscoveryRegistry:
         self._reasons: dict[str, str] = {}
         #: What each failed provider's outage was last reported as.
         self._said: dict[str, str] = {}
+        #: Each failing provider's failure as last logged: its type and reason.
+        self._logged: dict[str, tuple] = {}
         self._lock = threading.Lock()
         self._jobs = {}
 
@@ -70,16 +72,22 @@ class DiscoveryRegistry:
                         fill = getattr(provider, "fill_last_messages", None)
                         if fill is not None:
                             fill(snapshot.sessions)
+                    self._logged.pop(provider_id, None)
                     result.append(snapshot)
                 except Exception as error:  # backend errors never enter UI diagnostics
                     reasons.append(shown_reason(error))
                     # Only the error's type and the app's own words reach the
                     # log, so a "discovery unavailable" can be explained later.
-                    try:
-                        from ..codex_diagnostics import record_discovery_failure
-                        record_discovery_failure(provider_id, error)
-                    except Exception:
-                        pass
+                    # Once for each outage, and again if its reason changes:
+                    # the list refreshes every few seconds (#701).
+                    failure = type(error).__name__, reasons[0]
+                    if self._logged.get(provider_id) != failure:
+                        self._logged[provider_id] = failure
+                        try:
+                            from ..codex_diagnostics import record_discovery_failure
+                            record_discovery_failure(provider_id, error)
+                        except Exception:
+                            pass
                 finally:
                     done.set()
             job = done, result, reasons
