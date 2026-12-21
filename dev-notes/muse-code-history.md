@@ -125,6 +125,8 @@ one of the installed, verified Muse builds (`VERIFIED_SCHEMAS` in
 - 1.4.28 experimental: `sha256:1ba3f8029685a56a7c39c2154bc03a19806cf2849b9bf3896c0257baaf134ba4`.
 - 1.5.0 stable: `sha256:933b5a50660e6538ab1c9614b01adcce2f8e0659bfa1c6d6fd9edfbc8a1da391`.
 - 1.5.0 experimental: `sha256:0251a12c0c7b246b76f8c1b12ab28387707090f6f53dd30ae58ab9823ebaba53`.
+- 1.5.1 stable: `sha256:33703b4303bfe0605a52bb2b29607a34709f1cc25acc4e429b320079c97759d2`.
+- 1.5.1 experimental: `sha256:25544b836f94c986c64e57467dbcd5b09c1db58aaba0e863dab51f479b2aa9cf`.
 
 1.4.24 (2026-11-20) was checked by exporting both builds' schemas
 (`muse schema generate-json-schema`, stable and `--experimental`) and
@@ -195,6 +197,26 @@ turn was running; and an old chat with a log line longer than Muse Code
 reads was refused with -32603 (1.4.25 did the same). The app's messages for
 both now say what's possible (`_copy_refused`), as a refusal's code is all
 it keeps.
+
+1.5.1 (2026-12-21; Muse Code updated itself to it that afternoon) was
+checked the same way against 1.5.0. `compatibilityEpoch` went from 1 to 2.
+The stable surface only adds: a `sort` on session/list with `appliedSort`
+and `otherWorkspacesHaveSessions` on its result, and `reportedModelId` on
+`session/tokenUsage`. Experimental drops the `node` fields (`node` on an
+approval request and an item, `nodes` and `defaultNode` on session/start,
+`nodeRoster` on its result), which the app never sent or read, and adds
+optional `reply` on turn/start and turn/steer, `origin` on an input part,
+`missingInputAssets` on session/fork with `unavailableInputAssets` on its
+result, and the unused `bundledSkills/*` and `plugin/marketplaceList`.
+Nothing became required, and every method the app uses is still there.
+`rawLog` is still grantable. Natively, with the app's own unpatched code:
+history listed (200 chats, a full page) and read, both connections took
+1.5.1 as checked, a shell approval was allowed once and the turn completed,
+and log/page was granted and rebuilt. With the fingerprints added by hand
+before that, a chat ran through a question (cancelled and answered), a stopped turn, a steered turn,
+read-only with a refused write, compaction and copying. Copying after a
+compaction still fails as on 1.5.0 when the chat had a refused write in
+read-only before it; that is reported as meta-models/muse-code-sdk#170.
 
 A build the app hasn't checked (an unknown fingerprint pair on schema
 version 1) is read-only, not refused: `initialize` marks the connection

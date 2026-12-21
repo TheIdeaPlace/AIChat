@@ -46,6 +46,11 @@ VERIFIED_SCHEMAS = frozenset({
     # (dev-notes/muse-code-history.md). compatibilityEpoch went from 0 to 1.
     ("sha256:933b5a50660e6538ab1c9614b01adcce2f8e0659bfa1c6d6fd9edfbc8a1da391",
      "sha256:0251a12c0c7b246b76f8c1b12ab28387707090f6f53dd30ae58ab9823ebaba53"),  # 1.5.0
+    # 1.5.1: its send paths run natively on 2026-12-21. It drops the
+    # experimental node fields, which the app never sent or read, and only
+    # adds otherwise (dev-notes/muse-code-history.md). compatibilityEpoch 2.
+    ("sha256:33703b4303bfe0605a52bb2b29607a34709f1cc25acc4e429b320079c97759d2",
+     "sha256:25544b836f94c986c64e57467dbcd5b09c1db58aaba0e863dab51f479b2aa9cf"),  # 1.5.1
 })
 
 
