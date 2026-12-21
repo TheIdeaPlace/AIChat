@@ -3410,10 +3410,15 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                         f"{home_app(self._open.provider)} to read it."
                         if self._open.provider in LISTED_PROVIDERS
                         else f"Couldn't read this transcript: {error}")
-                self.chat_list.Set([line])
-                self._chat_keys = []
-                self._message_rows.clear()
-                self.chat_list.SetSelection(0)
+                # The chat is read every two seconds: the same line isn't
+                # written again, which could have it read out each time.
+                showing = (self._chat_loaded and self.chat_list.GetCount() == 1
+                           and self.chat_list.GetString(0) == line)
+                if not showing:
+                    self.chat_list.Set([line])
+                    self._chat_keys = []
+                    self._message_rows.clear()
+                    self.chat_list.SetSelection(0)
                 self._chat_loaded = True
             return
         if self._open.provider == "muse":

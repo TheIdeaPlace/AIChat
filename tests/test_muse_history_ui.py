@@ -246,6 +246,26 @@ def test_muse_codes_reason_is_said_after_an_outage_and_replaces_its_line(frame, 
     assert feedback.count(NO_HISTORY) == 1  # the same reason isn't said again
 
 
+@pytest.mark.parametrize("error", ["outage", "no history"])
+def test_the_same_error_leaves_its_line_alone_on_each_refresh(frame, monkeypatch, error):
+    """The chat is read every two seconds: refilling the list with the same
+    line each time could have it read out again and again (#701 review)."""
+    connection = _MuseHistoryConnection()
+    if error == "outage":
+        connection.failed = True
+    else:
+        connection.no_history = "projectionUnavailable"
+    _open_real_muse(frame, connection)
+    line = frame.chat_list.GetString(0)
+    filled = []
+    original = frame.chat_list.Set
+    monkeypatch.setattr(frame.chat_list, "Set", lambda items: (filled.append(list(items)), original(items)))
+    for _ in range(3):
+        _refresh(frame)
+    assert filled == []
+    assert frame.chat_list.GetCount() == 1 and frame.chat_list.GetString(0) == line
+
+
 def test_an_outage_after_no_history_is_said_and_shown_too(frame, monkeypatch):
     connection = _MuseHistoryConnection()
     connection.no_history = "projectionUnavailable"
