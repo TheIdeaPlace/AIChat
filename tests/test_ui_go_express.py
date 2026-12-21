@@ -176,18 +176,26 @@ def test_back_on_the_first_message_its_focus_is_reported_once(frame, env, keys):
 
 @msaa
 def test_a_chat_slow_to_load_still_says_so_from_its_messages(frame, env, keys, slow, monkeypatch):
-    monkeypatch.setattr(main_frame, "LOADING_ROW_MS", 20)
     open_chat(frame, env)
     keys.on("chat_list")
     frame.chat_list.SetSelection(1)
     keys.go()
     hold, gate = slow
     hold()
+    later = []  # no event loop here to run a timer
+    monkeypatch.setattr(main_frame.wx, "CallLater", lambda ms, call, *args: later.append(
+        lambda: call(*args)))
     keys.go()
-    assert pump(lambda: frame.chat_list.GetSelection() == 0)
+    assert frame.chat_list.GetSelection() == wx.NOT_FOUND
+    for call in later:
+        call()
+    assert frame.chat_list.GetSelection() == 0
     assert frame.chat_list.GetStringSelection() == "Loading messages…"
     gate.set()
     assert loaded(frame, "Hub probe")
+    assert frame.chat_list.GetSelection() == 1
+    for call in later:
+        call()  # too late: you stay on the message
     assert frame.chat_list.GetSelection() == 1
 
 
