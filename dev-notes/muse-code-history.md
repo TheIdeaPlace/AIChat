@@ -212,8 +212,12 @@ Nothing became required, and every method the app uses is still there.
 `rawLog` is still grantable. Natively, with the app's own unpatched code:
 history listed (200 chats, a full page) and read, both connections took
 1.5.1 as checked, a shell approval was allowed once and the turn completed,
-and log/page was granted and rebuilt. With the fingerprints added by hand
-before that, a chat ran through a question (cancelled and answered), a stopped turn, a steered turn,
+and log/page was granted and rebuilt. A running host listed a chat another
+process made, at the top, straight away (`LISTS_NEW_CHATS`), once that chat
+had a message: a chat with none isn't listed by any host, a fresh one too,
+which doesn't matter here, as the app keeps its own record of a chat it
+makes. With the fingerprints added by hand before that, a chat ran through
+a question (cancelled and answered), a stopped turn, a steered turn,
 read-only with a refused write, compaction and copying. Copying after a
 compaction still fails as on 1.5.0 when the chat had a refused write in
 read-only before it; that is reported as meta-models/muse-code-sdk#170.

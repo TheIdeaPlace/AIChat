@@ -59,7 +59,8 @@ OPTED_OUT_NOTIFICATIONS = ("item/delta",)
 
 
 #: From this Muse Code on, a running host lists a chat another process made
-#: (checked on 1.4.28 and 1.5.0, 2026-12-19), so the app keeps it running.
+#: (checked on 1.4.28 and 1.5.0, 2026-12-19, and 1.5.1, 2026-12-21), so the
+#: app keeps it running.
 LISTS_NEW_CHATS = (1, 4, 28)
 #: A plain version number, as MuseUnsupportedBuild repeats one: Latin digits
 #: only (Python's \d takes other scripts' too), no pre-release suffix.

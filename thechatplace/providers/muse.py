@@ -874,8 +874,9 @@ class MuseSent(str):
 def _copy_refused(error, running: str = "", whole: bool = False) -> str:
     """Why Muse Code wouldn't copy a chat (Retry, Branch, Continue Here), or
     "" for an error it isn't. -32023 (forkBoundaryInvalid) is a turn still
-    running, or, on 1.5.0 after a compaction, Muse Code unable to read its
-    own record at the cut (MalformedJsonl): which, it doesn't say.
+    running, or, on 1.5.0 and 1.5.1 after a compaction, Muse Code unable to
+    read its own record at the cut (MalformedJsonl; meta-models/muse-code-sdk#170):
+    which, it doesn't say.
     ``running``: what to do if a turn may be running, "" when the chat was
     read just before with none running, so only the record can be why.
     ``whole``: a copy of the whole chat (Continue Here), with no point
