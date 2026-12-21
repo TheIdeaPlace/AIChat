@@ -19,8 +19,10 @@ by a build before this is moved out on load, as the mixed format is.
 """
 from __future__ import annotations
 
+import functools
 import json
 import os
+import threading
 import time
 import uuid
 from dataclasses import asdict, dataclass, field, fields, replace
@@ -427,8 +429,24 @@ def _session_from_dict(item: dict) -> Optional[OwnSession]:
     return OwnSession(**values)
 
 
+def _one_at_a_time(method):
+    """A change to the store, or a save, with no other under way: Muse Code
+    saves a turn's state from worker and monitor threads (#701), and a save
+    writes every provider's file, so two at once could write an older list
+    over a newer one."""
+    @functools.wraps(method)
+    def run(self, *args, **kwargs):
+        with self._changing:
+            return method(self, *args, **kwargs)
+    return run
+
+
 class OwnSessionStore:
     def __init__(self, path: Optional[Path] = None) -> None:
+        #: Held by each change and save (_one_at_a_time). Reading (``all``,
+        #: ``get``, ``contains``) never takes it: the window lists chats on
+        #: its own thread, which mustn't wait for a slow disk.
+        self._changing = threading.RLock()
         self.path = Path(path) if path else platform_paths.app_data_dir() / "sessions.json"
         self._files = PartitionedFile(self.path)
         #: provider -> its own companion file (SEPARATE_PROVIDERS).
@@ -446,6 +464,7 @@ class OwnSessionStore:
 
     # -- persistence ----------------------------------------------------------
 
+    @_one_at_a_time
     def load(self) -> None:
         self._sessions = {}
         self._extras = {}
@@ -639,6 +658,7 @@ class OwnSessionStore:
                 records.append(item)
         return {"version": 1, "sessions": records}
 
+    @_one_at_a_time
     def save(self, *, force_legacy: bool = False) -> None:
         if self._save_blocked:
             raise OSError(f"Changes cannot be saved: {self.load_error}")
@@ -680,7 +700,8 @@ class OwnSessionStore:
 
     def all(self, provider: Optional[str] = "claude") -> List[OwnSession]:
         """Legacy callers see only Claude; None explicitly requests all agents."""
-        return [s for s in self._sessions.values()
+        # Copied first, in one step: another thread may add a chat meanwhile.
+        return [s for s in list(self._sessions.values())
                 if provider is None or s.provider == provider]
 
     def get(self, cli_session_id: str, provider: str = "claude") -> Optional[OwnSession]:
@@ -689,6 +710,7 @@ class OwnSessionStore:
     def contains(self, cli_session_id: str, provider: str = "claude") -> bool:
         return (provider, cli_session_id) in self._sessions
 
+    @_one_at_a_time
     def add(self, session: OwnSession) -> None:
         if not platform_paths.is_safe_id(session.cli_session_id):
             raise ValueError("Not a valid session id.")
@@ -701,6 +723,7 @@ class OwnSessionStore:
         self._sessions[session.identity] = session
         self.save()
 
+    @_one_at_a_time
     def rename_id(self, old_id: str, new_id: str, provider: str = "claude") -> None:
         """Claude reported a different session id than the one we asked for."""
         if not platform_paths.is_safe_id(new_id):
@@ -718,6 +741,7 @@ class OwnSessionStore:
             self._extras[session.identity] = extras
         self.save()
 
+    @_one_at_a_time
     def update(self, cli_session_id: str, *, provider: str = "claude", **changes) -> None:
         session = self.get(cli_session_id, provider)
         if session is None:
@@ -737,6 +761,7 @@ class OwnSessionStore:
             setattr(session, name, value)
         self.save()
 
+    @_one_at_a_time
     def add_reply_cost(self, cli_session_id: str, key: str, line: str,
                        provider: str = "claude") -> bool:
         """Keep what a reply in a chat on API credits cost (#692), as its
@@ -752,6 +777,7 @@ class OwnSessionStore:
         self.update(cli_session_id, provider=provider, reply_costs=costs)
         return True
 
+    @_one_at_a_time
     def add_reply_note(self, cli_session_id: str, key: str, line: str) -> bool:
         """Keep the line saying which of Claude's waits won't run (#749)
         with the reply it follows, and save. False when there's no such
@@ -766,8 +792,10 @@ class OwnSessionStore:
         self.update(cli_session_id, provider="claude", reply_notes=notes)
         return True
 
-    def remove(self, cli_session_id: str, provider: str = "claude") -> None:
-        """Remove a session (Session, Delete Session Permanently) (its transcript is left alone)."""
+    @_one_at_a_time
+    def _remove_entry(self, cli_session_id: str, provider: str) -> None:
+        """The entry itself, put back if that can't be saved. The rest of
+        ``remove`` has files and a lock of its own, so it isn't held here."""
         session = self._sessions.pop((provider, cli_session_id), None)
         extras = self._extras.pop((provider, cli_session_id), None)
         if session is not None:
@@ -778,6 +806,10 @@ class OwnSessionStore:
                 if extras:
                     self._extras[session.identity] = extras
                 raise
+
+    def remove(self, cli_session_id: str, provider: str = "claude") -> None:
+        """Remove a session (Session, Delete Session Permanently) (its transcript is left alone)."""
+        self._remove_entry(cli_session_id, provider)
         if provider in ('codex', 'codex-api'):
             # What The Chat Place saved for the chat goes with its entry: its
             # task list, its Allow for This Chat rules and its automatic

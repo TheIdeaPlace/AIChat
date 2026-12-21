@@ -1223,24 +1223,28 @@ class MuseOwnedChats:
                 self._reconcile(record, result)
             return result
 
+    @staticmethod
+    def _set_option(record: OwnSession, name: str, value) -> None:
+        """Keep ``value`` (None: forget it) with the chat, in a new
+        dictionary: a save on another thread may be walking the old one,
+        which can't be added to meanwhile (#701)."""
+        options = {key: kept for key, kept in record.provider_options.items() if key != name}
+        if value is not None:
+            options[name] = value
+        record.provider_options = options
+
     def _remember(self, record: OwnSession, command: dict, *, required: bool = False) -> None:
         previous = record.provider_options.get("muse_command")
-        record.provider_options["muse_command"] = dict(command)
+        self._set_option(record, "muse_command", dict(command))
         if self._persistence is None:
             if required:
-                if previous is None:
-                    record.provider_options.pop("muse_command", None)
-                else:
-                    record.provider_options["muse_command"] = previous
+                self._set_option(record, "muse_command", previous)
                 raise MuseSaveError("Muse Code couldn't save this turn before sending. Try again.")
             return
         try:
             self._persistence(record)
         except Exception:
-            if previous is None:
-                record.provider_options.pop("muse_command", None)
-            else:
-                record.provider_options["muse_command"] = previous
+            self._set_option(record, "muse_command", previous)
             raise MuseSaveError("The Chat Place couldn't save this Muse Code turn's state. Check the chat before sending again.") from None
 
     def _saved(self, record: OwnSession) -> dict:
@@ -1388,7 +1392,7 @@ class MuseOwnedChats:
         try:
             self._remember(record, command)
         except MuseSaveError:
-            record.provider_options["muse_command"] = dict(command)
+            self._set_option(record, "muse_command", dict(command))
             return False
         return True
 
@@ -1786,15 +1790,12 @@ class MuseOwnedChats:
                 raise MuseHistoryError("Muse Code didn't confirm the permission change. Check the "
                                        "chat's permissions before sending.") from None
             previous = record.provider_options.get("muse_profile")
-            record.provider_options["muse_profile"] = profile
+            self._set_option(record, "muse_profile", profile)
             if self._persistence is not None:
                 try:
                     self._persistence(record)
                 except Exception:
-                    if previous is None:
-                        record.provider_options.pop("muse_profile", None)
-                    else:
-                        record.provider_options["muse_profile"] = previous
+                    self._set_option(record, "muse_profile", previous)
                     raise MuseSaveError("The Chat Place couldn't save this chat's permission profile. "
                                         "Sending stays disabled until it's set again.") from None
             return PROFILE_LABELS[profile]
