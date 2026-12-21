@@ -1589,12 +1589,22 @@ def test_a_turn_ending_in_an_unloaded_session_marks_it_and_leaves_the_loaded_one
 
 
 class FakeUpdates:
-    def __init__(self, result, download_ok=True, apply_ok=True, during_download=None):
+    portable_folder = ""   # not a portable zip, so no What's New record (#747)
+
+    def __init__(self, result, download_ok=True, apply_ok=True, during_download=None,
+                 blocker="", blocker_at_apply=""):
         self.result = result
         self.download_ok = download_ok
         self.apply_ok = apply_ok
         self.during_download = during_download
+        self.blocker = blocker
+        # Found only when applying: the folder changed after the download.
+        self.blocker_at_apply = blocker_at_apply
+        self.refusal = ""
         self.calls = []
+
+    def install_blocker(self):
+        return self.blocker
 
     def check(self, manual=True):
         self.calls.append("check" if manual else "quiet check")
@@ -1611,6 +1621,9 @@ class FakeUpdates:
 
     def apply_and_restart(self):
         self.calls.append("apply")
+        self.refusal = self.blocker_at_apply or self.blocker
+        if self.refusal:
+            return False
         return self.apply_ok
 
 
@@ -1694,6 +1707,215 @@ def test_failed_apply_restarts_the_timers_and_says_so(frame, env, monkeypatch):
     assert pump(lambda: "apply" in frame.updates.calls and not frame._update_busy)
     assert env["spoken"][-1].startswith("Couldn't install the update.")
     assert frame._list_timer.IsRunning()
+
+
+def _record_boxes(frame, monkeypatch, answer=wx.YES, then=None, in_front=True):
+    """wx.MessageBox recorded as (text, caption, style); ``then(text)`` runs
+    as each opens. The download's question gets ``answer``. ``in_front``:
+    the window is the active one (the hidden test window never is)."""
+    monkeypatch.setattr(frame, "IsActive", lambda: in_front)
+    monkeypatch.setattr(frame, "IsIconized", lambda: False)
+    boxes = []
+
+    def box(text, caption="", style=0, *a, **k):
+        boxes.append((text, caption, style))
+        if then is not None:
+            then(text)
+        return answer
+    monkeypatch.setattr(wx, "MessageBox", box)
+    return boxes
+
+
+def _refused_box(boxes):
+    """The update-refused boxes among those recorded (#955)."""
+    return [(text, caption, style) for text, caption, style in boxes
+            if style & wx.ICON_WARNING]
+
+
+def test_an_update_that_cant_be_installed_says_why_not_that_it_will_retry(frame, env,
+                                                                          monkeypatch):
+    # #747: the portable folder changed after the download, found only as it
+    # was applied. The next start would refuse too, silently, so no retry is
+    # promised: the reason is given, in a message box (#955) that the screen
+    # reader reads, so it isn't spoken a second time over it.
+    from thechatplace import announce
+    from thechatplace.updater import AVAILABLE, CheckResult
+    why = "it isn't in a folder of its own. Unzip it into a new, empty folder"
+    frame.updates = FakeUpdates(CheckResult(AVAILABLE, "0.1.0", "0.2.0"),
+                                blocker_at_apply=why)
+    boxes = _record_boxes(frame, monkeypatch)
+    spoken_before = len(env["spoken"])
+    run_check(frame)
+    assert pump(lambda: "apply" in frame.updates.calls and not frame._update_busy)
+    text = f"Couldn't install the update: {why}."
+    assert env["spoken"][spoken_before:] == ["Installing The Chat Place 0.2.0 and restarting."]
+    assert _refused_box(boxes) == [(text, "Update The Chat Place", wx.OK | wx.ICON_WARNING)]
+    assert frame._status_latest == announce.status_text(text)    # on the status bar too
+    assert frame._last_announcement == text                      # and Repeat Last has it
+    assert frame._list_timer.IsRunning()
+
+
+def test_an_update_known_to_be_blocked_says_why_before_asking_or_installing(frame, env,
+                                                                            monkeypatch):
+    # #747: the folder changed between the check and the end of the download.
+    # The reason is given first, and nothing else: no "Restart now?" question
+    # (there's unsent text, which would ask it), no "Installing… and
+    # restarting", no attempt to apply. #955: the reason is in a box.
+    from thechatplace import announce
+    from thechatplace.updater import AVAILABLE, CheckResult
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    frame.reply_text.SetValue("half a thought")
+    why = "it isn't in a folder of its own. Unzip it into a new, empty folder"
+    frame.updates = FakeUpdates(CheckResult(AVAILABLE, "0.1.0", "0.2.0"))
+
+    def program_put_beside_the_copy(text):
+        frame.updates.blocker = why
+    boxes = _record_boxes(frame, monkeypatch, then=program_put_beside_the_copy)
+    spoken_before = len(env["spoken"])
+    run_check(frame)
+    assert pump(lambda: "download" in frame.updates.calls and not frame._update_busy
+                and len(boxes) == 2)
+    text = f"The Chat Place 0.2.0 is downloaded, but can't be installed: {why}."
+    assert "Install it now?" in boxes[0][0]                    # the check's question
+    assert boxes[1] == (text, "Update The Chat Place", wx.OK | wx.ICON_WARNING)  # no "Restart now?"
+    assert env["spoken"][spoken_before:] == []                  # the box is read instead
+    assert frame._status_latest == announce.status_text(text)
+    assert "apply" not in frame.updates.calls
+    assert frame._list_timer.IsRunning()
+
+
+def test_a_folder_changed_while_installing_is_said_ends_nothing(frame, env, monkeypatch):
+    # #747: something put in the portable folder while "Installing… and
+    # restarting" was said. The gate is asked again before the chats waiting
+    # for checks are ended, so they aren't ended for an update that's refused.
+    from thechatplace.updater import AVAILABLE, CheckResult
+    why = "it isn't in a folder of its own. Unzip it into a new, empty folder"
+    result = CheckResult(AVAILABLE, "0.1.0", "0.2.0")
+    frame.updates = FakeUpdates(result)
+    real_say = frame._say
+
+    def say(text, *a, **k):
+        if text.startswith("Installing"):
+            frame.updates.blocker = why
+        return real_say(text, *a, **k)
+    monkeypatch.setattr(frame, "_say", say)
+    ended = []
+    monkeypatch.setattr(frame, "_end_waiting_chats_for_update", lambda: ended.append(1))
+    boxes = _record_boxes(frame, monkeypatch)
+    spoken_before = len(env["spoken"])
+    frame._on_update_downloaded(result, True, "")
+    assert pump(lambda: not frame._update_busy and boxes)
+    assert env["spoken"][spoken_before:] == ["Installing The Chat Place 0.2.0 and restarting."]
+    assert _refused_box(boxes) == [(f"Couldn't install the update: {why}.",
+                                    "Update The Chat Place", wx.OK | wx.ICON_WARNING)]
+    assert ended == [] and "apply" not in frame.updates.calls
+    assert frame._list_timer.IsRunning()
+
+
+def test_install_later_says_why_it_cant_rather_than_promising(frame, env, monkeypatch):
+    # The same for "installed the next time The Chat Place starts".
+    from thechatplace.updater import AVAILABLE, CheckResult
+    result = CheckResult(AVAILABLE, "0.1.0", "0.2.0")
+    why = "it can't change the folder it's running from"
+    frame.updates = FakeUpdates(result, blocker=why)
+    monkeypatch.setattr(frame, "_active_owned_turn_count", lambda: 1)   # installs later
+    boxes = _record_boxes(frame, monkeypatch)
+    frame._on_update_downloaded(result, True)
+    assert _refused_box(boxes) == [(f"The Chat Place 0.2.0 is downloaded, but can't be "
+                                    f"installed: {why}.", "Update The Chat Place",
+                                    wx.OK | wx.ICON_WARNING)]
+    frame.updates.blocker = ""
+    frame._on_update_downloaded(result, True)
+    assert "installed the next time" in env["spoken"][-1]
+    assert len(boxes) == 1                  # an install at the next start is only said
+
+
+def test_update_refused_with_a_dialog_open_is_spoken_not_boxed(frame, env, monkeypatch):
+    # #955: a box never stacks on a dialog that's already open (Settings, the
+    # update question's own box): the reason is spoken instead, as before.
+    from thechatplace.updater import AVAILABLE, CheckResult
+    result = CheckResult(AVAILABLE, "0.1.0", "0.2.0")
+    why = "it isn't in a folder of its own. Unzip it into a new, empty folder"
+    frame.updates = FakeUpdates(result, blocker=why)
+    monkeypatch.setattr(frame, "_modal_open", lambda: True)
+    boxes = _record_boxes(frame, monkeypatch)
+    frame._on_update_downloaded(result, True, why)          # refused before asking
+    assert env["spoken"][-1] == (f"The Chat Place 0.2.0 is downloaded, but can't be "
+                                 f"installed: {why}.")
+    # The dialog that opened during "Installing…" holds the install back, so
+    # it's the install-later words, with the reason, that are spoken.
+    frame._apply_update_when_quiet(0.0, result)
+    assert env["spoken"][-1] == (f"The Chat Place 0.2.0 is downloaded, but can't be "
+                                 f"installed: {why}.")
+    assert boxes == []
+    assert "apply" not in frame.updates.calls
+
+
+def test_update_refused_while_a_turn_holds_the_install_is_boxed(frame, env, monkeypatch):
+    # #955: a turn sent during "Installing…" holds the install back, and the
+    # folder has changed too: the install-later words with the reason go in
+    # the box, not spoken over it.
+    from thechatplace.updater import AVAILABLE, CheckResult
+    result = CheckResult(AVAILABLE, "0.1.0", "0.2.0")
+    why = "it isn't in a folder of its own. Unzip it into a new, empty folder"
+    frame.updates = FakeUpdates(result, blocker=why)
+    monkeypatch.setattr(frame, "_active_owned_turn_count", lambda: 1)
+    boxes = _record_boxes(frame, monkeypatch)
+    spoken_before = len(env["spoken"])
+    frame._apply_update_when_quiet(0.0, result)
+    assert _refused_box(boxes) == [(f"The Chat Place 0.2.0 is downloaded, but can't be "
+                                    f"installed: {why}.", "Update The Chat Place",
+                                    wx.OK | wx.ICON_WARNING)]
+    assert env["spoken"][spoken_before:] == []
+    assert "apply" not in frame.updates.calls
+
+
+def test_update_refused_with_the_app_behind_another_is_spoken_too(frame, env, monkeypatch):
+    # #955: with another app in front, the box can't come forward and isn't
+    # read until you come back, so the reason is spoken as well, once. On a
+    # Mac, where an open alert can't be told from another app in front, it's
+    # only spoken, so a box never stacks on an alert.
+    from thechatplace.updater import AVAILABLE, CheckResult
+    result = CheckResult(AVAILABLE, "0.1.0", "0.2.0")
+    why = "it isn't in a folder of its own. Unzip it into a new, empty folder"
+    frame.updates = FakeUpdates(result, blocker=why)
+    boxes = _record_boxes(frame, monkeypatch, in_front=False)
+    spoken_before = len(env["spoken"])
+    frame._on_update_downloaded(result, True, why)
+    text = f"The Chat Place 0.2.0 is downloaded, but can't be installed: {why}."
+    assert env["spoken"][spoken_before:] == [text]
+    assert _refused_box(boxes) == ([] if sys.platform == "darwin" else
+                                   [(text, "Update The Chat Place", wx.OK | wx.ICON_WARNING)])
+    assert frame._last_announcement == text
+
+
+def test_update_refused_keeps_its_reason_after_other_announcements(frame, env, monkeypatch):
+    # #955: announcements made while the box is up don't take the reason off
+    # the status bar or out of Repeat Last once it closes.
+    from thechatplace import announce
+    from thechatplace.updater import AVAILABLE, CheckResult
+    result = CheckResult(AVAILABLE, "0.1.0", "0.2.0")
+    why = "it isn't in a folder of its own. Unzip it into a new, empty folder"
+    frame.updates = FakeUpdates(result, blocker=why)
+    _record_boxes(frame, monkeypatch, then=lambda text: frame._say("Fix the build: done."))
+    frame._on_update_downloaded(result, True, why)
+    text = f"The Chat Place 0.2.0 is downloaded, but can't be installed: {why}."
+    assert frame._last_announcement == text
+    assert frame._status_latest == announce.status_text(text)
+
+
+def test_update_failure_with_no_reason_is_only_said(frame, env, monkeypatch):
+    # #955: applying failed for no reason it can name: it's tried again at
+    # the next start, so it's said, as before, not boxed.
+    from thechatplace.updater import AVAILABLE, CheckResult
+    result = CheckResult(AVAILABLE, "0.1.0", "0.2.0")
+    frame.updates = FakeUpdates(result, apply_ok=False)
+    boxes = _record_boxes(frame, monkeypatch)
+    monkeypatch.setattr(frame, "_end_waiting_chats_for_update", lambda: None)
+    frame._apply_update_when_quiet(0.0, result)
+    assert env["spoken"][-1].startswith("Couldn't install the update. It will be tried again")
+    assert boxes == []
 
 
 def test_unsent_text_is_warned_about(frame, env, monkeypatch):
@@ -6910,8 +7132,10 @@ def _boxes_and_their_controls(parent, sizer):
         later = [handles.index((b.GetHandle(), b.GetId())) for b in boxes
                  if handles.index((b.GetHandle(), b.GetId())) > start]
         end = min(later) if later else len(handles)
+        # Shown ones only: on Linux a hidden radio button holds a question's
+        # "none chosen" (#429), outside the box.
         controls = [c for c in list(parent.GetChildren())[start + 1:end]
-                    if isinstance(c, (wx.RadioButton, wx.CheckBox, wx.TextCtrl))]
+                    if isinstance(c, (wx.RadioButton, wx.CheckBox, wx.TextCtrl)) and c.IsShown()]
         groups.append((box, controls))
     return groups
 
@@ -6938,6 +7162,44 @@ def test_each_question_is_a_group_box_its_options_follow(frame):
         first.SetValue(True)
         fourth.SetValue(True)
         assert first.GetValue() and fourth.GetValue()
+    finally:
+        dialog.Destroy()
+
+
+def test_no_choice_starts_chosen_and_send_asks_for_one(frame, monkeypatch):
+    """GTK can't leave a group of radio buttons with none chosen: each
+    question's first choice came up chosen on Linux, and Send Answers sent it
+    though it was never chosen (#429). A hidden radio button holds "none
+    chosen" there; Windows and the Mac need none."""
+    from thechatplace.ui.dialogs import QuestionDialog
+    dialog = QuestionDialog(frame, "Probe", _Questions())
+    try:
+        singles = [controls for kind, controls, _t in dialog._controls if kind == "single"]
+        assert not any(c.GetValue() for controls in singles for c in controls)
+        if wx.Platform == "__WXGTK__":
+            # One per question with radio buttons, chosen, hidden, and in no
+            # question's controls (so never an answer or a Tab stop).
+            assert len(dialog._unanswered) == len(singles)
+            assert all(r.GetValue() and not r.IsShown() for r in dialog._unanswered)
+            assert not set(dialog._unanswered) & {c for cs in singles for c in cs}
+            assert not set(dialog._unanswered) & set(dialog.tab_stops())
+        else:
+            assert dialog._unanswered == []
+        # The one-answer questions have none; Second's check boxes, left
+        # unchecked, are "None of these" (#943).
+        answers = dialog.answers()
+        assert [answers[q] for q in ("First?", "Third?", "Fourth?")] == ["", "", ""]
+        asked = []
+        monkeypatch.setattr(wx, "MessageBox", lambda text, *a, **k: asked.append(text))
+        ended = []
+        monkeypatch.setattr(dialog, "EndModal", ended.append)
+        dialog._on_send(None)
+        assert asked == ["Choose an answer for: First?"] and ended == []
+        (_k1, first, _t1), _two, _three, (_k4, fourth, _t4) = dialog._controls
+        first[1].SetValue(True)
+        assert not any(r.GetValue() for r in dialog._unanswered[:1])
+        assert dialog.answers()["First?"] == "Blue"
+        assert not fourth[0].GetValue()  # another question's stays unchosen
     finally:
         dialog.Destroy()
 
@@ -6993,6 +7255,58 @@ def test_only_plain_arrows_on_a_radio_are_taken(frame, monkeypatch):
         assert blue.GetValue()  # none of those moved it
         monkeypatch.setattr(wx, "Platform", "__WXMSW__")
         assert press(red, wx.WXK_DOWN)  # Windows' own, as before
+    finally:
+        dialog.Destroy()
+
+
+def test_gtk_arrows_move_through_a_question_and_wrap(frame, monkeypatch):
+    """#429: on Linux a question with none chosen holds its choice in a
+    hidden radio button, and GTK's Up from the first option stayed put
+    (its arrows stop at a group's ends). The dialog moves the arrows itself,
+    as on a Mac, chosen or not, wrapping as Windows does and never to the
+    hidden button."""
+    from thechatplace.ui.dialogs import QuestionDialog
+    monkeypatch.setattr(wx, "Platform", "__WXGTK__")
+    dialog = QuestionDialog(frame, "Probe", _Questions())
+    try:
+        (_k1, first, other_text), (_k2, multi, _t2), _third, (_k4, fourth, _t4) = dialog._controls
+        red, blue, other = first
+        fourth[0].SetValue(True)  # another question's choice doesn't count
+
+        def press(focus, key, shift=False):
+            monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: focus))
+            event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+            event.SetKeyCode(key)
+            event.SetShiftDown(shift)
+            dialog._on_char_hook(event)
+            return event.GetSkipped()
+
+        assert not any(c.GetValue() for c in first)
+        def none_chosen():
+            for c in first:
+                c.SetValue(False)
+            # Real GTK can't clear a radio button: it's cleared by choosing
+            # the hidden one, as the dialog starts.
+            for hidden in dialog._unanswered[:1]:
+                hidden.SetValue(True)
+            assert not any(c.GetValue() for c in first)
+
+        assert not press(red, wx.WXK_UP) and other.GetValue()  # wraps to Other
+        assert not red.GetValue() and not blue.GetValue()
+        none_chosen()
+        assert not press(red, wx.WXK_DOWN) and blue.GetValue()
+        # Chosen now: the same keys, the same moves, wrapping at both ends
+        # (GTK's own stopped there).
+        assert not press(blue, wx.WXK_UP) and red.GetValue()
+        assert not press(red, wx.WXK_LEFT) and other.GetValue()
+        assert not press(other, wx.WXK_DOWN) and red.GetValue()
+        assert not press(red, wx.WXK_RIGHT) and blue.GetValue()
+        # Modifiers, other controls and check boxes are left alone.
+        none_chosen()
+        for focus, key, shift in [(red, wx.WXK_UP, True), (other_text, wx.WXK_UP, False),
+                                  (multi[0], wx.WXK_UP, False), (None, wx.WXK_UP, False)]:
+            assert press(focus, key, shift), (focus, key, shift)
+        assert fourth[0].GetValue()
     finally:
         dialog.Destroy()
 
@@ -7245,8 +7559,7 @@ def test_choose_an_answer_goes_to_the_question_not_an_option(frame, monkeypatch)
     request = SimpleNamespace(said="Here's the draft.\nIt has two lines.", questions=lambda: [
         {"header": "Mode", "question": "Which mode?",
          "options": [{"label": "Fast"}, {"label": "Full"}]},
-        # Check boxes with only Other: nothing checked has no answer, on any
-        # platform (a radio group on wxGTK always has one chosen, #429).
+        # Check boxes with only Other: nothing checked has no answer.
         {"header": "Notes", "question": "Anything else?", "multiSelect": True, "options": []}])
     dialog = QuestionDialog(frame, "Probe", request)
     try:
@@ -7258,16 +7571,15 @@ def test_choose_an_answer_goes_to_the_question_not_an_option(frame, monkeypatch)
             # Put there before the warning showed, not after.
             assert dialog.caret_at_warning == box.GetInsertionPoint()
             return box.GetRange(box.GetInsertionPoint(), box.GetLastPosition()).split("\n")[0]
-        if wx.Platform != "__WXGTK__":
-            before = _radio_values(dialog)
-            assert not any(before)
-            assert send() == (False, "Choose an answer for: Which mode?", box)
-            assert _radio_values(dialog) == before
-            assert line_at_caret() == "Mode: Which mode?"
-            press = _tab_presser(dialog, monkeypatch)
-            assert press(box) is mode[0]
-            send = _send_presser(dialog, monkeypatch)
-            mode[1].SetValue(True)
+        before = _radio_values(dialog)
+        assert not any(before)
+        assert send() == (False, "Choose an answer for: Which mode?", box)
+        assert _radio_values(dialog) == before
+        assert line_at_caret() == "Mode: Which mode?"
+        press = _tab_presser(dialog, monkeypatch)
+        assert press(box) is mode[0]
+        send = _send_presser(dialog, monkeypatch)
+        mode[1].SetValue(True)
         values = _radio_values(dialog)
         assert send() == (False, "Choose an answer for: Anything else?", box)
         assert _radio_values(dialog) == values and not notes[0].GetValue()
@@ -7319,12 +7631,10 @@ def test_check_boxes_left_unchecked_are_an_answer(frame, monkeypatch):
         (_k1, first, t1), (kind, multi, t2), (_k3, third, t3), (_k4, fourth, _t4) = dialog._controls
         assert kind == "multi" and all(isinstance(c, wx.CheckBox) for c in multi)
         send = _send_presser(dialog, monkeypatch)
-        # A radio question with nothing chosen still needs a choice. Not on
-        # wxGTK, where a group of radio buttons always has one chosen (#429).
-        if wx.Platform != "__WXGTK__":
-            sent, warning, focus = send()
-            assert not sent and warning == "Choose an answer for: First?"
-            assert focus is dialog.question_text and not first[0].GetValue()  # #946
+        # A radio question with nothing chosen still needs a choice.
+        sent, warning, focus = send()
+        assert not sent and warning == "Choose an answer for: First?"
+        assert focus is dialog.question_text and not first[0].GetValue()  # #946
         # And its Other, chosen with nothing typed, is the empty Other.
         first[-1].SetValue(True)
         sent, warning, focus = send()
@@ -7392,9 +7702,8 @@ def test_a_codex_question_is_never_check_boxes_and_still_needs_an_answer(frame, 
         ((kind, controls, other_text),) = dialog._controls
         assert kind == "single" and all(isinstance(c, wx.RadioButton) for c in controls)
         send = _send_presser(dialog, monkeypatch)
-        if wx.Platform != "__WXGTK__":  # a radio group always has one chosen (#429)
-            sent, warning, _focus = send()
-            assert not sent and warning == "Choose an answer for: Which mode?"
+        sent, warning, _focus = send()
+        assert not sent and warning == "Choose an answer for: Which mode?"
         controls[-1].SetValue(True)  # Other, nothing typed
         sent, warning, focus = send()
         assert not sent and focus is other_text and warning.startswith("Your Other answer is empty")
@@ -9634,12 +9943,13 @@ def test_help_update_item_names_the_running_version_then_the_update(frame, env, 
 
 
 class NoticeUpdates:
-    def __init__(self, installed):
-        self.can_update = installed
+    def __init__(self, installed, folder=""):
+        self.installed_copy = installed
+        self.portable_folder = folder
 
 
-def run_notice(frame, installed=True):
-    frame.updates = NoticeUpdates(installed)
+def run_notice(frame, installed=True, folder=""):
+    frame.updates = NoticeUpdates(installed, folder)
     frame.check_update_installed()
     frame._pool.submit(lambda: None).result()
     pump(lambda: False, timeout=0.2)
@@ -9650,6 +9960,8 @@ def notice(frame, monkeypatch):
     """The frame running 0.1.4, with the dialog recorded instead of shown."""
     from thechatplace.ui import main_frame
     monkeypatch.setattr(main_frame, "__version__", "0.1.4")
+    # The made-up portable folders below aren't looked for on this disk.
+    monkeypatch.setattr(main_frame, "gone_portable_folders", lambda records: [])
     shown = []
     monkeypatch.setattr(frame, "_show_update_installed_when_free",
                         lambda version, tries: shown.append(version))
@@ -9675,6 +9987,88 @@ def test_update_installed_notice_decision(frame, env, notice, previous, installe
     assert frame.speech.last_run_version == recorded
     if recorded != previous:
         assert SpeechSettings.load(env["tmp"] / "speech.json").last_run_version == recorded
+
+
+ZIP_HERE = r"D:\Tools\TheChatPlace"
+ZIP_THERE = r"E:\Stick\TheChatPlace"
+
+
+@pytest.mark.parametrize("folder,records,shown,left", [
+    # The portable zip that updated itself to 0.1.4: told once.
+    (ZIP_HERE, {ZIP_HERE: "0.1.4"}, ["0.1.4"], {}),
+    # Another copy already on 0.1.4: nothing, and the record waits for its copy.
+    (ZIP_THERE, {ZIP_HERE: "0.1.4"}, [], {ZIP_HERE: "0.1.4"}),
+    # Someone unzipped a different copy: no record, nothing said.
+    (ZIP_HERE, {}, [], {}),
+    # A source run or a test build has no folder, so never reads one.
+    ("", {ZIP_HERE: "0.1.4"}, [], {ZIP_HERE: "0.1.4"}),
+    # This copy's record of an update it has long since passed.
+    (ZIP_HERE, {ZIP_HERE: "0.1.2", ZIP_THERE: "0.1.4"}, [], {ZIP_THERE: "0.1.4"}),
+])
+def test_portable_update_installed_notice_needs_its_own_update(frame, env, notice, folder,
+                                                                records, shown, left):
+    # #747: a portable copy tells only when it's running the update it applied.
+    from thechatplace.speech import SpeechSettings
+    frame.speech.last_run_version = "0.1.3"
+    frame.speech.portable_updates = dict(records)
+    run_notice(frame, installed=False, folder=folder)
+    assert notice == shown
+    assert frame.speech.last_run_version == "0.1.3"   # never recorded by the zip
+    assert frame.speech.portable_updates == left
+    if left != records:   # done with: gone from the file too
+        assert SpeechSettings.load(env["tmp"] / "speech.json").portable_updates == left
+
+
+def test_records_of_deleted_portable_folders_are_dropped_at_start(frame, env, notice,
+                                                                  monkeypatch):
+    # #747: looked for off the UI thread, then dropped with the save; a
+    # waiting copy on a drive that's out isn't (gone_portable_folders).
+    from thechatplace.speech import SpeechSettings
+    from thechatplace.ui import main_frame
+    looked = []
+
+    def gone(records):
+        looked.append(threading.current_thread() is threading.main_thread())
+        return [ZIP_THERE]
+    monkeypatch.setattr(main_frame, "gone_portable_folders", gone)
+    frame.speech.last_run_version = "0.1.4"
+    frame.speech.portable_updates = {ZIP_HERE: "0.1.5", ZIP_THERE: "0.1.5"}
+    run_notice(frame, installed=False, folder=ZIP_HERE)
+    assert looked == [False]                      # on the worker, not the UI thread
+    assert frame.speech.portable_updates == {ZIP_HERE: "0.1.5"}
+    assert SpeechSettings.load(env["tmp"] / "speech.json").portable_updates == {
+        ZIP_HERE: "0.1.5"}
+
+
+def test_installed_copy_leaves_the_portable_zips_records_alone(frame, env, notice):
+    frame.speech.last_run_version = "0.1.3"
+    frame.speech.portable_updates = {ZIP_HERE: "0.1.4"}
+    run_notice(frame, installed=True)
+    assert notice == ["0.1.4"]
+    assert frame.speech.portable_updates == {ZIP_HERE: "0.1.4"}
+
+
+@pytest.mark.parametrize("folder,recorded", [
+    (ZIP_HERE, {ZIP_HERE: "0.1.4"}),   # the portable zip that updates itself
+    ("", {}),                          # an installed copy, a test build or a source run
+])
+def test_downloaded_update_is_recorded_before_it_is_applied(frame, env, monkeypatch, folder,
+                                                            recorded):
+    # Applied now or at the next start, the version is recorded first (#747).
+    from thechatplace.speech import SpeechSettings
+    from thechatplace.updater import AVAILABLE, CheckResult
+    result = CheckResult(AVAILABLE, "0.1.3", "0.1.4")
+    frame.updates = FakeUpdates(result)
+    frame.updates.portable_folder = folder
+    frame.speech.portable_updates = {}
+    monkeypatch.setattr(frame, "_active_owned_turn_count", lambda: 1)  # installs later
+    frame._on_update_downloaded(result, False)
+    assert frame.speech.portable_updates == {}
+    frame._on_update_downloaded(result, True)
+    assert frame.speech.portable_updates == recorded
+    if recorded:
+        assert SpeechSettings.load(env["tmp"] / "speech.json").portable_updates == recorded
+    assert "installed the next time" in env["spoken"][-1]
 
 
 def test_update_installed_notice_survives_a_failed_settings_save(frame, env, notice,
