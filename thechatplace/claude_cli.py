@@ -3046,8 +3046,8 @@ class TurnRunner:
             added, by_model = self.costs.finish(_saved_cost_of(self.cwd, chat))
             if added:
                 self.ledger.settle(self.reservation, added, by_model)
-        except Exception:  # noqa: BLE001 - the results' costs are settled already
-            pass
+        except Exception:  # noqa: BLE001 - not known, so the reservation stays held
+            self._cost_lost = True
 
     @property
     def cost_complete(self) -> bool:
@@ -3898,6 +3898,9 @@ class TurnRunner:
                               is_error=True)
         except Exception as exc:  # noqa: BLE001
             final = TurnEvent("failed", text=f"Couldn't run claude: {exc}", is_error=True)
+            if self.messages_written:
+                # What it spent after its last result wasn't read (#960).
+                self._cost_lost = True
         finally:
             self._tree.close()
             # The process is over: its place for waits goes to another chat.

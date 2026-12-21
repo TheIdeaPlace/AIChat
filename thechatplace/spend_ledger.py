@@ -144,7 +144,10 @@ it would have been more.
 What was spent after the last result is in no result, and the next process
 counts from a saved total that has it in, so it would never be counted. So
 when an API turn's process is over, what it saved is read, and anything
-above the last result's total is settled then (CostTracker.finish).
+above the last result's total is settled then (CostTracker.finish). The
+record doesn't say which process wrote it, and the same chat can be open in
+a terminal too, so one that's the same as before the process started adds
+nothing, and a newer one never takes the process past its reservation.
 
 Within one process a total never shrinks; if it does, that result adds
 nothing and the tracker starts again from it. ``CUMULATIVE_COST`` False
@@ -445,9 +448,11 @@ class CostTracker:
         """(cost, {model: cost}) this process spent that no result said:
         what Claude Code ``saved`` for the chat as the process ended, over
         the last result's total, or with no result over what it started
-        from (#960). Nothing if it saved nothing newer (it was killed), or
-        what it started from isn't known."""
-        if saved is None or _money(saved.total) is None:
+        from (#960). Nothing if it saved nothing newer than was there
+        before it started (it was killed), or what it started from isn't
+        known. No more than what's left of the reservation: past that, some
+        of it is another process's, so the cost is a guess."""
+        if saved is None or _money(saved.total) is None or saved == self._saved:
             return 0.0, {}
         if not self._first:
             base, base_models = self._last_total, self._last_models
@@ -462,6 +467,11 @@ class CostTracker:
         delta = saved.total - base
         by_model = {m: c - base_models.get(m, 0.0) for m, c in saved.models.items()
                     if c - base_models.get(m, 0.0) > _SAME}
+        left = None if self.cap is None else max(0.0, self.cap - self.total)
+        if left is not None and delta > left + _SAME:
+            self.guessed = True
+            by_model = {m: c * left / delta for m, c in by_model.items()} if left else {}
+            delta = left
         self._first = False
         self._last_total, self._last_models = saved.total, dict(saved.models)
         self.total += delta

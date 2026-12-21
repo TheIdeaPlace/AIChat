@@ -1629,3 +1629,65 @@ def test_the_end_of_a_process_with_no_result(tmp_path, book, saved):
     assert new.finish(spend_ledger.Baseline(0.3, {"m": 0.3}))[0] == pytest.approx(0.3)
     unknown = _tracker(tmp_path, book, "never-saved")       # its earlier cost isn't known
     assert unknown.finish(spend_ledger.Baseline(50.0, {})) == (0.0, {})
+
+
+def test_an_old_saved_cost_above_the_results_total_isnt_this_process_s(tmp_path, book, saved):
+    # Nothing restored and nothing saved: the record is from before.
+    book.set_limits(180, 2)
+    saved("c", (10.0, 4000))
+    _r, events, _ = run(FakeProcess(_turn_lines(0.2, "c"), returncode=-9), tmp_path, book,
+                        command=_resume("c"))
+    assert book.totals().spent == pytest.approx(0.2)
+    assert events[-1].data["cost_usd"] == pytest.approx(0.2)
+
+
+def test_another_process_s_saved_cost_never_passes_the_reservation(tmp_path, book, saved):
+    # The same chat open in a terminal, which saved its own as ours ended.
+    book.set_limits(180, 2)
+    saved("c", (10.0, 4000))
+    process = _SavesAtEnd(_turn_lines(10.2, "c", restored=4000),
+                          lambda: saved("c", (10.0, 4000), (90.0, 9000)))
+    _r, events, _ = run(process, tmp_path, book, command=_resume("c"))
+    assert book.totals().spent == pytest.approx(2.0)
+    assert events[-1].data["cost_usd"] is None        # not known, so not said
+
+
+def test_a_guess_isnt_added_to_from_an_old_saved_cost(tmp_path, book, saved):
+    book.set_limits(180, 2)
+    saved("c", (10.0, 4000))
+    run(FakeProcess(_turn_lines(9.0, "c", restored=3000)), tmp_path, book, command=_resume("c"))
+    assert book.totals().spent == pytest.approx(2.0)
+
+
+def test_a_last_settlement_that_fails_keeps_the_reservation(tmp_path, book, saved, monkeypatch):
+    book.set_limits(180, 2)
+    saved("c", (10.0, 4000))
+    settle, calls = book.settle, []
+
+    def failing(*args):
+        calls.append(args)
+        if len(calls) > 1:
+            raise RuntimeError("no")
+        return settle(*args)
+    monkeypatch.setattr(book, "settle", failing)
+    process = _SavesAtEnd(_turn_lines(10.2, "c", restored=4000),
+                          lambda: saved("c", (10.0, 4000), (10.7, 4600)))
+    _r, events, _ = run(process, tmp_path, book, command=_resume("c"))
+    assert len(calls) == 2 and events[-1].kind == "finished"
+    assert events[-1].data["cost_complete"] is False
+    assert book.totals().held == pytest.approx(1.8)
+
+
+def test_a_turn_that_breaks_after_a_result_keeps_the_reservation(tmp_path, book, saved,
+                                                                  monkeypatch):
+    book.set_limits(180, 2)
+    saved("c", (10.0, 4000))
+    process = FakeProcess(_turn_lines(10.2, "c", restored=4000))
+
+    def broken(timeout=None):
+        raise RuntimeError("pipe")
+    process.wait = broken
+    _r, events, _ = run(process, tmp_path, book, command=_resume("c"))
+    assert events[-1].kind == "failed" and events[-1].data["cost_complete"] is False
+    assert book.totals().spent == pytest.approx(0.2)
+    assert book.totals().held == pytest.approx(1.8)
