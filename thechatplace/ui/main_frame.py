@@ -2273,7 +2273,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
 
     def _messages_arrived(self, event):
         event.Skip()
-        if not self.chat_list.GetCount():
+        if not self.chat_list.GetCount() and self.chat_list.IsShownOnScreen():
             self._empty_arrival = time.monotonic()
 
     def _wait_for_arrival(self, call, *args, **kwargs) -> bool:
