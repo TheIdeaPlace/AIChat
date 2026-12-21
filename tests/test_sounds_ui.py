@@ -2082,11 +2082,15 @@ def test_sound_tutorial_reports_focus_on_its_first_event_once_as_it_opens(frame)
             wx.CallLater(400, look)
             dialog.ShowModal()
             # Events arrive in the order they were sent, as messages are run: once this one is
-            # here, so is everything before it, however slow the machine.
+            # here, so is everything before it, however slow the machine. Sent until it's heard,
+            # since Windows now and then dropped a single one (about 1 run in 20 on CI).
             handle = dialog.events.GetHandle()
             marker = (handle, "window", 951, "help")
-            ctypes.windll.user32.NotifyWinEvent(0x8010, handle, 0, 951)
-            assert fake_env.pump(lambda: marker in watcher.heard), watcher.heard
+
+            def marked():
+                ctypes.windll.user32.NotifyWinEvent(0x8010, handle, 0, 951)
+                return marker in watcher.heard
+            assert fake_env.pump(marked), watcher.heard
             heard = watcher.take()
         focus = [(part, child) for hwnd, part, child, name in heard
                  if name == "focus" and hwnd == handle]
