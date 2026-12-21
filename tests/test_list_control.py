@@ -1302,6 +1302,7 @@ def test_a_row_gone_from_above_tells_nothing_and_the_arrows_go_on_from_yours(mak
         lst.update(rows("b", "c", "d", "e"))
         assert rec.take(("focus", "selection", "name")) == []
         assert lst.focused_key == lst.selected_key == "c"
+        assert platform_paths.list_box_caret(handle) == lst.window.GetSelection() == 1
         assert win_events.acc_focus(handle) == "object: c"
         acc = lst._backing.acc
         row = acc.GetFocus()[2]
@@ -1416,42 +1417,43 @@ def test_rows_wait_until_your_own_arrival_in_the_loading_list_is_dealt_with(make
 
 
 @msaa
-def test_a_row_come_in_above_tells_nothing_and_the_arrows_go_on_from_yours(make):
-    """F5 with a new chat sorted first: nothing is told, as for one going. The
-    keys go on from your row, and as the focus leaves and comes back it's
-    your row that's read."""
+def test_a_row_come_in_above_tells_your_row_once_and_the_keys_go_on_from_it(make):
+    """F5 with a new chat sorted first: your row is told once, at its new
+    place, with Windows' caret and the highlight both on it. So Windows' own
+    Down, Up and letter keys go on from it."""
     import ctypes
-    import win_events
     lst = make(Policy(renumber="silent"))
-    lst.update(rows("b", "c", "d", "e"))
-    on_row(lst, 1)
     handle = lst.window.GetHandle()
-    press = ctypes.WinDLL("user32").SendMessageW
+    send = ctypes.WinDLL("user32").SendMessageW
+    down, up = (0x100, 0x28), (0x100, 0x26)
+    letter = (0x102, ord("s"))
+    was = rows("s1", "s2", "c", "s3")
+    now = rows("n1", "n2", "s1", "s2", "c", "s3")
+    # From the caret's old place, row 3, "s" would find s2, not s3.
+    for (message, key), lands in ((down, "s3"), (up, "s2"), (letter, "s3")):
+        lst.update(was, Landing.on("c"))
+        on_row(lst, 2)
+        with recorder(lst) as rec:
+            rec.take(None)
+            lst.update(now)
+            assert focus_reports(rec.take(None)) == [5]
+            assert lst.focused_key == lst.selected_key == "c"
+            assert platform_paths.list_box_caret(handle) == lst.window.GetSelection() == 4
+            send(ctypes.c_void_p(handle), message, key, 0)
+            assert focus_reports(rec.take(None)) == [lst.index_of(lands) + 1]
+            assert lst.focused_key == lst.selected_key == lands
+
+
+@msaa
+def test_a_row_come_in_above_as_yours_changes_is_told_once(make):
+    lst = make(Policy(renumber="silent"))
+    lst.update(rows("a", "b", "c"))
+    on_row(lst, 1)
     with recorder(lst) as rec:
         rec.take(None)
-        lst.update(rows("a", "b", "c", "d", "e"))
-        assert rec.take(("focus", "selection", "name")) == []
-        assert lst.focused_key == lst.selected_key == "c"
-        assert win_events.acc_focus(handle) == "object: c"
-        press(ctypes.c_void_p(handle), 0x100, 0x28, 0)  # Down
-        assert rec.take() == [("focus", 4), ("selection", 4)]
-        assert lst.focused_key == "d"
-        lst.update(rows("z", "a", "b", "c", "d", "e"))
-        press(ctypes.c_void_p(handle), 0x100, 0x26, 0)  # Up
-        assert rec.take() == [("focus", 4), ("selection", 4)]
-        assert lst.focused_key == "c"
-        press(ctypes.c_void_p(handle), 0x100, 0x26, 0)
-        assert lst.focused_key == "b"
-        rec.take(None)
-        lst.update(new_text("b", "y", "z", "a", "b", "c", "d", "e"), announce={"b"})
-        assert focus_reports(rec.take(None)) == [4]     # its text changed: told once
-        lst.update(rows("x", "y", "z", "a", "b", "c", "d", "e"), announce={"b"})
-        rec.take(None)
-        lst.update(rows("w", "x", "y", "z", "a", "b", "c", "d", "e"))
-        assert rec.take(("focus", "selection", "name")) == []
-        lst._backing._lost_focus(wx.FocusEvent(wx.wxEVT_KILL_FOCUS, lst.window.GetId()))
-        assert lst._backing.focus_index() == lst.index_of("b")
-        assert platform_paths.list_box_caret(handle) == lst.index_of("b")
+        lst.update(new_text("b", "z", "a", "b", "c"), announce={"b"})
+        assert focus_reports(rec.take(None)) == [3]
+        assert platform_paths.list_box_caret(lst.window.GetHandle()) == 2
 
 
 @msaa

@@ -81,7 +81,9 @@ class Policy:
       once).
     - ``renumber``: rows come or go above yours. "report" (focus reported on its
       new place once, 0.6.7 P5, so say-line follows your row) or "silent"
-      (until a menu over the list closes: ``_report_place``).
+      (for rows going, until a menu over the list closes: ``_report_place``).
+      Rows coming in above yours report it once either way: Windows' caret
+      stays behind, and only selecting your row again brings it along.
     - ``menus``: the list has menus (the menu bar's or its own context menu)
       whose commands act on its row: watch them, so ``command_key`` gives the
       chat you were on as the menu started (#826) and a held row is written
@@ -116,8 +118,10 @@ class _ListBox:
       selection alone (``tell_selected``); the focus is reported as it arrives.
     - **The caret stays put when rows come or go above it.** Rows going are
       taken out so the caret never moves (``_delete``); then your row's focus is
-      reported once at its new child id (P5), or the next focus report repeats
-      the old one and is dropped.
+      reported once at its new child id (P5; not with ``renumber="silent"``), or
+      the next focus report repeats the old one and is dropped. Rows coming in
+      leave the caret on a row above yours, so yours is selected again
+      (``_select_row``), which reports it once at its new place.
     - **The last row.** Rewriting a row above a selected last row drops the
       caret onto the row above; a spare row stops it (``_set_row_text``).
     """
@@ -128,9 +132,6 @@ class _ListBox:
         #: Key to index, made again when next asked after the rows change.
         self._index: Optional[Dict[Hashable, int]] = {}
         self.state = ListState("")
-        #: Rows came in above yours with nothing reported (``_leave_caret``):
-        #: Windows' caret is on a row above, and yours is the selected one.
-        self._caret_behind = False
         #: The index your row was last reported at, None if it wasn't.
         self.told_index: Optional[int] = None
         self.window = wx.ListBox(parent, style=wx.LB_SINGLE | style)
@@ -142,8 +143,6 @@ class _ListBox:
         #: A row of this list has had a description (Linux: ``describe_row``).
         self._described = False
         self.window.Bind(wx.EVT_LISTBOX_DCLICK, lambda e: owner._activated())
-        if IS_WINDOWS:
-            self.window.Bind(wx.EVT_KEY_DOWN, self._arrow)
         # Before the dialog's own key handling, which would press its default
         # button on Enter, and before a window's EVT_CHAR_HOOK above the list.
         self.window.Bind(wx.EVT_CHAR_HOOK, self._key)
@@ -151,7 +150,6 @@ class _ListBox:
 
     def _selected(self, event):
         event.Skip()
-        self._caret_behind = False  # Windows moved it to the row you went to
         self.told_index = self.selected_index()
         self.describe_row()
         self.owner._user_moved()
@@ -163,31 +161,7 @@ class _ListBox:
 
     def _lost_focus(self, event):
         event.Skip()
-        if self._caret_behind:
-            # Unheard now, so the caret is right before you come back.
-            index = self.selected_index()
-            self._caret_behind = False
-            if index is not None:
-                self._select_row(index)
         self.owner._user_moved(arrowed=False)
-
-    def _arrow(self, event):
-        """The arrow and page keys go on from your row while Windows' caret,
-        which they go from, is behind it (``_leave_caret``)."""
-        key, on = event.GetKeyCode(), self.selected_index()
-        page = max(1, self.window.GetCountPerPage() - 1)
-        step = {wx.WXK_UP: -1, wx.WXK_LEFT: -1, wx.WXK_DOWN: 1, wx.WXK_RIGHT: 1,
-                wx.WXK_PAGEUP: -page, wx.WXK_PAGEDOWN: page}.get(key)
-        if not self._caret_behind or step is None or on is None or event.HasAnyModifiers():
-            event.Skip()
-            return
-        to = min(max(on + step, 0), len(self.rows) - 1)
-        if to != on:
-            self._caret_behind = False
-            self.window.SetSelection(to)  # one report, as the key's own would be
-            self.told_index = to
-            self.describe_row()
-            self.owner._user_moved()
 
     def _key(self, event):
         if (event.GetKeyCode() in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER)
@@ -253,8 +227,6 @@ class _ListBox:
                 # Nothing selected (the list does that only when told): no
                 # row is yours, whatever the caret's index says.
                 return None
-            if self._caret_behind:
-                return self.selected_index()
             caret = platform_paths.list_box_caret(self.window.GetHandle())
             return caret if caret is not None and 0 <= caret < len(self.rows) else None
         return self.selected_index()
@@ -400,9 +372,6 @@ class _ListBox:
                     notify(lb, wx.ACC_EVENT_OBJECT_NAMECHANGE, i + 1)
         # Rewriting the selected row reselects it, which reports focus on it at
         # its place now: P5's report would be a second.
-        if plan.inserted and not report_renumber and self._leave_caret(plan.focus):
-            self._forget()
-            return
         fired = self._select_row(plan.focus) or rewrote_focus
         if (not fired and plan.focus_renumbered and report_renumber and IS_WINDOWS
                 and self.has_focus()):
@@ -414,24 +383,6 @@ class _ListBox:
         """Focus reported on row ``index``, yours, where it is now."""
         self.told_index = index
         notify(self.window, wx.ACC_EVENT_OBJECT_FOCUS, index + 1)
-
-    def _leave_caret(self, row: Optional[int]) -> bool:
-        """Rows came in above ``row``, the one you're on: True if it's left
-        with nothing reported. Windows' list box moves the selection with its
-        row but not the caret, and with the focus in it there's no way to move
-        the caret that isn't reported (measured in the test VM, #954: not
-        while it's counted as not visible, nor told it lost the focus; and
-        LB_SETCARETINDEX does nothing). So the caret waits: ``focus_index``
-        answers your row, the arrow keys go on from it (``_arrow``), and it's
-        put right by the next move, or as the focus leaves."""
-        if (not IS_WINDOWS or row is None or not self.has_focus()
-                or self.window.GetSelection() != row):
-            return False
-        caret = platform_paths.list_box_caret(self.window.GetHandle())
-        self._caret_behind = caret != row
-        if not self.row_visible(row):
-            self.window.EnsureVisible(row)
-        return True
 
     def _forget(self) -> None:
         if self.acc is not None:
@@ -453,7 +404,6 @@ class _ListBox:
 
     def _selected_by_us(self, row: int) -> None:
         """Selecting puts the caret there too, and with the focus reports it."""
-        self._caret_behind = False
         if self.has_focus():
             self.told_index = row
 
@@ -923,7 +873,7 @@ class AccessibleList:
         self._place_due = wx.CallLater(MENU_END_REPORT_MS, self._report_place)
 
     def _report_place(self) -> None:
-        """Rows went or came above yours with nothing reported, so a screen
+        """Rows went from above yours with nothing reported, so a screen
         reader still has your row's old child id. JAWS asks for that one after
         a menu closes, and past the end of the list says "No selected item"
         (#954). So then, once, focus is reported on your row where it is now;

@@ -138,7 +138,7 @@ selection event.
 | Arrival (Tab, access key, F6, dialog or menu return) | Windows' own pair: focus on the list, then on the row, once each. Nothing added: no SetFocus if it's already there, no reselect | n/a | Windows' list box and list view send the same pair |
 | First fill, or fill after busy | One focus report, on the landing row | Selection set, no focus report | List box: Set then one SetSelection sends one report (#870) |
 | Rows appended below yours | Nothing about focus. Rows added (CREATE / `children-changed:add` / row count changed) | Same | Both native controls: nothing about focus |
-| Rows added or removed above yours | Your row keeps the focus and the selection. Its MSAA child id changes, so one focus report at its new place (0.6.7 P5, approved after bld01), with rows as objects too: without it, the next focus report repeats the old child id and NVDA drops it (bld01's acceptance test). The session list reports nothing (`renumber="silent"`, 2026-12-21). Never a report on a neighbour | Nothing | List box: selection moves, caret doesn't (#822). List view: both stay with the item, no event |
+| Rows added or removed above yours | Your row keeps the focus and the selection. Its MSAA child id changes, so one focus report at its new place (0.6.7 P5, approved after bld01), with rows as objects too: without it, the next focus report repeats the old child id and NVDA drops it (bld01's acceptance test). The session list reports nothing for a row going, and once for a row coming in (`renumber="silent"`, 2026-12-21). Never a report on a neighbour | Nothing | List box: selection moves, caret doesn't (#822). List view: both stay with the item, no event |
 | Your row's text changes, "quiet" (the default) | No event. The next question (say-line, Insert+Tab, braille refresh) gets the new text. Where the backing can't change text without an event (Windows' list box), the row is held as it was and written when you leave it | Written, no event | List box can't. List view: LVM_SETITEMTEXT (see Measurements). Virtual list view: no event, new text on request |
 | Your row's text changes, "announce" | One name change (EVENT_OBJECT_NAMECHANGE / `property-change:accessible-name`), or where the backing has no name change, one focus report | Written, no event | |
 | Other rows' text changes | No event that a screen reader reads; the row is written | Same | |
@@ -689,8 +689,8 @@ Added with the session list (#954):
 - **`menu_choice(menu, position)`**: a context menu whose choice the window runs after it closes
   (`GetPopupMenuSelectionFromUser`), with the chat captured for `command_key` until the list's next
   tick.
-- **`renumber="silent"`** (the session list): rows gone or come above yours report nothing, as Windows'
-  own list box does. The owner's decision, 2026-12-21, in place of P5's report there. Known, and the
+- **`renumber="silent"`** (the session list): rows gone from above yours report nothing, as Windows'
+  own list box does. Rows come in above report your row once ("A row coming in above yours" below). The owner's decision, 2026-12-21, in place of P5's report there. Known, and the
   same with Windows' own list box: a screen reader that keeps the child id it was last given (NVDA's
   say-line) can get the next row until you arrow; one that asks the list for its focus gets yours.
 - **`focus_when_ready()`**: the app's own move into a list that may be loading. See "The focus and a list
@@ -718,7 +718,8 @@ What the control does:
 |---|---|---|
 | Your row's text changes | Held until you leave the row or the list, or a menu is over; or announced once, if the caller says so. A sort that moves your row brings its new text: it reports your row once anyway | Written at once, nothing reported |
 | The selection moves | One report, on the new row | Moved at once, no focus reported; one selection event if it's another chat now. GTK's cursor goes with it (#830) |
-| Rows go or come above yours | Nothing on the session list (`renumber="silent"`), until a menu closes ("Your row's place after a menu"); else one report at its new place | Nothing |
+| Rows go from above yours | Nothing on the session list (`renumber="silent"`), until a menu closes ("Your row's place after a menu"); else one report at its new place | Nothing |
+| Rows come in above yours | One report, on your row at its new place | Nothing |
 | A menu is open | It all waits for the menu to close | The same |
 | The focus arrives (`focus_on`, `focus`, Tab, a dialog closing) | Nothing: it's here | The list's own report only: the list, then your row, as for any Windows list box |
 
@@ -782,14 +783,14 @@ list hasn't the focus (a dialog the command opened: coming back reports it), or 
   tried under JAWS in the test VM and worked; nothing Windows sends says a screen reader has finished.
 - NVDA then reads the row twice in that one case, which was accepted.
 
-**A row coming in above yours** (F5 with a new chat sorted first) reports nothing either. Windows' list box
-moves the selection with its row but leaves the caret, and with the focus in it, the caret can't be moved
-without a report (measured in the test VM, 2026-12-21: not while it's counted as not visible, nor after
-WM_KILLFOCUS to the list box alone; LB_SETCARETINDEX does nothing). So the caret is left behind
-(`_leave_caret`): the control answers your row as the focused one, the arrow and page keys go on from it,
-and the caret is put right by the next move, or, unheard, as the focus leaves. Until then the dotted focus
-rectangle is a row or more above the highlight, and a letter key searches from there. If your row's own text
-changed and that's announced, it's reported once, as ever.
+**A row coming in above yours** (F5 with a new chat sorted first) reports your row once, at its new place.
+Windows' list box moves the selection with its row but leaves the caret, and with the focus in it, the caret
+can't be moved without a report (measured in the test VM, 2026-12-21: not while it's counted as not visible,
+nor after WM_KILLFOCUS to the list box alone; LB_SETCARETINDEX does nothing). So your row is selected again,
+which brings the caret along and reports it. Leaving the caret behind, unreported, was built and taken out
+the same day: the dotted focus rectangle sat above the highlight, a letter key searched from the old row, and
+the control had to handle the arrow and page keys itself. That was worse than hearing your row once more. A
+row going from above needs none of it: the caret stays with your row (`_delete`), and Windows' keys go on.
 
 **The focus and a list that's loading** (approved 2026-12-21; `ui/arrival.py`). The messages list had no rows
 while a chat loaded, and the focus went there first. Windows' list box reports focus on row 1 of an empty
@@ -946,8 +947,8 @@ The prototype's measuring tools (`measure.py`, `orca_run.py`, `native.ps1`) stay
    last given, so NVDA's say-line can be right while the row on screen still shows the held text.
    That's a name that differs from the text shown, for as long as the row is held (#799 asked for
    them to match). Keep it, or keep them always equal (say-line old under NVDA too)?
-5. **Rows coming or going above yours.** Decided for the session list (2026-12-21, #954): nothing is
-   reported, as Windows' own list box. As asked: Rows as objects make removals silent. Today's list box
+5. **Rows coming or going above yours.** Decided for the session list (2026-12-21, #954): a row going
+   reports nothing, as Windows' own list box; a row coming in reports yours once, with the caret on it. As asked: Rows as objects make removals silent. Today's list box
    reports focus once at the row's new place (P5, approved after bld01). Keep P5 where row objects
    can't help (a row inserted above yours still moves Windows' caret)?
 6. **Loading.** "Loading messages…" becomes the list's busy state and description, not a row; NVDA
