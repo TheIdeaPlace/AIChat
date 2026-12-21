@@ -155,6 +155,8 @@ COPILOT_TITLE = "Copilot history preview"
 #: The chat just above "Visual probe", which the "above-..." triggers take
 #: out of the list and bring back (#954).
 NEIGHBOUR = "Fix the flaky upload test"
+#: Visual probe's row, not the window's title, which has its name too.
+YOUR_ROW = "Visual probe, Claude"
 
 STEPS = [
     Step("start", [], expect=["Fix the flaky upload test", "needs you"],
@@ -1086,48 +1088,51 @@ STEPS = [
     Step("Escape, the session list once more", ["Escape"], expect=["Visual probe"]),
     # A chat above yours goes, or comes, while a menu is open over your row
     # (#954): about 0.6 s after the keys, so under the menu. Nothing of the
-    # list's is read over the menu, and as it closes your row is, never the
-    # neighbour now at your row's old place. NVDA reads your row again as the
+    # list's is read over the menu (it opens with no item chosen: only "menu"),
+    # and as it closes your row is, never the neighbour now at your row's old
+    # place. NVDA reads your row again as the
     # list is written a moment after the menu: the same row, twice.
     Step("Apps, a chat above goes under the menu", ["Menu"], trigger="above-goes-soon",
-         expect=["Load Session"], refuse=[NEIGHBOUR, "Visual probe"]),
+         expect=["menu"], refuse=[NEIGHBOUR, "Visual probe"]),
     Step("Escape, your row", ["Escape"], expect=["Visual probe"], refuse=[NEIGHBOUR],
          doubles_ok="#954: your row, read as the menu ends and as it's written after"),
     Step("Apps, it comes back under the menu", ["Menu"], trigger="above-comes-soon",
-         expect=["Load Session"], refuse=[NEIGHBOUR, "Visual probe"]),
+         expect=["menu"], refuse=[NEIGHBOUR, "Visual probe"]),
     Step("Escape, your row after it came", ["Escape"], expect=["Visual probe"],
          refuse=[NEIGHBOUR],
          doubles_ok="#954: your row, read as the menu ends and as it's written after"),
     Step("Apps, it goes and your row changes under the menu", ["Menu"],
          trigger="above-goes-yours-changes-soon",
-         expect=["Load Session"], refuse=[NEIGHBOUR, "Visual probe"]),
+         expect=["menu"], refuse=[NEIGHBOUR, "Visual probe"]),
     Step("Escape, your row rewritten", ["Escape"], expect=["Visual probe"], refuse=[NEIGHBOUR],
          doubles_ok="#954: your row, read as the menu ends and as it's written after"),
     Step("Apps, it comes back again", ["Menu"], trigger="above-comes-soon",
-         expect=["Load Session"], refuse=[NEIGHBOUR, "Visual probe"]),
+         expect=["menu"], refuse=[NEIGHBOUR, "Visual probe"]),
     Step("Escape, your row once more", ["Escape"], expect=["Visual probe"],
          refuse=[NEIGHBOUR],
          doubles_ok="#954: your row, read as the menu ends and as it's written after"),
     # Rename's dialog takes the focus a moment after the menu: nothing of the
     # list's under it, and back from it, your row once.
     Step("Apps, a chat above goes before Rename", ["Menu"], trigger="above-goes-soon",
-         expect=["Load Session"], refuse=[NEIGHBOUR, "Visual probe"]),
+         expect=["menu"], refuse=[NEIGHBOUR, "Visual probe"]),
     Step("Rename", ["n"], expect=["Rename Session"], refuse=[NEIGHBOUR]),
     Step("Rename cancelled, your row once", ["Escape"], expect=["Visual probe"],
-         refuse=[NEIGHBOUR], once=["Visual probe"]),
+         refuse=[NEIGHBOUR], once=[YOUR_ROW]),
     Step("Apps, it comes back before Rename", ["Menu"], trigger="above-comes-soon",
-         expect=["Load Session"], refuse=[NEIGHBOUR, "Visual probe"]),
+         expect=["menu"], refuse=[NEIGHBOUR, "Visual probe"]),
     Step("Rename again", ["n"], expect=["Rename Session"], refuse=[NEIGHBOUR]),
     Step("Rename cancelled again, your row once", ["Escape"], expect=["Visual probe"],
-         refuse=[NEIGHBOUR], once=["Visual probe"]),
+         refuse=[NEIGHBOUR], once=[YOUR_ROW]),
     # The menu bar the same.
     Step("Session menu, a chat above goes under it", ["alt+s"], trigger="above-goes-soon",
          expect=["Load Session"], refuse=[NEIGHBOUR, "Visual probe"]),
+    # Orca 46 reads the list there, not its row.
     Step("Session menu closed, your row", ["Escape"], keys_nvda=["Escape"] * 2,
-         expect=["Visual probe"], refuse=[NEIGHBOUR],
+         expect=["Session list"], expect_nvda=["Session list", "Visual probe"],
+         refuse=[NEIGHBOUR],
          doubles_ok="#954: your row, read as the menu ends and as it's written after"),
     Step("it comes back, your row once", [], trigger="above-comes", after_trigger=True,
-         expect=["Visual probe"], refuse=[NEIGHBOUR], once=["Visual probe"]),
+         expect=["Visual probe"], refuse=[NEIGHBOUR], once=[YOUR_ROW]),
     # An agent conversation deleted: the list is written once, so only the
     # row you land on is read, never the chat that came to be where it was
     # (#954). Yes is answered for the probe.
@@ -1635,11 +1640,12 @@ def usage_credits(frame) -> None:
 _ABOVE = {}
 
 
-def above(frame, there: bool, yours_working: Optional[bool] = None,
+def above(frame, there: bool, yours_working: bool = False,
           soon: bool = True) -> None:
     """NEIGHBOUR out of the session list (hidden) or back in, and with
     ``yours_working``, Visual probe's row changed too (a turn running or
-    not), as the list's next read finds them (#954). ``soon``: about 0.6 s
+    not, the other way round from now, until it comes back), as the list's
+    next read finds them (#954). ``soon``: about 0.6 s
     from now, so under a menu the step's keys open; else now, read before
     the step's keys."""
     import fake_env
@@ -1653,15 +1659,19 @@ def above(frame, there: bool, yours_working: Optional[bool] = None,
             frame.hidden.show(_ABOVE["key"])
         else:
             frame.hidden.hide(_ABOVE["key"])
-        if yours_working is not None:
-            session = sessions["Visual probe"].cli_session_id
-            if yours_working:
+        session = sessions["Visual probe"].cli_session_id
+        if yours_working:
+            # Its status the other way round, put back as NEIGHBOUR comes back.
+            _ABOVE["runner"] = frame._runners.pop(session, None)
+            if _ABOVE["runner"] is None:
                 frame._runners[session] = fake_env.FakeRunner([], "", "", None)
-            else:
+        elif there and "runner" in _ABOVE:
+            runner = _ABOVE.pop("runner")
+            if runner is None:
                 frame._runners.pop(session, None)
-        elif there:
-            frame._runners.pop(sessions["Visual probe"].cli_session_id, None)
-        frame.refresh_sessions(force=True)
+            else:
+                frame._runners[session] = runner
+        frame.refresh_sessions()  # not forced: that says the totals
     if soon:
         wx.CallLater(600, change)
         return
