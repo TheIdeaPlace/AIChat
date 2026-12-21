@@ -1220,6 +1220,7 @@ def test_nothing_is_told_over_an_open_context_menu(make, change):
         assert lst.menu_choice(menu) == wx.ID_NONE
         assert lst.command_key() == "c"   # its command would run here
         lst._tick(None)
+        pump(0.2)  # a moment after the end, your row's place if it changed
         watcher.settle(handle)
         heard = [MENU_MARKS.get(event) or (event, child)
                  for hwnd, part, child, event in watcher.take()

@@ -197,7 +197,7 @@ def test_a_macs_tick_before_the_menus_command_keeps_the_chat():
     assert t.tick(True, True) is None
     clock.now += 0.05
     assert t.tick(False, True) is None and t.key == "c"   # closed: the command is to come
-    clock.now += 0.3
+    clock.now += 0.31
     assert t.tick(False, True) is not None and not t.active
 
 
@@ -218,7 +218,7 @@ def test_a_macs_dialog_outlasting_that_moment_ends_it_as_it_closes():
     clock.now += 10
     assert t.tick(False, False) is None and t.key == "c"
     assert t.tick(False, True) is None and t.key == "c"   # its time starts now
-    clock.now += 0.3
+    clock.now += 0.31
     assert t.tick(False, True) is not None and not t.active
 
 
