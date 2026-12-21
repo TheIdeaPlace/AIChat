@@ -2279,8 +2279,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         """A chat whose first row is about to be selected, with the focus only
         just come to its empty list: ``call`` again in a moment, and True.
         Windows reports focus on an empty list's row 1 as you arrive, whatever
-        the app does. A screen reader that asks about it finds it isn't
-        focused and leaves it (``report_empty_row``); asking later, it would
+        the app does. A screen reader that asks about it finds nothing to
+        read (``report_empty_row``); asking later, it would
         find the message there, read it, and read it again for its own
         report. Any other row can't be taken for it."""
         if (wx.Platform != "__WXMSW__" or self._gone() or self.chat_list.GetCount()

@@ -647,7 +647,7 @@ class ListAccessible(wx.Accessible):
         self._name = name
         self._item_text = item_text
         self._empty_text = empty_text
-        #: The empty row says it isn't focused (``report_empty_row``).
+        #: The empty row says nothing yet (``report_empty_row``).
         self._empty_unreported = False
         #: The list's description (``set_list_description``): a hint such as
         #: "Delete removes one", read after its name and role, never in it.
@@ -694,7 +694,7 @@ class ListAccessible(wx.Accessible):
                 return (wx.ACC_NOT_IMPLEMENTED, "")
             return (wx.ACC_OK, self._name())
         if self._empty_row(childId):
-            return (wx.ACC_OK, self._empty_text)
+            return (wx.ACC_OK, "" if self._empty_unreported else self._empty_text)
         try:
             # childId is 1-based for items.
             text = self._item_text(childId - 1) if self._item_text else None
@@ -835,11 +835,12 @@ def set_empty_list_text(listbox: wx.ListBox, empty_text: str) -> None:
 
 
 def report_empty_row(listbox: wx.ListBox, reported: bool) -> None:
-    """Whether the row Windows reports focus on in an empty ``listbox`` says it
-    has the focus. ``reported`` False while rows are a moment away: Windows
-    reports focus on that missing row as you arrive whatever anyone does
-    (measured, #954), and a screen reader that finds it isn't focused leaves
-    it alone, so the row that comes is the only one read. Windows only."""
+    """Whether the row Windows reports focus on in an empty ``listbox`` has its
+    text and the focus. ``reported`` False while rows are a moment away:
+    Windows reports focus on that missing row as you arrive whatever anyone
+    does (measured, #954), so until then it has no name and says it isn't
+    focused, and the row that comes is the only one read. NVDA read its name
+    though it said it wasn't focused (CI). Windows only."""
     if wx.Platform != "__WXMSW__":
         return
     accessible = _list_accessible(listbox)

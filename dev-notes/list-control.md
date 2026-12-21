@@ -772,7 +772,8 @@ is announced, once, if you're still in the list and the same chat is still loadi
 
 Windows' list box reports focus on row 1 of an empty list as you arrive, and nothing stops it (measured
 2026-12-21: not WM_SETREDRAW, nor keeping WM_SETFOCUS from it without losing its focus rectangle). So until
-the loading is announced that row says it isn't focused, which a screen reader leaves alone, and a chat
+the loading is announced that row has no name and says it isn't focused, so there's nothing to read (NVDA
+read a name there though it wasn't focused), and a chat
 that lands on row 1 waits until 0.25 seconds after you arrived (`_wait_for_arrival`), so one that asks late
 doesn't find the message there. Any other row can't be taken for it, and nothing waits.
 

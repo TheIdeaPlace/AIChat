@@ -199,8 +199,8 @@ def test_back_from_a_message_only_its_own_focus_is_reported(shown, frame, row):
 @msaa
 def test_back_from_expresss_note_the_message_waits_for_the_arrival_to_be_dealt_with(
         shown, frame, monkeypatch):
-    """Arriving in the empty list, Windows reports its row 1, which says it
-    isn't focused. The first message, also row 1, comes once a screen reader
+    """Arriving in the empty list, Windows reports its row 1, which has
+    nothing to read. The first message, also row 1, comes once a screen reader
     has had time to ask, so it can't be read for both."""
     shown.on(frame.chat_list)
     frame.chat_list.SetSelection(0)
@@ -212,7 +212,8 @@ def test_back_from_expresss_note_the_message_waits_for_the_arrival_to_be_dealt_w
     shown.go()
     assert [ms for ms, _call in later] == [main_frame.LOADING_SAY_MS]
     assert wx.Window.FindFocus() is frame.chat_list and frame.chat_list.GetCount() == 0
-    assert frame.chat_list._hub_accessible.GetState(1) == (wx.ACC_OK, 0)
+    acc = frame.chat_list._hub_accessible
+    assert acc.GetName(1) == (wx.ACC_OK, "") and acc.GetState(1) == (wx.ACC_OK, 0)
     assert pump(lambda: len(later) == 2)  # read, and waiting
     assert frame.chat_list.GetCount() == 0
     ms, call = later.pop()

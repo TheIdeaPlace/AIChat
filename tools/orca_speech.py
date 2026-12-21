@@ -990,15 +990,16 @@ STEPS = [
     Step("Up, the message above", ["Up"], expect=["Make the uploader flush before it signals"]),
     # Back from Express's note, the focus comes to the messages while the chat
     # loads: the message is read once, never "Loading messages…" first, though
-    # both are row 1 (#954). Orca 46 may not say the row, as above, so there
-    # Down shows where you are.
+    # both are row 1 (#954). From another control, Orca says the list and the
+    # row, not the window's title.
     Step("Ctrl+4, Express, for its note", ["ctrl+4"], expect=["Express — The Chat Place"],
          expect_nvda=["Fix the flaky upload test", "needs you"]),
     Step("Ctrl+3, the note", ["ctrl+3"], expect=["Press R to reply"]),
     Step("Ctrl+4, from the note to that message", ["ctrl+4"],
-         expect=["Visual probe — The Chat Place"], expect_dbus=["Loaded Visual probe"],
-         expect_nvda=["Loaded Visual probe", "Make the uploader flush before it signals"],
-         refuse=["Loading messages"]),
+         expect=["Messages in Visual probe", "Make the uploader flush before it signals"],
+         expect_dbus=["Loaded Visual probe"], refuse=["Loading messages"],
+         refuse_nvda=["Loading messages", "blank", "unknown"],
+         once=["Make the uploader flush before it signals"]),
     Step("Down, the message after it again", ["Down"], expect=["What changed"]),
     Step("Ctrl+3, the reply box", ["ctrl+3"], expect=["Your message"]),
     Step("a letter held", ["hold:x"]),
