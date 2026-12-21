@@ -59,12 +59,22 @@ def later(frame, monkeypatch):
 
 def alt_l_order(row, frame):
     """What Alt+L tells the session list from outside it, in order (the list
-    control's ``focus_on``, #876): on Windows the focus, then the row, in the
-    same call; elsewhere the row, then the focus (on Linux GTK's cursor may
-    have selected the row already, leaving wx nothing to select)."""
-    if wx.Platform == "__WXMSW__":
-        return [[("focus", frame.session_list), ("row", row)]]
-    return [[("row", row), ("focus", frame.session_list)], [("focus", frame.session_list)]]
+    control's ``focus_on``, #876): the row, which nothing hears of without
+    the focus, then the focus (on Linux GTK's cursor may have selected the
+    row already, leaving wx nothing to select)."""
+    whole = [("row", row), ("focus", frame.session_list)]
+    return [whole, whole[1:]] if wx.Platform == "__WXGTK__" else [whole]
+
+
+def assert_on_row(frame, row):
+    """The session list is on ``row``: its selection, the row a screen reader
+    and the arrow keys are on (Windows' caret, GTK's cursor), and its key."""
+    from thechatplace.ui import gtk_a11y
+    box = frame.session_list
+    assert box.GetSelection() == row
+    assert platform_paths.list_box_caret(box.GetHandle()) in (None, row)
+    assert gtk_a11y.list_cursor(box) in (None, row)
+    assert frame.session_rows.focused_key == frame._list_keys[row]
 
 
 def pressed(seen):
@@ -238,7 +248,7 @@ def test_in_express_alt_m_is_its_list_and_alt_y_says_where_to_reply(frame, env, 
     seen.clear()
     assert alt(frame, monkeypatch, frame.chat_list, "l")
     express_row = frame._list_keys.index(EXPRESS_KEY)
-    assert frame.session_list.GetSelection() == express_row
+    assert_on_row(frame, express_row)
     assert seen in alt_l_order(express_row, frame), seen
 
 
@@ -407,8 +417,8 @@ def test_alt_l_lands_on_the_open_chats_row_from_everywhere(frame, env, monkeypat
         else:
             assert seen in alt_l_order(row, frame), (place, seen)
         assert later == [] or wx.Platform == "__WXGTK__", (place, later)
-        assert frame.session_list.GetSelection() == row
-        assert frame.session_rows.focused_key == frame._open.key
+        assert frame._list_keys[row] == frame._open.key
+        assert_on_row(frame, row)
         seen.clear()
         # There already: nothing is selected again, so nothing's read again.
         assert alt(frame, monkeypatch, place, "l"), place
@@ -421,7 +431,8 @@ def test_alt_l_in_a_read_only_chat_too(frame, env, monkeypatch, seen, later):
     row = open_chat(frame, "Blocked one")
     away(frame, seen, row)
     assert alt(frame, monkeypatch, frame.chat_list, "l")
-    assert frame.session_list.GetSelection() == row
+    assert seen in alt_l_order(row, frame), seen
+    assert_on_row(frame, row)
 
 
 @windows_and_linux
@@ -453,7 +464,7 @@ def test_alt_l_puts_windows_caret_right(frame, env, monkeypatch, seen, later):
     monkeypatch.setattr(platform_paths, "list_box_caret", lambda hwnd: row + 1)
     seen.clear()
     assert alt(frame, monkeypatch, frame.chat_list, "l")
-    assert seen == [("focus", frame.session_list), ("row", row)]
+    assert seen == [("row", row), ("focus", frame.session_list)]
 
 
 @windows_and_linux

@@ -7,12 +7,17 @@ once:
 
 - **The focus is a key.** Rows coming, going or sorted around it leave you on
   your row (#822, #853, #856); if your row goes, you're on its neighbour.
-- **The row you're on, changed.** Windows' list box can't change a row's text
-  without reporting focus on it again, so its new text is held as it was until
-  you leave it, or until a menu or dialog over the list is done; announced once
-  instead when the list's ``Policy`` or the update says so. Elsewhere the row is
-  written quietly: GTK's tree view and a Mac's table take new text with no
-  event, and the next question gets it.
+- **Without the focus, nothing is reported.** Rows are written and the
+  selection moved at once, and no screen reader hears of it: the row is read
+  once, by the list's own report, when the focus arrives. So a caller only
+  says which row (``update``, ``focus_on``, ``remove``); the order of
+  selecting and focusing can't be got wrong (#933).
+- **The row you're on, changed.** With the focus in it, Windows' list box can't
+  change a row's text without reporting focus on it again, so its new text is
+  held as it was until you leave it or the list, or until a menu over the list
+  is done; announced once instead when the list's ``Policy`` or the update says
+  so. Elsewhere the row is written quietly: GTK's tree view and a Mac's table
+  take new text with no event, and the next question gets it.
 - **Menus** (``Policy.menus``, for lists with commands that act on their row).
   Rows change live under a menu, as in Windows' own list box. A command acts on
   the chat you were on as its menu started (``command_key``, ``list_target``,
@@ -38,6 +43,7 @@ the list's length.
 from __future__ import annotations
 
 import threading
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from typing import Callable, Dict, Hashable, Iterable, List, Optional, Sequence
 
@@ -93,6 +99,8 @@ class _ListBox:
     - **No "row text changed".** wx rewrites a row by deleting and inserting
       it, and the selected row comes back selected, which reports focus on it
       again. So a change to the row you're on is held (``quiet``) or announced.
+    - **A row selected or rewritten without the focus is reported too** (#933):
+      ``_unheard`` stops that, so nothing is told until the focus arrives.
     - **The caret stays put when rows come or go above it.** Rows going are
       taken out so the caret never moves (``_delete``); then your row's focus is
       reported once at its new child id (P5), or the next focus report repeats
@@ -136,7 +144,7 @@ class _ListBox:
 
     def _key(self, event):
         if (event.GetKeyCode() in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER)
-                and not event.HasAnyModifiers() and self.owner._on_activate is not None):
+                and not event.HasAnyModifiers() and self.owner._takes_enter):
             self.owner._activated()
             return
         event.Skip()
@@ -174,9 +182,12 @@ class _ListBox:
         given = self.owner._given.get(row.key)
         return given.text if given is not None else row.text
 
-    def activate_if_alive(self) -> None:
+    def activates(self) -> bool:
+        return self.owner._on_activate is not None
+
+    def activate_if_alive(self, key: Hashable) -> None:
         if self.window:
-            self.owner._activated()
+            self.owner._activate(key)
 
     def has_focus(self) -> bool:
         return bool(self.window) and wx.Window.FindFocus() is self.window
@@ -275,17 +286,22 @@ class _ListBox:
             lb.Clear()
             return
         lb.Set([row.text for row in self.rows])
-        lb.SetSelection(focus if focus is not None else 0)
+        self._select_row(focus if focus is not None else 0)
         self._forget()
+
+    def _in_place(self, plan: Plan) -> bool:
+        """A sort that leaves your row where it was, and no row come or gone."""
+        return (plan.focus is not None and not plan.removed and not plan.inserted
+                and len(plan.rows) == len(self.rows) and self.focus_index() == plan.focus)
+
+    def refills(self, plan: Plan) -> bool:
+        """``plan`` writes every row, with one report on yours at the end."""
+        return plan.kind == "fill" or (plan.kind == "reorder" and not self._in_place(plan))
 
     def apply(self, plan: Plan, announce_focused: bool, report_renumber: bool) -> None:
         lb = self.window
         if plan.kind == "reorder":
-            stays = (plan.focus is not None and not plan.removed and not plan.inserted
-                     and len(plan.rows) == len(self.rows)
-                     and self.focus_index() == plan.focus
-                     and self.rows[plan.focus] == plan.rows[plan.focus])
-            if stays:
+            if self._in_place(plan) and self.rows[plan.focus] == plan.rows[plan.focus]:
                 # A sort that leaves your row where it was, unchanged: the other
                 # rows rewritten in place, yours untouched, so nothing is reported
                 # (the owner's decision after bld02). Rewriting rows that aren't
@@ -340,18 +356,45 @@ class _ListBox:
 
     def _select_row(self, row: Optional[int]) -> bool:
         """``row`` selected with the caret on it; nothing if both already are
-        (selecting a row again is read again). True if it selected."""
+        (selecting a row again is read again). True if it selected. Reported
+        only with the focus in the list."""
         if row is None:
             return False
+        moved = self.place_cursor(row)
         if self.window.GetSelection() == row and (not IS_WINDOWS or self.focus_index() == row):
-            return False
-        self.window.SetSelection(row)
+            return moved
+        with self._unheard():
+            self.window.SetSelection(row)
         return True
+
+    def place_cursor(self, row: Optional[int]) -> bool:
+        """Linux: GTK's cursor on ``row``, which selects it too; nothing if
+        it's there. wx's selection leaves the cursor behind, and it's what
+        Orca reads as the list gets the focus and what the arrow keys go on
+        from (#830). Before the selection, so Orca never gets the old row.
+        True if it moved."""
+        return row is not None and gtk_a11y.set_list_cursor(self.window, row)
+
+    @contextmanager
+    def _unheard(self):
+        """No focus report for what's selected or rewritten in here while the
+        list doesn't have the focus (Windows; no such report elsewhere). With
+        the focus, reported as ever."""
+        if not IS_WINDOWS or self.has_focus():
+            yield
+            return
+        with platform_paths.list_box_unheard(self.window.GetHandle()):
+            yield
+        self.window.Refresh()
 
     def _set_row_text(self, row: int, text: str, key: Hashable, renew: bool = True) -> None:
         lb = self.window
         if renew and self.acc is not None:
             self.acc.renew(key)
+        if IS_WINDOWS and row == lb.GetSelection():
+            with self._unheard():  # wx selects it again
+                lb.SetString(row, text)
+            return
         last = IS_WINDOWS and row < lb.GetSelection() == lb.GetCount() - 1
         if not last:
             lb.SetString(row, text)
@@ -396,16 +439,21 @@ class _ListBox:
 class AccessibleList:
     """One list. ``window`` is what goes in a sizer and takes the focus.
 
-    ``on_activate(key)``: Enter or a double click on a row (not an inert one).
-    With none, Enter is left to the dialog (its default button).
+    ``on_activate(key)``: Enter, a double click or a screen reader's default
+    action on a row (not an inert one). With none, Enter is left to the dialog
+    (its default button). ``takes_enter`` False: Enter is left to the window's
+    own keys, which open the row themselves (the main window's, where Enter
+    can belong to an open menu on Linux).
     ``on_move(key)``: the focus moved to another row, by the user or by an
     update (your row went, or a landing moved you), once per move.
     ``style``: more wx.ListBox styles (wx.LB_HSCROLL)."""
 
     def __init__(self, parent: wx.Window, state: ListState, policy: Policy = Policy(),
                  on_activate: Optional[Callable[[Hashable], None]] = None,
-                 on_move: Optional[Callable[[Hashable], None]] = None, style: int = 0):
+                 on_move: Optional[Callable[[Hashable], None]] = None, style: int = 0,
+                 takes_enter: bool = True):
         self.policy = policy
+        self._takes_enter = takes_enter and on_activate is not None
         self.state = state
         self._on_activate = on_activate
         self._on_move = on_move
@@ -423,7 +471,7 @@ class AccessibleList:
         self._top = parent.GetTopLevelParent()
         self._top.Bind(wx.EVT_ACTIVATE, self._activated_window)
         #: The chat a menu's command acts on (#826), under ``Policy.menus``.
-        self.target = CommandTarget(watch_wx=not platform_paths.MENU_MODE_KNOWN)
+        self.target = CommandTarget(watch_wx=not platform_paths.MENU_MODE_KNOWN and not IS_MAC)
         self._timer = None
         if policy.menus:
             self._timer = wx.Timer()
@@ -472,38 +520,28 @@ class AccessibleList:
         session list's Alt+L, #830, #876). ``key`` None, or not in the list:
         the row you're on.
 
-        On Windows the focus goes in first and the row is selected after, in
-        the same call. A Windows list box reports focus on a row it selects
-        even while it doesn't have the focus, and a screen reader handles that
-        report late, once the list has the focus, then reads the row again
-        for the list's own focus report (#933: NVDA read it twice every time).
-        Focused first, the list's report and the selection's come together,
-        and accFocus answers the row the selection lands on. Elsewhere the row
-        is selected first: GTK's cursor with it, so Orca never reads the old
-        row with the focus already in the list (#830), and a Mac has no such
-        report."""
+        In the list already, the row moves, and that's the one report. From
+        elsewhere the row is selected first, which nothing hears of without
+        the focus (GTK's cursor goes with it), and then the focus goes in: the
+        list's own report is on the right row, as when you Tab to it. #933's
+        two orders each went wrong on Windows: selected first, the row was
+        reported twice; focused first, the old row was reported as well."""
         if not self._live():
             return
-        index = self.index_of(key) if key is not None else None
-        if index is None or key == self.focused_key:
-            self.focus()
-            return
-        if self.has_focus():
-            if gtk_a11y.IS_LINUX:
-                # GTK's cursor, which selects the row too: wx's selection alone
-                # leaves the cursor where it was, so Orca read nothing and the
-                # arrow keys went on from the old row (CI's Orca run).
-                gtk_a11y.set_list_cursor(self.window, index)
+        if key is not None and self.index_of(key) is not None:
             self.update(self._wanted, Landing.on(key))
-            return
-        if IS_WINDOWS:
-            self.window.SetFocus()
-            self.update(self._wanted, Landing.on(key))
-            return
-        if gtk_a11y.IS_LINUX:
-            gtk_a11y.set_list_cursor(self.window, index)
-        self.update(self._wanted, Landing.on(key))
         self.focus()
+
+    def remove(self, key: Hashable, focus: bool = False) -> None:
+        """Row ``key`` out now, not at the next ``update``: you stay on your
+        row, or if it was yours, on the one that takes its place. ``focus``:
+        then the focus into the list, if it isn't there. Read once either way."""
+        if not self._live():
+            return
+        if key in self._given:
+            self.update([row for row in self._wanted if row.key != key])
+        if focus:
+            self.focus()
 
     def report_empty(self) -> None:
         """The list, focused, has just lost its last row: focus reported on
@@ -651,7 +689,11 @@ class AccessibleList:
             index = backing.index_of(focused_key)
             before = shown[index] if index is not None else None
             after = self._given.get(focused_key)
-            if before is not None and after is not None and before.text != after.text:
+            if (before is not None and after is not None and before.text != after.text
+                    # A sort that moves your row writes them all and reports
+                    # yours once anyway: its new text goes with it.
+                    and not backing.refills(plan(shown, rows, focused_key, landing,
+                                                 was_empty=(not shown) or was_busy))):
                 if menu_over:
                     self.target.wrote()  # written now, not held
                 else:
@@ -661,7 +703,7 @@ class AccessibleList:
                               if r.key == focused_key else r for r in rows]
                     self.held = focused_key
         result = plan(shown, wanted, focused_key, landing, was_empty=(not shown) or was_busy)
-        announce_focused = result.focused_row_changed and (
+        announce_focused = focused and result.focused_row_changed and (
             announce_all or result.focus_key in announce)
         # An announced change ends any hold on its row: if the row was held
         # showing what's now given, the screen doesn't change, but the change
@@ -678,6 +720,10 @@ class AccessibleList:
                 backing.fill(result.rows, result.focus)
             elif result.kind != "same":
                 backing.apply(result, announce_focused, self.policy.renumber == "report")
+            elif landing.how != KEEP:
+                backing._select_row(result.focus)  # Windows' caret or GTK's cursor was elsewhere
+            else:
+                backing.place_cursor(result.focus)
         finally:
             self._applying = False
         if told_anyway and focused:
@@ -701,10 +747,9 @@ class AccessibleList:
 
     def _menu_opened(self, event) -> None:
         event.Skip()
-        if IS_MAC:
-            # A Mac sends menu-open when it checks a menu's items, with no close
-            # to match: there only context menus (popup_menu) count.
-            return
+        # A Mac sends menu-open for a menu that opens, and when it only checks
+        # its items for a key, with no close to match. So it only captures;
+        # whether a menu is still open is what the run loop says (_tick).
         self.target.wx_menu_opened(self.focused_key, platform_paths.in_menu_mode())
         self._start_ticking()
 
@@ -741,7 +786,12 @@ class AccessibleList:
             if self._timer is not None:
                 self._timer.Stop()
             return
-        write = self.target.tick(platform_paths.in_menu_mode(), self._ready())
+        menu_mode = platform_paths.in_menu_mode()
+        if IS_MAC and menu_mode and self.target.active:
+            # Seen open, so the next menu along the bar goes on with this
+            # capture (menu-open came before AppKit started tracking it).
+            self.target.real = True
+        write = self.target.tick(menu_mode, self._ready())
         if write and self.held is not None:
             # A real menu is over with no update since: the row you're on is
             # written now (bld01's acceptance proposal 1).
@@ -810,7 +860,9 @@ class AccessibleList:
         self.update(self._wanted)
 
     def _activated(self) -> None:
-        key = self.focused_key
+        self._activate(self.focused_key)
+
+    def _activate(self, key: Hashable) -> None:
         row = self.row(key) if key is not None else None
         if row is not None and not row.inert and self._on_activate is not None:
             self._on_activate(key)
@@ -818,7 +870,8 @@ class AccessibleList:
     def _activated_window(self, event) -> None:
         """The list's window activated again (a dialog over it closed, or
         Alt+Tab back): the held row written before wx gives the list its focus
-        back, which happens after this, in the default handler."""
+        back, which happens after this, in the default handler. The list hasn't
+        the focus yet, so nothing is reported but its arrival."""
         event.Skip()
         if event.GetActive():
             self.write_held()

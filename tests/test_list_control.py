@@ -18,7 +18,6 @@ from thechatplace.ui.list_control import AccessibleList, Policy  # noqa: E402
 
 IS_WINDOWS = sys.platform == "win32"
 IS_MAC = sys.platform == "darwin"
-not_mac_menu_bar = pytest.mark.skipif(IS_MAC, reason="a Mac's menu bar isn't watched")
 
 
 def rows(*keys):
@@ -279,9 +278,8 @@ def test_a_menu_bar_command_acts_on_the_chat_you_opened_the_menu_on(make, monkey
     else:
         menu_opened(lst)              # no menu mode to read: the first drop-down
     lst.update(rows("a", "b", "d"))
+    lst._tick(None)                   # the list's timer, with the menu open
     menu_opened(lst)                  # a drop-down opened after the rows moved
-    if IS_MAC:
-        return                        # a Mac's menu bar isn't watched
     assert lst.focused_key != "c"
     assert lst.command_key() == "c"
     menu_closed(lst)
@@ -294,7 +292,6 @@ def test_a_menu_bar_command_acts_on_the_chat_you_opened_the_menu_on(make, monkey
     assert lst.command_key() == lst.focused_key and not lst.target.active
 
 
-@not_mac_menu_bar
 def test_a_dialog_the_command_opens_keeps_the_chat_it_acts_on(make):
     """A command that asks first: the list loses the focus to the dialog,
     your chat goes under it, and after the dialog the command still acts on
@@ -320,6 +317,69 @@ def test_a_dialog_the_command_opens_keeps_the_chat_it_acts_on(make):
     pump(0.4)
     if lst.window.GetTopLevelParent().IsActive():
         assert not lst.target.active
+
+
+def test_a_mac_menu_opened_before_its_tracking_is_seen_keeps_its_chat(make, monkeypatch):
+    """A Mac says a menu is opening before AppKit tracks it, and says so too
+    when it only checks the menu's items for a key, with no close either way
+    (#826): the capture outlasts the menu, and the next one along the bar, and
+    a key's ends at the next tick."""
+    from thechatplace.ui import list_control
+    monkeypatch.setattr(list_control, "IS_MAC", True)
+    lst = make(Policy(menus=True))
+    lst.target.watch_wx = False       # as it's made on a Mac
+    lst.update(rows("a", "b", "c", "d"))
+    on_row(lst, 2)
+    tracking = [False]
+    monkeypatch.setattr(platform_paths, "in_menu_mode", lambda: tracking[0])
+    monkeypatch.setattr(lst, "_ready", lambda: True)
+    menu_opened(lst)
+    tracking[0] = True
+    lst._tick(None)
+    lst.update(rows("a", "b", "d"))   # your chat goes while it's open
+    menu_opened(lst)                  # Right, to the next menu
+    lst._tick(None)
+    assert lst.focused_key != "c" and lst.command_key() == "c"
+    tracking[0] = False
+    assert lst.command_key() == "c"   # its command runs now
+    lst._tick(None)
+    assert lst.command_key() == lst.focused_key
+    menu_opened(lst)                  # a key checked: no close comes
+    lst._tick(None)
+    assert not lst.target.active
+
+
+@pytest.mark.skipif(not IS_MAC, reason="AppKit's menu tracking")
+def test_a_mac_menu_really_open_is_seen(make):
+    """What the test above stands on: with a real menu open, a Mac's run loop
+    says so (``platform_paths.in_menu_mode``), and not once it's closed."""
+    import ctypes
+    from thechatplace.ui import mac_a11y as mac
+    make()
+    objc = mac._runtime()
+    voidp = ctypes.c_void_p
+
+    def send(target, selector, *args, types=()):
+        return voidp(mac._send(target, selector, *args, argtypes=types))
+    menu = send(send(voidp(objc.objc_getClass(b"NSMenu")), "alloc"), "init")
+    text, none = voidp(mac._nsstring("Item")), voidp(mac._nsstring(""))
+    send(menu, "addItemWithTitle:action:keyEquivalent:", text, None, none,
+         types=(voidp, voidp, voidp))
+    modes = send(voidp(objc.objc_getClass(b"NSArray")), "arrayWithObject:",
+                 voidp(mac._nsstring("kCFRunLoopCommonModes")), types=(voidp,))
+    send(menu, "performSelector:withObject:afterDelay:inModes:",
+         voidp(mac._selector("cancelTracking")), None, 1.0, modes,
+         types=(voidp, voidp, ctypes.c_double, voidp))
+    seen = []
+    timer = wx.CallLater(400, lambda: seen.append(platform_paths.in_menu_mode()))
+
+    class Point(ctypes.Structure):
+        _fields_ = [("x", ctypes.c_double), ("y", ctypes.c_double)]
+    assert not platform_paths.in_menu_mode()
+    mac._send(menu, "popUpMenuPositioningItem:atLocation:inView:", None, Point(200, 200), None,
+              restype=ctypes.c_bool, argtypes=(voidp, Point, voidp))
+    timer.Stop()
+    assert seen == [True] and not platform_paths.in_menu_mode()
 
 
 def test_arrowing_ends_a_capture(make):
@@ -467,12 +527,12 @@ def test_a_held_row_is_written_as_its_window_comes_back(make):
         dialog.ShowModal()
         dialog.Destroy()
         pump(0.5)
-        heard = rec.take(None)
+        heard = rec.take()
     if not (lst.has_focus() and frame.IsActive()):
         pytest.skip("the window didn't get the focus back here")
     assert lst.held is None and lst.window.GetString(1) == "b, new"
-    reports = focus_reports(heard)
-    assert reports and reports[-1] == 2, heard
+    # Only its own arrival: the list, then your row, once.
+    assert heard == [("focus", 0), ("focus", 2)], heard
     # What a screen reader asking about the row reported gets: the new text.
     assert win_events.name_from_event(lst.window.GetHandle(), 2) == "b, new"
 
@@ -838,24 +898,206 @@ def test_focus_on_brings_the_focus_to_the_row_asked_for(make_with_button):
     assert lst.has_focus() and lst.focused_key == "b"
 
 
+#: What Windows' list box tells as the focus arrives by Tab: the list, then
+#: the row it's on. Nothing may add to it.
+def arrival(row):
+    return [("focus", 0), ("focus", row)]
+
+
 @msaa
-def test_focus_on_from_outside_ends_on_the_row_asked_for_once(make_with_button):
-    """#933: Windows' list box reports focus on a row it selects while it
-    doesn't have the focus, and a screen reader read the row twice when the
-    row was selected and the list focused at once. ``focus_on`` focuses
-    first, then selects: the row asked for is reported once, and last. (The
-    list box still reports its caret's row as it takes the focus, before the
-    selection: what JAWS and NVDA make of that is checked by ear in the VM.)"""
+def test_focus_on_from_outside_tells_what_tab_does_on_the_row_asked_for(make_with_button):
+    """#933: the row was reported twice, or the old one first. Now exactly
+    what a Windows list box reports as you Tab to it, on the row asked for."""
     lst, button = make_with_button()
     lst.update(rows("a", "b", "c", "d"))
     from_button(lst, button, 0)
     with recorder(lst) as rec:
         rec.take(None)
         lst.focus_on("c")
+        assert rec.take() == arrival(3)
+        button.SetFocus()
+        rec.take(None)
+        lst.focus_on("c")            # there already
+        assert rec.take() == arrival(3)
+        lst.focus_on("a")            # from within the list: the row only
+        assert rec.take() == [("focus", 1), ("selection", 1)]
+        lst.focus_on("a")
+        assert rec.take() == []
+    assert lst.focused_key == lst.selected_key == "a"
+
+
+def new_text(key, *keys):
+    return [Row(k, f"{k}, new" if k == key else k) for k in keys]
+
+
+#: Each way of changing the row you're on, or which it is: the rows, the
+#: landing, and the row (from 1) and its text after.
+CHANGES = {
+    "your row's text": (new_text("c", "a", "b", "c", "d"), Landing(), 3, "c, new"),
+    "every text": ([Row(k, f"{k}, new") for k in "abcd"], Landing(), 3, "c, new"),
+    "another row": (rows("a", "b", "c", "d"), Landing.on("a"), 1, "a"),
+    "a sort": (new_text("c", "c", "b", "a", "d"), Landing(), 1, "c, new"),
+    "a sort leaving yours in place": (new_text("c", "b", "a", "c", "d"), Landing(), 3, "c, new"),
+    "yours goes": (rows("a", "b", "d"), Landing(), 3, "d"),
+    "one above goes": (new_text("c", "b", "c", "d"), Landing(), 2, "c, new"),
+    "one comes above": (new_text("c", "x", "a", "b", "c", "d"), Landing(), 4, "c, new"),
+}
+
+
+@msaa
+@pytest.mark.parametrize("announce", [False, True], ids=["quiet", "announced"])
+@pytest.mark.parametrize("change", list(CHANGES))
+def test_without_the_focus_nothing_is_told_until_it_arrives(make_with_button, change, announce):
+    """A list you aren't in: whatever changes is written at once, and tells
+    no screen reader of a row, though Windows' own list box does. Arriving
+    then tells the row as it is now, once."""
+    import win_events
+    lst, button = make_with_button()
+    lst.update(rows("a", "b", "c", "d"))
+    from_button(lst, button, 2)
+    given, landing, row, text = CHANGES[change]
+    with recorder(lst) as rec:
+        rec.take(None)
+        lst.update(given, landing, announce={"c"} if announce else ())
         heard = rec.take(None)
-    focus = [child for event, child in heard if event == "focus"]
-    assert focus and focus[-1] == 3 and focus.count(3) == 1, heard
-    assert lst.focused_key == "c"
+        assert [e for e in heard if e[0] in ("focus", "selection", "name")] == [], heard
+        assert lst.held is None
+        assert [lst.window.GetString(i) for i in range(len(given))] == [r.text for r in given]
+        lst.focus()
+        assert rec.take() == arrival(row)
+    assert lst.window.GetStringSelection() == text
+    assert win_events.name_from_event(lst.window.GetHandle(), row) == text
+
+
+@msaa
+def test_the_last_rows_neighbour_rewritten_without_the_focus_tells_nothing(make_with_button):
+    lst, button = make_with_button()
+    lst.update(rows("a", "b", "c"))
+    from_button(lst, button, 2)
+    with recorder(lst) as rec:
+        rec.take(None)
+        lst.update([Row("a", "a, new"), Row("b", "b, new"), Row("c", "c, new")])
+        assert rec.take() == []
+        lst.focus()
+        assert rec.take() == arrival(3)
+
+
+@msaa
+def test_a_held_row_is_written_as_you_leave_the_list_and_tells_nothing(make_with_button):
+    """The other half of a hold: Tab out, and the row catches up in silence."""
+    lst, button = make_with_button()
+    lst.update(rows("a", "b", "c"))
+    from_button(lst, button, 1)
+    lst.focus()
+    pump(0.2)
+    lst.update(new_text("b", "a", "b", "c"))
+    assert lst.held == "b" and lst.window.GetString(1) == "b"
+    with recorder(lst) as rec:
+        rec.take(None)
+        button.SetFocus()
+        pump(0.2)
+        assert rec.take() == []
+        assert lst.held is None and lst.window.GetString(1) == "b, new"
+        lst.focus()
+        assert rec.take() == arrival(2)
+
+
+@msaa
+def test_a_sort_that_moves_your_row_brings_its_new_text(make):
+    """Every row is written and yours reported once anyway, so there's
+    nothing to hold: held, the sort read the old text."""
+    lst = make()
+    lst.update(rows("a", "b", "c"))
+    on_row(lst, 1)
+    with recorder(lst) as rec:
+        rec.take(None)
+        lst.update(new_text("b", "b", "a", "c"))
+        assert focus_reports(rec.take(None)) == [1]
+    assert lst.held is None and lst.window.GetString(0) == "b, new"
+
+
+@msaa
+def test_writing_without_the_focus_hides_nothing(make_with_button):
+    """How it's kept quiet (``list_box_unheard``) isn't itself reported, and
+    leaves the list on screen; one that's hidden stays hidden."""
+    import win_events
+    lst, button = make_with_button()
+    lst.update(rows("a", "b", "c"))
+    from_button(lst, button, 1)
+    handle = lst.window.GetHandle()
+    with win_events.Watcher() as watcher, recorder(lst) as rec:
+        rec.take(None)
+        watcher.take()
+        lst.update(new_text("b", "a", "b", "c"), Landing.on("c"))
+        rec.deliver()
+        heard = [e for e in watcher.take() if e[0] == handle]
+    assert heard and not {"show", "hide", "focus"} & {e[3] for e in heard}, heard
+    import ctypes
+    visible = ctypes.WinDLL("user32").IsWindowVisible
+    assert visible(ctypes.c_void_p(handle))
+    lst.window.Hide()
+    lst.update(rows("a", "b", "c"), Landing.on("a"))
+    assert not visible(ctypes.c_void_p(handle))
+
+
+def test_remove_and_focus_lands_on_the_row_that_took_its_place(make_with_button):
+    lst, button = make_with_button()
+    lst.update(rows("a", "b", "c", "d"))
+    from_button(lst, button, 1)
+    if IS_WINDOWS:
+        with recorder(lst) as rec:
+            rec.take(None)
+            lst.remove("b", focus=True)
+            assert rec.take() == arrival(2)
+            lst.remove("c", focus=True)   # in the list: the row that took its place
+            assert rec.take() == [("focus", 2), ("selection", 2)]
+    else:
+        lst.remove("b", focus=True)
+        lst.remove("c", focus=True)
+    pump(0.2)
+    assert keys(lst) == ["a", "d"] and lst.has_focus() and lst.focused_key == "d"
+    lst.remove("gone")
+    assert keys(lst) == ["a", "d"]
+
+
+@atk
+def test_gtks_cursor_goes_with_the_selection(make_with_button):
+    """#830: wx selects a row and leaves GTK's cursor, which Orca reads as
+    the focus arrives and the arrow keys go on from."""
+    from thechatplace.ui import gtk_a11y
+    lst, button = make_with_button()
+    lst.update(rows("a", "b", "c", "d"))
+    from_button(lst, button, 0)
+    lst.update(rows("a", "b", "c", "d"), Landing.on("c"))
+    assert gtk_a11y.list_cursor(lst.window) == 2
+    lst.update(rows("d", "c", "b", "a"))          # a sort
+    assert gtk_a11y.list_cursor(lst.window) == lst.window.GetSelection() == 1
+    lst.window.SetSelection(3)                    # selected by other code
+    button.SetFocus()
+    pump(0.2)
+    lst.focus_on("a")                             # the row that's selected already
+    pump(0.2)
+    assert lst.has_focus() and lst.focused_key == "a"
+    assert gtk_a11y.list_cursor(lst.window) == 3
+
+
+@msaa
+def test_a_screen_readers_default_action_opens_the_row_it_was_asked_of(make):
+    """Not the row with the focus; and where the list opens nothing, or the
+    row has gone, it says it failed."""
+    opened = []
+    lst = make(on_activate=opened.append, takes_enter=False)
+    lst.update(rows("a", "b"))
+    on_row(lst, 0)
+    row = lst._backing.acc.row_object("b")
+    assert row.DoDefaultAction(0) == wx.ACC_OK
+    pump(0.1)
+    assert opened == ["b"]
+    lst.update(rows("a"))
+    assert row.DoDefaultAction(0) == wx.ACC_FAIL
+    plain = make()
+    plain.update(rows("a"))
+    assert plain._backing.acc.row_object("a").DoDefaultAction(0) == wx.ACC_FAIL
 
 
 def test_a_menu_choice_run_after_its_menu_acts_on_the_chat_it_opened_on(make, monkeypatch):

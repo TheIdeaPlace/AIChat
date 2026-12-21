@@ -356,6 +356,92 @@ def test_the_session_list_changes_live_under_a_menu_and_its_command_keeps_your_c
     assert frame._selected_session().key == frame.session_rows.focused_key != quiet
 
 
+@pytest.mark.parametrize("change", ["moves", "goes"])
+@pytest.mark.parametrize("menu", ["context", "menu bar"])
+def test_hide_from_a_menu_hides_the_chat_it_was_opened_on(frame, env, monkeypatch, menu, change):
+    """#826 to the end, on every platform: a refresh while the menu is open
+    moves your chat's row or takes it out of the list, then you choose Hide.
+    Your chat is hidden, and no other."""
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
+    monkeypatch.setattr(frame, "IsActive", lambda: True)
+    select(frame, "Quiet one")
+    quiet, row = frame.session_rows.focused_key, frame.session_list.GetSelection()
+
+    def rows_change():
+        if change == "moves":
+            add_desktop(env, "local_c", "cli-c", "Newcomer",
+                        postTurnSummary={"status_category": "blocked"})
+            frame.refresh_sessions(force=True)
+            settle(frame)
+            assert frame._list_keys.index(quiet) != row
+        else:
+            frame._apply_session_search("Blocked")
+            assert quiet not in frame._list_keys
+    if menu == "context":
+        def choose(items, _position):
+            rows_change()
+            return next(i.GetId() for i in items.GetMenuItems()
+                        if "Hide Session" in i.GetItemLabelText())
+        monkeypatch.setattr(frame.session_list, "GetPopupMenuSelectionFromUser", choose)
+        frame._on_session_menu()
+    else:
+        open_now = [True]
+        monkeypatch.setattr(platform_paths, "in_menu_mode", lambda: open_now[0])
+        rows = frame.session_rows
+        if wx.Platform == "__WXMSW__":
+            rows._menu_mode(True, frame.GetHandle())
+        rows._menu_opened(wx.MenuEvent(wx.wxEVT_MENU_OPEN))
+        rows_change()
+        rows._menu_closed(wx.MenuEvent(wx.wxEVT_MENU_CLOSE))
+        open_now[0] = False
+        frame._run_command("hide_session")
+    settle(frame)
+    assert [s.key for s in frame._snapshot.sessions if s.key in frame.hidden] == [quiet]
+
+
+def test_a_row_opens_exactly_once_by_enter_a_double_click_or_a_default_action(
+        frame, env, monkeypatch):
+    """The list opens the row on a double click and a screen reader's default
+    action, and leaves Enter to the window's keys."""
+    opened = []
+    monkeypatch.setattr(frame, "open_session", lambda info, **k: opened.append(info.title))
+    select(frame, "Quiet one")
+    enter = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+    enter.SetKeyCode(wx.WXK_RETURN)
+    frame.session_rows._backing._key(enter)
+    assert opened == [] and enter.GetSkipped()  # on to the window
+    _key(frame, monkeypatch, frame.session_list, wx.WXK_RETURN)
+    assert opened == ["Quiet one"]
+    event = wx.CommandEvent(wx.wxEVT_LISTBOX_DCLICK, frame.session_list.GetId())
+    event.SetEventObject(frame.session_list)
+    frame.session_list.GetEventHandler().ProcessEvent(event)
+    assert opened == ["Quiet one"] * 2
+    if wx.Platform == "__WXMSW__":
+        other = next(s for s in frame._snapshot.sessions if s.title == "Hub probe")
+        row = frame.session_rows._backing.acc.row_object(other.key)
+        assert row.DoDefaultAction(0) == wx.ACC_OK
+        settle(frame)
+        assert opened == ["Quiet one", "Quiet one", "Hub probe"]
+
+
+def test_a_right_click_selects_its_row_then_focuses_the_list(frame, env, monkeypatch):
+    """By the list control, so the row's read once: selected and then
+    focused by hand, Windows reported it twice (#933)."""
+    select(frame, "Quiet one")
+    told = []
+    box = frame.session_list
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
+    monkeypatch.setattr(box, "HitTest", lambda _point: 0)
+    monkeypatch.setattr(box, "SetFocus", lambda: told.append(frame.session_rows.focused_key))
+    chosen = []
+    monkeypatch.setattr(box, "GetPopupMenuSelectionFromUser", lambda _menu, _at: (
+        chosen.append(frame.session_rows.command_key()), wx.ID_NONE)[1])
+    event = wx.ContextMenuEvent(wx.wxEVT_CONTEXT_MENU, box.GetId(), wx.Point(5, 5))
+    frame._on_session_menu(event)
+    first = frame._list_keys[0]
+    assert told == [first] and chosen == [first]
+
+
 def test_express_waits_while_a_menu_is_open(frame, env, monkeypatch):
     """#826 for Express, not on the list control yet: a refresh while a menu
     is open writes the session list but leaves Express until every menu has

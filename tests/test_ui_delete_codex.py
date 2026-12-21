@@ -196,11 +196,10 @@ def test_completion_preserves_other_selection_or_refocuses_unloaded_chat(
     info, work = chat
     other = frame._snapshot.sessions[0]
     from thechatplace.list_model import Row
-    # Focus elsewhere (the loaded chat's messages) from the start. With the
-    # list focused, the control holds the row you're on with its old text
-    # and writes it at the next update after the list loses the focus; on
-    # Windows, writing the selected row selects it again. That write, not
-    # the deletion, was the second selection this test saw on Windows CI.
+    # Focus elsewhere (the loaded chat's messages) from the start, as this
+    # deletion has it: with the list focused, the control would hold your
+    # row's new text and write it during the deletion, a write that isn't the
+    # deletion's (tests/test_list_control.py has what that tells).
     monkeypatch.setattr(wx.Window, 'FindFocus', staticmethod(lambda: frame.chat_list))
     frame.session_rows.update([Row(info.key, 'Deleted chat'), Row(other.key, 'Other chat')])
     assert frame.session_rows.held is None
@@ -241,9 +240,36 @@ def test_completion_preserves_other_selection_or_refocuses_unloaded_chat(
     work[0][1]({}, False)
     assert frame._list_keys == [other.key]
     assert frame.session_list.GetSelection() == 0
-    assert reselected == ([] if after_delete == [0] else [0])
+    # On Linux GTK's cursor selects it, before wx has to.
+    assert reselected == ([] if after_delete == [0] or wx.Platform == "__WXGTK__" else [0])
     assert frame._open is (None if loaded else other)
     assert focus_rows == ([ [other.key] ] if loaded else [])
+
+
+def test_shift_delete_from_the_session_list_leaves_you_on_the_row_in_its_place(
+        frame, env, chat, monkeypatch):
+    """The list focused throughout: Shift+Delete on its row, and when the
+    chat has gone you're on its neighbour, selected once, with no SetFocus
+    on a list that has the focus."""
+    from thechatplace.list_model import Row
+    from test_ui_hidden import _key
+    info, work = chat
+    other = frame._snapshot.sessions[0]
+    monkeypatch.setattr(wx.Window, 'FindFocus', staticmethod(lambda: frame.session_list))
+    frame.session_rows.update([Row(info.key, 'Deleted chat'), Row(other.key, 'Other chat')])
+    frame.session_list.SetSelection(0)
+    monkeypatch.setattr(frame, 'refresh_sessions', lambda *a, **k: None)
+    _key(frame, monkeypatch, frame.session_list, wx.WXK_DELETE, shift=True)
+    assert len(work) == 1
+    focused, selected = [], []
+    monkeypatch.setattr(frame.session_list, 'SetFocus', lambda: focused.append(True))
+    select_now = frame.session_list.SetSelection
+    monkeypatch.setattr(frame.session_list, 'SetSelection',
+                        lambda row: (selected.append(row), select_now(row)))
+    work[0][1]({}, False)
+    assert frame._list_keys == [other.key] and frame.session_rows.focused_key == other.key
+    assert focused == [] and selected in ([0], [])  # [] where the platform moved it
+    assert frame.session_rows.held is None
 
 
 def test_send_during_deletion_preserves_reply_box(frame, env, chat):

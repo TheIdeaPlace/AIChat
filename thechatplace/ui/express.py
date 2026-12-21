@@ -410,7 +410,9 @@ class ExpressView:
                 target = self.chat_list
         if target is self.chat_list:
             show_loading()
-        if wx.Window.FindFocus() is not target:
+        if target is self.session_list:
+            self.session_rows.focus()  # on the row chosen above, read once (#876)
+        elif wx.Window.FindFocus() is not target:
             target.SetFocus()
         if target is not self.chat_list:
             show_loading()

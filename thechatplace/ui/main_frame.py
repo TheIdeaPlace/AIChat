@@ -969,9 +969,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # it unless it should be heard (_write_session_rows), and a menu's
         # command acting on the chat you were on as it opened (#826). Named
         # by its label; what the filter shows is its description (#548).
-        # Enter is left to the window's keys (on_open_session), as before.
+        # A double click, or a screen reader's default action on a row, opens
+        # that row; Enter is left to the window's keys (_on_char_hook).
         self.session_rows = AccessibleList(
-            root, ListState("Session list", empty_text="No sessions"), Policy(menus=True))
+            root, ListState("Session list", empty_text="No sessions"), Policy(menus=True),
+            on_activate=self._open_row, takes_enter=False)
         #: The list box itself.
         self.session_list = self.session_rows.window
         # A list box's best width is its longest row, and the sizer won't go
@@ -981,7 +983,6 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # lists share the width by proportion instead.
         self.session_list.SetMinSize(dip(self, LIST_MIN_WIDTH))
         left.Add(self.session_list, 1, wx.EXPAND | wx.ALL, 8)
-        self.session_list.Bind(wx.EVT_LISTBOX_DCLICK, self.on_open_session)
         self.session_list.Bind(wx.EVT_SET_FOCUS, self._express_session_list_focused)
         self.session_list.Bind(wx.EVT_CONTEXT_MENU, self._on_session_menu)
         set_voiceover_menu(self.session_list, self._on_session_menu)
@@ -1360,19 +1361,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
 
     def _select_session_row(self, key: Optional[str]) -> None:
         """The session list on ``key``'s row, if it has one and isn't on it
-        already: one focus report if the list has the focus, none if it's on
-        the row already (#822)."""
+        already: read once if the list has the focus, and not at all if it
+        doesn't or is on the row already (#822)."""
         if key is not None and key != self.session_rows.focused_key and (
                 self.session_rows.index_of(key) is not None):
             self.session_rows.update(self.session_rows.rows, Landing.on(key))
-
-    def _remove_session_row(self, key: str) -> None:
-        """Row ``key`` out of the session list now, not at the next read: you
-        stay on your row, or if it was yours, on the one that takes its place
-        (the next, else the one before), read once (#822, #634)."""
-        rows = self.session_rows.rows
-        if any(row.key == key for row in rows):
-            self.session_rows.update([row for row in rows if row.key != key])
 
     def _current_info(self, key: str) -> Optional[SessionInfo]:
         for info in self._snapshot.sessions:
@@ -1703,10 +1696,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         row under the reader. The proper order comes back on F5, on returning
         from a session, or on a refresh while the list doesn't have focus.
 
-        The row you're on, changed only in its clock (its age, when it
-        started) or in a new last message while its chat is working (#146),
-        is quiet: its text is left as it was while it's yours, the list
-        focused or not, so it isn't read again, and Claude can write several
+        Every row's text is given as it is now; when the row you're on is
+        written, and what's told of it, is the control's. This says only
+        whether its change should be heard while you're in the list. Changed
+        only in its clock (its age, when it started) or in a new last message
+        while its chat is working (#146), it isn't: Claude can write several
         messages a turn. A change of
         status is heard (announced, once), bringing the last message with it;
         so is a new last message in a chat that isn't working (its turn ended
@@ -1731,11 +1725,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             keys += [s.key for s in sessions if s.key not in set(listed)]
         else:
             keys = [s.key for s in sessions]
-        here = self._session_row_key()
+        # Away from the list nothing is told, and what's written is what
+        # you'll hear as you come back.
+        here = self._session_row_key() if self.session_rows.has_focus() else None
         announce = set()
         written: Dict[str, Tuple[str, str]] = {}
-        #: The quiet row's text as last given, kept as it is.
-        kept: Dict[str, str] = {}
         for key in keys:
             now_basis = basis(by_key[key])
             before = self._row_basis.get(key)
@@ -1743,16 +1737,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                     before[0] == now_basis[0]
                     and (before[1] == now_basis[1] or by_key[key].state == WORKING)):
                 # Quiet: what it was last heard from is kept, so its turn
-                # ending brings the new last message with it. So is its text,
-                # whether or not the list has the focus: given new text, the
-                # list control writes your row once you leave the list or on
-                # the next refresh after, and on Windows rewriting the selected
-                # row selects it again, a focus report from a list without the
-                # focus. NVDA then read the focused message twice as Enter
-                # opened a chat whose age had just ticked (#876's NVDA run).
-                given = self.session_rows.row(key)
-                if given is not None:
-                    kept[key] = given.text
+                # ending brings the new last message with it.
                 written[key] = before
                 continue
             if key == here:
@@ -1760,7 +1745,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             written[key] = now_basis
         self._row_basis = written
         self.session_rows.update(
-            [Row(key, kept.get(key) or by_key[key].list_line(now, fields)) for key in keys],
+            [Row(key, by_key[key].list_line(now, fields)) for key in keys],
             announce=announce)
         self._sync_no_session_line()  # the first, empty, list lands here too
 
@@ -2092,19 +2077,23 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             # The list control keeps you on your row, Windows' caret too, when
             # a row goes above it (#822), and keeps the selection on GTK and a
             # Mac (#634); if it was yours, its neighbour moves into its place.
-            self._remove_session_row(info.key)
+            self.session_rows.remove(info.key)
             # Emptied by your own Hide or Delete: no focus event here (#649). What the command
             # says ("Hid ...") is the announcement, and in the test VM NVDA dropped the event's
             # "No sessions" behind it anyway; NVDA+Tab reads "No sessions" either way.
         if refocus:
             # Its messages and reply box are gone: don't leave focus on them.
-            self.session_rows.focus()
+            self.session_rows.focus()  # after the row went, so the neighbour's read, once
         self.refresh_sessions()
 
     # ----------------------------------------------------------- session view
 
     def on_open_session(self, _event=None):
-        key = self.session_rows.command_key()
+        self._open_row(self.session_rows.command_key())
+
+    def _open_row(self, key: Optional[str]):
+        """The session list's row ``key`` opened: Enter, a double click, a
+        screen reader's default action, or Load Session."""
         if key == EXPRESS_KEY:
             self.open_express()  # #737
             return
@@ -2323,7 +2312,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
     def focus_sessions(self, key: Optional[str] = None):
         """Back to the sessions list, still on the same session, or on
         ``key``'s row if the list has it: the focus and the row moved in the
-        order that has the row read once (the list control's ``focus_on``,
+        way that has the row read once (the list control's ``focus_on``,
         #876, #933)."""
         self._save_draft()
         self.session_rows.focus_on(key)
@@ -4258,10 +4247,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             # takes focus, so do both first, or the menu and its command
             # would mean the loaded session or the old highlight.
             row = self.session_list.HitTest(self.session_list.ScreenToClient(position))
-            if row == wx.NOT_FOUND:
+            if not 0 <= row < len(self._list_keys):
                 return
-            self.session_list.SetSelection(row)
-        self.session_list.SetFocus()
+            self.session_rows.focus_on(self._list_keys[row])
+        else:
+            self.session_rows.focus()
         menu, actions = self._session_menu()
         if not actions:
             menu.Destroy()
@@ -4280,7 +4270,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         try:
             handler = actions.get(chosen)
             if handler is not None:
-                self.session_list.SetFocus()
+                self.session_rows.focus()
                 handler()
         finally:
             self._release_lists_after_menu()
@@ -11301,7 +11291,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         (#830), or Express's row when Express is open; on the row you were on
         if the list doesn't have the open chat's (no chat is open, or the view
         or filter leaves it out). Read once: the list control moves the focus
-        and the row in the order its platform needs (``focus_on``, #876). It
+        and the row together (``focus_on``, #876). It
         replaces #933's wait of 150 ms between selecting the row and focusing
         the list, which rested on timing (dev-notes/main-window-access-keys.md,
         section 7)."""

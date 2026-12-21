@@ -151,7 +151,7 @@ class SessionToolsHost:
             self._describe_before_removing(info.key)
             # You stay on your row; if it was this one, on the row that takes
             # its place (the list control, #876).
-            self._remove_session_row(info.key)
+            self.session_rows.remove(info.key)
             self._announce_if_list_emptied()  # it took the last one, under you (#649)
         self.refresh_sessions()
         self._status(f"Hid {info.title}, archived by a session tool. Session, Bring Back "

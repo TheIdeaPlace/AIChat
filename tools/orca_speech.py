@@ -1005,6 +1005,27 @@ STEPS = [
     Step("Left, in the draft, before the z", ["Left"], expect=["z"]),
     Step("the draft cleared", ["ctrl+a", "Delete"], expect=[], reply_is=""),
     Step("Escape, the session list", ["Escape"], expect=["Session list", "Visual probe"]),
+    # With a chat open, from another chat's row: that row again, once, never
+    # the open chat's on the way (the list control, #876). Loaded is said for
+    # the open chat, so what's refused is the rest of its row.
+    Step("Down, another chat's row, a chat open", ["Home", "Down"],
+         expect=["Fix the flaky upload test"]),
+    Step("Ctrl+4, Express, a chat open", ["ctrl+4"], expect=["Messages in Express"],
+         doubles_ok="#938"),
+    Step("Ctrl+4, back to that row, a chat open", ["ctrl+4"],
+         expect=["Fix the flaky upload test"], expect_dbus=["Loaded Visual probe"],
+         refuse=["Chat Place session", "Messages in", "Loading messages"],
+         once=["Fix the flaky upload test"]),
+    # A turn starting and ending while you're in the reply box: the session
+    # list's selected row changes under no focus, and isn't read.
+    Step("End, the open chat's row", ["End"], expect=["Visual probe"]),
+    Step("Ctrl+3, the reply box for a turn", ["ctrl+3"], expect=["Your message"]),
+    Step("a turn starts", [], trigger="turn-starts", after_trigger=True,
+         refuse=["Chat Place session", "Session list"]),
+    Step("a turn ends, you're in the reply box", ["k"], trigger="turn-ends", after_trigger=True,
+         refuse=["Chat Place session", "Session list"], reply_is="k"),
+    Step("the letter deleted", ["ctrl+a", "Delete"], reply_is=""),
+    Step("Escape, the session list again", ["Escape"], expect=["Session list", "Visual probe"]),
     Step("Express off", [], trigger="express-off", after_trigger=True,
          expect_dbus=["Express is off"]),
     # Copilot's Auto (#426), last, as the Copilot chat replaces the session
@@ -1438,6 +1459,24 @@ def refresh(frame) -> None:
                   timeout=10)
 
 
+def turn(frame, running: bool) -> None:
+    """The open chat's turn started or over, as the session list's next read
+    finds it: its status only, with nothing said for the turn itself, so
+    anything a step hears is the list's."""
+    import fake_env
+    before = list(frame.session_list.GetStrings())
+    session = frame._open_claude_id()
+    if running:
+        frame._runners[session] = fake_env.FakeRunner([], "", "", None)
+    else:
+        frame._runners.pop(session, None)
+    frame.refresh_sessions()
+    fake_env.pump(lambda: not frame._snapshot_busy and frame._pending_refresh is None,
+                  timeout=10)
+    if list(frame.session_list.GetStrings()) == before:
+        raise RuntimeError("the turn didn't change the session list's rows")
+
+
 def usage_credits(frame) -> None:
     """"Use usage credits?" (#722), asked as Send asks it, through the app's
     own ``_ask_overage``, then its answer said ("credits", "model" or
@@ -1536,6 +1575,8 @@ TRIGGERS = {
     "copilot": copilot_chat,
     "copilot-asks": lambda frame, env: env.pop("copilot_asks")(),
     "refresh": lambda frame, env: refresh(frame),
+    "turn-starts": lambda frame, env: turn(frame, True),
+    "turn-ends": lambda frame, env: turn(frame, False),
     "express-on": lambda frame, env: express(frame, True),
     "express-off": lambda frame, env: express(frame, False),
 }
