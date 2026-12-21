@@ -179,6 +179,39 @@ def test_voiceover_follows_the_focus_on_each_surface(name, active, tmp_path, mon
     _check(name, found[0])
 
 
+def test_sound_tutorial_opens_with_voiceover_on_its_events(active, tmp_path, monkeypatch):
+    # Help, Sound Tutorial, shown for real: nothing in it gives the focus out
+    # before it's shown (#951), so showing it must put the focus, and
+    # VoiceOver, on its list of events, the first control.
+    from thechatplace.ui import mac_a11y
+    from thechatplace.ui.sounds_dialog import SoundTutorialDialog
+    env = ui_probe.build_world(tmp_path, monkeypatch.setattr, formatted_view=False)
+    frame = ui_probe.build_frame(env)
+    seen = {}
+
+    def look():
+        dialogs = [w for w in wx.GetTopLevelWindows() if isinstance(w, SoundTutorialDialog)]
+        if not dialogs:
+            wx.CallLater(100, look)
+            return
+        dialog = dialogs[0]
+        try:  # whatever happens, the modal loop ends, or the test would hang
+            fake_env.pump(lambda: wx.Window.FindFocus() is dialog.events, timeout=2)
+            seen["focus"] = wx.Window.FindFocus() is dialog.events
+            seen["element"] = _landed(None)
+        finally:
+            dialog.EndModal(wx.ID_CANCEL)
+    try:
+        _activate(frame)
+        wx.CallLater(300, look)
+        frame.on_sound_tutorial()
+        assert seen.get("focus"), "the tutorial didn't open with the focus on its events"
+        assert _problem(seen["element"]) is None, seen["element"]
+        assert seen["element"]["role"] != "AXButton", seen["element"]
+    finally:
+        ui_probe.close_frame(frame)
+
+
 def test_a_key_that_isnt_held_down_isnt_repeating(active):
     # The real call (#824). No key is down here, so Go to Express would act.
     from thechatplace.ui import mac_a11y
