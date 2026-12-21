@@ -664,12 +664,11 @@ class SoundTutorialDialog(wx.Dialog):
         self.events.Bind(wx.EVT_LISTBOX_DCLICK, lambda e: self.play())
         self.Bind(wx.EVT_CHAR_HOOK, self._on_char_hook)
         self.Bind(wx.EVT_WINDOW_DESTROY, self._on_destroy)
-        from . import _diag951
-        _diag951.say("tutorial init: SetSelection | " + _diag951.focus_now())
         self.events.SetSelection(0)
-        _diag951.say("tutorial init: SetFocus | " + _diag951.focus_now())
-        self.events.SetFocus()
-        _diag951.say("tutorial init: after SetFocus | " + _diag951.focus_now())
+        # No SetFocus here: the list is the dialog's first control, so showing the dialog gives
+        # it the focus. Given it while the dialog was still hidden, Windows reported focus on the
+        # list and its row then, and again as the dialog was shown, and NVDA sometimes said the
+        # first event twice (#951).
 
     def _on_destroy(self, event):
         if event.GetEventObject() is self:
