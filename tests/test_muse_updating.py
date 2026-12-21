@@ -1,0 +1,60 @@
+"""Muse Code updating itself while the app runs (#701, second review): the
+process that runs chats is the new build when it next starts, as history's is.
+Synthetic programs only: nothing is run."""
+import pytest
+
+pytest.importorskip("wx")
+
+from thechatplace import platform_paths  # noqa: E402
+from thechatplace.speech import SpeechSettings  # noqa: E402
+
+
+def _installed(folder, version):
+    (folder / f"muse-bin-{version}.exe").write_bytes(b"MZ synthetic")
+    (folder / ".muse-version").write_text(version, encoding="utf-8")
+    return str(folder / f"muse-bin-{version}.exe")
+
+
+def test_a_chat_process_started_after_muse_code_updates_runs_the_new_one(tmp_path, monkeypatch):
+    """Muse Code updates itself while the app runs, and can remove the old
+    program. The next chat process is the new one, as history's is."""
+    from thechatplace.providers import muse_connection
+    from thechatplace.ui import main_frame
+    launcher = tmp_path / "muse.cmd"
+    launcher.write_text("@echo off", encoding="utf-8")
+    old = _installed(tmp_path, "1.4.28-R1.1")
+    real = platform_paths.find_muse
+    monkeypatch.setattr(platform_paths, "find_muse", lambda: real(
+        which=lambda name: str(launcher), native_candidates=[]))
+    started = []
+    monkeypatch.setattr(platform_paths, "_verify_muse_history_executable",
+                        lambda exe: started.append(exe))
+
+    class Host:
+        closed = False
+
+        def initialize(self):
+            pass
+
+        def request(self, method, params, *, limit=None):
+            return {"data": []}
+
+        def close(self):
+            self.closed = True
+    monkeypatch.setattr(platform_paths, "start_muse_server", lambda exe=None, env=None: Host())
+    monkeypatch.setattr(muse_connection, "ExecutionConnection",
+                        lambda exe, initialize=True, start=None: start(exe))
+    provider = main_frame._muse_provider(SpeechSettings(muse_enabled=True), lambda: None)
+    execution = provider._execution
+    try:
+        execution.request("skill/list", {})
+        assert started == [old]
+        new = _installed(tmp_path, "1.5.0-R2.1")
+        execution.request("skill/list", {})
+        assert started == [old]  # the one running goes on, turns and all
+        (tmp_path / "muse-bin-1.4.28-R1.1.exe").unlink()
+        execution._connection.close()  # it ended
+        execution.request("skill/list", {})
+        assert started == [old, new]
+    finally:
+        provider.close()

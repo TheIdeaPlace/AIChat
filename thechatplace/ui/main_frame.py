@@ -196,6 +196,30 @@ def _dollars(amount: float) -> str:
 # Scheduled backups (#437): how often to look whether one is due, and how
 # long after starting to look first (after the first list and sign-in checks).
 BACKUP_CHECK_MS = 10 * 60 * 1000
+def _muse_provider(speech, store):
+    """Muse Code's provider, or None while its preview is off or it isn't
+    installed. A preview, off until turned on in Settings, as Copilot's is:
+    off, nothing of Muse Code's is looked for, started or read (#701).
+
+    History and execution stay on separate lazy hosts: neither starts Muse
+    or requests authentication until first use. Git's OpenSSL choice goes to
+    the chats' Muse process (not history's). It's taken now, so a change
+    counts from the next start, as Settings says. The program found here
+    isn't kept: Muse Code updates itself while the app runs and can remove
+    the old one, so each host looks for it as it starts, and both run the
+    same build. ``store()``: the app's own chats, where each Muse Code chat's
+    options are kept."""
+    if not speech.muse_enabled or not platform_paths.find_muse().path:
+        return None
+    from ..providers.muse import MuseProvider
+    from ..providers.muse_connection import ManagedMuseExecution
+    muse = MuseProvider(execution=ManagedMuseExecution(git_openssl=speech.muse_git_openssl))
+    muse.set_owned_persistence(lambda record: store().update(
+        record.cli_session_id, provider="muse",
+        provider_options=dict(record.provider_options)))
+    return muse
+
+
 def _muse_preview_off(platform=None) -> str:
     """Said where Muse Code would be, while its preview is off (#701), with
     the tab it's on (#939) and their keys. A Mac has no access keys, and
@@ -433,24 +457,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 # opened; only chats this app owns can be sent to (#352).
                 providers.append(CopilotProvider(execution=True,
                     on_update=lambda state: wx.CallAfter(self._on_owned_update, "copilot", state)))
-            # A preview, off until turned on in Settings, as Copilot's is:
-            # off, nothing of Muse Code's is looked for, started or read (#701).
-            muse_exe = platform_paths.find_muse().path if self.speech.muse_enabled else None
-            if muse_exe:
-                from ..providers.muse import MuseProvider
-                from ..providers.muse_connection import ManagedMuseExecution
-                # History and execution stay on separate lazy hosts: neither
-                # starts Muse or requests authentication until first use.
-                # Git's OpenSSL choice goes to the chats' Muse process (not
-                # history's). It's taken now, so a change counts from the next
-                # start, as Settings says; Settings' restart message compares
-                # with what the process has.
+            muse = _muse_provider(self.speech, lambda: self.store)
+            if muse is not None:
+                # What the chats' process has, for Settings' restart message.
                 self._muse_git_started = self.speech.muse_git_openssl
-                muse = MuseProvider(execution=ManagedMuseExecution(
-                    muse_exe, git_openssl=self.speech.muse_git_openssl))
-                muse.set_owned_persistence(lambda record: self.store.update(
-                    record.cli_session_id, provider="muse",
-                    provider_options=dict(record.provider_options)))
                 providers.append(muse)
             sessions = SessionController(providers)
         self.sessions = sessions
