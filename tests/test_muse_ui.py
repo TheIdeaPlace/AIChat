@@ -737,6 +737,33 @@ def test_new_muse_chat_with_muse_defaults_sets_nothing_after_start(frame, monkey
     assert calls == [{}]
 
 
+def test_new_muse_chat_on_a_blocked_build_keeps_the_message_and_says_why(frame, monkeypatch):
+    """Kelly's third point (#701): no chat is saved, the first message is kept
+    and said where, and the block is said in its own words."""
+    from thechatplace.codex_diagnostics import safe_reason
+    from thechatplace.providers.muse_connection import MuseBlockedBuild
+    refusal = MuseBlockedBuild("1.5.9", "it loses chats.")
+
+    def work(action, done):
+        try:
+            done(action(), False)
+        except Exception as exc:  # as _codex_work passes a refusal on
+            done(safe_reason(exc), True)
+
+    def create(provider, folder, title, **options):
+        raise refusal
+    monkeypatch.setattr(frame, "_codex_work", work)
+    monkeypatch.setattr(frame.sessions, "create_owned", create)
+    monkeypatch.setattr(frame, "open_session", lambda info: pytest.fail("no chat to open"))
+    said = []
+    monkeypatch.setattr(frame, "_feedback", said.append)
+    before = [s.cli_session_id for s in frame.store.all(provider="muse")]
+    frame._create_muse_owned("C:\\work", "Synthetic blocked", "First message")
+    assert said[-1].startswith("No Muse Code chat was started. Your first message is ")
+    assert said[-1].endswith(str(refusal))
+    assert [s.cli_session_id for s in frame.store.all(provider="muse")] == before
+
+
 def _muse_member(frame, monkeypatch):
     """A Muse Code chat started here, with the agent conversation's hooks
     recorded (#701)."""

@@ -21,7 +21,7 @@ from test_muse_aside import host  # noqa: F401 - fixture
 from test_muse_execution import owned  # noqa: F401 - fixture
 from thechatplace.providers import muse_connection
 from thechatplace.providers.muse_connection import (
-    ExecutionConnection, HistoryConnection, ManagedMuseConnection,
+    ExecutionConnection, HistoryConnection, ManagedMuseConnection, ManagedMuseExecution,
     MuseRequestNotSent, MuseUnsupportedBuild, SCHEMA_FINGERPRINT, EXPERIMENTAL_FINGERPRINT,
 )
 
@@ -219,3 +219,46 @@ def test_discovery_says_a_build_is_blocked_rather_than_unchecked(verified):
     # An update of either lifts it: Muse Code's past it, or the app's list.
     assert notice.endswith("until Muse Code updates past it or The Chat Place is updated "
                            "(Help, Check for Updates).")
+
+
+def _managed(host):
+    """Muse Code's execution process as the app runs it: started by the first
+    request, its handshake read before that request is checked."""
+    return ManagedMuseExecution("fake", factory=lambda exe: ExecutionConnection(
+        exe, initialize=False, start=lambda ignored: host))
+
+
+def test_the_first_request_to_a_new_host_is_checked_against_the_block_list(blocked):
+    """Not let through as the version isn't known yet: the handshake comes
+    first, so a chat isn't made by a host that was only just started."""
+    managed = _managed(blocked)
+    try:
+        with pytest.raises(muse_connection.MuseBlockedBuild):
+            managed.request("session/start", {"workspaceRoot": "C:\\synthetic"})
+    finally:
+        managed.close()
+    assert "session/start" not in sent(blocked)
+
+
+def test_new_session_on_a_blocked_build_makes_no_chat_in_muse_code(blocked):
+    """Kelly's third point: New Session made a Muse Code chat with no turns,
+    then refused its message. On a blocked build the chat is refused before
+    Muse Code makes it."""
+    from test_muse_execution import LABELS, REVIEWERS
+    from thechatplace.providers.muse import MuseOwnedChats
+
+    def answer(message):
+        if message["method"] == "permissionProfile/list":
+            return {"profiles": [{"profileId": p, "label": LABELS[p], "reviewerAuthority": REVIEWERS[p],
+                                  "available": True} for p in REVIEWERS]}
+        return {"ok": True}
+    blocked.answer = answer
+    chats = MuseOwnedChats(_managed(blocked))
+    chats.set_persistence(lambda record: None)
+    try:
+        with pytest.raises(muse_connection.MuseBlockedBuild) as refused:
+            chats.create("C:\\synthetic", "Synthetic chat")
+    finally:
+        chats.execution.close()
+    assert "session/start" not in sent(blocked)
+    assert str(refused.value).startswith("Muse Code 1.5.9 is known not to work")
