@@ -755,3 +755,43 @@ def test_a_move_far_back_is_found_past_the_short_read(tmp_path):
     assert path.stat().st_size > 64 * 1024
     assert t.latest_relocation(path) == str(moved)
     assert t.latest_relocation(path, tails=(1024,)) == ""  # past what's read: not guessed
+
+
+# -- what Claude Code saved a chat as having cost (#960) -------------------------------------
+
+
+def _cost_line(total, tokens=100, model="claude-opus-5-5", **extra):
+    return json.dumps({"type": "cost-state", "sessionId": "s", "totalCostUSD": total,
+                       "modelUsage": {model: {"inputTokens": tokens, "outputTokens": 1,
+                                              "cacheReadInputTokens": 2,
+                                              "cacheCreationInputTokens": 3,
+                                              "thinkingTokens": 50, "costUSD": total}},
+                       **extra})
+
+
+def test_saved_cost_is_the_newest_one_however_far_back(tmp_path):
+    path = tmp_path / "c.jsonl"
+    filler = json.dumps({"type": "user", "message": {"content": "x" * 300}})
+    path.write_text("\n".join([_cost_line(22.36), filler, _cost_line(122.69, 700)]
+                              + [filler] * 40) + "\n", encoding="utf-8")
+    for block in (7, 64, 1000, 1024 * 1024):       # lines cut anywhere by a block's edge
+        assert t.saved_cost(path, block) == (122.69, {"claude-opus-5-5": 122.69}, 706)
+
+
+def test_saved_cost_ignores_text_about_one_and_damaged_ones(tmp_path):
+    path = tmp_path / "c.jsonl"
+    quoted = json.dumps({"type": "user", "message": {"content": _cost_line(9.0)}})
+    named = json.dumps({"type": "other", "name": "cost-state", "totalCostUSD": 8.0})
+    bad = [_cost_line(x) for x in (-1, None, True, "5", float("nan"), float("inf"))]
+    path.write_text("\n".join([_cost_line(1.5), quoted, named, *bad, _cost_line(7.0)[:60]]),
+                    encoding="utf-8")
+    assert t.saved_cost(path)[0] == 1.5
+
+
+def test_saved_cost_with_nothing_to_read_is_none(tmp_path):
+    path = tmp_path / "c.jsonl"
+    assert t.saved_cost(path) is None
+    path.write_text("", encoding="utf-8")
+    assert t.saved_cost(path) is None
+    path.write_text('{"type": "cost-state", "totalCostUSD": 2, "modelUsage": []}\n', encoding="utf-8")
+    assert t.saved_cost(path) == (2.0, {}, None)     # a cost, but no tokens to match by

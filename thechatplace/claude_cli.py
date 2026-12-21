@@ -1731,12 +1731,28 @@ def _resumed_of(command: List[str]) -> str:
         return ""
 
 
-def cost_tracker_for(command: List[str], baselines=None, cap: Optional[float] = None):
+def _saved_cost_of(cwd: str, session_id: str):
+    """What Claude Code last saved ``session_id`` as having cost, which is
+    what resuming or forking it restores (a spend_ledger.Baseline, #960),
+    or None if its transcript doesn't say."""
+    from .spend_ledger import Baseline
+    from .transcript import saved_cost
+    try:
+        path = platform_paths.transcript_path(cwd, session_id)
+        found = saved_cost(path) if path is not None else None
+    except Exception:  # noqa: BLE001 - not known: the app's own record is used
+        found = None
+    return Baseline(*found) if found is not None else None
+
+
+def cost_tracker_for(command: List[str], baselines=None, cap: Optional[float] = None,
+                     cwd: str = ""):
     """A CostTracker for one process (#658; spend_ledger, "What a result
     cost"): a new chat starts from nothing; one that resumes or forks starts
     from the baselines ``baselines`` (a SpendLedger) has for the chat it
     restores (the latest and the clean one, #663), or from "not known"
-    without them. ``cap``: the reservation."""
+    without them. What Claude Code saved in that chat's transcript, found
+    from ``cwd``, comes before both (#960). ``cap``: the reservation."""
     from .spend_ledger import CostTracker
     source = _resumed_of(command)
     if not source:
@@ -1747,11 +1763,18 @@ def cost_tracker_for(command: List[str], baselines=None, cap: Optional[float] = 
             found = baselines.baselines(source)
         except Exception:  # noqa: BLE001 - not known: counted up to the cap
             found = None
+    # Only a turn that spends needs it: a subscription turn (no cap) doesn't
+    # read a long chat's transcript for a figure it never uses.
+    saved = _saved_cost_of(cwd, source) if cap is not None else None
+
+    def reread():
+        return _saved_cost_of(cwd, source)
     if found is None:
-        return CostTracker(start=None, cap=cap, resumed=True)
+        return CostTracker(start=None, cap=cap, resumed=True, saved=saved, reread=reread)
     latest, clean = found
     return CostTracker(start=latest.total, start_models=latest.models,
-                       start_tokens=latest.tokens, clean=clean, cap=cap, resumed=True)
+                       start_tokens=latest.tokens, clean=clean, cap=cap, resumed=True,
+                       saved=saved, reread=reread)
 
 
 def build_key_test_command(executable: str) -> List[str]:
@@ -2999,10 +3022,11 @@ class TurnRunner:
 
     def _note_clean_end(self, process) -> None:
         """The process ended cleanly (stdin closed, exit code 0, never
-        killed): Claude Code saved the chat's cost as its last result said,
-        so that's the chat's clean baseline (#663; spend_ledger, "Which
-        baseline was restored"). A stopped or killed process saved nothing,
-        and leaves the clean one as it was."""
+        killed): Claude Code saved the chat's cost, taken to be what its
+        last result said, so that's the chat's clean baseline (#663;
+        spend_ledger, "Which baseline was restored"). Any other end leaves
+        the clean one as it was, though Claude Code may have saved a cost
+        then too, which is why what it saved is read first (#960)."""
         if (self._last_reported is None or self._killed or process is None
                 or process.returncode != 0 or self.baselines is None):
             return
@@ -3010,6 +3034,22 @@ class TurnRunner:
             self.baselines.set_baseline(*self._last_reported, clean=True)
         except Exception:  # noqa: BLE001 - a lost baseline is counted from the latest
             pass
+
+    def _settle_unreported(self) -> None:
+        """An API turn's process is over: settle what it spent after its
+        last result, which only the cost it saved in the chat has (#960)."""
+        if (self.billing != ROUTE_API or self.reservation is None
+                or "--no-session-persistence" in self.command):
+            return
+        chat = self.parser.session_id or _session_of(self.command)
+        try:
+            added, by_model = self.costs.finish(_saved_cost_of(self.cwd, chat))
+            if added:
+                self.ledger.settle(self.reservation, added, by_model)
+            if self.costs.incomplete:
+                self._cost_lost = True
+        except Exception:  # noqa: BLE001 - not known, so the reservation stays held
+            self._cost_lost = True
 
     @property
     def cost_complete(self) -> bool:
@@ -3082,7 +3122,8 @@ class TurnRunner:
             # include the cost state it restores (#658).
             self.costs = cost_tracker_for(
                 self.command, self.baselines,
-                self.reservation.amount if self.reservation is not None else None)
+                self.reservation.amount if self.reservation is not None else None,
+                self.cwd)
             if self.suggestions:
                 command += list(SUGGESTION_FLAGS)
             elif self.billing == ROUTE_API:
@@ -3794,6 +3835,7 @@ class TurnRunner:
             process.wait()
             err_thread.join(timeout=2)
             self._note_clean_end(process)
+            self._settle_unreported()
             if (final is not None and not final.is_error and not said_while_waiting
                     and not self._cancelled and process.returncode
                     and self.background_tasks):
@@ -3858,6 +3900,9 @@ class TurnRunner:
                               is_error=True)
         except Exception as exc:  # noqa: BLE001
             final = TurnEvent("failed", text=f"Couldn't run claude: {exc}", is_error=True)
+            if self.messages_written:
+                # What it spent after its last result wasn't read (#960).
+                self._cost_lost = True
         finally:
             self._tree.close()
             # The process is over: its place for waits goes to another chat.
