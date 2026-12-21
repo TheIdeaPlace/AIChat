@@ -2166,10 +2166,12 @@ class MuseOwnedChats:
                     background = native_id in self._background
             with self._alone(record):
                 if self._in_flight.get(native_id) is not before:
-                    # A turn started (or ended) while the history was read:
-                    # what it is now, not what it was.
+                    # A turn started (or ended) meanwhile: what the chat is
+                    # and asks now, not what it was. A stopped turn's request
+                    # went with it, and would say the chat needs you (#701).
                     result = self._read(record)
                     state = self._reconcile(record, result)
+                    pending = self.pending_approvals(record)
                     background = background and state == "idle"
                 if background:
                     self._background.add(native_id)

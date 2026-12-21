@@ -11,7 +11,7 @@ from test_muse_execution import (NATIVE_ID, Execution, approval, question, recor
 from thechatplace.providers.base import Snapshot
 from thechatplace.providers.muse import MuseOwnedChats, MuseProvider
 from thechatplace.session_controller import SessionController
-from thechatplace.sessions import SORT_STATUS
+from thechatplace.sessions import IDLE, NEEDS_YOU, SORT_STATUS
 
 OTHER_ID = "019a84c2-a1f0-7e3b-9c1e-0000000000bb"
 
@@ -248,3 +248,66 @@ def test_a_check_during_a_send_in_the_same_chat_says_what_came_of_it(taken):
         poller.join(10)
     assert polled[0]["state"] == ("running" if taken else "idle")
     assert polled[0]["notice"] == ""
+
+
+class SlowAnswer(Execution):
+    """Lists the chat's requests, then takes a while to say so, once."""
+
+    def __init__(self):
+        super().__init__()
+        self.listed, self.release = threading.Event(), threading.Event()
+        self.slow = False
+
+    def request(self, method, params, *, limit=None):
+        result = super().request(method, params)
+        if self.slow and method == "approval/listPending":
+            self.slow = False
+            self.listed.set()
+            assert self.release.wait(10)
+        return result
+
+
+def _checked_across(change, approvals=(), questions=()):
+    """What a check says that listed these requests before ``change``."""
+    chats = MuseOwnedChats(SlowAnswer())
+    chats.set_persistence(lambda record: None)
+    own = record(chats)
+    chats.send(own, "Synthetic question")
+    host = chats.execution
+    host.approvals, host.questions, host.slow = list(approvals), list(questions), True
+    got = []
+    poller = threading.Thread(target=lambda: got.append(chats.poll(own)))
+    poller.start()
+    try:
+        assert host.listed.wait(5)
+        change(chats, own)
+    finally:
+        host.release.set()
+        poller.join(10)
+    return chats, own, got[0]
+
+
+@pytest.mark.parametrize("asked", [{"approvals": [approval()]}, {"questions": [question()]}],
+                         ids=["permission", "question"])
+def test_a_check_doesnt_report_a_request_that_went_with_a_stopped_turn(asked):
+    """Listed just before Stop, gone with the turn: the chat has stopped, so
+    it doesn't need you, for a few seconds or at all."""
+    def stopped(chats, own):
+        assert chats.stop(own) == "cancelling"
+        chats.execution.complete("cancelled")
+        chats.execution.approvals, chats.execution.questions = [], []
+    chats, own, update = _checked_across(stopped, **asked)
+    assert (update["state"], update["pending"], update["terminal"]) == ("idle", (), "cancelled")
+    assert chats.last_status(own) == IDLE
+
+
+def test_a_check_reports_a_request_that_came_with_a_turn_started_meanwhile():
+    """The other way round: nothing asked when it was listed, but the next
+    turn, sent before the check ended, is waiting for you now."""
+    def next_turn(chats, own):
+        chats.execution.complete()
+        chats.send(own, "Synthetic follow-up")
+        chats.execution.approvals = [approval()]
+    chats, own, update = _checked_across(next_turn)
+    assert update["state"] == "waiting" and len(update["pending"]) == 1
+    assert chats.last_status(own) == NEEDS_YOU
