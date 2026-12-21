@@ -316,6 +316,8 @@ def test_discovered_muse_row_opens_with_enter_from_provider_filter(frame, monkey
     # is here too, where you'd look for its chats (#701).
     ("unchecked", "Muse Code 1.5.9 hasn't been checked with this version of The Chat Place"),
     ("unchecked-filtered", "Muse Code 1.5.9 hasn't been checked with this version of The Chat Place"),
+    # A blocked build says so, and why, in the same place.
+    ("blocked", "Muse Code 1.5.9 is known not to work with The Chat Place: it loses chats."),
 ])
 def test_empty_muse_view_and_enter_explain_discovery_state(frame, monkeypatch, state, expected):
     from thechatplace.providers.base import Snapshot
@@ -342,6 +344,9 @@ def test_empty_muse_view_and_enter_explain_discovery_state(frame, monkeypatch, s
     if state.startswith("unchecked"):
         from thechatplace.providers.muse_connection import unverified_notice
         snapshot.provider_notices["muse"] = unverified_notice("1.5.9")
+    elif state == "blocked":
+        from thechatplace.providers.muse_connection import blocked_notice
+        snapshot.provider_notices["muse"] = blocked_notice("1.5.9", "it loses chats.")
     frame._apply_snapshot(snapshot, [], {}, False)
     feedback = []
     monkeypatch.setattr(frame, "_feedback", lambda text: feedback.append(text))

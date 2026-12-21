@@ -46,7 +46,7 @@ class Snapshot:
 
     pending_providers: Set[str] = field(default_factory=set)
     #: A warning a provider gives while it works, said once by the window:
-    #: a Muse Code build the app hasn't checked, read-only (#701).
+    #: a Muse Code build the app hasn't checked yet, or one it blocks (#701).
     provider_notices: Dict[str, str] = field(default_factory=dict)
 
     def fresh_states(self, previous=None) -> Dict[str, str]:

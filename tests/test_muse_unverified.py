@@ -1,13 +1,17 @@
-"""A Muse Code build the app hasn't checked (#701 review, point 7).
+"""A Muse Code build the app hasn't checked, and one it blocks (#701 review,
+point 7).
 
-Muse Code updates itself, and a build the app didn't know turned Muse Code
-off altogether, reading old chats included, until The Chat Place had a new
-release. Now an unknown build (an unknown pair of fingerprints on schema
-version 1) is read-only: its chats are read, Stop and answering requests
-still work, and anything that would start or change work is refused before
-it's sent, with a warning said once. A different schema version is still
-refused outright. compatibilityEpoch isn't used: 1.5.0 raised it from 0 to 1
-and still works. Synthetic host only.
+Muse Code updates itself, often. A build the app didn't know first turned
+Muse Code off altogether, then made its chats read-only, until The Chat Place
+had a new release: much of the time, for the preview. Now an unknown build (an
+unknown pair of fingerprints on schema version 1) works as a checked one does,
+with a warning said once, as Claude, Codex and Copilot do; what protects you
+(the billing check before each send, a refused send giving its text back,
+Stop and answers) doesn't depend on the version. Only a version known to be
+harmful (BLOCKED_BUILDS) refuses what would start or change work, before it's
+sent, saying why. A different schema version is still refused outright.
+compatibilityEpoch isn't used: 1.5.0 and 1.5.1 raised it and still work.
+Synthetic host only.
 """
 import pytest
 
@@ -17,11 +21,20 @@ from test_muse_aside import host  # noqa: F401 - fixture
 from test_muse_execution import owned  # noqa: F401 - fixture
 from thechatplace.providers import muse_connection
 from thechatplace.providers.muse_connection import (
-    ExecutionConnection, HistoryConnection, ManagedMuseConnection, MuseReadOnlyBuild,
+    ExecutionConnection, HistoryConnection, ManagedMuseConnection,
     MuseRequestNotSent, MuseUnsupportedBuild, SCHEMA_FINGERPRINT, EXPERIMENTAL_FINGERPRINT,
 )
 
 UNKNOWN = ("sha256:" + "1" * 64, "sha256:" + "2" * 64)
+#: What starts or changes work: refused on a blocked build, sent on any other.
+STARTS_OR_CHANGES_WORK = ("turn/start", "turn/steer", "session/start", "session/fork",
+                          "session/sideChat", "session/compact", "session/setModel",
+                          "session/setReasoningEffort", "session/setPermissionProfile",
+                          "session/setApprovalMode")
+STOP_ANSWERS_AND_READING = ("turn/cancel", "turn/interrupt", "approval/decide", "userInput/answer",
+                            "userInput/cancel", "session/read", "approval/listPending",
+                            "session/resume", "account/read", "task/stop")
+WHY = "it loses a chat's history when it's compacted (a made-up reason)."
 
 
 @pytest.fixture
@@ -42,19 +55,27 @@ def known(monkeypatch):
     return Host(lambda message: {"ok": True})
 
 
+@pytest.fixture
+def blocked(unknown, monkeypatch):
+    """Muse Code 1.5.9, now on the block list."""
+    monkeypatch.setattr(muse_connection, "BLOCKED_BUILDS", {"1.5.9": WHY})
+    return unknown
+
+
 def sent(host):
     return [message["method"] for message in host.messages]
 
 
-def test_an_unknown_build_opens_for_reading_and_says_it_isnt_checked(unknown):
+def test_an_unknown_build_opens_and_says_it_isnt_checked(unknown):
     with HistoryConnection("fake", start=lambda exe: unknown) as connection:
         assert connection.verified is False and connection.server_version == "1.5.9"
+        assert connection.blocked == ""
         assert connection.request("session/read", {"sessionId": "synthetic"}) == {"ok": True}
 
 
 def test_a_known_build_is_verified(known):
     with HistoryConnection("fake", start=lambda exe: known) as connection:
-        assert connection.verified is True
+        assert connection.verified is True and connection.blocked == ""
 
 
 def test_a_different_schema_version_is_still_refused(unknown, monkeypatch):
@@ -63,101 +84,133 @@ def test_a_different_schema_version_is_still_refused(unknown, monkeypatch):
         HistoryConnection("fake", start=lambda exe: unknown)
 
 
-@pytest.mark.parametrize("method", sorted(muse_connection.UNVERIFIED_REFUSED))
-def test_an_unknown_build_refuses_what_would_start_or_change_work(unknown, method):
-    with ExecutionConnection("fake", start=lambda exe: unknown) as connection:
-        with pytest.raises(MuseReadOnlyBuild) as refused:
-            connection.request(method, {"sessionId": "synthetic"})
-        assert method not in sent(unknown)  # refused before it was written
-        assert isinstance(refused.value, MuseRequestNotSent)
-        text = str(refused.value)
-        assert "Muse Code 1.5.9" in text and "read-only" in text
-        assert "Stop" in text and "Help, Check for Updates" in text
-
-
-def test_the_refused_list_covers_starting_and_changing_work():
-    assert {"turn/start", "turn/steer", "session/start", "session/fork", "session/sideChat",
-            "session/compact", "session/setModel", "session/setReasoningEffort",
-            "session/setPermissionProfile", "session/setApprovalMode"} <= muse_connection.UNVERIFIED_REFUSED
-
-
-@pytest.mark.parametrize("method", ["turn/cancel", "turn/interrupt", "approval/decide",
-                                    "userInput/answer", "userInput/cancel", "session/read",
-                                    "approval/listPending", "session/resume", "account/read",
-                                    "task/stop"])
-def test_stop_answers_and_reading_still_work_on_an_unknown_build(unknown, method):
+@pytest.mark.parametrize("method", STARTS_OR_CHANGES_WORK)
+def test_an_unknown_build_starts_and_changes_work_as_a_checked_one_does(unknown, method):
+    """Kelly's change to point 7: read-only cost more than it protected."""
     with ExecutionConnection("fake", start=lambda exe: unknown) as connection:
         assert connection.request(method, {"sessionId": "synthetic"}) == {"ok": True}
-        assert method in sent(unknown)
+    assert method in sent(unknown)
 
 
-def test_a_known_build_sends(known):
-    with ExecutionConnection("fake", start=lambda exe: known) as connection:
-        assert connection.request("turn/start", {"sessionId": "synthetic"}) == {"ok": True}
-
-
-def test_the_managed_connection_says_whether_its_host_is_checked(unknown):
-    managed = ManagedMuseConnection(
-        "fake", factory=lambda exe: HistoryConnection(exe, start=lambda ignored: unknown,
-                                                      initialize=False))
-    try:
-        assert managed.verified is True  # nothing started yet: nothing to warn of
-        managed.request("session/read", {"sessionId": "synthetic"})
-        assert managed.verified is False and managed.server_version == "1.5.9"
-    finally:
-        managed.close()
-
-
-def test_the_warning_names_the_build_and_says_what_still_works():
+def test_the_warning_says_the_build_isnt_checked_yet_not_that_sending_is_refused():
     text = muse_connection.unverified_notice("1.5.9")
-    assert "Muse Code 1.5.9" in text and "read" in text
-    assert "Stop" in text and "Help, Check for Updates" in text
+    assert text.startswith("Muse Code 1.5.9 hasn't been checked with this version of The Chat Place yet.")
+    for refused in ("read-only", "can't send", "refused"):
+        assert refused not in text
+    assert "says why" in text and "Help, Check for Updates" in text
     # An odd version isn't repeated.
     assert "Muse Code build" in muse_connection.unverified_notice("1.5.9-beta<b>")
 
 
-def test_changing_the_permission_mode_says_the_build_is_read_only(owned):
+@pytest.mark.parametrize("method", STARTS_OR_CHANGES_WORK)
+def test_a_blocked_build_refuses_what_would_start_or_change_work(blocked, method):
+    with ExecutionConnection("fake", start=lambda exe: blocked) as connection:
+        assert connection.blocked == WHY
+        with pytest.raises(muse_connection.MuseBlockedBuild) as refused:
+            connection.request(method, {"sessionId": "synthetic"})
+    assert method not in sent(blocked)  # refused before it was written
+    assert isinstance(refused.value, MuseRequestNotSent)
+    text = str(refused.value)
+    assert text.startswith("Muse Code 1.5.9 is known not to work with The Chat Place: " + WHY)
+    assert "Nothing was sent" in text and "Stop" in text
+
+
+@pytest.mark.parametrize("method", STOP_ANSWERS_AND_READING)
+def test_stop_answers_and_reading_still_work_on_a_blocked_build(blocked, method):
+    with ExecutionConnection("fake", start=lambda exe: blocked) as connection:
+        assert connection.request(method, {"sessionId": "synthetic"}) == {"ok": True}
+    assert method in sent(blocked)
+
+
+def test_a_checked_build_can_be_blocked_too(known, monkeypatch):
+    """The list goes by the version Muse Code reports, whatever its fingerprints."""
+    monkeypatch.setitem(test_muse_account.HANDSHAKE, "serverInfo", {"name": "muse", "version": "1.4.18"})
+    monkeypatch.setattr(muse_connection, "BLOCKED_BUILDS", {"1.4.18": WHY})
+    with ExecutionConnection("fake", start=lambda exe: known) as connection:
+        assert connection.verified is True
+        with pytest.raises(muse_connection.MuseBlockedBuild):
+            connection.request("turn/start", {"sessionId": "synthetic"})
+
+
+def test_the_block_list_names_plain_versions_each_with_a_reason():
+    for version, why in muse_connection.BLOCKED_BUILDS.items():
+        assert muse_connection._PLAIN_VERSION.fullmatch(version)
+        assert isinstance(why, str) and why.strip().endswith(".")
+
+
+def test_the_managed_connection_says_whether_its_host_is_checked_or_blocked(blocked):
+    managed = ManagedMuseConnection(
+        "fake", factory=lambda exe: HistoryConnection(exe, start=lambda ignored: blocked,
+                                                      initialize=False))
+    try:
+        assert managed.verified is True and managed.blocked == ""  # nothing started yet
+        managed.request("session/read", {"sessionId": "synthetic"})
+        assert managed.verified is False and managed.server_version == "1.5.9"
+        assert managed.blocked == WHY
+    finally:
+        managed.close()
+
+
+def test_changing_the_permission_mode_says_the_build_is_blocked(owned):
     """Not "didn't confirm the permission change": nothing was sent, and
-    the chat's permissions are as they were. (A guard: the request is made
-    outside the check of Muse Code's reply, so this held already.)"""
+    the chat's permissions are as they were."""
     from test_muse_execution import record
     own = record(owned)
-    owned.execution.error = ("session/setPermissionProfile", MuseReadOnlyBuild("1.5.9"))
-    with pytest.raises(MuseReadOnlyBuild) as refused:
+    refusal = muse_connection.MuseBlockedBuild("1.5.9", WHY)
+    owned.execution.error = ("session/setPermissionProfile", refusal)
+    with pytest.raises(muse_connection.MuseBlockedBuild) as refused:
         owned.set_mode(own, ":read-only")
-    assert str(refused.value) == str(MuseReadOnlyBuild("1.5.9"))
+    assert str(refused.value) == str(refusal)
 
 
-def test_ask_aside_says_the_build_is_read_only(host):
+def test_ask_aside_says_the_build_is_blocked(host):
     """Not "Check its sign-in and connection": neither is wrong."""
     from test_muse_aside import SideHost, ask
+    refusal = muse_connection.MuseBlockedBuild("1.5.9", WHY)
 
-    class Unchecked(SideHost):
+    class Blocked(SideHost):
         """Refuses the side chat as the connection does on such a build."""
 
         def request(self, method, params, *, limit=None):
             if method == "session/sideChat":
-                raise MuseReadOnlyBuild("1.5.9")
+                raise refusal
             return super().request(method, params, limit=limit)
-    host.execution = Unchecked()
+    host.execution = Blocked()
     _runner, events, sides, _messages = ask(host)
-    assert events[-1] == ("failed", str(MuseReadOnlyBuild("1.5.9")))
+    assert events[-1] == ("failed", str(refusal))
     assert sides == []
 
 
-def test_discovery_carries_the_warning_once_reading_works(unknown):
+def test_a_message_refused_by_a_blocked_build_says_so():
+    from thechatplace.providers.muse import _not_sent
+    refusal = muse_connection.MuseBlockedBuild("1.5.9", WHY)
+    assert _not_sent(refusal) == str(refusal)
+
+
+class Listing:
+    verified, server_version, blocked = False, "1.5.9", ""
+
+    def request(self, method, params, *, limit=None):
+        return {"sessions": [], "nextCursor": None}
+
+
+def test_discovery_carries_the_warning_once_reading_works():
     """Muse Code's list says it, through discovery's merge, for the window
     to say once."""
-    from thechatplace.providers.discovery import DiscoveryRegistry
     from thechatplace.providers.muse import MuseProvider
-
-    class Listing:
-        verified, server_version = False, "1.5.9"
-
-        def request(self, method, params, *, limit=None):
-            return {"sessions": [], "nextCursor": None}
-    provider = MuseProvider(Listing())
-    snapshot = provider.collect()
-    assert snapshot.provider_notices == {"muse": muse_connection.unverified_notice("1.5.9")}
-    Listing.verified = True
+    listing = Listing()
+    provider = MuseProvider(listing)
+    assert provider.collect().provider_notices == {"muse": muse_connection.unverified_notice("1.5.9")}
+    listing.verified = True
     assert provider.collect().provider_notices == {}
+
+
+@pytest.mark.parametrize("verified", [False, True])
+def test_discovery_says_a_build_is_blocked_rather_than_unchecked(verified):
+    from thechatplace.providers.muse import MuseProvider
+    listing = Listing()
+    listing.verified, listing.blocked = verified, WHY
+    notice = MuseProvider(listing).collect().provider_notices["muse"]
+    assert notice == muse_connection.blocked_notice("1.5.9", WHY)
+    assert notice.startswith("Muse Code 1.5.9 is known not to work with The Chat Place: " + WHY)
+    assert "Stop" in notice and "can be read" in notice

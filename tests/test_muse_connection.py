@@ -274,7 +274,7 @@ def test_verified_history_schema_pairs_keep_read_only_boundary(host, monkeypatch
     (SCHEMA_1_4_28[0], SCHEMA_1_4_25[1]), (SCHEMA_1_4_25[0], SCHEMA_1_4_28[1])])
 def test_a_mixed_pair_is_never_taken_for_a_checked_build(host, monkeypatch, pair):
     """Checked pairs count only together: a mix of their halves is a build
-    not checked, read-only (#701), never one that sends."""
+    not checked (#701), with its warning, never taken for one that was."""
     monkeypatch.setitem(HANDSHAKE, "schema", {
         "version": 1, "fingerprint": pair[0], "experimentalFingerprint": pair[1]})
     with HistoryConnection("fake", start=lambda exe: host) as connection:
@@ -305,16 +305,21 @@ def test_an_unchecked_build_is_named_as_not_compatible_yet(host, monkeypatch, ve
     and all the app said was that discovery was unavailable. Say which build
     it is, and that it's waiting on the app, not broken (#701). A build on
     another schema version is still refused outright; one only not checked
-    is read-only instead, named the same way."""
+    works, with a warning naming it the same way, and a blocked one too."""
     monkeypatch.setitem(HANDSHAKE, "serverInfo", {"name": "muse", "version": version})
     monkeypatch.setitem(HANDSHAKE["schema"], "version", 2)
     with pytest.raises(MuseUnsupportedBuild) as error:
         HistoryConnection("fake", start=lambda exe: host)
     assert str(error.value) == said
     assert "private" not in str(error.value) and host.closed
-    from thechatplace.providers.muse_connection import MuseReadOnlyBuild, unverified_notice
-    for text in (str(MuseReadOnlyBuild(version)), unverified_notice(version)):
-        assert text.startswith(said.split(" isn't")[0] + " hasn't been checked")
+    from thechatplace.providers.muse_connection import (
+        MuseBlockedBuild, blocked_notice, unverified_notice)
+    name = said.split(" isn't")[0]
+    assert unverified_notice(version).startswith(name + " hasn't been checked")
+    for text in (str(MuseBlockedBuild(version, "why.")), blocked_notice(version, "why.")):
+        assert text.startswith(name + " is known not to work")
+    for text in (unverified_notice(version), str(MuseBlockedBuild(version, "why.")),
+                 blocked_notice(version, "why.")):
         assert "private" not in text
 
 
@@ -366,7 +371,7 @@ def test_a_schema_version_that_isnt_one_fails_before_reading_history(host, monke
 
 @pytest.mark.parametrize("field", ["fingerprint", "experimentalFingerprint"])
 def test_an_unknown_fingerprint_reads_as_a_build_not_checked(host, monkeypatch, field):
-    """Not refused any more: read-only, with a warning (#701)."""
+    """Not refused any more: it works, with a warning (#701)."""
     monkeypatch.setitem(HANDSHAKE["schema"], field, "incompatible")
     with HistoryConnection("fake", start=lambda exe: host) as connection:
         assert connection.verified is False

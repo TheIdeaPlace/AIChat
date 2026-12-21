@@ -121,12 +121,20 @@ def _build_name(version) -> str:
     return "This Muse Code build"
 
 
-#: On a build the app hasn't checked, what an owned chat may not do: start
-#: or steer a turn, make a chat (new, forked, side), compact one, or change
-#: its model, effort or permissions. Reading, Stop and answering requests
-#: still work, so a turn under way can be seen to its end (#701: reading
-#: old chats had stopped with every Muse Code update).
-UNVERIFIED_REFUSED = frozenset({
+#: Muse Code versions known to be harmful, each with why, said to you as the
+#: end of a sentence ("it loses ... ."). Only these refuse work: a build the
+#: app hasn't checked works as a checked one does, with a warning (#701
+#: review, point 7), as Muse Code updates itself often and what protects you
+#: (the billing check before each send, a refused send giving its text back,
+#: Stop and answers) doesn't depend on the version. By the version Muse Code
+#: reports, so a checked build can be blocked too.
+BLOCKED_BUILDS: dict = {}
+
+#: On a blocked build, what an owned chat may not do: start or steer a turn,
+#: make a chat (new, forked, side), compact one, or change its model, effort
+#: or permissions. Reading, Stop and answering requests still work, so a turn
+#: under way can be seen to its end.
+BLOCKED_REFUSED = frozenset({
     "turn/start", "turn/steer", "session/start", "session/fork", "session/sideChat",
     "session/compact", "session/setModel", "session/setReasoningEffort",
     "session/setPermissionProfile", "session/setApprovalMode",
@@ -135,20 +143,34 @@ UNVERIFIED_REFUSED = frozenset({
 
 def unverified_notice(version) -> str:
     """Said once when the app first finds a build it hasn't checked."""
-    return (f"{_build_name(version)} hasn't been checked with this version of The Chat Place. "
-            "Its chats can be read, and Stop and answering requests still work, but Muse Code "
-            "chats can't send until The Chat Place is updated: Help, Check for Updates.")
+    return (f"{_build_name(version)} hasn't been checked with this version of The Chat Place yet. "
+            "Muse Code chats should work as usual; if something doesn't, the app says why. "
+            "A version of The Chat Place checked with it may be ready: Help, Check for Updates.")
 
 
-class MuseReadOnlyBuild(MuseRequestNotSent):
-    """Refused before it was written: a build the app hasn't checked takes
-    no new work from it (UNVERIFIED_REFUSED). Said in its own words."""
+def blocked_reason(version) -> str:
+    """Why ``version`` is blocked (BLOCKED_BUILDS), or "" if it isn't."""
+    return BLOCKED_BUILDS.get(version, "") if isinstance(version, str) else ""
 
-    def __init__(self, version=None):
-        super().__init__(
-            f"{_build_name(version)} hasn't been checked with this version of The Chat Place, "
-            "so Muse Code chats here are read-only until The Chat Place is updated (Help, "
-            "Check for Updates). Nothing was sent. Stop and answering requests still work.")
+
+def _blocked_text(version, why) -> str:
+    return f"{_build_name(version)} is known not to work with The Chat Place: {why}"
+
+
+def blocked_notice(version, why) -> str:
+    """Said once when the app first finds a blocked build."""
+    return (f"{_blocked_text(version, why)} Its chats can be read, and Stop and answering "
+            "requests still work, but Muse Code chats can't send until Muse Code updates "
+            "past it.")
+
+
+class MuseBlockedBuild(MuseRequestNotSent):
+    """Refused before it was written: a blocked build takes no new work
+    (BLOCKED_REFUSED). Said in its own words."""
+
+    def __init__(self, version=None, why=""):
+        super().__init__(f"{_blocked_text(version, why)} Nothing was sent. Stop and answering "
+                         "requests still work.")
 
 
 class MuseRequestMisrouted(MuseRequestNotSent):
@@ -261,6 +283,8 @@ class HistoryConnection:
         #: Whether the app has checked this build's protocol (VERIFIED_SCHEMAS).
         #: One it hasn't is read-only for owned chats (#701).
         self.verified = True
+        #: Why this build is blocked (BLOCKED_BUILDS), or "".
+        self.blocked = ""
         self._events = deque()
         self._server_requests = set()
         self._event_bytes = 0
@@ -309,9 +333,9 @@ class HistoryConnection:
             if schema["version"] != 1:
                 # A different protocol altogether: nothing of it is read.
                 raise MuseUnsupportedBuild(handshake["serverInfo"].get("version"))
-            # A build not checked yet (Muse Code updates itself) is read, with
-            # a warning, and takes no new work (UNVERIFIED_REFUSED), rather
-            # than turning Muse Code off until the app is updated (#701).
+            # A build not checked yet (Muse Code updates itself) works, with a
+            # warning, rather than waiting on an app update (#701); only a
+            # blocked one refuses new work (BLOCKED_REFUSED).
             # compatibilityEpoch doesn't decide it: 1.5.0 raised it and works.
             self.verified = ((schema["fingerprint"], schema["experimentalFingerprint"])
                              in VERIFIED_SCHEMAS)
@@ -319,6 +343,7 @@ class HistoryConnection:
             # lists chats other processes make while it runs, #701).
             version = handshake["serverInfo"].get("version")
             self.server_version = version if isinstance(version, str) else ""
+            self.blocked = blocked_reason(version)
             self.lists_new_chats = lists_new_chats(version)
             self._outgoing.put_nowait(b'{"jsonrpc":"2.0","method":"initialized","params":{}}\n')
             self._initialized = True
@@ -659,8 +684,8 @@ class ExecutionConnection(HistoryConnection):
     def request(self, method, params, *, limit=None):
         if method not in self.METHODS or not isinstance(params, dict):
             raise MuseRequestMisrouted("This Muse Code execution connection cannot perform that action.")
-        if not self.verified and method in UNVERIFIED_REFUSED:
-            raise MuseReadOnlyBuild(self.server_version)  # nothing written
+        if self.blocked and method in BLOCKED_REFUSED:
+            raise MuseBlockedBuild(self.server_version, self.blocked)  # nothing written
         return super().request(method, params, limit=limit)
 
 
@@ -700,6 +725,11 @@ class ManagedMuseConnection:
     @property
     def server_version(self) -> str:
         return getattr(self._connection, "server_version", "") or ""
+
+    @property
+    def blocked(self) -> str:
+        """Why the running host's build is blocked, or "" (none yet too)."""
+        return getattr(self._connection, "blocked", "") or ""
 
     def ask_for_new_chats(self) -> None:
         """You asked for a refresh (F5): an older build is restarted at the

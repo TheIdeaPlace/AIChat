@@ -28,7 +28,7 @@ from . import muse_changes, muse_rawlog, muse_subagents, muse_usage
 from .muse_connection import (ExecutionConnection, HistoryConnection, ManagedMuseConnection, MuseHistoryError,
                               MuseRequestError, MuseRequestMisrouted, MuseRequestNotSent,
                               MuseRequestTooLarge, MuseSendUncertain, MuseUnsupportedBuild,
-                              MuseReadOnlyBuild, unverified_notice)
+                              MuseBlockedBuild, blocked_notice, unverified_notice)
 
 
 def _text(value):
@@ -409,9 +409,12 @@ class MuseProvider:
             if cursor is None:
                 if self._closed.is_set():
                     raise MuseHistoryError("Muse Code history is closed.")
-                # A build the app hasn't checked: read, with a warning (#701).
-                notices = ({} if getattr(self.connection, "verified", True) is not False else
-                           {"muse": unverified_notice(getattr(self.connection, "server_version", ""))})
+                # A blocked build, or one the app hasn't checked: a warning (#701).
+                version = getattr(self.connection, "server_version", "")
+                why = getattr(self.connection, "blocked", "")
+                notices = ({"muse": blocked_notice(version, why)} if why else
+                           {} if getattr(self.connection, "verified", True) is not False else
+                           {"muse": unverified_notice(version)})
                 return Snapshot(sessions=sessions, provider_notices=notices)
             if not isinstance(cursor, str) or not cursor or len(cursor) > 8192 or cursor in cursors:
                 raise MuseHistoryError("Muse Code returned an incomplete session list. Try refreshing.")
@@ -902,7 +905,7 @@ def _not_sent(error, images=False, steer=False) -> str:
     what to shorten, an update Muse Code made itself, or Muse Code not
     reachable (#701). The connection's own words are for reads ("Check its
     installation"), not for a message."""
-    if isinstance(error, (MuseUnsupportedBuild, MuseRequestMisrouted, MuseReadOnlyBuild)):
+    if isinstance(error, (MuseUnsupportedBuild, MuseRequestMisrouted, MuseBlockedBuild)):
         return str(error)  # trying again can't help: its own words
     if isinstance(error, MuseRequestTooLarge):
         if steer:  # text only: nothing can be attached to a steer
@@ -2417,7 +2420,7 @@ class MuseAsideRunner:
                 if time.monotonic() > deadline:
                     self._emit(AsideEvent("failed", "Muse Code took too long with this side question."))
                     return
-        except (MuseBillingRefused, MuseReadOnlyBuild) as refused:
+        except (MuseBillingRefused, MuseBlockedBuild) as refused:
             # Each says why in its own words: not the sign-in or connection
             # the general message points to (#701).
             if not self._cancel.is_set():
