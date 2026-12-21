@@ -1389,7 +1389,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         already: read once if the list has the focus, and not at all if it
         doesn't or is on the row already (#822)."""
         if key is not None and key != self.session_rows.focused_key and (
-                self.session_rows.index_of(key) is not None):
+                self.session_rows.will_have(key)):
             self.session_rows.update(self.session_rows.rows, Landing.on(key))
 
     def _current_info(self, key: str) -> Optional[SessionInfo]:
@@ -2193,6 +2193,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._save_draft()
         self._drop_waiting_relay(going_to=info)
         self._clear_activity()  # another session's tool calls aren't news here
+        # The chat you're replying to, opened again (Find in All Sessions,
+        # a relay): you stay in its reply box (#954's review).
+        reopened = self._open is not None and self._open.key == info.key
         self._open = info
         self._sync_activity_controls(info.key in self.tool_activity)
         self.reply_text.SetValue(self._drafts.get(info.cli_session_id, "")
@@ -2230,7 +2233,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 self._update_messages_label()
         if land is None:
             show_loading()
-        leaving = land is None and self._leave_reply_box()
+        leaving = land is None and not reopened and self._leave_reply_box()
         editable = self._can_edit(info)
         if editable and info.provider in RUNTIME_PROVIDERS:
             record = self.store.get(info.cli_session_id, provider=info.provider)
@@ -2349,6 +2352,26 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._leave_on_return = False
         self.chat_list.SetFocus()
         self._last_focus = self.chat_list
+
+    def _open_key(self):
+        return self._open.key if self._open is not None else None
+
+    def _back_from_dialog(self, opened_on, *controls) -> bool:
+        """A dialog opened on the chat whose key was ``opened_on`` has closed.
+        If another chat opened while it was up, the focus goes to that chat's
+        messages and this is False: what the dialog gave (a command, files, a
+        prompt's name) was for the chat that's gone, and the reply box is now
+        another chat's (#954's review). Otherwise True, with the focus on the
+        first of ``controls`` that can take it (any is fine), never a hidden one."""
+        if self._open_key() != opened_on:
+            if self._control_there(self.chat_list):
+                self._to_messages()
+            else:
+                self.focus_sessions()
+            return False
+        if controls:
+            self._focus_first_there(*controls)
+        return True
 
     def _back_to_messages(self) -> bool:
         """The window is active again: if what the focus would go back to has
@@ -6422,6 +6445,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if info is None or not info.is_own:
             self._feedback("Attachments are for The Chat Place's own sessions: load one first.")
             return
+        opened_on = info.key
         wildcard = ("All files (*.*)|*.*|Images (*.png;*.jpg;*.jpeg;*.gif;*.webp)|"
                     "*.png;*.jpg;*.jpeg;*.gif;*.webp")
         dialog = wx.FileDialog(self, "Attach Files", defaultDir=info.cwd or "",
@@ -6442,8 +6466,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 # Cancelled (or the picker failed): back where you were, if
                 # it's still there to take the focus (a status bar button can
                 # go, or Stop be disabled, while the picker is open).
-                self._focus_first_there(return_to, self.reply_text)
+                self._back_from_dialog(opened_on, return_to, self.reply_text)
         if paths is None:
+            return
+        if not self._back_from_dialog(opened_on):
+            self._feedback("Another chat opened, so nothing was attached.")
             return
         self._add_attachments(self._attachment_key(info), paths)
         if not self._control_there(self.reply_text):
@@ -6481,7 +6508,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         added = [p for p in paths if p not in current]
         current.extend(added)
         self._show_attachments()
-        self.reply_text.SetFocus()
+        if self._control_there(self.reply_text):
+            self.reply_text.SetFocus()
         if added:
             names = ", ".join(os.path.basename(p) for p in added)
             self._feedback(f"Attached {names}. {attachments.describe(current)}.")
@@ -10596,15 +10624,21 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._fetch_commands(info.cwd, then=when_ready)
             return
         returning_to = wx.Window.FindFocus()
+        opened_on = info.key
         dialog = CommandPickerDialog(self, commands)
         try:
             if dialog.ShowModal() != wx.ID_OK or dialog.chosen is None:
                 if returning_to is not None:
-                    returning_to.SetFocus()
+                    self._back_from_dialog(opened_on, returning_to)
+                else:
+                    self._back_from_dialog(opened_on)
                 return
             chosen = dialog.chosen
         finally:
             dialog.Destroy()
+        if not self._back_from_dialog(opened_on):
+            self._feedback(f"Another chat opened, so /{chosen['name']} wasn't inserted.")
+            return
         self._insert_command(chosen["name"], commands)
 
     def _insert_command(self, name: str, commands: Optional[List[dict]] = None):
@@ -10618,7 +10652,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             rest = rest[match.end():]
         command = f"/{name} "
         self.reply_text.SetValue(command + rest)
-        self.reply_text.SetFocus()
+        self._focus_first_there(self.reply_text)
         self.reply_text.SetInsertionPoint(len(command))
         self._feedback(f"Inserted /{name}.")
 
@@ -10647,6 +10681,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         """Chat, Prompts (#131): look after your saved prompts, and Use one
         to put it in the reply box."""
         returning_to = wx.Window.FindFocus()
+        opened_on = self._open_key()
         dialog = PromptsDialog(self, self.prompts, self._feedback, self._prompt_refused())
         try:
             chosen = dialog.chosen if dialog.ShowModal() == wx.ID_OK else None
@@ -10654,7 +10689,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             dialog.Destroy()
         if chosen is None:
             if returning_to:
-                returning_to.SetFocus()
+                self._back_from_dialog(opened_on, returning_to)
+            else:
+                self._back_from_dialog(opened_on)
+            return
+        if not self._back_from_dialog(opened_on):
+            self._feedback(f"Another chat opened, so the prompt {chosen.name} wasn't inserted.")
             return
         self._insert_prompt(chosen)
 
@@ -10695,6 +10735,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self.on_send()
             return
         name = self.prompts.unique_name(suggested_name(text))
+        opened_on = self._open_key()
         while True:
             dialog = wx.TextEntryDialog(
                 self, "Save this message as a prompt, then send it. Prompt name:",
@@ -10703,11 +10744,14 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             try:
                 if dialog.ShowModal() != wx.ID_OK:
                     self._feedback("Not saved or sent.")
-                    self.reply_text.SetFocus()
+                    self._back_from_dialog(opened_on, self.reply_text)
                     return
                 name = dialog.GetValue()
             finally:
                 dialog.Destroy()
+            if not self._back_from_dialog(opened_on):
+                self._feedback("Another chat opened, so nothing was saved or sent.")
+                return
             if clean_prompt_text(self.reply_text.GetValue()) != text:
                 # Something came into the reply box while the name was asked
                 # (a queued message given back when its send failed): what

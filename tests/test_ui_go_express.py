@@ -13,7 +13,7 @@ wx = pytest.importorskip("wx")
 from test_ui_express import open_express, replies, row_of, turn_on  # noqa: E402
 from test_ui_hidden import env, fake_runner, frame, select, settle  # noqa: F401,E402
 import win_events  # noqa: E402
-from fake_env import add_transcript, now_ms, pump  # noqa: E402
+from fake_env import FAKE_COMMANDS, add_transcript, now_ms, pump  # noqa: E402
 from markers import msaa  # noqa: E402
 from records import assistant_block, text_block, tool_use_block, user_text  # noqa: E402
 from thechatplace.claude_cli import TurnEvent  # noqa: E402
@@ -345,6 +345,143 @@ def test_a_read_only_chat_opening_from_the_reply_box_keeps_the_draft(frame, env,
     assert keys.given == ["chat_list"]
     frame.open_session(chat(frame, "Hub probe"))
     assert frame.reply_text.GetValue() == "for the first"
+
+
+def test_the_chat_youre_replying_to_opened_again_leaves_you_in_its_reply_box(frame, env, keys):
+    """Find in All Sessions on it before it's loaded, or a relay to it: the
+    same chat, so the same reply box (#954's review)."""
+    open_chat(frame, env)
+    keys.on("reply_text")
+    frame.reply_text.SetValue("for this one")
+    frame.open_session(chat(frame, "Hub probe"))
+    assert keys.given == [] and keys.window is frame.reply_text
+    assert loaded(frame, "Hub probe")
+    assert keys.given == [] and frame.reply_text.GetValue() == "for this one"
+
+
+class _OpensAnother:
+    """A dialog over the reply box, during which another chat opens by
+    itself (a new Codex chat that's ready): it has the focus while it's up."""
+    def __init__(self, frame, keys, other, answer):
+        self.frame, self.keys, self.other, self.answer = frame, keys, other, answer
+
+    def show(self, dialog):
+        self.keys.window = dialog
+        self.frame.open_session(self.other)
+        self.keys.window = None  # back to the window, which says where to go
+        return self.answer
+
+
+def _nothing_hidden_has_the_focus(frame, keys):
+    assert keys.window is frame.chat_list and frame._control_there(keys.window)
+
+
+@pytest.mark.parametrize("answer", [wx.ID_OK, wx.ID_CANCEL])
+def test_a_command_picked_as_another_chat_opens_isnt_put_in_its_reply_box(
+        frame, env, keys, monkeypatch, answer):
+    open_chat(frame, env)
+    second = another_of_your_own(frame, env)
+    frame._commands[main_frame._folder_key(frame._open.cwd)] = FAKE_COMMANDS
+    opens = _OpensAnother(frame, keys, second, answer)
+
+    class Picker(main_frame.CommandPickerDialog):
+        def ShowModal(self):
+            self.chosen = FAKE_COMMANDS[0]
+            return opens.show(self)
+    monkeypatch.setattr(main_frame, "CommandPickerDialog", Picker)
+    keys.on("reply_text")
+    frame.reply_text.SetValue("for the first")
+    frame.on_insert_command()
+    _nothing_hidden_has_the_focus(frame, keys)
+    assert frame._open.key == second.key and frame.reply_text.GetValue() == ""
+    assert frame._drafts["own-1"] == "for the first"
+
+
+@pytest.mark.parametrize("answer", [wx.ID_OK, wx.ID_CANCEL])
+def test_files_picked_as_another_chat_opens_arent_attached_to_it(
+        frame, env, keys, monkeypatch, tmp_path, answer):
+    open_chat(frame, env)
+    second = another_of_your_own(frame, env)
+    picked = tmp_path / "note.txt"
+    picked.write_text("note", encoding="utf-8")
+    opens = _OpensAnother(frame, keys, second, answer)
+
+    class Files:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def ShowModal(self):
+            return opens.show(self)
+
+        def GetPaths(self):
+            return [str(picked)]
+
+        def Destroy(self):
+            pass
+    monkeypatch.setattr(wx, "FileDialog", Files)
+    keys.on("reply_text")
+    frame.on_attach_files()
+    _nothing_hidden_has_the_focus(frame, keys)
+    assert frame._open.key == second.key
+    assert not frame._attachments.get("own-1") and not frame._attachments.get("own-2")
+
+
+@pytest.mark.parametrize("answer", [wx.ID_OK, wx.ID_CANCEL])
+def test_a_prompt_named_as_another_chat_opens_is_neither_saved_nor_sent(
+        frame, env, keys, monkeypatch, fake_runner, answer):
+    open_chat(frame, env)
+    second = another_of_your_own(frame, env)
+    opens = _OpensAnother(frame, keys, second, answer)
+
+    class Name:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def SetMaxLength(self, _length):
+            pass
+
+        def ShowModal(self):
+            return opens.show(self)
+
+        def GetValue(self):
+            return "Named"
+
+        def Destroy(self):
+            pass
+    monkeypatch.setattr(wx, "TextEntryDialog", Name)
+    keys.on("reply_text")
+    frame.reply_text.SetValue("for the first")
+    before = len(frame.prompts)
+    frame.on_send_and_save()
+    _nothing_hidden_has_the_focus(frame, keys)
+    assert frame._open.key == second.key and frame.reply_text.GetValue() == ""
+    assert frame._drafts["own-1"] == "for the first" and not fake_runner.instances
+    assert len(frame.prompts) == before
+
+
+def test_cancelling_a_dialog_in_a_read_only_chat_never_focuses_a_hidden_box(frame, env, keys,
+                                                                           monkeypatch):
+    open_chat(frame, env)
+    opens = _OpensAnother(frame, keys, chat(frame, "Quiet one"), wx.ID_CANCEL)
+
+    class Name:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def SetMaxLength(self, _length):
+            pass
+
+        def ShowModal(self):
+            return opens.show(self)
+
+        def Destroy(self):
+            pass
+    monkeypatch.setattr(wx, "TextEntryDialog", Name)
+    keys.on("reply_text")
+    frame.reply_text.SetValue("for the first")
+    frame.on_send_and_save()
+    assert not frame.own_reply.IsShown()
+    _nothing_hidden_has_the_focus(frame, keys)
 
 
 @pytest.mark.parametrize("to", ["Second one", "Quiet one"])
