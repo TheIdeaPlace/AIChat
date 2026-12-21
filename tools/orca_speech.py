@@ -1007,25 +1007,34 @@ STEPS = [
     Step("Escape, the session list", ["Escape"], expect=["Session list", "Visual probe"]),
     # With a chat open, from another chat's row: that row again, once, never
     # the open chat's on the way (the list control, #876). Loaded is said for
-    # the open chat, so what's refused is the rest of its row.
+    # the open chat, so what's refused is the rest of its row. The list is
+    # Express, then by title: "A session whose title goes on", "Fix the flaky
+    # upload test", "Visual probe" (open, and working), "Write the release
+    # notes".
     Step("Down, another chat's row, a chat open", ["Home", "Down"],
-         expect=["Fix the flaky upload test"]),
+         expect=["A session whose title goes on"]),
     Step("Ctrl+4, Express, a chat open", ["ctrl+4"], expect=["Messages in Express"],
          doubles_ok="#938"),
     Step("Ctrl+4, back to that row, a chat open", ["ctrl+4"],
-         expect=["Fix the flaky upload test"], expect_dbus=["Loaded Visual probe"],
+         expect=["A session whose title goes on"], expect_dbus=["Loaded Visual probe"],
          refuse=["Chat Place session", "Messages in", "Loading messages"],
-         once=["Fix the flaky upload test"]),
-    # A turn starting and ending while you're in the reply box: the session
-    # list's selected row changes under no focus, and isn't read.
-    Step("End, the open chat's row", ["End"], expect=["Visual probe"]),
+         once=["A session whose title goes on"]),
+    # A turn ending and another starting while you're in the reply box: the
+    # session list's selected row changes under no focus, and isn't read. On
+    # the way back it's read once, as it is now.
+    Step("Up, the open chat's row", ["End", "Up"], expect=["Visual probe", "working"]),
     Step("Ctrl+3, the reply box for a turn", ["ctrl+3"], expect=["Your message"]),
-    Step("a turn starts", [], trigger="turn-starts", after_trigger=True,
-         refuse=["Chat Place session", "Session list"]),
     Step("a turn ends, you're in the reply box", ["k"], trigger="turn-ends", after_trigger=True,
          refuse=["Chat Place session", "Session list"], reply_is="k"),
     Step("the letter deleted", ["ctrl+a", "Delete"], reply_is=""),
-    Step("Escape, the session list again", ["Escape"], expect=["Session list", "Visual probe"]),
+    Step("Escape, the session list, the turn over", ["Escape"],
+         expect=["Session list", "Visual probe", "idle"], once=["Visual probe"]),
+    Step("Ctrl+3, the reply box for another turn", ["ctrl+3"], expect=["Your message"]),
+    Step("a turn starts, you're in the reply box", ["k"], trigger="turn-starts",
+         after_trigger=True, refuse=["Chat Place session", "Session list"], reply_is="k"),
+    Step("the letter deleted again", ["ctrl+a", "Delete"], reply_is=""),
+    Step("Escape, the session list, a turn going", ["Escape"],
+         expect=["Session list", "Visual probe", "working"], once=["Visual probe"]),
     Step("Express off", [], trigger="express-off", after_trigger=True,
          expect_dbus=["Express is off"]),
     # Copilot's Auto (#426), last, as the Copilot chat replaces the session
@@ -1736,6 +1745,11 @@ def press(keys: List[str]) -> None:
 
 # -- the check ------------------------------------------------------------------------------
 
+#: Reported as missing when a step's trigger failed or never ended: a step
+#: that only refuses speech would otherwise pass with nothing having happened.
+UNFINISHED = "(the step's trigger didn't finish; see the app's output)"
+
+
 def said_count(needle: str, spoken: List[str]) -> int:
     """How many times ``needle`` was said in ``spoken`` (whitespace collapsed,
     case ignored), for ``Step.once``."""
@@ -1773,7 +1787,7 @@ def run_steps(log: OrcaLog, steps: List[Step], version: tuple, record: bool,
         # The first step's speech is the app starting, from the mark made
         # before it was started.
         started, before = time.time(), log.size()
-        settled = True
+        settled = finished = True
         if step.trigger:
             done_file = world / f"{step.trigger}.done"
             done_file.unlink(missing_ok=True)
@@ -1781,6 +1795,7 @@ def run_steps(log: OrcaLog, steps: List[Step], version: tuple, record: bool,
             end = time.time() + STEP_TIMEOUT
             while step.after_trigger and not done_file.exists() and time.time() < end:
                 time.sleep(0.1)
+            finished = not step.after_trigger or done_file.exists()
         if step.keys:
             # No key until Orca has caught up with the app's events, as
             # anyone would have heard them by then (#754). After a trigger,
@@ -1794,6 +1809,8 @@ def run_steps(log: OrcaLog, steps: List[Step], version: tuple, record: bool,
         took = time.time() - started
         said = [s for s in spoken if s.casefold().rstrip(".") not in _KEY_ECHO]
         missing = [] if record else [e for e in expect if not _found(e, said)]
+        if not finished and not record:
+            missing.append(UNFINISHED)
         refused = [] if record else [r for r in step.refuse if _found(r, said)]
         refused += [] if record else not_once(step, said)
         reply_ok = record or step.reply_is is None or reply == step.reply_is
