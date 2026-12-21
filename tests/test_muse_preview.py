@@ -1,5 +1,5 @@
 """Muse Code is a preview, off until turned on in Settings, as GitHub Copilot
-CLI's was (Kelly on #701, 2026-12-13). Windowless; the window's side is in
+CLI's was (#701). Windowless; the window's side is in
 test_muse_history_ui.py and test_muse_ui.py."""
 import json
 
@@ -28,8 +28,7 @@ def _key(label):
 
 
 def test_the_preview_option_has_a_key_of_its_own_in_settings():
-    """Alt+N was already Windows notifications in Settings (Kelly's review,
-    #701): the preview option is Alt+Q, free there, and said as Alt+Q."""
+    """Alt+N was already Windows notifications in Settings (#701): the preview option is Alt+Q, free there, and said as Alt+Q."""
     pytest.importorskip("wx")
     from thechatplace.ui.dialogs import MUSE_PREVIEW_SETTING_LABEL, MUSE_OPENSSL_SETTING_LABEL
     from thechatplace.ui.notify import SETTING_LABEL as NOTIFY_SETTING_LABEL

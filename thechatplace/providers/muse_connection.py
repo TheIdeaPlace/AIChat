@@ -118,8 +118,8 @@ def _build_name(version) -> str:
 #: On a build the app hasn't checked, what an owned chat may not do: start
 #: or steer a turn, make a chat (new, forked, side), compact one, or change
 #: its model, effort or permissions. Reading, Stop and answering requests
-#: still work, so a turn under way can be seen to its end (#701, Kelly's
-#: review: reading old chats had stopped with every Muse Code update).
+#: still work, so a turn under way can be seen to its end (#701: reading
+#: old chats had stopped with every Muse Code update).
 UNVERIFIED_REFUSED = frozenset({
     "turn/start", "turn/steer", "session/start", "session/fork", "session/sideChat",
     "session/compact", "session/setModel", "session/setReasoningEffort",

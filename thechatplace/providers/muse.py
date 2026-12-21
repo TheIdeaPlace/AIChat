@@ -690,8 +690,8 @@ def _request_kind(approval: "MuseApproval") -> str:
 
 def request_words(approval: "MuseApproval") -> str:
     """What a permission request would do, after "Muse Code": run, read,
-    write, connect, control or use, and the tool asking (#701, Kelly's
-    review: every request had been "asks permission to run")."""
+    write, connect, control or use, and the tool asking (#701: every request
+    had been "asks permission to run")."""
     subject = getattr(approval, "subject", None) or {}  # none on a stand-in: said generally
     kind = _request_kind(approval)
     tool = getattr(approval, "tool", "") or ""
@@ -1301,7 +1301,7 @@ class MuseOwnedChats:
 
     def check_billing(self) -> None:
         """Refuse before anything that runs the model unless Muse Code would
-        bill your sign-in (#701, Kelly's review). Muse Code bills a stored API
+        bill your sign-in (#701). Muse Code bills a stored API
         key ahead of it, so the sign-in alone doesn't say. Asked each time, on
         the connection the request goes on: a key added since is caught, and
         it costs one short read. Anything but your sign-in, or no answer, is

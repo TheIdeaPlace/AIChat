@@ -207,8 +207,8 @@ def _muse_provider(speech, store):
     counts from the next start, as Settings says. The program found here
     isn't kept: Muse Code updates itself while the app runs and can remove
     the old one, so each host looks for the current one as it starts (one
-    already running stays on its build until then). ``store()``: the app's own chats, where each Muse Code chat's
-    options are kept."""
+    already running stays on its build until then). ``store()``: the app's
+    own chats, where each Muse Code chat's options are kept."""
     if not speech.muse_enabled or not platform_paths.find_muse().path:
         return None
     from ..providers.muse import MuseProvider

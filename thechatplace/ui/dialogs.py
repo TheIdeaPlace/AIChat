@@ -45,7 +45,7 @@ from .notify import SETTING_LABEL as NOTIFY_SETTING_LABEL, SETTING_NAME as NOTIF
 CHROME_SETTING_LABEL = ("Let Claude use Chrome in Claude chats on your subscription (needs "
                         "the Claude in Chrome extension; from the next turn)")
 #: Settings' choice for Muse Code's preview (#701). Its access key is Q, free
-#: in Settings: N was Windows notifications' already (Kelly's review).
+#: in Settings: N was Windows notifications' already.
 MUSE_PREVIEW_SETTING_LABEL = "Include Muse Code chats (preview; restart re&quired)"
 #: Settings' OpenSSL choice for Muse Code chats' git. Its access key, C, is
 #: free on Windows, the only place it's shown (GTK's Cancel button has C).
@@ -2792,8 +2792,8 @@ class SettingsDialog(wx.Dialog):
         # turned off, for someone whose organization's certificates are only in
         # Windows' store, running chats outside the sandbox. Shown where it
         # can matter, or once off so it can be turned on again; never while
-        # the preview is off, as nothing of Muse Code's runs then (Kelly's
-        # review, #701). Hidden, it keeps its saved choice.
+        # the preview is off, as nothing of Muse Code's runs then (#701).
+        # Hidden, it keeps its saved choice.
         self._muse_openssl_choice = speech.muse_git_openssl
         self.muse_git_openssl = None
         if sys.platform == "win32" and speech.muse_enabled and (
