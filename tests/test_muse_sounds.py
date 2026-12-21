@@ -33,7 +33,7 @@ class Window(CodexChats):
         self.sounds, self.notified, self.said = [], [], []
         # What MainFrame sets up for Muse Code chats.
         self._muse_turn_seen, self._muse_turn_ids, self._muse_answered = {}, {}, set()
-        self._muse_announced = set()
+        self._muse_announced, self._muse_compacting = set(), {}
         self._sound_stops_asked, self._codex_send_pending = None, {}
 
     def _gone(self):

@@ -36,9 +36,6 @@ from .sound_host import SoundHost
 #: Muse Code's chat controls in Insert Command or Skill (#701), as Codex's are.
 MUSE_CONTROLS = (("compact", "Compact this chat's context now."),)
 MUSE_CONTROL_LINES = tuple("/" + name for name, _words in MUSE_CONTROLS)
-#: How long to wait for a compaction, two seconds at a time: natively it
-#: took seconds, so four minutes is plenty.
-MUSE_COMPACT_POLLS = 120
 
 
 #: Said when a message would go ahead of one whose images are being readied,
@@ -735,12 +732,13 @@ class CodexChats(SoundHost, CodexExtras):
     def _running_muse_keys(self) -> set:
         """The Muse Code chats whose work would end with the app: at work or
         waiting for you, as last checked, or with a turn this watch saw start
-        and not yet end (just sent, or its last check failed). Quitting asks
-        about them, and an update waits (#701)."""
+        and not yet end (just sent, or its last check failed), or being
+        compacted. Quitting asks about them, and an update waits (#701)."""
         idents = {ident for ident, runtime in getattr(self, "_muse_runtime", {}).items()
                   if muse_working(runtime)}
         idents.update(ident for ident, token in getattr(self, "_muse_turn_seen", {}).items()
                       if self._muse_monitors.get(ident) is token)
+        idents.update(getattr(self, "_muse_compacting", {}).values())
         return {f"muse:{ident}" for ident in idents}
 
     def _muse_note_stop(self, info, sending=False):
@@ -1226,39 +1224,36 @@ class CodexChats(SoundHost, CodexExtras):
             self._feedback(f"Couldn't find {info.title} in The Chat Place's sessions.")
             return
         self._feedback("Asking Muse Code to compact this chat.")
+        # Counted when quitting from here until its end is known: it would
+        # end with the app, as a turn would (_running_muse_keys).
+        work = object()
+        self._muse_compacting[work] = record.cli_session_id
 
         def asked(before, error):
             if error:
+                self._muse_compacting.pop(work, None)
                 self._feedback(before if isinstance(before, str) and before
                                else "Muse Code couldn't compact this chat.")
                 return
             self._status(f"{info.title}: Muse Code is compacting its context.")
-            self._watch_muse_compaction(record, info.title, before)
+            self._watch_muse_compaction(record, info.title, before, work)
         self._codex_work(lambda: self.sessions.owned_action("compact", record), asked)
 
-    def _watch_muse_compaction(self, record, title, before):
-        """Until the new compaction ends (seconds, natively), on the pool: the
-        chat stays idle meanwhile, so the monitor can't tell."""
-        def work():
-            state = ""
-            for _ in range(MUSE_COMPACT_POLLS):
-                if self._closing:
-                    return
-                try:
-                    state = self.sessions.owned_action("compaction_state", record, before)
-                except Exception:  # noqa: BLE001 - said as not confirmed
-                    state = ""
-                    break
-                if state in ("completed", "failed"):
-                    break
-                time.sleep(2)
-            wx.CallAfter(self._muse_compaction_ended, record, title, state)
-        try:
-            self._pool.submit(work)
-        except RuntimeError:
-            pass
+    def _watch_muse_compaction(self, record, title, before, work):
+        """Until the new compaction ends (seconds, natively), on the monitor's
+        threads, never the window's shared workers (#701)."""
+        from ..providers.muse_connection import MuseRequestTimeout
 
-    def _muse_compaction_ended(self, record, title, state):
+        def check():
+            try:
+                return self.sessions.owned_action("compaction_state", record, before)
+            except MuseRequestTimeout:
+                return ""  # a long chat, slow to read: asked again
+        self._muse_monitor().watch_compaction(record, check, lambda state: wx.CallAfter(
+            self._muse_compaction_ended, record, title, state, work))
+
+    def _muse_compaction_ended(self, record, title, state, work):
+        self._muse_compacting.pop(work, None)
         if self._gone() or self._closing:
             return
         key = record.to_info().key

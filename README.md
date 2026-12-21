@@ -2188,8 +2188,8 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   Muse's **Ask me** policy prompts for restricted actions; safe actions can run without
   asking. Stop waits for Muse to confirm cancellation, and when a turn ends you hear
   whether it finished or stopped. Quitting The Chat Place stops the turns it's running in
-  Muse Code chats, so it asks first while one is working, in the background too, or waiting
-  for you, and an update waits until it's done. On Windows, a command you allow runs in Muse's sandbox
+  Muse Code chats, so it asks first while one is working, in the background too, being
+  compacted, or waiting for you, and an update waits until it's done. On Windows, a command you allow runs in Muse's sandbox
   from Muse Code 1.4.24; with 1.4.20 it doesn't run, because Muse reports that its
   sandbox is unavailable. To update, run `muse` in a terminal: it updates itself.
   The sandbox runs commands as a separate Windows account, so an app shortcut installed

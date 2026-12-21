@@ -899,6 +899,10 @@ def _compact_world(frame, monkeypatch, answer, state="completed"):
         calls.append((action, *args))
         return ("old",) if action == "compact" else state
     monkeypatch.setattr(frame.sessions, "owned_action", owned)
+    # The monitor follows the compaction: checked when the test says so.
+    from thechatplace.muse_monitor import MuseMonitor
+    monitor = MuseMonitor(frame._check_muse_owned, lambda *a: None, start=False)
+    monkeypatch.setattr(frame, "_muse_monitor_thread", monitor, raising=False)
     return record, calls, said, sounds
 
 
@@ -910,6 +914,7 @@ def test_compact_in_a_muse_chat_is_done_and_its_end_said(frame, env, monkeypatch
     frame.reply_text.SetValue("")
     assert frame._handle_muse_command(record.to_info(), "/compact\nAnd then carry on.")
     assert frame.reply_text.GetValue() == "And then carry on."  # the rest stays in the box
+    frame._muse_monitor().run_due()
     assert [c[0] for c in calls] == ["compact", "compaction_state"]  # no question
     assert calls[1][1] == ("old",)  # it follows the new compaction, not an earlier one
     assert env["feedback"][-1] == "Asking Muse Code to compact this chat."
@@ -920,6 +925,7 @@ def test_compact_in_a_muse_chat_is_done_and_its_end_said(frame, env, monkeypatch
 def test_a_failed_compaction_is_said(frame, env, monkeypatch):
     record, _calls, said, _sounds = _compact_world(frame, monkeypatch, answer=True, state="failed")
     frame._handle_muse_command(record.to_info(), "/compact")
+    frame._muse_monitor().run_due()
     assert said[-1] == "Synthetic compact: Muse Code couldn't compact its context."
 
 

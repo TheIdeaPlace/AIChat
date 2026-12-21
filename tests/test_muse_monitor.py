@@ -10,7 +10,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from thechatplace.muse_monitor import BACKGROUND_SECONDS, POLL_SECONDS, UNKNOWN_SECONDS, MuseMonitor
+from thechatplace.muse_monitor import (BACKGROUND_SECONDS, COMPACTION_LIMIT, COMPACTION_SECONDS,
+                                       POLL_SECONDS, UNKNOWN_SECONDS, MuseMonitor)
 
 
 class Chat:
@@ -148,6 +149,162 @@ def test_three_waiting_chats_leave_the_windows_workers_free():
         release.set()
         m.close()
         pool.shutdown(wait=False)
+
+
+def _until(condition, seconds=5):
+    deadline = time.monotonic() + seconds
+    while not condition() and time.monotonic() < deadline:
+        time.sleep(.01)
+    return condition()
+
+
+def test_a_slow_chat_doesnt_hold_up_anothers_request():
+    """A long chat's read can take a minute. Another chat's permission
+    request is still found at once, not once that read is over."""
+    release, delivered = threading.Event(), []
+
+    def work(record, entry):
+        if record.cli_session_id == "slow":
+            release.wait(10)
+        return {"state": "waiting"}
+    m = MuseMonitor(work, lambda record, update, token: delivered.append(record.cli_session_id))
+    try:
+        m.watch(Chat("slow"))
+        assert _until(lambda: m.token("slow") is not None)
+        m.watch(Chat("asks"))
+        assert _until(lambda: "asks" in delivered, 3)
+        assert "slow" not in delivered
+        release.set()
+        assert _until(lambda: "slow" in delivered)
+    finally:
+        release.set()
+        m.close()
+
+
+def test_a_chat_is_never_checked_twice_at_once(monkeypatch):
+    """However overdue it gets, a chat's next check waits for its last."""
+    from thechatplace import muse_monitor
+    monkeypatch.setattr(muse_monitor, "POLL_SECONDS", .01)
+    guard, now, most, checks = threading.Lock(), [0], [0], []
+
+    def work(record, entry):
+        with guard:
+            now[0] += 1
+            most[0] = max(most[0], now[0])
+        time.sleep(.03)
+        with guard:
+            now[0] -= 1
+            checks.append(1)
+        return {"state": "running"}
+    m = MuseMonitor(work, lambda *a: None)
+    try:
+        m.watch(Chat("a"))
+        assert _until(lambda: len(checks) >= 4)
+        assert most[0] == 1
+    finally:
+        m.close()
+
+
+def test_a_window_that_refuses_an_update_doesnt_end_the_watch(monkeypatch):
+    from thechatplace import muse_monitor
+    monkeypatch.setattr(muse_monitor, "POLL_SECONDS", .01)
+    delivered = []
+
+    def deliver(record, update, token):
+        delivered.append(update)
+        if len(delivered) == 1:
+            raise AssertionError("synthetic")
+    monkeypatch.setattr(threading, "excepthook", lambda args: None)
+    m = MuseMonitor(lambda record, entry: {"state": "running"}, deliver)
+    try:
+        m.watch(Chat("a"))
+        assert _until(lambda: len(delivered) >= 2)
+    finally:
+        m.close()
+
+
+def test_a_check_that_gets_no_thread_is_made_later(monkeypatch):
+    """The computer can refuse one for a moment: the watch goes on."""
+    from thechatplace import muse_monitor
+    monkeypatch.setattr(muse_monitor, "POLL_SECONDS", .01)
+    real, refused, delivered = threading.Thread, [], []
+
+    def thread(*args, name="", **kwargs):
+        if name == "muse-check" and not refused:
+            refused.append(True)
+            raise RuntimeError("can't start new thread")
+        return real(*args, name=name, **kwargs)
+    monkeypatch.setattr(muse_monitor.threading, "Thread", thread)
+    m = MuseMonitor(lambda record, entry: {"state": "running"},
+                    lambda *a: delivered.append(True))
+    try:
+        m.watch(Chat("a"))
+        assert _until(lambda: delivered) and refused
+    finally:
+        m.close()
+
+
+def _compaction(states, clock):
+    """A monitor following one compaction, and what it's said to end as."""
+    ended, asked = [], []
+
+    def check():
+        asked.append(clock[0])
+        state = states.pop(0) if len(states) > 1 else states[0]
+        if isinstance(state, Exception):
+            raise state
+        return state
+    m = MuseMonitor(lambda *a: pytest.fail("no turn to check"), lambda *a: None,
+                    clock=lambda: clock[0], start=False)
+    m.watch_compaction(Chat("a"), check, ended.append)
+    return m, ended, asked
+
+
+@pytest.mark.parametrize("last", ["completed", "failed"])
+def test_a_compaction_is_followed_until_it_ends(last):
+    clock = [0.0]
+    m, ended, asked = _compaction(["", "inProgress", last], clock)
+    for _ in range(5):
+        m.run_due()
+        clock[0] += COMPACTION_SECONDS
+    assert ended == [last] and len(asked) == 3 and m.next_due() is None
+
+
+def test_a_compaction_that_never_ends_is_given_up_on():
+    clock = [0.0]
+    m, ended, asked = _compaction(["inProgress"], clock)
+    while m.next_due() is not None and clock[0] < 10 * COMPACTION_LIMIT:
+        clock[0] = m.next_due()
+        m.run_due()
+    assert ended == ["inProgress"] and asked[-1] == COMPACTION_LIMIT
+
+
+def test_a_compaction_that_cant_be_checked_ends_as_not_known():
+    m, ended, _asked = _compaction([RuntimeError("synthetic")], [0.0])
+    m.run_due()
+    assert ended == [""] and m.next_due() is None
+
+
+def test_a_compacting_chats_turn_is_watched_too():
+    """A compaction asked for as a turn begins waits for that turn: each is
+    followed on its own."""
+    clock, delivered, ended = [0.0], [], []
+    m = monitor({"a": [{"state": "idle"}]}, delivered, clock)
+    m.watch_compaction(Chat("a"), lambda: "inProgress", ended.append)
+    assert not m.watching("a")  # no turn yet
+    assert m.watch(Chat("a")) is not None
+    m.run_due()
+    assert delivered == [("a", "idle")] and not m.watching("a")
+    assert m.next_due() == COMPACTION_SECONDS and not ended
+
+
+def test_closing_ends_a_compactions_watch_silently():
+    clock = [0.0]
+    m, ended, asked = _compaction(["completed"], clock)
+    m.close()
+    m.run_due()
+    assert not ended and not asked
+    assert m.watch_compaction(Chat("a"), lambda: "", ended.append) is None
 
 
 def test_the_window_watches_muse_chats_without_its_workers(monkeypatch):

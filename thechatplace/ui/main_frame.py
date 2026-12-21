@@ -714,6 +714,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._muse_turn_ids: Dict[str, str] = {}
         self._muse_answered: set = set()
         self._muse_announced: set = set()
+        # The chats being compacted, one entry for each /compact (#701).
+        self._muse_compacting: Dict[object, str] = {}
         #: Each provider warning said this run (provider_notices, #701).
         self._notices_said: Dict[str, str] = {}
         # Muse Code requests answered in The Chat Place, per native id, oldest
@@ -12146,6 +12148,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._muse_turn_ids.clear()
         self._muse_answered.clear()
         self._muse_announced.clear()
+        self._muse_compacting.clear()
         monitor = getattr(self, "_muse_monitor_thread", None)
         if monitor is not None:
             monitor.close()  # its thread ends; nothing more is delivered
