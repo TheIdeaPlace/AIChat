@@ -198,7 +198,7 @@ def test_back_from_a_message_only_its_own_focus_is_reported(shown, frame, row):
 
 @msaa
 def test_back_from_expresss_note_the_message_waits_for_the_arrival_to_be_dealt_with(
-        shown, frame):
+        shown, frame, monkeypatch):
     """Arriving in the empty list, Windows reports its row 1, which says it
     isn't focused. The first message, also row 1, comes once a screen reader
     has had time to ask, so it can't be read for both."""
@@ -206,13 +206,22 @@ def test_back_from_expresss_note_the_message_waits_for_the_arrival_to_be_dealt_w
     frame.chat_list.SetSelection(0)
     shown.go()
     shown.on(frame.express_note)
+    later = []  # no event loop here to run a timer
+    monkeypatch.setattr(frame, "_later", lambda ms, call, *args: later.append(
+        (ms, lambda: call(*args))))
     shown.go()
-    arrived = frame._empty_arrival
+    assert [ms for ms, _call in later] == [main_frame.LOADING_SAY_MS]
     assert wx.Window.FindFocus() is frame.chat_list and frame.chat_list.GetCount() == 0
     assert frame.chat_list._hub_accessible.GetState(1) == (wx.ACC_OK, 0)
+    assert pump(lambda: len(later) == 2)  # read, and waiting
+    assert frame.chat_list.GetCount() == 0
+    ms, call = later.pop()
+    assert 0 < ms <= main_frame.ARRIVAL_MS + 10
+    assert shown.rec.take(("focus",)) == [("focus", 0), ("focus", 1)]  # Windows' own
+    time.sleep(ms / 1000)
+    call()
     assert loaded(frame, "Hub probe")
-    assert time.monotonic() - arrived >= main_frame.ARRIVAL_MS / 1000
-    assert shown.rec.take(("focus",)) == [("focus", 0), ("focus", 1), ("focus", 1)]
+    assert shown.rec.take(("focus",)) == [("focus", 1)]
     assert frame.chat_list.GetSelection() == 0
 
 
