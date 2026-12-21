@@ -549,8 +549,7 @@ def test_stop_ends_a_waiting_reply(tmp_path):
 def test_deleting_a_conversation_forgets_what_waits_for_codex(tmp_path, monkeypatch):
     from thechatplace.ui import agent_chats
     w = Window(tmp_path, codex_ready=False)
-    w.session_list = SimpleNamespace(SetFocus=lambda: None)
-    w.unload_session = lambda: None
+    w._leave_list = lambda info, **how: None
     monkeypatch.setattr(agent_chats.wx, 'MessageBox', lambda *a, **k: agent_chats.wx.YES)
     w.send('@Codex review this')
     w._agent_delete(w._open)

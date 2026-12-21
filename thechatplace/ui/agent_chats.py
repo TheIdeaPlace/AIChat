@@ -1603,9 +1603,9 @@ class AgentChats:
         except Exception as exc:  # noqa: BLE001
             self._feedback(f"Couldn't delete the agent conversation: {exc}")
             return
-        if self._open is not None and self._open.key == conversation.key:
-            self.unload_session()
-        self.session_list.SetFocus()
+        # Its row out first, then the focus: the row that takes its place is
+        # read, once, never the one that went.
+        self._leave_list(info, refocus=True, deleted=True)
         self.refresh_sessions(force=False, resort=True)
         self._feedback(f"Deleted {conversation.title}. Its member chats are back in the list.")
 

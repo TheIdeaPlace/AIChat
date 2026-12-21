@@ -352,6 +352,7 @@ def test_the_session_list_changes_live_under_a_menu_and_its_command_keeps_your_c
     monkeypatch.setattr(frame.session_list, "GetPopupMenuSelectionFromUser", choose)
     frame._on_session_menu()
     assert seen == [4, True, quiet] and frame._popups_open == 0
+    frame.session_rows.target.grace_s = 0.0  # a Mac's
     frame.session_rows._tick(None)  # the command has finished
     assert frame._selected_session().key == frame.session_rows.focused_key != quiet
 
@@ -6234,7 +6235,7 @@ def test_a_held_row_is_forgotten_when_another_chat_loads(frame, env, monkeypatch
     frame.open_session(frame._open)
     assert frame._message_rows.held is None
     wx.Yield()
-    assert list(frame.chat_list.GetStrings()) == ["Loading messages\u2026"]
+    assert list(frame.chat_list.GetStrings()) == []  # loading: no rows
 
 
 def test_messages_sharing_a_key_are_held_by_their_own_first_line(frame, env, monkeypatch):
@@ -16746,6 +16747,26 @@ def test_agent_conversation_is_one_row_and_its_members_leave_the_list(frame, env
     texts = [frame.chat_list.GetString(i) for i in range(frame.chat_list.GetCount())]
     assert any(t.startswith("You, to Claude 1: Build the uploader.") for t in texts)
     assert any(t.startswith("Claude 1: Built it.") for t in texts)
+
+
+def test_deleting_an_agent_conversation_takes_its_row_before_the_focus_comes(frame, env,
+                                                                             monkeypatch):
+    """The list was focused with the row still there, so the conversation
+    that had gone was read (#954's review)."""
+    from thechatplace.ui import agent_chats
+    conversation = _agent_conversation(frame, env)
+    monkeypatch.setattr(agent_chats.wx, "MessageBox", lambda *a, **k: wx.YES)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
+    at_focus = []
+    monkeypatch.setattr(frame.session_list, "SetFocus", lambda: at_focus.append(
+        (conversation.key in frame._list_keys, frame.session_rows.focused_key)))
+    frame.on_delete_permanently()
+    assert len(at_focus) == 1
+    listed, on = at_focus[0]
+    assert not listed and on is not None and on != conversation.key
+    settle(frame)
+    assert frame._open is None and conversation.key not in frame._list_keys
+    assert any(r.startswith("Builder") for r in frame.session_list.GetStrings())
 
 
 def test_agent_conversation_send_hand_off_and_reply(frame, env, fake_runner, monkeypatch):

@@ -4,8 +4,8 @@ The way back is checked by what the next key does, through the window's own key
 hook: Enter reads the message you're on or opens the row you're on, Ctrl+Enter
 sends the draft. These tests construct windows: run them in the VM or CI only."""
 import dataclasses
-import sys
 import threading
+import time
 
 import pytest
 
@@ -20,6 +20,7 @@ from records import assistant_block, text_block, tool_use_block, user_text  # no
 from thechatplace.claude_cli import TurnEvent  # noqa: E402
 from thechatplace.express import EXPRESS_KEY  # noqa: E402
 from thechatplace.own_store import OwnSession  # noqa: E402
+from thechatplace.ui import main_frame  # noqa: E402
 
 #: Text either side of a tool call is one reply's, so both have its key.
 CHAT = [user_text("Probe it"),
@@ -147,55 +148,208 @@ def test_from_a_message_and_back_to_it(frame, env, keys, monkeypatch):
     keys.go()
     assert loaded(frame, "Hub probe")
     assert not frame._express_open and not frame.express_note_panel.IsShown()
-    # "Loading messages…", then the message, never the newest. On Windows only
-    # the message, as the chat loads at once (#954).
-    assert selected == ([row] if sys.platform == "win32" else [0, row])
+    assert selected == [row]  # the message only: no loading row, never the newest (#954)
     assert "Messages in Hub probe" in names[1]
     assert not keys.given
     assert [t for t in env["feedback"] if "Loaded" in t] == ["Loaded Hub probe, 7 messages."]
     assert read_by_enter(frame, keys, monkeypatch) == ["Looked: three files."]
 
 
+class Shown:
+    """The window on screen, with the real focus, and what Windows reports of
+    its messages list."""
+
+    def __init__(self, frame, rec):
+        self.frame, self.rec = frame, rec
+
+    def on(self, control):
+        control.SetFocus()
+        self.rec.take(None)
+        if wx.Window.FindFocus() is not control:
+            pytest.skip("the window couldn't take the focus here")
+
+    def go(self):
+        self.frame._run_command("go_to_express")
+
+
+@pytest.fixture
+def shown(frame, env):
+    open_chat(frame, env)
+    frame.Show()
+    frame.Raise()
+    with win_events.Recorder(lambda: (frame.chat_list.GetHandle(),)) as rec:
+        yield Shown(frame, rec)
+
+
 @msaa
-def test_back_on_the_first_message_its_focus_is_reported_once(frame, env, keys):
+@pytest.mark.parametrize("row", [0, 1])
+def test_back_from_a_message_only_its_own_focus_is_reported(shown, frame, row):
     """NVDA read the message twice (#954): "Loading messages…" had been
     reported on the same row just before it."""
-    open_chat(frame, env)
-    keys.on("chat_list")
+    shown.on(frame.chat_list)
+    frame.chat_list.SetSelection(row)
+    shown.go()
+    shown.rec.take(None)
+    shown.go()
+    assert loaded(frame, "Hub probe")
+    assert shown.rec.take(("focus",)) == [("focus", row + 1)]
+    assert frame.chat_list.GetSelection() == row
+
+
+@msaa
+def test_back_from_expresss_note_the_message_waits_for_the_arrival_to_be_dealt_with(
+        shown, frame):
+    """Arriving in the empty list, Windows reports its row 1, which says it
+    isn't focused. The first message, also row 1, comes once a screen reader
+    has had time to ask, so it can't be read for both."""
+    shown.on(frame.chat_list)
     frame.chat_list.SetSelection(0)
-    keys.go()
-    frame.Show()  # a hidden list box reports nothing
-    with win_events.Recorder(lambda: (frame.chat_list.GetHandle(),)) as rec:
-        rec.take(None)
-        keys.go()
-        assert loaded(frame, "Hub probe")
-        assert rec.take(("focus",)) == [("focus", 1)]
+    shown.go()
+    shown.on(frame.express_note)
+    shown.go()
+    arrived = frame._empty_arrival
+    assert wx.Window.FindFocus() is frame.chat_list and frame.chat_list.GetCount() == 0
+    assert frame.chat_list._hub_accessible.GetState(1) == (wx.ACC_OK, 0)
+    assert loaded(frame, "Hub probe")
+    assert time.monotonic() - arrived >= main_frame.ARRIVAL_MS / 1000
+    assert shown.rec.take(("focus",)) == [("focus", 0), ("focus", 1), ("focus", 1)]
     assert frame.chat_list.GetSelection() == 0
 
 
 @msaa
-def test_a_chat_slow_to_load_still_says_so_from_its_messages(frame, env, keys, slow, monkeypatch):
+def test_back_from_the_note_to_another_message_waits_for_nothing(shown, frame, monkeypatch):
+    shown.on(frame.chat_list)
+    frame.chat_list.SetSelection(1)
+    shown.go()
+    shown.on(frame.express_note)
+    monkeypatch.setattr(main_frame, "ARRIVAL_MS", 60_000)  # it would never load
+    shown.go()
+    assert loaded(frame, "Hub probe")
+    assert shown.rec.take(("focus",)) == [("focus", 0), ("focus", 1), ("focus", 2)]
+
+
+@msaa
+def test_the_focus_gone_before_the_chat_loads_nothing_is_reported(shown, frame, slow):
+    hold, gate = slow
+    shown.on(frame.chat_list)
+    frame.chat_list.SetSelection(0)
+    shown.go()
+    hold()
+    shown.go()
+    assert frame.chat_list.GetCount() == 0
+    frame.reply_text.SetFocus()
+    shown.rec.take(None)
+    gate.set()
+    assert loaded(frame, "Hub probe")
+    assert shown.rec.take(("focus",)) == []
+    assert frame.chat_list.GetSelection() == 0
+    frame.chat_list.SetFocus()
+    assert shown.rec.take(("focus",)) == [("focus", 0), ("focus", 1)]
+
+
+@pytest.fixture
+def delayed(frame, monkeypatch):
+    """The window's delayed calls, run when the test says: no event loop here."""
+    calls = []
+    monkeypatch.setattr(frame, "_later", lambda ms, call, *args: calls.append(
+        (ms, lambda: call(*args))))
+
+    def run():
+        due, calls[:] = list(calls), []
+        for _ms, call in due:
+            call()
+    return run
+
+
+def said_loading(env):
+    return [t for t in env["feedback"] if t.startswith("Loading messages")]
+
+
+@pytest.mark.parametrize("start", ["chat_list", "express_note"])
+def test_a_chat_slow_to_load_says_so_once_from_its_messages(frame, env, keys, slow, delayed,
+                                                            start):
     open_chat(frame, env)
     keys.on("chat_list")
     frame.chat_list.SetSelection(1)
     keys.go()
+    keys.on(start)
     hold, gate = slow
     hold()
-    later = []  # no event loop here to run a timer
-    monkeypatch.setattr(frame, "_later", lambda ms, call, *args: later.append(
-        lambda: call(*args)))
+    env["feedback"].clear()
     keys.go()
-    assert frame.chat_list.GetSelection() == wx.NOT_FOUND
-    for call in later:
-        call()
-    assert frame.chat_list.GetSelection() == 0
-    assert frame.chat_list.GetStringSelection() == "Loading messages…"
+    assert keys.window is frame.chat_list
+    assert frame.chat_list.GetCount() == 0 and said_loading(env) == []
+    delayed()
+    assert said_loading(env) == ["Loading messages…"]
+    if wx.Platform == "__WXMSW__":  # you'd hear it by coming back to the list, too
+        acc = frame.chat_list._hub_accessible
+        assert acc.GetName(1) == (wx.ACC_OK, "Loading messages…")
+        assert acc.GetState(1) == (wx.ACC_OK, wx.ACC_STATE_SYSTEM_FOCUSED)
+    delayed()
     gate.set()
     assert loaded(frame, "Hub probe")
-    assert frame.chat_list.GetSelection() == 1
-    for call in later:
-        call()  # too late: you stay on the message
-    assert frame.chat_list.GetSelection() == 1
+    delayed()  # too late: nothing said, and you stay on the message
+    assert frame.chat_list.GetSelection() == 1 and len(said_loading(env)) == 1
+
+
+def test_loading_isnt_said_once_you_have_moved_on(frame, env, keys, slow, delayed):
+    open_chat(frame, env)
+    keys.on("chat_list")
+    keys.go()
+    hold, gate = slow
+    hold()
+    keys.go()
+    keys.on("session_list")
+    delayed()
+    assert said_loading(env) == []
+    gate.set()
+    assert loaded(frame, "Hub probe") and not keys.given
+
+
+def test_loading_isnt_said_for_a_chat_left_for_another(frame, env, keys, slow, delayed):
+    """Its delayed call finds another chat open: that one's own call says it,
+    if it's slow too."""
+    open_chat(frame, env)
+    keys.on("chat_list")
+    hold, gate = slow
+    hold()
+    frame.open_session(frame._open)
+    other = next(s for s in frame._snapshot.sessions if s.title == "Quiet one")
+    frame.open_session(other)
+    first, second = frame._open_generation - 1, frame._open_generation
+    frame._say_loading(first)
+    assert said_loading(env) == []
+    frame._say_loading(second)
+    assert said_loading(env) == ["Loading messages…"]
+    gate.set()
+    assert loaded(frame, "Quiet one")
+    delayed()
+    assert len(said_loading(env)) == 1 and frame.chat_list.GetSelection() >= 0
+
+
+@pytest.mark.parametrize("kind", ["fails", "empty"])
+def test_a_chat_that_fails_or_has_nothing_ends_its_loading(frame, env, keys, delayed,
+                                                           monkeypatch, kind):
+    from thechatplace.transcript import Transcript
+    open_chat(frame, env)
+    keys.on("chat_list")
+
+    class Reader:
+        transcript = Transcript(messages=[])
+
+        def refresh(self):
+            if kind == "fails":
+                raise OSError("unreadable")
+            return True
+    monkeypatch.setattr(frame.sessions, "open_reader", lambda info: Reader())
+    frame.open_session(frame._open)
+    assert frame.chat_list.GetCount() == 0
+    assert loaded(frame, "Hub probe")
+    delayed()
+    assert said_loading(env) == []
+    assert frame.chat_list.GetCount() == 1 and frame.chat_list.GetSelection() == 0
+    assert frame.chat_list.GetString(0).startswith(
+        "Couldn't read" if kind == "fails" else "No messages yet")
 
 
 def test_a_message_whose_reply_has_one_part_left_lands_on_it(frame, env, keys, monkeypatch):
@@ -607,7 +761,7 @@ def test_a_slow_chat_lands_on_the_message_without_taking_the_focus(frame, env, k
     hold, gate = slow
     hold()
     keys.go()
-    assert not frame._chat_loaded and frame.chat_list.GetCount() == 1
+    assert not frame._chat_loaded and frame.chat_list.GetCount() == 0
     keys.on("session_list")  # moved on while it loads
     gate.set()
     assert loaded(frame, "Hub probe")

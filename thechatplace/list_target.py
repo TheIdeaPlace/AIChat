@@ -24,7 +24,9 @@ Where Windows' menu mode can't be read, wx's balanced menu-open and close
 say a menu is open (Linux), with a failsafe for a close that never comes. A
 Mac sends menu-open with no close, also when it only checks items for a key:
 there menu-open captures, and AppKit's run loop says whether a menu is still
-open, given as ``menu_mode_on`` (``platform_paths.in_menu_mode``).
+open, given as ``menu_mode_on`` (``platform_paths.in_menu_mode``). Nothing there
+says a tick can't come between a menu closing and its command, or between
+menu-open and the menu, so a capture lasts ``grace_s`` more.
 """
 from __future__ import annotations
 
@@ -37,10 +39,14 @@ WX_MENU_MAX_S = 60.0
 
 class CommandTarget:
     """``watch_wx``: count wx's menu-open and close as a menu being open
-    (where Windows' menu mode can't be read)."""
+    (where Windows' menu mode can't be read). ``grace_s``: how long a capture
+    lasts after a menu was last known open (or said it was opening), where a
+    tick could come before the menu's command (a Mac)."""
 
-    def __init__(self, watch_wx: bool, clock: Callable[[], float] = time.monotonic):
+    def __init__(self, watch_wx: bool, clock: Callable[[], float] = time.monotonic,
+                 grace_s: float = 0.0):
         self.watch_wx = watch_wx
+        self.grace_s = grace_s
         self._clock = clock
         self.active = False
         self.key: Hashable = None
@@ -52,6 +58,7 @@ class CommandTarget:
         self._wx = 0
         self._popups = 0
         self._since = 0.0
+        self._open_at = 0.0     # when a menu was last known open
 
     # -- inputs -------------------------------------------------------------------
 
@@ -63,6 +70,7 @@ class CommandTarget:
     def wx_menu_opened(self, key: Hashable, menu_mode_on: bool) -> None:
         """wx's EVT_MENU_OPEN: a drop-down, or a menu item's shortcut key."""
         self._start(key, menu_mode_on)
+        self._open_at = self._clock()
         self._wx += 1
         if menu_mode_on:
             self.real = True  # a drop-down in menu mode: its menu-start event may come late
@@ -115,7 +123,11 @@ class CommandTarget:
         if wx_waits and self._clock() - self._since > WX_MENU_MAX_S:
             wx_waits = False  # a close that never came
             self._wx = 0
+        if menu_mode_on:
+            self._open_at = self._clock()
         if menu_mode_on or self._popups or wx_waits or not ready:
+            return None
+        if self._clock() - self._open_at < self.grace_s:
             return None
         return self._end()
 

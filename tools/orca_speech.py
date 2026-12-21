@@ -988,6 +988,18 @@ STEPS = [
          expect_nvda=["Loaded Visual probe", "Claude: What changed"],
          refuse_nvda=["Fix the flaky upload test"]),
     Step("Up, the message above", ["Up"], expect=["Make the uploader flush before it signals"]),
+    # Back from Express's note, the focus comes to the messages while the chat
+    # loads: the message is read once, never "Loading messages…" first, though
+    # both are row 1 (#954). Orca 46 may not say the row, as above, so there
+    # Down shows where you are.
+    Step("Ctrl+4, Express, for its note", ["ctrl+4"], expect=["Express — The Chat Place"],
+         expect_nvda=["Fix the flaky upload test", "needs you"]),
+    Step("Ctrl+3, the note", ["ctrl+3"], expect=["Press R to reply"]),
+    Step("Ctrl+4, from the note to that message", ["ctrl+4"],
+         expect=["Visual probe — The Chat Place"], expect_dbus=["Loaded Visual probe"],
+         expect_nvda=["Loaded Visual probe", "Make the uploader flush before it signals"],
+         refuse=["Loading messages"]),
+    Step("Down, the message after it again", ["Down"], expect=["What changed"]),
     Step("Ctrl+3, the reply box", ["ctrl+3"], expect=["Your message"]),
     Step("a letter held", ["hold:x"]),
     # Left and come back to, as Orca reads what's in the box then.

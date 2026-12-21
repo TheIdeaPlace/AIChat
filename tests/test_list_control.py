@@ -53,6 +53,7 @@ def make(app):
     def build(policy=None, **kwargs):
         frame = wx.Frame(None, size=(400, 300))
         lst = AccessibleList(frame, ListState("Chats"), policy or Policy(), **kwargs)
+        lst.target.grace_s = 0.0  # a Mac's, tested in tests/test_list_target.py
         sizer = wx.BoxSizer(wx.VERTICAL)
         sizer.Add(lst.window, 1, wx.EXPAND)
         frame.SetSizer(sizer)
@@ -425,6 +426,7 @@ def test_a_list_in_a_modal_dialog_ends_its_capture(app):
     """The list's own modal window isn't a dialog of the command's."""
     dialog = wx.Dialog(None, title="Columns")
     lst = AccessibleList(dialog, ListState("Columns"), Policy(menus=True))
+    lst.target.grace_s = 0.0
     sizer = wx.BoxSizer(wx.VERTICAL)
     sizer.Add(lst.window, 1, wx.EXPAND)
     dialog.SetSizer(sizer)
@@ -914,7 +916,7 @@ def test_focus_on_from_outside_tells_what_tab_does_on_the_row_asked_for(make_wit
     with recorder(lst) as rec:
         rec.take(None)
         lst.focus_on("c")
-        assert rec.take() == arrival(3)
+        assert rec.take() == [("selection", 3)] + arrival(3)
         button.SetFocus()
         rec.take(None)
         lst.focus_on("c")            # there already
@@ -948,9 +950,9 @@ CHANGES = {
 @pytest.mark.parametrize("announce", [False, True], ids=["quiet", "announced"])
 @pytest.mark.parametrize("change", list(CHANGES))
 def test_without_the_focus_nothing_is_told_until_it_arrives(make_with_button, change, announce):
-    """A list you aren't in: whatever changes is written at once, and tells
-    no screen reader of a row, though Windows' own list box does. Arriving
-    then tells the row as it is now, once."""
+    """A list you aren't in: whatever changes is written at once, and no focus
+    is reported, though Windows' own list box does. Another row selected is
+    told as that alone. Arriving then tells the row as it is now, once."""
     import win_events
     lst, button = make_with_button()
     lst.update(rows("a", "b", "c", "d"))
@@ -960,7 +962,9 @@ def test_without_the_focus_nothing_is_told_until_it_arrives(make_with_button, ch
         rec.take(None)
         lst.update(given, landing, announce={"c"} if announce else ())
         heard = rec.take(None)
-        assert [e for e in heard if e[0] in ("focus", "selection", "name")] == [], heard
+        moved = change in ("another row", "yours goes")
+        assert [e for e in heard if e[0] in ("focus", "selection", "name")] == (
+            [("selection", row)] if moved else []), heard
         assert lst.held is None
         assert [lst.window.GetString(i) for i in range(len(given))] == [r.text for r in given]
         lst.focus()
@@ -1040,6 +1044,51 @@ def test_writing_without_the_focus_hides_nothing(make_with_button):
     assert not visible(ctypes.c_void_p(handle))
 
 
+@msaa
+def test_the_list_is_back_on_screen_and_reporting_after_a_failure(make_with_button):
+    """Whatever goes wrong while it's kept quiet: shown, repainted, and the
+    next focus reported."""
+    import ctypes
+    lst, button = make_with_button()
+    lst.update(rows("a", "b", "c"))
+    from_button(lst, button, 1)
+    handle = lst.window.GetHandle()
+    user32 = ctypes.WinDLL("user32")
+    user32.ValidateRect(ctypes.c_void_p(handle), None)
+    with pytest.raises(RuntimeError, match="gone wrong"):
+        with platform_paths.list_box_unheard(handle):
+            assert not user32.IsWindowVisible(ctypes.c_void_p(handle))
+            raise RuntimeError("gone wrong")
+    assert user32.IsWindowVisible(ctypes.c_void_p(handle))
+    assert user32.GetUpdateRect(ctypes.c_void_p(handle), None, False)  # to be painted
+    with recorder(lst) as rec:
+        rec.take(None)
+        lst.focus()
+        assert rec.take() == arrival(2)
+        lst.focus_on("c")
+        assert rec.take() == [("focus", 3), ("selection", 3)]
+
+
+@msaa
+def test_a_row_above_your_last_row_goes_without_the_focus(make_with_button):
+    """Windows keeps its caret on the last row there, so that way has a path
+    of its own (``_delete``)."""
+    lst, button = make_with_button()
+    lst.update(rows("a", "b", "c", "d"))
+    from_button(lst, button, 3)
+    with recorder(lst) as rec:
+        rec.take(None)
+        lst.update(rows("a", "c", "d"))
+        assert rec.take() == []
+        assert lst.selected_key == lst.focused_key == "d"
+        lst.remove("a")
+        assert rec.take() == []
+        assert lst.selected_key == lst.focused_key == "d"
+        lst.focus()
+        assert rec.take() == arrival(2)
+    assert keys(lst) == ["c", "d"]
+
+
 def test_remove_and_focus_lands_on_the_row_that_took_its_place(make_with_button):
     lst, button = make_with_button()
     lst.update(rows("a", "b", "c", "d"))
@@ -1048,7 +1097,7 @@ def test_remove_and_focus_lands_on_the_row_that_took_its_place(make_with_button)
         with recorder(lst) as rec:
             rec.take(None)
             lst.remove("b", focus=True)
-            assert rec.take() == arrival(2)
+            assert rec.take() == [("selection", 2)] + arrival(2)
             lst.remove("c", focus=True)   # in the list: the row that took its place
             assert rec.take() == [("focus", 2), ("selection", 2)]
     else:

@@ -118,9 +118,10 @@ from ..updater import (AVAILABLE, FAILED, CheckResult, UpdateService, installed_
 from . import clipboard, gtk_a11y, mac_a11y, paste
 from .sizes import dialog_size, dip
 from .typing_box import TypingBox
-from .a11y import (refresh_list_item, select_row,
-                   set_accessible_name, set_list_description, set_list_state,
-                   set_list_items_accessible, set_row_text, set_voiceover_menu)
+from .a11y import (refresh_list_item, report_empty_row, select_row,
+                   set_accessible_name, set_empty_list_text, set_list_description,
+                   set_list_state, set_list_items_accessible, set_row_text, set_rows,
+                   set_voiceover_menu, unheard)
 from ..list_model import Landing, ListState, Row
 from .list_control import AccessibleList, Policy
 from .notify import Notifier
@@ -202,9 +203,13 @@ UPDATE_NOTICE_RETRY_MS = 1000
 UPDATE_NOTICE_TRIES = 1800
 APPLY_SPEECH_WAIT_S = 4.0
 CHAT_REFRESH_MS = 2000
-#: How long a chat may take to load before its "Loading messages…" row is read
-#: with you already in the messages list (``_select_loading_row``).
-LOADING_ROW_MS = 400
+#: What an empty messages list says while its chat loads: never a row.
+LOADING_MESSAGES = "Loading messages\u2026"
+#: How long a chat may take to load before that's said (``_say_loading``).
+LOADING_SAY_MS = 400
+#: How long after you arrive in the empty messages list before a first row can
+#: be read there (``_wait_for_arrival``).
+ARRIVAL_MS = 250
 #: The longest the lists wait for a menu to close before a refresh writes
 #: them anyway (#826): a menu left open, or a close never heard of.
 MENU_HOLD_MAX_S = 60
@@ -1018,6 +1023,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         set_voiceover_menu(self.chat_list, self._on_message_menu)
         self.chat_list.Bind(wx.EVT_LISTBOX_DCLICK, self._express_activated)
         self.chat_list.Bind(wx.EVT_SET_FOCUS, self._express_focused)
+        self._empty_arrival = float("-inf")  # when the focus last came to it empty
+        self.chat_list.Bind(wx.EVT_SET_FOCUS, self._messages_arrived)
         # The end-of-list sound plays once per press, not on a held key's
         # repeats (#714): letting go of a key lets it play again.
         #: (list, key) of the end-of-list cue last played and still held.
@@ -2198,12 +2205,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         def show_loading():
             if land is not None:
                 self._update_messages_label()  # before its rows (_express_land)
-            self.chat_list.Set(["Loading messages\u2026"])
-            if wx.Platform == "__WXMSW__" and wx.Window.FindFocus() is self.chat_list:
-                generation = self._open_generation
-                self._later(LOADING_ROW_MS, self._select_loading_row, generation)
-            else:
-                self.chat_list.SetSelection(0)
+            self._empty_while_loading()
             if land is None:
                 self._update_messages_label()
         if land is None:
@@ -2247,17 +2249,57 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._refresh_chat()
         self._chat_timer.Start(CHAT_REFRESH_MS)
 
-    def _select_loading_row(self, generation: int):
-        """You're on "Loading messages…", if the chat is still loading. On
-        Windows, with the focus in the messages already (Go to Express's way
-        back), selecting it at once reported focus on it, and the message you
-        land on was reported right after: with both on the first row, NVDA
-        asked for its text only once it was the message's, and read that
-        twice (#954)."""
-        if (not self._gone() and generation == self._open_generation
-                and not self._chat_keys and self.chat_list.GetSelection() == wx.NOT_FOUND
-                and list(self.chat_list.GetStrings()) == ["Loading messages\u2026"]):
-            self.chat_list.SetSelection(0)
+    def _empty_while_loading(self):
+        """The messages list while its chat loads: no rows, so the message you
+        land on is the only one reported. A "Loading messages…" row was
+        reported just before it, and with both on row 1 NVDA asked for the
+        first one's text once it was the message's, and read that twice
+        (#954). A chat slow to load is said instead (``_say_loading``)."""
+        set_empty_list_text(self.chat_list, LOADING_MESSAGES)
+        report_empty_row(self.chat_list, False)
+        self.chat_list.Clear()
+        self._later(LOADING_SAY_MS, self._say_loading, self._open_generation)
+
+    def _say_loading(self, generation: int):
+        """The same chat is still loading: said once, if you're in its messages.
+        Arriving there from now on, the empty list reads as it."""
+        if (generation != self._open_generation or self._open is None
+                or self.chat_list.GetCount()):
+            return
+        report_empty_row(self.chat_list, True)
+        if wx.Window.FindFocus() is self.chat_list:
+            self._feedback(LOADING_MESSAGES)
+
+    def _messages_arrived(self, event):
+        event.Skip()
+        if not self.chat_list.GetCount():
+            self._empty_arrival = time.monotonic()
+
+    def _wait_for_arrival(self, call, *args, **kwargs) -> bool:
+        """A chat whose first row is about to be selected, with the focus only
+        just come to its empty list: ``call`` again in a moment, and True.
+        Windows reports focus on an empty list's row 1 as you arrive, whatever
+        the app does. A screen reader that asks about it finds it isn't
+        focused and leaves it (``report_empty_row``); asking later, it would
+        find the message there, read it, and read it again for its own
+        report. Any other row can't be taken for it."""
+        if (wx.Platform != "__WXMSW__" or self._gone() or self.chat_list.GetCount()
+                or wx.Window.FindFocus() is not self.chat_list):
+            return False
+        left = self._empty_arrival + ARRIVAL_MS / 1000 - time.monotonic()
+        if left <= 0:
+            return False
+        self._later(int(left * 1000) + 10, lambda: call(*args, **kwargs))
+        return True
+
+    def _lands_on_first_row(self, messages, error) -> bool:
+        """Whether the chat just read will put you on its first row."""
+        shown = [m for m in messages if self._show_activity or not m.is_activity]
+        if error is not None or len(shown) < 2:
+            return True
+        place = self._land_on_load
+        return (place is not None and self._open is not None and place[0] == self._open.key
+                and 0 <= place[1] < len(messages) and messages[place[1]] is shown[0])
 
     @staticmethod
     def _read_only_note(info: SessionInfo) -> str:
@@ -3050,6 +3092,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._pool.submit(work)
 
     def _missing_reader(self, generation):
+        if generation == self._open_generation and self._wait_for_arrival(
+                self._missing_reader, generation):
+            return
         self._reader_busy = False
         pending, self._chat_refresh_pending = self._chat_refresh_pending, False
         if self._gone() or self._open is None:
@@ -3067,6 +3112,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             wx.CallAfter(self._refresh_chat)
 
     def _apply_reader_chat(self, generation, reader, *result, words=None):
+        _changed, messages, _unreadable, error, *_more = result
+        if (generation == self._open_generation and self._lands_on_first_row(messages, error)
+                and self._wait_for_arrival(self._apply_reader_chat, generation, reader, *result,
+                                           words=words)):
+            return
         if not self._gone() and generation == self._open_generation:
             self._reader = reader
         self._apply_chat(generation, *result, words=words)
@@ -3116,10 +3166,16 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._feedback((where + " " if where else "") + f"Loaded {info.title}. {line}")
         if list(self.chat_list.GetStrings()) == [line]:
             return  # already showing it: don't make the reader re-read every tick
-        self.chat_list.Set([line])
+        self._fill_messages([line], 0)
         self._chat_keys = []  # a note, not messages: nothing to act on
         self._message_rows.clear()
-        self.chat_list.SetSelection(0)
+
+    def _fill_messages(self, lines, row: int):
+        """The messages list's rows all written, you on ``row``: reported only
+        if you're in the list. Moved on while the chat loaded, its message was
+        reported focused (#954)."""
+        with unheard(self.chat_list):
+            set_rows(self.chat_list, lines, row)
 
     def _announce_compaction(self, session_id, title, text, source, key=''):
         # The SDK and transcript can assign different UUIDs to the same boundary.
@@ -3189,10 +3245,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                         f"{home_app(self._open.provider)} to read it."
                         if self._open.provider in LISTED_PROVIDERS
                         else f"Couldn't read this transcript: {error}")
-                self.chat_list.Set([line])
+                self._fill_messages([line], 0)
                 self._chat_keys = []
                 self._message_rows.clear()
-                self.chat_list.SetSelection(0)
                 self._chat_loaded = True
             return
         first_load = not self._chat_loaded
@@ -3439,19 +3494,19 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         elif not keys and current == lines:
             pass  # still only "No messages yet.": a runtime's updates mustn't reset the list
         else:
-            self.chat_list.Set(lines)
             if focus_newest or not keys:
                 newest = next((i for i in range(len(visible) - 1, -1, -1)
                                if visible[i].kind not in TAIL_KINDS), len(lines) - 1)
-                self.chat_list.SetSelection(newest if land_row is None else land_row)
+                row = newest if land_row is None else land_row
             elif keys == old_keys and 0 <= index < len(keys) and keys[index] == selected_key:
                 # The same messages: the same row, as two can share a key
                 # (text either side of a tool call).
-                self.chat_list.SetSelection(index)
+                row = index
             elif selected_key in keys:
-                self.chat_list.SetSelection(keys.index(selected_key))
+                row = keys.index(selected_key)
             else:
-                self.chat_list.SetSelection(self._nearest_visible(selected_key, keys))
+                row = self._nearest_visible(selected_key, keys)
+            self._fill_messages(lines, row)
         self._chat_keys = keys
         self._message_rows.filled(visible, held)
         refresh_list_item(self.chat_list)  # Linux: the rest of the row's message, for Orca
@@ -3500,7 +3555,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         """What the screen reader reads for row ``index`` of the messages list
         (#11): the whole message, as words, with who said it. None (the row's
         own text) when the setting is off, or for a row that isn't a message
-        ("Loading messages…", "No session loaded…")."""
+        ("No session loaded…")."""
         if self._express_open:
             # Express's row (#737) is read as it is: its text already has as
             # much of the reply as Settings reads (#816).

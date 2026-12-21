@@ -176,3 +176,43 @@ def test_a_carried_write_doesnt_let_a_shortcut_capture_host_a_drop_down():
     t.wx_menu_opened("a", menu_mode_on=False)    # the shortcut key: owes the write
     t.wx_menu_opened("x", menu_mode_on=True)     # Alt+F
     assert t.key == "x"
+
+
+def mac():
+    clock = Clock()
+    return CommandTarget(watch_wx=False, clock=clock, grace_s=0.3), clock
+
+
+def test_a_macs_tick_before_the_menus_command_keeps_the_chat():
+    """The menu closed, and the list's tick came before its command (#826):
+    still your chat, until a moment after."""
+    t, clock = mac()
+    t.wx_menu_opened("c", menu_mode_on=False)
+    assert t.tick(False, True) is None     # said it's opening, not yet tracked
+    clock.now += 0.1
+    assert t.tick(True, True) is None
+    clock.now += 5                         # open for a while
+    assert t.tick(True, True) is None
+    clock.now += 0.05
+    assert t.tick(False, True) is None and t.key == "c"   # closed: the command is to come
+    clock.now += 0.3
+    assert t.tick(False, True) is not None and not t.active
+
+
+def test_a_macs_next_menu_in_that_moment_captures_afresh():
+    t, clock = mac()
+    t.wx_menu_opened("c", menu_mode_on=False)
+    t.real = True                          # seen open (the list's tick says so)
+    assert t.tick(True, True) is None
+    clock.now += 0.05
+    assert t.tick(False, True) is None
+    t.wx_menu_opened("d", menu_mode_on=False)
+    assert t.key == "d"
+
+
+def test_a_macs_dialog_outlasting_that_moment_ends_it_as_it_closes():
+    t, clock = mac()
+    t.wx_menu_opened("c", menu_mode_on=False)
+    clock.now += 10
+    assert t.tick(False, False) is None and t.key == "c"
+    assert t.tick(False, True) is not None and not t.active

@@ -43,7 +43,6 @@ the list's length.
 from __future__ import annotations
 
 import threading
-from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from typing import Callable, Dict, Hashable, Iterable, List, Optional, Sequence
 
@@ -59,6 +58,9 @@ IS_MAC = wx.Platform == "__WXMAC__"
 
 #: How often the list's timer looks at menus while a command's chat is captured.
 MENU_TICK_MS = 50
+#: A Mac: how long a capture outlives its menu. Nothing says which comes first
+#: once a menu closes, its command or the list's next tick.
+MAC_MENU_GRACE_S = 0.3
 
 
 @dataclass(frozen=True)
@@ -100,7 +102,8 @@ class _ListBox:
       it, and the selected row comes back selected, which reports focus on it
       again. So a change to the row you're on is held (``quiet``) or announced.
     - **A row selected or rewritten without the focus is reported too** (#933):
-      ``_unheard`` stops that, so nothing is told until the focus arrives.
+      ``a11y.unheard`` stops that. A selection that moved is told as a
+      selection alone (``tell_selected``); the focus is reported as it arrives.
     - **The caret stays put when rows come or go above it.** Rows going are
       taken out so the caret never moves (``_delete``); then your row's focus is
       reported once at its new child id (P5), or the next focus report repeats
@@ -272,6 +275,14 @@ class _ListBox:
         """A change to row ``index``'s name, told once, nothing rewritten."""
         notify(self.window, wx.ACC_EVENT_OBJECT_NAMECHANGE, index + 1)
 
+    def tell_selected(self) -> None:
+        """Another row was selected while the list hasn't the focus: one
+        selection event, as Windows' list box sends, without the focus report
+        it sends with it (#933)."""
+        index = self.selected_index()
+        if index is not None and self.window.IsShownOnScreen():
+            notify(self.window, wx.ACC_EVENT_OBJECT_SELECTION, index + 1)
+
     # -- changes --------------------------------------------------------------------
 
     def fill(self, rows: Sequence[Row], focus: Optional[int]) -> None:
@@ -363,7 +374,7 @@ class _ListBox:
         moved = self.place_cursor(row)
         if self.window.GetSelection() == row and (not IS_WINDOWS or self.focus_index() == row):
             return moved
-        with self._unheard():
+        with a11y.unheard(self.window):
             self.window.SetSelection(row)
         return True
 
@@ -375,24 +386,12 @@ class _ListBox:
         True if it moved."""
         return row is not None and gtk_a11y.set_list_cursor(self.window, row)
 
-    @contextmanager
-    def _unheard(self):
-        """No focus report for what's selected or rewritten in here while the
-        list doesn't have the focus (Windows; no such report elsewhere). With
-        the focus, reported as ever."""
-        if not IS_WINDOWS or self.has_focus():
-            yield
-            return
-        with platform_paths.list_box_unheard(self.window.GetHandle()):
-            yield
-        self.window.Refresh()
-
     def _set_row_text(self, row: int, text: str, key: Hashable, renew: bool = True) -> None:
         lb = self.window
         if renew and self.acc is not None:
             self.acc.renew(key)
         if IS_WINDOWS and row == lb.GetSelection():
-            with self._unheard():  # wx selects it again
+            with a11y.unheard(self.window):  # wx selects it again
                 lb.SetString(row, text)
             return
         last = IS_WINDOWS and row < lb.GetSelection() == lb.GetCount() - 1
@@ -471,7 +470,8 @@ class AccessibleList:
         self._top = parent.GetTopLevelParent()
         self._top.Bind(wx.EVT_ACTIVATE, self._activated_window)
         #: The chat a menu's command acts on (#826), under ``Policy.menus``.
-        self.target = CommandTarget(watch_wx=not platform_paths.MENU_MODE_KNOWN and not IS_MAC)
+        self.target = CommandTarget(watch_wx=not platform_paths.MENU_MODE_KNOWN and not IS_MAC,
+                                    grace_s=MAC_MENU_GRACE_S if IS_MAC else 0.0)
         self._timer = None
         if policy.menus:
             self._timer = wx.Timer()
@@ -679,6 +679,7 @@ class AccessibleList:
             backing.set_state(self.state)
             backing.busy_changed()
         previous_given = self._given
+        selected_before = self.selected_key
         self._wanted = rows
         self._given = {r.key: r for r in rows}
         self.held = None
@@ -726,6 +727,8 @@ class AccessibleList:
                 backing.place_cursor(result.focus)
         finally:
             self._applying = False
+        if self.selected_key != selected_before and not backing.has_focus():
+            backing.tell_selected()
         if told_anyway and focused:
             backing.announce_row(result.focus)
         if result.kind != "same":
@@ -781,7 +784,8 @@ class AccessibleList:
 
     def _tick(self, _event) -> None:
         """The list's timer while a command's chat is captured. Windows delivers
-        its tick only when no other message waits, so after a menu's command."""
+        its tick only when no other message waits, so after a menu's command.
+        A Mac promises no such order: ``MAC_MENU_GRACE_S``."""
         if not self._live():
             if self._timer is not None:
                 self._timer.Stop()

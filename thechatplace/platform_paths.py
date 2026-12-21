@@ -1820,7 +1820,8 @@ def list_box_unheard(hwnd: int):
     Windows count it as not visible for a moment: nothing on screen changes,
     and no show or hide is reported. Measured in the test VM and checked by
     tests/test_list_control.py on Windows. A list box with the focus reports
-    all the same. The caller repaints it after."""
+    all the same. It's shown again and repainted whatever happens in here, its
+    frame too: the scroll bar is there, and moved while nothing was painted."""
     if sys.platform != "win32" or not hwnd:
         yield
         return
@@ -1836,11 +1837,15 @@ def list_box_unheard(hwnd: int):
     if not user32.GetWindowLongW(hwnd, -16) & 0x10000000:  # GWL_STYLE, WS_VISIBLE
         yield  # hidden already, and must stay so
         return
+    user32.RedrawWindow.argtypes = (wintypes.HWND, ctypes.c_void_p, wintypes.HRGN,
+                                    wintypes.UINT)
     user32.DefWindowProcW(hwnd, 0x000B, 0, 0)  # WM_SETREDRAW
     try:
         yield
     finally:
         user32.DefWindowProcW(hwnd, 0x000B, 1, 0)
+        # RDW_FRAME | RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN
+        user32.RedrawWindow(hwnd, None, None, 0x0400 | 0x0001 | 0x0004 | 0x0080)
 
 
 def notify_win_event(event: int, hwnd: int, object_id: int, child: int) -> None:
