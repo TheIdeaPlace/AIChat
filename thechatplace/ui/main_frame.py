@@ -1027,6 +1027,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._chat_arrival = Arrival(self.chat_list, lambda *args: self._later(*args))
         #: What goes once the focus has left it for them (_hide_once_left).
         self._hide_on_arrival: Set[wx.Window] = set()
+        #: The control in this window that last had the focus: what it goes
+        #: back to from another window or a dialog.
+        self._last_focus: Optional[wx.Window] = None
+        #: The reply box you left the window from is another chat's now
+        #: (_leave_reply_box).
+        self._leave_on_return = False
+        self.Bind(wx.EVT_CHILD_FOCUS, self._on_child_focus)
         # The end-of-list sound plays once per press, not on a held key's
         # repeats (#714): letting go of a key lets it play again.
         #: (list, key) of the end-of-list cue last played and still held.
@@ -2130,6 +2137,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return
         self.open_session(info)
 
+    def _on_child_focus(self, event: wx.ChildFocusEvent):
+        event.Skip()
+        self._last_focus = event.GetWindow()
+
     def _save_draft(self):
         if self._open is not None and self._open.is_own and self._open.provider == "claude":
             text = self.reply_text.GetValue()
@@ -2219,6 +2230,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 self._update_messages_label()
         if land is None:
             show_loading()
+        leaving = land is None and self._leave_reply_box()
         editable = self._can_edit(info)
         if editable and info.provider in RUNTIME_PROVIDERS:
             record = self.store.get(info.cli_session_id, provider=info.provider)
@@ -2256,7 +2268,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if land is not None:
             land(show_loading)
             self._update_heading()
-        else:
+        elif not leaving:
             self._chat_arrival.ask()  # you stay where you are until it's read (#954)
         self._refresh_chat()
         self._chat_timer.Start(CHAT_REFRESH_MS)
@@ -2291,42 +2303,94 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         """The focus to the reply box of the chat just opened, not to its
         messages once they're in."""
         self._chat_arrival.cancel()
+        self._leave_on_return = False
         self.reply_text.SetFocus()
+
+    def _focus_in(self, panel: wx.Window) -> bool:
+        """The focus is in ``panel``, or will be: with another window active,
+        or a dialog up, it goes back to what had it last."""
+        focus = wx.Window.FindFocus()
+        if focus is None or focus.GetTopLevelParent() is not self:
+            focus = self._last_focus
+        return bool(focus) and self._is_within(focus, panel)
+
+    def _here(self) -> bool:
+        """You're in this window, not another one or a dialog over it."""
+        focus = wx.Window.FindFocus()
+        if focus is not None:
+            return focus.GetTopLevelParent() is self
+        return self.IsActive() and self._open_modal() is None
 
     def _hide_once_left(self, panel: wx.Window):
         """Hide ``panel``, which goes as a chat opens; if the focus is in it,
         once the chat's messages are in and the focus has gone to them
         (``_chat_arrived``), so it isn't dropped on something else first."""
-        focus = wx.Window.FindFocus()
-        while focus and focus is not panel and focus is not self:
-            focus = focus.GetParent()
-        if focus is panel and self._chat_arrival.loading:
+        if self._chat_arrival.loading and self._focus_in(panel):
             self._hide_on_arrival.add(panel)
         else:
             self._hide_on_arrival.discard(panel)
             panel.Hide()
 
+    def _leave_reply_box(self) -> bool:
+        """Another chat is taking the reply box you're in: to its messages at
+        once, not when they've been read. What you type next would go into the
+        new chat's box, and Ctrl+Enter would send it there. With another
+        window or a dialog in front, as you come back (``_back_to_messages``).
+        True if the focus is to come that way."""
+        if not self._focus_in(self.own_reply):
+            return False
+        if self._here():
+            self._to_messages()
+            return False
+        self._leave_on_return = True
+        return True
+
+    def _to_messages(self):
+        self._leave_on_return = False
+        self.chat_list.SetFocus()
+        self._last_focus = self.chat_list
+
+    def _back_to_messages(self) -> bool:
+        """The window is active again: if what the focus would go back to has
+        gone, or is another chat's reply box now, to the messages instead.
+        True if it went."""
+        held = self._leave_on_return and self._focus_in(self.own_reply)
+        self._leave_on_return = False
+        if not self._chat_arrival.loading:
+            held = held or any(self._focus_in(panel) for panel in self._hide_on_arrival)
+        if held:
+            self._to_messages()
+        self._hide_left_panels()
+        return held
+
+    def _hide_left_panels(self):
+        """What goes with the last view, hidden, but for one you're still in."""
+        left = [panel for panel in self._hide_on_arrival if not self._focus_in(panel)]
+        for panel in left:
+            self._hide_on_arrival.discard(panel)
+            panel.Hide()
+        if left:
+            self.session_view.Layout()
+
     def _chat_arrived(self):
         """The chat's messages (or why there are none) are in the list, on the
         right row: the focus follows if the app was taking you there and you
-        haven't moved, and what it was in goes."""
+        haven't moved, and what it was in goes. With another window or a dialog
+        in front, that waits until you're back (``_back_to_messages``): hidden
+        now, it would be hidden with the focus on its way back to it."""
         if not self._chat_arrival.loading:
             return
         # Not _menu_open on a Mac: it says so when a menu's items are only
         # checked for a key, and never says it closed (#826).
         in_menu = self._popups_open > 0 or (
             self._menu_open if gtk_a11y.IS_LINUX else platform_paths.in_menu_mode())
-        self._chat_arrival.land(allowed=not in_menu and self._open_modal() is None)
-        going, self._hide_on_arrival = self._hide_on_arrival, set()
-        for panel in going:
-            focus = wx.Window.FindFocus()
-            while focus and focus is not panel and focus is not self:
-                focus = focus.GetParent()
-            if focus is panel:
-                self.chat_list.SetFocus()  # it's going, whatever you pressed there
-            panel.Hide()
-        if going:
-            self.session_view.Layout()
+        held = any(self._focus_in(panel) for panel in self._hide_on_arrival)
+        waits = held and not self._here()
+        self._chat_arrival.land(
+            allowed=not in_menu and not waits and self._open_modal() is None)
+        if held and not waits:
+            self._to_messages()  # it's going, whatever you pressed there
+        self._hide_left_panels()
 
     @staticmethod
     def _read_only_note(info: SessionInfo) -> str:
@@ -2354,6 +2418,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if self._chat_arrival.end():
             self._reader_busy = False
         self._hide_on_arrival.clear()  # hidden, or shown, by what comes next
+        self._leave_on_return = False
         self._drop_waiting_relay()
         self._open = None
         self._sync_activity_controls(False)
@@ -3193,6 +3258,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             where = self._agent_own_chat_sentence(info)
             self._feedback((where + " " if where else "") + f"Loaded {info.title}. {line}")
         if list(self.chat_list.GetStrings()) == [line]:
+            self._chat_arrived()  # it's there: nothing more to wait for
             return  # already showing it: don't make the reader re-read every tick
         self._fill_messages([line], 0)
         self._chat_keys = []  # a note, not messages: nothing to act on
@@ -3490,6 +3556,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         """
         if self._express_open:
             return  # the list is Express's (#737); no chat is loaded
+        if self._chat_arrival.loading and not self._chat_loaded and not focus_newest:
+            return  # empty until the chat is read, which writes every row (#954)
         visible = self._visible_messages()
         lines = self._message_rows.lines(visible, self._chat_messages) or ["No messages yet."]
         keys = [m.key for m in visible]
@@ -5003,6 +5071,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._forget_no_reply_box_key()  # a key let go of elsewhere
             self._chat_arrival.cancel()  # you left before the chat was read
             focus = wx.Window.FindFocus()
+            if focus is not None and focus.GetTopLevelParent() is self:
+                self._last_focus = focus
             if windows and self.status_parts.contains(focus):
                 self._status_focus = focus
             elif focus is not None and self._enabled():
@@ -5014,7 +5084,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if part is not None and not (part and part.IsShown()
                                      and self.status_parts.contains(part)):
             part = self._status_focus = None  # gone or hidden since
-        if part is not None and self._enabled():
+        if self._enabled() and self._back_to_messages():
+            if not windows:  # wx's own would put it back where it was (as below)
+                event.Skip()
+        elif part is not None and self._enabled():
             self._status_focus = None
             focus = wx.Window.FindFocus()
             if focus is None or focus.GetTopLevelParent() is not self:

@@ -669,6 +669,7 @@ class AccessibleList:
             self._wanted, self._given = [], {}
             self.held = self._under_menu = self._ready_rows = None
             self._empty_due = False  # it's loading, not empty
+            self._empty_told = False  # and if it's empty after, that's news
             self.arrival.begin()
             self._applying = True  # emptying it isn't you arrowing
             try:

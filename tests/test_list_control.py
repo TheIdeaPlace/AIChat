@@ -1554,6 +1554,22 @@ def test_a_list_emptied_under_a_menu_says_so_however_its_written(make, monkeypat
 
 
 @msaa
+def test_a_list_empty_again_after_loading_says_so_again(make):
+    lst = make()
+    lst.update(rows("a"))
+    on_row(lst, 0)
+    with recorder(lst) as rec:
+        for _ in range(2):
+            lst.set_busy("Loading…")
+            lst.update([])
+            rec.take(None)
+            lst.report_empty()
+            assert focus_reports(rec.take(None)) == [1]
+            lst.report_empty()
+            assert focus_reports(rec.take(None)) == []
+
+
+@msaa
 def test_a_list_that_starts_loading_under_a_menu_isnt_said_to_be_empty(make, monkeypatch):
     lst = make(Policy(menus=True))
     lst.update(rows("a"))

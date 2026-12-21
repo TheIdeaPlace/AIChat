@@ -805,8 +805,16 @@ of that, and is gone. The rule now depends on who moves the focus:
   one report. A failed read or an empty chat lands on the line that says so.
 - **You did something else meanwhile**: a key other than a modifier, the focus somewhere else, a menu or
   dialog open, or the window left. The focus isn't moved. Another chat opened takes over from the first.
-- **What you're on goes with the old view** (Express's note, the other kind of reply box): it stays until
+- **The exception: you're in the reply box** (or anything else in its panel) as another chat opens, which
+  can happen by itself: a new Codex chat opens when it's ready, while you type in the one before. The focus
+  goes to the messages at once, as it always did, and you're in the loading list. The box is the new chat's
+  from that moment, so waiting left what you were typing going into the wrong chat, for Ctrl+Enter to send
+  there, or lost if the new chat has no reply box. What you'd typed is the old chat's draft.
+- **What you're on goes with the old view** (Express's note, a read-only chat's note): it stays until
   the chat is read, then the focus goes to the messages whatever you pressed there, and it's hidden.
+- **Another window or a dialog is in front** and the focus would come back to one of those two: the window
+  remembers what last had the focus (`_last_focus`; `FindFocus` says nothing then), leaves it shown, and
+  sends the focus to the messages as you come back, before wx gives it to the old place.
 - **You move in yourself** (Tab, Ctrl+2, Alt+M): you're in an empty list whose state is "Loading
   messages…". Rows that arrive just then wait for a timer started as your focus arrived (`SETTLE_MS`).
   Windows delivers a timer only when no other message waits, so its firing says the arrival was dealt with,

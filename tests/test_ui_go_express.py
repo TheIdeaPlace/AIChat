@@ -13,13 +13,14 @@ wx = pytest.importorskip("wx")
 from test_ui_express import open_express, replies, row_of, turn_on  # noqa: E402
 from test_ui_hidden import env, fake_runner, frame, select, settle  # noqa: F401,E402
 import win_events  # noqa: E402
-from fake_env import add_transcript, pump  # noqa: E402
+from fake_env import add_transcript, now_ms, pump  # noqa: E402
 from markers import msaa  # noqa: E402
 from records import assistant_block, text_block, tool_use_block, user_text  # noqa: E402
 from thechatplace.claude_cli import TurnEvent  # noqa: E402
 from thechatplace.express import EXPRESS_KEY  # noqa: E402
 from thechatplace.own_store import OwnSession  # noqa: E402
 from thechatplace.ui import main_frame  # noqa: E402
+from thechatplace.ui.arrival import SETTLE_MS  # noqa: E402
 
 #: Text either side of a tool call is one reply's, so both have its key.
 CHAT = [user_text("Probe it"),
@@ -263,20 +264,182 @@ def test_going_into_a_chat_still_loading_reads_as_loading_then_its_message(shown
     assert shown.rec.take(("focus",)) == [("focus", frame.chat_list.GetCount())]
 
 
-def test_a_chat_opened_while_another_waits_to_go_in_is_read_at_once(frame, env):
-    open_chat(frame, env)
+@msaa
+def test_a_chat_opened_while_another_waits_to_go_in_is_read_at_once(shown, frame, slow,
+                                                                    monkeypatch):
+    """Ctrl+2 into a loading chat, whose messages then wait for that arrival's
+    timer, and another chat opened before it fires."""
+    hold, gate = slow
+    later = []
+    real = frame._later
+    monkeypatch.setattr(frame, "_later", lambda ms, call, *args: (
+        later.append(lambda: call(*args)) if ms == SETTLE_MS else real(ms, call, *args)))
     other = next(s for s in frame._snapshot.sessions if s.title == "Quiet one")
-    frame.open_session(frame._open)
-    ran = []
-    frame._chat_arrival._settling = object()  # you've just come into its empty list
-    frame._chat_arrival.hold = lambda call: bool(ran.append(call)) or len(ran) == 1
-    assert pump(lambda: ran)
-    del frame._chat_arrival.hold
-    frame._chat_arrival._held = ran[0]
-    assert frame._reader_busy
+    shown.on(frame.session_list)
+    frame.unload_session()
+    hold()
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    frame.focus_messages()
+    assert len(later) == 1
+    gate.set()
+    assert pump(lambda: frame._chat_arrival.ready)
+    assert frame._reader_busy and frame.chat_list.GetCount() == 0
     frame.open_session(other)
     assert not frame._chat_arrival.ready and frame._chat_refresh_pending is False
     assert loaded(frame, "Quiet one")
+    rows = list(frame.chat_list.GetStrings())
+    later[0]()  # the first chat's timer, late: nothing of it comes
+    assert frame._open is other and list(frame.chat_list.GetStrings()) == rows
+
+
+# -- the reply box, and what goes as a chat opens (#954's review) ------------------------
+
+
+def chat(frame, title):
+    return next(s for s in frame._snapshot.sessions if s.title == title)
+
+
+def another_of_your_own(frame, env):
+    add_transcript(env, "C:\\G\\Scratch", "own-2", CHAT)
+    frame.store.add(OwnSession("own-2", "Second one", "C:\\G\\Scratch", last_activity_ms=now_ms()))
+    return frame.store.get("own-2").to_info()
+
+
+def activate(frame, active):
+    frame._on_activate(wx.ActivateEvent(wx.wxEVT_ACTIVATE, active))
+
+
+@pytest.mark.parametrize("control", ["reply_text", "send_btn", "attach_list"])
+def test_another_chat_opening_takes_you_out_of_the_reply_box_at_once(frame, env, keys, slow,
+                                                                     control):
+    """A chat that opens by itself (a new Codex chat that's ready) while you
+    type: the rest of it must not go into, or be sent to, that chat."""
+    open_chat(frame, env)
+    second = another_of_your_own(frame, env)
+    keys.on(control)
+    frame.reply_text.SetValue("for the first")
+    frame.open_session(second)
+    assert keys.given == ["chat_list"] and not frame._chat_loaded
+    if keys.window is frame.reply_text:     # more typed goes where the focus is
+        frame.reply_text.AppendText(" and more")
+    keys.press(ord("M"))
+    assert loaded(frame, "Second one")
+    assert frame.reply_text.GetValue() == "" and frame.own_reply.IsShown()
+    assert frame._drafts["own-1"] == "for the first"
+    assert keys.given == ["chat_list"]
+    frame.open_session(chat(frame, "Hub probe"))
+    assert frame.reply_text.GetValue() == "for the first"
+
+
+def test_a_read_only_chat_opening_from_the_reply_box_keeps_the_draft(frame, env, keys):
+    open_chat(frame, env)
+    keys.on("reply_text")
+    frame.reply_text.SetValue("for the first")
+    frame.open_session(chat(frame, "Quiet one"))
+    assert keys.given == ["chat_list"]
+    assert frame.desktop_reply.IsShown() and not frame.own_reply.IsShown()
+    keys.press(ord("M"))
+    assert loaded(frame, "Quiet one")
+    assert keys.given == ["chat_list"]
+    frame.open_session(chat(frame, "Hub probe"))
+    assert frame.reply_text.GetValue() == "for the first"
+
+
+@pytest.mark.parametrize("to", ["Second one", "Quiet one"])
+@pytest.mark.parametrize("before_its_read", [False, True])
+def test_a_chat_opening_while_youre_away_from_the_reply_box(frame, env, keys, slow, to,
+                                                            before_its_read):
+    """Another window or a dialog has the focus. It isn't taken, and coming
+    back is to the messages, not to the box that's the other chat's now."""
+    open_chat(frame, env)
+    other = another_of_your_own(frame, env) if to == "Second one" else chat(frame, to)
+    keys.on("reply_text")
+    frame.reply_text.SetValue("for the first")
+    activate(frame, False)
+    keys.window = None
+    frame.open_session(other)
+    assert not keys.given and frame.own_reply.IsShown()
+    if not before_its_read:
+        assert loaded(frame, to)
+        assert not keys.given and frame.own_reply.IsShown()
+    activate(frame, True)
+    assert keys.given == ["chat_list"]
+    assert frame.own_reply.IsShown() == (to == "Second one")
+    assert loaded(frame, to)
+    assert keys.given == ["chat_list"] and frame._drafts["own-1"] == "for the first"
+    activate(frame, True)
+    assert keys.given == ["chat_list"]      # once
+
+
+@pytest.mark.parametrize("away", ["another window", "a dialog"])
+@pytest.mark.parametrize("start", ["express_note", "session_list"])
+def test_away_as_the_chat_loads_the_note_waits_for_you(frame, env, keys, slow, monkeypatch,
+                                                       away, start):
+    """wx gives the focus back to what had it, so Express's note can't be
+    hidden until you're back and have been taken from it."""
+    open_chat(frame, env)
+    keys.on("chat_list")
+    keys.go()
+    keys.on(start)
+    hold, gate = slow
+    hold()
+    frame.open_session(chat(frame, "Hub probe"))
+    activate(frame, False)
+    dialog = wx.Dialog(frame) if away == "a dialog" else None
+    up = [dialog]
+    monkeypatch.setattr(frame, "_open_modal", lambda: up[0])
+    keys.window = dialog
+    gate.set()
+    assert loaded(frame, "Hub probe")
+    assert not keys.given
+    assert frame.express_note_panel.IsShown() == (start == "express_note")
+    up[0] = keys.window = None
+    if dialog is not None:
+        dialog.Destroy()
+    activate(frame, True)
+    assert keys.given == (["chat_list"] if start == "express_note" else [])
+    assert not frame.express_note_panel.IsShown() and not frame._hide_on_arrival
+
+
+def test_back_before_the_chat_is_read_you_stay_in_the_note_until_it_is(frame, env, keys, slow):
+    open_chat(frame, env)
+    keys.on("chat_list")
+    keys.go()
+    keys.on("express_note")
+    hold, gate = slow
+    hold()
+    keys.go()
+    activate(frame, False)
+    keys.window = None
+    activate(frame, True)
+    assert not keys.given and frame.express_note_panel.IsShown()
+    keys.window = frame.express_note        # as wx gives it back
+    gate.set()
+    assert loaded(frame, "Hub probe")
+    assert keys.given == ["chat_list"] and not frame.express_note_panel.IsShown()
+
+
+@pytest.mark.parametrize("how", ["rebuilt meanwhile", "its line there already"])
+def test_a_chat_with_no_transcript_ends_its_loading(frame, env, keys, monkeypatch, how):
+    """Left loading, the focus was taken there at some later moment."""
+    open_chat(frame, env)
+    keys.on("session_list")
+    monkeypatch.setattr(frame.sessions, "open_reader", lambda info: None)
+    monkeypatch.setattr(frame, "_refresh_chat", lambda: None)
+    frame.open_session(chat(frame, "Hub probe"))
+    if how == "rebuilt meanwhile":
+        frame._rebuild_chat_list()
+        assert frame.chat_list.GetCount() == 0      # nothing until it's read
+    else:
+        frame._missing_reader(frame._open_generation)
+        line = frame.chat_list.GetString(0)
+        keys.on("session_list")
+        frame.open_session(chat(frame, "Hub probe"))
+        frame.chat_list.Set([line])
+    frame._missing_reader(frame._open_generation)
+    assert not frame._chat_arrival.loading and frame.chat_list.GetCount() == 1
+    assert keys.given == ["chat_list"]
 
 
 @msaa
