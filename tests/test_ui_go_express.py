@@ -419,15 +419,16 @@ def test_back_from_a_real_window_the_focus_is_in_the_messages(shown, frame, slow
     seen = []
 
     def meanwhile(over):
-        box.SetFocus()
-        pump(0.1)
-        seen.append(wx.Window.FindFocus() is box)
-        frame.open_session(chat(frame, title))
-        gate.set()
-        assert loaded(frame, title)
-        seen.append(wx.Window.FindFocus() is box)  # not taken
-        if modal:
-            over.EndModal(wx.ID_CANCEL)
+        try:
+            box.SetFocus()
+            seen.append(pump(lambda: wx.Window.FindFocus() is box, timeout=1))
+            frame.open_session(chat(frame, title))
+            gate.set()
+            seen.append(loaded(frame, title))
+            seen.append(wx.Window.FindFocus() is box)  # not taken
+        finally:
+            if modal:
+                over.EndModal(wx.ID_CANCEL)
     over = wx.Dialog(frame, title="Over") if modal else wx.Frame(None, title="Over")
     box = wx.TextCtrl(over)
     if modal:
@@ -441,11 +442,11 @@ def test_back_from_a_real_window_the_focus_is_in_the_messages(shown, frame, slow
     frame.Raise()
     if not seen[0]:
         pytest.skip("the other window couldn't take the focus here")
-    assert seen[1]
+    assert seen == [True, True, True]
     assert pump(lambda: wx.Window.FindFocus() is frame.chat_list, timeout=3), \
         wx.Window.FindFocus()
-    assert not frame.express_note_panel.IsShown() and not frame.own_reply.IsShown() \
-        or start == "express_note" and not frame.express_note_panel.IsShown()
+    gone = frame.own_reply if start == "reply_text" else frame.express_note_panel
+    assert not gone.IsShown()
     assert not frame._hide_on_arrival and not frame._leave_on_return
 
 
