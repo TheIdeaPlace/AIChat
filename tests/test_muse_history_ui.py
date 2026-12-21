@@ -161,7 +161,7 @@ def test_muse_history_failure_keeps_messages_and_announces_once_then_recovers(
     connection.failed = False
     frame._refresh_chat()
     assert pump(lambda: not frame._reader_busy)
-    assert frame._muse_history_error_keys == set()
+    assert frame._muse_history_error_keys == {}
     assert not frame._status_latest
 
 
@@ -207,6 +207,69 @@ def test_history_lost_after_reading_keeps_the_messages_and_says_why_once(frame, 
     assert [message.text for message in frame._chat_messages] == [
         "Read this history.", "Muse history is readable."]
     assert feedback == [NO_HISTORY]
+
+
+LOAD_FAILED = "Couldn't load this Muse Code chat. Try again, or open it in Muse Code to read it."
+OUTAGE = "Muse Code history is unavailable. Existing messages remain available; try refreshing."
+
+
+def _said(frame, monkeypatch):
+    feedback = []
+    original = frame._feedback
+    def record(text):
+        feedback.append(text)
+        original(text)
+    monkeypatch.setattr(frame, "_feedback", record)
+    return feedback
+
+
+def _refresh(frame):
+    frame._refresh_chat()
+    assert fake_env.pump(lambda: not frame._reader_busy)
+
+
+def test_muse_codes_reason_is_said_after_an_outage_and_replaces_its_line(frame, monkeypatch):
+    """An outage, then no history: the reason was neither said (each chat
+    had one announcement) nor shown (the line was written on the first
+    failure only). A different error is said once, and an error-only chat
+    shows the latest (#701 review)."""
+    connection = _MuseHistoryConnection()
+    connection.failed = True
+    feedback = _said(frame, monkeypatch)
+    _open_real_muse(frame, connection)
+    assert frame.chat_list.GetString(0) == LOAD_FAILED
+    connection.failed, connection.no_history = False, "projectionUnavailable"
+    _refresh(frame)
+    assert frame.chat_list.GetCount() == 1 and frame.chat_list.GetString(0) == NO_HISTORY
+    assert feedback.count(OUTAGE) == 1 and feedback.count(NO_HISTORY) == 1
+    _refresh(frame)
+    assert feedback.count(NO_HISTORY) == 1  # the same reason isn't said again
+
+
+def test_an_outage_after_no_history_is_said_and_shown_too(frame, monkeypatch):
+    connection = _MuseHistoryConnection()
+    connection.no_history = "projectionUnavailable"
+    feedback = _said(frame, monkeypatch)
+    _open_real_muse(frame, connection)
+    connection.failed = True
+    _refresh(frame)
+    assert frame.chat_list.GetCount() == 1 and frame.chat_list.GetString(0) == LOAD_FAILED
+    assert feedback.count(NO_HISTORY) == 1 and feedback.count(OUTAGE) == 1
+    assert frame._status_latest == "Muse Code history is unavailable. Try refreshing."
+
+
+def test_read_messages_stay_while_each_different_error_is_said_once(frame, monkeypatch):
+    connection = _MuseHistoryConnection()
+    _open_real_muse(frame, connection)
+    feedback = _said(frame, monkeypatch)
+    connection.failed = True
+    _refresh(frame)
+    connection.failed, connection.no_history = False, "projectionUnavailable"
+    _refresh(frame)
+    _refresh(frame)
+    assert [message.text for message in frame._chat_messages] == [
+        "Read this history.", "Muse history is readable."]
+    assert feedback == [OUTAGE, NO_HISTORY]
 
 
 def test_initial_muse_history_failure_is_announced_and_recovers(frame, monkeypatch):

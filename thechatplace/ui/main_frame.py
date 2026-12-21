@@ -643,9 +643,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         #: the first read after that, not one already under way (#410).
         self._history_reads = 0
         # A foreign Muse host can disappear between reads. Keep its last good
-        # transcript visible, and announce one bounded outage per session
-        # until a later read succeeds.
-        self._muse_history_error_keys: set[str] = set()
+        # transcript visible, and announce each error once per session until
+        # a later read succeeds: what was said, so a different one (no
+        # history, with Muse Code's reason, after an outage) is said too.
+        self._muse_history_error_keys: Dict[str, str] = {}
         self._attachments: Dict[str, List[str]] = {}  # per session, for its next message
         self._aside_histories: Dict[tuple, list] = {}  # Ask Aside's, while the app is open
         self._whole_chat_building = False
@@ -3363,9 +3364,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return
         from ..providers.muse import MuseNoHistory
         none = isinstance(error, MuseNoHistory)
-        if info.key not in self._muse_history_error_keys:
-            self._muse_history_error_keys.add(info.key)
-            self._feedback(str(error) if none else _MUSE_HISTORY_FEEDBACK)
+        said = str(error) if none else _MUSE_HISTORY_FEEDBACK
+        if self._muse_history_error_keys.get(info.key) != said:
+            self._muse_history_error_keys[info.key] = said
+            self._feedback(said)
         # Keep the persistent status canonical even after the one-time
         # feedback announcement updates the same status bar part.
         self._status(_MUSE_NO_HISTORY_STATUS if none else _MUSE_HISTORY_STATUS)
@@ -3374,7 +3376,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         info = self._open
         if info is None or info.provider != "muse":
             return
-        self._muse_history_error_keys.discard(info.key)
+        self._muse_history_error_keys.pop(info.key, None)
         if self._status_latest in (_MUSE_HISTORY_STATUS, _MUSE_NO_HISTORY_STATUS):
             self._status("")
 
@@ -3397,7 +3399,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             if self._open.provider == "muse":
                 self._report_muse_history_error(error)
             self._select_on_load = self._land_on_load = None
-            if not self._chat_loaded:
+            # A Muse Code chat showing only an error line shows the latest:
+            # Muse Code's reason after an outage, or the other way round.
+            if not self._chat_loaded or (self._open.provider == "muse" and not self._history_known):
                 name = provider_name(self._open.provider)
                 from ..providers.muse import MuseNoHistory
                 line = (str(error) if isinstance(error, MuseNoHistory)
