@@ -1,5 +1,7 @@
 """The chat a menu command acts on (thechatplace/list_target.py), with no window:
 every path the review of bld04's first commits traced, on a fake clock."""
+import pytest
+
 from thechatplace.list_target import WX_MENU_MAX_S, CommandTarget
 
 
@@ -215,4 +217,22 @@ def test_a_macs_dialog_outlasting_that_moment_ends_it_as_it_closes():
     t.wx_menu_opened("c", menu_mode_on=False)
     clock.now += 10
     assert t.tick(False, False) is None and t.key == "c"
+    assert t.tick(False, True) is None and t.key == "c"   # its time starts now
+    clock.now += 0.3
+    assert t.tick(False, True) is not None and not t.active
+
+
+@pytest.mark.parametrize("seen_open", [True, False])
+def test_a_macs_stall_longer_than_that_moment_keeps_the_chat(seen_open):
+    """The app was busy as the menu closed, or before it was tracked, so the
+    next tick comes late: the command is still to come (#954)."""
+    t, clock = mac()
+    t.wx_menu_opened("c", menu_mode_on=False)
+    if seen_open:
+        assert t.tick(True, True) is None
+    clock.now += 2
+    assert t.tick(False, True) is None and t.key == "c"
+    clock.now += 0.29
+    assert t.tick(False, True) is None and t.key == "c"
+    clock.now += 0.02
     assert t.tick(False, True) is not None and not t.active

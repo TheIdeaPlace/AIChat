@@ -550,6 +550,7 @@ def test_deleting_a_conversation_forgets_what_waits_for_codex(tmp_path, monkeypa
     from thechatplace.ui import agent_chats
     w = Window(tmp_path, codex_ready=False)
     w._leave_list = lambda info, **how: None
+    w._agent_members_back = lambda info: None
     monkeypatch.setattr(agent_chats.wx, 'MessageBox', lambda *a, **k: agent_chats.wx.YES)
     w.send('@Codex review this')
     w._agent_delete(w._open)

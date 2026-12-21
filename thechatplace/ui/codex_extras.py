@@ -418,7 +418,7 @@ class CodexExtras:
                 self._codex_drafts[record.to_info().key] = draft
             self.open_session(record.to_info())
             self.refresh_sessions()
-            self.reply_text.SetFocus()
+            self._reply_box_instead()
             said = f'Opened {title}. {copy_note(short=True, own=kept)} The original chat is kept.'
             self._feedback(said + (' Change your message and send when ready.' if before else ''))
         self._feedback(f'Creating {title}.')

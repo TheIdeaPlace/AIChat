@@ -16798,6 +16798,62 @@ def test_deleting_an_agent_conversation_takes_its_row_before_the_focus_comes(fra
     assert any(r.startswith("Builder") for r in frame.session_list.GetStrings())
 
 
+def test_deleting_an_agent_conversation_from_the_list_is_one_update(frame, env, monkeypatch):
+    """Its row out and its members' in at once, sorted, on the neighbour: one
+    report. The members came in at the next read, and NVDA read the chat that
+    was where yours had been first (#954's walk)."""
+    from thechatplace.ui import agent_chats
+    conversation = _agent_conversation(frame, env)
+    frame.unload_session()
+    select(frame, "Fix 247")
+    listed = frame._list_keys
+    at = listed.index(conversation.key)
+    neighbour = (listed[at + 1:] + listed[:at][::-1])[0]
+    monkeypatch.setattr(agent_chats.wx, "MessageBox", lambda *a, **k: wx.YES)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
+    selected, plans = [], []
+    select_row = frame.session_rows._backing._select_row
+    monkeypatch.setattr(frame.session_rows._backing, "_select_row",
+                        lambda row: (selected.append(select_row(row)), selected[-1])[1])
+    apply = frame.session_rows._apply
+    monkeypatch.setattr(frame.session_rows, "_apply",
+                        lambda *a, **k: (plans.append(apply(*a, **k)), plans[-1])[1])
+    frame.on_delete_permanently()
+    settle(frame)
+    assert pump(lambda: not frame._snapshot_busy and frame._pending_refresh is None)
+    assert plans[0].focus_key == neighbour and {"own:own-1", "own:own-2"} <= set(plans[0].keys)
+    assert conversation.key not in plans[0].keys
+    assert all(p.kind == "same" or p.focus == plans[0].focus and p.rows[p.focus] == plans[0].rows[
+        plans[0].focus] and p.kind == "edit" and not p.inserted and not p.removed
+        for p in plans[1:]), plans
+    assert selected.count(True) <= 1 and frame.session_rows.focused_key == neighbour
+
+
+def test_a_key_in_the_session_list_acts_on_your_row_whatever_a_menu_captured(frame, monkeypatch):
+    """A Mac: a menu's capture outlasts it by a moment (#826), and Delete or
+    Enter then is about the row you're on, not the one it captured (#954)."""
+    from thechatplace.list_model import Landing
+    settle(frame)
+    keys = [k for k in frame._list_keys if k != "express"]
+    target = frame.session_rows.target
+    target.grace_s = 60.0
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
+    frame.session_rows.update(frame.session_rows.rows, Landing.on(keys[0]))
+    target.popup(True, keys[1])
+    target.popup(False)
+    assert frame.session_rows.command_key() == keys[1]
+    assert frame._selected_session().key == keys[1]  # the menu's own command
+    acted = []
+    monkeypatch.setattr(frame, "on_hide", lambda: acted.append(frame._selected_session().key))
+    monkeypatch.setattr(frame, "_open_row", acted.append)
+    for code in (wx.WXK_DELETE, wx.WXK_RETURN):
+        event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+        event.SetKeyCode(code)
+        frame._on_char_hook(event)
+    assert acted == [keys[0], keys[0]]
+    assert frame.session_rows.command_key() == keys[1]
+
+
 def test_agent_conversation_send_hand_off_and_reply(frame, env, fake_runner, monkeypatch):
     from thechatplace.ui import agent_chats
     conversation = _agent_conversation(frame, env)

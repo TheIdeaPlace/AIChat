@@ -26,7 +26,9 @@ once:
   #826).
 - **Loading.** ``set_busy`` says the rows are coming as the list's own state,
   without a placeholder row a screen reader could land on and then read late as
-  whatever real row 1 is by then (#858, #861). Any update ends it.
+  whatever real row 1 is by then (#858, #861). Any update ends it. The app
+  brings the focus with ``focus_when_ready``: after the rows, never before
+  (``arrival``, #954).
 - **Threads.** ``update`` is for the window's thread only. ``post`` takes rows
   from any thread; the newest are written once through ``wx.CallAfter``.
 - **Its own name.** The label, which never changes under you; what changes goes
@@ -54,6 +56,7 @@ from .. import platform_paths
 from ..list_model import KEEP, Landing, ListState, Plan, Row, plan
 from ..list_target import CommandTarget
 from . import a11y, gtk_a11y, list_accessible, mac_a11y
+from .arrival import Arrival
 
 IS_WINDOWS = wx.Platform == "__WXMSW__"
 IS_MAC = wx.Platform == "__WXMAC__"
@@ -63,6 +66,10 @@ MENU_TICK_MS = 50
 #: A Mac: how long a capture outlives its menu. Nothing says which comes first
 #: once a menu closes, its command or the list's next tick.
 MAC_MENU_GRACE_S = 0.3
+#: Windows: how long after Windows says a menu has ended before your row's new
+#: place is reported (``_report_place``). JAWS reads the row in answer to the
+#: same event, and must have done so first (measured in the test VM, #954).
+MENU_END_REPORT_MS = 80
 
 
 @dataclass(frozen=True)
@@ -73,7 +80,8 @@ class Policy:
       (written with no event, or held where it can't be) or "announce" (read
       once).
     - ``renumber``: rows come or go above yours. "report" (focus reported on its
-      new place once, 0.6.7 P5, so say-line follows your row) or "silent".
+      new place once, 0.6.7 P5, so say-line follows your row) or "silent"
+      (until a menu over the list closes: ``_report_place``).
     - ``menus``: the list has menus (the menu bar's or its own context menu)
       whose commands act on its row: watch them, so ``command_key`` gives the
       chat you were on as the menu started (#826) and a held row is written
@@ -120,6 +128,11 @@ class _ListBox:
         #: Key to index, made again when next asked after the rows change.
         self._index: Optional[Dict[Hashable, int]] = {}
         self.state = ListState("")
+        #: Rows came in above yours with nothing reported (``_leave_caret``):
+        #: Windows' caret is on a row above, and yours is the selected one.
+        self._caret_behind = False
+        #: The index your row was last reported at, None if it wasn't.
+        self.told_index: Optional[int] = None
         self.window = wx.ListBox(parent, style=wx.LB_SINGLE | style)
         self.quiet_rewrite = not IS_WINDOWS
         self.acc = list_accessible.install(self.window, self)
@@ -129,6 +142,8 @@ class _ListBox:
         #: A row of this list has had a description (Linux: ``describe_row``).
         self._described = False
         self.window.Bind(wx.EVT_LISTBOX_DCLICK, lambda e: owner._activated())
+        if IS_WINDOWS:
+            self.window.Bind(wx.EVT_KEY_DOWN, self._arrow)
         # Before the dialog's own key handling, which would press its default
         # button on Enter, and before a window's EVT_CHAR_HOOK above the list.
         self.window.Bind(wx.EVT_CHAR_HOOK, self._key)
@@ -136,16 +151,43 @@ class _ListBox:
 
     def _selected(self, event):
         event.Skip()
+        self._caret_behind = False  # Windows moved it to the row you went to
+        self.told_index = self.selected_index()
         self.describe_row()
         self.owner._user_moved()
 
     def _got_focus(self, event):
         event.Skip()
+        self.told_index = self.focus_index()  # what the arrival reports
         self.describe_row()
 
     def _lost_focus(self, event):
         event.Skip()
+        if self._caret_behind:
+            # Unheard now, so the caret is right before you come back.
+            index = self.selected_index()
+            self._caret_behind = False
+            if index is not None:
+                self._select_row(index)
         self.owner._user_moved(arrowed=False)
+
+    def _arrow(self, event):
+        """The arrow and page keys go on from your row while Windows' caret,
+        which they go from, is behind it (``_leave_caret``)."""
+        key, on = event.GetKeyCode(), self.selected_index()
+        page = max(1, self.window.GetCountPerPage() - 1)
+        step = {wx.WXK_UP: -1, wx.WXK_LEFT: -1, wx.WXK_DOWN: 1, wx.WXK_RIGHT: 1,
+                wx.WXK_PAGEUP: -page, wx.WXK_PAGEDOWN: page}.get(key)
+        if not self._caret_behind or step is None or on is None or event.HasAnyModifiers():
+            event.Skip()
+            return
+        to = min(max(on + step, 0), len(self.rows) - 1)
+        if to != on:
+            self._caret_behind = False
+            self.window.SetSelection(to)  # one report, as the key's own would be
+            self.told_index = to
+            self.describe_row()
+            self.owner._user_moved()
 
     def _key(self, event):
         if (event.GetKeyCode() in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER)
@@ -211,6 +253,8 @@ class _ListBox:
                 # Nothing selected (the list does that only when told): no
                 # row is yours, whatever the caret's index says.
                 return None
+            if self._caret_behind:
+                return self.selected_index()
             caret = platform_paths.list_box_caret(self.window.GetHandle())
             return caret if caret is not None and 0 <= caret < len(self.rows) else None
         return self.selected_index()
@@ -356,12 +400,38 @@ class _ListBox:
                     notify(lb, wx.ACC_EVENT_OBJECT_NAMECHANGE, i + 1)
         # Rewriting the selected row reselects it, which reports focus on it at
         # its place now: P5's report would be a second.
+        if plan.inserted and not report_renumber and self._leave_caret(plan.focus):
+            self._forget()
+            return
         fired = self._select_row(plan.focus) or rewrote_focus
         if (not fired and plan.focus_renumbered and report_renumber and IS_WINDOWS
                 and self.has_focus()):
             # P5: your row's child id changed and Windows said nothing.
-            notify(lb, wx.ACC_EVENT_OBJECT_FOCUS, plan.focus + 1)
+            self.report_place(plan.focus)
         self._forget()
+
+    def report_place(self, index: int) -> None:
+        """Focus reported on row ``index``, yours, where it is now."""
+        self.told_index = index
+        notify(self.window, wx.ACC_EVENT_OBJECT_FOCUS, index + 1)
+
+    def _leave_caret(self, row: Optional[int]) -> bool:
+        """Rows came in above ``row``, the one you're on: True if it's left
+        with nothing reported. Windows' list box moves the selection with its
+        row but not the caret, and with the focus in it there's no way to move
+        the caret that isn't reported (measured in the test VM, #954: not
+        while it's counted as not visible, nor told it lost the focus; and
+        LB_SETCARETINDEX does nothing). So the caret waits: ``focus_index``
+        answers your row, the arrow keys go on from it (``_arrow``), and it's
+        put right by the next move, or as the focus leaves."""
+        if (not IS_WINDOWS or row is None or not self.has_focus()
+                or self.window.GetSelection() != row):
+            return False
+        caret = platform_paths.list_box_caret(self.window.GetHandle())
+        self._caret_behind = caret != row
+        if not self.row_visible(row):
+            self.window.EnsureVisible(row)
+        return True
 
     def _forget(self) -> None:
         if self.acc is not None:
@@ -378,7 +448,14 @@ class _ListBox:
             return moved
         with a11y.unheard(self.window):
             self.window.SetSelection(row)
+        self._selected_by_us(row)
         return True
+
+    def _selected_by_us(self, row: int) -> None:
+        """Selecting puts the caret there too, and with the focus reports it."""
+        self._caret_behind = False
+        if self.has_focus():
+            self.told_index = row
 
     def place_cursor(self, row: Optional[int]) -> bool:
         """Linux: GTK's cursor on ``row``, which selects it too; nothing if
@@ -395,6 +472,7 @@ class _ListBox:
         if IS_WINDOWS and row == lb.GetSelection():
             with a11y.unheard(self.window):  # wx selects it again
                 lb.SetString(row, text)
+            self._selected_by_us(row)
             return
         last = IS_WINDOWS and row < lb.GetSelection() == lb.GetCount() - 1
         if not last:
@@ -474,6 +552,12 @@ class AccessibleList:
         #: The newest rows given while a menu is open, until it closes.
         self._under_menu = None
         self._empty_due = False  # ``report_empty`` asked for meanwhile
+        self._empty_told = False  # and said, since the list last had rows
+        #: The focus on its way here while the list is busy (``arrival``).
+        self.arrival = Arrival(self.window)
+        self._ready_rows = None  # rows waiting for ``arrival``
+        self._place_due = None  # the timer for ``_report_place``
+        self._top.Bind(wx.EVT_CHAR_HOOK, self._key_in_window)
         self._popup: Optional[wx.Menu] = None  # the list's context menu, while open
         #: The chat a menu's command acts on (#826), under ``Policy.menus``.
         self.target = CommandTarget(watch_wx=not platform_paths.MENU_MODE_KNOWN and not IS_MAC,
@@ -493,8 +577,10 @@ class AccessibleList:
         if not self._alive:
             return
         self._alive = False
-        if self._timer is not None:
-            self._timer.Stop()
+        self.arrival.end()
+        for timer in (self._timer, self._place_due):
+            if timer is not None:
+                timer.Stop()
         if self.policy.menus:
             platform_paths.unwatch_menu_mode(self._menu_mode)
             if self._top:
@@ -502,6 +588,7 @@ class AccessibleList:
                 self._top.Unbind(wx.EVT_MENU_CLOSE, handler=self._menu_closed)
         if self._top:
             self._top.Unbind(wx.EVT_ACTIVATE, handler=self._activated_window)
+            self._top.Unbind(wx.EVT_CHAR_HOOK, handler=self._key_in_window)
 
     def _live(self) -> bool:
         return self._alive and bool(self._backing.window)
@@ -521,6 +608,19 @@ class AccessibleList:
         if not self.has_focus():
             self.window.SetFocus()
 
+    def focus_when_ready(self) -> None:
+        """The app's own move into the list: as ``focus``, but while the list
+        is busy the focus stays where it is until the rows are in, and then
+        comes to the row landed on, read once. Not if you've moved, typed or
+        left the window meanwhile. (Your own move, by Tab or a key for the
+        list, is ``focus``: at once, into a list whose state is its busy text.)"""
+        if self._live():
+            self.arrival.ask()
+
+    def _key_in_window(self, event) -> None:
+        event.Skip()
+        self.arrival.key(event)
+
     def focus_on(self, key: Hashable) -> None:
         """Keyboard focus into the list on ``key``'s row, read once (the
         session list's Alt+L, #830, #876). ``key`` None, or not in the list:
@@ -537,6 +637,11 @@ class AccessibleList:
         if key is not None and self.index_of(key) is not None:
             self.update(self._wanted, Landing.on(key))
         self.focus()
+        if self.target.active and not self._menu_is_open():
+            # Moved by the menu's command, or since: what you do next is about
+            # this row (a Mac's capture outlasts its menu, #954).
+            if self.target.finish() and self.held is not None:
+                self.write_held()
 
     def remove(self, key: Hashable, focus: bool = False) -> None:
         """Row ``key`` out now, not at the next ``update``: you stay on your
@@ -558,7 +663,9 @@ class AccessibleList:
         if self._under_menu is not None:
             self._empty_due = True  # it empties, if it does, as the menu closes
             return
-        if self._live() and not self._backing.rows and self.has_focus():
+        if (self._live() and not self._backing.rows and self.has_focus()
+                and not self._empty_told):
+            self._empty_told = True
             notify(self.window, wx.ACC_EVENT_OBJECT_FOCUS, 1)
 
     # -- what it shows -------------------------------------------------------------
@@ -610,7 +717,9 @@ class AccessibleList:
         self._backing.set_state(state)
         if state.busy_text and not was_busy:
             self._wanted, self._given = [], {}
-            self.held = self._under_menu = None
+            self.held = self._under_menu = self._ready_rows = None
+            self._empty_due = False  # it's loading, not empty
+            self.arrival.begin()
             self._applying = True  # emptying it isn't you arrowing
             try:
                 self._backing.fill([], None)
@@ -618,6 +727,9 @@ class AccessibleList:
                 self._applying = False
         if bool(state.busy_text) != was_busy:
             self._backing.busy_changed()
+            if was_busy:
+                self._ready_rows = None
+                self.arrival.land()
 
     def set_busy(self, text: str) -> None:
         """The rows are on their way ("Loading messages…"): no rows, and the
@@ -644,8 +756,26 @@ class AccessibleList:
             self._wanted, self._given = given[0], {r.key: r for r in given[0]}
             self._start_ticking()  # in case nothing else says it closed
             return None
-        self._under_menu = None
-        return self._apply(*given)
+        given = _merge(self._ready_rows, given)
+        if self.state.busy_text and self.arrival.hold(self._apply_ready):
+            self._ready_rows = given  # you've only just come into the empty list
+            return None
+        self._under_menu = self._ready_rows = None
+        result = self._apply(*given)
+        self._report_empty_due()
+        return result
+
+    def _apply_ready(self) -> None:
+        ready, self._ready_rows = self._ready_rows, None
+        if ready is not None and self._live():
+            self.update(*ready)
+
+    def _report_empty_due(self) -> None:
+        """``report_empty``, asked for while a menu was open, now that what
+        waited for the menu is written, whichever way it was."""
+        due, self._empty_due = self._empty_due, False
+        if due:
+            self.report_empty()
 
     def post(self, rows: Sequence[Row], landing: Landing = Landing(),
              announce: Iterable[Hashable] = ()) -> None:
@@ -695,6 +825,8 @@ class AccessibleList:
             self.state = replace(self.state, busy_text="")
             backing.set_state(self.state)
             backing.busy_changed()
+        if rows:
+            self._empty_told = False
         previous_given = self._given
         selected_before = self.selected_key
         self._wanted = rows
@@ -754,6 +886,8 @@ class AccessibleList:
             wx.CallAfter(self._settle)  # landed elsewhere: the held row can be written
         after_key = self.focused_key
         self._last_key = after_key
+        if was_busy:
+            self.arrival.land()  # the rows are in, unheard; now the focus
         if after_key != before_key and after_key is not None and self._on_move is not None:
             self._on_move(after_key)
         return result
@@ -773,14 +907,35 @@ class AccessibleList:
         written, the row you're on too, held or not, so your row is reported
         once, as it is now. Nothing if nothing waited."""
         waiting, self._under_menu = self._under_menu, None
-        empty_due, self._empty_due = self._empty_due, False
         if not self._live() or (waiting is None and self.held is None):
             return
         rows, landing, announce = waiting or (self._wanted, Landing(), frozenset())
         self.target.wrote()
         self._apply(rows, landing, announce, write=True)
-        if empty_due:
-            self.report_empty()
+        self._report_empty_due()
+
+    def _place_soon(self) -> None:
+        """A menu has ended: ``_report_place`` in a moment."""
+        if not IS_WINDOWS or not self._live():
+            return
+        if self._place_due is not None:
+            self._place_due.Stop()
+        self._place_due = wx.CallLater(MENU_END_REPORT_MS, self._report_place)
+
+    def _report_place(self) -> None:
+        """Rows went or came above yours with nothing reported, so a screen
+        reader still has your row's old child id. JAWS asks for that one after
+        a menu closes, and past the end of the list says "No selected item"
+        (#954). So then, once, focus is reported on your row where it is now;
+        nothing if its place is what was last reported."""
+        self._place_due = None
+        backing = self._backing
+        if (not self._live() or self._menu_is_open() or not backing.rows
+                or not (backing.has_focus() and self._top and self._top.IsActive())):
+            return
+        index = backing.focus_index()
+        if index is not None and index != backing.told_index:
+            backing.report_place(index)
 
     def _menu_opened(self, event) -> None:
         event.Skip()
@@ -809,6 +964,11 @@ class AccessibleList:
             self.target.menu_mode_started(self.focused_key, platform_paths.in_menu_mode())
         else:
             self.target.menu_mode_ended()
+            if not self._menu_is_open():
+                # The menu bar: what waited is written now, not at the next
+                # tick. The capture lasts, so its command still acts on your chat.
+                self._menu_done()
+            self._place_soon()
         self._start_ticking()
 
     def _ready(self) -> bool:
@@ -862,6 +1022,7 @@ class AccessibleList:
                 # now, not at the next tick (JAWS read the chat that went in the
                 # ~50 ms before it, bld02's step 14).
                 self._tick(None)
+                self._place_soon()
             elif self._live():
                 self.write_held()
 
@@ -883,6 +1044,7 @@ class AccessibleList:
                 self.target.popup(False)
                 if not self._menu_is_open():
                     self._menu_done()  # before the caller runs the command
+                self._place_soon()
             elif self._live():
                 self.write_held()
 
@@ -926,6 +1088,8 @@ class AccessibleList:
         event.Skip()
         if event.GetActive():
             self.write_held()
+        else:
+            self.arrival.cancel()
 
 
 def _merge(older, newer):

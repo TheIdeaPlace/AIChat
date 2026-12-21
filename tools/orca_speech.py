@@ -1001,6 +1001,17 @@ STEPS = [
          refuse_nvda=["Loading messages", "blank", "unknown"],
          once=["Make the uploader flush before it signals"]),
     Step("Down, the message after it again", ["Down"], expect=["What changed"]),
+    # From the second message, the first isn't read on the way: the focus
+    # comes only once the chat is read and the message selected.
+    Step("Ctrl+4, Express, from the second message", ["ctrl+4"],
+         expect=["Express — The Chat Place"],
+         expect_nvda=["Fix the flaky upload test", "needs you"]),
+    Step("Ctrl+3, the note again", ["ctrl+3"], expect=["Press R to reply"]),
+    Step("Ctrl+4, from the note to the second message", ["ctrl+4"],
+         expect=["Messages in Visual probe", "Claude: What changed"],
+         expect_dbus=["Loaded Visual probe"],
+         refuse=["Loading messages", "You: Make the uploader"],
+         once=["Claude: What changed"]),
     Step("Ctrl+3, the reply box", ["ctrl+3"], expect=["Your message"]),
     Step("a letter held", ["hold:x"]),
     # Left and come back to, as Orca reads what's in the box then.
@@ -1050,6 +1061,36 @@ STEPS = [
          expect=["Session list", "Visual probe", "working"], once=["Visual probe"]),
     Step("Express off", [], trigger="express-off", after_trigger=True,
          expect_dbus=["Express is off"]),
+    # A chat slow to load (#954): you stay on its row, told it's loading, and
+    # the focus comes with its messages.
+    Step("Up, a chat slow to load", ["Up"], expect=["Fix the flaky upload test"]),
+    Step("Enter, it's loading", ["Return"], trigger="slow-load", after_trigger=True,
+         expect_dbus=["Loading messages"], refuse=["Messages in"]),
+    Step("its messages are in", [], trigger="slow-load-done", after_trigger=True,
+         expect=["Messages in Fix the flaky upload test"],
+         expect_dbus=["Loaded Fix the flaky upload test"], refuse=["Loading messages"]),
+    Step("Escape, the session list, that chat's row", ["Escape"],
+         expect=["Fix the flaky upload test"]),
+    # Gone into while it loads, the list reads as loading, then its message.
+    Step("Down, another slow to load", ["Down"], expect=["Visual probe"]),
+    Step("Enter, it's loading too", ["Return"], trigger="slow-load", after_trigger=True,
+         expect_dbus=["Loading messages"], refuse=["Messages in"]),
+    Step("Ctrl+2, into it as it loads", ["ctrl+2"], expect=["Messages in Visual probe"],
+         expect_nvda=["Messages in Visual probe", "Loading messages"]),
+    Step("its message, once", [], trigger="slow-load-done", after_trigger=True,
+         expect=["Claude: What changed"], expect_dbus=["Loaded Visual probe"],
+         refuse=["Loading messages", "You: Make the uploader"], once=["Claude: What changed"]),
+    Step("Escape, the session list once more", ["Escape"], expect=["Visual probe"]),
+    # An agent conversation deleted: the list is written once, so only the
+    # row you land on is read, never the chat that came to be where it was
+    # (#954). Yes is answered for the probe.
+    Step("End, an agent conversation", ["End"], trigger="agents", after_trigger=True,
+         expect=["Uploader fix"]),
+    Step("Shift+Delete, it's gone", ["shift+Delete"], expect=["Write the release notes"],
+         expect_dbus=["Deleted Uploader fix"],
+         refuse=["Visual probe", "Fix the flaky upload test", "Uploader build", "Uploader review"],
+         once=["Write the release notes"]),
+    Step("its members gone too", [], trigger="agents-gone", after_trigger=True),
     # Copilot's Auto (#426), last, as the Copilot chat replaces the session
     # list's discovery (copilot_chat below): a chat of the app's own in agent
     # mode, with Copilot asking to run npm test and npm run lint already
@@ -1499,6 +1540,42 @@ def turn(frame, running: bool) -> None:
         raise RuntimeError("the turn didn't change the session list's rows")
 
 
+#: What lets the chats held by "slow-load" be read, and the real reader.
+_SLOW = {}
+
+
+def slow_load(frame, slow: bool) -> None:
+    """Chats take as long to read as the test says (#954): with ``slow``, no
+    chat opened is read until the "slow-load-done" trigger."""
+    import threading
+    if not slow:
+        frame.sessions.open_reader = _SLOW.pop("real")
+        _SLOW.pop("gate").set()
+        return
+    gate, real = threading.Event(), frame.sessions.open_reader
+    _SLOW.update(gate=gate, real=real)
+
+    def open_reader(info):
+        gate.wait(60)
+        return real(info)
+    frame.sessions.open_reader = open_reader
+
+
+def agent_conversation(frame, env, there: bool) -> None:
+    """The probe's agent conversation in the list, or, once it's been
+    deleted, its members' chats out of it again."""
+    import fake_env
+    import ui_probe
+    if there:
+        ui_probe._agents_world(frame, env, pending=False)
+    else:
+        for native in ("probe-builder", "probe-review"):
+            frame.store.remove(native)
+        frame.refresh_sessions()
+    fake_env.pump(lambda: not frame._snapshot_busy and frame._pending_refresh is None,
+                  timeout=10)
+
+
 def usage_credits(frame) -> None:
     """"Use usage credits?" (#722), asked as Send asks it, through the app's
     own ``_ask_overage``, then its answer said ("credits", "model" or
@@ -1599,6 +1676,10 @@ TRIGGERS = {
     "refresh": lambda frame, env: refresh(frame),
     "turn-starts": lambda frame, env: turn(frame, True),
     "turn-ends": lambda frame, env: turn(frame, False),
+    "slow-load": lambda frame, env: slow_load(frame, True),
+    "slow-load-done": lambda frame, env: slow_load(frame, False),
+    "agents": lambda frame, env: agent_conversation(frame, env, True),
+    "agents-gone": lambda frame, env: agent_conversation(frame, env, False),
     "express-on": lambda frame, env: express(frame, True),
     "express-off": lambda frame, env: express(frame, False),
 }

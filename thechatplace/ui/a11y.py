@@ -647,8 +647,6 @@ class ListAccessible(wx.Accessible):
         self._name = name
         self._item_text = item_text
         self._empty_text = empty_text
-        #: The empty row says nothing yet (``report_empty_row``).
-        self._empty_unreported = False
         #: The list's description (``set_list_description``): a hint such as
         #: "Delete removes one", read after its name and role, never in it.
         self._description = ""
@@ -694,7 +692,7 @@ class ListAccessible(wx.Accessible):
                 return (wx.ACC_NOT_IMPLEMENTED, "")
             return (wx.ACC_OK, self._name())
         if self._empty_row(childId):
-            return (wx.ACC_OK, "" if self._empty_unreported else self._empty_text)
+            return (wx.ACC_OK, self._empty_text)
         try:
             # childId is 1-based for items.
             text = self._item_text(childId - 1) if self._item_text else None
@@ -715,8 +713,7 @@ class ListAccessible(wx.Accessible):
 
     def GetState(self, childId):
         if self._empty_row(childId):
-            focused = self._has_focus() and not self._empty_unreported
-            return (wx.ACC_OK, wx.ACC_STATE_SYSTEM_FOCUSED if focused else 0)
+            return (wx.ACC_OK, wx.ACC_STATE_SYSTEM_FOCUSED if self._has_focus() else 0)
         return (wx.ACC_NOT_IMPLEMENTED, 0)
 
     def GetLocation(self, elementId):
@@ -832,20 +829,6 @@ def set_empty_list_text(listbox: wx.ListBox, empty_text: str) -> None:
     accessible = _list_accessible(listbox)
     if accessible is not None:
         accessible._empty_text = empty_text
-
-
-def report_empty_row(listbox: wx.ListBox, reported: bool) -> None:
-    """Whether the row Windows reports focus on in an empty ``listbox`` has its
-    text and the focus. ``reported`` False while rows are a moment away:
-    Windows reports focus on that missing row as you arrive whatever anyone
-    does (measured, #954), so until then it has no name and says it isn't
-    focused, and the row that comes is the only one read. NVDA read its name
-    though it said it wasn't focused (CI). Windows only."""
-    if wx.Platform != "__WXMSW__":
-        return
-    accessible = _list_accessible(listbox)
-    if accessible is not None:
-        accessible._empty_unreported = not reported
 
 
 def announce_list_emptied(listbox: wx.ListBox) -> None:
