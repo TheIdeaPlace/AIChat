@@ -638,10 +638,14 @@ class MuseProvider:
 
     def close(self):
         self._closed.set()
-        self.connection.close()
-        execution = getattr(self, "_execution", None)
-        if execution is not None:
-            execution.close()
+        try:
+            self.connection.close()
+        finally:
+            # Even if that failed: left running, the chats' process would go
+            # on with a turn nobody can see or stop (#701).
+            execution = getattr(self, "_execution", None)
+            if execution is not None:
+                execution.close()
 
 
 @dataclass(frozen=True)
