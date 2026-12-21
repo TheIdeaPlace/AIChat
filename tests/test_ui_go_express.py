@@ -20,7 +20,6 @@ from records import assistant_block, text_block, tool_use_block, user_text  # no
 from thechatplace.claude_cli import TurnEvent  # noqa: E402
 from thechatplace.express import EXPRESS_KEY  # noqa: E402
 from thechatplace.own_store import OwnSession  # noqa: E402
-from thechatplace.ui import main_frame  # noqa: E402
 
 #: Text either side of a tool call is one reply's, so both have its key.
 CHAT = [user_text("Probe it"),
@@ -183,7 +182,7 @@ def test_a_chat_slow_to_load_still_says_so_from_its_messages(frame, env, keys, s
     hold, gate = slow
     hold()
     later = []  # no event loop here to run a timer
-    monkeypatch.setattr(main_frame.wx, "CallLater", lambda ms, call, *args: later.append(
+    monkeypatch.setattr(frame, "_later", lambda ms, call, *args: later.append(
         lambda: call(*args)))
     keys.go()
     assert frame.chat_list.GetSelection() == wx.NOT_FOUND

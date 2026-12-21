@@ -2201,7 +2201,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self.chat_list.Set(["Loading messages\u2026"])
             if wx.Platform == "__WXMSW__" and wx.Window.FindFocus() is self.chat_list:
                 generation = self._open_generation
-                wx.CallLater(LOADING_ROW_MS, self._select_loading_row, generation)
+                self._later(LOADING_ROW_MS, self._select_loading_row, generation)
             else:
                 self.chat_list.SetSelection(0)
             if land is None:
