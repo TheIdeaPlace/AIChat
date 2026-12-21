@@ -1131,8 +1131,11 @@ STEPS = [
          expect=["Session list"], expect_nvda=["Session list", "Visual probe"],
          refuse=[NEIGHBOUR],
          doubles_ok="#954: your row, read as the menu ends and as it's written after"),
-    Step("it comes back, your row once", [], trigger="above-comes", after_trigger=True,
-         expect=["Visual probe"], refuse=[NEIGHBOUR], once=[YOUR_ROW]),
+    # A row coming in above yours: Windows' list box reports yours once at its
+    # new place; GTK's cursor stays on your row, and Orca says nothing, as for
+    # any GTK list.
+    Step("it comes back above your row", [], trigger="above-comes", after_trigger=True,
+         expect=[], expect_nvda=["Visual probe"], refuse=[NEIGHBOUR]),
     # An agent conversation deleted: the list is written once, so only the
     # row you land on is read, never the chat that came to be where it was
     # (#954). Yes is answered for the probe.
