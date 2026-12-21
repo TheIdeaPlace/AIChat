@@ -1671,7 +1671,10 @@ def above(frame, there: bool, yours_working: bool = False,
                 frame._runners.pop(session, None)
             else:
                 frame._runners[session] = runner
-        frame.refresh_sessions()  # not forced: that says the totals
+        # Re-sorted, as F5 does: a list with the focus keeps its order
+        # otherwise, and the chat would come back last, not above yours.
+        # Not forced: that says the totals.
+        frame.refresh_sessions(resort=True)
     if soon:
         wx.CallLater(600, change)
         return
