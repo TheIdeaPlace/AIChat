@@ -8,7 +8,8 @@ Two cases, each with its own rule:
 - **The app moves the focus** (``ask``): the focus stays where it is, the rows
   go in, unheard, with the right one selected, and then the focus goes to the
   list (``land``): one report, on that row. If you've moved, typed or gone to
-  another window meanwhile, it stays with you.
+  another window meanwhile, it stays with you. The main window doesn't wait
+  when you're in a reply box another chat is taking (``_leave_reply_box``).
 - **You move into the list yourself**: you're in an empty list, whose state is
   its busy text. Windows' list box reports focus on row 1 of an empty list as
   the focus arrives, and nothing stops it. A screen reader that asks about it
