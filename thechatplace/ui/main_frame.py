@@ -202,6 +202,9 @@ UPDATE_NOTICE_RETRY_MS = 1000
 UPDATE_NOTICE_TRIES = 1800
 APPLY_SPEECH_WAIT_S = 4.0
 CHAT_REFRESH_MS = 2000
+#: How long a chat may take to load before its "Loading messages…" row is read
+#: with you already in the messages list (``_select_loading_row``).
+LOADING_ROW_MS = 400
 #: The longest the lists wait for a menu to close before a refresh writes
 #: them anyway (#826): a menu left open, or a close never heard of.
 MENU_HOLD_MAX_S = 60
@@ -2196,7 +2199,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             if land is not None:
                 self._update_messages_label()  # before its rows (_express_land)
             self.chat_list.Set(["Loading messages\u2026"])
-            self.chat_list.SetSelection(0)
+            if wx.Platform == "__WXMSW__" and wx.Window.FindFocus() is self.chat_list:
+                generation = self._open_generation
+                wx.CallLater(LOADING_ROW_MS, self._select_loading_row, generation)
+            else:
+                self.chat_list.SetSelection(0)
             if land is None:
                 self._update_messages_label()
         if land is None:
@@ -2239,6 +2246,18 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self.chat_list.SetFocus()
         self._refresh_chat()
         self._chat_timer.Start(CHAT_REFRESH_MS)
+
+    def _select_loading_row(self, generation: int):
+        """You're on "Loading messages…", if the chat is still loading. On
+        Windows, with the focus in the messages already (Go to Express's way
+        back), selecting it at once reported focus on it, and the message you
+        land on was reported right after: with both on the first row, NVDA
+        asked for its text only once it was the message's, and read that
+        twice (#954)."""
+        if (not self._gone() and generation == self._open_generation
+                and not self._chat_keys and self.chat_list.GetSelection() == wx.NOT_FOUND
+                and list(self.chat_list.GetStrings()) == ["Loading messages\u2026"]):
+            self.chat_list.SetSelection(0)
 
     @staticmethod
     def _read_only_note(info: SessionInfo) -> str:

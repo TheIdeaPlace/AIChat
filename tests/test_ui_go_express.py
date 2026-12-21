@@ -4,6 +4,7 @@ The way back is checked by what the next key does, through the window's own key
 hook: Enter reads the message you're on or opens the row you're on, Ctrl+Enter
 sends the draft. These tests construct windows: run them in the VM or CI only."""
 import dataclasses
+import sys
 import threading
 
 import pytest
@@ -12,11 +13,14 @@ wx = pytest.importorskip("wx")
 
 from test_ui_express import open_express, replies, row_of, turn_on  # noqa: E402
 from test_ui_hidden import env, fake_runner, frame, select, settle  # noqa: F401,E402
+import win_events  # noqa: E402
 from fake_env import add_transcript, pump  # noqa: E402
+from markers import msaa  # noqa: E402
 from records import assistant_block, text_block, tool_use_block, user_text  # noqa: E402
 from thechatplace.claude_cli import TurnEvent  # noqa: E402
 from thechatplace.express import EXPRESS_KEY  # noqa: E402
 from thechatplace.own_store import OwnSession  # noqa: E402
+from thechatplace.ui import main_frame  # noqa: E402
 
 #: Text either side of a tool call is one reply's, so both have its key.
 CHAT = [user_text("Probe it"),
@@ -144,11 +148,47 @@ def test_from_a_message_and_back_to_it(frame, env, keys, monkeypatch):
     keys.go()
     assert loaded(frame, "Hub probe")
     assert not frame._express_open and not frame.express_note_panel.IsShown()
-    assert selected == [0, row]  # "Loading messages…", then the message, never the newest
+    # "Loading messages…", then the message, never the newest. On Windows only
+    # the message, as the chat loads at once (#954).
+    assert selected == ([row] if sys.platform == "win32" else [0, row])
     assert "Messages in Hub probe" in names[1]
     assert not keys.given
     assert [t for t in env["feedback"] if "Loaded" in t] == ["Loaded Hub probe, 7 messages."]
     assert read_by_enter(frame, keys, monkeypatch) == ["Looked: three files."]
+
+
+@msaa
+def test_back_on_the_first_message_its_focus_is_reported_once(frame, env, keys):
+    """NVDA read the message twice (#954): "Loading messages…" had been
+    reported on the same row just before it."""
+    open_chat(frame, env)
+    keys.on("chat_list")
+    frame.chat_list.SetSelection(0)
+    keys.go()
+    frame.Show()  # a hidden list box reports nothing
+    with win_events.Recorder(lambda: (frame.chat_list.GetHandle(),)) as rec:
+        rec.take(None)
+        keys.go()
+        assert loaded(frame, "Hub probe")
+        assert rec.take(("focus",)) == [("focus", 1)]
+    assert frame.chat_list.GetSelection() == 0
+
+
+@msaa
+def test_a_chat_slow_to_load_still_says_so_from_its_messages(frame, env, keys, slow, monkeypatch):
+    monkeypatch.setattr(main_frame, "LOADING_ROW_MS", 20)
+    open_chat(frame, env)
+    keys.on("chat_list")
+    frame.chat_list.SetSelection(1)
+    keys.go()
+    hold, gate = slow
+    hold()
+    keys.go()
+    assert pump(lambda: frame.chat_list.GetSelection() == 0)
+    assert frame.chat_list.GetStringSelection() == "Loading messages…"
+    gate.set()
+    assert loaded(frame, "Hub probe")
+    assert frame.chat_list.GetSelection() == 1
 
 
 def test_a_message_whose_reply_has_one_part_left_lands_on_it(frame, env, keys, monkeypatch):
