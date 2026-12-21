@@ -1754,7 +1754,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             else:
                 self._feedback(f"{why} Its listed chats may be out of date.")
         # A provider's warning, once each run, and again only if it changes:
-        # a Muse Code build the app hasn't checked is read-only (#701).
+        # a Muse Code build the app hasn't checked yet, or one it blocks (#701).
         said = self._notices_said
         for provider, notice in sorted(getattr(snap, "provider_notices", {}).items()):
             if notice and said.get(provider) != notice:
@@ -2468,8 +2468,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if "muse" in self._snapshot.stale_providers or "muse" in self._snapshot.provider_errors:
             return (f"Muse Code conversations couldn't be checked. Press {key_name(your_key('F5'))} to retry. "
                     "Tools, Sign In, Muse Code checks installation and sign-in.")
-        # A build the app hasn't checked: its warning, said once at the start,
-        # is here too, where you'd look for its chats (#701).
+        # A build the app hasn't checked, or one it blocks: its warning, said
+        # once at the start, is here too, where you'd look for its chats (#701).
         notice = getattr(self._snapshot, "provider_notices", {}).get("muse", "")
         warning = f" {notice}" if notice else ""
         if any(info.provider == "muse" for info in self._snapshot.sessions):

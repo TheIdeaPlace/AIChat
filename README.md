@@ -2223,12 +2223,13 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   Sending is unavailable if the human permission policy cannot be established.
   Muse Code updates itself. If it updates to a version the app hasn't been checked with yet,
   the app says once which version it is, and shows it in an empty Muse Code list, and Muse
-  Code chats work as usual; if something fails, the app says why, and Help, Check for
-  Updates may have a version of The Chat Place checked with it. If a version is known not
-  to work with the app, the app says so and why: its chats are listed and read, and Stop
-  and answering requests still work, but sending, Steer, a new Muse Code chat, Retry,
-  Branch, Ask Aside, `/compact` and changing a chat's model, effort or permissions are
-  refused before anything is sent, until Muse Code updates past it. If Muse Code changes its protocol
+  Code chats started here work as usual; if something fails, the app says why, and Help,
+  Check for Updates may have a version of The Chat Place checked with it. If a version is
+  known not to work with the app, the app says so and why: its chats are listed and read,
+  and Stop and answering requests still work, but sending, Steer, a new Muse Code chat,
+  Retry, Branch, Ask Aside, `/compact` and changing a chat's model, effort or permissions
+  are refused before anything is sent, until Muse Code updates past it or The Chat Place
+  is updated (Help, Check for Updates). If Muse Code changes its protocol
   altogether, the app says that version isn't compatible with this version of The Chat
   Place yet: chats listed before stay but may be out of date, new ones don't appear, and
   the Muse Code view points to Help, Check for Updates. Session status is shown as

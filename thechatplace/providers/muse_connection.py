@@ -144,7 +144,8 @@ BLOCKED_REFUSED = frozenset({
 def unverified_notice(version) -> str:
     """Said once when the app first finds a build it hasn't checked."""
     return (f"{_build_name(version)} hasn't been checked with this version of The Chat Place yet. "
-            "Muse Code chats should work as usual; if something doesn't, the app says why. "
+            "Muse Code chats started here should work as usual; if something doesn't, the app "
+            "says why. "
             "A version of The Chat Place checked with it may be ready: Help, Check for Updates.")
 
 
@@ -161,7 +162,7 @@ def blocked_notice(version, why) -> str:
     """Said once when the app first finds a blocked build."""
     return (f"{_blocked_text(version, why)} Its chats can be read, and Stop and answering "
             "requests still work, but Muse Code chats can't send until Muse Code updates "
-            "past it.")
+            "past it or The Chat Place is updated (Help, Check for Updates).")
 
 
 class MuseBlockedBuild(MuseRequestNotSent):

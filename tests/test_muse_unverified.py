@@ -98,6 +98,8 @@ def test_the_warning_says_the_build_isnt_checked_yet_not_that_sending_is_refused
     for refused in ("read-only", "can't send", "refused"):
         assert refused not in text
     assert "says why" in text and "Help, Check for Updates" in text
+    # Chats started outside the app stay read-only here on every version.
+    assert "Muse Code chats started here should work as usual" in text
     # An odd version isn't repeated.
     assert "Muse Code build" in muse_connection.unverified_notice("1.5.9-beta<b>")
 
@@ -214,3 +216,6 @@ def test_discovery_says_a_build_is_blocked_rather_than_unchecked(verified):
     assert notice == muse_connection.blocked_notice("1.5.9", WHY)
     assert notice.startswith("Muse Code 1.5.9 is known not to work with The Chat Place: " + WHY)
     assert "Stop" in notice and "can be read" in notice
+    # An update of either lifts it: Muse Code's past it, or the app's list.
+    assert notice.endswith("until Muse Code updates past it or The Chat Place is updated "
+                           "(Help, Check for Updates).")
