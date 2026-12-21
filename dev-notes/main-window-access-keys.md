@@ -375,8 +375,9 @@ The walk under JAWS and NVDA found three things, each fixed on the same PR.
   on this path, and it rests on timing. A design that doesn't is for the list control's migration
   (#876): a list that raises its own focus and selection events can raise one focus event on the
   right row, with no delay. Done with the session list's move (#954): `AccessibleList.focus_on`
-  focuses first and selects after, with no wait; to be heard again in the VM, since the order
-  "focus, then select" read the old row now and then with the old helpers.
+  selects the row and then focuses, with no wait. The selection isn't reported while the list doesn't
+  have the focus, so the only report is the list's own, on the right row, as when you Tab to it
+  (dev-notes/list-control.md, "Who writes, selects and focuses", has the measurements).
 - **JAWS read the session list's row before landing back on the status bar** after Escape in the
   file picker opened from there. wx gives the focus back on activation only to controls in its
   panels, so it went to the panel's last control first. The app now gives it back to the status

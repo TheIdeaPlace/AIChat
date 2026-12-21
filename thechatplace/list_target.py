@@ -22,8 +22,9 @@ Two questions:
 
 Where Windows' menu mode can't be read, wx's balanced menu-open and close
 say a menu is open (Linux), with a failsafe for a close that never comes. A
-Mac's menu bar isn't watched at all (it sends menu-open with no close when it
-checks items): there a menu-bar command acts on the row you're on.
+Mac sends menu-open with no close, also when it only checks items for a key:
+there menu-open captures, and AppKit's run loop says whether a menu is still
+open, given as ``menu_mode_on`` (``platform_paths.in_menu_mode``).
 """
 from __future__ import annotations
 

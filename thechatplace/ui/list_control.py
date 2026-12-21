@@ -539,7 +539,7 @@ class AccessibleList:
         if not self._live():
             return
         if key in self._given:
-            self.update([row for row in self._wanted if row.key != key])
+            self.update([row for row in self._wanted if row.key != key])  # before the focus
         if focus:
             self.focus()
 
