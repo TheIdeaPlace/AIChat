@@ -337,7 +337,7 @@ class HistoryConnection:
 
     def _limit(self, method, params) -> float:
         if method == "session/read" and params.get("excludeItems") is True:
-            return self._timeout  # a status read, often under the shared lock
+            return self._timeout  # a status read, often under its chat's lock
         return max(self._timeout, self._slow.get(method, 0))
 
     def _request(self, method, params, limit=None):
