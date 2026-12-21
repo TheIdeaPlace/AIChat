@@ -90,8 +90,11 @@ class Arrival:
 
     def key(self, event: wx.KeyEvent) -> None:
         """A key pressed in the window: you're doing something else now. Not
-        a modifier, nor the key that asked, held a moment too long."""
-        if self._pending and event.GetKeyCode() not in _IDLE_KEYS and not event.IsAutoRepeat():
+        a modifier, nor the key that asked, held a moment too long (wxGTK
+        never says which keys repeat, so it isn't asked: a held Enter asks
+        again there)."""
+        held = wx.Platform != "__WXGTK__" and event.IsAutoRepeat()
+        if self._pending and event.GetKeyCode() not in _IDLE_KEYS and not held:
             self.cancel()
 
     @property
