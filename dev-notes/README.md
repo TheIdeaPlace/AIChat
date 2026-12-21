@@ -40,6 +40,20 @@ shipped.
 
 - [GitHub Copilot CLI probe](copilot-cli-probe.md): what Copilot CLI's JSON output, saved sessions and ACP permission requests look like, and how the app could use them (#352).
 
+- [Muse Code onboarding plan](muse-code-onboarding.md): first milestone for executable detection, missing-agent guidance, installation instructions and sign-in assistance (issue not yet assigned).
+
+- [Muse Code history plan and implementation](muse-code-history.md): second milestone for session discovery and read-only conversation history, with validation limits (issue not yet assigned).
+
+- [Muse Code execution plan](muse-code-execution.md): third milestone for owned chat creation, turn streaming and native permissions (issue not yet assigned).
+
+- [Muse Code Chat menu plan](muse-code-chat-menu.md): making every Chat menu command either work for a Muse Code chat or say why not, starting with a sweep test (issue not yet assigned).
+
+- [Release notes waiting for Muse Code's release](muse-code-release-notes.md): every user-visible change on the Muse Code branch, held until the release it ships in is chosen (after 0.6.9 at the earliest), then moved into that release's notes (#701).
+
+- [Muse Code chats: Git over HTTPS and your GitHub sign-in](muse-code-github-sign-in.md): what Muse's Windows sandbox account can reach, why Git's schannel fails there, where `gh` and Git Credential Manager keep the sign-in, what Muse's secret scanner hides, and why the app doesn't pass the sign-in on (#701).
+
+- [Connecting another agent](connecting-an-agent/README.md): the Muse Code notes above, turned into a process for connecting the next AI agent (#701). It covers the same milestones in order (detection and sign-in, read-only history, chats of the app's own with native permissions, then every menu command) and the rule behind all of them: check each feature against the installed agent before building it, because the Muse Code schema promised things the installed build refused. Alongside the guide are what went wrong with Muse Code and how each was fixed ([lessons](connecting-an-agent/lessons.md)), which files each milestone touches ([codebase map](connecting-an-agent/codebase-map.md)), and four scripts to copy: a check of the methods and fields the app sends against the agent's schema, a comparison of two builds' schemas, a harness for checking the real agent with made-up content, and the Chat menu sweep test.
+
 - [User guide review](user-guide-review.md): agreed corrections and improvements to the user guide, and decisions for Kelly, from a Claude and Codex review against 0.2.0.
 
 - [Backup history reader](backup-reader-436.md): the #436 UI contract and isolated Codex recovery.

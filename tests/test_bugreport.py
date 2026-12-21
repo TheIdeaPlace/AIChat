@@ -2,6 +2,8 @@
 import sys
 import urllib.parse
 
+import pytest
+
 from thechatplace import bugreport
 from thechatplace.speech import SpeechSettings
 
@@ -293,3 +295,27 @@ def test_a_report_says_when_copilot_runs_through_vs_codes_launcher(monkeypatch):
     assert bugreport.cli_version("copilot") == "1.0.105 (through VS Code's launcher)"
     monkeypatch.setattr(platform_paths, "find_copilot", lambda: "C:/tools/copilot.exe")
     assert bugreport.cli_version("copilot") == "1.0.105"
+
+
+def test_the_report_has_no_github_sign_in_line(monkeypatch):
+    """Muse Code chats never get your GitHub sign-in (#701), so the report
+    has nothing to say about it."""
+    monkeypatch.setattr(bugreport.sys, "platform", "win32")
+    facts = dict(bugreport.environment(SpeechSettings(), {}, claude_version="x"))
+    assert not any("GitHub sign-in" in name for name in facts)
+
+
+def test_the_report_says_whether_muse_code_chats_use_gits_openssl(monkeypatch):
+    monkeypatch.setattr(bugreport.sys, "platform", "win32")
+    on = dict(bugreport.environment(SpeechSettings(), {}, claude_version="x"))
+    off = dict(bugreport.environment(SpeechSettings(muse_git_openssl=False), {},
+                                     claude_version="x"))
+    assert on["Git's OpenSSL in Muse Code chats"] == "on"
+    assert off["Git's OpenSSL in Muse Code chats"] == "off"
+
+
+def test_the_muse_git_line_is_windows_only(monkeypatch):
+    """Elsewhere the option does nothing, so the report doesn't say it."""
+    monkeypatch.setattr(bugreport.sys, "platform", "darwin")
+    facts = dict(bugreport.environment(SpeechSettings(), {}, claude_version="x"))
+    assert "Git's OpenSSL in Muse Code chats" not in facts

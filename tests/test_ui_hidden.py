@@ -6100,6 +6100,24 @@ def test_a_read_begun_before_a_turn_ended_is_read_again_once(frame, env, fake_ru
     assert calls == [(True, True)] and frame._snapshot is same
 
 
+def test_a_provider_warning_is_said_once_and_again_only_if_it_changes(frame, env):
+    """A Muse Code build the app hasn't checked is read-only, which every
+    refresh's snapshot says (provider_notices): the window says it once a
+    run, and again only if it changes, as for a newer build (#701)."""
+    settle(frame)
+    snap = frame._snapshot
+    running = set(frame._runners)
+    one = dataclasses.replace(snap, newly_failed_providers=set(),
+                              provider_notices={"muse": "Synthetic warning one."})
+    frame._apply_snapshot(one, [], {}, False, running=running)
+    frame._apply_snapshot(dataclasses.replace(one), [], {}, False, running=running)
+    assert env["feedback"].count("Synthetic warning one.") == 1
+    two = dataclasses.replace(one, provider_notices={"muse": "Synthetic warning two."})
+    frame._apply_snapshot(two, [], {}, False, running=running)
+    assert env["feedback"].count("Synthetic warning two.") == 1
+    assert env["feedback"].count("Synthetic warning one.") == 1
+
+
 def test_the_loaded_chat_is_writing_only_while_its_turn_runs(frame, env, fake_runner):
     """#851: what MessageRows asks before holding the row you're on."""
     assert not frame._chat_still_writing()  # nothing loaded
@@ -9354,7 +9372,7 @@ def test_columns_dialog_moves_says_where_and_stays_on_the_column(frame, monkeypa
 def test_columns_dialog_add_remove_and_reset(frame, monkeypatch):
     dialog, said, focused = _columns_dialog(frame, ["title", "status"])
     try:
-        assert dialog.available.GetString(0) == "Provider (Claude, Codex or Copilot)"
+        assert dialog.available.GetString(0) == "Provider (Claude, Codex, Copilot or Muse Code)"
         dialog.shown.SetSelection(0)
         _key(dialog, monkeypatch, dialog.shown, wx.WXK_DELETE)
         assert said[-1] == "Title removed. 1 column shown."
@@ -9369,7 +9387,7 @@ def test_columns_dialog_add_remove_and_reset(frame, monkeypatch):
         assert dialog.fields() == ["status", "title"]
         assert focused[-1] == "available"  # stays, to add more
         assert dialog.shown.GetSelection() == 1  # on what it added
-        assert dialog.available.GetString(0) == "Provider (Claude, Codex or Copilot)"
+        assert dialog.available.GetString(0) == "Provider (Claude, Codex, Copilot or Muse Code)"
         dialog.reset()
         assert said[-1] == "Columns reset to the default: 13 shown, title first."
         assert dialog.fields()[0] == "title" and len(dialog.fields()) == 13
@@ -10246,6 +10264,11 @@ def test_settings_access_keys_are_different_on_each_tab(frame, env, monkeypatch)
     # Every optional control shown, so none is missed.
     monkeypatch.setattr(platform_paths, "copilot_has_sessions", lambda: True)
     monkeypatch.setattr(sound_events, "has_api_sent_sound", lambda: True)
+    # Muse Code installed and its preview on: its preview and Git options show.
+    monkeypatch.setattr(platform_paths, "offers_muse_git_options", lambda: True)
+    monkeypatch.setattr(platform_paths, "find_muse",
+                        lambda *a, **k: platform_paths.MuseLookup("muse.exe"))
+    monkeypatch.setattr(frame.speech, "muse_enabled", True)
     dialog = SettingsDialog(frame, frame.speech, speech.default_options(),
                             clear_recent=lambda: None)
     try:
@@ -15140,10 +15163,11 @@ def test_store_validation_failure_is_reported_without_escaping_event_handler(fra
     assert any('synthetic duplicate session identity' in line for line in env['spoken'])
 
 
-def test_codex_usage_reads_on_worker_and_uses_existing_dialog(frame, monkeypatch):
+@pytest.mark.parametrize('provider', ['codex', 'muse'])  # Muse Code too (#701)
+def test_codex_usage_reads_on_worker_and_uses_existing_dialog(frame, monkeypatch, provider):
     from types import SimpleNamespace
     from thechatplace.ui import main_frame
-    info = dataclasses.replace(frame._snapshot.sessions[0], provider='codex')
+    info = dataclasses.replace(frame._snapshot.sessions[0], provider=provider)
     frame._open = info
     monkeypatch.setattr(frame, '_require_capability', lambda *args: True)
     threads, shown = [], []
@@ -17050,6 +17074,63 @@ def test_agent_conversation_with_a_new_copilot_chat(env, app, monkeypatch, tmp_p
         parent.Destroy()
 
 
+@pytest.mark.parametrize("answer", ["yes", "no"])
+def test_agent_conversation_with_a_new_muse_code_chat(env, app, monkeypatch, tmp_path, answer):
+    """#701: a new Muse Code chat offers New Session's four profiles, on Ask
+    me; a template's reviewer starts on Read only, as its Codex chat can't
+    write; and a profile you don't review is confirmed at Start, No the
+    default and going back to the permission."""
+    from thechatplace.agents import TEMPLATES
+    from thechatplace.ui.dialogs import AgentConversationDialog
+    parent = wx.Frame(None)
+    try:
+        dialog = AgentConversationDialog(parent, [], ["claude", "codex", "muse"],
+                                         folders=[str(tmp_path)])
+        ended = []
+        monkeypatch.setattr(dialog, "EndModal", ended.append)
+        assert dialog.chats[1].GetString(2) == "New Muse Code chat"
+        dialog.chats[1].SetSelection(2)
+        dialog._sync()
+        assert dialog.permissions[1].IsShown()
+        assert list(dialog.permissions[1].GetStrings()) == [
+            "Read only", "Ask me", "Auto-review", "Unrestricted"]
+        assert dialog.permissions[1].GetStringSelection() == "Ask me"
+        template = next(t for t in TEMPLATES if t.key == "build-review")
+        dialog.template.SetSelection(TEMPLATES.index(template) + 1)
+        dialog._apply_template()
+        reviewer_reads_only = template.permissions[1][1] == "read-only"
+        assert dialog.permissions[1].GetStringSelection() == (
+            "Read only" if reviewer_reads_only else "Ask me")
+        dialog.permissions[1].SetStringSelection("Unrestricted")
+        asked = []
+        monkeypatch.setattr(wx, "MessageBox", lambda text, *a, **k: (
+            asked.append(text), wx.YES if answer == "yes" else wx.NO)[1])
+        dialog._start()
+        assert len(asked) == 1 and "the second agent's new chat runs with no file sandbox" in asked[0]
+        if answer == "yes":
+            muse = dialog.result.members[1]
+            assert (muse.info, muse.provider, muse.permission) == (None, "muse", ":unrestricted")
+        else:
+            assert dialog.result is None and not ended
+        dialog.Destroy()
+    finally:
+        parent.Destroy()
+
+
+def test_agent_conversation_names_an_existing_muse_code_chat_as_the_list_does(env, app, tmp_path):
+    from thechatplace.ui.dialogs import AgentConversationDialog
+    existing = [OwnSession("muse-existing", "Existing Muse", str(tmp_path),
+                           provider="muse").to_info()]
+    parent = wx.Frame(None)
+    try:
+        dialog = AgentConversationDialog(parent, existing, ["claude"], folders=[str(tmp_path)])
+        strings = list(dialog.chats[0].GetStrings())
+        assert any(s.startswith("Existing Muse, Muse Code,") for s in strings)
+        dialog.Destroy()
+    finally:
+        parent.Destroy()
+
+
 def test_agent_codex_permission_explanation_follows_new_chats(env, app, tmp_path):
     from thechatplace.ui.dialogs import AgentConversationDialog
     from thechatplace.ui.permission_hosts import CODEX_REVIEW_NOTE
@@ -17226,6 +17307,98 @@ def test_copilot_setting_shows_once_copilot_has_sessions(frame, env, sessions, e
             assert dialog.get_settings().copilot_enabled == (not enabled)
     finally:
         dialog.Destroy()
+
+
+@pytest.mark.parametrize("offered", [False, True])
+def test_settings_has_no_github_sign_in_option_for_muse_code(frame, monkeypatch, offered):
+    """Muse Code chats never get your GitHub sign-in (#701): any command in
+    any chat could read it. Settings doesn't offer it, Muse Code installed or not."""
+    from thechatplace.ui.dialogs import SettingsDialog
+    monkeypatch.setattr(platform_paths, "offers_muse_git_options", lambda: offered)
+    dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options())
+    try:
+        assert not hasattr(dialog, "muse_github_sign_in")
+        def boxes(window):
+            for child in window.GetChildren():
+                if isinstance(child, wx.CheckBox):
+                    yield child.GetLabel().replace("\n", " ")
+                yield from boxes(child)
+        labels = list(boxes(dialog))
+        assert labels and not any("GitHub sign-in" in label for label in labels)
+    finally:
+        dialog.Destroy()
+
+
+@pytest.mark.parametrize("preview", [True, False])
+@pytest.mark.parametrize("offered, enabled, shown", [
+    (False, True, False), (True, True, True), (False, False, True), (True, False, True)])
+def test_muse_openssl_setting_shows_where_it_can_work(frame, monkeypatch, offered, enabled, shown,
+                                                      preview):
+    """On by default. Shown on Windows with Muse Code installed, or once off
+    so it can be turned on again; elsewhere never (its key, C, is GTK's
+    Cancel there), and a hidden one keeps its saved choice. Never while the
+    Muse Code preview is off (Kelly's review, #701): nothing of Muse Code's
+    runs then, so it would only be in the way."""
+    from thechatplace.ui.dialogs import SettingsDialog
+    monkeypatch.setattr(platform_paths, "offers_muse_git_options", lambda: offered)
+    shown = shown and sys.platform == "win32" and preview
+    settings = speech.SpeechSettings(muse_enabled=preview)
+    settings.muse_git_openssl = enabled
+    dialog = SettingsDialog(frame, settings, speech.default_options())
+    try:
+        box = dialog.muse_git_openssl
+        assert (box is not None) == shown
+        assert dialog.get_settings().muse_git_openssl == enabled
+        if shown:
+            label = box.GetLabel().replace("\n", " ")
+            assert "OpenSSL" in label and "Muse Code" in label and "&c" in label.lower()
+            box.SetValue(not enabled)
+            assert dialog.get_settings().muse_git_openssl == (not enabled)
+    finally:
+        dialog.Destroy()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the option is Windows-only")
+def test_putting_muse_openssl_back_as_it_started_needs_no_restart(frame, monkeypatch):
+    """The restart message is about what the running Muse process has, not
+    what was saved last: back to how it started, there's nothing to restart."""
+    from thechatplace.ui import main_frame
+    monkeypatch.setattr(platform_paths, "offers_muse_git_options", lambda: True)
+    # The preview on: the option is hidden while it's off (Kelly's review, #701).
+    monkeypatch.setattr(frame.speech, "muse_enabled", True)
+    frame.speech.muse_git_openssl = False         # saved since the app started
+    frame._muse_git_started = True                # what the Muse process got
+    heard = []
+    monkeypatch.setattr(frame, "_feedback", lambda text, *a, **k: heard.append(text))
+
+    class Picks(main_frame.SettingsDialog):
+        def ShowModal(self):
+            self.muse_git_openssl.SetValue(True)
+            return wx.ID_OK
+    monkeypatch.setattr(main_frame, "SettingsDialog", Picks)
+    frame.on_settings()
+    assert "Restart" not in " ".join(heard)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the option is Windows-only")
+@pytest.mark.parametrize("change", [False, True])
+def test_changing_muse_openssl_says_it_needs_a_restart(frame, monkeypatch, change):
+    from thechatplace.ui import main_frame
+    monkeypatch.setattr(platform_paths, "offers_muse_git_options", lambda: True)
+    # The preview on: the option is hidden while it's off (Kelly's review, #701).
+    monkeypatch.setattr(frame.speech, "muse_enabled", True)
+    heard = []
+    monkeypatch.setattr(frame, "_feedback", lambda text, *a, **k: heard.append(text))
+
+    class Picks(main_frame.SettingsDialog):
+        def ShowModal(self):
+            if change:
+                self.muse_git_openssl.SetValue(not self.muse_git_openssl.GetValue())
+            return wx.ID_OK
+    monkeypatch.setattr(main_frame, "SettingsDialog", Picks)
+    frame.on_settings()
+    said = " ".join(heard)
+    assert ("OpenSSL" in said and "Restart" in said) is change
 
 
 @pytest.mark.parametrize("enabled", [False, True])
@@ -20979,6 +21152,55 @@ def test_a_chat_started_in_a_worktree_subfolder_stays_there(frame, env):
     frame._note_worktree_move("sub-1", "In a subfolder")
     pump(lambda: False, timeout=1)
     assert frame.store.get("sub-1").cwd == str(folder)
+
+
+@pytest.mark.parametrize("snapshot,said", [
+    # Still refreshing after discovery's brief wait: shown from the last list, not unavailable.
+    (hub.Snapshot(stale_providers={"codex", "muse"}, pending_providers={"codex", "muse"}), None),
+    # A refresh of an earlier outage that hasn't finished yet is still an outage.
+    (hub.Snapshot(stale_providers={"codex", "muse"}, provider_errors={"muse": "Session discovery unavailable"}),
+     "Muse Code discovery unavailable; listed chats may be out of date."),
+])
+def test_f5_names_only_providers_whose_discovery_failed(frame, monkeypatch, snapshot, said):
+    """Every F5 found Codex and Muse still refreshing (they take a second or
+    two; discovery waits 0.05) and called them unavailable."""
+    settle(frame)
+    frame._first_snapshot = False
+    told = []
+    monkeypatch.setattr(frame, "_feedback", told.append)
+    monkeypatch.setattr(frame.sessions, "collect", lambda *args, **kwargs: snapshot)
+    frame.refresh_sessions(force=True)
+    assert pump(lambda: not frame._snapshot_busy) and told
+    if said is None:
+        assert "discovery unavailable" not in told[-1]
+    else:
+        assert told[-1].endswith(said)
+
+
+
+def test_an_outage_that_says_why_is_announced_with_its_reason(frame, monkeypatch):
+    """Muse Code updated itself to a build the app hadn't checked, and all it
+    said was "discovery is unavailable" (#701). The reason is the app's own
+    words, so it's said, on the outage and on F5."""
+    settle(frame)
+    frame._first_snapshot = False
+    told = []
+    monkeypatch.setattr(frame, "_feedback", told.append)
+    reason = "Muse Code 1.4.99 isn't compatible with this version of The Chat Place yet."
+    snapshot = hub.Snapshot(stale_providers={"muse"}, provider_errors={"muse": reason},
+                            newly_failed_providers={"muse"})
+    monkeypatch.setattr(frame.sessions, "collect", lambda *args, **kwargs: snapshot)
+    frame.refresh_sessions(force=True)
+    assert pump(lambda: not frame._snapshot_busy) and told
+    assert told[-1] == reason + " Its listed chats may be out of date."
+    assert any(line.endswith(" " + reason + " Its listed chats may be out of date.")
+               for line in told[:-1])
+    told.clear()
+    snapshot.newly_failed_providers = set()
+    frame.refresh_sessions(force=True)
+    assert pump(lambda: not frame._snapshot_busy) and told
+    assert told[-1].endswith(" " + reason + " Its listed chats may be out of date.")
+    assert "discovery unavailable" not in told[-1]
 
 
 # -- prompt suggestions (#474) ---------------------------------------------------------------

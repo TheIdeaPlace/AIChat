@@ -109,6 +109,26 @@ def codex_saved_rules_text(count):
     return "Saved command rules have not been checked. " + CODEX_SAVED_RULES_NOTE
 
 
+#: What an Unrestricted Muse Code chat's commands can reach, said by its
+#: warning, Chat Permissions and New Session alike. Checked by hand on
+#: Windows (2026-12-10): they run outside Muse Code's sandbox, as you, and
+#: reach every Credential Manager entry. Not checked on a Mac or Linux, so it
+#: says what they can reach, not "run as you" (only on Windows do sandboxed
+#: commands run as a separate account).
+MUSE_UNRESTRICTED_REACH = ("can use anything your account can, including the sign-ins and "
+                           "passwords your computer has saved")
+
+#: What a Muse Code profile without your review means, asked before a chat
+#: is started on it (New Session) or changed to it (Change Permission Mode).
+MUSE_MODE_WARNINGS = {
+    ":auto-review": ("With Auto-review, an AI reviewer, and any trusted permission hooks, may "
+                     "approve restricted actions in {title} without asking you. Use Auto-review?"),
+    ":unrestricted": ("With Unrestricted, nothing asks you: {title} runs with no file sandbox and "
+                      "no approval prompts, and its commands get direct network access. "
+                      "They " + MUSE_UNRESTRICTED_REACH + ". Use Unrestricted?"),
+}
+
+
 #: The window, in Tab order. The Help dialog and the README both describe it.
 LAYOUT = (
     "One window, three parts, in Tab order: the session list; the messages of the "
@@ -537,6 +557,49 @@ def answer_words(asked: str) -> str:
     every AI, so none of them puts a full stop after a question mark or
     after the "…" of a command cut short, or leaves one out."""
     return f"{end_sentence(asked)} {key_name(your_key('Ctrl+Shift+A'))} answers."
+
+
+#: Where a word too long for a line breaks best: after one of these.
+_WORD_BREAKS = "_-./\\"
+
+
+def wrap_to_width(text: str, width: float, measure) -> str:
+    """``text`` in lines no wider than ``width``, as ``measure(part)`` measures
+    them (a dialog's text extent, in pixels): at spaces, then a word too long
+    for a line after an underscore, hyphen, dot or slash, then between
+    letters. wx's own Wrap breaks only at spaces, so a tool's name such as
+    synthetic_server__write_a_file ran off a narrow dialog (#701). Nothing is
+    dropped but the spaces lines break at."""
+    lines: List[str] = []
+    line = ""
+    for word in text.split(" "):
+        joined = f"{line} {word}" if line else word
+        if measure(joined) <= width:
+            line = joined
+            continue
+        if line:
+            lines.append(line)
+            line = ""
+        # The word on lines of its own until what's left of it fits.
+        while word and measure(word) > width:
+            # The longest start of it that fits (at least one letter), found
+            # by halving: it's rewrapped on every size change as the dialog
+            # is dragged, so not one letter more at a time.
+            fits, most = 1, len(word) - 1
+            while fits < most:
+                middle = (fits + most + 1) // 2
+                if measure(word[:middle]) <= width:
+                    fits = middle
+                else:
+                    most = middle - 1
+            cut = max((index + 1 for index in range(fits) if word[index] in _WORD_BREAKS
+                       and index + 1 < len(word)), default=fits)
+            lines.append(word[:cut])
+            word = word[cut:]
+        line = word
+    if line or not lines:
+        lines.append(line)
+    return "\n".join(lines)
 
 
 def cut_line(text: str, limit: int = LAST_MESSAGE_LIMIT) -> str:
