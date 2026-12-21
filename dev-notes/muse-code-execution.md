@@ -171,6 +171,29 @@ busy and ended states are one list (`BUSY_STATES`, `ENDED_STATES` in
 `providers/muse.py`), shared by the column, the monitor and the window. `tests/test_muse_status.py`
 has a Muse Code that never answers while the list still comes at once.
 
+**The rule for locks in `MuseOwnedChats`:** never ask Muse Code anything while
+holding what every chat shares (`_lock`, `_status_lock`). One stuck request
+under the shared lock held up every other chat's Stop, and the session list
+with it. A chat has locks of its own instead (`_chat`), taken in this order:
+
+1. "turn": a turn being started or stopped, so a Stop waits for the send it's
+   meant to stop.
+2. "open": the chat being opened, which can take half a minute.
+3. "state" (`_alone`): what's known of its turn read, acted on and noted as one
+   step, requests included, so only that chat's other actions wait.
+
+A check (`poll`) holds none of them while it reads the chat or lists its
+requests, so Stop works on the very chat that's stuck. It sees that a send or
+Stop landed meanwhile because the chat's `_in_flight` entry is a new one, and
+then reads the state and the requests again. `tests/test_muse_locks.py` runs
+every action on a host that notes any request made while the shared lock is
+held; a new action belongs in its list.
+
+Saves go through the store's own lock (`OwnSessionStore`), as they come from
+worker and monitor threads as well as the window. A chat's `provider_options`
+is replaced, never changed in place (`_set_option`), as a save on another
+thread may be walking it.
+
 ### Blockers found at the 2026-11-14 review, and how each was resolved
 
 - The execution host inherited the history-only request gate. Resolved:
