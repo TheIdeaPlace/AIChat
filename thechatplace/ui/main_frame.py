@@ -2430,7 +2430,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
 
     def _muse_only_filter(self) -> bool:
         """Whether Filter Sessions lists Muse Code's chats and no other AI's
-        (it was View, Show Sessions, Muse Code Chats, #701)."""
+        (it was View, Show Sessions, Muse Code Chats, #701). Never while Muse
+        Code is off: an empty list is then down to the filter, not to Muse
+        Code. Turned off in Settings, its chats stay until the restart."""
+        if not (self.speech.muse_enabled or self.sessions.has_provider("muse")):
+            return False
         cleared = self._current_filter().cleared_in(sf.AI)
         others = {ai for ai, _ in sf.KNOWN_AIS if ai != "muse"}
         return "muse" not in cleared and others <= cleared
@@ -2438,8 +2442,6 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
     def _muse_empty_view_message(self) -> str:
         """Explain an empty filter without mistaking failed discovery for no chats."""
         if not self.sessions.has_provider("muse"):
-            if not self.speech.muse_enabled:
-                return _muse_preview_off()
             return ("Muse Code wasn't found when this app started. Choose Tools, Sign In, "
                     "Muse Code to check installation, then restart The Chat Place.")
         if self._first_snapshot or "muse" in self._snapshot.pending_providers:

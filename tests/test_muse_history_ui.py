@@ -308,8 +308,9 @@ def test_discovered_muse_row_opens_with_enter_from_provider_filter(frame, monkey
                     "Its chats can be listed once an update of The Chat Place supports it: "
                     "Help, Check for Updates."),
     ("absent", "Muse Code wasn't found when this app started"),
-    # Installed or not, with the preview off it says how to turn it on (#701).
-    ("off", "Muse Code's chats are a preview, off until you turn it on"),
+    # Off, Muse Code isn't why the list is empty: the filter hides the rest,
+    # so it reads as for any filter (#701, second review).
+    ("off", "No session"),
     ("filtered", "No Muse Code conversations match the filter"),
     # A build the app hasn't checked: its warning, said once at the start,
     # is here too, where you'd look for its chats (#701).
@@ -347,6 +348,9 @@ def test_empty_muse_view_and_enter_explain_discovery_state(frame, monkeypatch, s
     show_view(frame, VIEW_MUSE)
     assert frame.session_list.GetCount() == 0
     assert expected in frame.chat_list.GetString(0)
+    if state == "off":
+        assert "preview" not in frame.chat_list.GetString(0)
+        return
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
     event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
     event.SetKeyCode(wx.WXK_RETURN)
