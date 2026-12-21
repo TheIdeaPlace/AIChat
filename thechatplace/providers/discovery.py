@@ -51,7 +51,8 @@ class DiscoveryRegistry:
         self._reasons: dict[str, str] = {}
         #: What each failed provider's outage was last reported as.
         self._said: dict[str, str] = {}
-        #: Each failing provider's failure as last logged: its type and reason.
+        #: Each failing provider's failure as last logged: the line it made,
+        #: but for the time, and the reason shown.
         self._logged: dict[str, tuple] = {}
         self._lock = threading.Lock()
         self._jobs = {}
@@ -80,14 +81,15 @@ class DiscoveryRegistry:
                     # log, so a "discovery unavailable" can be explained later.
                     # Once for each outage, and again if its reason changes:
                     # the list refreshes every few seconds (#701).
-                    failure = type(error).__name__, reasons[0]
-                    if self._logged.get(provider_id) != failure:
-                        self._logged[provider_id] = failure
-                        try:
-                            from ..codex_diagnostics import record_discovery_failure
-                            record_discovery_failure(provider_id, error)
-                        except Exception:
-                            pass
+                    try:
+                        from .. import codex_diagnostics
+                        failure = (codex_diagnostics.discovery_failure_line(
+                            provider_id, error, stamp="2000-01-01T00:00:00Z"), reasons[0])
+                        if self._logged.get(provider_id) != failure:
+                            self._logged[provider_id] = failure
+                            codex_diagnostics.record_discovery_failure(provider_id, error)
+                    except Exception:
+                        pass
                 finally:
                     done.set()
             job = done, result, reasons

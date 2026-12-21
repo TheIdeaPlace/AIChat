@@ -275,6 +275,43 @@ def test_a_failure_is_logged_once_until_it_changes(provider_id, monkeypatch):
     assert len(logged) == 5
 
 
+def test_a_failure_whose_logged_words_change_is_logged_again(tmp_path, monkeypatch):
+    """Most of Muse Code's failures are one kind and aren't said in the
+    window, but the log gives their words: new words are a new line."""
+    from thechatplace import platform_paths
+    from thechatplace.providers.muse_connection import MuseHistoryError
+    path = tmp_path / "codex-errors.log"
+    monkeypatch.setattr(platform_paths, "codex_diagnostic_path", lambda: path)
+    muse = Provider("muse", Snapshot())
+    registry = DiscoveryRegistry([Provider("claude", Snapshot()), muse])
+    monkeypatch.setattr(registry, "PROVIDER_WAIT_SECONDS", 5)
+    words = ("Muse Code history timed out. Try refreshing.",
+             "Muse Code history is unavailable. Check its installation and refresh.")
+    for text in words:
+        muse.error = MuseHistoryError(text)
+        for _ in range(3):
+            registry.collect()
+    lines = path.read_text(encoding="utf-8").splitlines()
+    assert [line.partition("It said: ")[2] for line in lines] == list(words)
+
+
+def test_words_the_log_hides_dont_make_new_lines(tmp_path, monkeypatch):
+    """Copilot's words can hold a path, so the log leaves them out: a path
+    that differs at each refresh would write the same line over and over."""
+    from thechatplace import platform_paths
+    from thechatplace.providers.copilot_runtime import CopilotChatError
+    path = tmp_path / "codex-errors.log"
+    monkeypatch.setattr(platform_paths, "codex_diagnostic_path", lambda: path)
+    copilot = Provider("copilot", Snapshot())
+    registry = DiscoveryRegistry([Provider("claude", Snapshot()), copilot])
+    monkeypatch.setattr(registry, "PROVIDER_WAIT_SECONDS", 5)
+    for number in range(3):
+        copilot.error = CopilotChatError(rf"Couldn't read C:\Users\synthetic\{number}.json")
+        registry.collect()
+    lines = path.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 1 and lines[0].endswith("CopilotChatError; details redacted.")
+
+
 def _failing(registry, reason):
     import time
     for _ in range(200):  # the worker thread reports on a later refresh

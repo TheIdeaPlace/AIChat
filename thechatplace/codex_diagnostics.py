@@ -107,15 +107,23 @@ def record_failure(error):
 
 
 def record_discovery_failure(provider_id, error):
-    """One line for a provider whose session discovery failed: which one, the
-    error's type, and the app's own words for it if they're fit for a bug
-    report. Never the exception's own text, which can hold paths."""
+    """One line for a provider whose session discovery failed."""
+    line = discovery_failure_line(provider_id, error)
+    if line:
+        _write(line)
+
+
+def discovery_failure_line(provider_id, error, stamp=None):
+    """That line: which provider, the error's type, and the app's own words
+    for it if they're fit for a bug report. Never the exception's own text,
+    which can hold paths. "" for a provider the log doesn't cover. With a
+    fixed ``stamp``, two failures that read the same are equal."""
     if provider_id not in _DISCOVERY_NAMES:
-        return
+        return ''
     name = type(error).__name__
     if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]{0,63}', name):
         name = 'Exception'
-    stamp = time.strftime(_STAMP, time.gmtime())
+    stamp = stamp or time.strftime(_STAMP, time.gmtime())
     line = f'{stamp} {provider_id} discovery failed: {name}; details redacted.'
     try:
         reason = safe_reason(error)
@@ -125,7 +133,7 @@ def record_discovery_failure(provider_id, error):
     if (reason and not _PRIVATE.search(reason) and _DISCOVERY.fullmatch(worded)
             and len(worded.splitlines()) == 1):
         line = worded
-    _write(line)
+    return line
 
 
 def _write(line):
