@@ -812,6 +812,9 @@ of that, and is gone. The rule now depends on who moves the focus:
   and the first row can't be read for it. Rows that come later wait for nothing.
 - **You were in the list all along** (Enter on a chat in Express, Ctrl+4 from its list): nothing arrives, so
   nothing waits; one report, on the row landed on.
+- **On Linux, in the list as its rows come**: GTK reports its cursor on a row's accessible, made only when
+  something asks for that row. Nothing has for rows this new, so Orca heard only that the selection changed
+  and read nothing. The row is asked for, then the cursor put on it (`gtk_a11y.report_row`): one report.
 
 A load over 0.4 seconds is announced, "Loading messages…", once, if you're waiting to be taken there or are
 in the list and haven't just read it there; never for a chat already read. Opening another chat drops rows

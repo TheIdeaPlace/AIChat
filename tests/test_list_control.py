@@ -1492,6 +1492,26 @@ def test_a_row_gone_from_above_leaves_gtks_cursor_on_yours(make):
     assert gtk_a11y.list_cursor(lst.window) == lst.window.GetSelection() == 2
 
 
+@atk
+def test_a_row_landed_on_in_a_list_youre_in_is_reported_by_gtk(make):
+    """You moved into the list as it loaded: GTK reports its cursor only on a
+    row whose accessible something has asked for, and Orca read nothing."""
+    from thechatplace.ui import gtk_a11y
+    lst = make()
+    lst.set_busy("Loading…")
+    lst.window.SetFocus()
+    pump(0.1)
+    asked = []
+    real = gtk_a11y.report_row
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(gtk_a11y, "report_row",
+                      lambda window, row: asked.append((row, real(window, row))))
+        lst.update(rows("a", "b", "c"), Landing.on("b"))
+        lst.update(rows("a", "b", "c", "d"))  # and never again for later rows
+    assert asked == [(1, True)]
+    assert gtk_a11y.list_cursor(lst.window) == lst.window.GetSelection() == 1
+
+
 # -- a menu's capture and the empty list (#954) ------------------------------------------------
 
 

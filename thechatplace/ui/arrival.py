@@ -25,6 +25,8 @@ from typing import Callable, Optional
 
 import wx
 
+from . import gtk_a11y
+
 #: How long after you arrive in an empty, loading list its timer fires.
 SETTLE_MS = 150
 
@@ -129,6 +131,10 @@ class Arrival:
         self.end()
         if go:
             self.window.SetFocus()
+        elif wx.Window.FindFocus() is self.window:
+            # You were in it already. Windows and a Mac report the row as it's
+            # selected; GTK has to be made to.
+            gtk_a11y.report_row(self.window, self.window.GetSelection())
 
     # -- you moving in ------------------------------------------------------------------
 
