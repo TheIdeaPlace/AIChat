@@ -298,8 +298,7 @@ Claude, Codex and Copilot do in the same situation, and match it.
   same spot; keep both, never just one side.
 - **Keep both CLAUDE.md and AGENTS.md.** Muse Code's own instructions call
   AGENTS.md canonical and fold CLAUDE.md into it, and an agent did delete
-  CLAUDE.md on this branch. `tests/test_project_files.py` now fails if either
-  goes. Never move content between them as part of a provider's work.
+  CLAUDE.md on this branch. Never move content between them as part of a provider's work.
 - **CI doesn't run on a conflicting pull request.** No checks started after a
   push; the PR had become conflicting with main. Check `mergeStateStatus`
   before assuming GitHub lost the push.
