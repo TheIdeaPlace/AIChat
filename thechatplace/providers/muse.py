@@ -927,7 +927,7 @@ def _tiers(entry) -> tuple:
     return tuple(t for t in variants if t in EFFORT_LABELS) if isinstance(variants, list) else ()
 
 
-#: How long a status read made outside the shared lock may take: as long as
+#: How long a status read made outside a chat's lock may take: as long as
 #: a full read, for a long chat that isn't open (#701).
 STATUS_OUTSIDE_SECONDS = 60.
 
@@ -986,7 +986,6 @@ def _starts_turn(method):
         with self._chat(record.cli_session_id, "turn"):
             self.prepare(record, sending=True)
             # Each one runs the model: billed to your sign-in, or not done.
-            # Before the shared lock, holding only this chat's (#701).
             self.check_billing()
             return method(self, record, *args, **kwargs)
     return run
@@ -1003,10 +1002,14 @@ class MuseOwnedChats:
 
     def __init__(self, execution):
         self.execution = execution
+        #: What every chat shares (the events waiting to be matched to their
+        #: chats). Never held while Muse Code is asked anything: a stuck
+        #: request held up every other chat, and the session list (#701).
         self._lock = threading.RLock()
         #: Each chat's own locks, while anything holds them (_chat): one
-        #: opening, and one turn being started or stopped, at a time on a
-        #: chat, outside the lock every chat shares.
+        #: opening, one turn being started or stopped, and one change to what
+        #: is known of it (_alone), at a time. Taken in that order: "turn",
+        #: "open", then "state".
         self._chat_locks = {}
         self._chat_guard = threading.Lock()
         self._in_flight = {}
@@ -1017,19 +1020,21 @@ class MuseOwnedChats:
         self._background = set()
         # Each chat's Status column, as its last check (or send) found it:
         # the list reads this, never Muse Code, so a refresh doesn't wait on
-        # each chat in turn (#701).
+        # each chat in turn (#701). A lock of its own, held only to look or
+        # note, so the list, every provider's, never waits for Muse Code.
         self._statuses = {}
+        self._status_lock = threading.Lock()
 
     def last_status(self, record: OwnSession) -> str:
         """The chat's Status as last found, without asking Muse Code. Not
         checked since the app started, it's idle (its turns run only in the
         app's own host, which started with no turn running), unless the last
         run left a send unsettled: then its outcome is unknown, as Send says."""
-        with self._lock:
+        with self._status_lock:
             status = self._statuses.get(record.cli_session_id)
-            if status is not None:
-                return status
-            saved = self._saved(record)
+        if status is not None:
+            return status
+        saved = self._saved(record)
         return (STATUS_UNAVAILABLE if saved and saved.get("state") in UNSETTLED_COMMANDS
                 else IDLE)
 
@@ -1046,7 +1051,7 @@ class MuseOwnedChats:
             status = WORKING
         else:
             status = IDLE
-        with self._lock:
+        with self._status_lock:
             self._statuses[native_id] = status
 
     def set_persistence(self, callback) -> None:
@@ -1110,30 +1115,27 @@ class MuseOwnedChats:
         ((model id, label, its effort tiers, its default tier), ...), and
         ``profiles``, ((profile, label), ...) Muse offers now. Installed
         1.4.24 answers model/list without a sessionId with the same catalog."""
-        with self._lock:
-            self._require_available()
-            result = self.execution.request("model/list", {})
-            models = _request_array(result, "models")
-            if len(models) > 64:
-                raise MuseHistoryError("Muse Code listed more models than this app can show.")
-            listed = []
-            for entry in models:
-                if (not isinstance(entry, dict) or not _identity(entry.get("modelId"))
-                        or not isinstance(entry.get("displayLabel"), str)):
-                    raise MuseHistoryError("Muse Code listed a model this app can't read.")
-                default = entry.get("defaultReasoningEffort")
-                listed.append((entry["modelId"], entry["displayLabel"].strip() or entry["modelId"],
-                               _tiers(entry), default if default in EFFORT_LABELS else ""))
-            profiles = tuple((p["profileId"], PROFILE_LABELS[p["profileId"]])
-                             for p in self._listed_profiles())
-            return {"models": tuple(listed), "profiles": profiles}
+        self._require_available()
+        result = self.execution.request("model/list", {})
+        models = _request_array(result, "models")
+        if len(models) > 64:
+            raise MuseHistoryError("Muse Code listed more models than this app can show.")
+        listed = []
+        for entry in models:
+            if (not isinstance(entry, dict) or not _identity(entry.get("modelId"))
+                    or not isinstance(entry.get("displayLabel"), str)):
+                raise MuseHistoryError("Muse Code listed a model this app can't read.")
+            default = entry.get("defaultReasoningEffort")
+            listed.append((entry["modelId"], entry["displayLabel"].strip() or entry["modelId"],
+                           _tiers(entry), default if default in EFFORT_LABELS else ""))
+        profiles = tuple((p["profileId"], PROFILE_LABELS[p["profileId"]])
+                         for p in self._listed_profiles())
+        return {"models": tuple(listed), "profiles": profiles}
 
     def create(self, cwd: str, title: str, profile: str = "") -> OwnSession:
         """A new chat on ``profile`` (Ask me if none), started on it rather
         than changed after, so it never runs a moment on another."""
-        with self._lock:
-            self._require_available()
-        # Muse Code's requests go outside the shared lock (#701).
+        self._require_available()
         if not isinstance(cwd, str) or not cwd.strip():
             raise MuseHistoryError("A Muse Code chat needs a working folder.")
         if not isinstance(title, str) or not title.strip():
@@ -1160,9 +1162,9 @@ class MuseOwnedChats:
         return record
 
     def _read(self, record: OwnSession, *, outside: bool = False) -> dict:
-        """The chat's state. ``outside`` the shared lock it may take as long
+        """The chat's state. ``outside`` the chat's lock it may take as long
         as a full read (a long chat that isn't open); under it, the usual
-        limit, as other chats wait meanwhile (#701)."""
+        limit, as its other actions wait meanwhile (#701)."""
         params = {"sessionId": record.cli_session_id, "excludeItems": True}
         if outside:
             result = self.execution.request("session/read", params, limit=STATUS_OUTSIDE_SECONDS)
@@ -1174,8 +1176,9 @@ class MuseOwnedChats:
     @contextlib.contextmanager
     def _chat(self, native_id, kind):
         """One of this chat's own locks (re-entrant): "open" while it's
-        opened, "turn" while a turn is started or stopped. Forgotten once
-        nothing holds or waits for it."""
+        opened, "turn" while a turn is started or stopped, "state" while
+        its state is changed (_alone). Forgotten once nothing holds or
+        waits for it."""
         key = (kind, native_id)
         with self._chat_guard:
             entry = self._chat_locks.setdefault(key, [threading.RLock(), 0])
@@ -1189,12 +1192,18 @@ class MuseOwnedChats:
                 if not entry[1] and self._chat_locks.get(key) is entry:
                     del self._chat_locks[key]
 
+    def _alone(self, record: OwnSession):
+        """This chat's "state" lock: what's known of its turn is read,
+        acted on and noted as one step, requests included. Another chat's
+        actions, and the session list, go on meanwhile (#701)."""
+        return self._chat(record.cli_session_id, "state")
+
     def prepare(self, record: OwnSession, *, sending: bool = False, stopping: bool = False,
                 read=None) -> dict:
         """Open the chat if no host has it open, then check its policy and
         state, and hand back what it read (``read``: one just made, so it
-        isn't read twice). Never called with the shared lock held: opening a
-        long chat takes a while, and the other chats go on meanwhile (#701).
+        isn't read twice). Never called with the chat's "state" lock held:
+        opening a long chat takes a while, and Stop goes on meanwhile (#701).
 
         The profile is looked up to open the chat, and before a turn starts
         on it (``sending``); listing tasks or skills on an open chat doesn't
@@ -1203,8 +1212,7 @@ class MuseOwnedChats:
         chat's permissions are."""
         self._check(record)
         with self._chat(record.cli_session_id, "open"):
-            with self._lock:
-                self._require_available()
+            self._require_available()
             result = read if read is not None else self._read(record, outside=True)
             if result["session"].get("status") == "notLoaded":
                 params = {"commandId": _command_id(), "sessionId": record.cli_session_id,
@@ -1217,7 +1225,7 @@ class MuseOwnedChats:
                 result = self._read(record, outside=True)
             elif sending:
                 self._profile(self._wanted(record))  # still offered, as it runs on it
-            with self._lock:
+            with self._alone(record):
                 if not stopping:
                     self._policy(self._session(result, record.cli_session_id), self._wanted(record))
                 self._reconcile(record, result)
@@ -1293,9 +1301,8 @@ class MuseOwnedChats:
         key ahead of it, so the sign-in alone doesn't say. Asked each time, on
         the connection the request goes on: a key added since is caught, and
         it costs one short read. Anything but your sign-in, or no answer, is
-        refused too: a bill can't be taken back. Asked outside the shared
-        lock (by _starts_turn, and Ask Aside), as Muse Code's other requests
-        are, so a slow answer holds up only this chat."""
+        refused too: a bill can't be taken back. A slow answer holds up only
+        this chat, as for Muse Code's other requests."""
         try:
             account = self.execution.request("account/read", {})
         except MuseRequestError:
@@ -1322,7 +1329,7 @@ class MuseOwnedChats:
 
     @_starts_turn
     def send(self, record: OwnSession, text: str, *, idempotency_key=None) -> str:
-        with self._lock:
+        with self._alone(record):
             self._check(record)
             self._require_available()
             if not isinstance(text, str) or not text.strip():
@@ -1408,7 +1415,7 @@ class MuseOwnedChats:
         """Send ``text`` into the running turn. Muse refuses it if that turn
         has ended (expectedTurnId), so it can never land in the next one. The
         steer's id is saved first: its turn may be where the chat's turn ends."""
-        with self._lock:
+        with self._alone(record):
             self._check(record)
             self._require_available()
             if not isinstance(text, str) or not text.strip():
@@ -1470,11 +1477,10 @@ class MuseOwnedChats:
 
     def models(self, record: OwnSession) -> tuple:
         """(model id, label, this chat's) for each model Muse offers."""
-        with self._lock:
-            self._check(record)
-            self._require_available()
-            return tuple((m["modelId"], m["displayLabel"].strip() or m["modelId"], m["isActive"])
-                         for m in self._catalog(record))
+        self._check(record)
+        self._require_available()
+        return tuple((m["modelId"], m["displayLabel"].strip() or m["modelId"], m["isActive"])
+                     for m in self._catalog(record))
 
     def _active_model(self, record: OwnSession, catalog=None):
         catalog = self._catalog(record) if catalog is None else catalog
@@ -1515,23 +1521,22 @@ class MuseOwnedChats:
         its replies joined; and ``files``, the files that turn changed, which
         go on with the reply as other members' do. Read once a turn has
         ended, not on each poll: it reads the whole chat."""
-        with self._lock:
-            self._check(record)
-            self._require_available()
-            result = self.execution.request("session/read", {
-                "sessionId": record.cli_session_id, "excludeItems": False})
-            self._session(result, record.cli_session_id)
-            transcript = transcript_from_muse(result, record.cli_session_id)
-            messages = transcript.messages
-            last_user = max((i for i, m in enumerate(messages) if m.kind == USER), default=-1)
-            files = []
-            for edit in transcript.edits:
-                if edit.turn == transcript.turns and edit.path not in files:
-                    files.append(edit.path)
-            # Its own words: the relay labels the reply with who wrote it.
-            return {"reply": "\n\n".join(m.text.strip() for m in messages[last_user + 1:]
-                                         if m.kind == ASSISTANT and m.text.strip()),
-                    "files": tuple(files)}
+        self._check(record)
+        self._require_available()
+        result = self.execution.request("session/read", {
+            "sessionId": record.cli_session_id, "excludeItems": False})
+        self._session(result, record.cli_session_id)
+        transcript = transcript_from_muse(result, record.cli_session_id)
+        messages = transcript.messages
+        last_user = max((i for i, m in enumerate(messages) if m.kind == USER), default=-1)
+        files = []
+        for edit in transcript.edits:
+            if edit.turn == transcript.turns and edit.path not in files:
+                files.append(edit.path)
+        # Its own words: the relay labels the reply with who wrote it.
+        return {"reply": "\n\n".join(m.text.strip() for m in messages[last_user + 1:]
+                                     if m.kind == ASSISTANT and m.text.strip()),
+                "files": tuple(files)}
 
     def _compactions(self, record: OwnSession) -> dict:
         result = self.execution.request("session/read", {
@@ -1548,7 +1553,7 @@ class MuseOwnedChats:
         new one. Muse Code runs it in the background, and the chat stays idle
         meanwhile (checked on 1.4.24: done in seconds), so its own history
         item, not the chat's state, says when it ends."""
-        with self._lock:
+        with self._alone(record):
             self._check(record)
             self._require_available()
             result = self._read(record)
@@ -1577,39 +1582,37 @@ class MuseOwnedChats:
         """The new compaction's status: "" until it appears, then Muse Code's
         "inProgress", "completed" or "failed" (a compaction its host stopped
         partway is marked failed when the chat is next loaded)."""
-        with self._lock:
-            self._check(record)
-            self._require_available()
-            new = [status for ident, status in self._compactions(record).items()
-                   if ident not in set(before)]
-            return new[-1] if new and isinstance(new[-1], str) else ""
+        self._check(record)
+        self._require_available()
+        new = [status for ident, status in self._compactions(record).items()
+               if ident not in set(before)]
+        return new[-1] if new and isinstance(new[-1], str) else ""
 
     def usage_events(self, native_id: str) -> tuple:
         """(newest ``session/contextUsage`` params, newest ``session/tokenUsage``
         params) in a chat started here, either None if not found within the
         same bound the effort is read in. Read from the view, as the effort
         is: no resume, no turn."""
-        with self._lock:
-            self._require_available()
-            if not _identity(native_id):
-                raise MuseHistoryError("Not a Muse Code chat started here.")
-            found, cursor = {}, None
-            wanted = ("session/contextUsage", "session/tokenUsage")
-            for _ in range(10):
-                params = {"sessionId": native_id, "limit": 200, "direction": "backward"}
-                if cursor:
-                    params["cursor"] = cursor
-                result = self.execution.request("view/page", params)
-                for event in reversed(_request_array(result, "events")):
-                    method = event.get("method") if isinstance(event, dict) else None
-                    if method in wanted and method not in found and isinstance(event.get("params"), dict):
-                        found[method] = event["params"]
-                cursor = result.get("nextCursor")
-                if len(found) == len(wanted) or cursor is None:
-                    break
-                if not isinstance(cursor, str) or not cursor or len(cursor) > 4096:
-                    raise MuseHistoryError("Muse Code sent an unreadable view page.")
-            return found.get(wanted[0]), found.get(wanted[1])
+        self._require_available()
+        if not _identity(native_id):
+            raise MuseHistoryError("Not a Muse Code chat started here.")
+        found, cursor = {}, None
+        wanted = ("session/contextUsage", "session/tokenUsage")
+        for _ in range(10):
+            params = {"sessionId": native_id, "limit": 200, "direction": "backward"}
+            if cursor:
+                params["cursor"] = cursor
+            result = self.execution.request("view/page", params)
+            for event in reversed(_request_array(result, "events")):
+                method = event.get("method") if isinstance(event, dict) else None
+                if method in wanted and method not in found and isinstance(event.get("params"), dict):
+                    found[method] = event["params"]
+            cursor = result.get("nextCursor")
+            if len(found) == len(wanted) or cursor is None:
+                break
+            if not isinstance(cursor, str) or not cursor or len(cursor) > 4096:
+                raise MuseHistoryError("Muse Code sent an unreadable view page.")
+        return found.get(wanted[0]), found.get(wanted[1])
 
     def plan_usage(self) -> dict:
         """The account's plan usage: ``usage/refresh`` (fresh, without a model
@@ -1617,20 +1620,19 @@ class MuseOwnedChats:
         minute ago, what it last observed (``usage/read``). usage/read has no
         tier (checked on 1.4.24), so the last refresh's tier and state go
         with it, rather than the plan's line going missing."""
-        with self._lock:
-            self._require_available()
-            try:
-                result = self.execution.request("usage/refresh", {})
-                if isinstance(result, dict):
-                    self._plan_facts = {key: result[key] for key in ("tierName", "subscriptionActive")
-                                        if key in result}
-            except MuseRequestError:
-                result = self.execution.request("usage/read", {})
-                if isinstance(result, dict):
-                    result = {**getattr(self, "_plan_facts", {}), **result}
-            if not isinstance(result, dict):
-                raise MuseHistoryError("Muse Code didn't say how much of the plan is used.")
-            return result
+        self._require_available()
+        try:
+            result = self.execution.request("usage/refresh", {})
+            if isinstance(result, dict):
+                self._plan_facts = {key: result[key] for key in ("tierName", "subscriptionActive")
+                                    if key in result}
+        except MuseRequestError:
+            result = self.execution.request("usage/read", {})
+            if isinstance(result, dict):
+                result = {**getattr(self, "_plan_facts", {}), **result}
+        if not isinstance(result, dict):
+            raise MuseHistoryError("Muse Code didn't say how much of the plan is used.")
+        return result
 
     def _effort_now(self, record: OwnSession, entry):
         standing = self._standing_effort(record)
@@ -1642,17 +1644,16 @@ class MuseOwnedChats:
     def efforts(self, record: OwnSession) -> tuple:
         """((tier, label), ...) this chat's model offers, and the effort it
         uses now (None if that can't be told)."""
-        with self._lock:
-            self._check(record)
-            self._require_available()
-            entry = self._active_model(record)
-            if entry is None:
-                raise MuseHistoryError("Muse Code doesn't list this chat's model now. Choose one "
-                                       "with Change Model first.")
-            tiers = _tiers(entry)
-            if not tiers:
-                raise MuseHistoryError("Muse Code doesn't say which efforts this chat's model offers.")
-            return tuple((t, EFFORT_LABELS[t]) for t in tiers), self._effort_now(record, entry)
+        self._check(record)
+        self._require_available()
+        entry = self._active_model(record)
+        if entry is None:
+            raise MuseHistoryError("Muse Code doesn't list this chat's model now. Choose one "
+                                   "with Change Model first.")
+        tiers = _tiers(entry)
+        if not tiers:
+            raise MuseHistoryError("Muse Code doesn't say which efforts this chat's model offers.")
+        return tuple((t, EFFORT_LABELS[t]) for t in tiers), self._effort_now(record, entry)
 
     def _send_effort(self, record: OwnSession, tier: str) -> None:
         params = {"sessionId": record.cli_session_id, "commandId": _command_id(), "reasoningEffort": tier}
@@ -1667,7 +1668,7 @@ class MuseOwnedChats:
         """Set ``tier``, from Muse's next model call. Installed 1.4.20 accepts
         a tier the model doesn't offer, then fails the turn, so only one of
         the model's own is sent, and the view is read back to confirm it."""
-        with self._lock:
+        with self._alone(record):
             self._check(record)
             self._require_available()
             entry = self._active_model(record)
@@ -1685,7 +1686,7 @@ class MuseOwnedChats:
         catalog read just now is sent, and the session is read back to confirm
         it took. An effort the new model doesn't offer would fail every turn,
         so it becomes the new model's default."""
-        with self._lock:
+        with self._alone(record):
             self._check(record)
             self._require_available()
             entry = next((m for m in self._catalog(record) if m["modelId"] == model_id), None)
@@ -1730,12 +1731,11 @@ class MuseOwnedChats:
     def skills(self, record: OwnSession) -> tuple:
         """This chat's user-invocable skills: name (the selector you type
         after "/"), description, argument hint and source."""
-        with self._lock:
-            self._check(record)
-            self._require_available()
-            return tuple({"name": row["selector"], "description": row["description"],
-                          "argumentHint": row.get("argumentHint") or "", "source": row["source"]}
-                         for row in self._skill_rows(record))
+        self._check(record)
+        self._require_available()
+        return tuple({"name": row["selector"], "description": row["description"],
+                      "argumentHint": row.get("argumentHint") or "", "source": row["source"]}
+                     for row in self._skill_rows(record))
 
     def _input(self, record: OwnSession, text: str) -> list:
         """The turn's input parts. Installed 1.4.20 passes "/name" in a text
@@ -1757,20 +1757,19 @@ class MuseOwnedChats:
 
     def modes(self, record: OwnSession) -> tuple:
         """((profile, label), ...) Muse offers, and this chat's profile."""
-        with self._lock:
-            self._check(record)
-            self._require_available()
-            choices = tuple((p["profileId"], PROFILE_LABELS[p["profileId"]]) for p in self._listed_profiles())
-            if not choices:
-                raise MuseHistoryError("Muse Code didn't list its permission profiles.")
-            return choices, self._wanted(record)
+        self._check(record)
+        self._require_available()
+        choices = tuple((p["profileId"], PROFILE_LABELS[p["profileId"]]) for p in self._listed_profiles())
+        if not choices:
+            raise MuseHistoryError("Muse Code didn't list its permission profiles.")
+        return choices, self._wanted(record)
 
     @_opens_chat
     def set_mode(self, record: OwnSession, profile: str) -> str:
         """Switch the chat to ``profile``, confirmed by Muse's reply and the
         session read back, then saved, so a reopened chat asks for it and
         each send checks it. Not saved unless Muse made it."""
-        with self._lock:
+        with self._alone(record):
             self._check(record)
             self._require_available()
             if profile not in PROFILES or not any(p["profileId"] == profile for p in self._listed_profiles()):
@@ -1827,8 +1826,8 @@ class MuseOwnedChats:
         return target, turns, running
 
     def _running_now(self, record: OwnSession) -> bool:
-        """Whether a turn runs in the chat now, by a status read outside the
-        shared lock, as the copy is made. A read that fails isn't proof of
+        """Whether a turn runs in the chat now, by a status read holding no
+        lock, as the copy is made. A read that fails isn't proof of
         idle, so it counts as running: both causes are then given (#701)."""
         try:
             session = self._session(self._read(record, outside=True), record.cli_session_id)
@@ -1886,9 +1885,7 @@ class MuseOwnedChats:
         Its copy starts on whatever profile the original ran on (Auto-review,
         for a terminal chat checked), so the profile chosen is always set,
         then checked like any chat's before anything can be sent."""
-        with self._lock:
-            self._require_available()
-        # Muse Code's requests go outside the shared lock (#701).
+        self._require_available()
         if not _identity(native_id):
             raise MuseHistoryError("Not a Muse Code chat.")
         if not isinstance(cwd, str) or not cwd.strip():
@@ -1945,10 +1942,8 @@ class MuseOwnedChats:
         """Retry from Here: a new chat of this one's history up to just before
         your message, titled ``title``, unstarted. Your first message has no
         turn before it: that's a new chat in the same folder."""
-        with self._lock:
-            self._check(record)
-            self._require_available()
-        # Muse Code's requests go outside the shared lock (#701).
+        self._check(record)
+        self._require_available()
         target, turns, running = self._history_turns(
             record, message_key, ("userMessage",),
             "Choose one of your own messages in this chat to retry from.")
@@ -1962,10 +1957,8 @@ class MuseOwnedChats:
         """Branch from Here: a new chat of this one's history through the
         whole turn of your message or Muse Code's reply, titled ``title``,
         unstarted, ready for your next message."""
-        with self._lock:
-            self._check(record)
-            self._require_available()
-        # Muse Code's requests go outside the shared lock (#701).
+        self._check(record)
+        self._require_available()
         target, _turns, running = self._history_turns(
             record, message_key, ("userMessage", "agentMessage"),
             "Choose one of your messages or one of Muse Code's replies in this chat to "
@@ -1986,41 +1979,39 @@ class MuseOwnedChats:
     def tasks(self, record: OwnSession) -> tuple:
         """This chat's running background work: id and a one-line label, the
         tool (or the task's kind) and its command, shortened."""
-        with self._lock:
-            self._check(record)
-            self._require_available()
-            result = []
-            for row in self._task_rows(record):
-                name = _text(row.get("tool")) or _text(row.get("kind")) or "Background task"
-                command = " ".join(str(row.get("command") or "").split())
-                label = f"{name}: {command}" if command else name
-                if len(label) > 100:
-                    label = label[:97].rstrip() + "..."
-                result.append({"id": row["taskId"], "label": label})
-            return tuple(result)
+        self._check(record)
+        self._require_available()
+        result = []
+        for row in self._task_rows(record):
+            name = _text(row.get("tool")) or _text(row.get("kind")) or "Background task"
+            command = " ".join(str(row.get("command") or "").split())
+            label = f"{name}: {command}" if command else name
+            if len(label) > 100:
+                label = label[:97].rstrip() + "..."
+            result.append({"id": row["taskId"], "label": label})
+        return tuple(result)
 
     @_opens_chat
     def stop_task(self, record: OwnSession, task_id: str) -> str:
         """Stop one background task: "stopping" once Muse accepts it, or
         "finished" if it had already ended (no longer listed, or -32030,
         natively what task/stop answers for a task it doesn't have)."""
-        with self._lock:
-            self._check(record)
-            self._require_available()
-            if not any(row["taskId"] == task_id for row in self._task_rows(record)):
+        self._check(record)
+        self._require_available()
+        if not any(row["taskId"] == task_id for row in self._task_rows(record)):
+            return "finished"
+        params = {"sessionId": record.cli_session_id, "commandId": _command_id(), "taskId": task_id}
+        try:
+            result = self.execution.request("task/stop", params)
+        except MuseRequestError as error:
+            if error.code == -32030:
                 return "finished"
-            params = {"sessionId": record.cli_session_id, "commandId": _command_id(), "taskId": task_id}
-            try:
-                result = self.execution.request("task/stop", params)
-            except MuseRequestError as error:
-                if error.code == -32030:
-                    return "finished"
-                raise
-            if (not isinstance(result, dict) or result.get("commandId") != params["commandId"]
-                    or result.get("status") != "accepted" or result.get("taskId") != task_id):
-                raise MuseHistoryError("Muse Code didn't confirm stopping that background work. "
-                                       "Check the chat before trying again.")
-            return "stopping"
+            raise
+        if (not isinstance(result, dict) or result.get("commandId") != params["commandId"]
+                or result.get("status") != "accepted" or result.get("taskId") != task_id):
+            raise MuseHistoryError("Muse Code didn't confirm stopping that background work. "
+                                   "Check the chat before trying again.")
+        return "stopping"
 
     def settle(self, record: OwnSession) -> None:
         # Retained for callers from earlier drafts; only a native read settles.
@@ -2041,8 +2032,7 @@ class MuseOwnedChats:
         return native_id in self._background
 
     def in_flight(self, native_id: str) -> bool:
-        with self._lock:
-            return native_id in self._in_flight
+        return native_id in self._in_flight
 
     def stop(self, record: OwnSession) -> str:
         """"idle" when Muse says nothing is running (nothing is sent), else
@@ -2051,9 +2041,8 @@ class MuseOwnedChats:
         starts is the one stopped (#701)."""
         self._check(record)
         with self._chat(record.cli_session_id, "turn"):
-            with self._lock:
-                self._require_available()
-                command = self._in_flight.get(record.cli_session_id) or self._saved(record)
+            self._require_available()
+            command = self._in_flight.get(record.cli_session_id) or self._saved(record)
             unsettled = command and command.get("state") not in ("completed", "rejected")
             first = self._read(record, outside=True)
             if first["session"].get("status") == "notLoaded" and not unsettled:
@@ -2067,7 +2056,7 @@ class MuseOwnedChats:
             return said
 
     def _stop_open(self, record: OwnSession, result: dict) -> str:
-        with self._lock:
+        with self._alone(record):
             if self._reconcile(record, result) == "idle":
                 return "idle"
             command = self._in_flight.get(record.cli_session_id) or self._saved(record)
@@ -2090,44 +2079,44 @@ class MuseOwnedChats:
             return "cancelling"
 
     def pending_approvals(self, record: OwnSession) -> tuple:
-        with self._lock:
-            self._check(record)
-            self._require_available()
-            result = self.execution.request("approval/listPending", {"sessionId": record.cli_session_id})
-            # No admission/listPending: admissions are peerMessaging (another
-            # chat asking to message this one), which this app never requests
-            # at initialize. Native 1.4.20 on Windows refused the call with
-            # capabilityRequired (-32010), and asking anyway made every poll
-            # of a running turn read as "unknown".
-            return approvals_from_muse(result, record.cli_session_id)
+        self._check(record)
+        self._require_available()
+        result = self.execution.request("approval/listPending", {"sessionId": record.cli_session_id})
+        # No admission/listPending: admissions are peerMessaging (another
+        # chat asking to message this one), which this app never requests
+        # at initialize. Native 1.4.20 on Windows refused the call with
+        # capabilityRequired (-32010), and asking anyway made every poll
+        # of a running turn read as "unknown".
+        return approvals_from_muse(result, record.cli_session_id)
 
     def _receipts(self, record: OwnSession, pending: tuple) -> None:
         drain = getattr(self.execution, "drain_events", None)
         if not callable(drain):
             return
-        self._pending_events.extend(drain())
-        if len(self._pending_events) > 2048:
-            raise MuseHistoryError("Muse Code sent too many pending events. Reopen the chat to reconcile its state.")
-        kept = []
-        for event in self._pending_events:
-            params = event.get("params", {})
-            if not isinstance(params, dict):
-                raise MuseHistoryError("Muse Code sent an unreadable execution event.")
-            if "id" not in event:
-                # A full state read above reconciles notifications, including
-                # item revisions and terminal turns, without replaying them.
-                continue
-            if params.get("sessionId") != record.cli_session_id:
-                kept.append(event)
-                continue
-            request_id = params.get("approvalId") or params.get("userInputId")
-            if not any(request.request_id == request_id for request in pending):
-                kept.append(event)
-                continue
-            respond = getattr(self.execution, "respond_receipt", None)
-            if callable(respond):
-                respond(event["id"])
-        self._pending_events = kept
+        with self._lock:
+            self._pending_events.extend(drain())
+            if len(self._pending_events) > 2048:
+                raise MuseHistoryError("Muse Code sent too many pending events. Reopen the chat to reconcile its state.")
+            kept = []
+            for event in self._pending_events:
+                params = event.get("params", {})
+                if not isinstance(params, dict):
+                    raise MuseHistoryError("Muse Code sent an unreadable execution event.")
+                if "id" not in event:
+                    # A full state read above reconciles notifications, including
+                    # item revisions and terminal turns, without replaying them.
+                    continue
+                if params.get("sessionId") != record.cli_session_id:
+                    kept.append(event)
+                    continue
+                request_id = params.get("approvalId") or params.get("userInputId")
+                if not any(request.request_id == request_id for request in pending):
+                    kept.append(event)
+                    continue
+                respond = getattr(self.execution, "respond_receipt", None)
+                if callable(respond):
+                    respond(event["id"])
+            self._pending_events = kept
 
     def poll(self, record: OwnSession) -> dict:
         native_id = getattr(record, "cli_session_id", "")
@@ -2139,30 +2128,29 @@ class MuseOwnedChats:
             if isinstance(native_id, str) and native_id:
                 self._note_status(native_id, {"state": "unknown"})
             raise
-        with self._lock:
-            # What a failure below is about: a send or Stop that starts (or
-            # ends) a turn while a read is in flight leaves this behind, and
-            # what failed says nothing of it (#701).
-            before = self._in_flight.get(native_id)
+        # What a failure below is about: a send or Stop that starts (or ends)
+        # a turn while a read is in flight leaves this behind, and what
+        # failed says nothing of it (#701).
+        before = self._in_flight.get(native_id)
         try:
-            with self._lock:
-                self._require_available()
-            # Outside the shared lock: a long chat that isn't open takes a
-            # while to read (#701).
+            self._require_available()
+            # Holding no lock, not even this chat's: a long chat that isn't
+            # open takes a while to read, and Stop mustn't wait for it (#701).
             result = self._read(record, outside=True)
-            with self._lock:
+            with self._alone(record):
                 if self._in_flight.get(native_id) is not before:
                     result = self._read(record)  # a send or Stop meanwhile
                 state = self._reconcile(record, result)
-                pending = self.pending_approvals(record)
-                self._receipts(record, pending)
                 before = self._in_flight.get(native_id)
+            # Nor for this: a Stop, or a send, meanwhile is noticed below.
+            pending = self.pending_approvals(record)
+            self._receipts(record, pending)
             # An idle chat can still be working: a command it left running
             # in the background (a test suite, say), which task/list shows,
             # or a workflow, whose sub-agents ask permission here after the
             # turn has ended and which task/list doesn't show. Only an idle
-            # chat is asked, and outside the shared lock: the whole history
-            # of a long chat takes a while to read (#701). It failing says
+            # chat is asked, and holding no lock: the whole history of a long
+            # chat takes a while to read (#701). It failing says
             # nothing of the chat's turn, so that's left as it is.
             background = False
             if state == "idle":
@@ -2171,9 +2159,8 @@ class MuseOwnedChats:
                         self.execution.request("session/read", {"sessionId": native_id,
                                                                 "excludeItems": False}))
                 except Exception:  # noqa: BLE001 - as last found, until the next poll
-                    with self._lock:
-                        background = native_id in self._background
-            with self._lock:
+                    background = native_id in self._background
+            with self._alone(record):
                 if self._in_flight.get(native_id) is not before:
                     # A turn started (or ended) while the history was read:
                     # what it is now, not what it was.
@@ -2194,7 +2181,7 @@ class MuseOwnedChats:
                 self._note_status(native_id, update)
                 return update
         except Exception as error:
-            with self._lock:
+            with self._alone(record):
                 if self._in_flight.get(native_id) is before:
                     # Nothing started (or ended) meanwhile, so the failure is
                     # about this turn: its outcome is unknown (#701). A send
@@ -2248,8 +2235,8 @@ class MuseOwnedChats:
         return result
 
     def answer(self, record: OwnSession, approval: MuseApproval, decision: str, answers=None) -> dict:
-        with self._lock:
-            self._check(record)
+        self._check(record)
+        with self._alone(record):
             self._require_available()
             if not isinstance(approval, MuseApproval) or approval.native_id != record.cli_session_id:
                 raise MuseHistoryError("That permission belongs to another chat.")
