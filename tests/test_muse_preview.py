@@ -92,3 +92,18 @@ def test_the_report_says_whether_the_preview_is_on(enabled, said):
     facts = dict(bugreport.environment(SpeechSettings(muse_enabled=enabled), {},
                                        claude_version="x"))
     assert facts["Muse Code"] == said
+
+
+@pytest.mark.parametrize("saved, loaded", [
+    ("muse", "muse"), ("codex", "codex"), ("copilot", "copilot"), ("claude", "claude"),
+    ("synthetic", "claude"), (None, "claude"), (["muse"], "claude")])
+def test_new_session_starts_on_the_ai_you_last_used(tmp_path, saved, loaded):
+    path = tmp_path / "speech.json"
+    path.write_text(json.dumps({"new_session_provider": saved}), encoding="utf-8")
+    assert SpeechSettings.load(path).new_session_provider == loaded
+
+
+def test_muse_code_is_still_new_sessions_ai_after_a_restart(tmp_path):
+    settings = SpeechSettings(new_session_provider="muse")
+    settings.save(tmp_path / "speech.json")
+    assert SpeechSettings.load(tmp_path / "speech.json").new_session_provider == "muse"

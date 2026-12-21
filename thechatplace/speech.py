@@ -403,7 +403,7 @@ class SpeechSettings:
         settings.muse_enabled = raw.get("muse_enabled") is True
         settings.muse_git_openssl = raw.get("muse_git_openssl") is not False
         settings.new_session_provider = (raw.get("new_session_provider")
-                                         if raw.get("new_session_provider") in ("codex", "copilot")
+                                         if raw.get("new_session_provider") in ("codex", "copilot", "muse")
                                          else "claude")
         settings.agent_auto_mode = raw.get("agent_auto_mode") is True
         from .sessions import clean_fields, FIELD_CHARGED, FIELD_COST, FIELD_PROVIDER, FIELD_TITLE
