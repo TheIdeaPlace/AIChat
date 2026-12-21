@@ -584,6 +584,7 @@ def test_arrowing_the_session_list_does_not_load(frame):
 def test_escape_and_ctrl_shortcuts_move_between_the_three_parts(frame, monkeypatch):
     select(frame, "Hub probe")
     frame.on_open_session()
+    assert pump(lambda: frame._chat_loaded)  # the focus goes with its messages (#954)
     focused = []
     for name in ("session_list", "chat_list", "reply_text", "desktop_note"):
         control = getattr(frame, name)
@@ -1585,6 +1586,7 @@ def test_enter_on_the_loaded_session_goes_back_without_reloading(frame, env, mon
     assert pump(lambda: frame._chat_loaded)
     frame.chat_list.SetSelection(0)  # Kelly was reading the first message
     generation = frame._open_generation
+    frame.session_list.SetFocus()
     focused = []
     monkeypatch.setattr(frame.chat_list, "SetFocus", lambda: focused.append("messages"))
     frame.on_open_session()          # Enter on the same session again
@@ -1599,6 +1601,7 @@ def test_hiding_the_loaded_session_moves_focus_to_the_session_list(frame, env,
                                                                        monkeypatch):
     select(frame, "Hub probe")
     frame.on_open_session()
+    assert pump(lambda: frame._chat_loaded)  # the focus goes with its messages (#954)
     focused = []
     monkeypatch.setattr(frame.session_list, "SetFocus", lambda: focused.append("sessions"))
     frame.on_hide()
@@ -10561,8 +10564,9 @@ def test_a_link_selects_and_loads_its_session(frame, env, monkeypatch):
     frame.open_link("thechatplace://session/local_a")
     assert frame._open is not None and frame._open.key == "local_a"
     assert frame._list_keys[frame.session_list.GetSelection()] == "local_a"
-    assert "messages" in focused
+    assert "messages" not in focused  # not until they're there to land on (#954)
     assert pump(lambda: any(t.startswith("Loaded Quiet one") for t in env["feedback"]))
+    assert "messages" in focused
     # Again, while it's loaded: back to it, not reloaded.
     frame.open_link("thechatplace://session/LOCAL_A/")
     assert env["feedback"][-1] == "Back in Quiet one."
