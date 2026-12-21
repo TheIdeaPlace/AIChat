@@ -8755,8 +8755,14 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                            "stopping. Send it once the turn has ended.")
             return
         message = self.reply_text.GetValue().strip()
+        # A steer takes text only: files stay for your next message, said so
+        # they aren't thought to have gone with it (#701).
+        files = len(self._attachments.get(self._attachment_key(info), []))
+        waiting = (f"{files} attachment{'s are' if files != 1 else ' is'} still waiting for "
+                   "your next message.") if files else ""
         if not message:
-            self._feedback("Type a message first.")
+            self._feedback("Type a message first." + (
+                f" Files can't go into a running Muse Code turn: {waiting}" if files else ""))
             return
         record = self.store.get(info.cli_session_id, provider="muse")
         if record is None:
@@ -8774,7 +8780,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             else:
                 self._sound(sound_events.STEERED, info.key)
                 self._feedback(announce.steered_text(record.title, message, self.speech.announce,
-                                                     self.speech.announce_own, accepted=True))
+                                                     self.speech.announce_own, accepted=True)
+                               + (f" Only your text went. {waiting}" if files else ""))
                 self._poll_muse_owned(record)
             self._update_send_state()
         self._codex_work(lambda: self.sessions.owned_action("steer", record, message), done)
