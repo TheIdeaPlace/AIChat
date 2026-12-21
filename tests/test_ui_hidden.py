@@ -7102,8 +7102,10 @@ def _boxes_and_their_controls(parent, sizer):
         later = [handles.index((b.GetHandle(), b.GetId())) for b in boxes
                  if handles.index((b.GetHandle(), b.GetId())) > start]
         end = min(later) if later else len(handles)
+        # Shown ones only: on Linux a hidden radio button holds a question's
+        # "none chosen" (#429), outside the box.
         controls = [c for c in list(parent.GetChildren())[start + 1:end]
-                    if isinstance(c, (wx.RadioButton, wx.CheckBox, wx.TextCtrl))]
+                    if isinstance(c, (wx.RadioButton, wx.CheckBox, wx.TextCtrl)) and c.IsShown()]
         groups.append((box, controls))
     return groups
 
@@ -7130,6 +7132,44 @@ def test_each_question_is_a_group_box_its_options_follow(frame):
         first.SetValue(True)
         fourth.SetValue(True)
         assert first.GetValue() and fourth.GetValue()
+    finally:
+        dialog.Destroy()
+
+
+def test_no_choice_starts_chosen_and_send_asks_for_one(frame, monkeypatch):
+    """GTK can't leave a group of radio buttons with none chosen: each
+    question's first choice came up chosen on Linux, and Send Answers sent it
+    though it was never chosen (#429). A hidden radio button holds "none
+    chosen" there; Windows and the Mac need none."""
+    from thechatplace.ui.dialogs import QuestionDialog
+    dialog = QuestionDialog(frame, "Probe", _Questions())
+    try:
+        singles = [controls for kind, controls, _t in dialog._controls if kind == "single"]
+        assert not any(c.GetValue() for controls in singles for c in controls)
+        if wx.Platform == "__WXGTK__":
+            # One per question with radio buttons, chosen, hidden, and in no
+            # question's controls (so never an answer or a Tab stop).
+            assert len(dialog._unanswered) == len(singles)
+            assert all(r.GetValue() and not r.IsShown() for r in dialog._unanswered)
+            assert not set(dialog._unanswered) & {c for cs in singles for c in cs}
+            assert not set(dialog._unanswered) & set(dialog.tab_stops())
+        else:
+            assert dialog._unanswered == []
+        # The one-answer questions have none; Second's check boxes, left
+        # unchecked, are "None of these" (#943).
+        answers = dialog.answers()
+        assert [answers[q] for q in ("First?", "Third?", "Fourth?")] == ["", "", ""]
+        asked = []
+        monkeypatch.setattr(wx, "MessageBox", lambda text, *a, **k: asked.append(text))
+        ended = []
+        monkeypatch.setattr(dialog, "EndModal", ended.append)
+        dialog._on_send(None)
+        assert asked == ["Choose an answer for: First?"] and ended == []
+        (_k1, first, _t1), _two, _three, (_k4, fourth, _t4) = dialog._controls
+        first[1].SetValue(True)
+        assert not any(r.GetValue() for r in dialog._unanswered[:1])
+        assert dialog.answers()["First?"] == "Blue"
+        assert not fourth[0].GetValue()  # another question's stays unchosen
     finally:
         dialog.Destroy()
 
@@ -7185,6 +7225,58 @@ def test_only_plain_arrows_on_a_radio_are_taken(frame, monkeypatch):
         assert blue.GetValue()  # none of those moved it
         monkeypatch.setattr(wx, "Platform", "__WXMSW__")
         assert press(red, wx.WXK_DOWN)  # Windows' own, as before
+    finally:
+        dialog.Destroy()
+
+
+def test_gtk_arrows_move_through_a_question_and_wrap(frame, monkeypatch):
+    """#429: on Linux a question with none chosen holds its choice in a
+    hidden radio button, and GTK's Up from the first option stayed put
+    (its arrows stop at a group's ends). The dialog moves the arrows itself,
+    as on a Mac, chosen or not, wrapping as Windows does and never to the
+    hidden button."""
+    from thechatplace.ui.dialogs import QuestionDialog
+    monkeypatch.setattr(wx, "Platform", "__WXGTK__")
+    dialog = QuestionDialog(frame, "Probe", _Questions())
+    try:
+        (_k1, first, other_text), (_k2, multi, _t2), _third, (_k4, fourth, _t4) = dialog._controls
+        red, blue, other = first
+        fourth[0].SetValue(True)  # another question's choice doesn't count
+
+        def press(focus, key, shift=False):
+            monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: focus))
+            event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+            event.SetKeyCode(key)
+            event.SetShiftDown(shift)
+            dialog._on_char_hook(event)
+            return event.GetSkipped()
+
+        assert not any(c.GetValue() for c in first)
+        def none_chosen():
+            for c in first:
+                c.SetValue(False)
+            # Real GTK can't clear a radio button: it's cleared by choosing
+            # the hidden one, as the dialog starts.
+            for hidden in dialog._unanswered[:1]:
+                hidden.SetValue(True)
+            assert not any(c.GetValue() for c in first)
+
+        assert not press(red, wx.WXK_UP) and other.GetValue()  # wraps to Other
+        assert not red.GetValue() and not blue.GetValue()
+        none_chosen()
+        assert not press(red, wx.WXK_DOWN) and blue.GetValue()
+        # Chosen now: the same keys, the same moves, wrapping at both ends
+        # (GTK's own stopped there).
+        assert not press(blue, wx.WXK_UP) and red.GetValue()
+        assert not press(red, wx.WXK_LEFT) and other.GetValue()
+        assert not press(other, wx.WXK_DOWN) and red.GetValue()
+        assert not press(red, wx.WXK_RIGHT) and blue.GetValue()
+        # Modifiers, other controls and check boxes are left alone.
+        none_chosen()
+        for focus, key, shift in [(red, wx.WXK_UP, True), (other_text, wx.WXK_UP, False),
+                                  (multi[0], wx.WXK_UP, False), (None, wx.WXK_UP, False)]:
+            assert press(focus, key, shift), (focus, key, shift)
+        assert fourth[0].GetValue()
     finally:
         dialog.Destroy()
 
@@ -7437,8 +7529,7 @@ def test_choose_an_answer_goes_to_the_question_not_an_option(frame, monkeypatch)
     request = SimpleNamespace(said="Here's the draft.\nIt has two lines.", questions=lambda: [
         {"header": "Mode", "question": "Which mode?",
          "options": [{"label": "Fast"}, {"label": "Full"}]},
-        # Check boxes with only Other: nothing checked has no answer, on any
-        # platform (a radio group on wxGTK always has one chosen, #429).
+        # Check boxes with only Other: nothing checked has no answer.
         {"header": "Notes", "question": "Anything else?", "multiSelect": True, "options": []}])
     dialog = QuestionDialog(frame, "Probe", request)
     try:
@@ -7450,16 +7541,15 @@ def test_choose_an_answer_goes_to_the_question_not_an_option(frame, monkeypatch)
             # Put there before the warning showed, not after.
             assert dialog.caret_at_warning == box.GetInsertionPoint()
             return box.GetRange(box.GetInsertionPoint(), box.GetLastPosition()).split("\n")[0]
-        if wx.Platform != "__WXGTK__":
-            before = _radio_values(dialog)
-            assert not any(before)
-            assert send() == (False, "Choose an answer for: Which mode?", box)
-            assert _radio_values(dialog) == before
-            assert line_at_caret() == "Mode: Which mode?"
-            press = _tab_presser(dialog, monkeypatch)
-            assert press(box) is mode[0]
-            send = _send_presser(dialog, monkeypatch)
-            mode[1].SetValue(True)
+        before = _radio_values(dialog)
+        assert not any(before)
+        assert send() == (False, "Choose an answer for: Which mode?", box)
+        assert _radio_values(dialog) == before
+        assert line_at_caret() == "Mode: Which mode?"
+        press = _tab_presser(dialog, monkeypatch)
+        assert press(box) is mode[0]
+        send = _send_presser(dialog, monkeypatch)
+        mode[1].SetValue(True)
         values = _radio_values(dialog)
         assert send() == (False, "Choose an answer for: Anything else?", box)
         assert _radio_values(dialog) == values and not notes[0].GetValue()
@@ -7511,12 +7601,10 @@ def test_check_boxes_left_unchecked_are_an_answer(frame, monkeypatch):
         (_k1, first, t1), (kind, multi, t2), (_k3, third, t3), (_k4, fourth, _t4) = dialog._controls
         assert kind == "multi" and all(isinstance(c, wx.CheckBox) for c in multi)
         send = _send_presser(dialog, monkeypatch)
-        # A radio question with nothing chosen still needs a choice. Not on
-        # wxGTK, where a group of radio buttons always has one chosen (#429).
-        if wx.Platform != "__WXGTK__":
-            sent, warning, focus = send()
-            assert not sent and warning == "Choose an answer for: First?"
-            assert focus is dialog.question_text and not first[0].GetValue()  # #946
+        # A radio question with nothing chosen still needs a choice.
+        sent, warning, focus = send()
+        assert not sent and warning == "Choose an answer for: First?"
+        assert focus is dialog.question_text and not first[0].GetValue()  # #946
         # And its Other, chosen with nothing typed, is the empty Other.
         first[-1].SetValue(True)
         sent, warning, focus = send()
@@ -7584,9 +7672,8 @@ def test_a_codex_question_is_never_check_boxes_and_still_needs_an_answer(frame, 
         ((kind, controls, other_text),) = dialog._controls
         assert kind == "single" and all(isinstance(c, wx.RadioButton) for c in controls)
         send = _send_presser(dialog, monkeypatch)
-        if wx.Platform != "__WXGTK__":  # a radio group always has one chosen (#429)
-            sent, warning, _focus = send()
-            assert not sent and warning == "Choose an answer for: Which mode?"
+        sent, warning, _focus = send()
+        assert not sent and warning == "Choose an answer for: Which mode?"
         controls[-1].SetValue(True)  # Other, nothing typed
         sent, warning, focus = send()
         assert not sent and focus is other_text and warning.startswith("Your Other answer is empty")

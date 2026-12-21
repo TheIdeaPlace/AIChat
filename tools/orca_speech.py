@@ -483,19 +483,27 @@ STEPS = [
     Step("answer it", ["ctrl+shift+a"], expect=["Question", "Here's the draft"]),
     # Send Answers with nothing chosen asks for a choice, and OK goes back to
     # the question's line in the Question box, not to an option, which
-    # Windows would choose as it got the focus (#946). Not under Orca: on
-    # wxGTK a group of radio buttons always has one chosen (#429), so Send
-    # Answers would send it.
+    # Windows would choose as it got the focus (#946). On Linux too: no
+    # option starts chosen there either (#429), so nothing is sent.
     # The warning is a real message box for these steps (the probe's stand-in
     # answers at once), and the stand-in again from the next.
     Step("Send Answers with nothing chosen", ["alt+s"], trigger="real-boxes", after_trigger=True,
-         expect=["Choose an answer for: How should it read?"], orca=False),
+         expect=["Choose an answer for: How should it read?"]),
     Step("OK goes back to the question, nothing chosen", ["Return"],
-         expect=["Question", "How should it read?"], refuse=["radio button", "Keep it as is"],
-         orca=False),
+         expect=["Question", "How should it read?"], refuse=["radio button", "Keep it as is"]),
+    # On Linux the first choice is still not chosen as Tab lands on it (#429);
+    # Windows chooses a radio button as it gets the focus.
     Step("Tab to the choices", ["Tab"], trigger="stand-in-boxes", after_trigger=True,
-         expect=["Keep it as is"],
+         expect=["Keep it as is", "not selected"], expect_nvda=["Keep it as is"],
          refuse=["your own answer"]),
+    # Up and Down move through the choices and wrap at the ends, as on
+    # Windows, never to the hidden radio button that holds "none chosen" on
+    # Linux (#429): Up from the first goes to Other, Down from Other back to
+    # the first. Orca only, so Windows stays on the first.
+    Step("Up from the first choice, none chosen", ["Up"], expect=["Other"],
+         refuse=["not answered"], nvda=False),
+    Step("Down back to the first choice", ["Down"], expect=["Keep it as is"],
+         refuse=["not answered"], nvda=False),
     # The own answer is a multi-line box now (Enter starts a new line): Tab
     # still reaches it, and leaves it for the Preview box.
     Step("Tab to its own answer", ["Tab"], expect=["your own answer"]),
