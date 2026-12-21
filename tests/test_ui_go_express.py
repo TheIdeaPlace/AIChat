@@ -338,7 +338,9 @@ def test_from_the_session_list_and_back_to_its_row(frame, env, keys, monkeypatch
     monkeypatch.setattr(frame.session_list, "SetSelection", lambda n: (moves.append(n), move(n)))
     keys.go()
     assert keys.given == ["session_list"] and frame._open.title == "Hub probe"
-    assert moves == [frame._list_keys.index(quiet)]  # not by way of the open chat's row
+    # Not by way of the open chat's row. (On Linux GTK's cursor selects it.)
+    assert moves == [frame._list_keys.index(quiet)] or (
+        wx.Platform == "__WXGTK__" and moves == [])
     assert frame._list_keys[frame.session_list.GetSelection()] == quiet
     assert loaded(frame, "Hub probe") and keys.given == ["session_list"]
     keys.press(wx.WXK_RETURN)

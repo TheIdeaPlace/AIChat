@@ -371,7 +371,7 @@ def test_hide_from_a_menu_hides_the_chat_it_was_opened_on(frame, env, monkeypatc
         if change == "moves":
             add_desktop(env, "local_c", "cli-c", "Newcomer",
                         postTurnSummary={"status_category": "blocked"})
-            frame.refresh_sessions(force=True)
+            frame.refresh_sessions(force=True, resort=True)
             settle(frame)
             assert frame._list_keys.index(quiet) != row
         else:
@@ -10734,6 +10734,18 @@ def test_adding_last_message_fills_the_rows(frame, env, monkeypatch):
     assert speech.SpeechSettings.load().session_fields == ["title", "last_message", "status"]
 
 
+def _changed_quietly(frame, before, now):
+    """The row you're on changed and wasn't read: the list control has its new
+    text and was told to say nothing. Windows' list box shows the old text
+    until you leave the row, as it can't change it quietly; elsewhere it
+    shows the new."""
+    given = frame.session_rows.row(frame.session_rows.focused_key).text
+    assert given.startswith(now) and given != before
+    held = wx.Platform == "__WXMSW__"
+    assert frame.session_list.GetStringSelection() == (before if held else given)
+    assert (frame.session_rows.held is not None) == held
+
+
 def test_a_new_last_message_on_your_row_waits_while_it_works(frame, env, monkeypatch):
     """The row under the reader is rewritten (and so read again) when its
     status changes, as before, but not for each message Claude writes while
@@ -10753,6 +10765,10 @@ def test_a_new_last_message_on_your_row_waits_while_it_works(frame, env, monkeyp
 
     def row():
         return frame.session_list.GetStringSelection()
+    heard = []
+    update = frame.session_rows.update
+    monkeypatch.setattr(frame.session_rows, "update", lambda rows, *a, announce=(), **k: (
+        heard.append(quiet.key in announce), update(rows, *a, announce=announce, **k))[1])
     quiet.state = WORKING
     frame._refresh_list_in_place()
     assert row().startswith("Quiet one, working, Claude: one,")  # a status change
@@ -10761,7 +10777,7 @@ def test_a_new_last_message_on_your_row_waits_while_it_works(frame, env, monkeyp
     blocked.last_message = "You: b"
     quiet.last_activity_ms -= 3 * 60_000
     frame._refresh_list_in_place()
-    assert row() == before  # left alone, age and all
+    _changed_quietly(frame, before, "Quiet one, working, Claude: two,")
     assert any(r.startswith("Blocked one") and "You: b" in r
                for r in frame.session_list.GetStrings())  # another row: at once
     quiet.state = IDLE
@@ -10772,9 +10788,15 @@ def test_a_new_last_message_on_your_row_waits_while_it_works(frame, env, monkeyp
     frame._refresh_list_in_place()
     assert row().startswith("Quiet one, idle, You: three,")
     before = row()
-    quiet.last_activity_ms -= 3 * 60_000  # a clock tick alone: left alone
+    quiet.last_activity_ms -= 3 * 60_000  # a clock tick alone: not read
     frame._refresh_list_in_place()
-    assert row() == before
+    _changed_quietly(frame, before, "Quiet one, idle, You: three,")
+    assert heard == [True, False, True, True, False]
+    # Out of the list, nothing is to be read, and the row is as it is now.
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
+    quiet.last_message = "You: four"
+    frame._refresh_list_in_place()
+    assert row().startswith("Quiet one, idle, You: four,") and heard[-1] is False
 
 
 def test_the_started_column_is_a_clock_too_and_never_rereads_your_row(frame, env,
@@ -10792,7 +10814,7 @@ def test_the_started_column_is_a_clock_too_and_never_rereads_your_row(frame, env
     assert before.endswith("started 5 minutes ago")
     quiet.created_ms -= 3 * 60_000  # three minutes on
     frame._refresh_list_in_place()
-    assert frame.session_list.GetStringSelection() == before
+    _changed_quietly(frame, before, "Quiet one, idle, started 8 minutes ago")
 
 
 def test_adding_last_message_on_a_working_session_fills_your_row_at_once(frame, env,
@@ -10846,7 +10868,7 @@ def test_your_working_row_waits_in_a_kept_order_and_changes_for_a_rename(frame, 
     frame._snapshot.sessions.remove(blocked)  # gone in the same refresh
     frame._refresh_list_in_place()
     assert frame.session_list.GetCount() == 2
-    assert frame.session_list.GetStringSelection() == "Quiet one, working, Claude: one"
+    _changed_quietly(frame, "Quiet one, working, Claude: one", "Quiet one, working, Claude: two")
     quiet.title = "Quieter one"
     frame._refresh_list_in_place()
     assert frame.session_list.GetStringSelection() == "Quieter one, working, Claude: two"

@@ -240,8 +240,9 @@ def test_completion_preserves_other_selection_or_refocuses_unloaded_chat(
     work[0][1]({}, False)
     assert frame._list_keys == [other.key]
     assert frame.session_list.GetSelection() == 0
-    # On Linux GTK's cursor selects it, before wx has to.
-    assert reselected == ([] if after_delete == [0] or wx.Platform == "__WXGTK__" else [0])
+    # On Linux moving GTK's cursor can select it before wx has to.
+    assert reselected == ([] if after_delete == [0] else [0]) or (
+        wx.Platform == "__WXGTK__" and reselected == [])
     assert frame._open is (None if loaded else other)
     assert focus_rows == ([ [other.key] ] if loaded else [])
 
