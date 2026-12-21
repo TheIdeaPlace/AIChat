@@ -2236,7 +2236,9 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   unavailable because stored history cannot establish what another Muse process
   is doing. If a refresh fails, previously listed chats and loaded messages stay
   available; press F5 to retry. Unsupported or shortened history is identified
-  rather than presented as complete. A history format that cannot be read safely
+  rather than presented as complete. If Muse Code gives no history for a chat, the
+  chat says so and gives Muse Code's reason, and the app says it once. A history
+  format that cannot be read safely
   must be opened in Muse Code. The Last message column shows a cached preview
   after a conversation has been read; it does not fetch every conversation in
   the background.

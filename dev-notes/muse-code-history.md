@@ -222,6 +222,18 @@ read-only with a refused write, compaction and copying. Copying after a
 compaction still fails as on 1.5.0 when the chat had a refused write in
 read-only before it; that is reported as meta-models/muse-code-sdk#170.
 
+On one computer, 1.5.1 answered every session/read with `history.mode:
+"none"`: `noneReason` "projectionUnavailable" for chats started in the
+terminal, "excluded" for one with no turns. Here it reads normally. The
+app had called any history it couldn't take "Complete history isn't
+available", and the window showed only "Couldn't load this Muse Code chat".
+Now a history of "none" raises `MuseNoHistory`, whose text gives the reason
+in plain words with Muse Code's own name for it (`NO_HISTORY_REASONS`; a
+reason not listed is named only when it's a plain word), and the window
+shows and says that text. The session's `probeDegradedReason`
+("skippedSandboxUnavailable" there) is about Muse Code's workspace status
+check, not the history, so it isn't used.
+
 A build the app hasn't checked (an unknown fingerprint pair on schema
 version 1) works as a checked one does, with a warning: `initialize` marks
 the connection `verified = False`, and discovery adds the warning

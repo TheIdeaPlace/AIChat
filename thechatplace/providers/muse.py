@@ -77,11 +77,48 @@ def session_from_muse(value):
                        state=STATUS_UNAVAILABLE)
 
 
+#: Why Muse Code served a history of "none" (HistoryNoneReason), in words
+#: that end "Muse Code didn't give this chat's history: ...". Its list is open:
+#: a reason not here is named only when it's a plain word (#701 review).
+NO_HISTORY_REASONS = {
+    "excluded": "it left the history out of its reply",
+    "cursorSuffix": "it sent only what changed since an earlier read",
+    "historyBudget": "the chat is longer than it sends in one reply",
+    "projectionUnavailable": "it couldn't build the chat's history view",
+    "projectionReadLimit": "the chat's history is larger than it reads at once",
+    "projectionRebuildFailed": "it couldn't rebuild the chat's history view",
+}
+_REASON_NAME = re.compile(r"[A-Za-z]{1,64}")
+
+
+class MuseNoHistory(MuseHistoryError):
+    """Muse Code answered with no history at all (mode "none"), with its
+    reason: seen on 1.5.1, where the chat had looked empty, its reason lost
+    (#701 review). ``reason``: Muse Code's own name for it, a plain word, or
+    "" when it gave none the app can repeat."""
+
+    def __init__(self, reason=None):
+        plain = isinstance(reason, str) and _REASON_NAME.fullmatch(reason) is not None
+        self.reason = reason if plain else ""
+        if reason is None:
+            why = ", and didn't say why."
+        elif plain and reason in NO_HISTORY_REASONS:  # a list isn't looked up
+            why = f": {NO_HISTORY_REASONS[reason]} ({reason})."
+        elif plain:
+            why = f", for a reason this version of The Chat Place doesn't know ({reason})."
+        else:
+            why = ", for a reason this version of The Chat Place doesn't know."
+        super().__init__(f"Muse Code didn't give this chat's history{why} Read it in Muse Code, "
+                         "or try refreshing.")
+
+
 def _history_items(result):
     history = result.get("history")
     if not isinstance(history, dict):
         raise MuseHistoryError("Muse Code didn't return readable history. Try refreshing.")
     mode = history.get("mode")
+    if mode == "none":
+        raise MuseNoHistory(history.get("noneReason"))
     if mode == "inline" and history.get("snapshot") is None:
         items = history.get("items")
     elif mode == "snapshot" and history.get("items") is None:

@@ -87,12 +87,19 @@ class _MuseHistoryConnection:
     def __init__(self):
         self.failed = False
         self.closed = False
+        #: Muse Code's noneReason, to answer with no history (#701 review).
+        self.no_history = None
 
     def request(self, method, params, *, limit=None):
         if self.failed:
             from thechatplace.providers.muse_connection import MuseHistoryError
             raise MuseHistoryError("synthetic connection outage")
         native_id = params["sessionId"]
+        if self.no_history is not None:
+            return {"session": _muse_wire_session(native_id),
+                    "history": {"mode": "none", "noneReason": self.no_history,
+                                "items": None, "snapshot": None},
+                    "viewCursor": "cursor-1", "pendingRequests": []}
         return {"session": _muse_wire_session(native_id),
                 "history": {"mode": "inline", "items": [
                     {"kind": "userMessage", "itemId": "u", "revision": 1,
@@ -156,6 +163,50 @@ def test_muse_history_failure_keeps_messages_and_announces_once_then_recovers(
     assert pump(lambda: not frame._reader_busy)
     assert frame._muse_history_error_keys == set()
     assert not frame._status_latest
+
+
+NO_HISTORY = ("Muse Code didn't give this chat's history: it couldn't build the chat's history "
+              "view (projectionUnavailable). Read it in Muse Code, or try refreshing.")
+
+
+def test_a_chat_muse_code_gives_no_history_for_says_why_not_empty(frame, monkeypatch):
+    """The review's point 2 (#701): with history "none", the chat said only
+    that it couldn't load, and Muse Code's reason was lost. Its reason is
+    in the chat, said once, and the status bar says what happened."""
+    connection = _MuseHistoryConnection()
+    connection.no_history = "projectionUnavailable"
+    feedback = []
+    original = frame._feedback
+    def record(text):
+        feedback.append(text)
+        original(text)
+    monkeypatch.setattr(frame, "_feedback", record)
+    _open_real_muse(frame, connection)
+    assert frame.chat_list.GetCount() == 1
+    assert frame.chat_list.GetString(0) == NO_HISTORY
+    assert feedback.count(NO_HISTORY) == 1
+    assert frame._status_latest == "Muse Code didn't give this chat's history. Try refreshing."
+    frame._refresh_chat()
+    assert fake_env.pump(lambda: not frame._reader_busy)
+    assert feedback.count(NO_HISTORY) == 1  # once, until a read works
+    connection.no_history = None
+    frame._refresh_chat()
+    assert fake_env.pump(lambda: not frame._reader_busy)
+    assert frame._chat_messages[-1].text == "Muse history is readable."
+    assert "didn't give this chat's history" not in frame._status_latest
+
+
+def test_history_lost_after_reading_keeps_the_messages_and_says_why_once(frame, monkeypatch):
+    connection = _MuseHistoryConnection()
+    _open_real_muse(frame, connection)
+    feedback = []
+    monkeypatch.setattr(frame, "_feedback", feedback.append)
+    connection.no_history = "projectionUnavailable"
+    frame._refresh_chat()
+    assert fake_env.pump(lambda: not frame._reader_busy)
+    assert [message.text for message in frame._chat_messages] == [
+        "Read this history.", "Muse history is readable."]
+    assert feedback == [NO_HISTORY]
 
 
 def test_initial_muse_history_failure_is_announced_and_recovers(frame, monkeypatch):

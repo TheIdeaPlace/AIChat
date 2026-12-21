@@ -164,6 +164,7 @@ from .dialogs import (ALLOW, ALLOW_SESSION, ID_PLAIN_TEXT, PLAN_HOLD, AboutYouDi
 
 APP_NAME = "The Chat Place"
 _MUSE_HISTORY_STATUS = "Muse Code history is unavailable. Try refreshing."
+_MUSE_NO_HISTORY_STATUS = "Muse Code didn't give this chat's history. Try refreshing."
 _MUSE_HISTORY_FEEDBACK = (
     "Muse Code history is unavailable. Existing messages remain available; try refreshing.")
 
@@ -3347,30 +3348,34 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         else:
             self._status(f"{title}: Claude Code command {'failed' if failed else 'finished'}.")
 
-    def _report_muse_history_error(self):
+    def _report_muse_history_error(self, error=None):
         """Keep the last good Muse transcript readable during an outage.
 
         The transport's exception text is intentionally not surfaced here:
-        it may include implementation details. The status bar remains a
-        persistent, keyboard-readable indication; speech is emitted once per
-        session until a successful read clears it.
+        it may include implementation details. A history Muse Code gave
+        none of says so, with its reason (MuseNoHistory, the app's own
+        words, #701 review). The status bar remains a persistent,
+        keyboard-readable indication; speech is emitted once per session
+        until a successful read clears it.
         """
         info = self._open
         if info is None or info.provider != "muse":
             return
+        from ..providers.muse import MuseNoHistory
+        none = isinstance(error, MuseNoHistory)
         if info.key not in self._muse_history_error_keys:
             self._muse_history_error_keys.add(info.key)
-            self._feedback(_MUSE_HISTORY_FEEDBACK)
+            self._feedback(str(error) if none else _MUSE_HISTORY_FEEDBACK)
         # Keep the persistent status canonical even after the one-time
         # feedback announcement updates the same status bar part.
-        self._status(_MUSE_HISTORY_STATUS)
+        self._status(_MUSE_NO_HISTORY_STATUS if none else _MUSE_HISTORY_STATUS)
 
     def _clear_muse_history_error(self):
         info = self._open
         if info is None or info.provider != "muse":
             return
         self._muse_history_error_keys.discard(info.key)
-        if self._status_latest == _MUSE_HISTORY_STATUS:
+        if self._status_latest in (_MUSE_HISTORY_STATUS, _MUSE_NO_HISTORY_STATUS):
             self._status("")
 
     def _apply_chat(self, generation, changed, messages, unreadable, error,
@@ -3390,11 +3395,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             wx.CallAfter(self._refresh_chat)
         if error is not None:
             if self._open.provider == "muse":
-                self._report_muse_history_error()
+                self._report_muse_history_error(error)
             self._select_on_load = self._land_on_load = None
             if not self._chat_loaded:
                 name = provider_name(self._open.provider)
-                line = ("Couldn't load this Codex API chat. Try again, or check its key in Tools, API Keys."
+                from ..providers.muse import MuseNoHistory
+                line = (str(error) if isinstance(error, MuseNoHistory)
+                        else "Couldn't load this Codex API chat. Try again, or check its key in Tools, API Keys."
                         if self._open.provider == "codex-api" else f"Couldn't load this {name} chat. Try again, or open it in "
                         f"{home_app(self._open.provider)} to read it."
                         if self._open.provider in LISTED_PROVIDERS

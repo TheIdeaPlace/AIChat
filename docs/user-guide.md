@@ -175,7 +175,8 @@ here says Working, Needs you or Idle. One started in Muse Code says status unava
 The Chat Place can't see what another Muse Code program is doing. If a refresh fails, the
 last good session list and loaded messages stay available; press F5 to retry. An item Muse
 Code shortened says so where it is, history the app can't read is identified, and a history
-format the app cannot read safely must be opened in Muse Code. Background discovery does not start sign-in.
+format the app cannot read safely must be opened in Muse Code. If Muse Code gives no history
+for a chat, the chat says so and gives Muse Code's reason, and the app says it once. Background discovery does not start sign-in.
 The Last message column uses a cached preview after you read a conversation;
 it does not fetch every chat in the background.
 
