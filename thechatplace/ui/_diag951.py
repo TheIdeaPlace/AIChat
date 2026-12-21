@@ -34,6 +34,8 @@ def describe(hwnd) -> str:
 
 
 def focus_now() -> str:
+    if not ACTIVE:
+        return ""
     w = wx.Window.FindFocus()
     win32 = ctypes.windll.user32.GetFocus()
     return f"wxfocus={type(w).__name__ if w else None}:{w.GetName() if w else ''} win32focus={win32:#x}"
