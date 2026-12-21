@@ -2067,7 +2067,6 @@ def test_sound_tutorial_reports_focus_on_its_first_event_once_as_it_opens(frame)
     Windows report the list and its row twice before the dialog was shown; NVDA sometimes said
     "Tool ran" twice. The dialog is made inside the watch, so reports from its constructor
     count too."""
-    import ctypes
     import win_events
     seen = {}
     dialog = None
@@ -2081,16 +2080,8 @@ def test_sound_tutorial_reports_focus_on_its_first_event_once_as_it_opens(frame)
             dialog = tutorial_dialog(frame)
             wx.CallLater(400, look)
             dialog.ShowModal()
-            # Events arrive in the order they were sent, as messages are run: once this one is
-            # here, so is everything before it, however slow the machine. Sent until it's heard,
-            # since Windows now and then dropped a single one (about 1 run in 20 on CI).
             handle = dialog.events.GetHandle()
-            marker = (handle, "window", 951, "help")
-
-            def marked():
-                ctypes.windll.user32.NotifyWinEvent(0x8010, handle, 0, 951)
-                return marker in watcher.heard
-            assert fake_env.pump(marked), watcher.heard
+            watcher.settle(handle)
             heard = watcher.take()
         focus = [(part, child) for hwnd, part, child, name in heard
                  if name == "focus" and hwnd == handle]

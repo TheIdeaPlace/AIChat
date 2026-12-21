@@ -139,6 +139,24 @@ class Watcher:
     def __exit__(self, *_exc):
         self._user32.UnhookWinEvent(self._hook)
 
+    def settle(self, hwnd, seconds: float = 5.0):
+        """Run messages until everything sent so far has been heard. Events arrive in the order
+        they were sent, so an event of our own, sent now about ``hwnd``, comes after them all.
+        Straight from Windows' queue, as ``Recorder.deliver`` does: wx's Yield alone didn't
+        always bring it (#951)."""
+        from ctypes import wintypes
+        marker = (hwnd, "window", 951, "help")
+        self._user32.NotifyWinEvent(0x8010, wintypes.HWND(hwnd), 0, 951)
+        message = wintypes.MSG()
+        end = time.monotonic() + seconds
+        while marker not in self.heard:
+            assert time.monotonic() < end, f"the marker event never came: {self.heard}"
+            while self._user32.PeekMessageW(ctypes.byref(message), None, 0, 0, 1):
+                self._user32.TranslateMessage(ctypes.byref(message))
+                self._user32.DispatchMessageW(ctypes.byref(message))
+            time.sleep(0.005)
+        self.heard.remove(marker)
+
     def take(self):
         """What was heard since the last take."""
         got, self.heard = self.heard, []
