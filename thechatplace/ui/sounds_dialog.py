@@ -667,8 +667,8 @@ class SoundTutorialDialog(wx.Dialog):
         self.events.SetSelection(0)
         # No SetFocus here: the list is the dialog's first control, so showing the dialog gives
         # it the focus. Given it while the dialog was still hidden, Windows reported focus on the
-        # list and its row then, and again as the dialog was shown, and NVDA sometimes said the
-        # first event twice (#951).
+        # list and its row twice before the dialog was shown, and NVDA sometimes said the first
+        # event twice (#951, #959).
 
     def _on_destroy(self, event):
         if event.GetEventObject() is self:

@@ -2064,11 +2064,12 @@ def test_sound_tutorial_lists_event_names_only_on_the_first(frame):
 def test_sound_tutorial_reports_focus_on_its_first_event_once_as_it_opens(frame):
     """Opening the tutorial tells a screen reader once that its list, and the first event in
     it, have the focus (#951). Focus given to the list while the dialog was still hidden made
-    Windows report the list and its row, and then again as the dialog was shown; NVDA said
-    "Tool ran" twice when the two reports came close enough together."""
+    Windows report the list and its row twice before the dialog was shown; NVDA sometimes said
+    "Tool ran" twice. The dialog is made inside the watch, so reports from its constructor
+    count too."""
     import win_events
-    dialog = tutorial_dialog(frame)
     seen = {}
+    dialog = None
 
     def look():
         seen["focus"] = wx.Window.FindFocus()
@@ -2076,6 +2077,7 @@ def test_sound_tutorial_reports_focus_on_its_first_event_once_as_it_opens(frame)
 
     try:
         with win_events.Watcher() as watcher:
+            dialog = tutorial_dialog(frame)
             wx.CallLater(400, look)
             dialog.ShowModal()
             heard = watcher.take()
@@ -2085,7 +2087,8 @@ def test_sound_tutorial_reports_focus_on_its_first_event_once_as_it_opens(frame)
         assert seen["focus"] is dialog.events
         assert focus == [("client", 0), ("client", 1)], heard
     finally:
-        dialog.Destroy()
+        if dialog:
+            dialog.Destroy()
 
 
 def test_sound_tutorial_space_plays_the_event_in_the_active_scheme(frame, env):

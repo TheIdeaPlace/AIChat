@@ -187,28 +187,40 @@ def test_sound_tutorial_opens_with_voiceover_on_its_events(active, tmp_path, mon
     from thechatplace.ui.sounds_dialog import SoundTutorialDialog
     env = ui_probe.build_world(tmp_path, monkeypatch.setattr, formatted_view=False)
     frame = ui_probe.build_frame(env)
-    seen = {}
+    seen = {"tries": 0}
+    timer = {}
+
+    def on_events(element):
+        # The list or its first row: the main window's messages list is named
+        # too, and VoiceOver would still be there if the dialog weren't key.
+        name = (element or {}).get("name") or ""
+        return "Sound events" in name or "Tool ran" in name
 
     def look():
         dialogs = [w for w in wx.GetTopLevelWindows() if isinstance(w, SoundTutorialDialog)]
         if not dialogs:
-            wx.CallLater(100, look)
+            seen["tries"] += 1
+            if seen["tries"] < 50:  # five seconds, then the test fails rather than waits
+                timer["look"] = wx.CallLater(100, look)
             return
         dialog = dialogs[0]
         try:  # whatever happens, the modal loop ends, or the test would hang
             fake_env.pump(lambda: wx.Window.FindFocus() is dialog.events, timeout=2)
             seen["focus"] = wx.Window.FindFocus() is dialog.events
-            seen["element"] = _landed(None)
+            fake_env.pump(lambda: on_events(mac_a11y.focused_element()), timeout=2)
+            seen["element"] = mac_a11y.focused_element()
         finally:
             dialog.EndModal(wx.ID_CANCEL)
     try:
         _activate(frame)
-        wx.CallLater(300, look)
+        timer["look"] = wx.CallLater(300, look)
         frame.on_sound_tutorial()
         assert seen.get("focus"), "the tutorial didn't open with the focus on its events"
+        assert on_events(seen["element"]), seen["element"]
         assert _problem(seen["element"]) is None, seen["element"]
-        assert seen["element"]["role"] != "AXButton", seen["element"]
     finally:
+        if timer["look"].IsRunning():
+            timer["look"].Stop()
         ui_probe.close_frame(frame)
 
 
