@@ -1731,12 +1731,28 @@ def _resumed_of(command: List[str]) -> str:
         return ""
 
 
-def cost_tracker_for(command: List[str], baselines=None, cap: Optional[float] = None):
+def _saved_cost_of(cwd: str, session_id: str):
+    """What Claude Code last saved ``session_id`` as having cost, which is
+    what resuming or forking it restores (a spend_ledger.Baseline, #960),
+    or None if its transcript doesn't say."""
+    from .spend_ledger import Baseline
+    from .transcript import saved_cost
+    try:
+        path = platform_paths.transcript_path(cwd, session_id)
+        found = saved_cost(path) if path is not None else None
+    except Exception:  # noqa: BLE001 - not known: the app's own record is used
+        found = None
+    return Baseline(*found) if found is not None else None
+
+
+def cost_tracker_for(command: List[str], baselines=None, cap: Optional[float] = None,
+                     cwd: str = ""):
     """A CostTracker for one process (#658; spend_ledger, "What a result
     cost"): a new chat starts from nothing; one that resumes or forks starts
     from the baselines ``baselines`` (a SpendLedger) has for the chat it
     restores (the latest and the clean one, #663), or from "not known"
-    without them. ``cap``: the reservation."""
+    without them. What Claude Code saved in that chat's transcript, found
+    from ``cwd``, comes before both (#960). ``cap``: the reservation."""
     from .spend_ledger import CostTracker
     source = _resumed_of(command)
     if not source:
@@ -1747,11 +1763,15 @@ def cost_tracker_for(command: List[str], baselines=None, cap: Optional[float] = 
             found = baselines.baselines(source)
         except Exception:  # noqa: BLE001 - not known: counted up to the cap
             found = None
+    # Only a turn that spends needs it: a subscription turn (no cap) doesn't
+    # read a long chat's transcript for a figure it never uses.
+    saved = _saved_cost_of(cwd, source) if cap is not None else None
     if found is None:
-        return CostTracker(start=None, cap=cap, resumed=True)
+        return CostTracker(start=None, cap=cap, resumed=True, saved=saved)
     latest, clean = found
     return CostTracker(start=latest.total, start_models=latest.models,
-                       start_tokens=latest.tokens, clean=clean, cap=cap, resumed=True)
+                       start_tokens=latest.tokens, clean=clean, cap=cap, resumed=True,
+                       saved=saved)
 
 
 def build_key_test_command(executable: str) -> List[str]:
@@ -3082,7 +3102,8 @@ class TurnRunner:
             # include the cost state it restores (#658).
             self.costs = cost_tracker_for(
                 self.command, self.baselines,
-                self.reservation.amount if self.reservation is not None else None)
+                self.reservation.amount if self.reservation is not None else None,
+                self.cwd)
             if self.suggestions:
                 command += list(SUGGESTION_FLAGS)
             elif self.billing == ROUTE_API:

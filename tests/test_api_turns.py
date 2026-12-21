@@ -1471,3 +1471,87 @@ def test_given_back_messages_are_said_for_certain_only_when_they_are(tmp_path):
     assert runner.untaken_sure                      # echoes say it wasn't taken in
     runner._read_cut_short = True
     assert not runner.untaken_sure                  # Stop: its echo may be unread
+
+
+# -- counted from what Claude Code saved in the chat, not an old record (#960) ---------------
+
+
+@pytest.fixture
+def saved(tmp_path, monkeypatch):
+    """Write a chat's transcript with the costs Claude Code saved in it."""
+    monkeypatch.setattr(platform_paths, "projects_dir", lambda: tmp_path / "projects")
+
+    def write(session, *states):
+        path = platform_paths.direct_transcript_path(str(tmp_path), session)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("".join(ev(type="cost-state", sessionId=session, totalCostUSD=total,
+                                   modelUsage={"claude-haiku-5-5": {
+                                       "inputTokens": tokens, "costUSD": total}}) + "\n"
+                                for total, tokens in states), encoding="utf-8")
+    return write
+
+
+def _fork(source, copy):
+    return ["claude", "-p", "--resume", source, "--fork-session", "--session-id", copy]
+
+
+@pytest.mark.parametrize("own", [0.0, 0.21])
+def test_continue_on_api_credits_never_counts_the_subscription_chats_cost(tmp_path, book,
+                                                                          saved, own):
+    # The figures from #960: the app's clean record was $22.32, two days
+    # old; Claude Code had saved $122.69, and the copy's first result came
+    # with that restored. The difference was counted as API spending.
+    book.set_limits(180, 60)
+    book.set_baseline("sub", 22.3194698, {"claude-haiku-5-5": 22.3194698}, tokens=500, clean=True)
+    book.set_baseline("sub", 560.5436, {"claude-haiku-5-5": 560.5436}, tokens=99000)
+    saved("sub", (22.36127, 510), (122.6945728, 4000))
+    _r, events, _ = run(FakeProcess(_turn_lines(122.6945728 + own, "paid", restored=4000)),
+                        tmp_path, book, command=_fork("sub", "paid"))
+    assert book.totals().spent == pytest.approx(own, abs=1e-6)
+    assert events[-1].data["cost_usd"] == pytest.approx(own, abs=1e-6)
+    assert events[-1].data["cost_complete"] is True
+
+
+def test_a_resumed_api_chat_doesnt_count_its_last_turn_twice(tmp_path, book, saved):
+    # Under the reservation, so no limit on the guess would catch it: $1.11
+    # recorded, $14.77 saved, and the next turn cost $1.01.
+    book.set_limits(180, 20)
+    book.set_baseline("paid", 1.109379, {}, tokens=500, clean=True)
+    saved("paid", (1.109379, 500), (14.77183, 4000))
+    _r, events, _ = run(FakeProcess(_turn_lines(15.78, "paid", restored=4000)), tmp_path, book,
+                        command=_resume("paid"))
+    assert events[-1].data["cost_usd"] == pytest.approx(1.00817)
+
+
+def test_the_saved_cost_is_used_with_no_record_of_the_apps_own(tmp_path, book, saved):
+    # Continue Here from a desktop chat, which was "cost not known".
+    saved("desktop", (7.4, 4000))
+    _r, events, _ = run(FakeProcess(_turn_lines(7.5, "copy", restored=4000)), tmp_path, book,
+                        command=_fork("desktop", "copy"))
+    assert events[-1].data["cost_usd"] == pytest.approx(0.1)
+    assert events[-1].data["cost_complete"] is True
+
+
+def test_an_old_record_with_nothing_saved_to_read_counts_no_more_than_the_reservation(
+        tmp_path, book, saved):
+    book.set_limits(180, 2)
+    book.set_baseline("sub", 22.32, {"claude-haiku-5-5": 22.32}, tokens=500, clean=True)
+    _r, events, _ = run(FakeProcess(_turn_lines(122.69, "paid", restored=4000)), tmp_path, book,
+                        command=_fork("sub", "paid"))
+    assert book.totals().spent == pytest.approx(2.0)
+    assert events[-1].data["cost_usd"] is None        # said as not known, not as $2
+
+
+def test_an_overrun_from_a_baseline_the_tokens_match_is_counted_in_full(tmp_path, book, saved):
+    book.set_limits(180, 2)
+    saved("paid", (10.0, 4000))
+    _r, events, _ = run(FakeProcess(_turn_lines(12.4, "paid", restored=4000)), tmp_path, book,
+                        command=_resume("paid"))
+    assert events[-1].data["cost_usd"] == pytest.approx(2.4)
+
+
+def test_an_aside_counts_from_the_saved_cost_too(tmp_path, book, saved):
+    from thechatplace.claude_cli import cost_tracker_for
+    saved("c", (5.0, 4000))
+    tracker = cost_tracker_for(_fork("c", "a"), book, 2.0, str(tmp_path))
+    assert tracker.add(5.03, None, (10, 4010))[0] == pytest.approx(0.03)

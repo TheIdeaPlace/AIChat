@@ -120,6 +120,19 @@ earlier build's entry, or one whose processes have all been stopped) has
 no usable baseline: what was saved isn't known, so a restored first result
 is counted up to the reservation and its cost said as not known.
 
+What Claude Code saved, read from the chat itself (#960). The app's own
+record of the clean total can be out of date: Claude Code can save a chat's
+cost at an end the app didn't take as clean, and what it saves can include
+a little spent after the last result. A chat on the subscription was
+recorded at $22.32 when Claude Code had saved $122.69, so continuing it on
+API credits counted $100.38 that was never charged. Claude Code writes what
+it saves to the chat's transcript (transcript.saved_cost), so a process
+that resumes or forks reads it there just before it starts, and counts from
+it. The two baselines above are for a transcript with no such record. One
+of them that the tokens don't match may be out of date in the same way, so
+a first result counted from it is never more than the reservation, and is a
+guess if it would have been.
+
 Within one process a total never shrinks; if it does, that result adds
 nothing and the tracker starts again from it. ``CUMULATIVE_COST`` False
 would take each total as that result's own cost.
@@ -345,7 +358,9 @@ class CostTracker:
     (0.0 for a new chat, None when it isn't known), ``start_models`` its
     costs by model and ``start_tokens`` its cumulative tokens. ``clean``:
     the chat's clean baseline (a Baseline: the total when its last process
-    that ended cleanly ended), or None. ``resumed``: the process restores a
+    that ended cleanly ended), or None. ``saved``: what Claude Code itself
+    last saved for that chat (a Baseline, from its transcript, #960), or
+    None; it's counted from before the other two. ``resumed``: the process restores a
     chat's cost state (``--resume``, a fork's included); by default, when
     ``start`` isn't 0.0. ``cap``: the turn's reservation, the most a
     restored first result with no usable baseline is counted at; None for
@@ -355,7 +370,8 @@ class CostTracker:
                  start_models: Optional[Dict[str, float]] = None,
                  cap: Optional[float] = None, resumed: Optional[bool] = None,
                  clean: Optional[Baseline] = None,
-                 start_tokens: Optional[int] = None) -> None:
+                 start_tokens: Optional[int] = None,
+                 saved: Optional[Baseline] = None) -> None:
         self.cumulative = CUMULATIVE_COST if cumulative is None else cumulative
         self.resumed = (start != 0.0) if resumed is None else bool(resumed)
         start = _money(start) if start is not None else None
@@ -364,6 +380,8 @@ class CostTracker:
             if start is not None else {}
         self._start_tokens = _count(start_tokens) if start is not None else None
         self._clean = clean if isinstance(clean, Baseline) and _money(clean.total) is not None \
+            else None
+        self._saved = saved if isinstance(saved, Baseline) and _money(saved.total) is not None \
             else None
         self._first = True
         self.cap = _money(cap) if cap is not None else None
@@ -383,21 +401,23 @@ class CostTracker:
         """What this process cost, to be said, or None when it's a guess."""
         return None if self.guessed else self.total
 
-    def _restored_base(self, total: float, counted) -> Optional[Baseline]:
-        """The baseline a restored first result's total includes, or None
-        if neither fits (see "Which baseline was restored")."""
+    def _restored_base(self, total: float, counted) -> Tuple[Optional[Baseline], bool]:
+        """(the baseline a restored first result's total includes, whether
+        its tokens say so), or (None, False) if none fits (see "Which
+        baseline was restored")."""
         latest = (Baseline(self._last_total, dict(self._last_models), self._start_tokens)
                   if self._last_total is not None else None)
-        fits = [b for b in (self._clean, latest)
+        fits = [b for b in (self._saved, self._clean, latest)
                 if b is not None and total >= b.total - _SAME]
         if counted is not None:
             restored_tokens = counted[1] - counted[0]
             for base in fits:
                 if base.tokens is not None and base.tokens == restored_tokens:
-                    return base
-        # No tokens to match by: the clean one, as only a clean end saves
-        # the cost; never an under-count, as it's the smaller of the two.
-        return fits[0] if fits else None
+                    return base, True
+        # No tokens to match by: what Claude Code saved, or else the clean
+        # one, as only a clean end saves the cost; never an under-count, as
+        # it's the smaller of the app's two.
+        return (fits[0] if fits else None), False
 
     def add(self, total_cost, model_costs=None, tokens=None):
         """(cost added, {model: cost added}) for one result. ``tokens``:
@@ -429,7 +449,8 @@ class CostTracker:
             else:
                 restored = counted[1] > counted[0]
             self.restored = restored
-            restored_from = self._restored_base(total, counted) if restored else None
+            restored_from, matched = (self._restored_base(total, counted) if restored
+                                      else (None, False))
             if restored is False:
                 # Nothing restored: the whole total is this process's own,
                 # counted in full, even past the reservation (a turn can run
@@ -440,6 +461,12 @@ class CostTracker:
                 delta = max(0.0, total - restored_from.total)
                 by_model = {m: max(0.0, c - restored_from.models.get(m, 0.0))
                             for m, c in models.items()}
+                if not matched and self.cap is not None and delta > self.cap + _SAME:
+                    # More than this process may spend, from a baseline the
+                    # tokens don't match: it's out of date (#960).
+                    self.guessed = True
+                    scale = self.cap / delta
+                    delta, by_model = self.cap, {m: c * scale for m, c in by_model.items()}
             else:
                 # Restored with no baseline to take off (or none the total
                 # is at or above, so neither is what was restored), or no

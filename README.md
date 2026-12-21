@@ -851,7 +851,10 @@ question, cost setting and API-credit labels also apply to Codex:
   than run them on your subscription.
 - **Usage and Properties.** In a chat on API credits, Tools, Usage and Context (Ctrl+Shift+U)
   has an API credits section at the end: today, the last 7 days, since the total was reset,
-  what's held, what's left of the limit, and spending by model and by chat. In a chat on your
+  what's held, what's left of the limit, and spending by model and by chat. A chat that also
+  spent before the reset has both amounts: "API credits in Fix the build: $3.07 since the total
+  was reset, $4.78 in all". The session list, the status bar and Properties give a chat's cost
+  in all, which Reset Total doesn't change. In a chat on your
   subscription, API credits are one line (what's spent and what's left) just before your plan's
   limits, so the last line is still a plan limit. Properties (Alt+Enter) on a chat says "Charged to: API
   credits" or "Claude subscription", and for API credits what the chat has spent. Every cost
