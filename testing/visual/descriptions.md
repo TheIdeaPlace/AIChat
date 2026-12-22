@@ -1502,3 +1502,11 @@ surface, with no prior baseline to compare.
 - **main-express:** the pixels are unchanged: each row is still one line, cut off at the list's right edge. What changed is the row's text, which now holds as much of the reply as a screen reader reads (#816), so the row's text and its accessible name match.
 - **lists-decisions, lists-subagents:** only the Kinds list's "Links" count changed, from 1 to 3. That comes from the probe's sample reply gaining local file links in #687 (2026-11-20); these two pictures hadn't been re-taken since. No layout change.
 - The other 12 pictures matched the baseline. No layout problems were flagged in any of the 18.
+
+## starting-balance: Usage and Spending, Set Starting Balance (#970; probe run 2026-12-22, light-100 and hc-aquatic-100)
+
+A small dialog, 464 by 266, titled "Set Starting Balance". Three labeled fields run down it, each label above its field and each field the dialog's full width: "Provider:" with a dropdown showing "Claude API credits", "Amount in dollars:" with a text box holding "50.00", and "Start date (year-month-day):" with a text box holding "2026-12-01". Two lines of plain text follow: "Spending The Chat Place records from the start date on is taken from the balance." and "Spending outside The Chat Place isn't counted." Both fit, the first ending a few pixels short of the right edge. "Save" (the default button, with a blue outline), "Remove Balance" and "Cancel" sit at the bottom right. Light is black text on the gray form and on white fields (18.4:1 and 21:1). High Contrast Aquatic is white on near-black (16.3:1), with Save filled light aqua and dark text (7.9:1). No layout problems were flagged.
+
+**What looks off:** Nothing.
+
+The Usage and Spending dialog's own surface (`usage-spending`) was photographed in the same run but not accepted: its "Starting balance: About $18.60 left of $50.00, ..." row is wider than the list (the list measures 728 wide; the row needs about 852), so it is cut at "Spending outside The Chat Pla" with no horizontal scroll bar, in both variants.
