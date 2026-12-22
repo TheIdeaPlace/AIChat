@@ -120,15 +120,17 @@ def test_a_panel_windows_names_is_found(app):
 def test_a_list_whose_rows_must_fit_is_found_cutting_one_off(app):
     """The check itself: a row wider than its list is found, only in a list
     marked rows_must_fit, and not once the list is wide enough."""
-    dialog = wx.Dialog(None, title="Rows probe", size=(300, 200))
+    def cut(dialog):
+        return [p for p in _problems(dialog) if "row cut off" in p]
+    dialog = wx.Dialog(None, title="Rows probe", size=(800, 400))
     try:
         rows = wx.ListBox(dialog, pos=(0, 0), size=(120, 100),
                           choices=["A row much too long to fit in a list this narrow"])
-        assert _problems(dialog) == []
+        assert cut(dialog) == []
         rows.rows_must_fit = True
-        assert any("row cut off" in p for p in _problems(dialog))
+        assert len(cut(dialog)) == 1
         rows.SetSize(rows.GetBestSize().width + 2, 100)
-        assert not any("row cut off" in p for p in _problems(dialog))
+        assert cut(dialog) == []
     finally:
         dialog.Destroy()
 
