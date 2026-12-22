@@ -21,6 +21,8 @@ def key_name(shortcut: str, platform=None) -> str:
     shortcut = re.sub(r"Alt\+([FSCVTH]),\s*[A-Za-z]",
                       lambda match: MENU_NAMES[match.group(1)] + " menu (VO+M)", shortcut)
     text = re.sub(r"\bEnter\b", "Return", shortcut.replace("Ctrl+", "Cmd+").replace("Alt+", "Option+"))
+    # Usage and Spending: Cmd+Shift+4 takes a screenshot (commands.mac_key).
+    text = re.sub(r"\bCmd\+Shift\+4\b", "Cmd+Option+4", text)
     return (text.replace("Win+Shift+S", "Control+Cmd+Shift+4")
             .replace(" Option+Return on a Mac", ""))
 
@@ -315,6 +317,9 @@ SHORTCUTS = [
                          "list; Enter on a result loads that session on that message. Pressed "
                          "again while it searches, it stops"),
         ("Ctrl+N", "New Session: start a chat here, from anywhere in the window"),
+        ("Ctrl+Shift+4", "Usage and Spending: every provider's plan limits and API spending in "
+                         "one list, whichever chat is loaded, each with how old it is; "
+                         "Ctrl+C copies a line"),
         ("Ctrl+Shift+A", "Answer: approve or deny a tool, answer the provider's questions, or "
                          "approve its plan (the loaded session first, then another chat "
                          "waiting for an answer). Escape in the dialog answers later. In "

@@ -1,0 +1,239 @@
+"""Tools, Usage and Spending (Ctrl+Shift+4) in a window that's never shown.
+Nothing touches the real app data folder, a real claude or the speakers:
+tests/fake_env.py stands in for all of them."""
+import datetime
+import threading
+
+import pytest
+
+wx = pytest.importorskip("wx")
+
+from thechatplace.providers import usage_figures as uf  # noqa: E402
+from thechatplace.providers import usage_sources  # noqa: E402
+
+import fake_env  # noqa: E402
+from fake_env import pump  # noqa: E402
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch, app):
+    return fake_env.install(tmp_path, monkeypatch.setattr)
+
+
+@pytest.fixture
+def frame(env):
+    from thechatplace.ui.main_frame import MainFrame
+    window = MainFrame(check_updates_at_start=False)
+    yield window
+    fake_env.close_frame(window)
+
+
+@pytest.fixture
+def opened(frame, monkeypatch):
+    """The dialog Usage and Spending opens, kept rather than shown."""
+    shown = []
+    monkeypatch.setattr(frame, "_modal", lambda dialog: shown.append(dialog))
+    yield shown
+    for dialog in shown:
+        if dialog:
+            dialog.Destroy()
+
+
+def loaded(dialog):
+    from thechatplace.ui.usage_spending_dialog import READING
+    assert pump(lambda: dialog.lines and dialog.lines[0] != READING)
+    return dialog.lines
+
+
+class FakeSource:
+    id, name = "fake-provider", "Fake plan"
+
+    def figures(self, now):
+        return [uf.Figure(self.name, "Monthly allowance", "30% used", share=0.3,
+                          source=uf.SOURCE_LIVE, as_of=now)]
+
+
+def test_the_command_opens_the_dialog_with_claudes_figures(frame, opened, env):
+    usage_sources.save_claude_report({"status": "allowed", "unifiedWindows": {
+        "seven_day": {"utilization": 0.85, "resetsAt": 4102444800}}})
+    frame._command_handlers()["usage_and_spending"](None)
+    dialog = opened[0]
+    from thechatplace.ui.usage_spending_dialog import UsageSpendingDialog
+    assert isinstance(dialog, UsageSpendingDialog)
+    assert dialog.GetTitle() == "Usage and Spending"
+    lines = loaded(dialog)
+    assert lines[0] == "Claude plan"
+    assert lines[1].startswith("Weekly limit: 85% used, resets ")
+    assert lines[1].endswith("From your last Claude turn, just now.")
+
+
+def test_a_new_provider_appears_with_no_change_to_the_window(frame, opened):
+    uf.register(FakeSource())
+    try:
+        frame.on_usage_and_spending()
+        lines = loaded(opened[0])
+    finally:
+        uf.unregister("fake-provider")
+    assert "Fake plan" in lines
+    assert "Monthly allowance: 30% used. Read just now." in lines
+
+
+def test_the_list_says_its_reading_until_the_figures_come(frame):
+    from thechatplace.ui.usage_spending_dialog import READING, UsageSpendingDialog
+    release = threading.Event()
+
+    def slow():
+        release.wait(5)
+        return [uf.Group("x", "Slow plan", [uf.Figure("Slow plan", "Limit", "1% used",
+                                                      note="")])]
+    dialog = UsageSpendingDialog(frame, lambda *a: None, lambda text: None, gather=slow,
+                                 actions=[], balance_sources=[])
+    try:
+        assert dialog.lines == [READING]
+        assert dialog.list.GetString(0) == READING
+        release.set()
+        assert loaded(dialog) == ["Slow plan", "Limit: 1% used."]
+    finally:
+        dialog.Destroy()
+
+
+def test_tab_order_names_and_escape(frame):
+    from thechatplace.ui.usage_spending_dialog import UsageSpendingDialog
+    action = uf.FigureAction("a.check", "Check &Fake now", uses_plan_limit=True, warning="W")
+    dialog = UsageSpendingDialog(frame, lambda *a: None, lambda text: None,
+                                 gather=lambda: [], actions=[action],
+                                 balance_sources=[usage_sources.ClaudePlanSource()])
+    try:
+        stops = [w for w in dialog.GetChildren() if w.AcceptsFocusFromKeyboard()]
+        assert [type(w).__name__ for w in stops] == ["ListBox", "Button", "Button", "Button",
+                                                     "Button"]
+        assert [w.GetLabel() for w in stops[1:]] == [
+            "Check &Fake now", "Set Starting &Balance...", "&Refresh", "C&lose"]
+        assert dialog.GetEscapeId() == wx.ID_CANCEL
+        assert loaded(dialog) == ["No usage or spending figures yet."]
+    finally:
+        dialog.Destroy()
+
+
+def test_check_now_asks_first_and_says_when_its_done(frame):
+    from thechatplace.ui.usage_spending_dialog import UsageSpendingDialog
+    action = uf.FigureAction("fake.check", "Check &Fake now", uses_plan_limit=True,
+                             warning="It uses a little of your plan's limit.")
+    group = uf.Group("fake", "Fake plan", [uf.Figure("Fake plan", "Limit", "5% used", note="")],
+                     actions=(action,))
+    asked, said, ran = [], [], []
+    release = threading.Event()
+    answer = [False]
+
+    def run(action_id):
+        ran.append(action_id)
+        release.wait(5)
+        return "Fake's figures are up to date."
+    dialog = UsageSpendingDialog(frame, lambda *a: None, said.append, gather=lambda: [group],
+                                 run_action=run, actions=[action], balance_sources=[],
+                                 confirm=lambda text, title: asked.append((text, title))
+                                 or answer[0])
+    try:
+        loaded(dialog)
+        assert not dialog.on_action(action)
+        assert asked == [("It uses a little of your plan's limit.\n\nDo you want to continue?",
+                          "Check Fake now")]
+        assert ran == []
+        answer[0] = True
+        assert dialog.on_action(action)
+        assert dialog.lines == ["Fake plan", "Fake plan: checking now."]
+        # Pressed again while it runs, it says so rather than running twice.
+        assert not dialog.on_action(action)
+        assert said == ["Still running Check Fake now."]
+        release.set()
+        assert pump(lambda: "Fake's figures are up to date." in said)
+        assert pump(lambda: dialog.lines == ["Fake plan", "Limit: 5% used."])
+        assert ran == ["fake.check"]
+    finally:
+        dialog.Destroy()
+
+
+def test_set_starting_balance_saves_and_shows_whats_left(frame, env):
+    from thechatplace.ui.usage_spending_dialog import UsageSpendingDialog
+    from thechatplace import spend_ledger
+    ledger = spend_ledger.default_ledger("claude")
+    done = ledger.reserve("own-1")
+    ledger.settle(done, 12.5)
+    ledger.close(done, complete=True)
+    said = []
+    today = datetime.date.today()
+    dialog = UsageSpendingDialog(
+        frame, lambda *a: None, said.append,
+        edit_balance=lambda sources: ("claude-api", uf.Balance(50.0, today)))
+    try:
+        loaded(dialog)
+        assert dialog.on_balance()
+        assert said == ["Starting balance saved."]
+        assert uf.starting_balance("claude-api") == uf.Balance(50.0, today)
+        assert pump(lambda: any(line.startswith("Starting balance: About $37.50 left of $50.00")
+                                for line in dialog.lines))
+    finally:
+        dialog.Destroy()
+
+
+def test_starting_balance_dialog_checks_what_was_typed(frame, env):
+    from thechatplace.ui.usage_spending_dialog import StartingBalanceDialog
+    told = []
+    sources = uf.balance_sources()
+    dialog = StartingBalanceDialog(frame, sources, tell=told.append,
+                                   today=datetime.date(2026, 12, 21))
+    try:
+        assert [dialog.provider.GetString(i) for i in range(dialog.provider.GetCount())] == [
+            "Claude API credits", "OpenAI API credits"]
+        assert dialog.start.GetValue() == "2026-12-21"
+        dialog.amount.SetValue("lots")
+        assert not dialog.on_save()
+        assert told == ["Type the starting balance as a number of dollars, such as 50."]
+        assert dialog.result is None
+        dialog.amount.SetValue("$50")
+        dialog.start.SetValue("2026-12-01")
+        dialog.provider.SetSelection(1)
+        assert dialog.on_save()
+        assert dialog.result == ("openai-api", uf.Balance(50.0, datetime.date(2026, 12, 1)))
+        assert dialog.on_remove()
+        assert dialog.result == ("openai-api", None)
+        assert dialog.GetEscapeId() == wx.ID_CANCEL
+    finally:
+        dialog.Destroy()
+
+
+def test_a_saved_balance_fills_the_dialog(frame, env):
+    from thechatplace.ui.usage_spending_dialog import StartingBalanceDialog
+    uf.set_starting_balance("claude-api", uf.Balance(25.0, datetime.date(2026, 11, 3)))
+    dialog = StartingBalanceDialog(frame, uf.balance_sources())
+    try:
+        assert dialog.amount.GetValue() == "25.00"
+        assert dialog.start.GetValue() == "2026-11-03"
+    finally:
+        dialog.Destroy()
+
+
+def test_copy_a_row_or_every_row(frame):
+    from thechatplace.ui.usage_spending_dialog import UsageSpendingDialog
+    copied = []
+    group = uf.Group("fake", "Fake plan", [uf.Figure("Fake plan", "Limit", "5% used", note="")])
+    dialog = UsageSpendingDialog(frame, lambda text, one: copied.append((text, one)),
+                                 lambda text: None, gather=lambda: [group], actions=[],
+                                 balance_sources=[])
+    try:
+        loaded(dialog)
+        dialog.list.SetSelection(1)
+        dialog.copy_selected()
+        dialog.copy_all()
+        assert copied == [("Limit: 5% used.", True), ("Fake plan\nLimit: 5% used.", False)]
+    finally:
+        dialog.Destroy()
+
+
+def test_each_claude_turns_report_is_kept_for_after_a_restart(frame, env):
+    info = {"status": "allowed", "unifiedWindows": {"five_hour": {"utilization": 0.3}}}
+    frame._note_limits("own-1", info)
+    assert uf.load_report(usage_sources.CLAUDE_REPORT)[1] == info
+    assert uf.load_report(usage_sources.CLAUDE_FABLE_REPORT) is None
+    frame._note_limits("own-1", info, model="fable")
+    assert uf.load_report(usage_sources.CLAUDE_FABLE_REPORT)[1] == info

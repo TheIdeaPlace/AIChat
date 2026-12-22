@@ -1,0 +1,484 @@
+"""Usage and Spending's contract and its built-in sources, without wx."""
+import datetime
+import json
+import sys
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+from thechatplace import platform_paths
+from thechatplace.claude_cli import TurnRunner, child_environment
+from thechatplace.providers import usage_figures as uf
+from thechatplace.providers import usage_sources
+from thechatplace.spend_ledger import SpendLedger
+
+NOW = time.mktime((2026, 12, 21, 15, 0, 0, 0, 0, -1))
+FAKE_CLAUDE = Path(__file__).with_name("fake_claude.py")
+
+
+@pytest.fixture(autouse=True)
+def data_dir(tmp_path, monkeypatch):
+    monkeypatch.setattr(platform_paths, "app_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(platform_paths, "has_secret", lambda name: False)
+    return tmp_path
+
+
+class FakeSource:
+    id = "fake-provider"
+    name = "Fake plan"
+
+    def figures(self, now):
+        return [uf.Figure(self.name, "Monthly allowance", "30% used", share=0.3,
+                          source=uf.SOURCE_LIVE, as_of=now - 120)]
+
+
+@pytest.fixture
+def fake_source():
+    source = FakeSource()
+    uf.register(source)
+    yield source
+    uf.unregister(source.id)
+
+
+# -- the command and its key ----------------------------------------------------------
+
+def test_the_command_is_ctrl_shift_4_and_cmd_option_4_on_a_mac():
+    from thechatplace import commands, keymap
+    from thechatplace.ui_text import key_name
+    command = commands.command("usage_and_spending")
+    assert commands.menu_path("usage_and_spending") == "Tools, Usage and Spending"
+    assert commands.menu_label(command, "win32") == "Usag&e and Spending...\tCtrl+Shift+4"
+    # wx makes Ctrl Cmd and Alt Option in a Mac's accelerator.
+    assert commands.menu_label(command, "darwin") == "Usag&e and Spending...\tCtrl+Alt+4"
+    assert commands.default_key(command, "linux") == "Ctrl+Shift+4"
+    assert key_name("Ctrl+Shift+4", "darwin") == "Cmd+Option+4"
+    assert key_name("Win+Shift+S", "darwin") == "Control+Cmd+Shift+4"
+    assert keymap.refusal(keymap.normalize("Ctrl+Alt+4"), "darwin") == ""
+
+
+# -- the contract -------------------------------------------------------------------
+
+def test_a_registered_provider_appears_with_no_other_change(fake_source):
+    groups = uf.gather(NOW)
+    group = next(g for g in groups if g.source_id == "fake-provider")
+    assert group.name == "Fake plan"
+    rows = uf.rows(groups, NOW)
+    assert "Fake plan" in rows
+    assert "Monthly allowance: 30% used. Read 2 minutes ago." in rows
+
+
+def test_a_source_needs_an_id_a_name_and_figures():
+    class Nameless:
+        id, name = "x", ""
+
+        def figures(self, now):
+            return []
+    with pytest.raises(ValueError):
+        uf.register(Nameless())
+
+
+def test_a_failing_source_says_so_and_the_rest_still_show(fake_source):
+    class Broken:
+        id, name = "broken", "Broken plan"
+
+        def figures(self, now):
+            raise RuntimeError("no")
+    uf.register(Broken())
+    try:
+        groups = {g.source_id: g for g in uf.gather(NOW)}
+    finally:
+        uf.unregister("broken")
+    assert groups["broken"].error == "Broken plan: couldn't read these figures."
+    assert groups["fake-provider"].figures
+
+
+def test_live_figures_are_used_and_saved_ones_when_live_fails():
+    class Live:
+        id, name = "live-one", "Live plan"
+        fail = False
+
+        def figures(self, now):
+            return [uf.Figure(self.name, "Limit", "saved", as_of=now - 7200, origin="a chat")]
+
+        def live_figures(self, now):
+            if self.fail:
+                raise OSError
+            return [uf.Figure(self.name, "Limit", "live", source=uf.SOURCE_LIVE, as_of=now)]
+    source = Live()
+    uf.register(source)
+    try:
+        assert uf.rows([g for g in uf.gather(NOW) if g.source_id == "live-one"], NOW)[1] \
+            == "Limit: live. Read just now."
+        assert uf.gather(NOW, live=False)[-1].figures[0].value == "saved"
+        source.fail = True
+        assert uf.rows([g for g in uf.gather(NOW) if g.source_id == "live-one"], NOW)[1] \
+            == "Limit: saved. From a chat, 2 hours ago."
+    finally:
+        uf.unregister("live-one")
+
+
+def test_providers_not_set_up_get_no_group():
+    ids = [g.source_id for g in uf.gather(NOW)]
+    # Claude's plan always says something; nothing else is set up here.
+    assert ids == ["claude-plan"]
+
+
+def test_ages_in_words():
+    assert uf.age_words(NOW - 10, NOW) == "just now"
+    assert uf.age_words(NOW - 60, NOW) == "1 minute ago"
+    assert uf.age_words(NOW - 7200, NOW) == "2 hours ago"
+    yesterday = time.mktime((2026, 12, 20, 21, 40, 0, 0, 0, -1))
+    assert uf.age_words(yesterday, NOW) == "yesterday at 9:40 PM"
+    older = time.mktime((2026, 12, 3, 9, 5, 0, 0, 0, -1))
+    assert uf.age_words(older, NOW) == "on December 3 at 9:05 AM"
+    assert uf.date_words(datetime.date(2025, 6, 1), datetime.date(2026, 1, 1)) == "June 1, 2025"
+
+
+def test_row_words_by_source():
+    saved = uf.Figure("P", "Weekly limit", "85% used", as_of=NOW - 7200,
+                      origin="your last Claude turn")
+    assert uf.row_text(saved, NOW) == ("Weekly limit: 85% used. From your last Claude turn, "
+                                       "2 hours ago.")
+    yesterday = time.mktime((2026, 12, 20, 21, 40, 0, 0, 0, -1))
+    assert uf.row_text(uf.Figure("P", "Weekly limit", "85% used", as_of=yesterday,
+                                 origin="your last Claude turn"), NOW).endswith(
+        "From your last Claude turn yesterday at 9:40 PM.")
+    assert uf.row_text(uf.Figure("P", "Spent", "$2.10", period="today",
+                                 source=uf.SOURCE_RECORDS), NOW) \
+        == "Spent today: $2.10. Recorded by The Chat Place."
+    assert uf.row_text(uf.Figure("P", "", "Something", note=""), NOW) == "Something."
+
+
+# -- saved reports -------------------------------------------------------------------
+
+def test_reports_are_kept_and_damaged_ones_read_as_none(data_dir):
+    assert uf.load_report("claude") is None
+    assert uf.save_report("claude", {"status": "allowed"}, NOW)
+    assert uf.load_report("claude") == (NOW, {"status": "allowed"})
+    (data_dir / uf.REPORTS_FILE).write_text("{not json", encoding="utf-8")
+    assert uf.load_report("claude") is None
+    (data_dir / uf.REPORTS_FILE).write_text(json.dumps(
+        {"reports": {"claude": {"at": "yesterday", "report": {}}}}), encoding="utf-8")
+    assert uf.load_report("claude") is None
+    # A damaged file is replaced by the next report.
+    assert uf.save_report("claude", {"status": "allowed"}, NOW)
+    assert uf.load_report("claude")[1] == {"status": "allowed"}
+
+
+def test_an_oversized_report_is_not_kept():
+    assert not uf.save_report("claude", {"x": "y" * (uf.MAX_REPORT_BYTES + 1)}, NOW)
+    assert uf.load_report("claude") is None
+
+
+# -- Claude's plan ---------------------------------------------------------------------
+
+def plan_rows(now=NOW):
+    group = next(g for g in uf.gather(now) if g.source_id == "claude-plan")
+    return uf.rows([group], now)[1:], group
+
+
+def report(five=0.12, week=0.85, resets=None, **extra):
+    resets = resets or NOW + 3600
+    return {"status": "allowed", "unifiedWindows": {
+        "five_hour": {"utilization": five, "resetsAt": resets},
+        "seven_day": {"utilization": week, "resetsAt": resets + 86400 * 3}}, **extra}
+
+
+def test_claude_plan_with_nothing_saved():
+    rows, group = plan_rows()
+    assert rows == ["Usage limits: not known yet. They come with each Claude turn in The Chat "
+                    "Place, or choose Check Claude now."]
+    assert group.actions[0].label == "Check &Claude now"
+    assert group.actions[0].uses_plan_limit
+
+
+def test_claude_plan_survives_a_restart_with_its_age():
+    usage_sources.save_claude_report(report(), now=NOW - 7200)
+    rows, group = plan_rows()
+    assert rows[0] == ("5-hour limit: 12% used, resets at 4:00 PM. From your last Claude "
+                       "turn, 2 hours ago.")
+    assert rows[1].startswith("Weekly limit: 85% used, resets on ")
+    assert [f.share for f in group.figures] == [0.12, 0.85]
+    assert "usage credits" not in group.actions[0].warning
+
+
+def test_claude_plan_after_a_reset_never_gives_the_old_number():
+    usage_sources.save_claude_report(report(resets=NOW - 60), now=NOW - 7200)
+    rows, _ = plan_rows()
+    assert rows[0].startswith("5-hour limit: reset since; not known until the next Claude turn.")
+    assert "85%" in rows[1]
+
+
+def test_claude_plan_limit_reached_and_usage_credits():
+    usage_sources.save_claude_report({**report(), "status": "rejected", "resetsAt": NOW + 3600,
+                                      "isUsingOverage": True}, now=NOW)
+    rows, group = plan_rows()
+    assert rows[0] == "Usage limit reached: it resets at 4:00 PM. From your last Claude turn, just now."
+    assert rows[-1].startswith("Usage credits: turns are now charged to usage credits.")
+    assert "charged to them" in group.actions[0].warning
+
+
+def test_claude_plan_keeps_fables_weekly_window():
+    fable = {"status": "allowed", "unifiedWindows": {usage_sources.usage.FABLE_WINDOW: {
+        "utilization": 0.5, "resetsAt": NOW + 86400}}}
+    usage_sources.save_claude_report(fable, paused_model=True, now=NOW - 60)
+    usage_sources.save_claude_report(report(), now=NOW)
+    rows, _ = plan_rows()
+    assert any(row.startswith("Weekly Fable limit: 50% used") for row in rows)
+
+
+def test_claude_plan_with_a_corrupt_report_says_not_known(data_dir):
+    (data_dir / uf.REPORTS_FILE).write_text(json.dumps(
+        {"reports": {"claude": {"at": NOW, "report": ["not", "a", "dict"]}}}), encoding="utf-8")
+    rows, _ = plan_rows()
+    assert rows[0].startswith("Usage limits: not known yet.")
+
+
+# -- Check Claude now -------------------------------------------------------------------
+
+class Lookup:
+    def __init__(self, path=None, problem=""):
+        self.path, self.problem = path, problem
+
+
+def fake_runner(env_extra):
+    def factory(command, cwd, prompt, on_event, **kwargs):
+        env = child_environment({**child_environment(), **env_extra})
+        return TurnRunner([sys.executable, str(FAKE_CLAUDE), *command[1:]], cwd, prompt,
+                          on_event, env=env, **kwargs)
+    return factory
+
+
+def test_check_command_keeps_no_session_and_resumes_none():
+    from thechatplace.claude_usage_check import build_check_command
+    command = build_check_command("claude")
+    assert "--no-session-persistence" in command
+    assert "--bare" not in command and "--resume" not in command
+    assert command[command.index("--model") + 1] == "haiku"
+    assert command[command.index("--tools") + 1] == ""
+
+
+def test_check_claude_now_saves_fresh_figures(data_dir):
+    limits = json.dumps(report(five=0.2))
+    source = usage_sources.ClaudePlanSource(
+        find=lambda: Lookup("claude"), runner_factory=fake_runner({"FAKE_CLAUDE_LIMITS": limits}))
+    said = source.run_action(source.CHECK)
+    assert said == "Claude's figures are up to date."
+    assert uf.load_report("claude")[1]["unifiedWindows"]["five_hour"]["utilization"] == 0.2
+    # It ran in the app's own folder, which keeps no session.
+    assert (data_dir / "usage-check").is_dir()
+
+
+def test_check_claude_now_refuses_an_api_key_credential_source(data_dir):
+    source = usage_sources.ClaudePlanSource(
+        find=lambda: Lookup("claude"),
+        runner_factory=fake_runner({"FAKE_CLAUDE_ACCOUNT": "apikey_env",
+                                    "FAKE_CLAUDE_LIMITS": json.dumps(report())}))
+    said = source.run_action(source.CHECK)
+    assert said.startswith("Couldn't check Claude:")
+    assert "API key" in said
+    assert uf.load_report("claude") is None
+
+
+def test_check_claude_now_without_claude():
+    source = usage_sources.ClaudePlanSource(
+        find=lambda: Lookup(None, "Claude Code wasn't found. To install it, choose Tools, "
+                                  "Sign In, Claude Code."))
+    assert source.run_action(source.CHECK).startswith("Claude Code wasn't found.")
+
+
+def test_check_claude_now_when_the_turn_fails():
+    source = usage_sources.ClaudePlanSource(
+        find=lambda: Lookup("claude"), runner_factory=fake_runner({"FAKE_CLAUDE_MODE": "stderr-key"}))
+    said = source.run_action(source.CHECK)
+    assert said.startswith("Couldn't check Claude:")
+    assert "SECRETSECRET" not in said
+
+
+def test_check_claude_now_without_a_report():
+    source = usage_sources.ClaudePlanSource(find=lambda: Lookup("claude"),
+                                            runner_factory=fake_runner({}))
+    assert source.run_action(source.CHECK) == (
+        "Claude didn't report its usage figures this time, so they weren't updated.")
+
+
+def test_check_claude_now_that_hangs_is_stopped():
+    from thechatplace import claude_usage_check
+    stopped = threading.Event()
+
+    class Hangs:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def start(self):
+            pass
+
+        def cancel(self):
+            stopped.set()
+    said = claude_usage_check.run_check(lambda info: None, find=lambda: Lookup("claude"),
+                                        runner_factory=Hangs, timeout=0.05)
+    assert said == "Claude didn't answer in time, so the figures weren't updated."
+    assert stopped.is_set()
+
+
+# -- API ledgers and starting balances ------------------------------------------------------
+
+def settle(ledger, cost, chat="c1"):
+    reservation = ledger.reserve(chat)
+    ledger.settle(reservation, cost)
+    ledger.close(reservation, True)
+
+
+@pytest.fixture
+def ledgers(data_dir, monkeypatch):
+    claude = SpendLedger(data_dir)
+    openai = SpendLedger(data_dir / "openai-billing")
+    monkeypatch.setattr(usage_sources, "_claude_ledger", lambda: claude)
+    monkeypatch.setattr(usage_sources, "_openai_ledger", lambda: openai)
+    fresh_registry()
+    yield claude, openai
+    fresh_registry()
+
+
+def fresh_registry():
+    """The built-in sources, made again with whatever ledgers are patched in."""
+    uf._SOURCES.clear()
+    uf._BUILTINS_LOADED = False
+
+
+def test_ledger_figures_show_once_anything_is_spent(ledgers):
+    claude, _ = ledgers
+    assert "claude-api" not in [g.source_id for g in uf.gather()]
+    settle(claude, 1.25)
+    group = next(g for g in uf.gather() if g.source_id == "claude-api")
+    rows = uf.rows([group])
+    assert rows[0] == "Claude API credits"
+    assert "Spent today: $1.25. Recorded by The Chat Place." in rows
+    assert "Left of your $20.00 limit: $18.75. Recorded by The Chat Place." in rows
+
+
+def test_balance_arithmetic():
+    balance = uf.Balance(50.0, datetime.date(2026, 12, 1))
+    assert uf.balance_left(balance, 31.4) == pytest.approx(18.6)
+    assert uf.balance_left(balance, 80) == 0.0
+    assert uf.balance_left(balance, -5) == 50.0
+    assert uf.balance_text(balance, 31.4, datetime.date(2026, 12, 21)) == (
+        "About $18.60 left of $50.00, from spending recorded in The Chat Place since "
+        "December 1. Spending outside The Chat Place isn't counted.")
+
+
+def test_parse_balance():
+    today = datetime.date(2026, 12, 21)
+    assert uf.parse_balance("$1,000", "2026-12-01", today) == (
+        uf.Balance(1000.0, datetime.date(2026, 12, 1)), "")
+    assert uf.parse_balance("50", "12/1/2026", today)[0].start == datetime.date(2026, 12, 1)
+    assert uf.parse_balance("fifty", "2026-12-01", today)[0] is None
+    assert uf.parse_balance("0", "2026-12-01", today)[1] == "The starting balance must be more than nothing."
+    assert uf.parse_balance("50", "yesterday", today)[1].startswith("Type the start date")
+    assert uf.parse_balance("50", "2027-01-01", today)[1] == "The start date can't be in the future."
+    assert uf.parse_balance("nan", "2026-12-01", today)[0] is None
+
+
+def test_starting_balance_counts_spending_since_its_date_across_resets(ledgers, data_dir):
+    claude, openai = ledgers
+    start = datetime.date.fromtimestamp(time.time())
+    uf.set_starting_balance("claude-api", uf.Balance(50.0, start))
+    settle(claude, 10.0)
+    claude.reset()
+    settle(claude, 2.5)
+    group = next(g for g in uf.gather() if g.source_id == "claude-api")
+    assert group.figures[-1].value.startswith("About $37.50 left of $50.00, from spending recorded")
+    # The OpenAI ledger's balance is its own.
+    assert "openai-api" not in [g.source_id for g in uf.gather()]
+    uf.set_starting_balance("openai-api", uf.Balance(5.0, start))
+    group = next(g for g in uf.gather() if g.source_id == "openai-api")
+    assert group.figures[-1].value.startswith("About $5.00 left of $5.00")
+    uf.set_starting_balance("openai-api", None)
+    assert uf.starting_balance("openai-api") is None
+
+
+def test_spending_before_the_start_date_is_not_counted(ledgers, data_dir):
+    claude, _ = ledgers
+    settle(claude, 4.0)
+    assert claude.spent_since(time.time() + 3600) == 0.0
+    assert claude.spent_since(0) == pytest.approx(4.0)
+
+
+def test_a_damaged_ledger_gives_no_balance_estimate(ledgers, data_dir):
+    claude, _ = ledgers
+    uf.set_starting_balance("claude-api", uf.Balance(50.0, datetime.date(2026, 1, 1)))
+    settle(claude, 1.0)
+    with open(claude.path, "ab") as handle:
+        handle.write(b"{damaged\n")
+    group = next(g for g in uf.gather() if g.source_id == "claude-api")
+    rows = uf.rows([group])
+    assert any(row.startswith("Spending record:") for row in rows)
+    assert "Starting balance: not worked out: the record of spending can't be read." in rows
+
+
+def test_damaged_balances_file_reads_as_none(data_dir):
+    (data_dir / uf.BALANCES_FILE).write_text("[]", encoding="utf-8")
+    assert uf.starting_balance("claude-api") is None
+    (data_dir / uf.BALANCES_FILE).write_text(json.dumps(
+        {"balances": {"claude-api": {"amount": -3, "start": "2026-12-01"}}}), encoding="utf-8")
+    assert uf.starting_balance("claude-api") is None
+    (data_dir / uf.BALANCES_FILE).write_text(json.dumps(
+        {"balances": {"claude-api": {"amount": 3, "start": "soon"}}}), encoding="utf-8")
+    assert uf.starting_balance("claude-api") is None
+
+
+def test_balance_sources_are_the_ledgers():
+    assert [s.id for s in uf.balance_sources()] == ["claude-api", "openai-api"]
+
+
+# -- Codex and Copilot, from their last read --------------------------------------------------
+
+CODEX_REPORT = {"rateLimitsByLimitId": {"codex": {"limitName": "Codex", "primary": {
+    "usedPercent": 40, "windowDurationMins": 300, "resetsAt": int(NOW + 3600)}}}}
+
+
+def test_codex_figures_come_from_its_last_read_with_their_age():
+    uf.save_report("codex", CODEX_REPORT, NOW - 300)
+    group = next(g for g in uf.gather(NOW) if g.source_id == "codex-plan")
+    assert uf.rows([group], NOW) == [
+        "Codex plan",
+        "Codex 5-hour limit: 40% used, 60% remaining, resets at 4:00 PM. From the last Codex "
+        "usage read, 5 minutes ago."]
+
+
+def test_codex_figure_whose_reset_has_passed():
+    uf.save_report("codex", CODEX_REPORT, NOW - 300)
+    later = NOW + 7200
+    group = next(g for g in uf.gather(later) if g.source_id == "codex-plan")
+    assert group.figures[0].value == usage_sources.RESET_SINCE
+
+
+def test_a_corrupt_codex_or_copilot_report_is_no_group():
+    uf.save_report("codex", {"rateLimitsByLimitId": {"x": "not a bucket"}}, NOW)
+    uf.save_report("copilot", ["not", "snapshots"], NOW)
+    assert {g.source_id for g in uf.gather(NOW)} == {"claude-plan"}
+
+
+def test_copilot_figures_come_from_its_last_read():
+    uf.save_report("copilot", {"premium_interactions": {
+        "usedRequests": 186, "entitlementRequests": 300}, "chat": {
+        "isUnlimitedEntitlement": True}}, NOW - 60)
+    group = next(g for g in uf.gather(NOW) if g.source_id == "copilot")
+    rows = uf.rows([group], NOW)
+    assert rows[0] == "GitHub Copilot"
+    assert rows[1] == "Chat messages: unlimited. From the last Copilot usage read, 1 minute ago."
+    assert rows[2].startswith("Premium requests: 62% used (186 of 300); 38% remaining")
+
+
+def test_codex_read_keeps_its_report():
+    from thechatplace.providers import codex_usage
+
+    class Connection:
+        def request(self, method, params):
+            if method == "account/read":
+                return {"account": {"type": "chatgpt"}, "requiresOpenaiAuth": True}
+            return CODEX_REPORT
+    codex_usage.read_usage(Connection(), now=NOW)
+    assert uf.load_report("codex")[1] == CODEX_REPORT

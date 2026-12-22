@@ -1011,6 +1011,29 @@ class SpendLedger:
         with _LOCK:
             return self._replay(now)[0]
 
+    def spent_since(self, start: float) -> Optional[float]:
+        """Settled spending from ``start`` (epoch seconds) on, across Resets,
+        corrections included: what a starting balance in Usage and Spending
+        is measured against. None if the record can't be read or a line is
+        damaged, so no estimate is made from part of it."""
+        with _LOCK:
+            try:
+                data = self.path.read_bytes()
+            except FileNotFoundError:
+                return 0.0
+            except OSError:
+                return None
+        spent = 0.0
+        for raw in data.split(b"\n"):
+            if not raw.strip():
+                continue
+            record = self._parse(raw)
+            if record is None:
+                return None
+            if record["type"] in ("settle", "correction") and record["at"] >= start:
+                spent += record["cost"]
+        return max(0.0, spent) if math.isfinite(spent) else None
+
     def chat_cost(self, chat_id):
         """Recorded amount, retained hold, and whether any cost is unresolved."""
         with _LOCK:

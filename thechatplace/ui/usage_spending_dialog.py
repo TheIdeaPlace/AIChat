@@ -1,0 +1,317 @@
+"""Tools, Usage and Spending (Ctrl+Shift+4; Cmd+Option+4 on a Mac).
+
+Every usage and spending figure for every provider, one row each, grouped
+under a heading row per provider, whichever chat is loaded. The rows come
+from ``providers.usage_figures``: this window never knows a provider by name,
+so a new provider's figures and buttons appear here once it registers a
+source.
+
+Modal, as Usage and Context and API Keys are: it's opened to read and
+closed, and nothing in the main window needs to change while it's open. The
+figures are read on a worker thread and come back through ``wx.CallAfter``;
+until then the list's one row says they're being read.
+"""
+from __future__ import annotations
+
+import datetime
+import threading
+from typing import Callable, Optional
+
+import wx
+
+from ..providers import usage_figures
+from .a11y import set_accessible_name, set_rows, tie_label
+from .dialogs import _end_modal
+from .sizes import dialog_size
+
+READING = "Reading usage and spending."
+TITLE = "Usage and Spending"
+
+
+def _ask_yes_no(parent, text: str, title: str) -> bool:
+    with wx.MessageDialog(parent, text, title, wx.YES_NO | wx.NO_DEFAULT
+                          | wx.ICON_QUESTION) as dialog:
+        return dialog.ShowModal() == wx.ID_YES
+
+
+def _tell(parent, text: str, title: str) -> None:
+    with wx.MessageDialog(parent, text, title, wx.OK | wx.ICON_INFORMATION) as dialog:
+        dialog.ShowModal()
+
+
+class UsageSpendingDialog(wx.Dialog):
+    """``copy(text, one_line)`` copies; ``say(text)`` speaks and shows a
+    message (the window's feedback). The rest are for tests: ``gather``,
+    ``run_action``, ``actions``, ``balance_sources``, ``confirm(text, title)``
+    and ``edit_balance(sources)``, which returns ``(source_id, Balance or
+    None)`` or None for Cancel."""
+
+    def __init__(self, parent, copy: Callable[[str, bool], None], say: Callable[[str], None],
+                 gather: Optional[Callable] = None, run_action: Optional[Callable] = None,
+                 actions: Optional[list] = None, balance_sources: Optional[list] = None,
+                 confirm: Optional[Callable[[str, str], bool]] = None,
+                 edit_balance: Optional[Callable] = None):
+        super().__init__(parent, title=TITLE, size=dialog_size(parent, 760, 420),
+                         style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
+        self._copy, self._say = copy, say
+        self._gather = gather or (lambda: usage_figures.gather())
+        self._run_action = run_action or usage_figures.run_action
+        self._confirm = confirm or (lambda text, title: _ask_yes_no(self, text, title))
+        self._edit_balance = edit_balance or self._balance_dialog
+        self._balance_sources = (balance_sources if balance_sources is not None
+                                 else usage_figures.balance_sources())
+        self._actions = list(actions if actions is not None else usage_figures.all_actions())
+        self._lines = [READING]
+        self._groups = []
+        #: Actions running now, by id: their group's rows say so.
+        self._running = set()
+        #: Which read is the latest, so an older one finishing late is dropped.
+        self._request = 0
+
+        sizer = wx.BoxSizer(wx.VERTICAL)
+        label = wx.StaticText(self, label="&Usage and spending:")
+        sizer.Add(label, 0, wx.LEFT | wx.TOP, 8)
+        self.list = wx.ListBox(self, style=wx.LB_SINGLE, choices=self._lines)
+        set_accessible_name(self.list, "Usage and spending")
+        tie_label(label, self.list)
+        sizer.Add(self.list, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
+        row = wx.BoxSizer(wx.HORIZONTAL)
+        self.action_buttons = {}
+        for action in self._actions:
+            button = wx.Button(self, label=action.label)
+            button.Bind(wx.EVT_BUTTON, lambda e, a=action: self.on_action(a))
+            row.Add(button, 0, wx.RIGHT, 6)
+            self.action_buttons[action.id] = button
+        self.balance_btn = wx.Button(self, label="Set Starting &Balance...")
+        self.balance_btn.Bind(wx.EVT_BUTTON, lambda e: self.on_balance())
+        self.balance_btn.Enable(bool(self._balance_sources))
+        row.Add(self.balance_btn, 0, wx.RIGHT, 6)
+        self.refresh_btn = wx.Button(self, label="&Refresh")
+        self.refresh_btn.Bind(wx.EVT_BUTTON, lambda e: self.refresh())
+        row.Add(self.refresh_btn, 0, wx.RIGHT, 6)
+        close = wx.Button(self, wx.ID_CANCEL, "C&lose")
+        close.SetDefault()
+        row.Add(close, 0)
+        sizer.Add(row, 0, wx.ALIGN_RIGHT | wx.ALL, 8)
+        self.SetSizer(sizer)
+        self.SetEscapeId(wx.ID_CANCEL)
+        self.Bind(wx.EVT_CHAR_HOOK, self._on_char_hook)
+        self.list.SetSelection(0)
+        wx.CallAfter(self._focus_list)
+        self.refresh()
+
+    def _focus_list(self):
+        if self:
+            self.list.SetFocus()
+
+    # -- reading ------------------------------------------------------------------
+
+    def refresh(self):
+        """Read every figure again, on a worker thread."""
+        self._request += 1
+        request = self._request
+        gather = self._gather
+
+        def work():
+            try:
+                groups = gather()
+            except Exception:  # noqa: BLE001 - said in the list, never a crash
+                groups = None
+            wx.CallAfter(self._loaded, request, groups)
+        threading.Thread(target=work, daemon=True, name="usage-and-spending").start()
+
+    def _loaded(self, request, groups):
+        # The dialog may be gone (wx's wrapper is then false), or a later
+        # read under way.
+        if not self or request != self._request:
+            return
+        self._groups = groups or []
+        self._show(failed=groups is None)
+
+    def _show(self, failed: bool = False):
+        if failed:
+            lines = ["The Chat Place couldn't read its usage and spending figures."]
+        else:
+            lines = []
+            for group in self._groups:
+                lines.append(group.name)
+                busy = [a for a in group.actions if a.id in self._running]
+                if busy:
+                    lines.append(f"{group.name}: checking now.")
+                    continue
+                lines += usage_figures.rows([group])[1:]
+            if not lines:
+                lines = ["No usage or spending figures yet."]
+        self._lines = lines
+        row = self.list.GetSelection()
+        row = min(max(row, 0), len(lines) - 1)
+        set_rows(self.list, lines, row)
+
+    @property
+    def lines(self):
+        return list(self._lines)
+
+    # -- actions ------------------------------------------------------------------
+
+    def on_action(self, action) -> bool:
+        """Run a source's action (Check Claude now). True if it started."""
+        if action.id in self._running:
+            self._say(f"Still running {action.label.replace('&', '')}.")
+            return False
+        title = action.label.replace("&", "")
+        if action.uses_plan_limit and not self._confirm(
+                f"{action.warning}\n\nDo you want to continue?", title):
+            return False
+        self._running.add(action.id)
+        self._show()
+        run = self._run_action
+
+        def work():
+            try:
+                said = run(action.id)
+            except Exception:  # noqa: BLE001 - said, never a crash
+                said = f"{title} didn't work."
+            wx.CallAfter(self._action_done, action.id, said)
+        threading.Thread(target=work, daemon=True, name="usage-action").start()
+        return True
+
+    def _action_done(self, action_id, said):
+        if not self:
+            return
+        self._running.discard(action_id)
+        self._say(said)
+        self.refresh()
+
+    # -- starting balances ------------------------------------------------------------
+
+    def on_balance(self) -> bool:
+        if not self._balance_sources:
+            return False
+        chosen = self._edit_balance(self._balance_sources)
+        if chosen is None:
+            return False
+        source_id, balance = chosen
+        try:
+            usage_figures.set_starting_balance(source_id, balance)
+        except OSError as exc:
+            self._say(f"The Chat Place couldn't save the starting balance: {exc}")
+            return False
+        self._say("Starting balance saved." if balance else "Starting balance removed.")
+        self.refresh()
+        return True
+
+    def _balance_dialog(self, sources):
+        dialog = StartingBalanceDialog(self, sources)
+        try:
+            return dialog.result if dialog.ShowModal() == wx.ID_OK else None
+        finally:
+            dialog.Destroy()
+
+    # -- copying ---------------------------------------------------------------------
+
+    def _on_char_hook(self, event):
+        if event.GetKeyCode() in (ord("C"), ord("c")) and event.ControlDown() \
+                and not event.AltDown() and wx.Window.FindFocus() is self.list:
+            if event.ShiftDown():
+                self.copy_all()
+            else:
+                self.copy_selected()
+            return
+        event.Skip()
+
+    def copy_selected(self):
+        index = self.list.GetSelection()
+        if 0 <= index < len(self._lines):
+            self._copy(self._lines[index], True)
+
+    def copy_all(self):
+        self._copy("\n".join(self._lines), False)
+
+
+class StartingBalanceDialog(wx.Dialog):
+    """Set Starting Balance: promotional or bought API credit, as an amount
+    and the date it started, for one of the providers whose spending The Chat
+    Place records. Usage and Spending then says about how much is left.
+    ``result`` is (source id, Balance), or (source id, None) for Remove."""
+
+    def __init__(self, parent, sources, tell: Optional[Callable[[str], None]] = None,
+                 today: Optional[datetime.date] = None):
+        super().__init__(parent, title="Set Starting Balance",
+                         style=wx.DEFAULT_DIALOG_STYLE)
+        self._sources = list(sources)
+        self._tell = tell or (lambda text: _tell(self, text, "Set Starting Balance"))
+        self._today = today
+        self.result = None
+        sizer = wx.BoxSizer(wx.VERTICAL)
+        sizer.Add(wx.StaticText(self, label="&Provider:"), 0, wx.LEFT | wx.TOP | wx.RIGHT, 8)
+        self.provider = wx.Choice(self, choices=[s.name for s in self._sources])
+        set_accessible_name(self.provider, "Provider")
+        sizer.Add(self.provider, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
+        sizer.Add(wx.StaticText(self, label="&Amount in dollars:"), 0,
+                  wx.LEFT | wx.TOP | wx.RIGHT, 8)
+        self.amount = wx.TextCtrl(self)
+        set_accessible_name(self.amount, "Amount in dollars")
+        sizer.Add(self.amount, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
+        sizer.Add(wx.StaticText(self, label="&Start date (year-month-day):"), 0,
+                  wx.LEFT | wx.TOP | wx.RIGHT, 8)
+        self.start = wx.TextCtrl(self)
+        set_accessible_name(self.start, "Start date (year-month-day)")
+        sizer.Add(self.start, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
+        sizer.Add(wx.StaticText(self, label=(
+            "Spending The Chat Place records from the start date on is taken from the "
+            "balance.\nSpending outside The Chat Place isn't counted.")), 0, wx.ALL, 8)
+        row = wx.BoxSizer(wx.HORIZONTAL)
+        save = wx.Button(self, wx.ID_OK, "&Save")
+        save.SetDefault()
+        self.remove_btn = wx.Button(self, label="&Remove Balance")
+        cancel = wx.Button(self, wx.ID_CANCEL, "Cancel")
+        for button in (save, self.remove_btn, cancel):
+            row.Add(button, 0, wx.LEFT, 6)
+        sizer.Add(row, 0, wx.ALIGN_RIGHT | wx.ALL, 8)
+        self.SetSizerAndFit(sizer)
+        self.SetEscapeId(wx.ID_CANCEL)
+        save.Bind(wx.EVT_BUTTON, lambda e: self.on_save())
+        self.remove_btn.Bind(wx.EVT_BUTTON, lambda e: self.on_remove())
+        self.provider.Bind(wx.EVT_CHOICE, lambda e: self._fill())
+        if self._sources:
+            self.provider.SetSelection(0)
+        self._fill()
+        wx.CallAfter(self._focus_first)
+
+    def _focus_first(self):
+        if self:
+            self.provider.SetFocus()
+
+    def _source(self):
+        index = self.provider.GetSelection()
+        return self._sources[index] if 0 <= index < len(self._sources) else None
+
+    def _fill(self):
+        """The chosen provider's saved balance, or today and no amount."""
+        source = self._source()
+        balance = usage_figures.starting_balance(source.id) if source else None
+        self.amount.SetValue(f"{balance.amount:.2f}" if balance else "")
+        day = balance.start if balance else (self._today or datetime.date.today())
+        self.start.SetValue(day.isoformat())
+
+    def on_save(self) -> bool:
+        source = self._source()
+        if source is None:
+            return False
+        balance, why = usage_figures.parse_balance(self.amount.GetValue(),
+                                                   self.start.GetValue(), self._today)
+        if balance is None:
+            self._tell(why)
+            (self.start if why.startswith(("Type the start", "The start")) else self.amount).SetFocus()
+            return False
+        self.result = (source.id, balance)
+        _end_modal(self, wx.ID_OK)
+        return True
+
+    def on_remove(self) -> bool:
+        source = self._source()
+        if source is None:
+            return False
+        self.result = (source.id, None)
+        _end_modal(self, wx.ID_OK)
+        return True

@@ -649,6 +649,33 @@ show everything charged to your account, including other apps using the same key
 totals can be higher. To see The Chat Place's spending there too, make a key just for it: both
 let you create several keys and show spending for each.
 
+### Seeing all your usage and spending at once
+
+**Ctrl+Shift+4** (Cmd+Option+4 on a Mac), or Tools, Usage and Spending, lists every usage and
+spending figure The Chat Place has, for every provider, whichever chat is loaded. Each provider
+has a heading row, then one row per figure. Each row says what period it covers and how old it
+is, such as "Weekly limit: 85% used, resets on Friday at 3:00 PM. From your last Claude turn,
+2 hours ago." Providers you haven't used here aren't listed. Usage and Context (Ctrl+Shift+U)
+stays about the loaded chat.
+
+- **Claude plan:** your plan's limits, as the last Claude turn in The Chat Place reported them.
+  They're kept when you close The Chat Place. A limit that has reset since says so rather than
+  giving the old figure. Turns in the Claude desktop app or a terminal don't update them.
+- **Check Claude now** gets fresh figures by sending one short message on Haiku, the cheapest
+  model, with no tools. It uses a little of your plan's limit, so it asks first. The message
+  isn't kept, and doesn't appear in the session list.
+- **Claude API credits** and **OpenAI API credits:** what The Chat Place has recorded spending
+  today, in the last 7 days and since the total was reset, and what's left of your limit.
+- **Codex plan** and **GitHub Copilot:** the figures from the last time Usage and Context read them
+  in a Codex or Copilot chat, with how long ago that was.
+- **Set Starting Balance** (Alt+B) is for promotional or bought API credit. Choose the provider,
+  type the amount and the date it started (such as 2026-12-01), and choose Save. The list then
+  says, for example, "About $18.60 left of $50.00, from spending recorded in The Chat Place
+  since December 1. Spending outside The Chat Place isn't counted." Remove Balance takes it away.
+  This is separate from the spending limits in Tools, API Keys, which are unchanged.
+- **Refresh** (Alt+R) reads the figures again. Ctrl+C copies the selected row, and Ctrl+Shift+C
+  copies every row. Escape closes.
+
 ### Understanding model costs
 
 The costs The Chat Place shows in the Cost column, at the end of each reply, in the status bar,
@@ -880,7 +907,8 @@ any command.
 - **View** (Alt+V): moving between the parts of the window, what the session list shows and in
   what order, tool activity, Refresh, reading a whole message or chat, Find, and repeating the
   last announcement.
-- **Tools** (Alt+T): Lists, Links, Tasks, Subagents, Changed Files, Usage and Context, What AI
+- **Tools** (Alt+T): Lists, Links, Tasks, Subagents, Changed Files, Usage and Context, Usage and
+  Spending, What AI
   Knows About You, Connected Tools, signing in to Claude Code, Codex and Copilot, Sounds, Mute All
   Sounds, Customize Keyboard Shortcuts and Settings.
 - **Help** (Alt+H): the user guide, Keyboard Shortcuts, Sound Tutorial, Check for Updates, Report

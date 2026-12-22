@@ -59,7 +59,7 @@ from ..codeblocks import find_code_blocks
 from .. import (__version__, about_you, announce, attachments, backup, build_info, bugreport,
                codex_signin, copilot_signin, signin, export, hub, links,
                platform_paths, properties, relay, usage, workplaces)
-from ..commands import (MENU_BAR, Menu, command as find_command, menu_label,
+from ..commands import (MENU_BAR, Menu, command as find_command, default_key, menu_label,
                         menu_path as find_command_path, with_key)
 from ..keymap import KeyMap, customizable, spoken as spoken_key
 from ..claude_cli import (DEFAULT_PERMISSION_MODE, EFFORT_NOTE, EFFORTS, FILE_EDIT_TOOLS, MODELS,
@@ -805,7 +805,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         """A context menu's label for a menu-bar command, with the key in
         effect (#635): its own access key, the same key as the menu bar."""
         entry = find_command(command_id)
-        return with_key(label, self.keymap.key(command_id), default=entry.key,
+        return with_key(label, self.keymap.key(command_id), default=default_key(entry),
                         not_on_mac=entry.not_on_mac)
 
     def _run_command(self, command_id):
@@ -935,6 +935,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             "stop_background_task": lambda e: self.on_stop_background_task(),
             "turn_status": self.on_turn_status,
             "usage_and_context": lambda e: self.on_usage(),
+            "usage_and_spending": lambda e: self.on_usage_and_spending(),
             "changed_files": lambda e: self.on_changes(),
             "repeat_last_announcement": lambda e: self._say(self._last_announcement, force=True,
                                                             resay=False),
@@ -2539,6 +2540,22 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             model = turn_model() if callable(turn_model) else getattr(runner, "chosen", "")
         if overage_paused(model):
             self._fable_limits = info
+        # Kept for Usage and Spending, so it outlives a restart: a small file,
+        # replaced atomically, and never a reason to stop (it doesn't raise).
+        from ..providers.usage_sources import save_claude_report
+        save_claude_report(info, bool(overage_paused(model)))
+
+    def on_usage_and_spending(self):
+        """Tools, Usage and Spending (Ctrl+Shift+4; Cmd+Option+4 on a Mac):
+        every provider's figures in one list, whichever chat is loaded."""
+        from .usage_spending_dialog import UsageSpendingDialog
+        self._modal(UsageSpendingDialog(self, self._copy_usage_spending, self._feedback))
+
+    def _copy_usage_spending(self, text: str, one_line: bool):
+        if self._copy_text(text):
+            self._feedback("Copied the line." if one_line else "Copied usage and spending.")
+        else:
+            self._feedback("Couldn't open the clipboard.")
 
     def _overage_now(self) -> bool:
         """Whether the latest report from a Fable turn says turns are charged

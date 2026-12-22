@@ -186,7 +186,8 @@ class KeyMap:
         self._unknown: Dict[str, object] = {}
         self.load_error = ""
         self._save_blocked = False
-        self._defaults = {c.id: normalize(c.key) if c.key else ""
+        self._defaults = {c.id: normalize(command_list.default_key(c))
+                          if command_list.default_key(c) else ""
                           for c in command_list.commands() if customizable(c)}
         self.load()
 
