@@ -144,7 +144,7 @@ def _check_unique(rows: Sequence[Row]) -> None:
 def _neighbour(old_keys: Sequence[Hashable], old_index: int, survivors: Dict[Hashable, int]
                ) -> Optional[Hashable]:
     """The row that takes a gone row's place: the next one that stayed,
-    else the one before it (the session list's rule, ``_list_keys_before_delete``)."""
+    else the one before it (every list's rule, #822)."""
     for key in old_keys[old_index + 1:]:
         if key in survivors:
             return key

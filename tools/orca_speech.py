@@ -133,6 +133,10 @@ class Step:
     #: app (the "reply-text" trigger): typing landing there proves the focus
     #: was there, which speech alone doesn't.
     reply_is: Optional[str] = None
+    #: Each must be said exactly once in the step, not twice and not never:
+    #: a row read once as the focus lands on it (the session list's Alt+L,
+    #: #876, where NVDA read it twice before the list control, #933).
+    once: List[str] = field(default_factory=list)
     #: The issue that explains something said twice in a row in this step,
     #: under NVDA; anywhere else that fails the step (tools/nvda_speech.py).
     doubles_ok: str = ""
@@ -148,6 +152,11 @@ class Step:
 #: messages are the user's request and Claude's long reply.
 #: The Copilot chat "copilot" opens (tools/ui_probe.py s_main_copilot's).
 COPILOT_TITLE = "Copilot history preview"
+#: The chat just above "Visual probe", which the "above-..." triggers take
+#: out of the list and bring back (#954).
+NEIGHBOUR = "Fix the flaky upload test"
+#: Visual probe's row, not the window's title, which has its name too.
+YOUR_ROW = "Visual probe, Claude"
 
 STEPS = [
     Step("start", [], expect=["Fix the flaky upload test", "needs you"],
@@ -288,18 +297,21 @@ STEPS = [
     Step("Alt+Y, Your message again", ["alt+y"], expect=["Your message"],
          refuse=["scroll pane"]),
     Step("Alt+L from the message box, the session list", ["alt+l"], expect=["Visual probe"],
-         refuse=["scroll pane"]),
+         refuse=["scroll pane"], once=["Visual probe"]),
     # On the open chat's row, whatever row you'd gone to (#830): from within
     # the list, and from the message box. The arrow keys go on from that row.
+    # Read once, with no other row read on the way (the list control's
+    # focus_on, #876; #933 had NVDA read it twice, or the old row first).
     Step("Up, another chat's row", ["Up"], expect=["Fix the flaky upload test"]),
     Step("Alt+L in the list, the open chat's row", ["alt+l"], expect=["Visual probe"],
-         refuse=["Fix the flaky upload test", "scroll pane"]),
+         refuse=["Fix the flaky upload test", "scroll pane"], once=["Visual probe"]),
     Step("Up again", ["Up"], expect=["Fix the flaky upload test"]),
     Step("Your message, from another chat's row", ["ctrl+3"], expect=["Your message"]),
     Step("Alt+L from the message box, the open chat's row", ["alt+l"], expect=["Visual probe"],
-         refuse=["Fix the flaky upload test", "scroll pane"]),
+         refuse=["Fix the flaky upload test", "scroll pane"], once=["Visual probe"]),
     Step("Up from the open chat's row", ["Up"], expect=["Fix the flaky upload test"]),
-    Step("Alt+L, the open chat's row once more", ["alt+l"], expect=["Visual probe"]),
+    Step("Alt+L, the open chat's row once more", ["alt+l"], expect=["Visual probe"],
+         refuse=["Fix the flaky upload test"], once=["Visual probe"]),
     # The window's access keys from the status bar (#795, #870): they did
     # nothing there on Windows. Orca reads the status bar's text there: the
     # last message, which is still the columns' from the steps above.
@@ -313,7 +325,7 @@ STEPS = [
     Step("the status bar once more", ["ctrl+9"], expect=["Message list columns saved"],
          refuse=["Your message"]),
     Step("Alt+L from the status bar, the open chat's row", ["alt+l"], expect=["Visual probe"],
-         refuse=["Fix the flaky upload test", "scroll pane"]),
+         refuse=["Fix the flaky upload test", "scroll pane"], once=["Visual probe"]),
     # Show tool activity changes in place, as Ctrl+T does (#812): the check
     # box isn't focused, and the arrow keys still move in the messages.
     Step("back in the messages for Alt+A", ["ctrl+2"], expect=["Messages in Visual probe"]),
@@ -1002,6 +1014,30 @@ STEPS = [
          expect_nvda=["Loaded Visual probe", "Claude: What changed"],
          refuse_nvda=["Fix the flaky upload test"]),
     Step("Up, the message above", ["Up"], expect=["Make the uploader flush before it signals"]),
+    # Back from Express's note, the focus comes to the messages while the chat
+    # loads: the message is read once, never "Loading messages…" first, though
+    # both are row 1 (#954). From another control, Orca says the list and the
+    # row, not the window's title.
+    Step("Ctrl+4, Express, for its note", ["ctrl+4"], expect=["Express — The Chat Place"],
+         expect_nvda=["Fix the flaky upload test", "needs you"]),
+    Step("Ctrl+3, the note", ["ctrl+3"], expect=["Press R to reply"]),
+    Step("Ctrl+4, from the note to that message", ["ctrl+4"],
+         expect=["Messages in Visual probe", "Make the uploader flush before it signals"],
+         expect_dbus=["Loaded Visual probe"], refuse=["Loading messages"],
+         refuse_nvda=["Loading messages", "blank", "unknown"],
+         once=["Make the uploader flush before it signals"]),
+    Step("Down, the message after it again", ["Down"], expect=["What changed"]),
+    # From the second message, the first isn't read on the way: the focus
+    # comes only once the chat is read and the message selected.
+    Step("Ctrl+4, Express, from the second message", ["ctrl+4"],
+         expect=["Express — The Chat Place"],
+         expect_nvda=["Fix the flaky upload test", "needs you"]),
+    Step("Ctrl+3, the note again", ["ctrl+3"], expect=["Press R to reply"]),
+    Step("Ctrl+4, from the note to the second message", ["ctrl+4"],
+         expect=["Messages in Visual probe", "Claude: What changed"],
+         expect_dbus=["Loaded Visual probe"],
+         refuse=["Loading messages", "You: Make the uploader"],
+         once=["Claude: What changed"]),
     Step("Ctrl+3, the reply box", ["ctrl+3"], expect=["Your message"]),
     Step("a letter held", ["hold:x"]),
     # Left and come back to, as Orca reads what's in the box then.
@@ -1019,8 +1055,118 @@ STEPS = [
     Step("Left, in the draft, before the z", ["Left"], expect=["z"]),
     Step("the draft cleared", ["ctrl+a", "Delete"], expect=[], reply_is=""),
     Step("Escape, the session list", ["Escape"], expect=["Session list", "Visual probe"]),
+    # With a chat open, from another chat's row: that row again, once, never
+    # the open chat's on the way (the list control, #876). Loaded is said for
+    # the open chat, so what's refused is the rest of its row. The list is
+    # Express, then by title: "A session whose title goes on", "Fix the flaky
+    # upload test", "Visual probe" (open, and working), "Write the release
+    # notes".
+    Step("Down, another chat's row, a chat open", ["Home", "Down"],
+         expect=["A session whose title goes on"]),
+    Step("Ctrl+4, Express, a chat open", ["ctrl+4"], expect=["Messages in Express"],
+         doubles_ok="#938"),
+    Step("Ctrl+4, back to that row, a chat open", ["ctrl+4"],
+         expect=["A session whose title goes on"], expect_dbus=["Loaded Visual probe"],
+         refuse=["Chat Place session", "Messages in", "Loading messages"],
+         once=["A session whose title goes on"]),
+    # A turn ending and another starting while you're in the reply box: the
+    # session list's selected row changes under no focus, and isn't read. On
+    # the way back it's read once, as it is now.
+    Step("Up, the open chat's row", ["End", "Up"], expect=["Visual probe", "working"]),
+    Step("Ctrl+3, the reply box for a turn", ["ctrl+3"], expect=["Your message"]),
+    Step("a turn ends, you're in the reply box", ["k"], trigger="turn-ends", after_trigger=True,
+         refuse=["Chat Place session", "Session list"], reply_is="k"),
+    Step("the letter deleted", ["ctrl+a", "Delete"], reply_is=""),
+    Step("Escape, the session list, the turn over", ["Escape"],
+         expect=["Session list", "Visual probe", "idle"], once=["Visual probe"]),
+    Step("Ctrl+3, the reply box for another turn", ["ctrl+3"], expect=["Your message"]),
+    Step("a turn starts, you're in the reply box", ["k"], trigger="turn-starts",
+         after_trigger=True, refuse=["Chat Place session", "Session list"], reply_is="k"),
+    Step("the letter deleted again", ["ctrl+a", "Delete"], reply_is=""),
+    Step("Escape, the session list, a turn going", ["Escape"],
+         expect=["Session list", "Visual probe", "working"], once=["Visual probe"]),
     Step("Express off", [], trigger="express-off", after_trigger=True,
          expect_dbus=["Express is off"]),
+    # A chat slow to load (#954): you stay on its row, told it's loading, and
+    # the focus comes with its messages.
+    Step("Up, a chat slow to load", ["Up"], expect=["Fix the flaky upload test"]),
+    Step("Enter, it's loading", ["Return"], trigger="slow-load", after_trigger=True,
+         expect_dbus=["Loading messages"], refuse=["Messages in"]),
+    Step("its messages are in", [], trigger="slow-load-done", after_trigger=True,
+         expect=["Messages in Fix the flaky upload test"],
+         expect_dbus=["Loaded Fix the flaky upload test"], refuse=["Loading messages"]),
+    Step("Escape, the session list, that chat's row", ["Escape"],
+         expect=["Fix the flaky upload test"]),
+    # Gone into while it loads, the list reads as loading, then its message.
+    Step("Down, another slow to load", ["Down"], expect=["Visual probe"]),
+    Step("Enter, it's loading too", ["Return"], trigger="slow-load", after_trigger=True,
+         expect_dbus=["Loading messages"], refuse=["Messages in"]),
+    Step("Ctrl+2, into it as it loads", ["ctrl+2"], expect=["Messages in Visual probe"],
+         expect_nvda=["Messages in Visual probe", "Loading messages"]),
+    Step("its message, once", [], trigger="slow-load-done", after_trigger=True,
+         expect=["Claude: What changed"], expect_dbus=["Loaded Visual probe"],
+         refuse=["Loading messages", "You: Make the uploader"], once=["Claude: What changed"]),
+    Step("Escape, the session list once more", ["Escape"], expect=["Visual probe"]),
+    # A chat above yours goes, or comes, while a menu is open over your row
+    # (#954): about 0.6 s after the keys, so under the menu. Nothing of the
+    # list's is read over the menu (it opens with no item chosen: only "menu"),
+    # and as it closes your row is, never the neighbour now at your row's old
+    # place. NVDA reads your row again as the
+    # list is written a moment after the menu: the same row, twice.
+    Step("Apps, a chat above goes under the menu", ["Menu"], trigger="above-goes-soon",
+         expect=["menu"], refuse=[NEIGHBOUR, "Visual probe"]),
+    Step("Escape, your row", ["Escape"], expect=["Visual probe"], refuse=[NEIGHBOUR],
+         doubles_ok="#954: your row, read as the menu ends and as it's written after"),
+    Step("Apps, it comes back under the menu", ["Menu"], trigger="above-comes-soon",
+         expect=["menu"], refuse=[NEIGHBOUR, "Visual probe"]),
+    Step("Escape, your row after it came", ["Escape"], expect=["Visual probe"],
+         refuse=[NEIGHBOUR],
+         doubles_ok="#954: your row, read as the menu ends and as it's written after"),
+    Step("Apps, it goes and your row changes under the menu", ["Menu"],
+         trigger="above-goes-yours-changes-soon",
+         expect=["menu"], refuse=[NEIGHBOUR, "Visual probe"]),
+    Step("Escape, your row rewritten", ["Escape"], expect=["Visual probe"], refuse=[NEIGHBOUR],
+         doubles_ok="#954: your row, read as the menu ends and as it's written after"),
+    Step("Apps, it comes back again", ["Menu"], trigger="above-comes-soon",
+         expect=["menu"], refuse=[NEIGHBOUR, "Visual probe"]),
+    Step("Escape, your row once more", ["Escape"], expect=["Visual probe"],
+         refuse=[NEIGHBOUR],
+         doubles_ok="#954: your row, read as the menu ends and as it's written after"),
+    # Rename's dialog takes the focus a moment after the menu: nothing of the
+    # list's under it, and back from it, your row once.
+    Step("Apps, a chat above goes before Rename", ["Menu"], trigger="above-goes-soon",
+         expect=["menu"], refuse=[NEIGHBOUR, "Visual probe"]),
+    Step("Rename", ["n"], expect=["Rename Session"], refuse=[NEIGHBOUR]),
+    Step("Rename cancelled, your row once", ["Escape"], expect=["Visual probe"],
+         refuse=[NEIGHBOUR], once=[YOUR_ROW]),
+    Step("Apps, it comes back before Rename", ["Menu"], trigger="above-comes-soon",
+         expect=["menu"], refuse=[NEIGHBOUR, "Visual probe"]),
+    Step("Rename again", ["n"], expect=["Rename Session"], refuse=[NEIGHBOUR]),
+    Step("Rename cancelled again, your row once", ["Escape"], expect=["Visual probe"],
+         refuse=[NEIGHBOUR], once=[YOUR_ROW]),
+    # The menu bar the same.
+    Step("Session menu, a chat above goes under it", ["alt+s"], trigger="above-goes-soon",
+         expect=["Load Session"], refuse=[NEIGHBOUR, "Visual probe"]),
+    # Orca 46 reads the list there, not its row.
+    Step("Session menu closed, your row", ["Escape"], keys_nvda=["Escape"] * 2,
+         expect=["Session list"], expect_nvda=["Session list", "Visual probe"],
+         refuse=[NEIGHBOUR],
+         doubles_ok="#954: your row, read as the menu ends and as it's written after"),
+    # A row coming in above yours: Windows' list box reports yours once at its
+    # new place; GTK's cursor stays on your row, and Orca says nothing, as for
+    # any GTK list.
+    Step("it comes back above your row", [], trigger="above-comes", after_trigger=True,
+         expect=[], expect_nvda=["Visual probe"], refuse=[NEIGHBOUR]),
+    # An agent conversation deleted: the list is written once, so only the
+    # row you land on is read, never the chat that came to be where it was
+    # (#954). Yes is answered for the probe.
+    Step("End, an agent conversation", ["End"], trigger="agents", after_trigger=True,
+         expect=["Uploader fix"]),
+    Step("Shift+Delete, it's gone", ["shift+Delete"], expect=["Write the release notes"],
+         expect_dbus=["Deleted Uploader fix"],
+         refuse=["Visual probe", "Fix the flaky upload test", "Uploader build", "Uploader review"],
+         once=["Write the release notes"]),
+    Step("its members gone too", [], trigger="agents-gone", after_trigger=True),
     # Copilot's Auto (#426), last, as the Copilot chat replaces the session
     # list's discovery (copilot_chat below): a chat of the app's own in agent
     # mode, with Copilot asking to run npm test and npm run lint already
@@ -1452,12 +1598,113 @@ def refresh(frame) -> None:
                   timeout=10)
 
 
+def turn(frame, running: bool) -> None:
+    """The open chat's turn started or over, as the session list's next read
+    finds it: its status only, with nothing said for the turn itself, so
+    anything a step hears is the list's."""
+    import fake_env
+    before = list(frame.session_list.GetStrings())
+    session = frame._open_claude_id()
+    if running:
+        frame._runners[session] = fake_env.FakeRunner([], "", "", None)
+    else:
+        frame._runners.pop(session, None)
+    frame.refresh_sessions()
+    fake_env.pump(lambda: not frame._snapshot_busy and frame._pending_refresh is None,
+                  timeout=10)
+    if list(frame.session_list.GetStrings()) == before:
+        raise RuntimeError("the turn didn't change the session list's rows")
+
+
+#: What lets the chats held by "slow-load" be read, and the real reader.
+_SLOW = {}
+
+
+def slow_load(frame, slow: bool) -> None:
+    """Chats take as long to read as the test says (#954): with ``slow``, no
+    chat opened is read until the "slow-load-done" trigger."""
+    import threading
+    if not slow:
+        frame.sessions.open_reader = _SLOW.pop("real")
+        _SLOW.pop("gate").set()
+        return
+    gate, real = threading.Event(), frame.sessions.open_reader
+    _SLOW.update(gate=gate, real=real)
+
+    def open_reader(info):
+        gate.wait(60)
+        return real(info)
+    frame.sessions.open_reader = open_reader
+
+
+def agent_conversation(frame, env, there: bool) -> None:
+    """The probe's agent conversation in the list, or, once it's been
+    deleted, its members' chats out of it again."""
+    import fake_env
+    import ui_probe
+    if there:
+        ui_probe._agents_world(frame, env, pending=False)
+    else:
+        for native in ("probe-builder", "probe-review"):
+            frame.store.remove(native)
+        frame.refresh_sessions()
+    fake_env.pump(lambda: not frame._snapshot_busy and frame._pending_refresh is None,
+                  timeout=10)
+
+
 def usage_credits(frame) -> None:
     """"Use usage credits?" (#722), asked as Send asks it, through the app's
     own ``_ask_overage``, then its answer said ("credits", "model" or
     "cancel"), so a step can check which button a key pressed."""
     answer = frame._ask_overage("Visual probe", "fable")
     frame._say(f"Usage credits answer: {answer}", force=True)
+
+
+#: The neighbour's key, kept as it's hidden.
+_ABOVE = {}
+
+
+def above(frame, there: bool, yours_working: bool = False,
+          soon: bool = True) -> None:
+    """NEIGHBOUR out of the session list (hidden) or back in, and with
+    ``yours_working``, Visual probe's row changed too (a turn running or
+    not, the other way round from now, until it comes back), as the list's
+    next read finds them (#954). ``soon``: about 0.6 s
+    from now, so under a menu the step's keys open; else now, read before
+    the step's keys."""
+    import fake_env
+    import wx
+
+    def change():
+        sessions = {info.title: info for info in frame._snapshot.sessions}
+        if NEIGHBOUR in sessions:
+            _ABOVE["key"] = sessions[NEIGHBOUR].key
+        if there:
+            frame.hidden.show(_ABOVE["key"])
+        else:
+            frame.hidden.hide(_ABOVE["key"])
+        session = sessions["Visual probe"].cli_session_id
+        if yours_working:
+            # Its status the other way round, put back as NEIGHBOUR comes back.
+            _ABOVE["runner"] = frame._runners.pop(session, None)
+            if _ABOVE["runner"] is None:
+                frame._runners[session] = fake_env.FakeRunner([], "", "", None)
+        elif there and "runner" in _ABOVE:
+            runner = _ABOVE.pop("runner")
+            if runner is None:
+                frame._runners.pop(session, None)
+            else:
+                frame._runners[session] = runner
+        # Re-sorted, as F5 does: a list with the focus keeps its order
+        # otherwise, and the chat would come back last, not above yours.
+        # Not forced: that says the totals.
+        frame.refresh_sessions(resort=True)
+    if soon:
+        wx.CallLater(600, change)
+        return
+    change()
+    fake_env.pump(lambda: not frame._snapshot_busy and frame._pending_refresh is None,
+                  timeout=10)
 
 
 def express(frame, on: bool) -> None:
@@ -1550,7 +1797,17 @@ TRIGGERS = {
     "copilot": copilot_chat,
     "copilot-asks": lambda frame, env: env.pop("copilot_asks")(),
     "refresh": lambda frame, env: refresh(frame),
+    "turn-starts": lambda frame, env: turn(frame, True),
+    "turn-ends": lambda frame, env: turn(frame, False),
+    "slow-load": lambda frame, env: slow_load(frame, True),
+    "slow-load-done": lambda frame, env: slow_load(frame, False),
+    "agents": lambda frame, env: agent_conversation(frame, env, True),
+    "agents-gone": lambda frame, env: agent_conversation(frame, env, False),
     "express-on": lambda frame, env: express(frame, True),
+    "above-goes-soon": lambda frame, env: above(frame, False),
+    "above-goes-yours-changes-soon": lambda frame, env: above(frame, False, yours_working=True),
+    "above-comes-soon": lambda frame, env: above(frame, True),
+    "above-comes": lambda frame, env: above(frame, True, soon=False),
     "express-off": lambda frame, env: express(frame, False),
 }
 
@@ -1709,6 +1966,24 @@ def press(keys: List[str]) -> None:
 
 # -- the check ------------------------------------------------------------------------------
 
+#: Reported as missing when a step's trigger failed or never ended: a step
+#: that only refuses speech would otherwise pass with nothing having happened.
+UNFINISHED = "(the step's trigger didn't finish; see the app's output)"
+
+
+def said_count(needle: str, spoken: List[str]) -> int:
+    """How many times ``needle`` was said in ``spoken`` (whitespace collapsed,
+    case ignored), for ``Step.once``."""
+    text = " ".join(" ".join(spoken).split()).casefold()
+    return text.count(" ".join(needle.split()).casefold())
+
+
+def not_once(step: "Step", spoken: List[str]) -> List[str]:
+    """``step.once``'s phrases not said exactly once, each with its count."""
+    return [f"{phrase!r} said {said_count(phrase, spoken)} times"
+            for phrase in step.once if said_count(phrase, spoken) != 1]
+
+
 def _found(needle: str, spoken: List[str]) -> bool:
     # Whitespace collapsed: a wrapped paragraph's label (WrappingText) has
     # line breaks wherever the font put them, which mustn't split a phrase.
@@ -1733,7 +2008,7 @@ def run_steps(log: OrcaLog, steps: List[Step], version: tuple, record: bool,
         # The first step's speech is the app starting, from the mark made
         # before it was started.
         started, before = time.time(), log.size()
-        settled = True
+        settled = finished = True
         if step.trigger:
             done_file = world / f"{step.trigger}.done"
             done_file.unlink(missing_ok=True)
@@ -1741,6 +2016,7 @@ def run_steps(log: OrcaLog, steps: List[Step], version: tuple, record: bool,
             end = time.time() + STEP_TIMEOUT
             while step.after_trigger and not done_file.exists() and time.time() < end:
                 time.sleep(0.1)
+            finished = not step.after_trigger or done_file.exists()
         if step.keys:
             # No key until Orca has caught up with the app's events, as
             # anyone would have heard them by then (#754). After a trigger,
@@ -1754,7 +2030,10 @@ def run_steps(log: OrcaLog, steps: List[Step], version: tuple, record: bool,
         took = time.time() - started
         said = [s for s in spoken if s.casefold().rstrip(".") not in _KEY_ECHO]
         missing = [] if record else [e for e in expect if not _found(e, said)]
+        if not finished and not record:
+            missing.append(UNFINISHED)
         refused = [] if record else [r for r in step.refuse if _found(r, said)]
+        refused += [] if record else not_once(step, said)
         reply_ok = record or step.reply_is is None or reply == step.reply_is
         results.append({"step": step.name, "keys": step.keys, "spoken": said, "heard": spoken,
                          "missing": missing, "refused": refused,
