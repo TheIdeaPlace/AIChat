@@ -52,9 +52,18 @@ class ClaudePlanSource:
         return saved[0], usage.with_fable_window(
             saved[1], fable[1] if fable and isinstance(fable[1], dict) else None)
 
+    def _has_claude(self) -> bool:
+        """Claude Code is here to run turns (and the check) with."""
+        try:
+            return bool((self.find or platform_paths.find_claude)().path)
+        except Exception:  # noqa: BLE001 - unknown reads as not here
+            return False
+
     def figures(self, now: float) -> List[Figure]:
         at, info = self._report()
         if info is None:
+            if not self._has_claude():
+                return []  # never used here, and can't be: no group
             return [Figure(self.name, "Usage limits",
                            "not known yet. They come with each Claude turn in The Chat Place, "
                            "or choose Check Claude now", note="")]
@@ -86,6 +95,8 @@ class ClaudePlanSource:
     def actions(self, now: float):
         from ..claude_usage_check import WARNING, WARNING_OVERAGE
         _, info = self._report()
+        if info is None and not self._has_claude():
+            return ()
         overage = isinstance(info, dict) and info.get("isUsingOverage") is True
         return (FigureAction(self.CHECK, "Check &Claude now", uses_plan_limit=True,
                              warning=WARNING + (WARNING_OVERAGE if overage else "")),)

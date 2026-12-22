@@ -15,16 +15,28 @@ def key_name(shortcut: str, platform=None) -> str:
     """Translate app-authored key names, before inserting any chat/user text."""
     if (platform or sys.platform) != "darwin":
         return shortcut
+    # A command's key as the app's text writes it (Windows'), and its own
+    # default key on a Mac, where that one belongs to macOS: Usage and
+    # Spending's (commands.Command.mac_key), as Cmd+Shift+4 takes a
+    # screenshot. Only a whole key is changed, and no command may be given
+    # Cmd+Shift+3, 4 or 5 on a Mac (keymap.refusal), so no other key is ever
+    # said as this one.
+    if shortcut == "Ctrl+Shift+4":
+        return "Cmd+Option+4"
     # A Mac has no access keys: "(Attach Files button, Alt+I)" names the button.
     shortcut = shortcut.replace(", Alt+I)", ")")
     shortcut = shortcut.replace("Alt+F4", "Cmd+Q").replace("Alt+Tab", "Cmd+Tab").replace("Applications key / ", "")
     shortcut = re.sub(r"Alt\+([FSCVTH]),\s*[A-Za-z]",
                       lambda match: MENU_NAMES[match.group(1)] + " menu (VO+M)", shortcut)
     text = re.sub(r"\bEnter\b", "Return", shortcut.replace("Ctrl+", "Cmd+").replace("Alt+", "Option+"))
-    # Usage and Spending: Cmd+Shift+4 takes a screenshot (commands.mac_key).
-    text = re.sub(r"\bCmd\+Shift\+4\b", "Cmd+Option+4", text)
     return (text.replace("Win+Shift+S", "Control+Cmd+Shift+4")
-            .replace(" Option+Return on a Mac", ""))
+            .replace(" Option+Return on a Mac", "")
+            .replace(MAC_USAGE_KEY_NOTE, ""))
+
+
+#: Said after Usage and Spending's key where every platform reads the same
+#: text (the published shortcuts pages); dropped on a Mac, which is told the key.
+MAC_USAGE_KEY_NOTE = " (Cmd+Option+4 on a Mac)"
 
 
 #: The first choice of a Codex chat's model or effort, and how Properties
@@ -317,7 +329,7 @@ SHORTCUTS = [
                          "list; Enter on a result loads that session on that message. Pressed "
                          "again while it searches, it stops"),
         ("Ctrl+N", "New Session: start a chat here, from anywhere in the window"),
-        ("Ctrl+Shift+4", "Usage and Spending: every provider's plan limits and API spending in "
+        ("Ctrl+Shift+4", "Usage and Spending" + MAC_USAGE_KEY_NOTE + ": every provider's plan limits and API spending in "
                          "one list, whichever chat is loaded, each with how old it is; "
                          "Ctrl+C copies a line"),
         ("Ctrl+Shift+A", "Answer: approve or deny a tool, answer the provider's questions, or "
@@ -625,6 +637,9 @@ def shortcuts_with_yours(keys=None):
         return SHORTCUTS
     from .keymap import normalize, spoken  # keymap needs this module first
     remapped = keys.remapped()
+    # Each default as this platform has it, by the key the text is written
+    # with: a Mac's own (Cmd+Option+4) is what it was changed from there.
+    own_defaults = {keys.written(c): keys.default(c) for c, _ in keys.items()}
     groups = []
     for group, items in SHORTCUTS:
         rows = []
@@ -640,7 +655,7 @@ def shortcuts_with_yours(keys=None):
                     return match.group(0)
                 if default not in remapped:
                     return match.group(0)
-                was.append(spoken(default, "win32"))
+                was.append(spoken(own_defaults.get(default, default), "win32"))
                 return spoken(remapped[default], "win32") if remapped[default] else "No key"
 
             key = _KEY_IN_TEXT.sub(yours, key)

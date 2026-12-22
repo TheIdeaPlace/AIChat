@@ -63,8 +63,6 @@ class UsageSpendingDialog(wx.Dialog):
         self._actions = list(actions if actions is not None else usage_figures.all_actions())
         self._lines = [READING]
         self._groups = []
-        #: Actions running now, by id: their group's rows say so.
-        self._running = set()
         #: Which read is the latest, so an older one finishing late is dropped.
         self._request = 0
 
@@ -123,7 +121,7 @@ class UsageSpendingDialog(wx.Dialog):
     def _loaded(self, request, groups):
         # The dialog may be gone (wx's wrapper is then false), or a later
         # read under way.
-        if not self or request != self._request:
+        if not self or self.IsBeingDeleted() or request != self._request:
             return
         self._groups = groups or []
         self._show(failed=groups is None)
@@ -135,7 +133,7 @@ class UsageSpendingDialog(wx.Dialog):
             lines = []
             for group in self._groups:
                 lines.append(group.name)
-                busy = [a for a in group.actions if a.id in self._running]
+                busy = [a for a in group.actions if usage_figures.action_running(a.id)]
                 if busy:
                     lines.append(f"{group.name}: checking now.")
                     continue
@@ -155,32 +153,37 @@ class UsageSpendingDialog(wx.Dialog):
 
     def on_action(self, action) -> bool:
         """Run a source's action (Check Claude now). True if it started."""
-        if action.id in self._running:
-            self._say(f"Still running {action.label.replace('&', '')}.")
-            return False
         title = action.label.replace("&", "")
+        if usage_figures.action_running(action.id):
+            self._say(f"Still running {title}.")
+            return False
         if action.uses_plan_limit and not self._confirm(
                 f"{action.warning}\n\nDo you want to continue?", title):
             return False
-        self._running.add(action.id)
+        # Running is kept for the whole app, not this window: closed and
+        # opened again, it still says so rather than running a second one.
+        if not usage_figures.start_action(action.id):
+            self._say(f"Still running {title}.")
+            return False
         self._show()
-        run = self._run_action
+        run, say = self._run_action, self._say
+
+        def done(said):
+            # Said through the window's feedback, which outlives this dialog:
+            # a check that ends after the dialog closed is still announced.
+            usage_figures.finish_action(action.id)
+            say(said)
+            if self and not self.IsBeingDeleted():
+                self.refresh()
 
         def work():
             try:
                 said = run(action.id)
             except Exception:  # noqa: BLE001 - said, never a crash
                 said = f"{title} didn't work."
-            wx.CallAfter(self._action_done, action.id, said)
+            wx.CallAfter(done, said)
         threading.Thread(target=work, daemon=True, name="usage-action").start()
         return True
-
-    def _action_done(self, action_id, said):
-        if not self:
-            return
-        self._running.discard(action_id)
-        self._say(said)
-        self.refresh()
 
     # -- starting balances ------------------------------------------------------------
 
@@ -291,6 +294,9 @@ class StartingBalanceDialog(wx.Dialog):
         source = self._source()
         balance = usage_figures.starting_balance(source.id) if source else None
         self.amount.SetValue(f"{balance.amount:.2f}" if balance else "")
+        # Nothing to remove for a provider without one (changed only from
+        # the Provider list, so focus is never on it then).
+        self.remove_btn.Enable(balance is not None)
         day = balance.start if balance else (self._today or datetime.date.today())
         self.start.SetValue(day.isoformat())
 

@@ -826,7 +826,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         to yours (as said), or "" if you took its key, with where the
         command is."""
         set_your_keys({
-            self.keymap.default(c): (spoken_key(self.keymap.key(c), 'win32'),
+            self.keymap.written(c): (spoken_key(self.keymap.key(c), 'win32'),
                                      find_command_path(c))
             for c, _ in self.keymap.items()
             if self.keymap.default(c) and self.keymap.changed(c)})
@@ -2542,6 +2542,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._fable_limits = info
         # Kept for Usage and Spending, so it outlives a restart: a small file,
         # replaced atomically, and never a reason to stop (it doesn't raise).
+        # Never from a chat on API credits: whatever such a turn reports isn't
+        # the plan's limits, and mustn't be shown as them.
+        own = self.store.get(session_id, provider="claude") if session_id else None
+        if getattr(runner, "billing", "") == "api" or getattr(own, "billing", "") == "api":
+            return
         from ..providers.usage_sources import save_claude_report
         save_claude_report(info, bool(overage_paused(model)))
 

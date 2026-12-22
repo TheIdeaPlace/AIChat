@@ -28,6 +28,7 @@ from __future__ import annotations
 import datetime
 import json
 import math
+import re
 import threading
 import time
 from dataclasses import dataclass, field
@@ -121,12 +122,12 @@ def unregister(source_id: str) -> None:
 
 def _load_builtins() -> None:
     global _BUILTINS_LOADED
-    with _LOCK:
+    with _LOCK:  # reentrant: register() takes it too
         if _BUILTINS_LOADED:
             return
+        from . import usage_sources
+        usage_sources.register_builtins()
         _BUILTINS_LOADED = True
-    from . import usage_sources
-    usage_sources.register_builtins()
 
 
 def sources() -> list:
@@ -195,6 +196,31 @@ def all_actions(now: Optional[float] = None) -> List[FigureAction]:
         except Exception:  # noqa: BLE001 - no button rather than no window
             continue
     return found
+
+
+#: Actions running now, for the whole app rather than one window: a check
+#: still running after its window closed keeps a new window from starting
+#: another (which would use the plan's limit twice).
+_RUNNING: set = set()
+
+
+def start_action(action_id: str) -> bool:
+    """Mark an action running; False if it already is."""
+    with _LOCK:
+        if action_id in _RUNNING:
+            return False
+        _RUNNING.add(action_id)
+        return True
+
+
+def finish_action(action_id: str) -> None:
+    with _LOCK:
+        _RUNNING.discard(action_id)
+
+
+def action_running(action_id: str) -> bool:
+    with _LOCK:
+        return action_id in _RUNNING
 
 
 def run_action(action_id: str) -> str:
@@ -390,7 +416,14 @@ def parse_balance(amount_text: str, date_text: str,
                   today: Optional[datetime.date] = None):
     """(Balance, "") from what was typed, or (None, why not, in words)."""
     today = today or datetime.date.today()
-    text = (amount_text or "").strip().replace(",", "").lstrip("$").strip()
+    text = (amount_text or "").strip().lstrip("$").strip()
+    if "," in text:
+        # Only as thousands ("1,000.50"): "50,50" is a decimal comma, and
+        # taking it as 5050 would be a hundred times out.
+        if not re.fullmatch(r"\d{1,3}(,\d{3})+(\.\d*)?", text):
+            return None, ("Type the starting balance as a number of dollars, such as 50 or "
+                          "50.50, with a period before the cents.")
+        text = text.replace(",", "")
     try:
         amount = float(text)
     except ValueError:

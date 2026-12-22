@@ -22,6 +22,9 @@ FAKE_CLAUDE = Path(__file__).with_name("fake_claude.py")
 def data_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(platform_paths, "app_data_dir", lambda: tmp_path)
     monkeypatch.setattr(platform_paths, "has_secret", lambda name: False)
+    # Claude Code is here unless a test says not.
+    monkeypatch.setattr(platform_paths, "find_claude",
+                        lambda: platform_paths.ClaudeLookup("claude"))
     return tmp_path
 
 
@@ -67,11 +70,44 @@ def test_a_mac_is_never_told_the_screenshot_key():
     for key, text in rows:
         assert not screenshot.search(key_name(key, "darwin")), key
         assert not screenshot.search(key_name(text, "darwin")), key
-    assert key_name("Usage and Spending (Ctrl+Shift+4)", "darwin") == \
-        "Usage and Spending (Cmd+Option+4)"
     guide = (Path(__file__).parents[1] / "thechatplace" / "assets" / "user-guide.md").read_text(
         encoding="utf-8")
     assert "Cmd+Option+4 on a Mac" in guide and not screenshot.search(guide)
+    # Only the whole key is changed: another key with Shift and a digit isn't.
+    assert key_name("Ctrl+Shift+3", "darwin") == "Cmd+Shift+3"
+
+
+def test_no_command_may_take_a_macs_screenshot_keys():
+    from thechatplace import keymap
+    for digit in "345":
+        assert "screenshot" in keymap.refusal(keymap.normalize(f"Ctrl+Shift+{digit}"), "darwin")
+    assert keymap.refusal(keymap.normalize("Ctrl+Shift+4"), "linux") == ""
+
+
+def test_the_published_shortcuts_give_a_mac_its_own_key():
+    from thechatplace.ui_text import shortcuts_text
+    published = shortcuts_text(platform="all")
+    assert "Ctrl+Shift+4: Usage and Spending (Cmd+Option+4 on a Mac):" in published
+    mac = shortcuts_text(platform="darwin")
+    assert "Cmd+Option+4: Usage and Spending:" in mac
+    assert "on a Mac)" not in mac.split("Cmd+Option+4: Usage and Spending")[1].split("\n")[0]
+    docs = Path(__file__).parents[1] / "docs"
+    for name in ("keyboard-shortcuts.md", "keyboard-shortcuts.txt", "keyboard-shortcuts.html"):
+        assert "Cmd+Option+4 on a Mac" in (docs / name).read_text(encoding="utf-8"), name
+
+
+def test_a_macs_changed_key_for_usage_and_spending_shows_in_f1(tmp_path, monkeypatch):
+    import sys as system
+    from thechatplace import keymap
+    from thechatplace.ui_text import shortcuts_text
+    monkeypatch.setattr(system, "platform", "darwin")
+    keys = keymap.KeyMap(tmp_path / "keys.json")
+    assert keys.default("usage_and_spending") == "Ctrl+Alt+4"
+    assert keys.set("usage_and_spending", "Ctrl+Shift+F12") is None
+    text = shortcuts_text(platform="darwin", keys=keys)
+    assert "Cmd+Shift+F12: Usage and Spending" in text
+    assert "(changed from Cmd+Option+4)" in text
+    assert "Cmd+Option+4: Usage and Spending" not in text
 
 
 # -- the contract -------------------------------------------------------------------
@@ -137,8 +173,29 @@ def test_live_figures_are_used_and_saved_ones_when_live_fails():
 
 def test_providers_not_set_up_get_no_group():
     ids = [g.source_id for g in uf.gather(NOW)]
-    # Claude's plan always says something; nothing else is set up here.
+    # Claude Code is here, so its plan says something; nothing else is set up.
     assert ids == ["claude-plan"]
+
+
+def test_without_claude_code_and_no_report_there_is_no_claude_group(monkeypatch):
+    monkeypatch.setattr(platform_paths, "find_claude",
+                        lambda: platform_paths.ClaudeLookup(None, "Claude Code wasn't found."))
+    assert [g.source_id for g in uf.gather(NOW)] == []
+    assert uf.all_actions(NOW) == []
+    # A report kept from before still shows, with its button.
+    usage_sources.save_claude_report({"status": "allowed"}, now=NOW)
+    assert [g.source_id for g in uf.gather(NOW)] == ["claude-plan"]
+    assert [a.id for a in uf.all_actions(NOW)] == ["claude-plan.check"]
+
+
+def test_a_running_action_is_known_app_wide():
+    assert uf.start_action("x.check")
+    try:
+        assert uf.action_running("x.check")
+        assert not uf.start_action("x.check")
+    finally:
+        uf.finish_action("x.check")
+    assert not uf.action_running("x.check")
 
 
 def test_ages_in_words():
@@ -420,6 +477,48 @@ def test_spending_before_the_start_date_is_not_counted(ledgers, data_dir):
     settle(claude, 4.0)
     assert claude.spent_since(time.time() + 3600) == 0.0
     assert claude.spent_since(0) == pytest.approx(4.0)
+
+
+def test_a_balance_is_worked_out_again_once_reset_puts_damage_behind_you(ledgers, data_dir):
+    claude, _ = ledgers
+    settle(claude, 2.0)
+    with open(claude.path, "ab") as handle:
+        handle.write(b"{damaged\n")
+    assert claude.spent_since(0) is None
+    claude.reset()
+    settle(claude, 1.0)
+    assert not claude.totals().problem
+    # Across the Reset, from the start: both settlements, not the damage.
+    assert claude.spent_since(0) == pytest.approx(3.0)
+    uf.set_starting_balance("claude-api", uf.Balance(50.0, datetime.date(2026, 1, 1)))
+    group = next(g for g in uf.gather() if g.source_id == "claude-api")
+    assert group.figures[-1].value.startswith("About $47.00 left of $50.00")
+
+
+def test_a_correction_is_dated_by_the_spending_it_takes_back(data_dir):
+    import json as js
+    ledger = SpendLedger(data_dir)
+    start = NOW
+    lines = [{"type": "reserve", "id": "r1", "amount": 5.0, "chat": "codex-api:c", "at": start - 86400},
+             {"type": "settle", "id": "r1", "cost": 4.0, "chat": "codex-api:c", "at": start - 86400},
+             {"type": "settle", "id": "r1", "cost": 1.0, "chat": "codex-api:c", "at": start + 60},
+             {"type": "correction", "id": "r1", "cost": -0.5, "chat": "codex-api:c",
+              "at": start + 120}]
+    ledger.path.write_text("".join(js.dumps(line) + "\n" for line in lines), encoding="utf-8")
+    # The correction takes back the latest spending (after the start).
+    assert ledger.spent_since(start) == pytest.approx(0.5)
+    lines[-1]["cost"] = -1.5  # more than was spent since: some from before
+    ledger.path.write_text("".join(js.dumps(line) + "\n" for line in lines), encoding="utf-8")
+    assert ledger.spent_since(start) == pytest.approx(0.0)
+
+
+def test_a_decimal_comma_is_refused():
+    today = datetime.date(2026, 12, 21)
+    assert uf.parse_balance("50,50", "2026-12-01", today)[0] is None
+    assert "period before the cents" in uf.parse_balance("50,50", "2026-12-01", today)[1]
+    assert uf.parse_balance("1,000,000", "2026-12-01", today)[0].amount == 1_000_000
+    assert uf.parse_balance("1,000.50", "2026-12-01", today)[0].amount == 1000.5
+    assert uf.parse_balance("10,00", "2026-12-01", today)[0] is None
 
 
 def test_a_damaged_ledger_gives_no_balance_estimate(ledgers, data_dir):

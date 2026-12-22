@@ -153,6 +153,49 @@ def test_check_now_asks_first_and_says_when_its_done(frame):
         dialog.Destroy()
 
 
+def test_a_check_that_ends_after_its_dialog_closed_is_said_once(frame):
+    from thechatplace.ui.usage_spending_dialog import UsageSpendingDialog
+    action = uf.FigureAction("fake.closing", "Check &Fake now", uses_plan_limit=True,
+                             warning="W")
+    said, ran = [], []
+    release = threading.Event()
+
+    def run(action_id):
+        ran.append(action_id)
+        release.wait(5)
+        return "Fake's figures are up to date."
+
+    def make():
+        return UsageSpendingDialog(frame, lambda *a: None, said.append, gather=lambda: [],
+                                   run_action=run, actions=[action], balance_sources=[],
+                                   confirm=lambda text, title: True)
+    first = make()
+    assert first.on_action(action)
+    first.Destroy()
+    second = make()
+    try:
+        # Opened again while it runs: it says so, and no second check starts.
+        assert not second.on_action(action)
+        assert said == ["Still running Check Fake now."]
+        release.set()
+        assert pump(lambda: "Fake's figures are up to date." in said)
+        pump(lambda: False, timeout=0.3)
+        assert said.count("Fake's figures are up to date.") == 1
+        assert ran == ["fake.closing"]
+        assert not uf.action_running("fake.closing")
+    finally:
+        release.set()
+        uf.finish_action("fake.closing")
+        second.Destroy()
+
+
+def test_a_turn_on_api_credits_is_never_kept_as_the_plans_limits(frame, env):
+    from thechatplace.own_store import OwnSession
+    frame.store.add(OwnSession("api-1", "Paid", str(env["tmp"]), billing="api"))
+    frame._note_limits("api-1", {"status": "allowed"})
+    assert uf.load_report(usage_sources.CLAUDE_REPORT) is None
+
+
 def test_set_starting_balance_saves_and_shows_whats_left(frame, env):
     from thechatplace.ui.usage_spending_dialog import UsageSpendingDialog
     from thechatplace import spend_ledger

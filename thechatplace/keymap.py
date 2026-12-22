@@ -160,6 +160,10 @@ def refusal(key: str, platform: Optional[str] = None) -> str:
         return f"{spoken(key, platform)} belongs to macOS."
     if platform == "darwin" and mods == {"Ctrl", "Shift"} and name in ("Q", "Z"):
         return f"{spoken(key, platform)} belongs to macOS."
+    if platform == "darwin" and mods == {"Ctrl", "Shift"} and name in ("3", "4", "5"):
+        # macOS's screenshot keys; ui_text.key_name also relies on no command
+        # having Cmd+Shift+4 there.
+        return "Command, Shift and 3, 4 or 5 take a screenshot on a Mac, so they can't be a shortcut."
     return ""
 
 
@@ -299,8 +303,16 @@ class KeyMap:
     def remapped(self) -> Dict[str, str]:
         """{default key: key in effect, "" for none} for every command whose
         default key you changed, for the shortcuts list (F1)."""
-        return {self.default(c): self.key(c) for c in self._defaults
+        return {self.written(c): self.key(c) for c in self._defaults
                 if self.default(c) and self.changed(c)}
+
+    def written(self, command_id: str) -> str:
+        """The default as the app's text writes it (SHORTCUTS, the guide):
+        the Windows key, which ``ui_text.key_name`` turns into a Mac's. It
+        differs from ``default`` only on a Mac, for a command with a key of
+        its own there (Usage and Spending's Cmd+Option+4)."""
+        key = command_list.command(command_id).key
+        return normalize(key) if key else self.default(command_id)
 
     def added(self):
         """(key, command's name) for every command that had no key and you
