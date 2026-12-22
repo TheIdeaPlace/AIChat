@@ -201,6 +201,10 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   of it, about the first 1,000 characters). **Ctrl+C** copies that reply. **Alt+Enter** shows the chat's Properties. **Escape**
   goes back to the session list, on the Express row; Express stays in the messages until you open
   a chat, and Enter on its row comes back to it, in order again.
+  The **Applications key** or **Shift+F10** opens the selected chat's menu. **Delete** hides it.
+  To bring it back, include Hidden in Filter Sessions and choose **Bring Back Session** on its row.
+  **Shift+Delete** asks before permanently deleting a supported session. On a Mac, use Fn+Delete
+  to hide and Fn+Shift+Delete to delete permanently.
 - **Go to Express.** **View, Go to Express** (Ctrl+4, Cmd+4 on a Mac) opens Express from anywhere
   in the window, on its first chat. Press it again in Express to go back to where you were: the
   same chat opens again, with focus in the control you left, or the nearest to it, if it's gone.
@@ -949,7 +953,9 @@ Copilot chats don't have these yet.
     an option has a preview, showing the one for the option you're on (#415); Send Answers, or
     Don't Answer. A question with one answer is a single Tab stop, on its chosen option, or its
     first while none is chosen. A question that takes several answers has check boxes, and you
-    can leave them all unchecked: the chat is told "None of these" (#943). A question with one
+    can leave them all unchecked: the chat is told "None of these" (#943). If you haven't been to
+    its check boxes, Send Answers says nothing is checked and which question it is; Send Answers
+    again sends it. A question with one
     answer needs a choice: Send Answers without one says so, and OK takes you to that
     question's line in the Question box, with nothing chosen for you; Tab goes to its options
     (#946). If you choose or check Other and type nothing, you're asked to type
@@ -2337,7 +2343,8 @@ kept in `keys.json`. The user guide's "Changing keyboard shortcuts" has the deta
 | Anywhere | Alt+V, X | Express on or off: one row at the top of the session list with what every chat is doing |
 | Anywhere | Alt+V, P | Sort Express: the same as the session list, or any order the session list has |
 | Express | Enter, Shift+Enter, R | Open that chat; read its whole latest reply; reply to it in a box named for it |
-| Express | Delete, Shift+Delete | Hide the selected session, or confirm permanent deletion for a supported session. To restore a hidden session, include Hidden in Filter Sessions and choose Bring Back Session from its context menu. |
+| Express | Applications key or Shift+F10 | Open the selected chat's menu |
+| Express | Delete, Shift+Delete | Hide the chat or confirm permanent deletion |
 | Express | Ctrl+C, Escape | Copy the chat's latest reply; back to the session list, on the Express row |
 | Anywhere | Ctrl+Shift+N | Continue the selected (or loaded) chat from the desktop app, a terminal or another app here, as a copy |
 | Anywhere | Ctrl+Shift+O | Change Permission Mode: Claude permission modes, Codex file access, approval reviewer or Plan mode, or Copilot agent mode, plan mode or Auto for the selected (or loaded) Chat Place session |

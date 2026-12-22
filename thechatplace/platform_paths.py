@@ -28,6 +28,7 @@ the list has terminal sessions and The Chat Place's own.
 """
 from __future__ import annotations
 
+import contextlib
 import functools
 import json
 import ntpath
@@ -1807,6 +1808,46 @@ def list_box_caret(hwnd: int):
     return user32.SendMessageW(hwnd, 0x019F, 0, 0)  # LB_GETCARETINDEX
 
 
+@contextlib.contextmanager
+def list_box_unheard(hwnd: int):
+    """Inside it, selecting or rewriting the selected row of Windows' list box
+    ``hwnd``, which doesn't have the focus, sends no focus or selection
+    report. Windows only; nothing elsewhere.
+
+    A list box reports focus on a row it selects even without the focus
+    (#933), unless it isn't visible. WM_SETREDRAW handled by DefWindowProc,
+    not by the list box (which only stops painting for it), is what makes
+    Windows count it as not visible for a moment: nothing on screen changes,
+    and no show or hide is reported. Measured in the test VM and checked by
+    tests/test_list_control.py on Windows. A list box with the focus reports
+    all the same. It's shown again and repainted whatever happens in here, its
+    frame too: the scroll bar is there, and moved while nothing was painted."""
+    if sys.platform != "win32" or not hwnd:
+        yield
+        return
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.WinDLL("user32")  # its own, so these types are no one else's
+    user32.GetWindowLongW.restype = ctypes.c_long
+    user32.GetWindowLongW.argtypes = (wintypes.HWND, ctypes.c_int)
+    user32.DefWindowProcW.restype = ctypes.c_ssize_t
+    user32.DefWindowProcW.argtypes = (wintypes.HWND, wintypes.UINT, ctypes.c_size_t,
+                                      ctypes.c_ssize_t)
+    if not user32.GetWindowLongW(hwnd, -16) & 0x10000000:  # GWL_STYLE, WS_VISIBLE
+        yield  # hidden already, and must stay so
+        return
+    user32.RedrawWindow.argtypes = (wintypes.HWND, ctypes.c_void_p, wintypes.HRGN,
+                                    wintypes.UINT)
+    user32.DefWindowProcW(hwnd, 0x000B, 0, 0)  # WM_SETREDRAW
+    try:
+        yield
+    finally:
+        user32.DefWindowProcW(hwnd, 0x000B, 1, 0)
+        # RDW_FRAME | RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN
+        user32.RedrawWindow(hwnd, None, None, 0x0400 | 0x0001 | 0x0004 | 0x0080)
+
+
 def notify_win_event(event: int, hwnd: int, object_id: int, child: int) -> None:
     """Tell screen readers of a change to ``hwnd``'s part ``object_id``,
     child ``child`` (NotifyWinEvent). Windows only; nothing elsewhere.
@@ -1875,10 +1916,43 @@ def _menu_mode_api():
     return user32, kernel32, proc, GuiThreadInfo
 
 
+def _mac_run_loop_mode() -> str:
+    """The mode this thread's run loop is running in now, on a Mac; "" when it
+    isn't running, or can't be asked."""
+    import ctypes
+    try:
+        cf = ctypes.CDLL(
+            "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+        cf.CFRunLoopGetCurrent.restype = ctypes.c_void_p
+        cf.CFRunLoopGetCurrent.argtypes = []
+        cf.CFRunLoopCopyCurrentMode.restype = ctypes.c_void_p
+        cf.CFRunLoopCopyCurrentMode.argtypes = [ctypes.c_void_p]
+        cf.CFStringGetCString.restype = ctypes.c_bool
+        cf.CFStringGetCString.argtypes = [ctypes.c_void_p, ctypes.c_char_p,
+                                          ctypes.c_long, ctypes.c_uint32]
+        cf.CFRelease.restype = None
+        cf.CFRelease.argtypes = [ctypes.c_void_p]
+        mode = cf.CFRunLoopCopyCurrentMode(cf.CFRunLoopGetCurrent())
+        if not mode:
+            return ""
+        try:
+            text = ctypes.create_string_buffer(128)
+            utf8 = 0x08000100
+            return (text.value.decode("utf-8", "replace")
+                    if cf.CFStringGetCString(mode, text, len(text), utf8) else "")
+        finally:
+            cf.CFRelease(mode)
+    except (OSError, AttributeError):
+        return ""
+
+
 def in_menu_mode() -> bool:
     """This (the window's) thread is in Windows' menu mode: the menu bar or a
-    drop-down active (F10 with none open included), or a popup menu. False
-    off Windows."""
+    drop-down active (F10 with none open included), or a popup menu. On a Mac,
+    a menu is being tracked: AppKit runs the event-tracking run loop mode while
+    one is open (and while a scroll bar is dragged, say). False on Linux."""
+    if sys.platform == "darwin":
+        return _mac_run_loop_mode() == "NSEventTrackingRunLoopMode"
     if not MENU_MODE_KNOWN:
         return False
     import ctypes

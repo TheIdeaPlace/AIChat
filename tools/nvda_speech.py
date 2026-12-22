@@ -468,6 +468,7 @@ def run_once(log: NvdaLog, run_steps: List[Step], record: bool, world: Path,
                 settled = log.wait_idle() if keys(step) else True
                 log.mark()
             started = time.time()
+            finished = True
             if step.trigger:
                 done_file = world / f"{step.trigger}.done"
                 done_file.unlink(missing_ok=True)
@@ -475,6 +476,7 @@ def run_once(log: NvdaLog, run_steps: List[Step], record: bool, world: Path,
                 t_end = time.time() + STEP_TIMEOUT
                 while step.after_trigger and not done_file.exists() and time.time() < t_end:
                     time.sleep(0.1)
+                finished = not step.after_trigger or done_file.exists()
                 if step.after_trigger and keys(step):
                     settled = log.wait_idle() and settled
             press(keys(step))
@@ -487,7 +489,10 @@ def run_once(log: NvdaLog, run_steps: List[Step], record: bool, world: Path,
             spoken = log.wait_quiet(done, timeout=timeout)
             reply = orca_speech.read_reply(world) if step.reply_is is not None else None
             missing = [] if record else [e for e in expect if not found(e, spoken)]
+            if not finished and not record:
+                missing.append(orca_speech.UNFINISHED)
             said_wrong = [] if record else [r for r in refuse if found(r, spoken)]
+            said_wrong += [] if record else orca_speech.not_once(step, spoken)
             reply_ok = record or step.reply_is is None or reply == step.reply_is
             twice = doubled(spoken)
             in_front = foreground_pid() == pid

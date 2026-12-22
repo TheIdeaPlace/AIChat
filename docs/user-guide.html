@@ -598,6 +598,32 @@ and spending by model and by chat), open Usage and Context from a chat that uses
 show everything charged to your account, including other apps using the same key, so their
 totals can be higher. To see The Chat Place's spending there too, make a key just for it: both
 let you create several keys and show spending for each.</p>
+<h3>Seeing all your usage and spending at once</h3>
+<p><strong>Ctrl+Shift+4</strong> (Cmd+Option+4 on a Mac), or Tools, Usage and Spending, lists every usage and
+spending figure The Chat Place has, for every provider, whichever chat is loaded. Each provider
+has a heading row, then one row per figure. Each row says what period it covers and how old it
+is, such as "Weekly limit: 85% used, resets on Friday at 3:00 PM. From your last Claude turn,
+2 hours ago." Providers you haven't used here aren't listed. Usage and Context (Ctrl+Shift+U)
+stays about the loaded chat.</p>
+<ul>
+<li><strong>Claude plan:</strong> your plan's limits, as the last Claude turn in The Chat Place reported them.
+  They're kept when you close The Chat Place. A limit that has reset since says so rather than
+  giving the old figure. Turns in the Claude desktop app or a terminal don't update them.</li>
+<li><strong>Check Claude now</strong> gets fresh figures by sending one short message on Haiku, the cheapest
+  model, with no tools. It uses a little of your plan's limit, so it asks first. The message
+  isn't kept, and doesn't appear in the session list.</li>
+<li><strong>Claude API credits</strong> and <strong>OpenAI API credits:</strong> what The Chat Place has recorded spending
+  today, in the last 7 days and since the total was reset, and what's left of your limit.</li>
+<li><strong>Codex plan</strong> and <strong>GitHub Copilot:</strong> the figures from the last time Usage and Context read them
+  in a Codex or Copilot chat, with how long ago that was.</li>
+<li><strong>Set Starting Balance</strong> (Alt+B) is for promotional or bought API credit. Choose the provider,
+  type the amount and the date it started (such as 2026-12-01), and choose Save. The list then
+  says, for example, "About $18.60 left of $50.00, from spending recorded in The Chat Place
+  since December 1. Spending outside The Chat Place isn't counted." Remove Balance takes it away.
+  This is separate from the spending limits in Tools, API Keys, which are unchanged.</li>
+<li><strong>Refresh</strong> (Alt+R) reads the figures again. Ctrl+C copies the selected row, and Ctrl+Shift+C
+  copies every row. Escape closes.</li>
+</ul>
 <h3>Understanding model costs</h3>
 <p>The costs The Chat Place shows in the Cost column, at the end of each reply, in the status bar,
 in Usage and Context, in Properties and in Tools, API Keys are a guide to what you're spending,
@@ -635,7 +661,9 @@ not a bill.</p>
   replies to it in a box named for it, and Escape goes back. View, Sort Express (Alt+V, P) gives it
   an order of its own instead, newest first, say. Once it's on, <strong>Ctrl+4</strong> (View, Go to Express)
   goes to Express from anywhere in the window, and pressed again there goes back to where you were:
-  the same chat, on the same message or in the reply box. See "Express" in the README for the rest.</li>
+  the same chat, on the same message or in the reply box. The Applications key or Shift+F10 opens
+  the selected chat's menu. Delete hides the chat. Shift+Delete asks before permanently deleting
+  a supported chat. On a Mac use Fn+Delete and Fn+Shift+Delete. See "Express" in the README for the rest.</li>
 <li><strong>Checking in when you're away:</strong> Session, Remote Control lets you follow a chat started here on
   claude.ai or your phone. It copies the conversation to claude.ai, where it stays. See "Remote
   Control".</li>
@@ -796,7 +824,8 @@ any command.</p>
 <li><strong>View</strong> (Alt+V): moving between the parts of the window, what the session list shows and in
   what order, tool activity, Refresh, reading a whole message or chat, Find, and repeating the
   last announcement.</li>
-<li><strong>Tools</strong> (Alt+T): Lists, Links, Tasks, Subagents, Changed Files, Usage and Context, What AI
+<li><strong>Tools</strong> (Alt+T): Lists, Links, Tasks, Subagents, Changed Files, Usage and Context, Usage and
+  Spending, What AI
   Knows About You, Connected Tools, signing in to Claude Code, Codex and Copilot, Sounds, Mute All
   Sounds, Customize Keyboard Shortcuts and Settings.</li>
 <li><strong>Help</strong> (Alt+H): the user guide, Keyboard Shortcuts, Sound Tutorial, Check for Updates, Report
@@ -2852,7 +2881,9 @@ text field, has no new line to start: Enter sends there, and Shift+Enter does no
   single Tab stop, on your choice, or on its first choice until you've made one (the arrow keys
   move between choices); in a question with several answers, each choice is a stop.
   A question with several answers has check boxes, and you can leave them all unchecked: Claude
-  is told "None of these". A question with one answer needs a choice: if you press Send Answers
+  is told "None of these". If you haven't been to its check boxes, Send Answers first says that
+  nothing is checked, and for which question; press Send Answers again to send it.
+  A question with one answer needs a choice: if you press Send Answers
   without one, you're told which question, and OK takes you to that question in the
   Question box, with nothing chosen for you. Tab goes to its choices. If you choose or check
   Other and type nothing, you're asked to type your answer before anything is sent.</li>
@@ -3373,7 +3404,9 @@ makes a Chat Place group of the same name, which is shown together with the desk
   deleted until the conversation is.</li>
 </ul>
 <p>The chat's menu (the Applications key or Shift+F10 in the session list) has all of these, and
-the other commands for the selected chat.</p>
+the other commands for the selected chat. In Express, the same menu key opens a shorter menu
+with Hide Session (Bring Back Session on a hidden row) and Delete Session Permanently for
+supported chats.</p>
 <h2 id="announcements-and-notifications">Announcements and notifications</h2>
 <p>When the open chat gets a reply, when one of the chats started here finishes a turn, or when
 any listed chat stops working, it's announced through your screen reader (or a system voice

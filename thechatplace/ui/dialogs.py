@@ -4418,9 +4418,14 @@ class QuestionDialog(wx.Dialog):
         lines = [f"{question.get('header') or f'Question {number}'}: {question['question']}"
                  for number, question in enumerate(self._questions, start=1)]
         self._question_lines = lines
-        # The question a "Choose an answer" warning was about, whose options
+        # The question a warning about no answer was about, whose options
         # the next Tab from the Question box goes to (#946).
         self._refused = None
+        # Questions whose choices you've been to, by index: only then does
+        # nothing checked go without asking (_on_send). Not their answer
+        # box: Tab goes straight there on a Mac whose check boxes don't take
+        # the focus, and so does Shift+Tab from Send Answers.
+        self._reached = set()
         outer.Add(wx.StaticText(self, label="&Question:"), 0, wx.LEFT | wx.RIGHT | wx.TOP, 8)
         self.question_text = _read_only_text(
             self, "\n\n".join(part for part in (said.strip(), "\n".join(lines)) if part),
@@ -4456,6 +4461,7 @@ class QuestionDialog(wx.Dialog):
                         control = wx.RadioButton(parent_window, label=text, style=style)
                         control.SetValue(False)
                     control._hub_label = label
+                    control._hub_question = number - 1
                     preview = option.get("preview")
                     if isinstance(preview, str) and preview.strip():
                         self._previews[control] = preview
@@ -4475,6 +4481,7 @@ class QuestionDialog(wx.Dialog):
                                            style=0 if controls else wx.RB_GROUP)
                     other.SetValue(False)
                 other._hub_label = OTHER
+                other._hub_question = number - 1
                 # Known by this, not its label: Claude may offer an option
                 # called "Other" of its own.
                 other._hub_is_other = True
@@ -4638,9 +4645,11 @@ class QuestionDialog(wx.Dialog):
     def _on_init_dialog(self, event):
         event.Skip()
         self.question_text.SetFocus()
+        self._reached.clear()  # only what you go to yourself counts
 
     def _on_option_focus(self, event):
         event.Skip()
+        self._reached.add(event.GetEventObject()._hub_question)
         self._show_preview(event.GetEventObject())
 
     def _show_preview(self, control):
@@ -4701,6 +4710,16 @@ class QuestionDialog(wx.Dialog):
         for index, ((kind, controls, other_text), question) in enumerate(
                 zip(self._controls, self._questions)):
             problem = self._problem_with(kind, controls, other_text, question["question"])
+            if (problem is None and kind == "multi" and index not in self._reached
+                    and not any(c.GetValue() for c in controls)):
+                # Nothing checked is an answer (#943), but not one to give for
+                # a question you never got to: Send Answers is the default
+                # button, so one Enter in the Question box, where the dialog
+                # opens, answered every question of check boxes unread. Asked
+                # once; Send Answers again sends it.
+                self._reached.add(index)
+                problem = (f"Nothing is checked for: {question['question']}\n\n"
+                           f'To answer "{NONE_CHECKED}", press Send Answers again.', None)
             if problem:
                 message, focus = problem
                 if focus is None:
@@ -4741,8 +4760,9 @@ class QuestionDialog(wx.Dialog):
         is, else None; the control is None for the question itself. Other
         chosen with nothing typed is asked about, for both kinds (#943):
         it's an answer begun and not finished, and focus goes to its box. A
-        question of check boxes may otherwise be left with none checked; one
-        of radio buttons needs a choice."""
+        question of check boxes may otherwise be left with none checked
+        (_on_send asks once about one you never got to); one of radio
+        buttons needs a choice."""
         other = next((c for c in controls if getattr(c, "_hub_is_other", False)), None)
         if other is not None and other.GetValue() and not cls._typed(other_text):
             undo = "uncheck Other" if kind == "multi" else "choose another answer"

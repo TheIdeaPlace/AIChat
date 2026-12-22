@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from contextlib import contextmanager
 
 import wx
 
@@ -139,6 +140,33 @@ def set_rows(listbox, lines, row: int) -> None:
     listbox.Set(list(lines))
     if lines:
         listbox.SetSelection(row)
+
+
+#: Room a list box's row takes beyond its text, at 96 DPI: Windows' text
+#: margin and the focus rectangle on both sides.
+ROW_MARGIN = 8
+
+
+def widest_row(listbox) -> int:
+    """How wide ``listbox``'s inside (its client area) has to be to show every
+    row whole. Measured row by row: wx's best size for a list box doesn't
+    always go by its rows (seen in tests/test_layout.py)."""
+    widths = [listbox.GetTextExtent(listbox.GetString(i)).width
+              for i in range(listbox.GetCount())]
+    return max(widths, default=0) + listbox.FromDIP(ROW_MARGIN)
+
+
+@contextmanager
+def unheard(listbox):
+    """No focus or selection report for what's selected or rewritten in here
+    while ``listbox`` doesn't have the focus: Windows' list box reports it all
+    the same (#933), and no other system's does. With the focus, reported as
+    ever."""
+    if wx.Platform != "__WXMSW__" or wx.Window.FindFocus() is listbox:
+        yield
+        return
+    with platform_paths.list_box_unheard(listbox.GetHandle()):
+        yield
 
 
 def select_row(listbox, row: int) -> bool:

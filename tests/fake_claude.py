@@ -142,6 +142,11 @@ def out(**data):
 
 log()
 out(type="system", subtype="init", session_id="abc-1", apiKeySource=init_source)
+if os.environ.get("FAKE_CLAUDE_LIMITS"):
+    # A usage report (rate_limit_event), as JSON in FAKE_CLAUDE_LIMITS, for
+    # Usage and Spending's Check Claude now.
+    out(type="rate_limit_event", session_id="abc-1",
+        rate_limit_info=json.loads(os.environ["FAKE_CLAUDE_LIMITS"]))
 mode = os.environ.get("FAKE_CLAUDE_MODE")
 #: What the result says the process cost (#658), as Claude Code reports it:
 #: total_cost_usd, and modelUsage's costUSD by model. ``usage`` is this

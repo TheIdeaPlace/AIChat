@@ -68,6 +68,9 @@ This guide uses Windows key names. On a Mac, use Command (Cmd) for Ctrl, Option 
 | Enter on the Express row | Open Express in the messages, on its first chat |
 | Up, Down, Home and End in Express | Move between the chats, each read with what it's doing and its newest line |
 | Enter in Express | Open that chat |
+| Applications key / Shift+F10 in Express | Open the selected chat's menu |
+| Delete in Express | Hide the selected chat |
+| Shift+Delete in Express | Confirm permanent deletion of the selected chat |
 | Shift+Enter in Express | Read that chat's whole latest reply |
 | R in Express | Reply to that chat, in a box named for it: Ctrl+Enter sends, Enter starts a new line, and you stay in Express |
 | Ctrl+C in Express | Copy that chat's latest reply |
@@ -116,6 +119,7 @@ This guide uses Windows key names. On a Mac, use Command (Cmd) for Ctrl, Option 
 | --- | --- |
 | Ctrl+Shift+S | Find in All Sessions: search the messages of every session in the list; Enter on a result loads that session on that message. Pressed again while it searches, it stops |
 | Ctrl+N | New Session: start a chat here, from anywhere in the window |
+| Ctrl+Shift+4 | Usage and Spending (Cmd+Option+4 on a Mac): every provider's plan limits and API spending in one list, whichever chat is loaded, each with how old it is; Ctrl+C copies a line |
 | Ctrl+Shift+A | Answer: approve or deny a tool, answer the provider's questions, or approve its plan (the loaded session first, then another chat waiting for an answer). Escape in the dialog answers later. In your own answer, a plan's note, or a reason for Deny, Enter starts a new line and Ctrl+Enter sends |
 | Ctrl+Shift+Y | Ask Aside (Claude and Codex chats): a quick question about the selected (or loaded) chat, answered without the question or answer being added to it; Ctrl+Enter asks, and the answer is read and goes in the Answer box |
 | Ctrl+Shift+K | What AI knows about you: choose Claude or Codex, then read local instructions, memories, skills and settings, or open them in your editor |

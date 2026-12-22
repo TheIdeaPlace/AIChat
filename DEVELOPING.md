@@ -477,6 +477,9 @@ that makes the app replace many more objects shows. So:
   correction acted, and which failed steps it acted in (most of its acts are Escape or Return
   closing a dialog, which are harmless).
 
+  Orca 46 also remembers each list row's number for up to a minute, so after a row goes from above
+  it can read the row below yours (#954); `orca-customizations.py` has it ask each time, in CI only.
+
 `build_linux.sh`, and so the release workflow's Linux jobs, also start the packed AppImage on a
 virtual screen and wait for its window. Orca runs one copy per user, so to run these on a PC
 where you use Orca, run them as another user (the Ubuntu test VM has `tcptest`). They need

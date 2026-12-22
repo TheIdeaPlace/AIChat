@@ -351,6 +351,10 @@ def set_list_cursor(listbox, row: int) -> bool:
     there already. True if it was moved."""
     if not IS_LINUX or row < 0 or list_cursor(listbox) == row:
         return False
+    return _put_cursor(listbox, row)
+
+
+def _put_cursor(listbox, row: int) -> bool:
     try:
         libs = _load()
         tree = _target(listbox) if libs else None
@@ -365,6 +369,30 @@ def set_list_cursor(listbox, row: int) -> bool:
         return True
     except Exception:  # noqa: BLE001
         return False
+
+
+def report_row(listbox, row: int) -> bool:
+    """Focus reported on `row` of a list you're already in, whose rows have
+    just come (#954). GTK reports its cursor's move on the row's accessible,
+    which it makes only when something asks for that row, and nothing has asked
+    for a row this new: Orca heard only that the list's selection changed, and
+    read nothing. So the row is asked for, then the cursor put on it. True if
+    it was."""
+    if not IS_LINUX or row < 0:
+        return False
+    try:
+        accessible = _accessible(listbox)
+        libs = _load()
+        if accessible is None or not libs[2].g_type_check_instance_is_a(
+                accessible, libs[1].atk_table_get_type()):
+            return False
+        cell = libs[1].atk_table_ref_at(accessible, row, 0)
+        if not cell:
+            return False
+        libs[2].g_object_unref(ctypes.c_void_p(cell))  # the list keeps it
+    except Exception:  # noqa: BLE001 - never break the window over a report
+        return False
+    return _put_cursor(listbox, row)
 
 
 def label_target_is_inner(label, control) -> bool | None:

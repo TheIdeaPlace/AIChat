@@ -94,6 +94,11 @@ def smoke_test(out_path: str) -> int:
         report["copilot_reader"] = True
         from .providers.copilot_runtime import CopilotChatRuntime  # noqa: F401 - no process on import
         report["copilot_execution"] = True
+        # Usage and Spending: imported only when it opens or a figure is saved.
+        from .providers import usage_sources  # noqa: F401
+        from .claude_usage_check import run_check  # noqa: F401
+        from .ui.usage_spending_dialog import UsageSpendingDialog  # noqa: F401
+        report["usage_and_spending"] = True
     except Exception as exc:  # noqa: BLE001
         problems.append(f"wx/ui: {exc}")
     try:
