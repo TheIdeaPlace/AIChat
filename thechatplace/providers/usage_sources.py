@@ -39,18 +39,34 @@ class ClaudePlanSource:
     name = "Claude plan"
     CHECK = "claude-plan.check"
     ORIGIN = "your last Claude turn"
+    FABLE_ORIGIN = "your last Fable turn"
 
     def __init__(self, find: Optional[Callable] = None, runner_factory: Optional[Callable] = None):
         self.find = find
         self.runner_factory = runner_factory
 
-    def _report(self):
+    def _report(self, now=None):
+        """(when, merged report, what came from the Fable report and when).
+        The merged report adds what only a Fable turn reports (#722) to the
+        latest; ``fable`` is (time of the Fable report, the window keys and
+        fields that came from it), so those rows say their own age."""
         saved = uf.load_report(CLAUDE_REPORT)
         if saved is None or not isinstance(saved[1], dict):
-            return None, None
+            return None, None, (None, set())
+        at, latest = saved
         fable = uf.load_report(CLAUDE_FABLE_REPORT)
-        return saved[0], usage.with_fable_window(
-            saved[1], fable[1] if fable and isinstance(fable[1], dict) else None)
+        fable_info = fable[1] if fable and isinstance(fable[1], dict) else None
+        merged = usage.with_fable_window(latest, fable_info, now)
+        added = set()
+        if merged is not latest:
+            windows = latest.get("unifiedWindows")
+            windows = windows if isinstance(windows, dict) else {}
+            if usage.FABLE_WINDOW in (merged.get("unifiedWindows") or {}) \
+                    and usage.FABLE_WINDOW not in windows:
+                added.add("window")
+            if merged.get("isUsingOverage") is True and latest.get("isUsingOverage") is not True:
+                added.add("overage")
+        return at, merged, (fable[0] if fable else None, added)
 
     def _has_claude(self) -> bool:
         """Claude Code is here to run turns (and the check) with."""
@@ -60,7 +76,7 @@ class ClaudePlanSource:
             return False
 
     def figures(self, now: float) -> List[Figure]:
-        at, info = self._report()
+        at, info, (fable_at, from_fable) = self._report(now)
         if info is None:
             if not self._has_claude():
                 return []  # never used here, and can't be: no group
@@ -68,9 +84,13 @@ class ClaudePlanSource:
                            "not known yet. They come with each Claude turn in The Chat Place, "
                            "or choose Check Claude now", note="")]
 
-        def figure(label, value, share=None):
+        def figure(label, value, share=None, fable=False):
+            # What only the Fable report gave says that report's own age.
             return Figure(self.name, label, value, share=share, source=SOURCE_SAVED,
-                          as_of=at, origin=self.ORIGIN)
+                          as_of=fable_at if fable else at,
+                          origin=self.FABLE_ORIGIN if fable else self.ORIGIN)
+        fable_name = usage.limit_windows(
+            {"unifiedWindows": {usage.FABLE_WINDOW: {"utilization": 0}}})[0][0]
         found = []
         if info.get("status") not in (None, "allowed", "allowed_warning"):
             reset = info.get("resetsAt")
@@ -81,20 +101,23 @@ class ClaudePlanSource:
                                     if type(reset) in (int, float) else "reset time not reported"))
         for name, used, resets in usage.limit_windows(info):
             label = name[0].upper() + name[1:]
+            fable = name == fable_name and "window" in from_fable
             if resets and resets <= now:
-                found.append(figure(label, "reset since; not known until the next Claude turn"))
+                found.append(figure(label, "reset since; not known until the next Claude turn",
+                                    fable=fable))
                 continue
             value = f"{round(used * 100)}% used"
             if resets:
                 value += f", resets {usage.when(resets, now)}"
-            found.append(figure(label, value, share=max(0.0, min(1.0, used))))
+            found.append(figure(label, value, share=max(0.0, min(1.0, used)), fable=fable))
         if info.get("isUsingOverage") is True:
-            found.append(figure("Usage credits", "turns are now charged to usage credits"))
+            found.append(figure("Usage credits", "turns are now charged to usage credits",
+                                fable="overage" in from_fable))
         return found or [figure("Usage limits", "Claude Code didn't say")]
 
     def actions(self, now: float):
         from ..claude_usage_check import WARNING, WARNING_OVERAGE
-        _, info = self._report()
+        _, info, _fable = self._report(now)
         if info is None and not self._has_claude():
             return ()
         overage = isinstance(info, dict) and info.get("isUsingOverage") is True

@@ -302,6 +302,24 @@ def test_claude_plan_keeps_fables_weekly_window():
     assert any(row.startswith("Weekly Fable limit: 50% used") for row in rows)
 
 
+def test_an_old_fable_report_keeps_its_own_age_beside_a_new_haiku_one():
+    five_days = NOW - 5 * 86400
+    fable = {"status": "allowed", "isUsingOverage": True, "resetsAt": NOW + 86400,
+             "unifiedWindows": {usage_sources.usage.FABLE_WINDOW: {
+                 "utilization": 0.5, "resetsAt": NOW + 86400}}}
+    usage_sources.save_claude_report(fable, paused_model=True, now=five_days)
+    # Then Check Claude now, on Haiku, five minutes ago.
+    usage_sources.save_claude_report(report(), now=NOW - 300)
+    rows, group = plan_rows()
+    fable_row = next(row for row in rows if row.startswith("Weekly Fable limit: 50% used"))
+    assert fable_row.endswith("From your last Fable turn on December 16 at 3:00 PM.")
+    credits = next(row for row in rows if row.startswith("Usage credits:"))
+    assert credits.endswith("From your last Fable turn on December 16 at 3:00 PM.")
+    others = [row for row in rows if row not in (fable_row, credits)]
+    assert others and all(row.endswith("From your last Claude turn, 5 minutes ago.")
+                          for row in others)
+
+
 def test_claude_plan_with_a_corrupt_report_says_not_known(data_dir):
     (data_dir / uf.REPORTS_FILE).write_text(json.dumps(
         {"reports": {"claude": {"at": NOW, "report": ["not", "a", "dict"]}}}), encoding="utf-8")
