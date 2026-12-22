@@ -74,7 +74,11 @@ class UsageSpendingDialog(wx.Dialog):
         sizer = wx.BoxSizer(wx.VERTICAL)
         label = wx.StaticText(self, label="&Usage and spending:")
         sizer.Add(label, 0, wx.LEFT | wx.TOP, 8)
-        self.list = wx.ListBox(self, style=wx.LB_SINGLE, choices=self._lines)
+        # A horizontal scroll bar only for a row wider than the screen can
+        # give: _fit_rows widens the window to fit every row before that.
+        self.list = wx.ListBox(self, style=wx.LB_SINGLE | wx.LB_HSCROLL, choices=self._lines)
+        #: Every row is meant to be seen whole (tools/ui_probe.py checks it).
+        self.list.rows_must_fit = True
         set_accessible_name(self.list, "Usage and spending")
         tie_label(label, self.list)
         sizer.Add(self.list, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
@@ -165,6 +169,34 @@ class UsageSpendingDialog(wx.Dialog):
         row = self.list.GetSelection()
         row = min(max(row, 0), len(lines) - 1)
         set_rows(self.list, lines, row)
+        self._fit_rows()
+
+    def _fit_rows(self):
+        """The window made wide enough for its longest row, up to the
+        screen's width: the starting balance row, at 852 pixels, was cut off
+        in a 728-pixel list. Never made narrower, so it doesn't jump about
+        on each refresh."""
+        self.list.InvalidateBestSize()
+        self.Layout()
+        need = self.list.GetBestSize().width
+        have = self.list.GetSize().width
+        if need <= have:
+            return
+        index = wx.Display.GetFromWindow(self)
+        area = (wx.Display(index).GetClientArea() if index != wx.NOT_FOUND
+                else wx.GetClientDisplayRect())
+        size = self.GetSize()
+        width = min(size.width + need - have, area.width)
+        if width <= size.width:
+            return
+        self.SetSize(width, size.height)
+        self.Layout()
+        if self.IsShown():
+            # Kept on the screen it's on.
+            x = min(max(self.GetPosition().x, area.x), area.x + area.width - width)
+            self.Move(x, self.GetPosition().y)
+        else:
+            self.CentreOnParent()
 
     @property
     def lines(self):
@@ -276,7 +308,7 @@ class StartingBalanceDialog(wx.Dialog):
         self.amount = wx.TextCtrl(self)
         set_accessible_name(self.amount, "Amount in dollars")
         sizer.Add(self.amount, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
-        sizer.Add(wx.StaticText(self, label="&Start date (year-month-day):"), 0,
+        sizer.Add(wx.StaticText(self, label="Start &date (year-month-day):"), 0,
                   wx.LEFT | wx.TOP | wx.RIGHT, 8)
         self.start = wx.TextCtrl(self)
         set_accessible_name(self.start, "Start date (year-month-day)")
@@ -306,6 +338,13 @@ class StartingBalanceDialog(wx.Dialog):
         if self:
             self.provider.SetFocus()
 
+    def _focus_field(self, field):
+        if not self or self.IsBeingDeleted():
+            return
+        target = self.start if field == usage_figures.START_FIELD else self.amount
+        if wx.Window.FindFocus() is not target:
+            target.SetFocus()
+
     def _source(self):
         index = self.provider.GetSelection()
         return self._sources[index] if 0 <= index < len(self._sources) else None
@@ -325,11 +364,15 @@ class StartingBalanceDialog(wx.Dialog):
         source = self._source()
         if source is None:
             return False
-        balance, why = usage_figures.parse_balance(self.amount.GetValue(),
-                                                   self.start.GetValue(), self._today)
+        balance, why, field = usage_figures.check_balance(
+            self.amount.GetValue(), self.start.GetValue(), self._today)
         if balance is None:
             self._tell(why)
-            (self.start if why.startswith(("Type the start", "The start")) else self.amount).SetFocus()
+            # Once the message has closed and Windows has put the focus back
+            # where it was (a posted activation, so after ShowModal returns):
+            # then one move, and none if it's back on that field already. Moved
+            # straight away, it was sometimes moved back, and read twice.
+            wx.CallAfter(self._focus_field, field)
             return False
         self.result = (source.id, balance)
         _end_modal(self, wx.ID_OK)

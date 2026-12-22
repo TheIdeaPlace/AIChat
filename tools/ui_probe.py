@@ -346,6 +346,12 @@ def describe(window: wx.TopLevelWindow) -> dict:
             if isinstance(child, wx.ListBox):
                 entry["items"] = [child.GetString(i) for i in range(min(child.GetCount(), 12))]
                 entry["selection"] = child.GetSelection()
+                # Lists whose rows are meant to be read whole on screen (most
+                # lists are content, wider than any window, and are left be).
+                # A list box's best width is its longest row's.
+                if getattr(child, "rows_must_fit", False) and best.width > screen.width + 1:
+                    entry["problems"].append("row cut off: the list is narrower than its "
+                                             "longest row")
             elif isinstance(child, wx.TextCtrl):
                 entry["value"] = child.GetValue()[:400]
             elif isinstance(child, wx.Choice):

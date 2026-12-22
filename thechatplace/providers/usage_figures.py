@@ -412,9 +412,22 @@ def set_starting_balance(source_id: str, balance: Optional[Balance]) -> None:
         atomic_write_json(_balances_path(), {"version": 1, "balances": balances})
 
 
+#: Which field check_balance found wrong.
+AMOUNT_FIELD, START_FIELD = "amount", "start"
+
+
 def parse_balance(amount_text: str, date_text: str,
                   today: Optional[datetime.date] = None):
     """(Balance, "") from what was typed, or (None, why not, in words)."""
+    balance, why, _field = check_balance(amount_text, date_text, today)
+    return balance, why
+
+
+def check_balance(amount_text: str, date_text: str,
+                  today: Optional[datetime.date] = None):
+    """(Balance, "", None) from what was typed, or (None, why not in words,
+    AMOUNT_FIELD or START_FIELD): the field is said, never guessed from the
+    words (a refused amount once sent the focus to the start date)."""
     today = today or datetime.date.today()
     text = (amount_text or "").strip().lstrip("$").strip()
     if "," in text:
@@ -422,22 +435,24 @@ def parse_balance(amount_text: str, date_text: str,
         # taking it as 5050 would be a hundred times out.
         if not re.fullmatch(r"\d{1,3}(,\d{3})+(\.\d*)?", text):
             return None, ("Type the starting balance as a number of dollars, such as 50 or "
-                          "50.50, with a period before the cents.")
+                          "50.50, with a period before the cents."), AMOUNT_FIELD
         text = text.replace(",", "")
     try:
         amount = float(text)
     except ValueError:
-        return None, "Type the starting balance as a number of dollars, such as 50."
+        return (None, "Type the starting balance as a number of dollars, such as 50.",
+                AMOUNT_FIELD)
     if not math.isfinite(amount) or amount <= 0:
-        return None, "The starting balance must be more than nothing."
+        return None, "The starting balance must be more than nothing.", AMOUNT_FIELD
     if amount > MAX_BALANCE:
-        return None, "That starting balance is too large."
+        return None, "That starting balance is too large.", AMOUNT_FIELD
     day = parse_date(date_text)
     if day is None:
-        return None, "Type the start date as year-month-day, such as 2026-12-01."
+        return (None, "Type the start date as year-month-day, such as 2026-12-01.",
+                START_FIELD)
     if day > today:
-        return None, "The start date can't be in the future."
-    return Balance(round(amount, 2), day), ""
+        return None, "The start date can't be in the future.", START_FIELD
+    return Balance(round(amount, 2), day), "", None
 
 
 def parse_date(text: str) -> Optional[datetime.date]:

@@ -307,6 +307,88 @@ def test_starting_balance_dialog_checks_what_was_typed(frame, env):
         dialog.Destroy()
 
 
+@pytest.mark.parametrize("amount, start, field", [
+    ("50,50", "2026-12-01", "amount"),   # "Type the starting balance...": once sent to Start date
+    ("lots", "2026-12-01", "amount"),
+    ("0", "2026-12-01", "amount"),
+    ("50", "yesterday", "start"),
+    ("50", "2027-01-01", "start"),
+])
+def test_a_refusal_moves_the_focus_to_the_field_that_was_wrong_once(frame, env, monkeypatch,
+                                                                       amount, start, field):
+    from thechatplace.ui.usage_spending_dialog import StartingBalanceDialog
+    told, focused = [], []
+    dialog = StartingBalanceDialog(frame, uf.balance_sources(), tell=told.append,
+                                   today=datetime.date(2026, 12, 21))
+    try:
+        pump(lambda: False, 0.2)  # its own first focus, on Provider, out of the way
+        dialog.amount.SetFocus = lambda: focused.append("amount")
+        dialog.start.SetFocus = lambda: focused.append("start")
+        # As if Windows had put the focus back on Save, where it was.
+        monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: None))
+        dialog.amount.SetValue(amount)
+        dialog.start.SetValue(start)
+        assert not dialog.on_save()
+        assert len(told) == 1
+        # Not straight away: after the message has closed and Windows has
+        # put the focus back.
+        assert focused == []
+        pump(lambda: bool(focused), 2)
+        assert focused == [field]
+        # Already there: no second move.
+        there = dialog.amount if field == "amount" else dialog.start
+        monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: there))
+        dialog._focus_field(field)
+        assert focused == [field]
+    finally:
+        dialog.Destroy()
+
+
+def _access_keys(window):
+    keys = []
+    for child in window.GetChildren():
+        label = child.GetLabel() if isinstance(child, (wx.StaticText, wx.Button)) else ""
+        if "&" in label.replace("&&", ""):
+            keys.append(label[label.replace("&&", "  ").index("&") + 1].lower())
+    return keys
+
+
+def test_no_two_controls_share_an_access_key(frame, env):
+    """Alt+S was on both Start date and Save."""
+    from thechatplace.ui.usage_spending_dialog import StartingBalanceDialog, UsageSpendingDialog
+    balance = StartingBalanceDialog(frame, uf.balance_sources())
+    usage = UsageSpendingDialog(frame, lambda *a: None, lambda text: None)
+    try:
+        for dialog in (balance, usage):
+            keys = _access_keys(dialog)
+            assert len(keys) == len(set(keys)), keys
+        assert "d" in _access_keys(balance) and "s" in _access_keys(balance)
+    finally:
+        balance.Destroy()
+        usage.Destroy()
+
+
+def test_every_row_fits_the_list(frame, env):
+    """The starting balance row was cut off at "Spending outside The Chat Pla"."""
+    from thechatplace.ui.usage_spending_dialog import UsageSpendingDialog
+    long_row = ("About $18.60 left of $50.00, from spending recorded in The Chat Place "
+                "since December 1. Spending outside The Chat Place isn't counted.")
+
+    def figures():
+        return [uf.Group("x", "Claude API credits",
+                         [uf.Figure("Claude API credits", "Starting balance", long_row,
+                                    note="")])]
+    dialog = UsageSpendingDialog(frame, lambda *a: None, lambda text: None, gather=figures,
+                                 actions=[], balance_sources=[])
+    try:
+        assert any(long_row in line for line in dialog.lines)
+        screen = wx.Display(max(wx.Display.GetFromWindow(dialog), 0)).GetClientArea()
+        if dialog.GetSize().width < screen.width:
+            assert dialog.list.GetBestSize().width <= dialog.list.GetSize().width + 1
+    finally:
+        dialog.Destroy()
+
+
 def test_a_saved_balance_fills_the_dialog(frame, env):
     from thechatplace.ui.usage_spending_dialog import StartingBalanceDialog
     uf.set_starting_balance("claude-api", uf.Balance(25.0, datetime.date(2026, 11, 3)))

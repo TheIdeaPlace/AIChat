@@ -460,6 +460,15 @@ def test_balance_arithmetic():
         "December 1. Spending outside The Chat Place isn't counted.")
 
 
+def test_check_balance_says_which_field_is_wrong():
+    today = datetime.date(2026, 12, 21)
+    for amount in ("50,50", "fifty", "0", "nan", "1e12"):
+        assert uf.check_balance(amount, "2026-12-01", today)[2] == uf.AMOUNT_FIELD, amount
+    for start in ("yesterday", "2027-01-01"):
+        assert uf.check_balance("50", start, today)[2] == uf.START_FIELD, start
+    assert uf.check_balance("50", "2026-12-01", today)[2] is None
+
+
 def test_parse_balance():
     today = datetime.date(2026, 12, 21)
     assert uf.parse_balance("$1,000", "2026-12-01", today) == (
