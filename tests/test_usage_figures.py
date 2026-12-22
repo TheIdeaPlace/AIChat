@@ -58,6 +58,22 @@ def test_the_command_is_ctrl_shift_4_and_cmd_option_4_on_a_mac():
     assert keymap.refusal(keymap.normalize("Ctrl+Alt+4"), "darwin") == ""
 
 
+def test_a_mac_is_never_told_the_screenshot_key():
+    import re
+    from thechatplace.ui_text import SHORTCUTS, key_name
+    screenshot = re.compile(r"(?<!Control\+)Cmd\+Shift\+4")
+    rows = [(key, text) for _section, entries in SHORTCUTS for key, text in entries]
+    assert ("Ctrl+Shift+4" in [key for key, _ in rows])
+    for key, text in rows:
+        assert not screenshot.search(key_name(key, "darwin")), key
+        assert not screenshot.search(key_name(text, "darwin")), key
+    assert key_name("Usage and Spending (Ctrl+Shift+4)", "darwin") == \
+        "Usage and Spending (Cmd+Option+4)"
+    guide = (Path(__file__).parents[1] / "thechatplace" / "assets" / "user-guide.md").read_text(
+        encoding="utf-8")
+    assert "Cmd+Option+4 on a Mac" in guide and not screenshot.search(guide)
+
+
 # -- the contract -------------------------------------------------------------------
 
 def test_a_registered_provider_appears_with_no_other_change(fake_source):

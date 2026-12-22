@@ -432,10 +432,14 @@ STEPS = [
     Step('API Keys, OpenAI total', ['Tab'], expect=['Total', 'Estimated OpenAI costs']),
     Step("API Keys closed, back in the messages", ["Escape"],
          expect=["Messages in Visual probe"]),
-    # Usage and Spending (Ctrl+Shift+4): it opens on its list, Tab goes
+    # Usage and Spending (Ctrl+Shift+4): Ctrl+4 first, Go to Express (off
+    # here, so it says so), then Ctrl+Shift+4, which must open Usage and
+    # Spending and not be taken for Ctrl+4. It opens on its list, Tab goes
     # round its buttons and back to the list, and Escape comes back.
+    Step("Ctrl+4, Go to Express, which is off", ["ctrl+4"],
+         expect_dbus=["Express is off"]),
     Step("Usage and Spending", ["ctrl+shift+4"], expect=["Usage and Spending", "Claude plan"],
-         refuse=["unlabeled", "unlabelled"]),
+         refuse=["unlabeled", "unlabelled", "Express is off", "Messages in Express"]),
     Step("Usage and Spending, Check Claude now", ["Tab"],
          expect=["Check Claude now", "push button"],
          expect_nvda=["Check Claude now", "button"]),
