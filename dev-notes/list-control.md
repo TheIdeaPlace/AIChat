@@ -138,7 +138,7 @@ selection event.
 | Arrival (Tab, access key, F6, dialog or menu return) | Windows' own pair: focus on the list, then on the row, once each. Nothing added: no SetFocus if it's already there, no reselect | n/a | Windows' list box and list view send the same pair |
 | First fill, or fill after busy | One focus report, on the landing row | Selection set, no focus report | List box: Set then one SetSelection sends one report (#870) |
 | Rows appended below yours | Nothing about focus. Rows added (CREATE / `children-changed:add` / row count changed) | Same | Both native controls: nothing about focus |
-| Rows added or removed above yours | Your row keeps the focus and the selection. Its MSAA child id changes, so one focus report at its new place (0.6.7 P5, approved after bld01), with rows as objects too: without it, the next focus report repeats the old child id and NVDA drops it (bld01's acceptance test). Never a report on a neighbour | Nothing | List box: selection moves, caret doesn't (#822). List view: both stay with the item, no event |
+| Rows added or removed above yours | Your row keeps the focus and the selection. Its MSAA child id changes, so one focus report at its new place (0.6.7 P5, approved after bld01), with rows as objects too: without it, the next focus report repeats the old child id and NVDA drops it (bld01's acceptance test). The session list reports nothing for a row going, and once for a row coming in (`renumber="silent"`, 2026-12-21). Never a report on a neighbour | Nothing | List box: selection moves, caret doesn't (#822). List view: both stay with the item, no event |
 | Your row's text changes, "quiet" (the default) | No event. The next question (say-line, Insert+Tab, braille refresh) gets the new text. Where the backing can't change text without an event (Windows' list box), the row is held as it was and written when you leave it | Written, no event | List box can't. List view: LVM_SETITEMTEXT (see Measurements). Virtual list view: no event, new text on request |
 | Your row's text changes, "announce" | One name change (EVENT_OBJECT_NAMECHANGE / `property-change:accessible-name`), or where the backing has no name change, one focus report | Written, no event | |
 | Other rows' text changes | No event that a screen reader reads; the row is written | Same | |
@@ -150,7 +150,7 @@ selection event.
 | The list's description changes | No event while focused (it's read on request); EVENT_OBJECT_DESCRIPTIONCHANGE is allowed, never a name change | Same | |
 | The list's name | Never changes while the list has focus | Changes allowed | |
 | Busy | The list's state is busy (STATE_SYSTEM_BUSY with EVENT_OBJECT_STATECHANGE on the list; ATK `busy`); its description is the busy text; no rows, and no report on a row. Any update ends it | Same | |
-| Menu open over the list | Rows change live, as in Windows' own list box (decided after bld03). A command acts on the row you were on as its menu started (`command_key`, #826); a held row is written once a real menu is over | n/a | Windows' list box changes rows under an open menu |
+| Menu open over the list | Nothing is written or reported until it closes, then once ("While a menu is open"; changed 2026-12-21, #954). A command acts on the row you were on as its menu started (`command_key`, #826) | n/a | Windows' list box changes rows under an open menu, and a screen reader reads them over it |
 
 What every answer gives (MSAA. UI Automation reads the list box and wx's generic data view through
 its MSAA proxy. Windows' list view has a UI Automation proxy of its own; whether wx's IAccessible
@@ -214,7 +214,7 @@ messages.set_description("working")                # never the name
     with a held row as it was).
   - `command_key()`: the chat a command acts on: the one you were on when its menu (or shortcut
     key) started, until its command has finished (a dialog it opens included); otherwise the row
-    you're on (#826). It may be a chat no longer in the list. Not on a Mac's menu bar.
+    you're on (#826). It may be a chat no longer in the list. (On a Mac's menu bar too, since #954.)
   - `focus()`: focus into the list unless it's there.
   - `popup_menu(menu)`: a context menu, with the chat you're on captured for its command (and
     updates held while it's open, under `hold_during_menus`). The menu bar's menus are tracked through the window's EVT_MENU_OPEN and EVT_MENU_CLOSE, except on a Mac, which sends
@@ -495,7 +495,7 @@ Decided after bld03's acceptance test (2026-12-12), made for bld04:
    row does. **An announced change ends any hold on its row**: if the row was held showing what's now
    given (Ctrl+R's reset was held, then Ctrl+6 gave "needs you" back), the screen doesn't change, but
    the change from what was given before is told once, as a name change.
-2. **Rows change live while a menu is open**, as Windows' own list box does (bld03's step 14: JAWS read
+2. **Rows change live while a menu is open** (since changed: they wait, "While a menu is open"), as Windows' own list box does (bld03's step 14: JAWS read
    the chat that went, because we held the removal). `Policy.hold_during_menus` is now off by default;
    the menu hold (`hold.py`) is fed only under that policy. #826's safety moves to the command: the
    list captures the chat you're on as a menu starts (a drop-down, a context menu, a menu item's
@@ -523,9 +523,9 @@ first then acted on the neighbour). So the capture is its own small state machin
   already off), wherever that update puts the row; or at the capture's end if no update came. Later
   updates hold as usual. A menu shortcut key alone writes nothing.
 - Where Windows' menu mode can't be read (Linux), wx's balanced menu-open and close say a menu is
-  open, with a 60-second failsafe. **A Mac's menu bar isn't watched**: it sends menu-open with no
-  close when it checks items, so a Mac menu-bar command acts on the row you're on. Context menus are
-  watched everywhere.
+  open, with a 60-second failsafe. **A Mac's menu bar wasn't watched** in the prototype: it sends
+  menu-open with no close when it checks items. It is since #954 ("Who writes, selects and focuses").
+  Context menus are watched everywhere.
 
 ### The menu hold, redesigned (after the third local fix)
 
@@ -673,14 +673,181 @@ Brought in by the first pull request of the migration (#937), from the prototype
 
 Left out, on purpose:
 
-- **The menu hold** (`hold.py`, `Policy.hold_during_menus`). Decided against after bld03: rows are
-  live under menus, and #826's safety is the command target. With nothing using it, it would be
-  code to maintain for no list.
+- **The menu hold** (`hold.py`, `Policy.hold_during_menus`). #826's safety is the command target. The
+  control does hold rows while a menu is open since #954, more simply ("While a menu is open").
 - **The other backings** and the prototype's measuring switches (`LISTPROTO_GOES`,
   `LISTPROTO_NO_ACC`, `LISTPROTO_LOG`).
 - **Menus are opt-in** (`Policy(menus=True)`): only a list whose menus' commands act on its row
   watches menus (a timer, wx's menu events on its window, and Windows' menu-mode hook). A dialog's
   list doesn't need them. The session list, Express and the messages list will turn them on.
+
+Added with the session list (#954):
+
+- **`focus_on(key)`** and **`remove(key, focus)`**: the focus into the list on a row, and a row
+  out with the focus into the list after. See "Who writes, selects and focuses" below, which
+  replaces #933's 150 ms wait and the order "focus, then select" this pull request first had.
+- **`menu_choice(menu, position)`**: a context menu whose choice the window runs after it closes
+  (`GetPopupMenuSelectionFromUser`), with the chat captured for `command_key` until the list's next
+  tick.
+- **`renumber="silent"`** (the session list): rows gone from above yours report nothing, as Windows'
+  own list box does. Rows come in above report your row once ("A row coming in above yours" below). The owner's decision, 2026-12-21, in place of P5's report there. Known, and the
+  same with Windows' own list box: a screen reader that keeps the child id it was last given (NVDA's
+  say-line) can get the next row until you arrow; one that asks the list for its focus gets yours.
+- **`focus_when_ready()`**: the app's own move into a list that may be loading. See "The focus and a list
+  that's loading" below.
+- **`report_empty()`**: #649's focus report on an emptied list's empty row, through
+  `NotifyWinEvent` (#942).
+- The session list's own #869 menu hold is gone: the control waits for menus itself ("While a menu is
+  open", below). The hold is kept only for Express, which still isn't on the control, and goes with
+  it (row 23).
+
+### Who writes, selects and focuses (#954)
+
+The order of selecting a row and focusing the list was changed four times on the session list's
+paths (#830, #933 twice, #954), each time at one call site, with the others left as they were. So
+the order is no caller's business now. **Callers say which row. The control decides when the row is
+written, when the selection and the focus move, and what's reported.**
+
+What a caller may do: `update` (the rows, always with their true text, and which row's change should
+be heard), `focus_on(key)`, `focus()`, `remove(key, focus)`. Never the list box's own
+`SetSelection`, `SetString` or `Delete`.
+
+What the control does:
+
+| | The list has the focus | It doesn't |
+|---|---|---|
+| Your row's text changes | Held until you leave the row or the list, or a menu is over; or announced once, if the caller says so. A sort that moves your row brings its new text: it reports your row once anyway | Written at once, nothing reported |
+| The selection moves | One report, on the new row | Moved at once, no focus reported; one selection event if it's another chat now. GTK's cursor goes with it (#830) |
+| Rows go from above yours | Nothing on the session list (`renumber="silent"`), until a moment after a menu ("Menus"); else one report at its new place | Nothing |
+| Rows come in above yours | One report, on your row at its new place | Nothing |
+| A menu is open | It all waits until a moment after the menu ("Menus") | The same |
+| The focus arrives (`focus_on`, `focus`, Tab, a dialog closing) | Nothing: it's here | The list's own report only: the list, then your row, as for any Windows list box |
+
+So "select, then focus" is always right, whichever call does which part: what's done before the focus
+arrives is silent, and the arrival reads the row once, with its text as it is now. Nothing is held
+while the list doesn't have the focus, so nothing has to be written as it arrives.
+
+**How it's silent on Windows** (`platform_paths.list_box_unheard`). A list box reports focus on a row
+it selects even without the focus, and wx selects the selected row again when it rewrites it. Measured
+in the test VM (2026-12-20, wx 4.3.2), focus reports on rows only, 0 being the list itself:
+
+| | Reported |
+|---|---|
+| Select or rewrite, no focus | the row |
+| The same, with the list counted as not visible (WM_SETREDRAW to DefWindowProc) | nothing |
+| The same, with the focus | the row, either way |
+| Focus arrives | 0, the row |
+| Focus arrives, then select | 0, the old row, the new row |
+| Focus arrives, the row written or selected in the list's focus event | 0, the row, the row |
+| Select or write unheard, then focus arrives | 0, the row |
+
+Two things follow. Writing a held row as the focus arrives can't be done without a second report, which
+is why it's written before. And with the focus the hold is still needed: the same trick doesn't work
+there. No show or hide is reported, and nothing changes on screen; the list is shown again and repainted,
+its scroll bar too, even if something fails inside. The trick drops the selection event with the focus
+one, so the control sends that itself when the selected chat changed. `tests/test_list_control.py` checks
+the exact reports for every kind of change, so a Windows or wx that behaves differently fails there.
+
+**A Mac's menu bar** (#826). A Mac says a menu is opening, sometimes only to check its items for a key,
+and never says it closed. So menu-open captures your chat, and whether a menu is still open is read from
+AppKit's run loop, which is in its event-tracking mode while one is (`in_menu_mode`). Nothing says
+whether a menu's command or the list's next tick comes first once it closes, so a capture lasts 0.3
+seconds more (`MAC_MENU_GRACE_S`), counted from the first tick that finds no menu and no dialog up: counted
+from the last tick that saw one, a stall longer than that ended it before its command. Another menu in
+that time captures afresh, and arrowing ends it, as does the app moving you (`focus_on`). A key the window
+takes itself (Enter, Delete) is about the row you're on, whatever is captured (`_session_command_key`).
+
+**Menus** (redesigned 2026-12-21, after JAWS failed two steps on 2e8faacf). From the moment a menu starts
+until 80 ms after Windows says it has ended (`MENU_END_REPORT_MS`), the list box doesn't change at all: no
+create, destroy, focus, selection or name events (`_holding`). The newest rows wait (`_under_menu`), with
+any landing and announcement asked for, and the menu's command's own update with them. Then one write sends
+whatever the net change needs (`_after_menu`): what waited, the row you're on with it, held or not, and, if
+your row's number is still not the one last reported (rows went from above it, which reports nothing),
+focus on your row where it is now. The command acts on the chat you opened the menu on (`command_key`).
+
+- **Why the list must not change.** As a menu ends, JAWS reads the row it held before the menu, by its child
+  id. Anything written between the menu's start and its end, or between wx's menu-close and Windows'
+  menu-end, gave that id to another row: JAWS read the neighbour (a chat above yours gone, your row rewritten
+  at its new place), or "No selected item" (your old number past the end, with Rename's dialog then up). Both
+  JAWS failures on 2e8faacf had this one cause: the list was written at wx's menu-close, before menu-end.
+- **What counts as told.** `told_index` (the index your row was last reported at: an arrival, your own move,
+  or a report of ours) changes only for reports made outside menu mode. One made in menu mode isn't the one
+  a screen reader has afterwards, since it goes back to the row it held before the menu.
+- **The 80 ms** is a margin measured in the test VM: JAWS and NVDA act on Windows' menu-end, and the write
+  must come after they've read the row. Nothing Windows sends says a screen reader has finished. Each menu
+  end restarts it (a context menu's command runs as `menu_choice` returns, and Windows' menu-end can come
+  later).
+- **Cut short.** A dialog the command opens takes the focus: what waited is written at once, unheard, and
+  coming back to the list reports your row where it is. The same if the window loses the activation.
+  Rename's dialog over the list is the case that read "No selected item".
+- **Only Windows waits the 80 ms.** On Linux and a Mac what waited is written at the list's first timer
+  tick with no menu open.
+- **Accepted:** your own row going under a menu reads the gone chat as the menu ends, then the row you land
+  on, as main did. NVDA reads your row twice when it moved (once as the menu ends, once at its new place).
+- **Known, filed separately:** after a chat above yours goes with no menu open, the next context menu's
+  close reads the old neighbour before correcting itself. Reporting your place before the menu opens was
+  considered and not done.
+
+`UNDER_A_MENU` in `tests/test_list_control.py` checks the exact events with a real menu: nothing of any
+kind from the list between menu start and menu end, then exactly the expected reports. The speech steps
+(`tools/orca_speech.py`, which NVDA runs too) change the list about 0.6 s after the Applications key,
+Rename and the menu bar, and refuse the neighbour.
+
+**A dialog that changes your row** changes it before it closes (Remote Control, #920:
+`_choose(before_close=...)`). Changed after, the focus came back to the old text, then the new was read.
+
+**A row coming in above yours** (F5 with a new chat sorted first) reports your row once, at its new place.
+Windows' list box moves the selection with its row but leaves the caret, and with the focus in it, the caret
+can't be moved without a report (measured in the test VM, 2026-12-21: not while it's counted as not visible,
+nor after WM_KILLFOCUS to the list box alone; LB_SETCARETINDEX does nothing). So your row is selected again,
+which brings the caret along and reports it. Leaving the caret behind, unreported, was built and taken out
+the same day: the dotted focus rectangle sat above the highlight, a letter key searched from the old row, and
+the control had to handle the arrow and page keys itself. That was worse than hearing your row once more. A
+row going from above needs none of it: the caret stays with your row (`_delete`), and Windows' keys go on.
+
+**The focus and a list that's loading** (approved 2026-12-21; `ui/arrival.py`). The messages list had no rows
+while a chat loaded, and the focus went there first. Windows' list box reports focus on row 1 of an empty
+list as the focus arrives, and nothing stops it (not WM_SETREDRAW, nor keeping WM_SETFOCUS from it without
+losing its focus rectangle). A screen reader that asked late found the first message there, and read that
+before the one you landed on, or twice. Leaving the empty row unnamed and waiting 0.25 seconds covered most
+of that, and is gone. The rule now depends on who moves the focus:
+
+- **The app moves it** (a chat opened, Ctrl+4 back from Express's note, a notification, a link, Find in All
+  Sessions): the focus stays where it was. The chat is read, its rows go in unheard with the right one
+  selected (the message found, the one you were on, or the newest), and then the focus goes to the list:
+  one report. A failed read or an empty chat lands on the line that says so.
+- **You did something else meanwhile**: a key other than a modifier, the focus somewhere else, a menu or
+  dialog open, or the window left. The focus isn't moved. Another chat opened takes over from the first.
+- **The exception: you're in the reply box** (or anything else in its panel) as another chat opens, which
+  can happen by itself: a new Codex chat opens when it's ready, while you type in the one before. The focus
+  goes to the messages at once, as it always did, and you're in the loading list. The box is the new chat's
+  from that moment, so waiting left what you were typing going into the wrong chat, for Ctrl+Enter to send
+  there, or lost if the new chat has no reply box. What you'd typed is the old chat's draft.
+- **What you're on goes with the old view** (Express's note, a read-only chat's note): it stays until
+  the chat is read, then the focus goes to the messages whatever you pressed there, and it's hidden.
+- **Another window or a dialog is in front** and the focus would come back to one of those two: the window
+  remembers what last had the focus (`_last_focus`; `FindFocus` says nothing then), leaves it shown, and
+  sends the focus to the messages as you come back, before wx gives it to the old place.
+- **You move in yourself** (Tab, Ctrl+2, Alt+M): you're in an empty list whose state is "Loading
+  messages…". Rows that arrive just then wait for a timer started as your focus arrived (`SETTLE_MS`).
+  Windows delivers a timer only when no other message waits, so its firing says the arrival was dealt with,
+  and the first row can't be read for it. Rows that come later wait for nothing.
+- **You were in the list all along** (Enter on a chat in Express, Ctrl+4 from its list): nothing arrives, so
+  nothing waits; one report, on the row landed on.
+- **On Linux, in the list as its rows come**: GTK reports its cursor on a row's accessible, made only when
+  something asks for that row. Nothing has for rows this new, so Orca heard only that the selection changed
+  and read nothing. The row is asked for, then the cursor put on it (`gtk_a11y.report_row`): one report.
+
+A load over 0.4 seconds is announced, "Loading messages…", once, if you're waiting to be taken there or are
+in the list and haven't just read it there; never for a chat already read. Opening another chat drops rows
+that were waiting, and its own read starts at once.
+
+It's the list control's busy state: `set_busy`, `focus_when_ready` for the app's moves, `focus` for yours,
+and any `update` ends it. The messages list isn't on the control yet, so the window uses the same `Arrival`
+for it, and that goes when it moves (row 23).
+
+Rows written while you're elsewhere are unheard there too, focus and selection both; the selection event
+comes with the control.
 
 What the big three will need that isn't there yet, each added with its list and its tests:
 
@@ -732,8 +899,8 @@ Quiet dialog lists come first, the big three last; the order within each group i
 | 21 | Sound gallery (`SoundGalleryDialog`) | Static | |
 | 22 | Attachments (`main_frame.attach_list`) | In the main window, but quiet; Delete removes one: your row goes | |
 | 23 | Express and a chat's messages (`main_frame.chat_list`, `express.py`, `message_rows.py`) | One widget for both, so one pull request: `switch` between them; `Policy(menus=True)`; `MessageRows`' held row, the queued tail and sent rows become rows and descriptions; "Loading messages..." becomes `set_busy`; the name becomes the label and the chat's state the description (#372, P2); Express's own order and re-sorts (#853) as `update`s; held rows while working | #803, #858, #807, #854, #856, #857 (Ctrl+4 into Express, Express Columns' OK), #863, #911, #800 (with 24) |
-| 24 | The session list (`main_frame.session_list`) | `Policy(menus=True)` replaces #869's menu hold and #826's capture; clock ticks are quiet changes; `_leave_list` becomes "your row goes"; Clear Filter and a hidden chat brought back as `update`s; Remote Control's change written once | #800 (closed by this, the last), #857 (three reads at start, Ctrl+4 back), #495, #920 |
-| 25 | Remove the old helpers | `set_row_text`, `delete_rows`, `select_row`, `set_rows`, `ListAccessible` and the list helpers in `a11y.py` that nothing uses any more | |
+| 24 | The session list (`main_frame.session_list`), #954 | `Policy(menus=True)` replaces #869's menu hold and #826's capture; clock ticks are quiet changes; `_leave_list` becomes "your row goes"; Clear Filter and a hidden chat brought back as `update`s; Remote Control's change written once | #800 (closed by this, the last), #857 (three reads at start, Ctrl+4 back), #495, #920 |
+| 25 | Remove the old helpers | `set_row_text`, `delete_rows`, `select_row`, `set_rows`, `ListAccessible`, `announce_list_emptied` and the list helpers in `a11y.py` that nothing uses any more | |
 
 Issues in 0.6.8's read-twice set that a list move won't settle by itself, and where they go:
 
@@ -801,7 +968,8 @@ The prototype's measuring tools (`measure.py`, `orca_run.py`, `native.ps1`) stay
    last given, so NVDA's say-line can be right while the row on screen still shows the held text.
    That's a name that differs from the text shown, for as long as the row is held (#799 asked for
    them to match). Keep it, or keep them always equal (say-line old under NVDA too)?
-5. **Rows coming or going above yours.** Rows as objects make removals silent. Today's list box
+5. **Rows coming or going above yours.** Decided for the session list (2026-12-21, #954): a row going
+   reports nothing, as Windows' own list box; a row coming in reports yours once, with the caret on it. As asked: Rows as objects make removals silent. Today's list box
    reports focus once at the row's new place (P5, approved after bld01). Keep P5 where row objects
    can't help (a row inserted above yours still moves Windows' caret)?
 6. **Loading.** "Loading messages…" becomes the list's busy state and description, not a row; NVDA
@@ -811,8 +979,8 @@ The prototype's measuring tools (`measure.py`, `orca_run.py`, `native.ps1`) stay
 7. **A re-sort from a menu reads twice under JAWS (P4), on every backing and Windows' own.** Leave it
    as native, or keep your row where it is on a re-sort (the list moves around you), which avoids
    the second read but isn't how native lists behave?
-8. **Context menus.** Decided after bld03: rows change live under a menu, and a command acts on the
-   chat captured as the menu opened (see Decision).
+8. **Context menus.** Decided (2026-12-21, #954): nothing is read over an open menu, and a command acts
+   on the chat captured as the menu opened ("While a menu is open").
 9. **Narrator and braille.** Not run. Should Narrator be part of acceptance for this (rows as objects
    have no UI Automation runtime id of their own)?
 10. **The migration order.** Decided (2026-12-18): every list in 0.6.8, one pull request per list,

@@ -1,5 +1,5 @@
-"""The chat a menu command acts on, with rows live under menus (the owner's
-decision after the prototype's bld03, dev-notes/list-control.md, #826, #876).
+"""The chat a menu command acts on, whatever becomes of its row meanwhile
+(dev-notes/list-control.md, #826, #876).
 Plain Python, so every case is tested without a window
 (tests/test_list_target.py). ``ui.list_control`` feeds it, for a list whose
 ``Policy`` has ``menus`` on.
@@ -15,15 +15,20 @@ Two questions:
   first still acts on your chat. Arrowing to another row ends it at once (a
   menu can't be open then). A command reads it as it runs, not later.
 - **When is a held row written?** After a real menu (Windows' menu mode, or a
-  context menu): once the menu is over, by the first update after it (the
-  command's own, usually: ``command_running``, then ``wrote``), else when the
-  capture ends. A menu item's shortcut key alone is no real menu and writes
+  context menu): with what waited for the menu, a moment after it's over
+  (``list_control``'s ``_after_menu``, then ``wrote``), else when the capture
+  ends. A menu item's shortcut key alone is no real menu and writes
   nothing.
 
 Where Windows' menu mode can't be read, wx's balanced menu-open and close
 say a menu is open (Linux), with a failsafe for a close that never comes. A
-Mac's menu bar isn't watched at all (it sends menu-open with no close when it
-checks items): there a menu-bar command acts on the row you're on.
+Mac sends menu-open with no close, also when it only checks items for a key:
+there menu-open captures, and AppKit's run loop says whether a menu is still
+open, given as ``menu_mode_on`` (``platform_paths.in_menu_mode``). Nothing there
+says a tick can't come between a menu closing and its command, or between
+menu-open and the menu, so a capture lasts ``grace_s`` more, counted from the
+first tick that finds no menu open and no dialog up: counted from when a menu
+was last seen open, a stall longer than that ended it before its command ran.
 """
 from __future__ import annotations
 
@@ -36,10 +41,14 @@ WX_MENU_MAX_S = 60.0
 
 class CommandTarget:
     """``watch_wx``: count wx's menu-open and close as a menu being open
-    (where Windows' menu mode can't be read)."""
+    (where Windows' menu mode can't be read). ``grace_s``: how long a capture
+    lasts after a tick first finds it over, where a tick could come before the
+    menu's command (a Mac)."""
 
-    def __init__(self, watch_wx: bool, clock: Callable[[], float] = time.monotonic):
+    def __init__(self, watch_wx: bool, clock: Callable[[], float] = time.monotonic,
+                 grace_s: float = 0.0):
         self.watch_wx = watch_wx
+        self.grace_s = grace_s
         self._clock = clock
         self.active = False
         self.key: Hashable = None
@@ -51,6 +60,7 @@ class CommandTarget:
         self._wx = 0
         self._popups = 0
         self._since = 0.0
+        self._over_at: Optional[float] = None  # the first tick to find no menu or dialog up
 
     # -- inputs -------------------------------------------------------------------
 
@@ -62,6 +72,7 @@ class CommandTarget:
     def wx_menu_opened(self, key: Hashable, menu_mode_on: bool) -> None:
         """wx's EVT_MENU_OPEN: a drop-down, or a menu item's shortcut key."""
         self._start(key, menu_mode_on)
+        self._over_at = None
         self._wx += 1
         if menu_mode_on:
             self.real = True  # a drop-down in menu mode: its menu-start event may come late
@@ -98,6 +109,11 @@ class CommandTarget:
         if self.active and key != self.key:
             self._end()
 
+    def finish(self) -> bool:
+        """The command has moved you itself: the capture is over now, whatever
+        is left of its time. True if the held row is still to be written."""
+        return self._end()
+
     def tick(self, menu_mode_on: bool, ready: bool) -> Optional[bool]:
         """The list's timer. ``ready``: no dialog of the command's is up.
         Ends the capture once no menu is open and it's ready; returns True
@@ -115,24 +131,17 @@ class CommandTarget:
             wx_waits = False  # a close that never came
             self._wx = 0
         if menu_mode_on or self._popups or wx_waits or not ready:
+            self._over_at = None
+            return None
+        if self._over_at is None:
+            self._over_at = self._clock()
+        if self._clock() - self._over_at < self.grace_s:
             return None
         return self._end()
 
-    def command_running(self, menu_mode_on: bool) -> bool:
-        """After a real menu, with no menu open now, and the held row not yet
-        written: an update now writes it, once (``wrote``), rather than leave
-        it to the end of the capture, a second report (bld03's step 22). A
-        context menu's command runs inside PopupMenu, with the popup still
-        counted; where menu mode can be read, that it's off is enough."""
-        if not (self.active and (self.real or self._owed)) or self._written or menu_mode_on:
-            return False
-        if self.watch_wx:
-            return not self._popups and not self._wx
-        return True
-
     def wrote(self) -> None:
-        """The held row was written by an update after the menu: later updates
-        hold as usual again, and the capture's end writes nothing."""
+        """The held row was written after the menu: later updates hold as
+        usual again, and the capture's end writes nothing."""
         self._written = True
 
     # -- state ---------------------------------------------------------------------
@@ -163,6 +172,7 @@ class CommandTarget:
     def _end(self) -> bool:
         write = self.active and (self.real or self._owed) and not self._written
         self.active = False
+        self._over_at = None
         self._owed = False
         self.key = None
         self.real = False

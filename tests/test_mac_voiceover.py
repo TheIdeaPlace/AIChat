@@ -336,6 +336,37 @@ def test_voiceover_follows_every_go_to_command_and_f6(active, tmp_path, monkeypa
         ui_probe.close_frame(frame)
 
 
+def test_voiceover_lands_in_the_session_list_on_the_row_asked_for(active, tmp_path, monkeypatch):
+    """The session list on the one list control (#876): back from the
+    messages to the open chat's row (``focus_sessions`` with its key, as
+    Escape from Express and Alt+L do), VoiceOver lands on the list, named by
+    its label, with what the filter shows as its help, never in its name."""
+    env = ui_probe.build_world(tmp_path, monkeypatch.setattr, formatted_view=False)
+    frame = ui_probe.build_frame(env)
+    frame.SetSize(ui_probe.DEFAULT_SIZE)
+    from thechatplace.ui import mac_a11y
+    try:
+        _activate(frame)
+        frame.focus_sessions()
+        frame.on_open_session()
+        assert fake_env.pump(lambda: frame._chat_loaded, timeout=5)
+        open_key = frame._open.key
+        other = next(k for k in frame._list_keys if k != open_key)
+        frame.session_list.SetSelection(frame._list_keys.index(other))
+        frame.focus_messages()
+        fake_env.pump(lambda: False, timeout=0.3)
+        before = mac_a11y.focused_element()
+        frame.focus_sessions(open_key)
+        element = _landed(before and before["id"])
+        assert _problem(element) is None, element
+        assert wx.Window.FindFocus() is frame.session_list
+        assert frame.session_rows.focused_key == open_key
+        assert (mac_a11y.get_help(frame.session_list) or "") == frame.session_list_description
+        assert "Session list" in (element["name"] or ""), element
+    finally:
+        ui_probe.close_frame(frame)
+
+
 def _focus_is(control) -> bool:
     """The focus is on ``control``, or, for a spin control, on the text box
     inside it, a window of its own, where a Mac puts it."""

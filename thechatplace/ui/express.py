@@ -205,10 +205,7 @@ class ExpressView:
 
     def _express_select_row(self, key: Optional[str]):
         """The session list on ``key``'s row, if it has one and isn't there."""
-        if key in self._list_keys:
-            row = self._list_keys.index(key)
-            if self.session_list.GetSelection() != row:
-                self.session_list.SetSelection(row)
+        self._select_session_row(key)
 
     def _express_close(self, show_nothing=False, hide_note=True):
         """Express leaves the messages list: a chat is being opened, or
@@ -222,15 +219,14 @@ class ExpressView:
         self._express_rows = {}
         self._express_steady = {}
         if hide_note:
-            self.express_note_panel.Hide()  # the chat opening lays the window out
+            self._hide_once_left(self.express_note_panel)  # the chat opening lays the window out
         if show_nothing:
             self.SetTitle(self._app_name())
             self._show_no_session()
 
     def _express_back_to_list(self):
         """Escape (or Backspace) in Express: the session list, on its row."""
-        self._express_select_row(EXPRESS_KEY)
-        self.focus_sessions()
+        self.focus_sessions(EXPRESS_KEY)
 
     # -- Go to Express, and back (#824) -----------------------------------------
 
@@ -246,11 +242,11 @@ class ExpressView:
     # the focus first. Everything else (what's hidden, the title, the status
     # bar) comes after (open_express, _express_land).
     #
-    # Going back, the focus is put back once, at once, and never again: the
-    # reply box takes what you type while the messages load. What waits for
-    # the chat to load is only which message is selected (_land_on_load), and
-    # that never touches the focus, so it can't pull you back. Another chat
-    # opened meanwhile drops it.
+    # Going back, the focus is put back once, at once: the reply box takes what
+    # you type while the messages load. Only the messages list waits for the
+    # chat, as any chat opened does (Arrival, #954): from the note, you stay
+    # there until the message to land on is in, and if you've moved or typed
+    # meanwhile the focus isn't taken. Another chat opened drops it.
 
     def go_to_express(self):
         """View, Go to Express: there, or back to where you were."""
@@ -298,9 +294,7 @@ class ExpressView:
 
     def _express_here(self, focus) -> _Place:
         """Where you are, before Express takes the chat's place."""
-        index = self.session_list.GetSelection()
-        place = _Place(focus, self._list_keys[index]
-                       if 0 <= index < len(self._list_keys) else None)
+        place = _Place(focus, self._session_row_key())
         if self._open is not None:
             # A copy: the window changes its own in place.
             place.chat = replace(self._open, hidden=self._open.key in self.hidden)
@@ -363,8 +357,11 @@ class ExpressView:
             if place.control is self.chat_list or not self._express_can_focus(place.control):
                 self._express_back_to_list()
                 return
-            self._express_select_row(place.row)
-            place.control.SetFocus()
+            if place.control is self.session_list:
+                self.focus_sessions(place.row)  # the row read once (#876)
+            else:
+                self._express_select_row(place.row)
+                place.control.SetFocus()
             return
         info = self._express_place_chat(place)
         if info is None:
@@ -413,12 +410,16 @@ class ExpressView:
                 target = self.chat_list
         if target is self.chat_list:
             show_loading()
-        if wx.Window.FindFocus() is not target:
+        if target is self.session_list:
+            self.session_rows.focus()  # on the row chosen above, read once (#876)
+        elif target is self.chat_list:
+            self._chat_arrival.ask()  # once the message is there to land on (#954)
+        elif wx.Window.FindFocus() is not target:
             target.SetFocus()
         if target is not self.chat_list:
             show_loading()
-        # Only now that the focus is off it (see open_express).
-        self.express_note_panel.Hide()
+        # Only once the focus is off it (see open_express).
+        self._hide_once_left(self.express_note_panel)
         self.session_view.Layout()
 
     def _express_can_focus(self, window) -> bool:

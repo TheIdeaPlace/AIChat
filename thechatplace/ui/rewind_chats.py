@@ -153,7 +153,7 @@ class RewindChats:
         self.open_session(own.to_info())
         self.refresh_sessions()
         # Where you'll type: what you said is there to change, or nothing yet.
-        self.reply_text.SetFocus()
+        self._reply_box_instead()
         self.reply_text.SetInsertionPointEnd()
         return own
 
