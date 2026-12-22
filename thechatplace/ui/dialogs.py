@@ -4421,8 +4421,10 @@ class QuestionDialog(wx.Dialog):
         # The question a warning about no answer was about, whose options
         # the next Tab from the Question box goes to (#946).
         self._refused = None
-        # Questions you've been to (focus on a choice or the answer box), by
-        # index: only then does nothing checked go without asking (_on_send).
+        # Questions whose choices you've been to, by index: only then does
+        # nothing checked go without asking (_on_send). Not their answer
+        # box: Tab goes straight there on a Mac whose check boxes don't take
+        # the focus, and so does Shift+Tab from Send Answers.
         self._reached = set()
         outer.Add(wx.StaticText(self, label="&Question:"), 0, wx.LEFT | wx.RIGHT | wx.TOP, 8)
         self.question_text = _read_only_text(
@@ -4497,8 +4499,6 @@ class QuestionDialog(wx.Dialog):
                     other_text.SetMinSize(dip(self, -1, ANSWER_BOX_HEIGHT))
                     self._answer_boxes.append(other_text)
                 other_text._preserve_answer = provider == "Codex"
-                other_text._hub_question = number - 1
-                other_text.Bind(wx.EVT_SET_FOCUS, self._on_reached)
                 set_accessible_name(other_text, f"{header}: your own answer")
                 box.Add(other_text, 0, wx.EXPAND | wx.ALL, 4)
                 other_text.Bind(wx.EVT_TEXT, lambda e, o=other: o.SetValue(True)
@@ -4647,12 +4647,9 @@ class QuestionDialog(wx.Dialog):
         self.question_text.SetFocus()
         self._reached.clear()  # only what you go to yourself counts
 
-    def _on_reached(self, event):
+    def _on_option_focus(self, event):
         event.Skip()
         self._reached.add(event.GetEventObject()._hub_question)
-
-    def _on_option_focus(self, event):
-        self._on_reached(event)
         self._show_preview(event.GetEventObject())
 
     def _show_preview(self, control):

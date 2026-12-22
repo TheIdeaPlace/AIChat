@@ -7656,7 +7656,7 @@ def test_check_boxes_left_unchecked_are_an_answer(frame, monkeypatch):
         dialog.Destroy()
 
 
-@pytest.mark.parametrize("where", ["check box", "Other", "answer box"])
+@pytest.mark.parametrize("where", ["check box", "Other"])
 def test_a_check_box_question_you_went_to_goes_with_nothing_checked(frame, monkeypatch, where):
     """Once you've been to a question of check boxes, leaving them all
     unchecked is sent without asking (#943). One you never got to is asked
@@ -7670,11 +7670,17 @@ def test_a_check_box_question_you_went_to_goes_with_nothing_checked(frame, monke
     dialog = QuestionDialog(frame, "Probe", asks)
     try:
         dialog._reached.clear()
-        (_k, controls, text), _second = dialog._controls
-        window = {"check box": controls[0], "Other": controls[-1], "answer box": text}[where]
+        (_k, controls, _text), (_k2, _controls2, text2) = dialog._controls
+        window = controls[0] if where == "check box" else controls[-1]
         event = wx.FocusEvent(wx.wxEVT_SET_FOCUS, window.GetId())
         event.SetEventObject(window)
         window.GetEventHandler().ProcessEvent(event)
+        # The second question's answer box alone doesn't count: its check
+        # boxes were never heard.
+        event = wx.FocusEvent(wx.wxEVT_SET_FOCUS, text2.GetId())
+        event.SetEventObject(text2)
+        text2.GetEventHandler().ProcessEvent(event)
+        assert dialog._reached == {0}
         send = _send_presser(dialog, monkeypatch)
         sent, warning, _focus = send()
         assert not sent and warning.startswith("Nothing is checked for: And?")
