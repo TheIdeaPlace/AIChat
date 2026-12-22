@@ -560,8 +560,8 @@ STEPS = [
     # description is, through ATK and for the Answer dialog.
     Step("Ctrl+Enter sends the answer", ["ctrl+Return"], expect=["Messages in Visual probe"],
          refuse=["needs you"], expect_dbus=["Answer sent"]),
-    # A question of check boxes may be sent with none checked (#943): Send
-    # Answers closes the dialog rather than asking for a choice.
+    # A question of check boxes may be sent with none checked (#943): once
+    # you've been to them, Send Answers closes the dialog.
     Step("Claude asks which checks", [], trigger="question-checks", expect=["needs you"]),
     # The Question box is read from its first line: what Claude wrote.
     Step("answer the check boxes", ["ctrl+shift+a"], expect=["Question", "Before the release"]),
@@ -569,7 +569,20 @@ STEPS = [
     Step("Tab to the first check box", ["Tab"], expect=["check box"],
          expect_nvda=["Lint", "check box"]),
     Step("Send Answers with none checked", ["alt+s"], expect=["Messages in Visual probe"],
-         refuse=["Choose an answer"], expect_dbus=["Answer sent"]),
+         refuse=["Choose an answer", "Nothing is checked"], expect_dbus=["Answer sent"]),
+    # Sent before you've been to the check boxes, it asks first: one Enter in
+    # the Question box used to answer them unread. OK goes back to the
+    # question, and Send Answers again sends it.
+    Step("Claude asks which checks again", [], trigger="question-checks", expect=["needs you"]),
+    Step("answer the check boxes again", ["ctrl+shift+a"], expect=["Question", "Before the release"]),
+    Step("Send Answers before the check boxes", ["alt+s"], trigger="real-boxes",
+         after_trigger=True, expect=["Nothing is checked for: Which checks should run first?"],
+         refuse=["Messages in Visual probe"]),
+    Step("OK goes back to the check boxes' question", ["Return"],
+         expect=["Question", "Which checks should run first?"], refuse=["check box"]),
+    Step("Send Answers again with none checked", ["alt+s"], trigger="stand-in-boxes",
+         after_trigger=True, expect=["Messages in Visual probe"],
+         refuse=["Nothing is checked"], expect_dbus=["Answer sent"]),
     # Claude's plan: Answer opens on the Plan box, and Enter there presses
     # Keep Planning, the default button, even after a round of the buttons
     # (Shift+Tab to Answer Later and back), as in Windows' own dialogs
