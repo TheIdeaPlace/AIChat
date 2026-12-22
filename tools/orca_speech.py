@@ -1093,13 +1093,16 @@ STEPS = [
     Step("Escape, the session list, the turn over", ["Escape"],
          expect=["Session list", "Visual probe", "idle"], once=["Visual probe"]),
     Step("Express, to manage the idle chats", ["ctrl+4"], trigger="real-boxes",
-         after_trigger=True, expect=["Fix the flaky upload test"]),
+         after_trigger=True, expect=["Fix the flaky upload test"], doubles_ok="#938"),
     Step("Down to the idle Chat Place chat", ["Down"], expect=["Visual probe"]),
     Step("Applications key on an Express chat", ["Menu"], expect=["menu"]),
+    # NVDA says only the list's name after a menu closes over it (#800), as in
+    # the messages list; that you're still on the chat, the next step shows.
     Step("Escape returns to the same Express chat", ["Escape"], expect=["Visual probe"],
-         once=["Visual probe"]),
+         refuse=["Fix the flaky upload test"], expect_nvda=["Messages in Express"]),
     Step("Shift+Delete asks about that chat", ["shift+Delete"],
-         expect=["Delete Session Permanently", "No"]),
+         expect=["permanently?", "No push button"],  # GTK's box says no title
+         expect_nvda=["Delete Session Permanently", "permanently?", "No", "button"]),
     Step("Enter keeps that chat in Express", ["Return"], expect=["Visual probe"]),
     Step("Home to the desktop chat to hide", ["Home"], expect=["Fix the flaky upload test"]),
     Step("Delete hides it and selects its neighbour", ["Delete"], expect=["Visual probe"],
