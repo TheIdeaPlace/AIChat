@@ -359,6 +359,52 @@ def test_the_session_list_waits_for_a_menu_and_its_command_keeps_your_chat(
     assert frame._selected_session().key == frame.session_rows.focused_key != quiet
 
 
+def test_a_re_sort_under_a_menu_is_kept_once_it_closes(frame, env, monkeypatch):
+    """F5's re-sort while a context menu is open (#954's walk): a chat that
+    sorts above yours comes in above it once the menu is over, though a
+    refresh that keeps the order came after it, under the menu as well."""
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
+    monkeypatch.setattr(frame, "IsActive", lambda: True)
+    select(frame, "Quiet one")
+    rows = frame.session_rows
+    quiet = rows.focused_key
+
+    def choose(_menu, _position):
+        add_desktop(env, "local_c", "cli-c", "Newcomer",
+                    postTurnSummary={"status_category": "blocked"})
+        frame.refresh_sessions(resort=True)
+        settle(frame)
+        frame.refresh_sessions()  # the list's timer: keeps the order
+        settle(frame)
+        return wx.ID_NONE
+    monkeypatch.setattr(frame.session_list, "GetPopupMenuSelectionFromUser", choose)
+    frame._on_session_menu()
+    rows._after_menu_now(left_window=True)  # Windows: a moment after the menu
+    rows.target.grace_s = 0.0  # a Mac's
+    rows._tick(None)
+    shown = [r.key for r in rows.shown_rows()]
+    newcomer = next(s.key for s in frame._snapshot.sessions if s.title == "Newcomer")
+    assert shown.index(newcomer) < shown.index(quiet) and rows.focused_key == quiet
+    frame.refresh_sessions()  # and later refreshes keep it there
+    settle(frame)
+    shown = [r.key for r in rows.shown_rows()]
+    assert shown.index(newcomer) < shown.index(quiet)
+
+
+def test_a_draft_put_back_leaves_the_caret_after_it(frame, env):
+    """#954's walk: what you type next goes after the draft, not before it."""
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    frame.reply_text.SetValue("draft1")
+    select(frame, "Quiet one")
+    frame.on_open_session()
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    assert frame.reply_text.GetValue() == "draft1"
+    frame.reply_text.WriteText("draft2")   # typed: in at the caret
+    assert frame.reply_text.GetValue() == "draft1draft2"
+
+
 def test_a_right_click_just_after_a_menu_acts_on_the_row_clicked(frame, env, monkeypatch):
     """Escape from one row's context menu, then right-click another within
     a moment (#954): the list was still as it was before the first menu,

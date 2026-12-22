@@ -1367,9 +1367,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
     @property
     def _list_keys(self) -> List[str]:
         """The session list's keys, in its order (Express's row first when
-        it's on): the list control's rows (#876)."""
+        it's on): the list control's rows (#876), as last given. While a menu
+        holds them they aren't shown yet, and a refresh that keeps the order
+        keeps theirs: built from the rows shown, it undid a re-sort made
+        under the menu (F5's, #954's walk)."""
         rows = getattr(self, "session_rows", None)
-        return [row.key for row in rows.shown_rows()] if rows is not None else []
+        return [row.key for row in rows.rows()] if rows is not None else []
 
     def _session_row_key(self) -> Optional[str]:
         """The key of the session list's row you're on: Windows' caret, which
@@ -2201,6 +2204,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self.reply_text.SetValue(self._drafts.get(info.cli_session_id, "")
                                  if info.is_own and info.provider == "claude" else
                                  self._codex_drafts.get(info.key, "") if self._can_edit(info) else "")
+        # After the draft: SetValue leaves the caret at the start on Windows,
+        # and what you typed next went in front of it (#954's walk).
+        self.reply_text.SetInsertionPointEnd()
         self._open_generation += 1
         self._reader = None
         self._chat_messages = []
@@ -4455,9 +4461,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             # takes focus, so do both first, or the menu and its command
             # would mean the loaded session or the old highlight.
             row = self.session_list.HitTest(self.session_list.ScreenToClient(position))
-            if not 0 <= row < len(self._list_keys):
+            shown = [r.key for r in self.session_rows.shown_rows()]  # what's clicked
+            if not 0 <= row < len(shown):
                 return
-            self.session_rows.focus_on(self._list_keys[row])
+            self.session_rows.focus_on(shown[row])
         else:
             self.session_rows.focus()
         menu, actions = self._session_menu()
