@@ -6,6 +6,9 @@ from dataclasses import dataclass
 from ..usage import when
 from .codex_rpc import CodexRpcError
 
+#: Where Usage and Spending keeps the latest report (usage_figures).
+SAVED_REPORT = 'codex'
+
 
 def _window(window, now):
     if not isinstance(window, dict):
@@ -58,7 +61,16 @@ def _read_report(connection):
     if (not isinstance(account.get('account'), dict) or account['account'].get('type') != 'chatgpt'
             or account.get('requiresOpenaiAuth') is not True):
         raise CodexRpcError('Codex usage requires ChatGPT sign-in')
-    return connection.request('account/rateLimits/read', {})
+    report = connection.request('account/rateLimits/read', {})
+    # Kept for Usage and Spending (Ctrl+Shift+4), which shows it with its age
+    # once no Codex chat is loaded; only a report that reads cleanly.
+    try:
+        usage_lines(report)
+    except CodexRpcError:
+        return report
+    from .usage_figures import save_report
+    save_report(SAVED_REPORT, report)
+    return report
 
 
 def read_usage(connection, *, now=None):

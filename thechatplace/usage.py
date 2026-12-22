@@ -95,6 +95,12 @@ def _windows(info: dict):
     return found
 
 
+def limit_windows(info: dict):
+    """(name, utilization 0-1, resets epoch or 0) for each window reported,
+    for Usage and Spending."""
+    return _windows(info)
+
+
 #: The window only Fable turns report (#722): Fable's weekly allowance.
 FABLE_WINDOW = "seven_day_overage_included"
 

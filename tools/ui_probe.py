@@ -311,6 +311,12 @@ def _label(control) -> str:
         return ""
 
 
+def widest_row(listbox) -> int:
+    """The width a list box needs inside its frame to show every row whole."""
+    from thechatplace.ui.a11y import widest_row as widest
+    return widest(listbox)
+
+
 def describe(window: wx.TopLevelWindow) -> dict:
     """Every shown control under ``window``: class, name, label, rectangle
     (in the window's client coordinates), best size, and what looks wrong.
@@ -346,6 +352,14 @@ def describe(window: wx.TopLevelWindow) -> dict:
             if isinstance(child, wx.ListBox):
                 entry["items"] = [child.GetString(i) for i in range(min(child.GetCount(), 12))]
                 entry["selection"] = child.GetSelection()
+                # Lists whose rows are meant to be read whole on screen (most
+                # lists are content, wider than any window, and are left be).
+                # Measured row by row: wx's best size for a list box doesn't
+                # always go by its rows.
+                if getattr(child, "rows_must_fit", False) and \
+                        widest_row(child) > child.GetClientSize().width:
+                    entry["problems"].append("row cut off: the list is narrower than its "
+                                             "longest row")
             elif isinstance(child, wx.TextCtrl):
                 entry["value"] = child.GetValue()[:400]
             elif isinstance(child, wx.Choice):
@@ -2469,6 +2483,57 @@ def d_usage(frame, env):
     return frame.on_usage
 
 
+def _usage_spending_data(env):
+    """Made-up figures for every built-in provider: a Claude report from two
+    hours ago, Claude API spending with a starting balance, and Codex and
+    Copilot reports from their last read."""
+    import datetime
+    from thechatplace import spend_ledger
+    from thechatplace.providers import usage_figures, usage_sources
+    now = time.time()
+    # Fixed reset times, far enough ahead to be named by date, and ages
+    # relative to now, so every picture says the same.
+    resets = time.mktime((2030, 3, 1, 9, 0, 0, 0, 0, -1))
+    usage_sources.save_claude_report({"status": "allowed", "unifiedWindows": {
+        "five_hour": {"utilization": 0.12, "resetsAt": resets},
+        "seven_day": {"utilization": 0.85, "resetsAt": resets + 86400}}}, now=now - 7200)
+    ledger = spend_ledger.default_ledger("claude")
+    done = ledger.reserve("own-1")
+    ledger.settle(done, 31.40)
+    ledger.close(done, complete=True)
+    usage_figures.set_starting_balance("claude-api", usage_figures.Balance(
+        50.0, datetime.date(2026, 12, 1)))
+    usage_figures.save_report("codex", {"rateLimitsByLimitId": {"codex": {
+        "limitName": "Codex", "primary": {"usedPercent": 40, "windowDurationMins": 300,
+                                          "resetsAt": int(resets)}}}}, now - 600)
+    usage_figures.save_report("copilot", {"premium_interactions": {
+        "usedRequests": 186, "entitlementRequests": 300}}, now - 3 * 3600)
+
+
+def d_usage_spending(frame, env):
+    """Tools, Usage and Spending (Ctrl+Shift+4) with every built-in
+    provider's figures, read synchronously so the picture has them."""
+    from thechatplace.providers import usage_figures
+    from thechatplace.ui.usage_spending_dialog import UsageSpendingDialog
+    _usage_spending_data(env)
+    groups = usage_figures.gather()
+
+    def show():
+        dialog = UsageSpendingDialog(frame, frame._copy_usage_spending, frame._feedback,
+                                     gather=lambda: groups)
+        dialog._loaded(dialog._request, groups)
+        return frame._modal(dialog)
+    return show
+
+
+def d_starting_balance(frame, env):
+    """Set Starting Balance, on the Claude API's saved balance."""
+    from thechatplace.providers import usage_figures
+    from thechatplace.ui.usage_spending_dialog import StartingBalanceDialog
+    _usage_spending_data(env)
+    return lambda: frame._modal(StartingBalanceDialog(frame, usage_figures.balance_sources()))
+
+
 def d_usage_breakdown(frame, env):
     """Usage and Context with what fills the context (#468), as Claude Code
     answered get_context_usage at the end of the latest turn."""
@@ -3045,6 +3110,10 @@ SURFACES = {
     "lists-codex-owned-no-tasks": ("dialog", d_lists_codex_owned_no_tasks, "Tools, Tasks: owned Codex chat with no tasks"),
     "properties-codex-tasks": ("dialog", d_properties_codex_tasks, "Codex Properties with live task progress"),
     "usage": ("dialog", d_usage, "Tools, Usage and Context"),
+    "usage-spending": ("dialog", d_usage_spending,
+                       "Tools, Usage and Spending with every provider's figures"),
+    "starting-balance": ("dialog", d_starting_balance,
+                         "Usage and Spending, Set Starting Balance"),
     "usage-breakdown": ("dialog", d_usage_breakdown,
                         "Usage and Context with what fills a Claude chat's context"),
     "stop-background-task": ("dialog", d_stop_background_task,
@@ -3221,6 +3290,8 @@ DIALOG_CLASSES = {
     "lists-codex-approvals": "ListsDialog",
     "properties-codex-tasks": "PropertiesDialog",
     "usage": "UsageDialog",
+    "usage-spending": "UsageSpendingDialog",
+    "starting-balance": "StartingBalanceDialog",
     "usage-breakdown": "UsageDialog",
     "stop-background-task": "SingleChoiceDialog",
     "usage-codex": "UsageDialog",

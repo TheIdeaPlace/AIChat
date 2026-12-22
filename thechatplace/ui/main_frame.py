@@ -59,7 +59,7 @@ from ..codeblocks import find_code_blocks
 from .. import (__version__, about_you, announce, attachments, backup, build_info, bugreport,
                codex_signin, copilot_signin, signin, export, hub, links,
                platform_paths, properties, relay, usage, workplaces)
-from ..commands import (MENU_BAR, Menu, command as find_command, menu_label,
+from ..commands import (MENU_BAR, Menu, command as find_command, default_key, menu_label,
                         menu_path as find_command_path, with_key)
 from ..keymap import KeyMap, customizable, spoken as spoken_key
 from ..claude_cli import (DEFAULT_PERMISSION_MODE, EFFORT_NOTE, EFFORTS, FILE_EDIT_TOOLS, MODELS,
@@ -813,7 +813,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         """A context menu's label for a menu-bar command, with the key in
         effect (#635): its own access key, the same key as the menu bar."""
         entry = find_command(command_id)
-        return with_key(label, self.keymap.key(command_id), default=entry.key,
+        return with_key(label, self.keymap.key(command_id), default=default_key(entry),
                         not_on_mac=entry.not_on_mac)
 
     def _run_command(self, command_id):
@@ -834,7 +834,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         to yours (as said), or "" if you took its key, with where the
         command is."""
         set_your_keys({
-            self.keymap.default(c): (spoken_key(self.keymap.key(c), 'win32'),
+            self.keymap.written(c): (spoken_key(self.keymap.key(c), 'win32'),
                                      find_command_path(c))
             for c, _ in self.keymap.items()
             if self.keymap.default(c) and self.keymap.changed(c)})
@@ -943,6 +943,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             "stop_background_task": lambda e: self.on_stop_background_task(),
             "turn_status": self.on_turn_status,
             "usage_and_context": lambda e: self.on_usage(),
+            "usage_and_spending": lambda e: self.on_usage_and_spending(),
             "changed_files": lambda e: self.on_changes(),
             "repeat_last_announcement": lambda e: self._say(self._last_announcement, force=True,
                                                             resay=False),
@@ -2696,6 +2697,27 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             model = turn_model() if callable(turn_model) else getattr(runner, "chosen", "")
         if overage_paused(model):
             self._fable_limits = info
+        # Kept for Usage and Spending, so it outlives a restart: a small file,
+        # replaced atomically, and never a reason to stop (it doesn't raise).
+        # Never from a chat on API credits: whatever such a turn reports isn't
+        # the plan's limits, and mustn't be shown as them.
+        own = self.store.get(session_id, provider="claude") if session_id else None
+        if getattr(runner, "billing", "") == "api" or getattr(own, "billing", "") == "api":
+            return
+        from ..providers.usage_sources import save_claude_report
+        save_claude_report(info, bool(overage_paused(model)))
+
+    def on_usage_and_spending(self):
+        """Tools, Usage and Spending (Ctrl+Shift+4; Cmd+Option+4 on a Mac):
+        every provider's figures in one list, whichever chat is loaded."""
+        from .usage_spending_dialog import UsageSpendingDialog
+        self._modal(UsageSpendingDialog(self, self._copy_usage_spending, self._feedback))
+
+    def _copy_usage_spending(self, text: str, one_line: bool):
+        if self._copy_text(text):
+            self._feedback("Copied the line." if one_line else "Copied usage and spending.")
+        else:
+            self._feedback("Couldn't open the clipboard.")
 
     def _overage_now(self) -> bool:
         """Whether the latest report from a Fable turn says turns are charged
@@ -11204,6 +11226,30 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._no_reply_box_held = None
         event.Skip()
 
+    #: What Shift makes of each digit key on a US keyboard.
+    _SHIFTED_DIGITS = dict(zip(map(ord, ")!@#$%^&*("), "0123456789"))
+
+    def _shifted_digit_command(self, event: wx.KeyEvent, key: int) -> bool:
+        """Ctrl+Shift with a digit (Usage and Spending's Ctrl+Shift+4) on
+        Linux. GTK's accelerator compares what Shift makes of the key ("$"),
+        so the menu's Ctrl+Shift+4 never matched, and the "$" was typed into
+        the reply box instead (found by tools/orca_speech.py). Windows and a
+        Mac match the accelerator themselves. Keyboards that put other
+        characters on the digits' shifted keys aren't covered."""
+        if not (gtk_a11y.IS_LINUX and event.ControlDown() and event.ShiftDown()
+                and not event.AltDown()):
+            return False
+        # wxGTK usually reports a key down by the unshifted key ("4"), and
+        # GTK's own accelerator then misses it because Shift made it "$";
+        # some setups report the "$" itself. Either way it's the digit.
+        digit = chr(key) if ord("0") <= key <= ord("9") else self._SHIFTED_DIGITS.get(key)
+        # Joined, not written out: the key as the keymap names it, never said.
+        command_id = self.keymap.command_for("+".join(("Ctrl", "Shift", digit))) if digit else None
+        if not command_id:
+            return False
+        self._run_command(command_id)
+        return True
+
     def _on_char_hook(self, event: wx.KeyEvent):
         """A key anywhere in the window. A command it runs in the session list
         acts on the row you're on: no menu is involved, whatever chat one
@@ -11233,6 +11279,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # the menu's accelerator; a Mac's menu bar takes it before this.
         if (self.keymap.command_for(event_key(event)) == "go_to_express"
                 and self._express_key_held(event)):
+            return
+        if self._shifted_digit_command(event, key):
             return
         # Before anything else, and without taking the key: it goes on as usual.
         self._list_end_cue(event, key, focus)

@@ -265,6 +265,9 @@ class Totals:
     unpriced_missing: set = field(default_factory=set)
     unpriced_missing_all_time: set = field(default_factory=set)
     unpriced_releasable: float = 0.0
+    #: Settled spending from ``_replay``'s ``since`` on, across Resets
+    #: (Usage and Spending's starting balance).
+    since_start: float = 0.0
     priced_unknown_chats: set = field(default_factory=set)
 
     @property
@@ -760,8 +763,11 @@ class SpendLedger:
 
     # -- reading ----------------------------------------------------------------
 
-    def _replay(self, now: Optional[float] = None):
-        """(Totals, open reservations by id), read from the file."""
+    def _replay(self, now: Optional[float] = None, since: Optional[float] = None):
+        """(Totals, open reservations by id), read from the file. ``since``
+        (epoch seconds): also total settled spending from then on, across
+        Resets, in ``Totals.since_start``, each correction dated by the
+        spending it takes back, as today's and the last 7 days' are."""
         now = self._clock() if now is None else now
         limits, problem = self._read_limits()
         totals = Totals(limits=limits, problem=problem)
@@ -853,17 +859,20 @@ class SpendLedger:
                     settled_counted[rid] = settled_counted.get(rid, 0) + counted
                     today_cost = cost if record['at'] >= midnight else 0
                     week_cost = cost if record['at'] >= week_start else 0
+                    since_cost = cost if since is not None and record['at'] >= since else 0
                     dated = settlement_dates.setdefault(rid, [])
                     if cost >= 0:
                         dated.append([cost, record['at']])
                     else:
-                        left, today_cost, week_cost = -cost, 0, 0
+                        left, today_cost, week_cost, since_cost = -cost, 0, 0, 0
                         for batch in reversed(dated):
                             taken = min(left, batch[0])
                             if batch[1] >= midnight:
                                 today_cost -= taken
                             if batch[1] >= week_start:
                                 week_cost -= taken
+                            if since is not None and batch[1] >= since:
+                                since_cost -= taken
                             batch[0] -= taken
                             left -= taken
                             if left <= .0000001:
@@ -872,6 +881,8 @@ class SpendLedger:
                                   _today_cost=today_cost, _week_cost=week_cost)
                 self._replay_line(record, reservations, totals, renamed, chat_of,
                                   midnight, week_start)
+                if record['type'] in ('settle', 'correction'):
+                    totals.since_start += since_cost
             except Exception:  # noqa: BLE001 - a line can only ever be damage (#663)
                 damage = damage or f"line {number}"
         # Settlements before a reset still count in today and the last 7
@@ -1010,6 +1021,19 @@ class SpendLedger:
     def totals(self, now: Optional[float] = None) -> Totals:
         with _LOCK:
             return self._replay(now)[0]
+
+    def spent_since(self, start: float) -> Optional[float]:
+        """Settled spending from ``start`` (epoch seconds) on, across Resets,
+        each correction dated by the spending it takes back: what a starting
+        balance in Usage and Spending is measured against. From the same
+        replay as the totals, so damage counts as it does there: None while
+        the record needs attention (until Reset puts damage behind you), so
+        no estimate is made from part of it."""
+        with _LOCK:
+            totals = self._replay(since=start)[0]
+        if totals.problem or not math.isfinite(totals.since_start):
+            return None
+        return max(0.0, totals.since_start)
 
     def chat_cost(self, chat_id):
         """Recorded amount, retained hold, and whether any cost is unresolved."""

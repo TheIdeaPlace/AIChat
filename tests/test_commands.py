@@ -179,6 +179,8 @@ GOLDEN = [
     ('Tools', 'Suba&gents...'),
     ('Tools', 'Change&d Files...\tCtrl+Shift+D'),
     ('Tools', '&Usage and Context...\tCtrl+Shift+U'),
+    # Cmd+Shift+4 takes a screenshot on a Mac: Cmd+Option+4 there.
+    ('Tools', 'Usag&e and Spending...\tCtrl+Shift+4', 'Usag&e and Spending...\tCtrl+Alt+4'),
     ('Tools', '---'),
     ('Tools', 'What AI Knows &About You...\tCtrl+Shift+K'),
     ('Tools', '&Connected Tools (MCP)...'),

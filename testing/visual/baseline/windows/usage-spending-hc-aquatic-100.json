@@ -1,0 +1,149 @@
+{
+ "title": "Usage and Spending",
+ "class": "UsageSpendingDialog",
+ "size": [
+  871,
+  420
+ ],
+ "client": [
+  855,
+  381
+ ],
+ "dpi": [
+  96,
+  96
+ ],
+ "content_scale": 1.0,
+ "controls": [
+  {
+   "class": "StaticText",
+   "name": "staticText",
+   "label": "&Usage and spending:",
+   "rect": [
+    8,
+    8,
+    111,
+    16
+   ],
+   "best": [
+    111,
+    16
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "ListBox",
+   "name": "Usage and spending",
+   "label": "",
+   "rect": [
+    10,
+    26,
+    839,
+    318
+   ],
+   "best": [
+    852,
+    154
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": [],
+   "items": [
+    "Claude plan",
+    "5-hour limit: 12% used, resets on 1 March at 9:00 AM. From your last Claude turn, 2 hours ago.",
+    "Weekly limit: 85% used, resets on 2 March at 9:00 AM. From your last Claude turn, 2 hours ago.",
+    "Claude API credits",
+    "Spent today: $31.40. Recorded by The Chat Place.",
+    "Spent in the last 7 days: $31.40. Recorded by The Chat Place.",
+    "Spent since the total was reset: $31.40. Recorded by The Chat Place.",
+    "Left of your $20.00 limit: nothing. Recorded by The Chat Place.",
+    "Starting balance: About $18.60 left of $50.00, from spending recorded in The Chat Place since December 1. Spending outside The Chat Place isn't counted.",
+    "Codex plan",
+    "Codex 5-hour limit: 40% used, 60% remaining, resets on 1 March at 9:00 AM. From the last Codex usage read, 10 minutes ago.",
+    "GitHub Copilot"
+   ],
+   "selection": 0
+  },
+  {
+   "class": "Button",
+   "name": "button",
+   "label": "Check &Claude now",
+   "rect": [
+    425,
+    350,
+    120,
+    23
+   ],
+   "best": [
+    120,
+    23
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "Button",
+   "name": "button",
+   "label": "Set Starting &Balance...",
+   "rect": [
+    551,
+    350,
+    134,
+    23
+   ],
+   "best": [
+    134,
+    23
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "Button",
+   "name": "button",
+   "label": "&Refresh",
+   "rect": [
+    691,
+    350,
+    75,
+    23
+   ],
+   "best": [
+    75,
+    23
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "Button",
+   "name": "button",
+   "label": "C&lose",
+   "rect": [
+    772,
+    350,
+    75,
+    23
+   ],
+   "best": [
+    75,
+    23
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  }
+ ],
+ "capture": "PrintWindow"
+}
