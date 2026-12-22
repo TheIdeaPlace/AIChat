@@ -887,6 +887,15 @@ class AccessibleList:
             self._place_due.Stop()
         self._place_due = wx.CallLater(MENU_END_REPORT_MS, self._after_menu)
 
+    def menu_wait_over(self) -> None:
+        """Another menu is opening, or a row is being chosen for one (a
+        right-click): what waits for the last menu is written now, so the
+        rows, and the row the new menu captures, are as they are, not as they
+        were before the last menu (#954's review of 74641e76)."""
+        if self._place_due is not None and self._live() and not self._menu_is_open():
+            self._place_due.Stop()
+            self._after_menu()
+
     def _after_menu_now(self, left_window: bool = False) -> None:
         """The focus has left the list (a command's dialog) or its window:
         nothing waits for a screen reader here now."""
@@ -976,6 +985,7 @@ class AccessibleList:
         """A context menu over the list. A command chosen from it runs inside
         PopupMenu, and acts on ``command_key``: the row you were on as it
         opened, under ``Policy.menus``."""
+        self.menu_wait_over()
         if self.policy.menus:
             self.target.popup(True, self.focused_key, platform_paths.in_menu_mode())
             self._start_ticking()
@@ -996,6 +1006,7 @@ class AccessibleList:
         or wx.ID_NONE. Under ``Policy.menus`` the row you're on as it opens
         stays ``command_key`` while the caller runs the command (#826): the
         capture ends at the list's next timer tick, which comes after it."""
+        self.menu_wait_over()
         if self.policy.menus:
             self.target.popup(True, self.focused_key, platform_paths.in_menu_mode())
             self._start_ticking()

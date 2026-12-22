@@ -359,6 +359,38 @@ def test_the_session_list_waits_for_a_menu_and_its_command_keeps_your_chat(
     assert frame._selected_session().key == frame.session_rows.focused_key != quiet
 
 
+def test_a_right_click_just_after_a_menu_acts_on_the_row_clicked(frame, env, monkeypatch):
+    """Escape from one row's context menu, then right-click another within
+    a moment (#954): the list was still as it was before the first menu,
+    waiting, and the new menu captured the row you'd been on."""
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
+    monkeypatch.setattr(frame, "IsActive", lambda: True)
+    select(frame, "Quiet one")
+    rows = frame.session_rows
+    quiet = rows.focused_key
+
+    def escape(_menu, _position):
+        return wx.ID_NONE
+    monkeypatch.setattr(frame.session_list, "GetPopupMenuSelectionFromUser", escape)
+    frame._on_session_menu()
+    held = rows._place_due is not None
+    clicked = next(k for k in frame._list_keys if k != quiet)
+    monkeypatch.setattr(frame.session_list, "HitTest",
+                        lambda _point: frame._list_keys.index(clicked))
+    seen = []
+
+    def chosen(_menu, _position):
+        seen.append((rows.command_key(), frame._session_command_key()))
+        return wx.ID_NONE
+    monkeypatch.setattr(frame.session_list, "GetPopupMenuSelectionFromUser", chosen)
+    event = wx.ContextMenuEvent(wx.wxEVT_CONTEXT_MENU, frame.session_list.GetId(),
+                                frame.session_list.ClientToScreen(wx.Point(5, 5)))
+    frame._on_session_menu(event)
+    assert seen == [(clicked, clicked)]
+    if wx.Platform == "__WXMSW__":
+        assert held  # the case: the first menu's write was still to come
+
+
 @pytest.mark.parametrize("change", ["moves", "goes"])
 @pytest.mark.parametrize("menu", ["context", "menu bar"])
 def test_hide_from_a_menu_hides_the_chat_it_was_opened_on(frame, env, monkeypatch, menu, change):

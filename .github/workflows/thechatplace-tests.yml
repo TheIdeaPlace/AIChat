@@ -37,8 +37,8 @@ jobs:
           - name: Linux arm64
             os: ubuntu-24.04-arm
     runs-on: ${{ matrix.os }}
-    # The macOS run takes 24 to 29 minutes now, and 30 cut off runs with no
-    # failures (#815, 2026-12-02). Its slowest tests are still to be found.
+    # The macOS run takes 34 to 40 minutes on main now (2026-12-21); 30 cut
+    # off runs with no failures (#815, 2026-12-02). Its slowest tests are still to be found.
     # 45 cut off #954's twice at 96%, with no failures, about 0.3 s more per
     # window test than main. Most likely: a chat opening now waits 150 ms for
     # its rows (ui/arrival.py's SETTLE_MS), and a Mac's window tests run the

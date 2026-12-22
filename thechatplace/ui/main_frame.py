@@ -4445,6 +4445,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         moved the rows meanwhile (#826)."""
         if self._closing:
             return
+        # Within a moment of the last menu, its rows are still waiting: they're
+        # written first, so a right-click finds the row clicked, and the menu
+        # captures it, not the row you were on (#954).
+        self.session_rows.menu_wait_over()
         position = event.GetPosition() if event is not None else wx.DefaultPosition
         if position != wx.DefaultPosition:
             # A right-click: a list box neither selects the row clicked nor
