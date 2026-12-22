@@ -269,6 +269,7 @@ jobs:
 
   macos:
     name: macOS
+    if: false  # test build of #968, Windows only
     # Apple Silicon. build_macos.sh refuses anything else.
     # vpk below must match the velopack library in requirements.txt, as on Windows.
     runs-on: macos-latest
@@ -423,6 +424,7 @@ jobs:
 
   linux:
     name: Linux (${{ matrix.arch }})
+    if: false  # test build of #968, Windows only
     strategy:
       fail-fast: false
       matrix:
