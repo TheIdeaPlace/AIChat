@@ -10978,6 +10978,26 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._no_reply_box_held = None
         event.Skip()
 
+    #: What Shift makes of each digit key on a US keyboard.
+    _SHIFTED_DIGITS = dict(zip(map(ord, ")!@#$%^&*("), "0123456789"))
+
+    def _shifted_digit_command(self, event: wx.KeyEvent, key: int) -> bool:
+        """Ctrl+Shift with a digit (Usage and Spending's Ctrl+Shift+4) on
+        Linux. GTK gives the key as what Shift makes of it ("$"), so wx's
+        accelerator for Ctrl+Shift+4 never matched, and the "$" was typed into
+        the reply box instead (found by tools/orca_speech.py). Windows and a
+        Mac match the accelerator themselves. Keyboards that put other
+        characters on the digits' shifted keys aren't covered."""
+        if not (gtk_a11y.IS_LINUX and event.ControlDown() and event.ShiftDown()
+                and not event.AltDown()):
+            return False
+        digit = self._SHIFTED_DIGITS.get(key)
+        command_id = self.keymap.command_for(f"Ctrl+Shift+{digit}") if digit else None
+        if not command_id:
+            return False
+        self._run_command(command_id)
+        return True
+
     def _on_char_hook(self, event: wx.KeyEvent):
         if self._menu_open and gtk_a11y.IS_LINUX:
             # A menu has the keyboard. On Windows it never gets here, but
@@ -10997,6 +11017,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # the menu's accelerator; a Mac's menu bar takes it before this.
         if (self.keymap.command_for(event_key(event)) == "go_to_express"
                 and self._express_key_held(event)):
+            return
+        if self._shifted_digit_command(event, key):
             return
         # Before anything else, and without taking the key: it goes on as usual.
         self._list_end_cue(event, key, focus)
