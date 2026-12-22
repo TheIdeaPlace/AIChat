@@ -546,14 +546,18 @@ def test_stop_ends_a_waiting_reply(tmp_path):
     assert w.feedback[-1].endswith("The waiting reply wasn't passed on.")
 
 
-def test_deleting_a_conversation_forgets_what_waits_for_codex(tmp_path, monkeypatch):
+@pytest.mark.parametrize("express_open", [True, False])
+def test_deleting_a_conversation_forgets_what_waits_for_codex(tmp_path, monkeypatch, express_open):
     from thechatplace.ui import agent_chats
     w = Window(tmp_path, codex_ready=False)
-    w.session_list = SimpleNamespace(SetFocus=lambda: None)
+    w._express_open = express_open
+    focused = []
+    w.session_list = SimpleNamespace(SetFocus=lambda: focused.append("sessions"))
     w.unload_session = lambda: None
     monkeypatch.setattr(agent_chats.wx, 'MessageBox', lambda *a, **k: agent_chats.wx.YES)
     w.send('@Codex review this')
     w._agent_delete(w._open)
+    assert focused == ([] if express_open else ["sessions"])
     action, done = w.work.pop()
     done(None, False)
     assert w.codex_sent == []
