@@ -96,7 +96,7 @@
   {
    "class": "StaticText",
    "name": "staticText",
-   "label": "&Start date (year-month-day):",
+   "label": "Start &date (year-month-day):",
    "rect": [
     8,
     102,

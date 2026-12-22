@@ -2456,6 +2456,20 @@
    "capture": "PrintWindow",
    "problems": [],
    "about": "Usage and Spending, Set Starting Balance"
+  },
+  "usage-spending": {
+   "kind": "dialog",
+   "png": "usage-spending-hc-aquatic-100.png",
+   "json": "usage-spending-hc-aquatic-100.json",
+   "title": "Usage and Spending",
+   "class": "UsageSpendingDialog",
+   "size": [
+    871,
+    420
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Tools, Usage and Spending with every provider's figures"
   }
  },
  "seconds": 280.2,
