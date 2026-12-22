@@ -10,9 +10,12 @@ from thechatplace.speech import SpeechSettings  # noqa: E402
 
 
 def _installed(folder, version):
-    (folder / f"muse-bin-{version}.exe").write_bytes(b"MZ synthetic")
+    binary = folder / f"muse-bin-{version}.exe"
+    binary.write_bytes(b"MZ synthetic")
+    # Off Windows the app runs only an executable file, as an installed one is.
+    binary.chmod(0o755)
     (folder / ".muse-version").write_text(version, encoding="utf-8")
-    return str(folder / f"muse-bin-{version}.exe")
+    return str(binary)
 
 
 def test_a_chat_process_started_after_muse_code_updates_runs_the_new_one(tmp_path, monkeypatch):
