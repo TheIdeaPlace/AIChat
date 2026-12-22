@@ -949,7 +949,9 @@ Copilot chats don't have these yet.
     an option has a preview, showing the one for the option you're on (#415); Send Answers, or
     Don't Answer. A question with one answer is a single Tab stop, on its chosen option, or its
     first while none is chosen. A question that takes several answers has check boxes, and you
-    can leave them all unchecked: the chat is told "None of these" (#943). A question with one
+    can leave them all unchecked: the chat is told "None of these" (#943). If you haven't been to
+    its check boxes, Send Answers says nothing is checked and which question it is; Send Answers
+    again sends it. A question with one
     answer needs a choice: Send Answers without one says so, and OK takes you to that
     question's line in the Question box, with nothing chosen for you; Tab goes to its options
     (#946). If you choose or check Other and type nothing, you're asked to type

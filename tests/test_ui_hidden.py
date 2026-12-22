@@ -7841,7 +7841,14 @@ def test_check_boxes_left_unchecked_are_an_answer(frame, monkeypatch):
         first[0].SetValue(True)
         t3.SetValue("Third")
         fourth[0].SetValue(True)
-        # Nothing checked in Second: it goes, as "None of these".
+        # Nothing checked in Second, which you haven't been to: asked once,
+        # and nothing is sent; the next Tab goes to its check boxes.
+        sent, warning, focus = send()
+        assert not sent and focus is dialog.question_text
+        assert warning == ('Nothing is checked for: Second?\n\n'
+                           'To answer "None of these", press Send Answers again.')
+        assert dialog._refused == 1
+        # Send Answers again: it goes, as "None of these".
         assert send() == (True, None, None)
         assert dialog.answers() == {"First?": "Red", "Second?": NONE_CHECKED,
                                     "Third?": "Third", "Fourth?": "S"}
@@ -7872,6 +7879,40 @@ def test_check_boxes_left_unchecked_are_an_answer(frame, monkeypatch):
         controls[0].SetValue(True)
         assert _send_presser(dialog, monkeypatch)() == (True, None, None)
         assert dialog.answers() == {"Which?": "Other"}
+    finally:
+        dialog.Destroy()
+
+
+@pytest.mark.parametrize("where", ["check box", "Other"])
+def test_a_check_box_question_you_went_to_goes_with_nothing_checked(frame, monkeypatch, where):
+    """Once you've been to a question of check boxes, leaving them all
+    unchecked is sent without asking (#943). One you never got to is asked
+    about: Enter in the Question box, where the dialog opens, presses Send
+    Answers, and used to answer it unread."""
+    from types import SimpleNamespace
+    from thechatplace.ui.dialogs import NONE_CHECKED, QuestionDialog
+    asks = SimpleNamespace(questions=lambda: [
+        {"question": "Which?", "multiSelect": True, "options": [{"label": "A"}, {"label": "B"}]},
+        {"question": "And?", "multiSelect": True, "options": [{"label": "C"}]}])
+    dialog = QuestionDialog(frame, "Probe", asks)
+    try:
+        dialog._reached.clear()
+        (_k, controls, _text), (_k2, _controls2, text2) = dialog._controls
+        window = controls[0] if where == "check box" else controls[-1]
+        event = wx.FocusEvent(wx.wxEVT_SET_FOCUS, window.GetId())
+        event.SetEventObject(window)
+        window.GetEventHandler().ProcessEvent(event)
+        # The second question's answer box alone doesn't count: its check
+        # boxes were never heard.
+        event = wx.FocusEvent(wx.wxEVT_SET_FOCUS, text2.GetId())
+        event.SetEventObject(text2)
+        text2.GetEventHandler().ProcessEvent(event)
+        assert dialog._reached == {0}
+        send = _send_presser(dialog, monkeypatch)
+        sent, warning, _focus = send()
+        assert not sent and warning.startswith("Nothing is checked for: And?")
+        assert send() == (True, None, None)
+        assert dialog.answers() == {"Which?": NONE_CHECKED, "And?": NONE_CHECKED}
     finally:
         dialog.Destroy()
 
