@@ -1328,7 +1328,10 @@ def test_each_reply_ends_with_its_cost_even_when_it_isnt_said(frame, env, monkey
     again.load()
     assert again.get("api-1").reply_costs == {"m1": "Cost: 19 cents"}
     assert transcript.read_bytes() == before
-    # A subscription chat's replies have no cost line.
+    # A subscription chat's replies have no cost line. Opened from outside the
+    # messages: rows wait for a timer when you come into them as they load
+    # (#954), and none runs here.
+    frame.session_list.SetFocus()
     open_chat(frame, "own-1")
     assert pump(lambda: "Claude: Hi." in _chat_rows(frame))  # whole messages again (#799)
     assert not any("Cost:" in row for row in _chat_rows(frame))

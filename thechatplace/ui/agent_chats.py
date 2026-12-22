@@ -272,9 +272,15 @@ class AgentChats:
             return conversation.stop_reason
         return f"Ready. What you type goes to {conversation.members[conversation.next_index].name}."
 
+    #: Members' chats, taken out of the list by the last read (``_agent_rows``).
+    _agent_members_out = ()
+
     def _agent_rows(self, sessions):
+        self._agent_members_out = ()
         if not self.agents.all():
             return list(sessions)
+        inside = agents.member_identities(self.agents.all())
+        self._agent_members_out = tuple(s for s in sessions if s.identity in inside)
         from ..sessions import sort_sessions
         waiting = {cid for cid, _index, _text in self._agent_codex_waiting_items()}
         rows = agents.rows(sessions, self.agents.all(),
@@ -1603,11 +1609,36 @@ class AgentChats:
         except Exception as exc:  # noqa: BLE001
             self._feedback(f"Couldn't delete the agent conversation: {exc}")
             return
-        if self._open is not None and self._open.key == conversation.key:
-            self.unload_session()
-        self.session_list.SetFocus()
+        # Its row out and its members' in, in order, in one update; then the
+        # focus: the row that takes its place is read, once, never another.
+        self._agent_members_back(info)
+        self._leave_list(info, refocus=True, deleted=True)
         self.refresh_sessions(force=False, resort=True)
         self._feedback(f"Deleted {conversation.title}. Its member chats are back in the list.")
+
+    def _agent_members_back(self, info):
+        """The session list as it is without the conversation ``info``, just
+        deleted: its row gone, its members' chats back, sorted, all written at
+        once. Left to the next read, the members came in after its row went:
+        two moves, and NVDA read the chat that was where yours had been (#954).
+        The read that follows finds the list as it already is."""
+        from ..sessions import sort_sessions
+        still_inside = agents.member_identities(self.agents.all())
+        back = [s for s in self._agent_members_out if s.identity not in still_inside]
+        self._agent_members_out = tuple(s for s in self._agent_members_out if s not in back)
+        for chat in back:
+            chat.hidden = chat.key in self.hidden
+            record = self.store.get(chat.cli_session_id, provider=chat.provider) \
+                if chat.is_own else None
+            if record is not None:
+                chat.title = record.title  # as it is now, if you've renamed it since
+                chat.remote = chat.provider == "claude" and self._remote_shown(record)
+            elif chat.key in self.titles:
+                chat.title = self.titles.get(chat.key)
+        self._snapshot.sessions = sort_sessions(
+            [s for s in self._snapshot.sessions if s.key != info.key] + back,
+            self.speech.session_order)
+        self._update_session_list(self._in_current_view(self._snapshot.sessions))
 
     def _agent_properties(self, info):
         conversation = self._agent_conversation(info)

@@ -48,6 +48,21 @@ def test_discovery_keeps_metadata_and_lists_deleted_terminal_after_restart(tmp_p
     assert reader.transcript.last_reply().text == 'Kept answer'
 
 
+def test_a_chat_listed_under_a_new_native_id_isnt_listed_twice(tmp_path, monkeypatch):
+    """A desktop chat whose cliSessionId changed: its kept record has the
+    same key, and two sessions with one key stopped the session list
+    updating (#954)."""
+    info, _path = session(tmp_path, monkeypatch, DESKTOP)
+    keep_session(info)
+    assert history_keeper.keeper().wait_idle()
+    moved = replace(info, cli_session_id='synthetic2')
+    transcript(platform_paths.direct_transcript_path(moved.cwd, 'synthetic2'))
+    history_keeper.close_all()
+    listed = preserve_sessions([moved])
+    assert [s.key for s in listed] == [info.key]
+    assert listed[0].cli_session_id == 'synthetic2' and listed[0].source == DESKTOP
+
+
 def test_formerly_owned_chat_never_gets_execution_capabilities(tmp_path, monkeypatch):
     info, path = session(tmp_path, monkeypatch, OWN)
     keep_session(info)

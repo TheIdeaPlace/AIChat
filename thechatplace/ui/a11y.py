@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from contextlib import contextmanager
 
 import wx
 
@@ -139,6 +140,19 @@ def set_rows(listbox, lines, row: int) -> None:
     listbox.Set(list(lines))
     if lines:
         listbox.SetSelection(row)
+
+
+@contextmanager
+def unheard(listbox):
+    """No focus or selection report for what's selected or rewritten in here
+    while ``listbox`` doesn't have the focus: Windows' list box reports it all
+    the same (#933), and no other system's does. With the focus, reported as
+    ever."""
+    if wx.Platform != "__WXMSW__" or wx.Window.FindFocus() is listbox:
+        yield
+        return
+    with platform_paths.list_box_unheard(listbox.GetHandle()):
+        yield
 
 
 def select_row(listbox, row: int) -> bool:

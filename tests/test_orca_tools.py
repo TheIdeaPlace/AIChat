@@ -185,6 +185,19 @@ def test_keys_pressed_before_orca_caught_up_fail_the_step(tmp_path, monkeypatch)
     assert f"       {orca_speech.UNSETTLED}" in orca_speech.report(results, (46, 1), False)
 
 
+def test_a_trigger_that_never_finishes_fails_its_step(tmp_path, monkeypatch):
+    """A step that only refuses speech would pass with nothing having
+    happened: "a turn starts" did, when its trigger had failed (#954)."""
+    monkeypatch.setattr(orca_speech, "press", lambda keys: None)
+    monkeypatch.setattr(orca_speech, "STEP_TIMEOUT", 0.2)
+    steps = [orca_speech.Step("a turn ends", ["k"], trigger="turn-ends", after_trigger=True,
+                              refuse=["Session list"])]
+    results = orca_speech.run_steps(StepLog([], tmp_path), steps, (46, 1), record=False,
+                                    world=tmp_path)
+    assert not results[0]["passed"]
+    assert results[0]["missing"] == [orca_speech.UNFINISHED]
+
+
 def _load_customizations(monkeypatch, keep_quiet_move=False):
     """Runs tools/orca-customizations.py against stand-ins for the parts of
     Orca 46 it touches, and returns them."""
