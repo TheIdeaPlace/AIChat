@@ -4600,8 +4600,14 @@ class ChatPermissionsDialog(wx.Dialog):
         mode_row = wx.BoxSizer(wx.HORIZONTAL)
         mode_row.Add(wx.StaticText(self, label="Permission &mode:"), 0,
                      wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 6)
-        self.mode = wx.TextCtrl(self, style=wx.TE_READONLY)
+        # A multi-line box sized to one line: on Windows a read-only one-line
+        # box isn't a Tab stop, so Shift+Tab from Change skipped the mode and
+        # wrapped round to About these permissions (#701, the NVDA job).
+        self.mode = wx.TextCtrl(self, style=wx.TE_MULTILINE | wx.TE_READONLY
+                                | wx.TE_NO_VSCROLL)
         set_accessible_name(self.mode, "Permission mode")
+        self.mode.SetMinSize((-1, self.mode.GetSizeFromTextSize(
+            self.mode.GetTextExtent("Permission mode")).height))
         mode_row.Add(self.mode, 1, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 6)
         self.change_btn = wx.Button(self, label="C&hange...")
         mode_row.Add(self.change_btn, 0, wx.ALIGN_CENTER_VERTICAL)

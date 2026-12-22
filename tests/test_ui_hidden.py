@@ -2968,6 +2968,29 @@ def test_chat_permissions_reads_native_rules_again_after_a_mode_change(frame):
         dialog.Destroy()
 
 
+def test_chat_permissions_mode_is_a_tab_stop_before_change(frame):
+    """Shift+Tab from Change reaches the permission mode (#701, found by the
+    NVDA job). A read-only one-line box isn't a Tab stop on Windows, so
+    NVDA went from Change round to About these permissions. A multi-line box
+    sized to one line is, as New Session's Folder box and the Express note."""
+    from types import SimpleNamespace
+    from thechatplace.ui.dialogs import ChatPermissionsDialog
+    host = SimpleNamespace(mode_text=lambda: "Asks", can_change_mode=lambda: (True, ""),
+                           change_mode=lambda done: done(), note=lambda: "Note.",
+                           load=lambda done: done([], None))
+    dialog = ChatPermissionsDialog(frame, "Probe", host)
+    try:
+        box = dialog.mode
+        assert box.IsMultiLine() and not box.IsEditable()
+        assert box.HasFlag(wx.TE_NO_VSCROLL) and box.GetName() == "Permission mode"
+        assert box.GetValue() == "Asks"
+        assert tab_order(dialog)[:3] == [box, dialog.change_btn, dialog.list]
+        # One line high, not the height of the About box.
+        assert box.GetMinSize().height < dialog.note.GetMinSize().height
+    finally:
+        dialog.Destroy()
+
+
 def test_chat_permissions_shows_a_worker_failure_and_never_claims_removal(frame, monkeypatch):
     from types import SimpleNamespace
     from thechatplace import chat_permissions
