@@ -20,7 +20,7 @@ from typing import Callable, Optional
 import wx
 
 from ..providers import usage_figures
-from .a11y import set_accessible_name, set_rows, tie_label
+from .a11y import set_accessible_name, set_rows, tie_label, widest_row
 from .dialogs import _end_modal
 from .sizes import dialog_size
 
@@ -176,12 +176,13 @@ class UsageSpendingDialog(wx.Dialog):
         screen's width: the starting balance row, at 852 pixels, was cut off
         in a 728-pixel list. Never made narrower, so it doesn't jump about
         on each refresh."""
-        self.list.InvalidateBestSize()
         self.Layout()
-        need = self.list.GetBestSize().width
-        have = self.list.GetSize().width
+        need = widest_row(self.list)
+        have = self.list.GetClientSize().width
         if need <= have:
             return
+        # A vertical scroll bar may come with more rows; room for it too.
+        need += wx.SystemSettings.GetMetric(wx.SYS_VSCROLL_X, self.list)
         index = wx.Display.GetFromWindow(self)
         area = (wx.Display(index).GetClientArea() if index != wx.NOT_FOUND
                 else wx.GetClientDisplayRect())

@@ -311,6 +311,12 @@ def _label(control) -> str:
         return ""
 
 
+def widest_row(listbox) -> int:
+    """The width a list box needs inside its frame to show every row whole."""
+    from thechatplace.ui.a11y import widest_row as widest
+    return widest(listbox)
+
+
 def describe(window: wx.TopLevelWindow) -> dict:
     """Every shown control under ``window``: class, name, label, rectangle
     (in the window's client coordinates), best size, and what looks wrong.
@@ -348,8 +354,10 @@ def describe(window: wx.TopLevelWindow) -> dict:
                 entry["selection"] = child.GetSelection()
                 # Lists whose rows are meant to be read whole on screen (most
                 # lists are content, wider than any window, and are left be).
-                # A list box's best width is its longest row's.
-                if getattr(child, "rows_must_fit", False) and best.width > screen.width + 1:
+                # Measured row by row: wx's best size for a list box doesn't
+                # always go by its rows.
+                if getattr(child, "rows_must_fit", False) and \
+                        widest_row(child) > child.GetClientSize().width:
                     entry["problems"].append("row cut off: the list is narrower than its "
                                              "longest row")
             elif isinstance(child, wx.TextCtrl):

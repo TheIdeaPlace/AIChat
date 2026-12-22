@@ -384,7 +384,8 @@ def test_every_row_fits_the_list(frame, env):
         assert any(long_row in line for line in dialog.lines)
         screen = wx.Display(max(wx.Display.GetFromWindow(dialog), 0)).GetClientArea()
         if dialog.GetSize().width < screen.width:
-            assert dialog.list.GetBestSize().width <= dialog.list.GetSize().width + 1
+            from thechatplace.ui.a11y import widest_row
+            assert widest_row(dialog.list) <= dialog.list.GetClientSize().width
     finally:
         dialog.Destroy()
 

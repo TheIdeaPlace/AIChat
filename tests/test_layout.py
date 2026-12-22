@@ -128,8 +128,9 @@ def test_a_list_whose_rows_must_fit_is_found_cutting_one_off(app):
                           choices=["A row much too long to fit in a list this narrow"])
         assert cut(dialog) == []
         rows.rows_must_fit = True
-        assert len(cut(dialog)) == 1
-        rows.SetSize(rows.GetBestSize().width + 2, 100)
+        assert ui_probe.widest_row(rows) > rows.GetClientSize().width
+        assert len(cut(dialog)) == 1, _problems(dialog)
+        rows.SetClientSize(ui_probe.widest_row(rows) + 2, 80)
         assert cut(dialog) == []
     finally:
         dialog.Destroy()
