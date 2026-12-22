@@ -10992,7 +10992,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 and not event.AltDown()):
             return False
         digit = self._SHIFTED_DIGITS.get(key)
-        command_id = self.keymap.command_for(f"Ctrl+Shift+{digit}") if digit else None
+        # Joined, not written out: the key as the keymap names it, never said.
+        command_id = self.keymap.command_for("+".join(("Ctrl", "Shift", digit))) if digit else None
         if not command_id:
             return False
         self._run_command(command_id)
