@@ -203,20 +203,24 @@ class Keys:
         return self.alt
 
 
-def test_ctrl_shift_4_on_linux_where_gtk_gives_a_dollar_sign(frame, monkeypatch):
+def test_ctrl_shift_4_on_linux_however_wx_gives_the_key(frame, monkeypatch):
     from thechatplace.ui import gtk_a11y
     ran = []
     monkeypatch.setattr(frame, "_run_command", ran.append)
     monkeypatch.setattr(gtk_a11y, "IS_LINUX", True)
-    assert frame._shifted_digit_command(Keys(), ord("$"))
-    assert ran == ["usage_and_spending"]
+    # wx gives the key without Shift on X11, and as Shift makes it elsewhere.
+    for key in "4$":
+        assert frame._shifted_digit_command(Keys(), ord(key))
+    assert ran == ["usage_and_spending"] * 2
     # Without Shift, or with Alt, or a shifted digit no command has: left alone.
     assert not frame._shifted_digit_command(Keys(shift=False), ord("$"))
     assert not frame._shifted_digit_command(Keys(alt=True), ord("$"))
+    assert not frame._shifted_digit_command(Keys(shift=False), ord("4"))
     assert not frame._shifted_digit_command(Keys(), ord("^"))
+    assert not frame._shifted_digit_command(Keys(), ord("6"))
     monkeypatch.setattr(gtk_a11y, "IS_LINUX", False)
     assert not frame._shifted_digit_command(Keys(), ord("$"))
-    assert ran == ["usage_and_spending"]
+    assert ran == ["usage_and_spending"] * 2
 
 
 def test_a_turn_on_api_credits_is_never_kept_as_the_plans_limits(frame, env):
