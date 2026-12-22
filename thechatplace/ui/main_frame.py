@@ -3712,6 +3712,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
     def _message_menu(self) -> wx.Menu:
         """The messages list's context menu. Its handlers are bound on the
         menu itself, so nothing accumulates on the frame."""
+        if self._express_open:
+            return self._express_menu()
         menu = wx.Menu()
         read = menu.Append(wx.ID_ANY, "Read &Full Message\tEnter")
         copy = menu.Append(wx.ID_ANY, "&Copy Message\tCtrl+C")

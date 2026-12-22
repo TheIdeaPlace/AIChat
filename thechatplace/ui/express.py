@@ -25,6 +25,8 @@ from typing import List, Optional, Tuple
 import wx
 
 from .. import express
+from ..agents import AGENTS
+from ..providers.imported import IMPORTED
 from ..express import EXPRESS_KEY, ExpressRow
 from ..sessions import (EXPRESS_FIELD_IDS, EXPRESS_FIELDS, DEFAULT_EXPRESS_FIELDS,
                         FIELD_ACTIVITY, FIELD_LAST_MESSAGE, FIELD_LAST_REPLY,
@@ -682,9 +684,48 @@ class ExpressView:
 
     # -- what the keys do ---------------------------------------------------------
 
+    def _express_menu(self):
+        menu = wx.Menu()
+        info = self._express_selected()
+
+        def add(label, handler):
+            item = menu.Append(wx.ID_ANY, label)
+            item.Enable(info is not None)
+
+            def run(event):
+                selected = self._express_selected()
+                if selected is None or info is None or selected.key != info.key:
+                    self._feedback("The selected chat changed. Open its menu again.")
+                    return
+                self.chat_list.SetFocus()
+                handler()
+
+            menu.Bind(wx.EVT_MENU, run, item)
+
+        add("&Open Chat\tEnter", self.express_open_chat)
+        add("Read &Latest Reply\tShift+Enter", self.express_read_reply)
+        add("&Reply...\tR", self.express_reply)
+        add("&Copy Latest Reply\tCtrl+C", self._express_copy)
+        menu.AppendSeparator()
+        if info is not None and info.key in self.hidden:
+            add("&Bring Back Session", self.on_unhide)
+        else:
+            add("&Hide Session\tDelete", self.on_hide)
+        if info is not None and (info.is_own or info.source == "kept"
+                                 or info.provider in (AGENTS, IMPORTED)):
+            add("Delete Session &Permanently...\tShift+Delete", self.on_delete_permanently)
+        add(self._keyed("Pr&operties...", "properties"), self.on_properties)
+        return menu
+
     def _express_key(self, event, key, ctrl) -> bool:
         """Express's keys in its list; True if the key was taken."""
         alt, shift = event.AltDown(), event.ShiftDown()
+        if key == wx.WXK_DELETE and not (ctrl or alt):
+            if shift:
+                self.on_delete_permanently()
+            else:
+                self.on_hide()
+            return True
         if key in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER) and not ctrl and not alt:
             if shift:
                 self.express_read_reply()

@@ -1605,7 +1605,8 @@ class AgentChats:
             return
         if self._open is not None and self._open.key == conversation.key:
             self.unload_session()
-        self.session_list.SetFocus()
+        if not self._express_open:
+            self.session_list.SetFocus()
         self.refresh_sessions(force=False, resort=True)
         self._feedback(f"Deleted {conversation.title}. Its member chats are back in the list.")
 

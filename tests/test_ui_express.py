@@ -79,6 +79,29 @@ def test_off_by_default(frame):
     assert not frame.menu_items["express_toggle"].IsChecked()
 
 
+@pytest.mark.parametrize("move", [False, True])
+def test_express_menu_hides_only_its_original_chat(frame, env, focus, move):
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    frame.chat_list.SetFocus()
+    row_of(frame, "Quiet one")
+    key = frame._express_selected().key
+    menu = frame._message_menu()
+    try:
+        item = next(i for i in menu.GetMenuItems() if i.GetItemLabelText() == "Hide Session")
+        if move:
+            frame.chat_list.SetSelection((frame.chat_list.GetSelection() + 1)
+                                         % frame.chat_list.GetCount())
+        other = frame._express_selected().key
+        menu.ProcessEvent(wx.CommandEvent(wx.wxEVT_MENU, item.GetId()))
+        assert (key in frame.hidden) == (not move)
+        if move:
+            assert other not in frame.hidden
+    finally:
+        menu.Destroy()
+
+
 def test_on_it_is_the_first_row_under_every_sort_and_filter(frame, env):
     replies(env)
     turn_on(frame)
