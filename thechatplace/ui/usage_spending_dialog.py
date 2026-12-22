@@ -70,8 +70,11 @@ class UsageSpendingDialog(wx.Dialog):
         #: The latest read finished (request, groups), and which one is shown.
         self._read: Optional[tuple] = None
         self._shown = 0
-        #: Set Starting Balance is open over this window and has the focus.
+        #: Being read again under Set Starting Balance, which has the focus.
         self._behind = False
+        #: The row to go back to when READING is replaced; None for the one
+        #: selected.
+        self._row_before: Optional[int] = None
 
         sizer = wx.BoxSizer(wx.VERTICAL)
         label = wx.StaticText(self, label="&Usage and spending:")
@@ -172,7 +175,8 @@ class UsageSpendingDialog(wx.Dialog):
 
     def _write(self, lines):
         self._lines = lines
-        row = self.list.GetSelection()
+        row = self.list.GetSelection() if self._row_before is None else self._row_before
+        self._row_before = None
         row = min(max(row, 0), len(lines) - 1)
         if self._behind:
             # Nothing is said of it now: it's read when the focus comes back.
@@ -286,7 +290,9 @@ class UsageSpendingDialog(wx.Dialog):
             self.refresh().join(FIRST_READ_WAIT)
             self._apply_if_read()
             if self._shown != self._request:
+                row = self.list.GetSelection()
                 self._write([READING])
+                self._row_before = row
         finally:
             self._behind = False
 
@@ -423,6 +429,8 @@ class StartingBalanceDialog(wx.Dialog):
 
     def _finish(self, source_id, balance):
         self.result = (source_id, balance)
-        if self._keep is not None:
-            self._keep(source_id, balance)
-        _end_modal(self, wx.ID_OK)
+        try:
+            if self._keep is not None:
+                self._keep(source_id, balance)
+        finally:
+            _end_modal(self, wx.ID_OK)
