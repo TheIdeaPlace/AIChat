@@ -527,13 +527,21 @@ STEPS = [
     # description is, through ATK and for the Answer dialog.
     Step("Ctrl+Enter sends the answer", ["ctrl+Return"], expect=["Messages in Visual probe"],
          refuse=["needs you"], expect_dbus=["Answer sent"]),
-    # A question of check boxes may be sent with none checked (#943): Send
-    # Answers closes the dialog rather than asking for a choice.
+    # A question of check boxes may be sent with none checked (#943): once
+    # you've been to them, Send Answers closes the dialog.
     Step("Claude asks which checks", [], trigger="question-checks", expect=["needs you"]),
     # The Question box is read from its first line: what Claude wrote.
     Step("answer the check boxes", ["ctrl+shift+a"], expect=["Question", "Before the release"]),
+    # Send Answers before you've been to them asks first, and OK goes back to
+    # the question, as with radio buttons above: nothing is sent.
+    Step("Send Answers before the check boxes", ["alt+s"], trigger="real-boxes",
+         after_trigger=True, expect=["Nothing is checked for: Which checks should run first?"],
+         refuse=["Messages in Visual probe"]),
+    Step("OK goes back to the check boxes' question", ["Return"],
+         expect=["Question", "Which checks should run first?"], refuse=["check box"]),
     # Orca hears the group's label for the first check box, not "Lint" (#945).
-    Step("Tab to the first check box", ["Tab"], expect=["check box"],
+    Step("Tab to the first check box", ["Tab"], trigger="stand-in-boxes", after_trigger=True,
+         expect=["check box"],
          expect_nvda=["Lint", "check box"]),
     Step("Send Answers with none checked", ["alt+s"], expect=["Messages in Visual probe"],
          refuse=["Choose an answer"], expect_dbus=["Answer sent"]),
