@@ -126,6 +126,9 @@ def test_a_list_whose_rows_must_fit_is_found_cutting_one_off(app):
     try:
         rows = wx.ListBox(dialog, pos=(0, 0), size=(120, 100),
                           choices=["A row much too long to fit in a list this narrow"])
+        # A dialog's only child is stretched to fill it, so a second control
+        # keeps the list at the narrow size the check has to catch.
+        wx.StaticText(dialog, label="x", pos=(400, 0))
         assert cut(dialog) == []
         rows.rows_must_fit = True
         assert ui_probe.widest_row(rows) > rows.GetClientSize().width
