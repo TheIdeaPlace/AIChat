@@ -1372,7 +1372,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         keeps theirs: built from the rows shown, it undid a re-sort made
         under the menu (F5's, #954's walk)."""
         rows = getattr(self, "session_rows", None)
-        return [row.key for row in rows.rows()] if rows is not None else []
+        return [row.key for row in rows.rows] if rows is not None else []
 
     def _session_row_key(self) -> Optional[str]:
         """The key of the session list's row you're on: Windows' caret, which
