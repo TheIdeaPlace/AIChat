@@ -1736,7 +1736,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         tick).
         """
         now = int(time.time() * 1000)
-        by_key = {s.key: s for s in sessions}
+        # One row a key, whatever discovery gave: a repeated key stopped every
+        # refresh (#954). The listed chat wins over a kept copy of it.
+        by_key: Dict[str, SessionInfo] = {}
+        for s in sessions:
+            if s.key not in by_key or (by_key[s.key].source == "kept" and s.source != "kept"):
+                by_key[s.key] = s
+        sessions = list(by_key.values())
         fields = self.speech.session_fields
         # Columns a clock moves: a row isn't read again for them.
         steady_fields = [f for f in fields

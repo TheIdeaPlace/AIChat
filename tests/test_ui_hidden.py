@@ -391,6 +391,24 @@ def test_a_re_sort_under_a_menu_is_kept_once_it_closes(frame, env, monkeypatch):
     assert shown.index(newcomer) < shown.index(quiet)
 
 
+def test_a_repeated_key_is_one_row_and_later_refreshes_still_apply(frame, env):
+    """Discovery gave two sessions with one key (a kept copy of a listed
+    chat): the list raised on it, and never updated again (#954)."""
+    import dataclasses
+    sessions = list(frame._snapshot.sessions)
+    quiet = next(s for s in sessions if s.title == "Quiet one")
+    kept = dataclasses.replace(quiet, source="kept", cli_session_id="cli-old",
+                               title="Quiet one, as kept")
+    frame._write_session_rows(sessions + [kept])
+    keys = [r.key for r in frame.session_rows.rows]
+    assert keys.count(quiet.key) == 1 and len(keys) == len(set(keys))
+    assert "as kept" not in frame.session_rows.row(quiet.key).text
+    add_desktop(env, "local_c", "cli-c", "Newcomer")
+    frame.refresh_sessions(force=True)
+    settle(frame)
+    assert any("Newcomer" in r.text for r in frame.session_rows.rows)
+
+
 def test_a_draft_put_back_leaves_the_caret_after_it(frame, env):
     """#954's walk: what you type next goes after the draft, not before it."""
     select(frame, "Hub probe")
