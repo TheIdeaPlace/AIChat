@@ -2,6 +2,7 @@
 Nothing touches the real app data folder, a real claude or the speakers:
 tests/fake_env.py stands in for all of them."""
 import datetime
+import sys
 import threading
 
 import pytest
@@ -76,6 +77,27 @@ def test_a_new_provider_appears_with_no_change_to_the_window(frame, opened):
         uf.unregister("fake-provider")
     assert "Fake plan" in lines
     assert "Monthly allowance: 30% used. Read just now." in lines
+
+
+def test_figures_read_at_once_are_there_when_the_window_opens(frame):
+    """No reading row to be replaced under the focus: NVDA said the first row
+    twice when it was."""
+    from thechatplace.ui.usage_spending_dialog import UsageSpendingDialog
+    calls = []
+
+    def quick():
+        calls.append(1)
+        return [uf.Group("x", "Quick plan", [uf.Figure("Quick plan", "Limit", "2% used",
+                                                       note="")])]
+    dialog = UsageSpendingDialog(frame, lambda *a: None, lambda text: None, gather=quick,
+                                 actions=[], balance_sources=[])
+    try:
+        assert dialog.lines == ["Quick plan", "Limit: 2% used."]
+        shown = dialog._shown
+        pump(lambda: False, 0.3)  # the read's own CallAfter comes and changes nothing
+        assert dialog._shown == shown and calls == [1]
+    finally:
+        dialog.Destroy()
 
 
 def test_the_list_says_its_reading_until_the_figures_come(frame):
@@ -208,8 +230,18 @@ def test_ctrl_shift_4_on_linux_where_gtk_gives_a_dollar_sign(frame, monkeypatch)
     ran = []
     monkeypatch.setattr(frame, "_run_command", ran.append)
     monkeypatch.setattr(gtk_a11y, "IS_LINUX", True)
+    if sys.platform == "darwin":
+        # A Mac's keymap has Cmd+Option+4 instead, the shifted key being a
+        # screenshot there; this is Linux's keymap.
+        monkeypatch.setattr(frame.keymap, "command_for",
+                            {"Ctrl+Shift+4": "usage_and_spending"}.get)
     assert frame._shifted_digit_command(Keys(), ord("$"))
     assert ran == ["usage_and_spending"]
+    # wxGTK more often reports the unshifted key, which GTK's accelerator misses.
+    assert frame._shifted_digit_command(Keys(), ord("4"))
+    assert ran == ["usage_and_spending"] * 2
+    ran.clear()
+    ran.append("usage_and_spending")
     # Without Shift, or with Alt, or a shifted digit no command has: left alone.
     assert not frame._shifted_digit_command(Keys(shift=False), ord("$"))
     assert not frame._shifted_digit_command(Keys(alt=True), ord("$"))

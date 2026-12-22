@@ -10983,15 +10983,18 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
 
     def _shifted_digit_command(self, event: wx.KeyEvent, key: int) -> bool:
         """Ctrl+Shift with a digit (Usage and Spending's Ctrl+Shift+4) on
-        Linux. GTK gives the key as what Shift makes of it ("$"), so wx's
-        accelerator for Ctrl+Shift+4 never matched, and the "$" was typed into
+        Linux. GTK's accelerator compares what Shift makes of the key ("$"),
+        so the menu's Ctrl+Shift+4 never matched, and the "$" was typed into
         the reply box instead (found by tools/orca_speech.py). Windows and a
         Mac match the accelerator themselves. Keyboards that put other
         characters on the digits' shifted keys aren't covered."""
         if not (gtk_a11y.IS_LINUX and event.ControlDown() and event.ShiftDown()
                 and not event.AltDown()):
             return False
-        digit = self._SHIFTED_DIGITS.get(key)
+        # wxGTK usually reports a key down by the unshifted key ("4"), and
+        # GTK's own accelerator then misses it because Shift made it "$";
+        # some setups report the "$" itself. Either way it's the digit.
+        digit = chr(key) if ord("0") <= key <= ord("9") else self._SHIFTED_DIGITS.get(key)
         # Joined, not written out: the key as the keymap names it, never said.
         command_id = self.keymap.command_for("+".join(("Ctrl", "Shift", digit))) if digit else None
         if not command_id:

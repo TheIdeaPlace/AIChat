@@ -26,6 +26,8 @@ from .sizes import dialog_size
 
 READING = "Reading usage and spending."
 TITLE = "Usage and Spending"
+#: How long the window waits for the first read before opening with READING.
+FIRST_READ_WAIT = 0.5
 
 
 def _ask_yes_no(parent, text: str, title: str) -> bool:
@@ -65,6 +67,9 @@ class UsageSpendingDialog(wx.Dialog):
         self._groups = []
         #: Which read is the latest, so an older one finishing late is dropped.
         self._request = 0
+        #: The latest read finished (request, groups), and which one is shown.
+        self._read: Optional[tuple] = None
+        self._shown = 0
 
         sizer = wx.BoxSizer(wx.VERTICAL)
         label = wx.StaticText(self, label="&Usage and spending:")
@@ -96,7 +101,13 @@ class UsageSpendingDialog(wx.Dialog):
         self.Bind(wx.EVT_CHAR_HOOK, self._on_char_hook)
         self.list.SetSelection(0)
         wx.CallAfter(self._focus_list)
-        self.refresh()
+        # The figures are local files, so they're nearly always read at once:
+        # waiting a moment for them before the window shows means the list
+        # opens on them. Shown with the reading row and then replaced, the
+        # first row was said twice (NVDA reads the focus on the reading row
+        # late, as the new text, and then the new selection; tools/nvda_speech.py).
+        self.refresh().join(FIRST_READ_WAIT)
+        self._apply_if_read()
 
     def _focus_list(self):
         if self:
@@ -115,14 +126,24 @@ class UsageSpendingDialog(wx.Dialog):
                 groups = gather()
             except Exception:  # noqa: BLE001 - said in the list, never a crash
                 groups = None
+            self._read = (request, groups)
             wx.CallAfter(self._loaded, request, groups)
-        threading.Thread(target=work, daemon=True, name="usage-and-spending").start()
+        thread = threading.Thread(target=work, daemon=True, name="usage-and-spending")
+        thread.start()
+        return thread
+
+    def _apply_if_read(self):
+        read = self._read
+        if read is not None:
+            self._loaded(*read)
 
     def _loaded(self, request, groups):
-        # The dialog may be gone (wx's wrapper is then false), or a later
-        # read under way.
-        if not self or self.IsBeingDeleted() or request != self._request:
+        # The dialog may be gone (wx's wrapper is then false), a later read
+        # under way, or this one shown already (before the window opened).
+        if (not self or self.IsBeingDeleted() or request != self._request
+                or request == self._shown):
             return
+        self._shown = request
         self._groups = groups or []
         self._show(failed=groups is None)
 
