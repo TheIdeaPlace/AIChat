@@ -667,7 +667,9 @@ stays about the loaded chat.
 - **Claude API credits** and **OpenAI API credits:** what The Chat Place has recorded spending
   today, in the last 7 days and since the total was reset, and what's left of your limit.
 - **Codex plan** and **GitHub Copilot:** the figures from the last time Usage and Context read them
-  in a Codex or Copilot chat, with how long ago that was.
+  in a Codex or Copilot chat, with how long ago that was. A Codex limit read longer ago than it
+  lasts, such as a 5-hour limit read yesterday, gives the figure as it was then and says it may
+  have changed since.
 - **Set Starting Balance** (Alt+B) is for promotional or bought API credit. Choose the provider,
   type the amount and the date it started (such as 2026-12-01), and choose Save. The list then
   says, for example, "About $18.60 left of $50.00, from spending recorded in The Chat Place

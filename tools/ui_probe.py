@@ -2485,8 +2485,9 @@ def d_usage(frame, env):
 
 def _usage_spending_data(env):
     """Made-up figures for every built-in provider: a Claude report from two
-    hours ago, Claude API spending with a starting balance, and Codex and
-    Copilot reports from their last read."""
+    hours ago, Claude API spending with a starting balance, a Codex report
+    read six hours ago (longer than its five-hour window, so its row is the
+    stale "when read" wording, #976), and a Copilot report from its last read."""
     import datetime
     from thechatplace import spend_ledger
     from thechatplace.providers import usage_figures, usage_sources
@@ -2505,7 +2506,7 @@ def _usage_spending_data(env):
         50.0, datetime.date(2026, 12, 1)))
     usage_figures.save_report("codex", {"rateLimitsByLimitId": {"codex": {
         "limitName": "Codex", "primary": {"usedPercent": 40, "windowDurationMins": 300,
-                                          "resetsAt": int(resets)}}}}, now - 600)
+                                          "resetsAt": int(resets)}}}}, now - 6 * 3600)
     usage_figures.save_report("copilot", {"premium_interactions": {
         "usedRequests": 186, "entitlementRequests": 300}}, now - 3 * 3600)
 
