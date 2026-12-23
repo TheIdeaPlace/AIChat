@@ -1358,7 +1358,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         list while that has focus (or nothing is loaded), otherwise the
         loaded one. In Express, away from the session list, the chat on the
         Express row you're on (#737)."""
-        if self._express_open and wx.Window.FindFocus() is not self.session_list:
+        if self._express_command_target():
             return self._express_selected()
         if self._open is not None and wx.Window.FindFocus() is not self.session_list:
             return self._current_info(self._open.key) or self._open
@@ -2115,6 +2115,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             # Emptied by your own Hide or Delete: no focus event here (#649). What the command
             # says ("Hid ...") is the announcement, and in the test VM NVDA dropped the event's
             # "No sessions" behind it anyway; NVDA+Tab reads "No sessions" either way.
+        if self._express_open:
+            if deleted:
+                self._snapshot.sessions = [s for s in self._snapshot.sessions if s.key != info.key]
+            # Keep the neighbour in place even if a confirmation has just
+            # closed and Windows has yet to return focus to the list.
+            self._express_fill(frozen=True)
         if refocus:
             # Its messages and reply box are gone: don't leave focus on them.
             self.session_rows.focus()  # after the row went, so the neighbour's read, once
@@ -4405,7 +4411,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 return
             self.chat_list.SetSelection(row)
             self._message_rows.settle()
-        self.chat_list.SetFocus()
+        if wx.Window.FindFocus() is not self.chat_list:
+            self.chat_list.SetFocus()
+        if self._express_open:
+            self._express_show_menu(event)
+            return
         menu = self._message_menu()
         # The lists hold still while it's open (#826): over Express, a refresh
         # could move you to the next chat before its command runs.
@@ -11290,7 +11300,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return
         if (self._express_open and focus is self.chat_list
                 and self._express_key(event, key, ctrl)):
-            return  # Enter, Shift+Enter, R, Escape and Ctrl+C in Express (#737)
+            return  # Express navigation, reply, copy, hide and permanent deletion
 
         if key in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER):
             if ctrl and event.AltDown() and not event.ShiftDown():

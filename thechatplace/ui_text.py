@@ -238,6 +238,9 @@ SHORTCUTS = [
         ("Up, Down, Home and End in Express", "Move between the chats, each read with what "
                                               "it's doing and its newest line"),
         ("Enter in Express", "Open that chat"),
+        ("Applications key / Shift+F10 in Express", "Open the selected chat's menu"),
+        ("Delete in Express", "Hide the selected chat"),
+        ("Shift+Delete in Express", "Confirm permanent deletion of the selected chat"),
         ("Shift+Enter in Express", "Read that chat's whole latest reply"),
         ("R in Express", "Reply to that chat, in a box named for it: Ctrl+Enter sends, Enter "
                          "starts a new line, and you stay in Express"),

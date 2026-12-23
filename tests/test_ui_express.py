@@ -79,6 +79,143 @@ def test_off_by_default(frame):
     assert not frame.menu_items["express_toggle"].IsChecked()
 
 
+@pytest.mark.parametrize("move", [False, True])
+def test_express_menu_hides_only_its_original_chat(frame, env, focus, move, monkeypatch):
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    frame.chat_list.SetFocus()
+    row_of(frame, "Quiet one")
+    key = frame._express_selected().key
+
+    def choose(menu, position):
+        assert frame._popups_open == 1
+        item = next(i for i in menu.GetMenuItems() if i.GetItemLabelText() == "Hide Session")
+        if move:
+            frame.chat_list.SetSelection((frame.chat_list.GetSelection() + 1)
+                                         % frame.chat_list.GetCount())
+        return item.GetId()
+
+    called = []
+    hide = frame.on_hide
+
+    def on_hide():
+        called.append(frame._popups_open)
+        hide()
+
+    monkeypatch.setattr(frame, "on_hide", on_hide)
+    monkeypatch.setattr(frame.chat_list, "GetPopupMenuSelectionFromUser", choose)
+    monkeypatch.setattr(frame.chat_list, "PopupMenu", lambda *args: pytest.fail("bound popup"))
+    frame._on_message_menu()
+    assert (key in frame.hidden) == (not move)
+    assert called == ([] if move else [0])
+
+
+@pytest.mark.parametrize("index", [0, 1, 2])
+def test_hidden_row_leaves_express_immediately(frame, env, focus, monkeypatch, index):
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    frame.chat_list.SetFocus()
+    keys = list(frame._express_keys)
+    frame.chat_list.SetSelection(index)
+    monkeypatch.setattr(frame, "refresh_sessions", lambda *a, **kw: None)
+    frame.on_hide()
+    keys.pop(index)
+    assert frame._express_keys == keys
+    assert frame._express_selected().key == keys[min(index, len(keys) - 1)]
+    assert wx.Window.FindFocus() is frame.chat_list
+
+
+
+def test_last_hidden_chat_leaves_the_empty_line(frame, env, focus, monkeypatch):
+    replies(env)
+    turn_on(frame)
+    frame._set_session_search("Quiet")
+    open_express(frame)
+    frame.chat_list.SetFocus()
+    monkeypatch.setattr(frame, "refresh_sessions", lambda *a, **kw: None)
+    frame.on_hide()
+    assert frame._express_keys == []
+    assert list(frame.chat_list.GetStrings()) == [express_text.EMPTY_LINE]
+    assert wx.Window.FindFocus() is frame.chat_list
+    monkeypatch.setattr(frame.chat_list, "GetPopupMenuSelectionFromUser",
+                        lambda *args: pytest.fail("empty popup"))
+    frame._on_message_menu()
+    assert env["feedback"][-1] == "No chat selected."
+
+
+@pytest.mark.parametrize("answer", [wx.NO, wx.YES])
+def test_express_confirm_delete_restores_focus(frame, env, focus, monkeypatch, answer):
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    frame.chat_list.SetFocus()
+    keys = list(frame._express_keys)
+    index = keys.index("own:own-1")
+    frame.chat_list.SetSelection(index)
+    def confirm(text, title, style, parent):
+        assert style & wx.NO_DEFAULT
+        focus["window"] = None
+        return answer
+    monkeypatch.setattr(wx, "MessageBox", confirm)
+    monkeypatch.setattr(frame, "refresh_sessions", lambda *a, **kw: None)
+    frame._express_delete()
+    if answer == wx.YES:
+        keys.pop(index)
+    assert keys == frame._express_keys
+    assert frame._express_selected().key == keys[min(index, len(keys) - 1)]
+    assert wx.Window.FindFocus() is frame.chat_list
+
+
+@pytest.mark.parametrize("source,provider,hidden,can_delete", [
+    ("own", "claude", False, True), ("desktop", "claude", False, False),
+    ("terminal", "claude", False, False), ("agents", "agents", False, True),
+    ("imported", "imported", False, True), ("kept", "claude", False, True),
+    ("own", "claude", True, True)])
+def test_express_menu_commands_and_access_keys(frame, monkeypatch, source, provider,
+                                               hidden, can_delete):
+    from dataclasses import replace
+    info = replace(frame._snapshot.sessions[0], source=source, provider=provider)
+    if hidden:
+        frame.hidden.hide(info.key)
+    handlers = {"Open Chat": "express_open_chat", "Read Latest Reply": "express_read_reply",
+                "Reply...": "express_reply", "Copy Latest Reply": "_express_copy",
+                "Properties...": "on_properties"}
+    if hidden:
+        handlers["Bring Back Session"] = "on_unhide"
+    else:
+        handlers["Hide Session"] = "on_hide"
+    if can_delete:
+        handlers["Delete Session Permanently..."] = "_express_delete"
+    called = []
+    for handler in handlers.values():
+        monkeypatch.setattr(frame, handler, lambda h=handler: called.append(h))
+    menu, actions = frame._express_menu(info)
+    try:
+        items = [i for i in menu.GetMenuItems() if not i.IsSeparator()]
+        assert {i.GetItemLabelText() for i in items} == set(handlers)
+        letters = [i.GetItemLabel().split("&")[1][0].lower() for i in items]
+        assert len(letters) == len(set(letters))
+        for item in items:
+            actions[item.GetId()]()
+            assert called.pop() == handlers[item.GetItemLabelText()]
+    finally:
+        menu.Destroy()
+
+
+@pytest.mark.parametrize("ctrl,alt,shift", [
+    (False, False, False), (False, False, True), (True, False, False),
+    (True, False, True), (False, True, False), (False, True, True)])
+def test_express_delete_shortcuts(frame, monkeypatch, ctrl, alt, shift):
+    called = []
+    monkeypatch.setattr(frame, "on_hide", lambda: called.append("hide"))
+    monkeypatch.setattr(frame, "_express_delete", lambda: called.append("delete"))
+    event = SimpleNamespace(ShiftDown=lambda: shift, AltDown=lambda: alt)
+    assert frame._express_key(event, wx.WXK_DELETE, ctrl) == (not ctrl and not alt)
+    assert called == ([] if ctrl or alt else ["delete" if shift else "hide"])
+
+
 def test_on_it_is_the_first_row_under_every_sort_and_filter(frame, env):
     replies(env)
     turn_on(frame)
