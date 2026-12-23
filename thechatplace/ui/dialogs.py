@@ -6950,12 +6950,13 @@ class ListsDialog(wx.Dialog):
     chosen with Open is in ``chosen_link`` once the dialog has closed.
     ``open_subagent(subagent, parent, closed, still_on)`` shows a subagent's
     conversation over the dialog once it's read, if ``still_on()`` says the
-    list is still on it, then calls ``closed`` (#468).
+    list is still on it, then calls ``closed`` (#468). ``only_message``: there's
+    one message to list from, so Show items from can't be changed.
     """
 
     def __init__(self, parent, title: str, build, copy, feedback,
                  category: str = lists.CODE, scope: str = lists.SCOPE_CHAT,
-                 unavailable=None, open_subagent=None):
+                 unavailable=None, open_subagent=None, only_message: bool = False):
         super().__init__(parent, title=f"Lists: {title}", size=dialog_size(parent, 820, 660),
                          style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
         self._build = build
@@ -6978,6 +6979,8 @@ class ListsDialog(wx.Dialog):
         self.scope_choice = wx.Choice(self, choices=[label for _id, label in lists.SCOPES])
         set_accessible_name(self.scope_choice, "Show items from")
         self.scope_choice.SetSelection([s for s, _l in lists.SCOPES].index(self.scope))
+        # One message is all there is to list (Express, #971).
+        self.scope_choice.Enable(not only_message)
         row.Add(self.scope_choice, 0)
         sizer.Add(row, 0, wx.ALL, 8)
         sizer.Add(wx.StaticText(self, label="&Kinds:"), 0, wx.LEFT, 8)

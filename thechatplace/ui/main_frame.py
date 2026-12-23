@@ -3979,7 +3979,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
     def on_code_blocks(self):
         """The selected message's code blocks (#17), on the Lists dialog's
         Code Blocks tab (#279)."""
-        if self._selected_message() is None:
+        if not self._express_open and self._selected_message() is None:
             self._feedback("No message selected.")
             return
         self.on_lists(lists.CODE, lists.SCOPE_MESSAGE)
@@ -4015,7 +4015,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         message or the whole chat. It opens on the kind used last; Code
         Blocks, Links, Changed Files and Tasks open it on their own kind. The
         messages are as the list shows them (tool calls and results only with
-        Show Tool Activity on)."""
+        Show Tool Activity on). In Express, it's the latest reply you're on
+        (#971)."""
+        if self._express_open:
+            self.express_lists(category)
+            return
         info = self._open
         if info is None:
             self._feedback("No session loaded.")
@@ -5010,6 +5014,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         message's turn (your latest, if none is selected) if it changed any,
         else in the whole chat. From the transcript, so desktop sessions
         work too."""
+        if self._express_open:
+            self.express_lists(lists.FILES)
+            return
         info = self._open
         if not self._require_capability("changes", info):
             return

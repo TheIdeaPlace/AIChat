@@ -599,6 +599,85 @@ def test_shift_enter_reads_the_whole_reply(frame, env, monkeypatch):
     assert read[0].text == "Which name?" and read[0].label == "Latest reply in Blocked one"
 
 
+def _lists_shown(frame, monkeypatch, act=lambda dialog: None):
+    """Lists, shown modally by looking at it, then doing ``act(dialog)``."""
+    seen = []
+
+    def show(dialog):
+        page = dialog.current()
+        seen.append(dict(title=dialog.GetTitle(), category=dialog.category, scope=dialog.scope,
+                         rows=list(page.list.GetStrings()),
+                         can_change_scope=dialog.scope_choice.IsEnabled()))
+        act(dialog)
+        return wx.ID_CANCEL
+    monkeypatch.setattr(frame, "_show_lists", show)
+    return seen
+
+
+def _reply_with_links(env):
+    replies(env)
+    add_transcript(env, "C:\\G\\Repo", "cli-b", [
+        user_text("See https://example.com/mine"),
+        assistant_block(text_block("Look at [the notes](https://example.com/notes).\n\n"
+                                   "```\npip list\n```"), "b1")])
+
+
+def test_links_and_code_in_express_are_the_latest_replys(frame, env, monkeypatch):
+    """Ctrl+L, Ctrl+Shift+B and Lists act on the row you're on, not on the
+    chat that was open, or "No session loaded." (#971)."""
+    from thechatplace.ui import main_frame
+    _reply_with_links(env)
+    turn_on(frame)
+    open_express(frame)
+    row_of(frame, "Blocked one")
+    opened = []
+    monkeypatch.setattr(main_frame.platform_paths, "open_url", opened.append)
+    seen = _lists_shown(frame, monkeypatch, lambda dialog: dialog.current().open_selected())
+    frame.on_links()
+    assert pump(lambda: seen and opened)
+    assert seen[0]["title"] == "Lists: Latest reply in Blocked one"
+    assert (seen[0]["category"], seen[0]["scope"]) == ("links", "message")
+    assert len(seen[0]["rows"]) == 1 and seen[0]["rows"][0].startswith("the notes, example.com/notes.")
+    assert not seen[0]["can_change_scope"]
+    assert opened == ["https://example.com/notes"]
+    assert frame._express_open and frame._express_selected().title == "Blocked one"
+
+    seen = _lists_shown(frame, monkeypatch)
+    frame.on_code_blocks()
+    assert pump(lambda: seen)
+    assert seen[0]["category"] == "code" and len(seen[0]["rows"]) == 1
+    frame.on_lists()  # on the kind used last
+    assert pump(lambda: len(seen) == 2)
+    assert seen[1]["category"] == "code"
+
+
+def test_lists_in_express_says_to_open_the_chat_for_the_rest(frame, env, monkeypatch):
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    row_of(frame, "Blocked one")
+    seen = _lists_shown(frame, monkeypatch)
+    for handler, what in ((frame.on_tasks, "tasks"), (frame.on_changes, "changed files"),
+                          (frame.on_subagents, "subagents")):
+        handler()
+        assert env["feedback"][-1] == f"Open Blocked one first to list its {what}."
+    frame.chat_list.SetSelection(wx.NOT_FOUND)
+    frame.on_links()
+    assert env["feedback"][-1] == "No chat selected."
+    assert not seen
+
+
+def test_lists_in_express_on_a_chat_with_no_reply(frame, env, monkeypatch):
+    add_transcript(env, "C:\\G\\Repo", "cli-b", [user_text("Name it")])
+    turn_on(frame)
+    open_express(frame)
+    row_of(frame, "Blocked one")
+    seen = _lists_shown(frame, monkeypatch)
+    frame.on_links()
+    assert env["feedback"][-1] == "Blocked one has no reply yet."
+    assert not seen
+
+
 def test_columns_dialog_opens_expresss_own(frame, env, monkeypatch):
     from thechatplace.ui import dialogs
     replies(env)
