@@ -292,3 +292,24 @@ def test_kept_terminal_chat_has_delete_in_its_menu(frame, env, monkeypatch):
         assert any('Delete Session' in item.GetItemLabel() for item in menu.GetMenuItems())
     finally:
         menu.Destroy()
+
+def test_codex_delete_finishes_after_moving_to_another_express_row(frame, env, chat, monkeypatch):
+    from test_ui_express import open_express, replies, turn_on
+    info, work = chat
+    replies(env)
+    turn_on(frame)
+    # Give the synthetic Codex chat a reply, as the provider's snapshot would.
+    snapshot_info = frame._current_info(info.key)
+    snapshot_info.last_reply = "Ready"
+    open_express(frame)
+    frame.chat_list.SetSelection(frame._express_keys.index(info.key))
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
+    monkeypatch.setattr(frame, "refresh_sessions", lambda *args, **kw: None)
+    frame._express_delete()
+    other = next(key for key in frame._express_keys if key != info.key)
+    frame.chat_list.SetSelection(frame._express_keys.index(other))
+    _, done = work.pop()
+    done("deleted", False)
+    assert info.key not in frame._express_keys
+    assert frame._express_selected().key == other
+    assert wx.Window.FindFocus() is frame.chat_list

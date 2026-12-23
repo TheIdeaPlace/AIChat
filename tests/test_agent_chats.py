@@ -546,14 +546,25 @@ def test_stop_ends_a_waiting_reply(tmp_path):
     assert w.feedback[-1].endswith("The waiting reply wasn't passed on.")
 
 
-def test_deleting_a_conversation_forgets_what_waits_for_codex(tmp_path, monkeypatch):
+@pytest.mark.parametrize(("express_open", "sessions_focused", "refocus"), [
+    (True, False, False), (True, True, True), (False, True, True)])
+def test_deleting_a_conversation_forgets_what_waits_for_codex(
+        tmp_path, monkeypatch, express_open, sessions_focused, refocus):
     from thechatplace.ui import agent_chats
     w = Window(tmp_path, codex_ready=False)
-    w._leave_list = lambda info, **how: None
+    from thechatplace.ui.express import ExpressView
+    w._express_open = express_open
+    w.session_list = object()
+    monkeypatch.setattr(agent_chats.wx.Window, "FindFocus",
+                        lambda: w.session_list if sessions_focused else None)
+    w._express_command_target = lambda: ExpressView._express_command_target(w)
+    left = []
+    w._leave_list = lambda info, **how: left.append(how)
     w._agent_members_back = lambda info: None
     monkeypatch.setattr(agent_chats.wx, 'MessageBox', lambda *a, **k: agent_chats.wx.YES)
     w.send('@Codex review this')
     w._agent_delete(w._open)
+    assert left == [dict(refocus=refocus, deleted=True)]
     action, done = w.work.pop()
     done(None, False)
     assert w.codex_sent == []

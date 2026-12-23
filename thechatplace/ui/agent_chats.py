@@ -1583,6 +1583,7 @@ class AgentChats:
         conversation = self._agent_conversation(info)
         if conversation is None:
             return
+        refocus = not self._express_command_target()
         names = agents.join_names(m.name for m in conversation.members)
         answer = wx.MessageBox(
             f"Delete the agent conversation {conversation.title}? Its member chats ({names}) "
@@ -1612,7 +1613,7 @@ class AgentChats:
         # Its row out and its members' in, in order, in one update; then the
         # focus: the row that takes its place is read, once, never another.
         self._agent_members_back(info)
-        self._leave_list(info, refocus=True, deleted=True)
+        self._leave_list(info, refocus=refocus, deleted=True)
         self.refresh_sessions(force=False, resort=True)
         self._feedback(f"Deleted {conversation.title}. Its member chats are back in the list.")
 

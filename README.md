@@ -204,6 +204,10 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   links, open it. **Alt+Enter** shows the chat's Properties. **Escape**
   goes back to the session list, on the Express row; Express stays in the messages until you open
   a chat, and Enter on its row comes back to it, in order again.
+  The **Applications key** or **Shift+F10** opens the selected chat's menu. **Delete** hides it.
+  To bring it back, include Hidden in Filter Sessions and choose **Bring Back Session** on its row.
+  **Shift+Delete** asks before permanently deleting a supported session. On a Mac, use Fn+Delete
+  to hide and Fn+Shift+Delete to delete permanently.
 - **Go to Express.** **View, Go to Express** (Ctrl+4, Cmd+4 on a Mac) opens Express from anywhere
   in the window, on its first chat. Press it again in Express to go back to where you were: the
   same chat opens again, with focus in the control you left, or the nearest to it, if it's gone.
@@ -2342,6 +2346,8 @@ kept in `keys.json`. The user guide's "Changing keyboard shortcuts" has the deta
 | Anywhere | Alt+V, X | Express on or off: one row at the top of the session list with what every chat is doing |
 | Anywhere | Alt+V, P | Sort Express: the same as the session list, or any order the session list has |
 | Express | Enter, Shift+Enter, R | Open that chat; read its whole latest reply; reply to it in a box named for it |
+| Express | Applications key or Shift+F10 | Open the selected chat's menu |
+| Express | Delete, Shift+Delete | Hide the chat or confirm permanent deletion |
 | Express | Ctrl+C, Escape | Copy the chat's latest reply; back to the session list, on the Express row |
 | Anywhere | Ctrl+Shift+N | Continue the selected (or loaded) chat from the desktop app, a terminal or another app here, as a copy |
 | Anywhere | Ctrl+Shift+O | Change Permission Mode: Claude permission modes, Codex file access, approval reviewer or Plan mode, or Copilot agent mode, plan mode or Auto for the selected (or loaded) Chat Place session |
