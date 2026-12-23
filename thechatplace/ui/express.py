@@ -276,8 +276,11 @@ class ExpressView:
     def _express_key_held(self, event) -> bool:
         """Whether this press of Go to Express's key is a held key repeating.
         wxGTK never says so, so on Linux the key is asked after until it's
-        let go (under Wayland it can't be, and each repeat counts)."""
-        if event.IsAutoRepeat() or self._express_held is not None:
+        let go (under Wayland it can't be, and each repeat counts). Nor is
+        IsAutoRepeat asked there, as in ``_window_key_held``: an event made
+        in a test has it unset, and one came back as a repeat on CI (#977)."""
+        if ((not gtk_a11y.IS_LINUX and event.IsAutoRepeat())
+                or self._express_held is not None):
             return True
         if gtk_a11y.IS_LINUX:
             self._express_held = event.GetKeyCode()
