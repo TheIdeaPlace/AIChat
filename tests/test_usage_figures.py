@@ -517,9 +517,71 @@ def test_a_balance_is_worked_out_again_once_reset_puts_damage_behind_you(ledgers
     assert not claude.totals().problem
     # Across the Reset, from the start: both settlements, not the damage.
     assert claude.spent_since(0) == pytest.approx(3.0)
+    # What the damaged line held isn't known, so nothing counted across it is
+    # given as the whole of it (#972).
+    assert claude.spending_since(0) == (pytest.approx(3.0), True)
     uf.set_starting_balance("claude-api", uf.Balance(50.0, datetime.date(2026, 1, 1)))
     group = next(g for g in uf.gather() if g.source_id == "claude-api")
-    assert group.figures[-1].value.startswith("About $47.00 left of $50.00")
+    assert group.figures[-1].value == (
+        "At most $47.00 left of $50.00, from spending recorded in The Chat Place since "
+        f"{uf.date_words(datetime.date(2026, 1, 1))}. A damaged part of that record can't be "
+        "counted. Spending outside The Chat Place isn't counted.")
+    rows = uf.rows([group])
+    assert "Spending record: a damaged part of the spending record can't be counted." in rows
+    assert "Spent today: at least $3.00. Recorded by The Chat Place." in rows
+    assert "Spent in the last 7 days: at least $3.00. Recorded by The Chat Place." in rows
+    # The total since the Reset has no damage in it.
+    assert any(row.startswith("Spent since the total was reset on ")
+               and row.endswith(": $1.00. Recorded by The Chat Place.") for row in rows)
+
+
+def test_only_totals_that_reach_back_past_the_damage_say_so(data_dir):
+    import json as js
+    day = 86400
+    midnight = datetime.datetime.fromtimestamp(NOW).replace(
+        hour=0, minute=0, second=0, microsecond=0).timestamp()
+    noon = midnight + day / 2
+
+    def line(at, **kept):
+        return js.dumps(dict(kept, at=at)) + "\n"
+
+    def totals(*lines, now=noon):
+        ledger = SpendLedger(data_dir, clock=lambda: now)
+        ledger.path.write_text("".join(lines), encoding="utf-8")
+        return ledger, ledger.totals()
+    old = line(noon - 9 * day, type="settle", id="a", cost=1.0)
+    reset = line(noon - 2 * day, type="reset", keep=[])
+    new = line(noon - 60, type="settle", id="b", cost=0.5)
+    # Damaged between nine and two days ago: in the last 7 days, perhaps.
+    ledger, found = totals(old, "{damaged\n", reset, new)
+    assert not found.problem
+    assert (found.today_short, found.last_7_days_short) == (False, True)
+    assert ledger.spending_since(noon - 10 * day) == (pytest.approx(1.5), True)
+    assert ledger.spending_since(noon - day) == (pytest.approx(0.5), False)
+    # No damage at all, and damage nothing now reaches back to.
+    assert not totals(old, reset, new)[1].last_7_days_short
+    longer_ago = line(noon - 8 * day, type="reset", keep=[])
+    assert not totals(old, "{damaged\n", longer_ago, new)[1].last_7_days_short
+    # The last line, with nothing after it to say when.
+    found = totals(old, reset, new, "{damaged\n")[1]
+    assert found.problem and found.today_short
+    # A line that reads but can't be right is dated by itself.
+    wrong = line(noon - 3 * day, type="correction", id="a", cost=-5.0)
+    found = totals(old, wrong, reset, new)[1]
+    assert (found.today_short, found.last_7_days_short) == (False, True)
+
+
+def test_usage_and_context_says_when_spending_cant_all_be_counted(ledgers, data_dir):
+    from thechatplace import usage
+    claude, _ = ledgers
+    with open(claude.path, "ab") as handle:
+        handle.write(b"{damaged\n")
+    claude.reset()
+    lines = usage.api_credit_lines(claude.totals())
+    assert lines[:3] == [
+        "API credits: a damaged part of the spending record can't be counted",
+        "API credits today: not known", "API credits in the last 7 days: not known"]
+    assert "API credits since the total was reset: nothing" in lines
 
 
 def test_a_correction_is_dated_by_the_spending_it_takes_back(data_dir):

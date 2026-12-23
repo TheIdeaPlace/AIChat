@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import re
 import time
-from typing import List, Optional, Tuple
+from typing import Callable, List, Optional, Tuple
 
 STANDARD_WINDOW = 200_000
 LARGE_WINDOW = 1_000_000
@@ -193,6 +193,19 @@ def api_credit_summary(totals) -> str:
             "spending by model and by chat, open Usage and Context from a chat that uses API credits.")
 
 
+#: Said once a Reset has put damage to the spending record behind you, while
+#: today's or the last 7 days' total still reaches back past it (#972).
+DAMAGE_UNCOUNTED = "a damaged part of the spending record can't be counted"
+
+
+def counted(amount: float, short: bool, money: Callable[[float], str]) -> str:
+    """``amount`` as said, or, if a damaged line may have held more of it
+    (``short``), that it's the least it can be."""
+    if not short:
+        return money(amount)
+    return f"at least {money(amount)}" if amount > 0 else "not known"
+
+
 def api_credit_lines(totals, chat_names: Optional[dict] = None) -> List[str]:
     """Usage's API credits section (#658), one line each: today, the last 7
     days, since the total was reset, what's held for running messages, what's
@@ -208,9 +221,12 @@ def api_credit_lines(totals, chat_names: Optional[dict] = None) -> List[str]:
     lines = []
     if totals.problem:
         lines.append(f"API credits: {totals.problem}")
+    elif totals.last_7_days_short:
+        lines.append(f"API credits: {DAMAGE_UNCOUNTED}")
     lines += [
-        f"API credits today: {money(totals.today)}",
-        f"API credits in the last 7 days: {money(totals.last_7_days)}",
+        f"API credits today: {counted(totals.today, totals.today_short, money)}",
+        f"API credits in the last 7 days: "
+        f"{counted(totals.last_7_days, totals.last_7_days_short, money)}",
         f"API credits since the total was reset: {money(totals.spent)}",
         f"API credits held for running messages: {money(totals.held)}",
         f"API credits left of your {money(totals.limits.overall)} limit: {money(totals.left)}",

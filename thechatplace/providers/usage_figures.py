@@ -473,8 +473,14 @@ def balance_left(balance: Balance, spent: float) -> float:
     return max(0.0, balance.amount - max(0.0, spent))
 
 
-def balance_text(balance: Balance, spent: float, today: Optional[datetime.date] = None) -> str:
+def balance_text(balance: Balance, spent: float, today: Optional[datetime.date] = None,
+                 short: bool = False) -> str:
+    """``short``: some spending in that time was recorded on a damaged line,
+    so there can be less left than this (#972)."""
     from ..billing import money
-    return (f"About {money(balance_left(balance, spent))} left of {money(balance.amount)}, "
+    left = money(balance_left(balance, spent))
+    damaged = "A damaged part of that record can't be counted. " if short else ""
+    return (f"{'At most' if short else 'About'} {left} left of {money(balance.amount)}, "
             f"from spending recorded in The Chat Place since "
-            f"{date_words(balance.start, today)}. Spending outside The Chat Place isn't counted.")
+            f"{date_words(balance.start, today)}. {damaged}Spending outside The Chat Place "
+            "isn't counted.")
