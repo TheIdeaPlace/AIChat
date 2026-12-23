@@ -54,8 +54,8 @@
    "problems": [],
    "items": [
     "Claude plan",
-    "5-hour limit: 12% used, resets on 1 March at 9:00 AM. From your last Claude turn, 2 hours ago.",
-    "Weekly limit: 85% used, resets on 2 March at 9:00 AM. From your last Claude turn, 2 hours ago.",
+    "5-hour limit: 12% used, resets on March 1 at 9:00 AM. From your last Claude turn, 2 hours ago.",
+    "Weekly limit: 85% used, resets on March 2 at 9:00 AM. From your last Claude turn, 2 hours ago.",
     "Claude API credits",
     "Spent today: $31.40. Recorded by The Chat Place.",
     "Spent in the last 7 days: $31.40. Recorded by The Chat Place.",
@@ -63,7 +63,7 @@
     "Left of your $20.00 limit: nothing. Recorded by The Chat Place.",
     "Starting balance: About $18.60 left of $50.00, from spending recorded in The Chat Place since December 1. Spending outside The Chat Place isn't counted.",
     "Codex plan",
-    "Codex 5-hour limit: 40% used, 60% remaining, resets on 1 March at 9:00 AM. From the last Codex usage read, 10 minutes ago.",
+    "Codex 5-hour limit: 40% used when read, may have changed since; resets on March 1 at 9:00 AM. From the last Codex usage read, 6 hours ago.",
     "GitHub Copilot"
    ],
    "selection": 0

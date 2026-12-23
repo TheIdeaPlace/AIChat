@@ -213,7 +213,7 @@ def report_figures(name: str, lines: List[str], at: float, origin: str) -> List[
             label, value = "", line.strip()
         elif prefix:
             label = f"{prefix} {label[:1].lower()}{label[1:]}"
-        if ", resets now" in value:
+        if ", resets now" in value or "; resets now" in value:
             value = RESET_SINCE
         found.append(Figure(name, label, value, source=SOURCE_SAVED, as_of=at, origin=origin))
     return found
@@ -227,7 +227,7 @@ class SavedReportSource:
     such a source ``live_figures(now)`` and the window uses it."""
 
     def __init__(self, source_id: str, name: str, report_key: str, origin: str,
-                 render: Callable[[object, float], List[str]]):
+                 render: Callable[[object, float, float], List[str]]):
         self.id, self.name = source_id, name
         self.report_key, self.origin, self._render = report_key, origin, render
 
@@ -237,19 +237,21 @@ class SavedReportSource:
             return []
         at, report = saved
         try:
-            lines = self._render(report, now)
+            # With when it was read, so a figure older than its own window
+            # isn't given as current.
+            lines = self._render(report, now, at)
         except Exception:  # noqa: BLE001 - a damaged saved report is no report
             return []
         return report_figures(self.name, lines, at, self.origin)
 
 
-def _codex_lines(report, now):
+def _codex_lines(report, now, at=None):
     from .codex_usage import usage_lines
     # Its first line says the usage is shared across your chats: the group says whose.
-    return usage_lines(report, now=now)[1:]
+    return usage_lines(report, now=now, read_at=at)[1:]
 
 
-def _copilot_lines(report, now):
+def _copilot_lines(report, now, at=None):
     from .copilot_usage import usage_lines
     return usage_lines(report, now=now)[1:]
 

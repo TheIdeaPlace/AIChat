@@ -10,20 +10,37 @@ from .codex_rpc import CodexRpcError
 SAVED_REPORT = 'codex'
 
 
-def _window(window, now):
+#: Said after the figure when a saved report is older than its window: the
+#: usage counted then has rolled out of it, so the figure may be wrong now.
+MAY_HAVE_CHANGED = 'when read, may have changed since'
+
+
+def _window(window, now, read_at=None):
     if not isinstance(window, dict):
         return 'Usage window: not reported.'
     duration, used = window.get('windowDurationMins'), window.get('usedPercent')
     name = (f'{duration // 60}-hour limit' if type(duration) is int and duration > 0 and duration % 60 == 0
             else f'{duration}-minute limit' if type(duration) is int and duration > 0 else 'Usage limit')
+    # Before the reset; a semicolon after the stale wording, so "since" and
+    # "resets" aren't heard as one clause ("may have changed since, resets").
+    before_reset = ', '
     if type(used) not in (int, float) or not 0 <= used <= 100 or not math.isfinite(used):
         text = name + ': usage not reported'
+    elif (read_at is not None and type(duration) is int and duration > 0
+          and (now if now is not None else time.time()) - read_at > duration * 60):
+        # A saved report read longer ago than its window lasts (a 5-hour
+        # limit read 16 hours ago): the usage it counted has rolled out, so
+        # it's given as it was then, never as if current. Codex's reset time
+        # can be far later than the window (one read gave a 5-hour limit
+        # resetting in 24 days), so the reset alone can't tell.
+        text = f'{name}: {used:g}% used {MAY_HAVE_CHANGED}'
+        before_reset = '; '
     else:
         text = f'{name}: {used:g}% used, {100 - used:g}% remaining'
     reset = window.get('resetsAt')
     if type(reset) is int and 0 < reset < 253402300800:
         try:
-            text += ', resets ' + when(reset, now)
+            text += before_reset + 'resets ' + when(reset, now)
         except (ValueError, OverflowError, OSError):
             text += '; reset time unavailable'
     else:
@@ -31,7 +48,9 @@ def _window(window, now):
     return text + '.'
 
 
-def usage_lines(response, *, now=None):
+def usage_lines(response, *, now=None, read_at=None):
+    """The report as lines. ``read_at`` is when a saved report was read
+    (Usage and Spending); a live read leaves it out."""
     if not isinstance(response, dict):
         raise CodexRpcError('Codex usage report unavailable')
     lines = ['Codex account usage is shared across your chats.']
@@ -50,7 +69,7 @@ def usage_lines(response, *, now=None):
             label = 'Codex' if len(values) == 1 else f'Codex allowance {index}'
         lines.append(label.strip() + ':')
         windows = [bucket[key] for key in ('primary', 'secondary') if isinstance(bucket.get(key), dict)]
-        lines.extend(_window(window, now) for window in windows)
+        lines.extend(_window(window, now, read_at) for window in windows)
         if not windows:
             lines.append('Usage windows: not reported.')
     return lines

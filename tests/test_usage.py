@@ -38,7 +38,7 @@ def test_warnings_only_when_close_or_reached():
 def test_when_reads_naturally():
     assert usage.when(NOW + 3600, NOW) == "at 10:00 AM"
     assert usage.when(NOW + 86400, NOW) == "tomorrow at 9:00 AM"
-    assert usage.when(NOW + 10 * 86400, NOW) == "on 17 October at 9:00 AM"
+    assert usage.when(NOW + 10 * 86400, NOW) == "on October 17 at 9:00 AM"
 
 
 def test_context_windows_and_words():
