@@ -1712,12 +1712,12 @@ class MuseOwnedChats:
     def _keep_plan(answer):
         """Keep a plan answer for Usage and Spending (Ctrl+Shift+4), which
         shows it with its age once no Muse Code chat is loaded, as Codex's is
-        (#701). One with a limit is kept. One with none is kept only if its
-        plan differs from the kept one's (lapsed, or a new tier), since the
-        old limits were the old plan's; otherwise the last good figures stay,
+        (#701). One with a limit is kept. One with none is kept only if the
+        plan has lapsed, or its tier differs from a kept tier, since the old
+        limits were the old plan's; otherwise the last good figures stay,
         rather than being replaced by "not reported". A kept report with no
-        plan in it (a refused refresh's read) is of a plan unknown, not a
-        different one, so its figures stay too."""
+        tier (a refused refresh's read) is of a plan unknown, not a different
+        one, so its figures stay unless the plan has lapsed."""
         from .usage_figures import load_report, save_report
         if not isinstance(answer, dict):
             return
@@ -1729,7 +1729,14 @@ class MuseOwnedChats:
             # Nothing kept, or a damaged report: the plan alone is better.
             if entry is not None and isinstance(entry[1], dict):
                 last = entry[1]
-                if all(plan[key] == last[key] for key in plan if key in last):
+                # A lapsed plan's limits don't apply, whatever was kept. A
+                # new tier counts only against a kept one: with none kept,
+                # it may be the same plan, and its figures stay.
+                lapsed = (plan.get("subscriptionActive") is False
+                          and last.get("subscriptionActive") is not False)
+                new_tier = ("tierName" in plan and "tierName" in last
+                            and plan["tierName"] != last["tierName"])
+                if not lapsed and not new_tier:
                     return
         save_report(muse_usage.SAVED_REPORT, answer)
 

@@ -848,6 +848,32 @@ def test_a_tier_with_no_limits_keeps_limits_kept_without_a_tier(monkeypatch):
     assert uf.load_report("muse")[1] == kept
 
 
+def test_a_lapsed_plan_replaces_limits_kept_without_a_tier(monkeypatch):
+    """Limits kept without a tier, then the plan lapses with no limits: a
+    lapsed plan's limits don't apply, whatever was kept, so it's kept."""
+    clock = _muse_clock(monkeypatch)
+    execution, chats = _muse_chats(dict(MUSE_REPORT))
+    chats.plan_usage()
+    clock[0] += 3600
+    execution.refresh_refused = True
+    execution.plan["usage"] = {"window": {"usedPercent": 55, "windowDurationMins": 300}}
+    chats.plan_usage()
+    assert "tierName" not in uf.load_report("muse")[1]
+    clock[0] += 120
+    execution.refresh_refused = False
+    execution.plan = {"tierName": "Synthetic Tier", "subscriptionActive": False}
+    chats.plan_usage()
+    assert uf.load_report("muse")[1] == execution.plan
+
+
+def test_a_lapsed_plan_replaces_limits_kept_with_a_tier_but_no_state():
+    """A kept tier with no state said: "not active" isn't the same plan."""
+    uf.save_report("muse", {"tierName": "Synthetic Tier", "usage": MUSE_REPORT["usage"]}, NOW)
+    execution, chats = _muse_chats({"tierName": "Synthetic Tier", "subscriptionActive": False})
+    chats.plan_usage()
+    assert uf.load_report("muse")[1] == execution.plan
+
+
 def test_a_first_muse_answer_with_a_tier_and_no_limits_is_kept():
     """Nothing kept yet: the plan alone is kept, so Usage and Spending can
     say which plan it is."""
