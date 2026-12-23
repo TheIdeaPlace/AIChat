@@ -1679,22 +1679,47 @@ class MuseOwnedChats:
             if isinstance(result, dict):
                 self._plan_facts = {key: result[key] for key in ("tierName", "subscriptionActive")
                                     if key in result}
+                self._plan_facts_at = time.monotonic()
             kept = result
         except MuseRequestError:
             result = kept = self.execution.request("usage/read", {})
             if isinstance(result, dict):
-                result = {**getattr(self, "_plan_facts", {}), **result}
+                facts = getattr(self, "_plan_facts", {})
+                result = {**facts, **result}
+                # Kept with the tier only if this app read it moments ago (a
+                # second look within the minute Muse Code refuses): an older
+                # one would be given as being as new as this read.
+                at = getattr(self, "_plan_facts_at", None)
+                if at is not None and time.monotonic() - at <= self.PLAN_FACTS_FRESH_SECONDS:
+                    kept = result
         if not isinstance(result, dict):
             raise MuseHistoryError("Muse Code didn't say how much of the plan is used.")
-        # Kept for Usage and Spending (Ctrl+Shift+4), which shows it with its
-        # age once no Muse Code chat is loaded, as Codex's is (#701). Only an
-        # answer with a limit, so one with none doesn't replace good figures;
-        # and only what this answer said, so an earlier refresh's tier isn't
-        # given as being as new as this read.
-        if muse_usage.has_limits(kept):
-            from .usage_figures import save_report
-            save_report(muse_usage.SAVED_REPORT, kept)
+        self._keep_plan(kept)
         return result
+
+    #: How long a refresh's tier still counts as current, to keep with a
+    #: usage/read when Muse Code refuses the next refresh (it refuses one
+    #: asked within a minute of the last).
+    PLAN_FACTS_FRESH_SECONDS = 120
+
+    @staticmethod
+    def _keep_plan(answer):
+        """Keep a plan answer for Usage and Spending (Ctrl+Shift+4), which
+        shows it with its age once no Muse Code chat is loaded, as Codex's is
+        (#701). One with a limit is kept. One with none is kept only if its
+        plan differs from the kept one's (lapsed, or a new tier), since the
+        old limits were the old plan's; otherwise the last good figures stay,
+        rather than being replaced by "not reported"."""
+        from .usage_figures import load_report, save_report
+        if not isinstance(answer, dict):
+            return
+        if not muse_usage.has_limits(answer):
+            plan = {key: answer[key] for key in ("tierName", "subscriptionActive") if key in answer}
+            entry = load_report(muse_usage.SAVED_REPORT)
+            last = entry[1] if entry is not None and isinstance(entry[1], dict) else {}
+            if not plan or plan == {key: last[key] for key in plan if key in last}:
+                return
+        save_report(muse_usage.SAVED_REPORT, answer)
 
     def _effort_now(self, record: OwnSession, entry):
         standing = self._standing_effort(record)
