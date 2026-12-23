@@ -716,7 +716,9 @@ not a bill.
   replies to it in a box named for it, and Escape goes back. View, Sort Express (Alt+V, P) gives it
   an order of its own instead, newest first, say. Once it's on, **Ctrl+4** (View, Go to Express)
   goes to Express from anywhere in the window, and pressed again there goes back to where you were:
-  the same chat, on the same message or in the reply box. See "Express" in the README for the rest.
+  the same chat, on the same message or in the reply box. The Applications key or Shift+F10 opens
+  the selected chat's menu. Delete hides the chat. Shift+Delete asks before permanently deleting
+  a supported chat. On a Mac use Fn+Delete and Fn+Shift+Delete. See "Express" in the README for the rest.
 - **Checking in when you're away:** Session, Remote Control lets you follow a chat started here on
   claude.ai or your phone. It copies the conversation to claude.ai, where it stays. See "Remote
   Control".
@@ -3444,7 +3446,9 @@ makes a Chat Place group of the same name, which is shown together with the desk
   deleted until the conversation is.
 
 The chat's menu (the Applications key or Shift+F10 in the session list) has all of these, and
-the other commands for the selected chat.
+the other commands for the selected chat. In Express, the same menu key opens a shorter menu
+with Hide Session (Bring Back Session on a hidden row) and Delete Session Permanently for
+supported chats.
 
 ## Announcements and notifications
 
