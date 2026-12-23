@@ -127,7 +127,7 @@ def test_hidden_row_leaves_express_immediately(frame, env, focus, monkeypatch, i
     assert wx.Window.FindFocus() is frame.chat_list
 
 
-@pytest.mark.parametrize("where", ["express", "session_list"])
+@pytest.mark.parametrize("where", ["express", "session_list", "session_list_express_open"])
 def test_hid_says_where_to_bring_it_back(frame, env, focus, monkeypatch, where):
     """In Express the chat's own menu has Bring Back Session; in the session
     list, the Session menu (#979)."""
@@ -139,6 +139,8 @@ def test_hid_says_where_to_bring_it_back(frame, env, focus, monkeypatch, where):
         frame.chat_list.SetFocus()
         title = frame._express_selected().title
     else:
+        if where == "session_list_express_open":
+            open_express(frame)
         frame.session_list.SetFocus()
         select(frame, "Quiet one")
         title = "Quiet one"
