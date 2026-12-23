@@ -699,6 +699,57 @@ def test_copilot_figures_come_from_its_last_read():
     assert rows[2].startswith("Premium requests: 62% used (186 of 300); 38% remaining")
 
 
+MUSE_REPORT = {"tierName": "Synthetic Tier", "subscriptionActive": True, "usage": {
+    "window": {"usedPercent": 40, "windowDurationMins": 300, "resetsAtMs": int((NOW + 3600) * 1000)},
+    "weekly": {"usedPercent": 10, "resetsAtMs": int((NOW + 3 * 86400) * 1000)}}}
+
+
+def test_muse_figures_come_from_its_last_read_with_their_age():
+    """Muse Code's plan (#701), as Codex's: its last read, with its age. The
+    group says whose plan it is, so its first row is "Plan"."""
+    uf.save_report("muse", MUSE_REPORT, NOW - 300)
+    group = next(g for g in uf.gather(NOW) if g.source_id == "muse-plan")
+    rows = uf.rows([group], NOW)
+    origin = "From the last Muse Code usage read, 5 minutes ago."
+    assert rows[:3] == [
+        "Muse Code plan",
+        f"Plan: Synthetic Tier, active. {origin}",
+        f"5-hour limit: 40% used, 60% remaining, resets at 4:00 PM. {origin}"]
+    assert rows[3].startswith("Weekly limit: 10% used, 90% remaining, resets on ")
+    assert rows[3].endswith(origin) and len(rows) == 4
+
+
+def test_muse_figure_whose_reset_has_passed():
+    uf.save_report("muse", MUSE_REPORT, NOW - 300)
+    group = next(g for g in uf.gather(NOW + 7200) if g.source_id == "muse-plan")
+    by_label = {f.label: f.value for f in group.figures}
+    assert by_label["5-hour limit"] == usage_sources.RESET_SINCE
+    assert by_label["Weekly limit"].startswith("10% used")
+
+
+def test_a_corrupt_muse_report_is_no_group():
+    uf.save_report("muse", ["not", "a", "plan"], NOW)
+    assert "muse-plan" not in {g.source_id for g in uf.gather(NOW)}
+
+
+def test_muse_plan_read_keeps_its_report():
+    """Reading the plan for Usage and Context keeps it for Usage and Spending,
+    with the tier a usage/read alone doesn't give (#701)."""
+    from test_muse_execution import Execution
+    from thechatplace.providers.muse import MuseOwnedChats
+    execution = Execution()
+    execution.plan = dict(MUSE_REPORT)
+    chats = MuseOwnedChats(execution)
+    chats.set_persistence(lambda record: None)
+    chats.plan_usage()
+    assert uf.load_report("muse")[1] == MUSE_REPORT
+    execution.refresh_refused = True  # asked again within a minute
+    execution.plan["usage"] = {"window": {"usedPercent": 55, "windowDurationMins": 300}}
+    chats.plan_usage()
+    assert uf.load_report("muse")[1] == {"tierName": "Synthetic Tier", "subscriptionActive": True,
+                                         "usage": execution.plan["usage"]}
+
+
 def test_codex_read_keeps_its_report():
     from thechatplace.providers import codex_usage
 

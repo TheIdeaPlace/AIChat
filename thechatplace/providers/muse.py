@@ -1685,6 +1685,10 @@ class MuseOwnedChats:
                 result = {**getattr(self, "_plan_facts", {}), **result}
         if not isinstance(result, dict):
             raise MuseHistoryError("Muse Code didn't say how much of the plan is used.")
+        # Kept for Usage and Spending (Ctrl+Shift+4), which shows it with its
+        # age once no Muse Code chat is loaded, as Codex's is (#701).
+        from .usage_figures import save_report
+        save_report(muse_usage.SAVED_REPORT, result)
         return result
 
     def _effort_now(self, record: OwnSession, entry):

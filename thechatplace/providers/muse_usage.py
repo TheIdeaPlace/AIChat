@@ -26,6 +26,10 @@ CONTEXT_NOT_YET = "Context: not known until Muse Code answers here."
 PLAN_UNAVAILABLE = ("Muse Code plan usage isn't available. Check Muse Code sign-in "
                     "and try again.")
 
+#: The key its last plan report is kept under, for Usage and Spending
+#: (Ctrl+Shift+4), which shows it with its age (#701).
+SAVED_REPORT = "muse"
+
 #: Muse Code's context pressure levels (1.4.24: below its soft threshold, at
 #: or above it, at or above its hard one), in plain words.
 PRESSURE = {"normal": "normal", "warning": "nearly full", "blocked": "full"}
@@ -107,3 +111,14 @@ def plan_lines(result, *, now=None) -> List[str]:
     limits = [line for line in (_limit(name, window, now),
                                 _limit("Weekly limit", usage.get("weekly"), now)) if line]
     return lines + (limits or ["Muse Code usage limits: not reported."])
+
+
+def saved_plan_lines(report, now=None) -> List[str]:
+    """Usage and Spending's lines for a kept report: its group already says
+    whose plan it is, so the tier's line is just "Plan". A report that isn't
+    one is no lines at all, never "isn't available" given as a figure."""
+    if not isinstance(report, dict):
+        raise ValueError("not a Muse Code plan report")
+    prefix = "Muse Code plan: "
+    return ["Plan: " + line[len(prefix):] if line.startswith(prefix) else line
+            for line in plan_lines(report, now=now)]
