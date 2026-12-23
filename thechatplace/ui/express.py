@@ -786,12 +786,21 @@ class ExpressView:
             category = (self._lists_category if self._lists_category in lists.IN_ONE_MESSAGE
                         else lists.LINKS)
 
-        # Now, before the dialog has the focus: the session list, or Express.
-        came_from = wx.Window.FindFocus()
-
         def show(text):
             if self._express_lists_open:
                 return  # pressed twice before the reply was read: one dialog
+            if self._open_modal() is not None:
+                # Another dialog opened while the reply was read (R's, say).
+                self._feedback(f"{lists.TITLES[category]}: another window is open. Close it and "
+                               "try again.")
+                return
+            if not text:
+                # Only the row's one line is kept, without its links and code.
+                self._feedback(f"Open {info.title} first to list its "
+                               f"{lists.TITLES[category].lower()}.")
+                return
+            # Before the dialog has the focus: the session list, or Express.
+            came_from = wx.Window.FindFocus()
             message = ChatMessage(kind=ASSISTANT, text=text,
                                   assistant_name=provider_name(info.provider))
             cwd = info.cwd or ""
@@ -817,12 +826,13 @@ class ExpressView:
                 self._express_focus_back(came_from)
             if chosen is not None:
                 self._open_found_link(chosen, containing=containing)
-        self._express_whole_reply(info, show)
+        self._express_whole_reply(info, show, or_line=False)
 
-    def _express_whole_reply(self, info, then):
+    def _express_whole_reply(self, info, then, or_line: bool = True):
         """``then(text)`` with ``info``'s whole latest reply, or the line the
         snapshot has when the chat can't say (an agent conversation, a read
         that failed), once it's read, if Express is still on the same row.
+        ``or_line`` False: "" then instead, for what that line leaves out.
         A working chat's is its latest so far, as the end of the chat shows."""
         key = info.key
         kept = info.last_reply
@@ -840,7 +850,7 @@ class ExpressView:
             selected = self._express_selected()
             if selected is None or selected.key != key:
                 return  # you've moved on: not a dialog for another row
-            then(text.strip() or kept)
+            then(text.strip() or (kept if or_line else ""))
         self._pool.submit(work)
 
     # -- replying -----------------------------------------------------------------

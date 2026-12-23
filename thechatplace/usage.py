@@ -199,11 +199,12 @@ DAMAGE_UNCOUNTED = "a damaged part of the spending record can't be counted"
 
 
 def counted(amount: float, short: bool, money: Callable[[float], str]) -> str:
-    """``amount`` as said, or, if a damaged line may have held more of it
-    (``short``), that it's the least it can be."""
+    """``amount`` as said, or, if a damaged line leaves some of it out
+    (``short``), that it does. Not "at least": the line may have taken
+    some back (a correction)."""
     if not short:
         return money(amount)
-    return f"at least {money(amount)}" if amount > 0 else "not known"
+    return f"{money(amount)}, without the damaged part" if amount > 0 else "not known"
 
 
 def api_credit_lines(totals, chat_names: Optional[dict] = None) -> List[str]:

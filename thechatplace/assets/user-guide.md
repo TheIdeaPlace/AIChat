@@ -673,8 +673,8 @@ stays about the loaded chat.
   says, for example, "About $18.60 left of $50.00, from spending recorded in The Chat Place
   since December 1. Spending outside The Chat Place isn't counted." Remove Balance takes it away.
   This is separate from the spending limits in Tools, API Keys, which are unchanged.
-  If part of the spending record was damaged since that date, it says "At most" instead of "About",
-  and that the damaged part can't be counted.
+  If part of the spending record was damaged since that date, it says the damaged part can't be
+  counted, so the amount may be wrong.
 - **Refresh** (Alt+R) reads the figures again. Ctrl+C copies the selected row, and Ctrl+Shift+C
   copies every row. Escape closes.
 
@@ -1369,7 +1369,8 @@ these change the kind and leave you on its list:
 Lists opens on the kind you used last. Some keys open it on their own kind:
 
 - **Ctrl+Shift+B** in the messages: Code Blocks, for the selected message.
-- **Ctrl+L** (Tools, Links): Links, for the whole chat.
+- **Ctrl+L** (Tools, Links): Links, for the whole chat. In Express, this and Ctrl+Shift+B list from
+  the latest reply of the chat you're on.
 - **Ctrl+Shift+J** (Tools, Tasks): Tasks, for the whole chat.
 - **Tools, Subagents** (Alt+T, G): Subagents, for the whole chat. In the messages, the context menu
   (Applications key) of a turn that used subagents, on Claude's reply or its Agent tool call, has

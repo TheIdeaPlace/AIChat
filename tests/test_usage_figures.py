@@ -523,13 +523,14 @@ def test_a_balance_is_worked_out_again_once_reset_puts_damage_behind_you(ledgers
     uf.set_starting_balance("claude-api", uf.Balance(50.0, datetime.date(2026, 1, 1)))
     group = next(g for g in uf.gather() if g.source_id == "claude-api")
     assert group.figures[-1].value == (
-        "At most $47.00 left of $50.00, from spending recorded in The Chat Place since "
+        "About $47.00 left of $50.00, from spending recorded in The Chat Place since "
         f"{uf.date_words(datetime.date(2026, 1, 1))}. A damaged part of that record can't be "
-        "counted. Spending outside The Chat Place isn't counted.")
+        "counted, so this may be wrong. Spending outside The Chat Place isn't counted.")
     rows = uf.rows([group])
     assert "Spending record: a damaged part of the spending record can't be counted." in rows
-    assert "Spent today: at least $3.00. Recorded by The Chat Place." in rows
-    assert "Spent in the last 7 days: at least $3.00. Recorded by The Chat Place." in rows
+    assert "Spent today: $3.00, without the damaged part. Recorded by The Chat Place." in rows
+    assert ("Spent in the last 7 days: $3.00, without the damaged part. "
+            "Recorded by The Chat Place.") in rows
     # The total since the Reset has no damage in it.
     assert any(row.startswith("Spent since the total was reset on ")
                and row.endswith(": $1.00. Recorded by The Chat Place.") for row in rows)
@@ -562,6 +563,9 @@ def test_only_totals_that_reach_back_past_the_damage_say_so(data_dir):
     assert not totals(old, reset, new)[1].last_7_days_short
     longer_ago = line(noon - 8 * day, type="reset", keep=[])
     assert not totals(old, "{damaged\n", longer_ago, new)[1].last_7_days_short
+    # The clock was put back after it: dated by the good line before it.
+    put_back = line(noon - 20 * day, type="reset", keep=[])
+    assert totals(new, "{damaged\n", put_back)[1].today_short
     # The last line, with nothing after it to say when.
     found = totals(old, reset, new, "{damaged\n")[1]
     assert found.problem and found.today_short

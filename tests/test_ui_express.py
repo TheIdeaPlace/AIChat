@@ -667,6 +667,28 @@ def test_lists_in_express_says_to_open_the_chat_for_the_rest(frame, env, monkeyp
     assert not seen
 
 
+def test_lists_in_express_needs_the_whole_reply_and_no_other_dialog(frame, env, monkeypatch):
+    """A row keeps one line of the reply, without its links: a reply that
+    can't be read whole isn't said to have none. And a dialog opened while it
+    was read doesn't get this one over it."""
+    _reply_with_links(env)
+    turn_on(frame)
+    open_express(frame)
+    row_of(frame, "Blocked one")
+    seen = _lists_shown(frame, monkeypatch)
+    monkeypatch.setattr(frame.sessions, "last_reply", lambda info: "")
+    env["feedback"].clear()
+    frame.on_links()
+    assert pump(lambda: env["feedback"])
+    assert env["feedback"] == ["Open Blocked one first to list its links."]
+    env["feedback"].clear()
+    monkeypatch.setattr(frame, "_open_modal", lambda: frame)
+    frame.on_code_blocks()
+    assert pump(lambda: env["feedback"])
+    assert env["feedback"][0].startswith("Code Blocks: another window is open.")
+    assert not seen
+
+
 def test_lists_in_express_on_a_chat_with_no_reply(frame, env, monkeypatch):
     add_transcript(env, "C:\\G\\Repo", "cli-b", [user_text("Name it")])
     turn_on(frame)

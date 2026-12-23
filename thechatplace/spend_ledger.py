@@ -268,13 +268,13 @@ class Totals:
     #: Settled spending from ``_replay``'s ``since`` on, across Resets
     #: (Usage and Spending's starting balance).
     since_start: float = 0.0
-    #: The latest moment a damaged line can have been written: when the next
-    #: good line was, or now with none after it; 0 with no damage. What it
-    #: recorded isn't known, so spending counted from before then may be more
-    #: than the totals say. A Reset doesn't clear it, as it does ``problem``:
+    #: The latest moment a damaged line can have been written: when the good
+    #: lines around it were (the later, in case the clock was put back), or
+    #: now with none after it; 0 with no damage. What it recorded isn't known,
+    #: so spending counted from before then may be wrong. A Reset doesn't clear it, as it does ``problem``:
     #: today, the last 7 days and a starting balance count across Resets.
     damaged_until: float = 0.0
-    #: Today's and the last 7 days' totals may be short for that reason.
+    #: Today's and the last 7 days' totals leave some out for that reason.
     today_short: bool = False
     last_7_days_short: bool = False
     priced_unknown_chats: set = field(default_factory=set)
@@ -786,6 +786,7 @@ class SpendLedger:
         week_start = midnight - 6 * 86400
         damage = ""
         unplaced = False  # a damaged line, with no good one read after it yet
+        before = 0.0  # when the last good line was
         try:
             data = self.path.read_bytes()
         except FileNotFoundError:
@@ -818,8 +819,9 @@ class SpendLedger:
                 unplaced = True
                 continue
             if unplaced:
-                totals.damaged_until = max(totals.damaged_until, record['at'])
+                totals.damaged_until = max(totals.damaged_until, before, record['at'])
                 unplaced = False
+            before = record['at']
             try:
                 if record['type'] in ('release', 'reset'):
                     ids = record.get('ids', []) if record['type'] == 'release' else list(reservations)
@@ -901,7 +903,7 @@ class SpendLedger:
                 damage = damage or f"line {number}"
                 totals.damaged_until = max(totals.damaged_until, record['at'])
         if unplaced:
-            totals.damaged_until = max(totals.damaged_until, now)
+            totals.damaged_until = max(totals.damaged_until, before, now)
         totals.today_short = totals.damaged_until >= midnight
         totals.last_7_days_short = totals.damaged_until >= week_start
         # Settlements before a reset still count in today and the last 7
@@ -1047,8 +1049,8 @@ class SpendLedger:
         return None if found is None else found[0]
 
     def spending_since(self, start: float) -> Optional[Tuple[float, bool]]:
-        """(settled spending from ``start`` (epoch seconds) on, whether it may
-        be short because a damaged line in that time can't be counted),
+        """(settled spending from ``start`` (epoch seconds) on, whether a
+        damaged line in that time can't be counted, so it may be wrong),
         across Resets, each correction dated by the spending it takes back: what a starting
         balance in Usage and Spending is measured against. From the same
         replay as the totals, so damage counts as it does there: None while
