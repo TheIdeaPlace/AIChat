@@ -230,6 +230,10 @@ def preserve_sessions(sessions):
     # moves with the desktop app's data (#542): the chat listed from its new
     # home is the same chat as a record saved from the old one.
     listed = {(session.cli_session_id, session.key) for session in sessions}
+    # A kept record of a chat that's listed under another native id (a desktop
+    # chat whose cliSessionId changed) would be a second row with its key:
+    # the list control refuses repeated keys, and every refresh failed (#954).
+    listed_keys = {session.key for session in sessions}
     for session in sessions:
         if not platform_paths.is_safe_id(session.cli_session_id):
             result.append(session)
@@ -249,7 +253,7 @@ def preserve_sessions(sessions):
             continue
         try:
             native_id = metadata['cli_session_id']
-            if (native_id, metadata.get('key')) in listed:
+            if (native_id, metadata.get('key')) in listed or metadata.get('key') in listed_keys:
                 continue
             if (not platform_paths.is_safe_id(native_id)
                     or any(not isinstance(metadata.get(key), str) for key in

@@ -4900,15 +4900,21 @@ class QuestionDialog(wx.Dialog):
         self._answer_boxes = []  # the multi-line Other boxes (answer_box_key)
         self._one_line_boxes = []  # the secret ones (shift_enter_in_one_line_box)
         self._previews = {}  # option control -> its preview
+        self._unanswered = []  # GTK's hidden "none chosen" radio buttons (#429)
         self.preview_text = None
         outer = wx.BoxSizer(wx.VERTICAL)
         said = str(getattr(request, "said", "") or "") if said is None else str(said or "")
         lines = [f"{question.get('header') or f'Question {number}'}: {question['question']}"
                  for number, question in enumerate(self._questions, start=1)]
         self._question_lines = lines
-        # The question a "Choose an answer" warning was about, whose options
+        # The question a warning about no answer was about, whose options
         # the next Tab from the Question box goes to (#946).
         self._refused = None
+        # Questions whose choices you've been to, by index: only then does
+        # nothing checked go without asking (_on_send). Not their answer
+        # box: Tab goes straight there on a Mac whose check boxes don't take
+        # the focus, and so does Shift+Tab from Send Answers.
+        self._reached = set()
         outer.Add(wx.StaticText(self, label="&Question:"), 0, wx.LEFT | wx.RIGHT | wx.TOP, 8)
         self.question_text = _read_only_text(
             self, "\n\n".join(part for part in (said.strip(), "\n".join(lines)) if part),
@@ -4944,6 +4950,7 @@ class QuestionDialog(wx.Dialog):
                         control = wx.RadioButton(parent_window, label=text, style=style)
                         control.SetValue(False)
                     control._hub_label = label
+                    control._hub_question = number - 1
                     preview = option.get("preview")
                     if isinstance(preview, str) and preview.strip():
                         self._previews[control] = preview
@@ -4963,6 +4970,7 @@ class QuestionDialog(wx.Dialog):
                                            style=0 if controls else wx.RB_GROUP)
                     other.SetValue(False)
                 other._hub_label = OTHER
+                other._hub_question = number - 1
                 # Known by this, not its label: Claude may offer an option
                 # called "Other" of its own.
                 other._hub_is_other = True
@@ -4984,6 +4992,22 @@ class QuestionDialog(wx.Dialog):
                 box.Add(other_text, 0, wx.EXPAND | wx.ALL, 4)
                 other_text.Bind(wx.EVT_TEXT, lambda e, o=other: o.SetValue(True)
                                 if e.GetString().strip() else None)
+                if not multi and any(c.GetValue() for c in controls):
+                    # GTK can't leave a group of radio buttons with none
+                    # chosen: the first came up chosen, Orca said so, and
+                    # Send Answers sent it unchosen (#429). As wx does for
+                    # wxRB_SINGLE, a hidden button in the group is chosen
+                    # instead. It isn't one of ``controls``, so it's never an
+                    # answer, a Tab stop or a place the arrow keys go
+                    # (_on_char_hook). GTK's own Tab won't enter a group whose
+                    # chosen button isn't the one it would focus, so it's the
+                    # dialog's Tab order (_tab_from) that reaches the options.
+                    # Windows and the Mac start with none chosen and never
+                    # get one.
+                    unanswered = wx.RadioButton(parent_window, label=f"{header}: not answered")
+                    unanswered.SetValue(True)
+                    unanswered.Hide()
+                    self._unanswered.append(unanswered)
                 if not allow_other:
                     controls.remove(other)
                     other.Hide()
@@ -5110,9 +5134,11 @@ class QuestionDialog(wx.Dialog):
     def _on_init_dialog(self, event):
         event.Skip()
         self.question_text.SetFocus()
+        self._reached.clear()  # only what you go to yourself counts
 
     def _on_option_focus(self, event):
         event.Skip()
+        self._reached.add(event.GetEventObject()._hub_question)
         self._show_preview(event.GetEventObject())
 
     def _show_preview(self, control):
@@ -5138,7 +5164,11 @@ class QuestionDialog(wx.Dialog):
         # On a Mac the arrow keys did nothing in a group of radio buttons,
         # and Tab treats the group as one stop, so only the first option
         # could be reached (#121). Windows moves through the group itself.
-        step = RADIO_ARROW_STEPS.get(event.GetKeyCode()) if wx.Platform == "__WXMAC__" else None
+        # GTK's arrows stop at the ends of a group instead of wrapping (Up on
+        # the first option stayed put), so on Linux they move here too, the
+        # same whether or not an option is chosen yet (#429).
+        step = (RADIO_ARROW_STEPS.get(event.GetKeyCode())
+                if wx.Platform in ("__WXMAC__", "__WXGTK__") else None)
         if (step is None or event.HasAnyModifiers() or not isinstance(focus, wx.RadioButton)
                 or not self.move_in_radio_group(focus, step)):
             event.Skip()
@@ -5169,6 +5199,16 @@ class QuestionDialog(wx.Dialog):
         for index, ((kind, controls, other_text), question) in enumerate(
                 zip(self._controls, self._questions)):
             problem = self._problem_with(kind, controls, other_text, question["question"])
+            if (problem is None and kind == "multi" and index not in self._reached
+                    and not any(c.GetValue() for c in controls)):
+                # Nothing checked is an answer (#943), but not one to give for
+                # a question you never got to: Send Answers is the default
+                # button, so one Enter in the Question box, where the dialog
+                # opens, answered every question of check boxes unread. Asked
+                # once; Send Answers again sends it.
+                self._reached.add(index)
+                problem = (f"Nothing is checked for: {question['question']}\n\n"
+                           f'To answer "{NONE_CHECKED}", press Send Answers again.', None)
             if problem:
                 message, focus = problem
                 if focus is None:
@@ -5209,8 +5249,9 @@ class QuestionDialog(wx.Dialog):
         is, else None; the control is None for the question itself. Other
         chosen with nothing typed is asked about, for both kinds (#943):
         it's an answer begun and not finished, and focus goes to its box. A
-        question of check boxes may otherwise be left with none checked; one
-        of radio buttons needs a choice."""
+        question of check boxes may otherwise be left with none checked
+        (_on_send asks once about one you never got to); one of radio
+        buttons needs a choice."""
         other = next((c for c in controls if getattr(c, "_hub_is_other", False)), None)
         if other is not None and other.GetValue() and not cls._typed(other_text):
             undo = "uncheck Other" if kind == "multi" else "choose another answer"
@@ -7426,12 +7467,13 @@ class ListsDialog(wx.Dialog):
     chosen with Open is in ``chosen_link`` once the dialog has closed.
     ``open_subagent(subagent, parent, closed, still_on)`` shows a subagent's
     conversation over the dialog once it's read, if ``still_on()`` says the
-    list is still on it, then calls ``closed`` (#468).
+    list is still on it, then calls ``closed`` (#468). ``only_message``: there's
+    one message to list from, so Show items from can't be changed.
     """
 
     def __init__(self, parent, title: str, build, copy, feedback,
                  category: str = lists.CODE, scope: str = lists.SCOPE_CHAT,
-                 unavailable=None, open_subagent=None):
+                 unavailable=None, open_subagent=None, only_message: bool = False):
         super().__init__(parent, title=f"Lists: {title}", size=dialog_size(parent, 820, 660),
                          style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
         self._build = build
@@ -7454,6 +7496,8 @@ class ListsDialog(wx.Dialog):
         self.scope_choice = wx.Choice(self, choices=[label for _id, label in lists.SCOPES])
         set_accessible_name(self.scope_choice, "Show items from")
         self.scope_choice.SetSelection([s for s, _l in lists.SCOPES].index(self.scope))
+        # One message is all there is to list (Express, #971).
+        self.scope_choice.Enable(not only_message)
         row.Add(self.scope_choice, 0)
         sizer.Add(row, 0, wx.ALL, 8)
         sizer.Add(wx.StaticText(self, label="&Kinds:"), 0, wx.LEFT, 8)

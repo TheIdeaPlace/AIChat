@@ -179,6 +179,51 @@ def test_voiceover_follows_the_focus_on_each_surface(name, active, tmp_path, mon
     _check(name, found[0])
 
 
+def test_sound_tutorial_opens_with_voiceover_on_its_events(active, tmp_path, monkeypatch):
+    # Help, Sound Tutorial, shown for real: nothing in it gives the focus out
+    # before it's shown (#951), so showing it must put the focus, and
+    # VoiceOver, on its list of events, the first control.
+    from thechatplace.ui import mac_a11y
+    from thechatplace.ui.sounds_dialog import SoundTutorialDialog
+    env = ui_probe.build_world(tmp_path, monkeypatch.setattr, formatted_view=False)
+    frame = ui_probe.build_frame(env)
+    seen = {"tries": 0}
+    timer = {}
+
+    def on_events(element):
+        # The list or its first row: the main window's messages list is named
+        # too, and VoiceOver would still be there if the dialog weren't key.
+        name = (element or {}).get("name") or ""
+        return "Sound events" in name or "Tool ran" in name
+
+    def look():
+        dialogs = [w for w in wx.GetTopLevelWindows() if isinstance(w, SoundTutorialDialog)]
+        if not dialogs:
+            seen["tries"] += 1
+            if seen["tries"] < 50:  # five seconds, then the test fails rather than waits
+                timer["look"] = wx.CallLater(100, look)
+            return
+        dialog = dialogs[0]
+        try:  # whatever happens, the modal loop ends, or the test would hang
+            fake_env.pump(lambda: wx.Window.FindFocus() is dialog.events, timeout=2)
+            seen["focus"] = wx.Window.FindFocus() is dialog.events
+            fake_env.pump(lambda: on_events(mac_a11y.focused_element()), timeout=2)
+            seen["element"] = mac_a11y.focused_element()
+        finally:
+            dialog.EndModal(wx.ID_CANCEL)
+    try:
+        _activate(frame)
+        timer["look"] = wx.CallLater(300, look)
+        frame.on_sound_tutorial()
+        assert seen.get("focus"), "the tutorial didn't open with the focus on its events"
+        assert on_events(seen["element"]), seen["element"]
+        assert _problem(seen["element"]) is None, seen["element"]
+    finally:
+        if timer["look"].IsRunning():
+            timer["look"].Stop()
+        ui_probe.close_frame(frame)
+
+
 def test_a_key_that_isnt_held_down_isnt_repeating(active):
     # The real call (#824). No key is down here, so Go to Express would act.
     from thechatplace.ui import mac_a11y
@@ -287,6 +332,37 @@ def test_voiceover_follows_every_go_to_command_and_f6(active, tmp_path, monkeypa
             if problem:
                 problems.append(f"{what}: {problem}")
         assert problems == []
+    finally:
+        ui_probe.close_frame(frame)
+
+
+def test_voiceover_lands_in_the_session_list_on_the_row_asked_for(active, tmp_path, monkeypatch):
+    """The session list on the one list control (#876): back from the
+    messages to the open chat's row (``focus_sessions`` with its key, as
+    Escape from Express and Alt+L do), VoiceOver lands on the list, named by
+    its label, with what the filter shows as its help, never in its name."""
+    env = ui_probe.build_world(tmp_path, monkeypatch.setattr, formatted_view=False)
+    frame = ui_probe.build_frame(env)
+    frame.SetSize(ui_probe.DEFAULT_SIZE)
+    from thechatplace.ui import mac_a11y
+    try:
+        _activate(frame)
+        frame.focus_sessions()
+        frame.on_open_session()
+        assert fake_env.pump(lambda: frame._chat_loaded, timeout=5)
+        open_key = frame._open.key
+        other = next(k for k in frame._list_keys if k != open_key)
+        frame.session_list.SetSelection(frame._list_keys.index(other))
+        frame.focus_messages()
+        fake_env.pump(lambda: False, timeout=0.3)
+        before = mac_a11y.focused_element()
+        frame.focus_sessions(open_key)
+        element = _landed(before and before["id"])
+        assert _problem(element) is None, element
+        assert wx.Window.FindFocus() is frame.session_list
+        assert frame.session_rows.focused_key == open_key
+        assert (mac_a11y.get_help(frame.session_list) or "") == frame.session_list_description
+        assert "Session list" in (element["name"] or ""), element
     finally:
         ui_probe.close_frame(frame)
 

@@ -204,9 +204,16 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
 - **In Express**, Up, Down, Home and End move between the chats. **Enter** opens that chat, as
   Enter on it in the session list does. **Shift+Enter** reads its whole latest reply (the row
   has only the start of it; with Settings reading whole messages in the list, the row has more
-  of it, about the first 1,000 characters). **Ctrl+C** copies that reply. **Alt+Enter** shows the chat's Properties. **Escape**
+  of it, about the first 1,000 characters). **Ctrl+C** copies that reply. **Lists**
+  (Ctrl+Shift+I), **Links** (Ctrl+L) and Code Blocks (Ctrl+Shift+B) list the links and code blocks
+  in that reply, whole; for the chat's files, tasks and the rest, and for an agent conversation's
+  links, open it. **Alt+Enter** shows the chat's Properties. **Escape**
   goes back to the session list, on the Express row; Express stays in the messages until you open
   a chat, and Enter on its row comes back to it, in order again.
+  The **Applications key** or **Shift+F10** opens the selected chat's menu. **Delete** hides it.
+  To bring it back, include Hidden in Filter Sessions and choose **Bring Back Session** on its row.
+  **Shift+Delete** asks before permanently deleting a supported session. On a Mac, use Fn+Delete
+  to hide and Fn+Shift+Delete to delete permanently.
 - **Go to Express.** **View, Go to Express** (Ctrl+4, Cmd+4 on a Mac) opens Express from anywhere
   in the window, on its first chat. Press it again in Express to go back to where you were: the
   same chat opens again, with focus in the control you left, or the nearest to it, if it's gone.
@@ -857,7 +864,10 @@ question, cost setting and API-credit labels also apply to Codex:
   than run them on your subscription.
 - **Usage and Properties.** In a chat on API credits, Tools, Usage and Context (Ctrl+Shift+U)
   has an API credits section at the end: today, the last 7 days, since the total was reset,
-  what's held, what's left of the limit, and spending by model and by chat. In a chat on your
+  what's held, what's left of the limit, and spending by model and by chat. A chat that also
+  spent before the reset has both amounts: "API credits in Fix the build: $3.07 since the total
+  was reset, $4.78 in all". The session list, the status bar and Properties give a chat's cost
+  in all, which Reset Total doesn't change. In a chat on your
   subscription, API credits are one line (what's spent and what's left) just before your plan's
   limits, so the last line is still a plan limit. Properties (Alt+Enter) on a chat says "Charged to: API
   credits" or "Claude subscription", and for API credits what the chat has spent. Every cost
@@ -952,7 +962,9 @@ Copilot chats don't have these yet.
     an option has a preview, showing the one for the option you're on (#415); Send Answers, or
     Don't Answer. A question with one answer is a single Tab stop, on its chosen option, or its
     first while none is chosen. A question that takes several answers has check boxes, and you
-    can leave them all unchecked: the chat is told "None of these" (#943). A question with one
+    can leave them all unchecked: the chat is told "None of these" (#943). If you haven't been to
+    its check boxes, Send Answers says nothing is checked and which question it is; Send Answers
+    again sends it. A question with one
     answer needs a choice: Send Answers without one says so, and OK takes you to that
     question's line in the Question box, with nothing chosen for you; Tab goes to its options
     (#946). If you choose or check Other and type nothing, you're asked to type
@@ -2326,8 +2338,9 @@ sign-in for you. Homebrew (`brew install --cask claude-code`) and WinGet
 **Windows.** Download `TheChatPlace-windows-Setup.exe` from the newest release on
 [the releases page](https://github.com/TheIdeaPlace/AIChat/releases) and run it.
 It installs for you only, with no administrator rights, adds The Chat Place to the Start menu, and
-starts it. The portable zip from the same release runs without installing, but doesn't update
-itself.
+starts it. The portable zip from the same release runs without installing. Unzip it into a new,
+empty folder of its own, such as `C:\Users\you\Apps\TheChatPlace`, and it updates itself there as
+the installed copy does (see "Updates").
 
 The app is built for x64; Arm PCs run it under Windows's x64 emulation.
 
@@ -2382,7 +2395,7 @@ section lists everything that's left behind.
 
 ## Updates
 
-The installed app checks for a new version a few seconds after it starts, and whenever you choose
+The app (installed, or the Windows portable zip) checks for a new version a few seconds after it starts, and whenever you choose
 Help, Check for Updates. At start the check only speaks up when there is a new version, and then
 only says so: it never asks you anything you didn't ask for. From Help it always says what it found ("up to
 date", "no release has been published yet", or an error), even with announcements set to silent.
@@ -2413,10 +2426,12 @@ in 0.1.5** (Alt+W), which opens that version's release notes on GitHub
 (`https://github.com/TheIdeaPlace/AIChat/releases/tag/v0.1.5`) and closes the dialog; **Close**
 (Alt+C) or Escape just closes it. It waits until the main window is in front with no other dialog
 open (a warning about a damaged file, say), so it never lands on top of another one; if that
-doesn't happen within half an hour, the status bar says it instead. It's shown only by an
-installed copy, only when the version is newer than the one that last started (recorded as
-`last_run_version` in `speech.json` in the data folder), and never on a first run, after a
-downgrade, from the portable zip or from source. Turn it off in Settings with "Tell me when an
+doesn't happen within half an hour, the status bar says it instead. An installed copy shows it
+only when the version is newer than the one that last started (recorded as `last_run_version` in
+`speech.json` in the data folder), and never on a first run or after a downgrade. The portable zip
+shows it only when that copy is running the version it updated itself to (recorded with its
+folder, in `portable_updates`, just before the update is installed), never because you unzipped
+a different copy, and a test build never shows it. It's never shown from source. Turn it off in Settings with "Tell me when an
 update has been installed, with a link to what's new" (Alt+T).
 
 From Help, a new version is offered in a Yes/No dialog where No is the default. If you choose Yes,
@@ -2429,9 +2444,32 @@ The Mac app updates the same way. Velopack's updater is inside the app itself, s
 wherever you keep it. So does the Linux AppImage: an update replaces the `.AppImage` file where
 it is (asking for your password, through pkexec, only if it's in a folder you can't write to).
 
+**The Windows portable zip** updates the same way too: Velopack replaces the `current` folder
+inside the folder you unzipped it into. That folder must be the zip's own: before replacing
+`current`, Velopack closes every program running from anywhere in it, so unzipped into a USB
+stick's root or a folder of other portable apps (NVDA portable, say), an update would close them
+too. Help, Check for Updates says so instead of offering an update when that folder holds anything
+but the zip's own files (`.portable`, `The Chat Place.exe`, `Update.exe`, `current` and the
+`packages` folder updates are downloaded into), or the data folder: unzip it into a new, empty
+folder. It says so too when it can't change that folder (a read-only drive, say, or one in Program
+Files): unzip it into a new folder in your user folder, such as `C:\Users\you\Apps\TheChatPlace`
+(not Documents, which OneDrive may sync and Controlled Folder Access may keep apps out of). And it
+says so when the copy is missing the updater it came with (only `current` was copied, say):
+download it again. The folder is checked again once the update is downloaded and just before it's
+installed: if something was put in it meanwhile, a message box says why the update can't be
+installed, such as "The Chat Place 0.2.0 is downloaded, but can't be installed: it isn't in a
+folder of its own.", and nothing restarts. The status bar keeps the reason. If another dialog is
+open then, the reason is spoken instead of shown in a box; if another app is in front, it's spoken
+as well. An update downloaded earlier isn't installed at start where Check for Updates wouldn't
+offer one. A test build (one whose Help, About names a build, such as
+"build bld05") never updates itself from the portable zip, so its folder and its About box keep
+matching; Check for Updates says it's a test build. An installed test build still updates to the
+release.
+
 **Updating never touches your sessions or settings.** On Windows the app lives in
-`%LOCALAPPDATA%\TheChatPlace`, which Velopack replaces on update and removes on uninstall, and
-your data is in `%APPDATA%\TheChatPlace`. On a Mac, Velopack replaces the app itself, and your
+`%LOCALAPPDATA%\TheChatPlace`, which Velopack replaces on update and removes on uninstall (the
+portable zip's in the `current` folder where you unzipped it), and your data is in
+`%APPDATA%\TheChatPlace`. On a Mac, Velopack replaces the app itself, and your
 data is in `~/Library/Application Support/TheChatPlace`. On Linux, Velopack replaces the
 AppImage, and your data is in `~/.config/TheChatPlace`. The updater refuses to run if the data
 were ever inside what it replaces. What the updater did is logged in `update.log` in the data
@@ -2493,6 +2531,8 @@ kept in `keys.json`. The user guide's "Changing keyboard shortcuts" has the deta
 | Anywhere | Alt+V, X | Express on or off: one row at the top of the session list with what every chat is doing |
 | Anywhere | Alt+V, P | Sort Express: the same as the session list, or any order the session list has |
 | Express | Enter, Shift+Enter, R | Open that chat; read its whole latest reply; reply to it in a box named for it |
+| Express | Applications key or Shift+F10 | Open the selected chat's menu |
+| Express | Delete, Shift+Delete | Hide the chat or confirm permanent deletion |
 | Express | Ctrl+C, Escape | Copy the chat's latest reply; back to the session list, on the Express row |
 | Anywhere | Ctrl+Shift+N | Continue the selected (or loaded) chat from the desktop app, a terminal or another app here, as a copy |
 | Anywhere | Ctrl+Shift+O | Change Permission Mode: Claude permission modes, Codex file access, approval reviewer or Plan mode, or Copilot agent mode, plan mode or Auto for the selected (or loaded) Chat Place session |

@@ -229,7 +229,8 @@ estimated. See Chats on API credits for setup and limits.
 **Windows:** download `TheChatPlace-windows-Setup.exe` from the newest release on the
 [releases page](https://github.com/TheIdeaPlace/AIChat/releases) and run it. It installs for you
 only, needs no administrator rights, adds The Chat Place to the Start menu, and starts it. The
-portable zip from the same release runs without installing, but doesn't update itself.
+portable zip from the same release runs without installing. Unzip it into a new, empty folder of
+its own, such as `C:\Users\you\Apps\TheChatPlace`, and it updates itself there (see "Updates").
 
 **Mac:** download `TheChatPlace-macos-arm64.dmg`, open it, and drag The Chat Place onto
 Applications. The first time it speaks through VoiceOver, macOS asks whether The Chat Place may
@@ -808,6 +809,37 @@ show everything charged to your account, including other apps using the same key
 totals can be higher. To see The Chat Place's spending there too, make a key just for it: both
 let you create several keys and show spending for each.
 
+### Seeing all your usage and spending at once
+
+**Ctrl+Shift+4** (Cmd+Option+4 on a Mac), or Tools, Usage and Spending, lists every usage and
+spending figure The Chat Place has, for every provider, whichever chat is loaded. Each provider
+has a heading row, then one row per figure. Each row says what period it covers and how old it
+is, such as "Weekly limit: 85% used, resets on Friday at 3:00 PM. From your last Claude turn,
+2 hours ago." Providers you haven't used here aren't listed. Usage and Context (Ctrl+Shift+U)
+stays about the loaded chat.
+
+- **Claude plan:** your plan's limits, as the last Claude turn in The Chat Place reported them.
+  They're kept when you close The Chat Place. A limit that has reset since says so rather than
+  giving the old figure. Turns in the Claude desktop app or a terminal don't update them.
+- **Check Claude now** gets fresh figures by sending one short message on Haiku, the cheapest
+  model, with no tools. It uses a little of your plan's limit, so it asks first. The message
+  isn't kept, and doesn't appear in the session list.
+- **Claude API credits** and **OpenAI API credits:** what The Chat Place has recorded spending
+  today, in the last 7 days and since the total was reset, and what's left of your limit.
+- **Codex plan** and **GitHub Copilot:** the figures from the last time Usage and Context read them
+  in a Codex or Copilot chat, with how long ago that was. A Codex limit read longer ago than it
+  lasts, such as a 5-hour limit read yesterday, gives the figure as it was then and says it may
+  have changed since.
+- **Set Starting Balance** (Alt+B) is for promotional or bought API credit. Choose the provider,
+  type the amount and the date it started (such as 2026-12-01), and choose Save. The list then
+  says, for example, "About $18.60 left of $50.00, from spending recorded in The Chat Place
+  since December 1. Spending outside The Chat Place isn't counted." Remove Balance takes it away.
+  This is separate from the spending limits in Tools, API Keys, which are unchanged.
+  If part of the spending record was damaged since that date, it says the damaged part can't be
+  counted, so the amount may be wrong.
+- **Refresh** (Alt+R) reads the figures again. Ctrl+C copies the selected row, and Ctrl+Shift+C
+  copies every row. Escape closes.
+
 ### Understanding model costs
 
 The costs The Chat Place shows in the Cost column, at the end of each reply, in the status bar,
@@ -844,9 +876,12 @@ not a bill.
   top of the session list says how many chats need you and how many are working; Enter on it lists
   them, in the session list's order, each with what it's doing and its newest line. Enter opens one, R
   replies to it in a box named for it, and Escape goes back. View, Sort Express (Alt+V, P) gives it
-  an order of its own instead, newest first, say. Once it's on, **Ctrl+4** (View, Go to Express)
+  an order of its own instead, newest first, say. Ctrl+L there lists the links in the latest reply of the
+  chat you're on, and Ctrl+Shift+B its code blocks. Once it's on, **Ctrl+4** (View, Go to Express)
   goes to Express from anywhere in the window, and pressed again there goes back to where you were:
-  the same chat, on the same message or in the reply box. See "Express" in the README for the rest.
+  the same chat, on the same message or in the reply box. The Applications key or Shift+F10 opens
+  the selected chat's menu. Delete hides the chat. Shift+Delete asks before permanently deleting
+  a supported chat. On a Mac use Fn+Delete and Fn+Shift+Delete. See "Express" in the README for the rest.
 - **Checking in when you're away:** Session, Remote Control lets you follow a chat started here on
   claude.ai or your phone. It copies the conversation to claude.ai, where it stays. See "Remote
   Control".
@@ -1039,7 +1074,8 @@ any command.
 - **View** (Alt+V): moving between the parts of the window, what the session list shows and in
   what order, tool activity, Refresh, reading a whole message or chat, Find, and repeating the
   last announcement.
-- **Tools** (Alt+T): Lists, Links, Tasks, Subagents, Changed Files, Usage and Context, What AI
+- **Tools** (Alt+T): Lists, Links, Tasks, Subagents, Changed Files, Usage and Context, Usage and
+  Spending, What AI
   Knows About You, Connected Tools, signing in to Claude Code, Codex and Copilot, Sounds, Mute All
   Sounds, Customize Keyboard Shortcuts and Settings.
 - **Help** (Alt+H): the user guide, Keyboard Shortcuts, Sound Tutorial, Check for Updates, Report
@@ -1499,7 +1535,8 @@ these change the kind and leave you on its list:
 Lists opens on the kind you used last. Some keys open it on their own kind:
 
 - **Ctrl+Shift+B** in the messages: Code Blocks, for the selected message.
-- **Ctrl+L** (Tools, Links): Links, for the whole chat.
+- **Ctrl+L** (Tools, Links): Links, for the whole chat. In Express, this and Ctrl+Shift+B list from
+  the latest reply of the chat you're on.
 - **Ctrl+Shift+J** (Tools, Tasks): Tasks, for the whole chat.
 - **Tools, Subagents** (Alt+T, G): Subagents, for the whole chat. In the messages, the context menu
   (Applications key) of a turn that used subagents, on Claude's reply or its Agent tool call, has
@@ -3011,7 +3048,9 @@ What each provider offers:
   single Tab stop, on your choice, or on its first choice until you've made one (the arrow keys
   move between choices); in a question with several answers, each choice is a stop.
   A question with several answers has check boxes, and you can leave them all unchecked: Claude
-  is told "None of these". A question with one answer needs a choice: if you press Send Answers
+  is told "None of these". If you haven't been to its check boxes, Send Answers first says that
+  nothing is checked, and for which question; press Send Answers again to send it.
+  A question with one answer needs a choice: if you press Send Answers
   without one, you're told which question, and OK takes you to that question in the
   Question box, with nothing chosen for you. Tab goes to its choices. If you choose or check
   Other and type nothing, you're asked to type your answer before anything is sent.
@@ -3578,7 +3617,9 @@ makes a Chat Place group of the same name, which is shown together with the desk
   deleted until the conversation is.
 
 The chat's menu (the Applications key or Shift+F10 in the session list) has all of these, and
-the other commands for the selected chat.
+the other commands for the selected chat. In Express, the same menu key opens a shorter menu
+with Hide Session (Bring Back Session on a hidden row) and Delete Session Permanently for
+supported chats.
 
 ## Announcements and notifications
 
@@ -4125,7 +4166,7 @@ Remote Control), and the other computer has to be awake.
 
 ## Updates
 
-The installed app checks for a new version shortly after it starts, and says so only if there is
+The app (installed, or the Windows portable zip) checks for a new version shortly after it starts, and says so only if there is
 one. **Help, Check for Updates** asks right away and offers to install it (No is the default). It
 won't install while any provider is working in one of its chats, and it warns you about a reply
 you haven't sent. Updating never touches your chats or settings.
@@ -4134,6 +4175,15 @@ The Help menu's update item always says which version you're running, such as
 **Check for Updates (running 0.1.4)**. When a newer version has been found, it says so instead,
 such as **Update to 0.1.5 Available**, and choosing it offers the update. Alt+H, U reaches it
 either way. The status bar's update button does the same.
+
+**The Windows portable zip** updates itself in the folder you unzipped it into. That folder must
+be its own: an update closes every program running from anywhere in it, so in a folder shared
+with other portable apps (NVDA portable, say) it would close them too. If the folder holds
+anything else, or it can't change the folder (a read-only drive, say, or one in Program Files),
+Check for Updates says so instead of offering the update: unzip it into a new, empty folder in
+your user folder, such as `C:\Users\you\Apps\TheChatPlace`. If the folder changes after the
+update is downloaded, you hear why it can't be installed, and nothing restarts. A test build (Help, About names its build, such as "build bld05") never updates
+itself from the zip, and Check for Updates says it's a test build.
 
 **Stay on the version you have.** In Settings (Ctrl+Comma), clear
 **Check for updates when The Chat Place starts** (Alt+D). The Chat Place then doesn't look for new versions or offer you one,
@@ -4154,7 +4204,8 @@ This version does the same if you go back to it from a later one.
 
 The first time The Chat Place starts after an update, **The Chat Place Update Installed** says
 which version you now have. **See what's new** (Alt+W) opens that version's release notes in your
-browser; **Close** or Escape goes back to the app. To stop it appearing, clear "Tell me when an
+browser; **Close** or Escape goes back to the app. The portable zip says it only after it updated
+itself, not when you unzip a different version. To stop it appearing, clear "Tell me when an
 update has been installed, with a link to what's new" in Settings (Ctrl+Comma).
 
 ## Uninstalling

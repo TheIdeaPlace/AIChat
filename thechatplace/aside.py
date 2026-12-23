@@ -583,7 +583,7 @@ class AsideRunner:
                 # A fork of the chat: Claude Code's totals include the chat's
                 # restored cost, so it's counted from the chat's baseline.
                 self.costs = cost_tracker_for(self.command, self.ledger,
-                                              self.reservation.amount)
+                                              self.reservation.amount, self.cwd)
             process = self._popen(command, cwd=self.cwd, env=self._env,
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.PIPE,

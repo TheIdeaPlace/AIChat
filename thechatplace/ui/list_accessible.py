@@ -230,10 +230,12 @@ class RowAccessible(wx.Accessible):
         return (wx.ACC_OK, "Double Click")
 
     def DoDefaultAction(self, childId):
-        if self._index() is None:
+        """What a double click on this row does, whichever row has the focus.
+        Failed, not done, where the list does nothing with it."""
+        if self._index() is None or not self._parent._backing.activates():
             return wx.ACC_FAIL
         backing = self._parent._backing
-        wx.CallAfter(backing.activate_if_alive)
+        wx.CallAfter(backing.activate_if_alive, self._key)
         return wx.ACC_OK
 
     def GetFocus(self):

@@ -45,6 +45,17 @@ class Command:
     #: Its key can't be changed (#635): the window writes its label itself,
     #: so a key in it would never be an accelerator.
     fixed_key: bool = False
+    #: Its default key on a Mac, where ``key`` belongs to macOS (Cmd+Shift+4
+    #: takes a screenshot). Written as ``key`` is: Ctrl is Cmd, Alt is Option.
+    mac_key: str = ""
+
+
+def default_key(item: "Command", platform: Optional[str] = None) -> str:
+    """A command's default key on ``platform``: its Mac key on a Mac, when it
+    has one."""
+    if item.mac_key and (platform or sys.platform) == "darwin":
+        return item.mac_key
+    return item.key
 
 
 @dataclass(frozen=True)
@@ -200,6 +211,11 @@ MENU_BAR: Tuple[Menu, ...] = (
         Command("subagents", "Suba&gents..."),  # #468
         Command("changed_files", "Change&d Files...", "Ctrl+Shift+D"),
         Command("usage_and_context", "&Usage and Context...", "Ctrl+Shift+U"),
+        # Every usage and spending figure for every provider, whichever chat
+        # is loaded. Ctrl+Shift+4 is the $ key on a US keyboard; a Mac's
+        # Cmd+Shift+4 takes a screenshot, so there it's Cmd+Option+4.
+        Command("usage_and_spending", "Usag&e and Spending...", "Ctrl+Shift+4",
+                mac_key="Ctrl+Alt+4"),
         SEPARATOR,
         Command("what_ai_knows", "What AI Knows &About You...", "Ctrl+Shift+K"),
         # A Claude chat's MCP servers and claude.ai connectors (#468).
@@ -293,7 +309,7 @@ def menu_label(item: Command, platform: Optional[str] = None,
         if "{key}" in label:
             return label.replace("{key}", shown)
         return f"{label} ({shown})"
-    key = item.key if key is None else key
+    key = default_key(item, platform) if key is None else key
     # The default that isn't an accelerator on a Mac stays off there; a key
     # chosen in its place is an accelerator like any other.
     if key and not (item.not_on_mac and platform == "darwin" and key == item.key):

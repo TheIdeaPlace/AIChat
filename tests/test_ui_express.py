@@ -79,6 +79,143 @@ def test_off_by_default(frame):
     assert not frame.menu_items["express_toggle"].IsChecked()
 
 
+@pytest.mark.parametrize("move", [False, True])
+def test_express_menu_hides_only_its_original_chat(frame, env, focus, move, monkeypatch):
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    frame.chat_list.SetFocus()
+    row_of(frame, "Quiet one")
+    key = frame._express_selected().key
+
+    def choose(menu, position):
+        assert frame._popups_open == 1
+        item = next(i for i in menu.GetMenuItems() if i.GetItemLabelText() == "Hide Session")
+        if move:
+            frame.chat_list.SetSelection((frame.chat_list.GetSelection() + 1)
+                                         % frame.chat_list.GetCount())
+        return item.GetId()
+
+    called = []
+    hide = frame.on_hide
+
+    def on_hide():
+        called.append(frame._popups_open)
+        hide()
+
+    monkeypatch.setattr(frame, "on_hide", on_hide)
+    monkeypatch.setattr(frame.chat_list, "GetPopupMenuSelectionFromUser", choose)
+    monkeypatch.setattr(frame.chat_list, "PopupMenu", lambda *args: pytest.fail("bound popup"))
+    frame._on_message_menu()
+    assert (key in frame.hidden) == (not move)
+    assert called == ([] if move else [0])
+
+
+@pytest.mark.parametrize("index", [0, 1, 2])
+def test_hidden_row_leaves_express_immediately(frame, env, focus, monkeypatch, index):
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    frame.chat_list.SetFocus()
+    keys = list(frame._express_keys)
+    frame.chat_list.SetSelection(index)
+    monkeypatch.setattr(frame, "refresh_sessions", lambda *a, **kw: None)
+    frame.on_hide()
+    keys.pop(index)
+    assert frame._express_keys == keys
+    assert frame._express_selected().key == keys[min(index, len(keys) - 1)]
+    assert wx.Window.FindFocus() is frame.chat_list
+
+
+
+def test_last_hidden_chat_leaves_the_empty_line(frame, env, focus, monkeypatch):
+    replies(env)
+    turn_on(frame)
+    frame._set_session_search("Quiet")
+    open_express(frame)
+    frame.chat_list.SetFocus()
+    monkeypatch.setattr(frame, "refresh_sessions", lambda *a, **kw: None)
+    frame.on_hide()
+    assert frame._express_keys == []
+    assert list(frame.chat_list.GetStrings()) == [express_text.EMPTY_LINE]
+    assert wx.Window.FindFocus() is frame.chat_list
+    monkeypatch.setattr(frame.chat_list, "GetPopupMenuSelectionFromUser",
+                        lambda *args: pytest.fail("empty popup"))
+    frame._on_message_menu()
+    assert env["feedback"][-1] == "No chat selected."
+
+
+@pytest.mark.parametrize("answer", [wx.NO, wx.YES])
+def test_express_confirm_delete_restores_focus(frame, env, focus, monkeypatch, answer):
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    frame.chat_list.SetFocus()
+    keys = list(frame._express_keys)
+    index = keys.index("own:own-1")
+    frame.chat_list.SetSelection(index)
+    def confirm(text, title, style, parent):
+        assert style & wx.NO_DEFAULT
+        focus["window"] = None
+        return answer
+    monkeypatch.setattr(wx, "MessageBox", confirm)
+    monkeypatch.setattr(frame, "refresh_sessions", lambda *a, **kw: None)
+    frame._express_delete()
+    if answer == wx.YES:
+        keys.pop(index)
+    assert keys == frame._express_keys
+    assert frame._express_selected().key == keys[min(index, len(keys) - 1)]
+    assert wx.Window.FindFocus() is frame.chat_list
+
+
+@pytest.mark.parametrize("source,provider,hidden,can_delete", [
+    ("own", "claude", False, True), ("desktop", "claude", False, False),
+    ("terminal", "claude", False, False), ("agents", "agents", False, True),
+    ("imported", "imported", False, True), ("kept", "claude", False, True),
+    ("own", "claude", True, True)])
+def test_express_menu_commands_and_access_keys(frame, monkeypatch, source, provider,
+                                               hidden, can_delete):
+    from dataclasses import replace
+    info = replace(frame._snapshot.sessions[0], source=source, provider=provider)
+    if hidden:
+        frame.hidden.hide(info.key)
+    handlers = {"Open Chat": "express_open_chat", "Read Latest Reply": "express_read_reply",
+                "Reply...": "express_reply", "Copy Latest Reply": "_express_copy",
+                "Properties...": "on_properties"}
+    if hidden:
+        handlers["Bring Back Session"] = "on_unhide"
+    else:
+        handlers["Hide Session"] = "on_hide"
+    if can_delete:
+        handlers["Delete Session Permanently..."] = "_express_delete"
+    called = []
+    for handler in handlers.values():
+        monkeypatch.setattr(frame, handler, lambda h=handler: called.append(h))
+    menu, actions = frame._express_menu(info)
+    try:
+        items = [i for i in menu.GetMenuItems() if not i.IsSeparator()]
+        assert {i.GetItemLabelText() for i in items} == set(handlers)
+        letters = [i.GetItemLabel().split("&")[1][0].lower() for i in items]
+        assert len(letters) == len(set(letters))
+        for item in items:
+            actions[item.GetId()]()
+            assert called.pop() == handlers[item.GetItemLabelText()]
+    finally:
+        menu.Destroy()
+
+
+@pytest.mark.parametrize("ctrl,alt,shift", [
+    (False, False, False), (False, False, True), (True, False, False),
+    (True, False, True), (False, True, False), (False, True, True)])
+def test_express_delete_shortcuts(frame, monkeypatch, ctrl, alt, shift):
+    called = []
+    monkeypatch.setattr(frame, "on_hide", lambda: called.append("hide"))
+    monkeypatch.setattr(frame, "_express_delete", lambda: called.append("delete"))
+    event = SimpleNamespace(ShiftDown=lambda: shift, AltDown=lambda: alt)
+    assert frame._express_key(event, wx.WXK_DELETE, ctrl) == (not ctrl and not alt)
+    assert called == ([] if ctrl or alt else ["delete" if shift else "hide"])
+
+
 def test_on_it_is_the_first_row_under_every_sort_and_filter(frame, env):
     replies(env)
     turn_on(frame)
@@ -597,6 +734,107 @@ def test_shift_enter_reads_the_whole_reply(frame, env, monkeypatch):
     frame.express_read_reply()
     assert pump(lambda: read)
     assert read[0].text == "Which name?" and read[0].label == "Latest reply in Blocked one"
+
+
+def _lists_shown(frame, monkeypatch, act=lambda dialog: None):
+    """Lists, shown modally by looking at it, then doing ``act(dialog)``."""
+    seen = []
+
+    def show(dialog):
+        page = dialog.current()
+        seen.append(dict(title=dialog.GetTitle(), category=dialog.category, scope=dialog.scope,
+                         rows=list(page.list.GetStrings()),
+                         can_change_scope=dialog.scope_choice.IsEnabled()))
+        act(dialog)
+        return wx.ID_CANCEL
+    monkeypatch.setattr(frame, "_show_lists", show)
+    return seen
+
+
+def _reply_with_links(env):
+    replies(env)
+    add_transcript(env, "C:\\G\\Repo", "cli-b", [
+        user_text("See https://example.com/mine"),
+        assistant_block(text_block("Look at [the notes](https://example.com/notes).\n\n"
+                                   "```\npip list\n```"), "b1")])
+
+
+def test_links_and_code_in_express_are_the_latest_replys(frame, env, monkeypatch):
+    """Ctrl+L, Ctrl+Shift+B and Lists act on the row you're on, not on the
+    chat that was open, or "No session loaded." (#971)."""
+    from thechatplace.ui import main_frame
+    _reply_with_links(env)
+    turn_on(frame)
+    open_express(frame)
+    row_of(frame, "Blocked one")
+    opened = []
+    monkeypatch.setattr(main_frame.platform_paths, "open_url", opened.append)
+    seen = _lists_shown(frame, monkeypatch, lambda dialog: dialog.current().open_selected())
+    frame.on_links()
+    assert pump(lambda: seen and opened)
+    assert seen[0]["title"] == "Lists: Latest reply in Blocked one"
+    assert (seen[0]["category"], seen[0]["scope"]) == ("links", "message")
+    assert len(seen[0]["rows"]) == 1 and seen[0]["rows"][0].startswith("the notes, example.com/notes.")
+    assert not seen[0]["can_change_scope"]
+    assert opened == ["https://example.com/notes"]
+    assert frame._express_open and frame._express_selected().title == "Blocked one"
+
+    seen = _lists_shown(frame, monkeypatch)
+    frame.on_code_blocks()
+    assert pump(lambda: seen)
+    assert seen[0]["category"] == "code" and len(seen[0]["rows"]) == 1
+    frame.on_lists()  # on the kind used last
+    assert pump(lambda: len(seen) == 2)
+    assert seen[1]["category"] == "code"
+
+
+def test_lists_in_express_says_to_open_the_chat_for_the_rest(frame, env, monkeypatch):
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    row_of(frame, "Blocked one")
+    seen = _lists_shown(frame, monkeypatch)
+    for handler, what in ((frame.on_tasks, "tasks"), (frame.on_changes, "changed files"),
+                          (frame.on_subagents, "subagents")):
+        handler()
+        assert env["feedback"][-1] == f"Open Blocked one first to list its {what}."
+    frame.chat_list.SetSelection(wx.NOT_FOUND)
+    frame.on_links()
+    assert env["feedback"][-1] == "No chat selected."
+    assert not seen
+
+
+def test_lists_in_express_needs_the_whole_reply_and_no_other_dialog(frame, env, monkeypatch):
+    """A row keeps one line of the reply, without its links: a reply that
+    can't be read whole isn't said to have none. And a dialog opened while it
+    was read doesn't get this one over it."""
+    _reply_with_links(env)
+    turn_on(frame)
+    open_express(frame)
+    row_of(frame, "Blocked one")
+    seen = _lists_shown(frame, monkeypatch)
+    monkeypatch.setattr(frame.sessions, "last_reply", lambda info: "")
+    env["feedback"].clear()
+    frame.on_links()
+    assert pump(lambda: env["feedback"])
+    assert env["feedback"] == ["Open Blocked one first to list its links."]
+    env["feedback"].clear()
+    monkeypatch.setattr(frame, "_open_modal", lambda: frame)
+    frame.on_code_blocks()
+    assert pump(lambda: env["feedback"])
+    assert env["feedback"][0].startswith("Code Blocks: another window is open.")
+    assert not seen
+
+
+def test_lists_in_express_on_a_chat_with_no_reply(frame, env, monkeypatch):
+    add_transcript(env, "C:\\G\\Repo", "cli-b", [user_text("Name it")])
+    turn_on(frame)
+    open_express(frame)
+    row_of(frame, "Blocked one")
+    seen = _lists_shown(frame, monkeypatch)
+    frame.on_links()
+    assert env["feedback"][-1] == "Blocked one has no reply yet."
+    assert not seen
 
 
 def test_columns_dialog_opens_expresss_own(frame, env, monkeypatch):

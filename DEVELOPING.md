@@ -150,8 +150,9 @@ feed, and Linux copies stay on the release before.
 
 - **Windows:** runs the tests, fails if the tag and `__version__` disagree, builds the app with
   PyInstaller, smoke-tests the built exe, signs it with Azure Artifact Signing, packs the Velopack
-  installer, portable zip and update feed (signing Setup, the updater and the launcher too), and
-  checks every signature.
+  installer, portable zip and update feed (signing Setup, the updater and the launcher too),
+  checks that the portable zip holds only what its updater accepts beside it
+  (`tools/check_portable_zip.py`, #747), and checks every signature.
 - **Mac:** runs `build_macos.sh` with the Developer ID certificate in a throwaway keychain, so the
   app is signed, packed with its updater and notarized, the disk image notarized and stapled, and
   Gatekeeper's verdict checked. It needs the repository secrets `MACOS_CERTIFICATE_P12`,
@@ -181,7 +182,11 @@ installing an update needs two published releases, so it is first tried with 0.1
 yet had a full hand pass with NVDA, though CI checks what NVDA says (below). The Mac build is used with VoiceOver on Kelly's Mac, and since 0.1.2
 the release workflow signs and notarizes it. The Linux build (AppImages for x64 and arm64) is a
 preview. It has been tested with Orca 51 on an MNT Pocket Reform, with Orca 48 on Debian 13
-(arm64) in a virtual machine, and on Ubuntu 26.04 (arm64) in a virtual machine.
+(arm64) in a virtual machine, and on Ubuntu 26.04 (arm64) in a virtual machine. The
+AppImage's own update (#420) is checked by `tools/linux_update_check.sh OLD_VERSION`: it starts
+that release's AppImage on a virtual screen, uses Help, Check for Updates, answers Yes, and
+checks that the AppImage was replaced in place by the latest release and started again. 0.6.4
+to 0.6.5 passed on Ubuntu 24.04 (arm64).
 
 **What NVDA says is checked in CI.** The non-blocking **NVDA (Windows)** job runs real NVDA
 on a GitHub-hosted Windows runner (#936), so an NVDA speech pass doesn't wait for the test VM:
@@ -252,6 +257,7 @@ with `fake_env.close_frame`.
 `tests/test_live_api.py` runs Test Key, a new chat and its second message, and Stop through
 the app's own code, on a real key, for about a cent on Haiku:
 `TCP_LIVE_API=1 TCP_LIVE_API_KEY_FILE=<file with the key> python -m pytest tests/test_live_api.py`.
+With `TCP_LIVE_API_KEY_FILE=app` it uses the key The Chat Place already keeps on this computer.
 It's skipped otherwise, and never runs in CI. The other API-credit tests use a fake Claude
 Code, which is only as right as what we believe the real one says: #662 reached a test build
 because every fake reported a key the way the real one doesn't.
@@ -471,6 +477,9 @@ that makes the app replace many more objects shows. So:
   correction acted, and which failed steps it acted in (most of its acts are Escape or Return
   closing a dialog, which are harmless).
 
+  Orca 46 also remembers each list row's number for up to a minute, so after a row goes from above
+  it can read the row below yours (#954); `orca-customizations.py` has it ask each time, in CI only.
+
 `build_linux.sh`, and so the release workflow's Linux jobs, also start the packed AppImage on a
 virtual screen and wait for its window. Orca runs one copy per user, so to run these on a PC
 where you use Orca, run them as another user (the Ubuntu test VM has `tcptest`). They need
@@ -557,6 +566,7 @@ the combined figure, because each skips the others' tests.
 | `thechatplace/build_info.py` | Which build this is, for Help, About, bug reports and the smoke test |
 | `thechatplace/updater.py` | Velopack updates, adapted from GHManage's updater |
 | `tools/check_version.py` | Prints the version (`--pack`: with a test build's label); checks a release tag against it |
+| `tools/check_portable_zip.py` | Fails a Windows build whose portable zip holds a name the updater would refuse beside it (`updater.PORTABLE_ENTRIES`, #747) |
 | `tools/make_version_info.py` | The Windows version resource for the built exe |
 | `tools/write_build_info.py` | Writes `thechatplace/_build.py`: which build this is (label, commit, branch, date) |
 | `tools/coverage_check.py`, `testing/coverage/baseline.json`, `.coveragerc` | The weekly coverage check, its baseline and its settings |

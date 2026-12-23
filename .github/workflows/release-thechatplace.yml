@@ -228,6 +228,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           Get-ChildItem releases | Select-Object Name, Length
 
+      # The portable zip updates itself only from a folder holding nothing but its own
+      # entries (#747); a vpk upgrade or a new --packTitle must not change them unnoticed.
+      - name: Check the portable zip is a folder its updater accepts
+        run: |
+          python tools/check_portable_zip.py "releases\TheChatPlace-$env:CHANNEL-Portable.zip"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
       # A tag can never publish anything unsigned. Checks every program a user runs: Setup, the
       # app in the portable zip, and the app, updater and launcher inside the full package.
       - name: Check every signature

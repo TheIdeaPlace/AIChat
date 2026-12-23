@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import re
 import time
-from typing import List, Optional, Tuple
+from typing import Callable, List, Optional, Tuple
 
 STANDARD_WINDOW = 200_000
 LARGE_WINDOW = 1_000_000
@@ -80,7 +80,8 @@ def when(epoch: float, now: Optional[float] = None) -> str:
         return f"tomorrow at {clock}"
     if days < 7:
         return f"on {time.strftime('%A', moment)} at {clock}"
-    return f"on {time.strftime('%d %B', moment).lstrip('0')} at {clock}"
+    # Month first ("on January 15"), as American English says a date.
+    return f"on {time.strftime('%B', moment)} {moment.tm_mday} at {clock}"
 
 
 def _windows(info: dict):
@@ -93,6 +94,12 @@ def _windows(info: dict):
                 found.append((_WINDOW_NAMES.get(key, key.replace("_", " ") + " limit"),
                               float(window["utilization"]), float(window.get("resetsAt") or 0)))
     return found
+
+
+def limit_windows(info: dict):
+    """(name, utilization 0-1, resets epoch or 0) for each window reported,
+    for Usage and Spending."""
+    return _windows(info)
 
 
 #: The window only Fable turns report (#722): Fable's weekly allowance.
@@ -187,6 +194,20 @@ def api_credit_summary(totals) -> str:
             "spending by model and by chat, open Usage and Context from a chat that uses API credits.")
 
 
+#: Said once a Reset has put damage to the spending record behind you, while
+#: today's or the last 7 days' total still reaches back past it (#972).
+DAMAGE_UNCOUNTED = "a damaged part of the spending record can't be counted"
+
+
+def counted(amount: float, short: bool, money: Callable[[float], str]) -> str:
+    """``amount`` as said, or, if a damaged line leaves some of it out
+    (``short``), that it does. Not "at least": the line may have taken
+    some back (a correction)."""
+    if not short:
+        return money(amount)
+    return f"{money(amount)}, without the damaged part" if amount > 0 else "not known"
+
+
 def api_credit_lines(totals, chat_names: Optional[dict] = None) -> List[str]:
     """Usage's API credits section (#658), one line each: today, the last 7
     days, since the total was reset, what's held for running messages, what's
@@ -202,9 +223,12 @@ def api_credit_lines(totals, chat_names: Optional[dict] = None) -> List[str]:
     lines = []
     if totals.problem:
         lines.append(f"API credits: {totals.problem}")
+    elif totals.last_7_days_short:
+        lines.append(f"API credits: {DAMAGE_UNCOUNTED}")
     lines += [
-        f"API credits today: {money(totals.today)}",
-        f"API credits in the last 7 days: {money(totals.last_7_days)}",
+        f"API credits today: {counted(totals.today, totals.today_short, money)}",
+        f"API credits in the last 7 days: "
+        f"{counted(totals.last_7_days, totals.last_7_days_short, money)}",
         f"API credits since the total was reset: {money(totals.spent)}",
         f"API credits held for running messages: {money(totals.held)}",
         f"API credits left of your {money(totals.limits.overall)} limit: {money(totals.left)}",
@@ -214,7 +238,14 @@ def api_credit_lines(totals, chat_names: Optional[dict] = None) -> List[str]:
     gone = 0.0
     for chat, cost in sorted(totals.by_chat.items(), key=lambda item: -item[1]):
         if chat in names:
-            lines.append(f"API credits in {names[chat]}: {money(cost)}")
+            line = f"API credits in {names[chat]}: {money(cost)}"
+            whole = totals.chat_all_time.get(chat, 0.0)
+            if money(whole) != money(cost):
+                # The session list, status bar and Properties give what the
+                # chat has cost in all, which Reset leaves; so the two don't
+                # look like a mistake, say both (#960).
+                line += f" since the total was reset, {money(whole)} in all"
+            lines.append(line)
         else:
             gone += cost
     if gone:

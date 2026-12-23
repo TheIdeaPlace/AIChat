@@ -23,11 +23,11 @@ WX_DIALOGS = {"TextEntryDialog", "SingleChoiceDialog"}
 def test_every_dialog_is_photographed_or_says_why_not():
     from thechatplace.ui import (api_keys_dialog, dialogs, filter_dialog, keys_dialog,
                                  sound_gallery_dialog,
-                                 sounds_dialog, subagent_chat)
+                                 sounds_dialog, subagent_chat, usage_spending_dialog)
     # Dialogs live in dialogs.py, and a few in modules of their own (#468).
     classes = {name for module in (api_keys_dialog, dialogs, filter_dialog, keys_dialog,
                                    sound_gallery_dialog,
-                                   sounds_dialog, subagent_chat)
+                                   sounds_dialog, subagent_chat, usage_spending_dialog)
                for name, cls in inspect.getmembers(module, inspect.isclass)
                if issubclass(cls, wx.Dialog) and cls.__module__ == module.__name__}
     covered = set(ui_probe.DIALOG_CLASSES.values()) | set(ui_probe.NOT_PHOTOGRAPHED)
