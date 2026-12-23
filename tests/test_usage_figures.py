@@ -727,27 +727,100 @@ def test_muse_figure_whose_reset_has_passed():
     assert by_label["Weekly limit"].startswith("10% used")
 
 
+def test_a_muse_figure_older_than_its_window_is_not_given_as_current():
+    """A 5-hour limit read 16 hours ago with no reset time, as usage/read can
+    give it: the usage has rolled out of the window, so it's given as it was
+    then, never as "remaining" (as Codex's, #976; #701)."""
+    report = {"usage": {"window": {"usedPercent": 55, "windowDurationMins": 300}}}
+    uf.save_report("muse", report, NOW - 16 * 3600)
+    group = next(g for g in uf.gather(NOW) if g.source_id == "muse-plan")
+    by_label = {f.label: f.value for f in group.figures}
+    assert by_label["5-hour limit"] == "55% used when read, may have changed since."
+    # Read within the window, it's given as current.
+    uf.save_report("muse", report, NOW - 4 * 3600)
+    group = next(g for g in uf.gather(NOW) if g.source_id == "muse-plan")
+    assert {f.label: f.value for f in group.figures}["5-hour limit"] == "55% used, 45% remaining."
+
+
+def test_an_old_muse_weekly_figure_keeps_its_reset():
+    """A week is the weekly limit's window when Muse Code doesn't give one: read
+    eight days ago it's stale, with its reset still said after a semicolon;
+    read two days ago it's current."""
+    report = {"usage": {"weekly": {"usedPercent": 10,
+                                   "resetsAtMs": int((NOW + 3 * 86400) * 1000)}}}
+    uf.save_report("muse", report, NOW - 8 * 86400)
+    group = next(g for g in uf.gather(NOW) if g.source_id == "muse-plan")
+    value = {f.label: f.value for f in group.figures}["Weekly limit"]
+    assert value.startswith("10% used when read, may have changed since; resets on ")
+    uf.save_report("muse", report, NOW - 2 * 86400)
+    group = next(g for g in uf.gather(NOW) if g.source_id == "muse-plan")
+    value = {f.label: f.value for f in group.figures}["Weekly limit"]
+    assert value.startswith("10% used, 90% remaining, resets on ")
+    # Old, and its reset gone by too: it says it has reset.
+    group = next(g for g in uf.gather(NOW + 4 * 86400) if g.source_id == "muse-plan")
+    assert {f.label: f.value for f in group.figures}["Weekly limit"] == usage_sources.RESET_SINCE
+
+
+def test_the_live_muse_lines_never_say_stale():
+    """Usage and Context reads the plan live: no read time, nothing stale."""
+    from thechatplace.providers import muse_usage
+    report = {"usage": {"window": {"usedPercent": 55, "windowDurationMins": 300}}}
+    assert muse_usage.plan_lines(report, now=NOW) == ["5-hour limit: 55% used, 45% remaining."]
+
+
 def test_a_corrupt_muse_report_is_no_group():
     uf.save_report("muse", ["not", "a", "plan"], NOW)
     assert "muse-plan" not in {g.source_id for g in uf.gather(NOW)}
 
 
-def test_muse_plan_read_keeps_its_report():
-    """Reading the plan for Usage and Context keeps it for Usage and Spending,
-    with the tier a usage/read alone doesn't give (#701)."""
+def _muse_chats(plan):
     from test_muse_execution import Execution
     from thechatplace.providers.muse import MuseOwnedChats
     execution = Execution()
-    execution.plan = dict(MUSE_REPORT)
+    execution.plan = plan
     chats = MuseOwnedChats(execution)
     chats.set_persistence(lambda record: None)
+    return execution, chats
+
+
+def test_muse_plan_read_keeps_its_report():
+    """Reading the plan for Usage and Context keeps it for Usage and Spending
+    (#701)."""
+    execution, chats = _muse_chats(dict(MUSE_REPORT))
     chats.plan_usage()
     assert uf.load_report("muse")[1] == MUSE_REPORT
+
+
+def test_a_muse_usage_read_is_kept_without_an_older_tier():
+    """When a refresh is refused, usage/read has no tier. Usage and Context
+    still shows the last refresh's, but the kept report doesn't: it would be
+    given as being as new as the read, and the plan may have changed."""
+    execution, chats = _muse_chats(dict(MUSE_REPORT))
+    chats.plan_usage()
     execution.refresh_refused = True  # asked again within a minute
     execution.plan["usage"] = {"window": {"usedPercent": 55, "windowDurationMins": 300}}
+    live = chats.plan_usage()
+    assert live["tierName"] == "Synthetic Tier"
+    assert uf.load_report("muse")[1] == {"usage": execution.plan["usage"]}
+
+
+def test_a_muse_answer_with_no_limits_keeps_the_last_good_report():
+    """An answer giving no limit it can read (none observed yet, or an
+    unreadable one) leaves the last good report, rather than replacing its
+    figures with "not reported"."""
+    execution, chats = _muse_chats(dict(MUSE_REPORT))
     chats.plan_usage()
-    assert uf.load_report("muse")[1] == {"tierName": "Synthetic Tier", "subscriptionActive": True,
-                                         "usage": execution.plan["usage"]}
+    for usage in (None, {}, {"window": {"usedPercent": "lots"}}):
+        execution.refresh_refused = False
+        execution.plan = {"tierName": "Synthetic Tier", "subscriptionActive": True}
+        if usage is not None:
+            execution.plan["usage"] = usage
+        chats.plan_usage()
+        assert uf.load_report("muse")[1] == MUSE_REPORT, usage
+    execution.refresh_refused = True
+    execution.plan = {"tierName": "Synthetic Tier"}  # usage/read gives {}
+    chats.plan_usage()
+    assert uf.load_report("muse")[1] == MUSE_REPORT
 
 
 def test_codex_read_keeps_its_report():

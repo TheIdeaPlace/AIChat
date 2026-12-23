@@ -1679,16 +1679,21 @@ class MuseOwnedChats:
             if isinstance(result, dict):
                 self._plan_facts = {key: result[key] for key in ("tierName", "subscriptionActive")
                                     if key in result}
+            kept = result
         except MuseRequestError:
-            result = self.execution.request("usage/read", {})
+            result = kept = self.execution.request("usage/read", {})
             if isinstance(result, dict):
                 result = {**getattr(self, "_plan_facts", {}), **result}
         if not isinstance(result, dict):
             raise MuseHistoryError("Muse Code didn't say how much of the plan is used.")
         # Kept for Usage and Spending (Ctrl+Shift+4), which shows it with its
-        # age once no Muse Code chat is loaded, as Codex's is (#701).
-        from .usage_figures import save_report
-        save_report(muse_usage.SAVED_REPORT, result)
+        # age once no Muse Code chat is loaded, as Codex's is (#701). Only an
+        # answer with a limit, so one with none doesn't replace good figures;
+        # and only what this answer said, so an earlier refresh's tier isn't
+        # given as being as new as this read.
+        if muse_usage.has_limits(kept):
+            from .usage_figures import save_report
+            save_report(muse_usage.SAVED_REPORT, kept)
         return result
 
     def _effort_now(self, record: OwnSession, entry):

@@ -258,7 +258,7 @@ def _copilot_lines(report, now, at=None):
 
 def _muse_lines(report, now, at=None):
     from .muse_usage import saved_plan_lines
-    return saved_plan_lines(report, now=now)
+    return saved_plan_lines(report, now=now, read_at=at)
 
 
 def _claude_ledger():

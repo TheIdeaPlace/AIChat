@@ -832,7 +832,8 @@ stays about the loaded chat.
   have changed since.
 - **Muse Code plan:** your plan and its limits, from the last time Usage and Context read them in
   a Muse Code chat, with how long ago that was. A limit that has reset since says so rather than
-  giving the old figure.
+  giving the old figure, and one read longer ago than it lasts gives the figure as it was then and
+  says it may have changed since. If Muse Code answers with no limits, the last figures stay.
 - **Set Starting Balance** (Alt+B) is for promotional or bought API credit. Choose the provider,
   type the amount and the date it started (such as 2026-12-01), and choose Save. The list then
   says, for example, "About $18.60 left of $50.00, from spending recorded in The Chat Place

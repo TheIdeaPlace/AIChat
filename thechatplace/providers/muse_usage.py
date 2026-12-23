@@ -15,9 +15,11 @@ account's plan. Shapes are installed Muse Code 1.4.24's:
 from __future__ import annotations
 
 import math
+import time
 from typing import List, Optional
 
 from ..usage import when
+from .codex_usage import MAY_HAVE_CHANGED
 
 #: Said for a chat started in Muse Code itself: the app reads only its history,
 #: which doesn't carry context. Copilot's read-only chats say the same.
@@ -29,6 +31,10 @@ PLAN_UNAVAILABLE = ("Muse Code plan usage isn't available. Check Muse Code sign-
 #: The key its last plan report is kept under, for Usage and Spending
 #: (Ctrl+Shift+4), which shows it with its age (#701).
 SAVED_REPORT = "muse"
+
+#: The weekly limit's window, when Muse Code doesn't give one (1.4.24 gives
+#: only the shorter window's length): how long a kept weekly figure is current.
+WEEK_MINUTES = 7 * 24 * 60
 
 #: Muse Code's context pressure levels (1.4.24: below its soft threshold, at
 #: or above it, at or above its hard one), in plain words.
@@ -76,22 +82,56 @@ def _percent(block) -> Optional[float]:
     return None
 
 
-def _limit(name: str, block, now) -> Optional[str]:
+def _limit(name: str, block, now, read_at=None, minutes=None) -> Optional[str]:
     used = _percent(block)
     if used is None:
         return None
-    text = f"{name}: {used:g}% used, {100 - used:g}% remaining"
+    before_reset = ", "
+    if (read_at is not None and type(minutes) is int and minutes > 0
+            and (now if now is not None else time.time()) - read_at > minutes * 60):
+        # A kept report read longer ago than its window lasts (a 5-hour
+        # limit read 16 hours ago): the usage it counted has rolled out, so
+        # it's given as it was then, never as current, as Codex's is (#976).
+        # usage/read can leave the reset out, so the reset alone can't tell.
+        # A semicolon, so "since" and "resets" aren't heard as one clause.
+        text = f"{name}: {used:g}% used {MAY_HAVE_CHANGED}"
+        before_reset = "; "
+    else:
+        text = f"{name}: {used:g}% used, {100 - used:g}% remaining"
     reset = block.get("resetsAtMs")
     if type(reset) is int and 0 < reset < 253402300800000:
         try:
-            text += ", resets " + when(reset / 1000, now)
+            text += before_reset + "resets " + when(reset / 1000, now)
         except (ValueError, OverflowError, OSError):
             pass
     return text + "."
 
 
-def plan_lines(result, *, now=None) -> List[str]:
-    """The plan's lines from a ``usage/refresh`` (or ``usage/read``) answer."""
+def _limits(result, now, read_at=None) -> List[str]:
+    usage = result.get("usage") if isinstance(result.get("usage"), dict) else {}
+    window = usage.get("window") if isinstance(usage.get("window"), dict) else None
+    minutes = window.get("windowDurationMins") if window else None
+    name = (f"{minutes // 60}-hour limit" if type(minutes) is int and minutes > 0 and minutes % 60 == 0
+            else f"{minutes}-minute limit" if type(minutes) is int and minutes > 0 else "Usage limit")
+    weekly = usage.get("weekly") if isinstance(usage.get("weekly"), dict) else None
+    week = weekly.get("windowDurationMins") if weekly else None
+    if type(week) is not int or week <= 0:
+        week = WEEK_MINUTES
+    return [line for line in (_limit(name, window, now, read_at, minutes),
+                              _limit("Weekly limit", weekly, now, read_at, week)) if line]
+
+
+def has_limits(result) -> bool:
+    """Whether an answer gives a limit that can be read. One that doesn't
+    (none observed yet, or unreadable) isn't kept for Usage and Spending,
+    where it would replace the last good figures with "not reported"."""
+    return isinstance(result, dict) and bool(_limits(result, None))
+
+
+def plan_lines(result, *, now=None, read_at=None) -> List[str]:
+    """The plan's lines from a ``usage/refresh`` (or ``usage/read``) answer.
+    ``read_at`` is when a kept report was read (Usage and Spending); a live
+    read leaves it out."""
     if not isinstance(result, dict):
         return [PLAN_UNAVAILABLE]
     tier = result.get("tierName")
@@ -103,17 +143,10 @@ def plan_lines(result, *, now=None) -> List[str]:
         lines = ["Muse Code plan: not active."]
     else:
         lines = []
-    usage = result.get("usage") if isinstance(result.get("usage"), dict) else {}
-    window = usage.get("window") if isinstance(usage.get("window"), dict) else None
-    minutes = window.get("windowDurationMins") if window else None
-    name = (f"{minutes // 60}-hour limit" if type(minutes) is int and minutes > 0 and minutes % 60 == 0
-            else f"{minutes}-minute limit" if type(minutes) is int and minutes > 0 else "Usage limit")
-    limits = [line for line in (_limit(name, window, now),
-                                _limit("Weekly limit", usage.get("weekly"), now)) if line]
-    return lines + (limits or ["Muse Code usage limits: not reported."])
+    return lines + (_limits(result, now, read_at) or ["Muse Code usage limits: not reported."])
 
 
-def saved_plan_lines(report, now=None) -> List[str]:
+def saved_plan_lines(report, now=None, read_at=None) -> List[str]:
     """Usage and Spending's lines for a kept report: its group already says
     whose plan it is, so the tier's line is just "Plan". A report that isn't
     one is no lines at all, never "isn't available" given as a figure."""
@@ -121,4 +154,4 @@ def saved_plan_lines(report, now=None) -> List[str]:
         raise ValueError("not a Muse Code plan report")
     prefix = "Muse Code plan: "
     return ["Plan: " + line[len(prefix):] if line.startswith(prefix) else line
-            for line in plan_lines(report, now=now)]
+            for line in plan_lines(report, now=now, read_at=read_at)]
