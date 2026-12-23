@@ -21,8 +21,8 @@ from ..own_store import OwnSession
 from ..sessions import IDLE, NEEDS_YOU, SessionInfo, STATUS_UNAVAILABLE, WORKING
 from ..titles import clean_title
 from ..transcript import (Transcript, ChatMessage, USER, ASSISTANT, TOOL,
-                          TOOL_RESULT, THINKING, ERROR, EVENT, COMPACTION)
-from ..ui_text import last_message_line
+                          TOOL_RESULT, THINKING, ERROR, EVENT, COMPACTION, REPLY_KINDS)
+from ..ui_text import last_message_line, reply_line
 from .base import Snapshot, SessionCapabilities
 from . import muse_changes, muse_rawlog, muse_subagents, muse_usage
 from .muse_connection import (ExecutionConnection, HistoryConnection, ManagedMuseConnection, MuseHistoryError,
@@ -654,8 +654,15 @@ class MuseProvider:
 
     def _remember(self, ident, transcript):
         message = next((m for m in reversed(transcript.messages) if m.kind in (USER, ASSISTANT)), None)
+        # Express's latest reply too, as Codex keeps it: Links, Lists, Code
+        # Blocks, Shift+Enter and Ctrl+C there need one, and the newest line
+        # may be your own message (#701).
+        reply = next((m for m in reversed(transcript.messages)
+                      if m.kind in REPLY_KINDS and m.text.strip()), None)
         with self._preview_lock:
-            self._previews[ident] = last_message_line(message.label, message.text) if message else ""
+            self._previews[ident] = (
+                last_message_line(message.label, message.text) if message else "",
+                reply_line(reply.text) if reply is not None else "")
             self._previews.move_to_end(ident)
             while len(self._previews) > 128:
                 self._previews.popitem(last=False)
@@ -663,7 +670,8 @@ class MuseProvider:
     def cached_last_messages(self, sessions):
         with self._preview_lock:
             for session in sessions:
-                session.last_message = self._previews.get(session.cli_session_id, "")
+                session.last_message, session.last_reply = self._previews.get(
+                    session.cli_session_id, ("", ""))
 
     def ask_for_new_chats(self):
         """F5: an older Muse Code's history host is restarted at the next
