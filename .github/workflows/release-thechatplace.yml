@@ -368,6 +368,10 @@ jobs:
           TCP_KEEP_RELEASES: '1'
           TCP_SIGN_CODE: ${{ env.SIGN == 'true' && '1' || '0' }}
           TCP_NOTARIZE: ${{ env.SIGN == 'true' && '1' || '0' }}
+          # A pull request's tests run in thechatplace-tests.yml's required pytest (macOS) job.
+          # Running all of them here too cost a second scarce Mac machine 40 minutes (#815).
+          # A tag, a hand run and a signed build still run them first.
+          TCP_SKIP_TESTS: ${{ github.event_name == 'pull_request' && env.SIGN != 'true' && '1' || '0' }}
           TCP_SIGNING_IDENTITY: "${{ secrets.MACOS_SIGNING_IDENTITY || 'Developer ID Application: Kelly Ford (P887QF74N8)' }}"
           # codesign, notarytool's profile (which vpk notarizes with) and vpk all use it.
           TCP_KEYCHAIN: ${{ runner.temp }}/signing.keychain-db
