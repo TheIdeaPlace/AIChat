@@ -20,7 +20,7 @@ from typing import Callable, Optional
 import wx
 
 from ..providers import usage_figures
-from .a11y import set_accessible_name, set_rows, tie_label, widest_row
+from .a11y import set_accessible_name, set_rows, tie_label, unheard, widest_row
 from .dialogs import _end_modal
 from .sizes import dialog_size
 
@@ -45,8 +45,8 @@ class UsageSpendingDialog(wx.Dialog):
     """``copy(text, one_line)`` copies; ``say(text)`` speaks and shows a
     message (the window's feedback). The rest are for tests: ``gather``,
     ``run_action``, ``actions``, ``balance_sources``, ``confirm(text, title)``
-    and ``edit_balance(sources)``, which returns ``(source_id, Balance or
-    None)`` or None for Cancel."""
+    and ``edit_balance(sources, keep)``, which calls ``keep(source_id, Balance
+    or None)`` before it closes, or doesn't for Cancel."""
 
     def __init__(self, parent, copy: Callable[[str, bool], None], say: Callable[[str], None],
                  gather: Optional[Callable] = None, run_action: Optional[Callable] = None,
@@ -70,6 +70,11 @@ class UsageSpendingDialog(wx.Dialog):
         #: The latest read finished (request, groups), and which one is shown.
         self._read: Optional[tuple] = None
         self._shown = 0
+        #: Being read again under Set Starting Balance, which has the focus.
+        self._behind = False
+        #: The row to go back to when READING is replaced; None for the one
+        #: selected.
+        self._row_before: Optional[int] = None
 
         sizer = wx.BoxSizer(wx.VERTICAL)
         label = wx.StaticText(self, label="&Usage and spending:")
@@ -165,11 +170,20 @@ class UsageSpendingDialog(wx.Dialog):
                 lines += usage_figures.rows([group])[1:]
             if not lines:
                 lines = ["No usage or spending figures yet."]
-        self._lines = lines
-        row = self.list.GetSelection()
-        row = min(max(row, 0), len(lines) - 1)
-        set_rows(self.list, lines, row)
+        self._write(lines)
         self._fit_rows()
+
+    def _write(self, lines):
+        self._lines = lines
+        row = self.list.GetSelection() if self._row_before is None else self._row_before
+        self._row_before = None
+        row = min(max(row, 0), len(lines) - 1)
+        if self._behind:
+            # Nothing is said of it now: it's read when the focus comes back.
+            with unheard(self.list):
+                set_rows(self.list, lines, row)
+        else:
+            set_rows(self.list, lines, row)
 
     def _fit_rows(self):
         """The window made wide enough for its longest row, up to the
@@ -244,23 +258,48 @@ class UsageSpendingDialog(wx.Dialog):
     def on_balance(self) -> bool:
         if not self._balance_sources:
             return False
-        chosen = self._edit_balance(self._balance_sources)
-        if chosen is None:
+        kept = []
+        self._edit_balance(self._balance_sources,
+                           lambda source_id, balance: kept.append(
+                               self._keep_balance(source_id, balance)))
+        if not kept:
             return False
-        source_id, balance = chosen
+        saved, said = kept[-1]
+        self._say(said)
+        return saved
+
+    def _keep_balance(self, source_id, balance):
+        """(whether it was saved, what to say). Called while Set Starting
+        Balance is still open over this window, so that the list has the new
+        figures before the focus comes back to it. Read after that, the row
+        focus came back to was the old one, and JAWS read it: the balance just
+        removed, or "No usage or spending figures yet." with one just saved."""
         try:
             usage_figures.set_starting_balance(source_id, balance)
         except OSError as exc:
-            self._say(f"The Chat Place couldn't save the starting balance: {exc}")
-            return False
-        self._say("Starting balance saved." if balance else "Starting balance removed.")
-        self.refresh()
-        return True
+            return False, f"The Chat Place couldn't save the starting balance: {exc}"
+        self._refresh_behind()
+        return True, "Starting balance saved." if balance else "Starting balance removed."
 
-    def _balance_dialog(self, sources):
-        dialog = StartingBalanceDialog(self, sources)
+    def _refresh_behind(self):
+        """Read every figure again while another dialog has the focus, and
+        show them before this returns. If they take too long, the list says
+        it's reading rather than keeping rows that may be wrong."""
+        self._behind = True
         try:
-            return dialog.result if dialog.ShowModal() == wx.ID_OK else None
+            self.refresh().join(FIRST_READ_WAIT)
+            self._apply_if_read()
+            if self._shown != self._request:
+                row = self.list.GetSelection()
+                self._write([READING])
+                self._row_before = row
+        finally:
+            self._behind = False
+
+    def _balance_dialog(self, sources, keep):
+        dialog = StartingBalanceDialog(self, sources, keep=keep)
+        try:
+            dialog.ShowModal()
         finally:
             dialog.Destroy()
 
@@ -289,15 +328,18 @@ class StartingBalanceDialog(wx.Dialog):
     """Set Starting Balance: promotional or bought API credit, as an amount
     and the date it started, for one of the providers whose spending The Chat
     Place records. Usage and Spending then says about how much is left.
-    ``result`` is (source id, Balance), or (source id, None) for Remove."""
+    ``result`` is (source id, Balance), or (source id, None) for Remove;
+    ``keep`` is called with it just before the dialog closes."""
 
     def __init__(self, parent, sources, tell: Optional[Callable[[str], None]] = None,
-                 today: Optional[datetime.date] = None):
+                 today: Optional[datetime.date] = None,
+                 keep: Optional[Callable] = None):
         super().__init__(parent, title="Set Starting Balance",
                          style=wx.DEFAULT_DIALOG_STYLE)
         self._sources = list(sources)
         self._tell = tell or (lambda text: _tell(self, text, "Set Starting Balance"))
         self._today = today
+        self._keep = keep
         self.result = None
         sizer = wx.BoxSizer(wx.VERTICAL)
         sizer.Add(wx.StaticText(self, label="&Provider:"), 0, wx.LEFT | wx.TOP | wx.RIGHT, 8)
@@ -375,14 +417,20 @@ class StartingBalanceDialog(wx.Dialog):
             # straight away, it was sometimes moved back, and read twice.
             wx.CallAfter(self._focus_field, field)
             return False
-        self.result = (source.id, balance)
-        _end_modal(self, wx.ID_OK)
+        self._finish(source.id, balance)
         return True
 
     def on_remove(self) -> bool:
         source = self._source()
         if source is None:
             return False
-        self.result = (source.id, None)
-        _end_modal(self, wx.ID_OK)
+        self._finish(source.id, None)
         return True
+
+    def _finish(self, source_id, balance):
+        self.result = (source_id, balance)
+        try:
+            if self._keep is not None:
+                self._keep(source_id, balance)
+        finally:
+            _end_modal(self, wx.ID_OK)

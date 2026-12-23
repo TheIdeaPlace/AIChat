@@ -269,7 +269,7 @@ def test_set_starting_balance_saves_and_shows_whats_left(frame, env):
     today = datetime.date.today()
     dialog = UsageSpendingDialog(
         frame, lambda *a: None, said.append,
-        edit_balance=lambda sources: ("claude-api", uf.Balance(50.0, today)))
+        edit_balance=lambda sources, keep: keep("claude-api", uf.Balance(50.0, today)))
     try:
         loaded(dialog)
         assert dialog.on_balance()
@@ -277,6 +277,110 @@ def test_set_starting_balance_saves_and_shows_whats_left(frame, env):
         assert uf.starting_balance("claude-api") == uf.Balance(50.0, today)
         assert pump(lambda: any(line.startswith("Starting balance: About $37.50 left of $50.00")
                                 for line in dialog.lines))
+    finally:
+        dialog.Destroy()
+
+
+def balance_rows(rows):
+    return [row for row in rows if row.startswith("Starting balance: ")]
+
+
+@pytest.fixture
+def rows_at_close(monkeypatch):
+    """Usage and Spending's list, as it is when Set Starting Balance closes:
+    what the focus comes back to. Only the showing is stood in for:
+    ``type_in(dialog)`` does what the user does in it."""
+    from thechatplace.ui import usage_spending_dialog as module
+    seen, typed = [], []
+
+    def show(dialog):
+        typed.pop()(dialog)
+        return dialog.GetReturnCode()
+
+    def end(dialog, code):
+        seen.append(dialog.GetParent().list.GetStrings())
+        dialog.SetReturnCode(code)
+    monkeypatch.setattr(module.StartingBalanceDialog, "ShowModal", show)
+    monkeypatch.setattr(module, "_end_modal", end)
+    return seen, typed
+
+
+def save_50(dialog):
+    dialog.amount.SetValue("50")
+    assert dialog.on_save()
+
+
+def test_the_list_has_a_new_balance_before_the_focus_comes_back(frame, env, rows_at_close,
+                                                                monkeypatch):
+    """JAWS read the row there was before: "No usage or spending figures yet."
+    after a balance was saved, and the balance itself after it was removed."""
+    from thechatplace.ui import usage_spending_dialog as module
+    seen, typed = rows_at_close
+    monkeypatch.setattr(module, "FIRST_READ_WAIT", 10)  # a slow test machine's read too
+    said = []
+    dialog = module.UsageSpendingDialog(frame, lambda *a: None, said.append)
+    try:
+        assert not balance_rows(loaded(dialog))
+        typed.append(save_50)
+        assert dialog.on_balance()
+        assert len(seen) == 1
+        assert balance_rows(seen[0])[0].startswith("Starting balance: About $50.00 left of $50.00")
+        assert said == ["Starting balance saved."]
+        typed.append(lambda balance: balance.on_remove())
+        assert dialog.on_balance()
+        assert len(seen) == 2 and seen[1] != [module.READING] and not balance_rows(seen[1])
+        assert said[1:] == ["Starting balance removed."]
+        # The read is shown once: nothing rewrites the list under the focus.
+        rows = []
+        dialog.list.Set = rows.append
+        pump(lambda: rows, 0.3)
+        assert rows == []
+    finally:
+        dialog.Destroy()
+
+
+def test_a_slow_read_after_a_balance_leaves_no_old_row(frame, env, rows_at_close, monkeypatch):
+    from thechatplace.ui import usage_spending_dialog as module
+    seen, typed = rows_at_close
+    go = threading.Event()
+    go.set()
+
+    def gather():
+        assert go.wait(10)
+        return uf.gather()
+    monkeypatch.setattr(module, "FIRST_READ_WAIT", 0.05)
+    uf.set_starting_balance("claude-api", uf.Balance(25.0, datetime.date(2026, 11, 3)))
+    dialog = module.UsageSpendingDialog(frame, lambda *a: None, lambda text: None, gather=gather)
+    try:
+        assert len(loaded(dialog)) > 1
+        dialog.list.SetSelection(1)
+        go.clear()
+        typed.append(save_50)
+        assert dialog.on_balance()
+        assert seen == [[module.READING]]
+        go.set()
+        assert balance_rows(loaded(dialog))
+        assert dialog.list.GetSelection() == 1  # the row you were on
+    finally:
+        go.set()
+        dialog.Destroy()
+
+
+def test_a_balance_that_cant_be_saved_says_so(frame, env, rows_at_close, monkeypatch):
+    from thechatplace.ui.usage_spending_dialog import UsageSpendingDialog
+    seen, typed = rows_at_close
+
+    def refuse(source_id, balance):
+        raise OSError("disk full")
+    said = []
+    dialog = UsageSpendingDialog(frame, lambda *a: None, said.append)
+    try:
+        before = list(loaded(dialog))
+        monkeypatch.setattr(uf, "set_starting_balance", refuse)
+        typed.append(save_50)
+        assert not dialog.on_balance()
+        assert said == ["The Chat Place couldn't save the starting balance: disk full"]
+        assert dialog.lines == before
     finally:
         dialog.Destroy()
 
