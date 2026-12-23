@@ -165,8 +165,12 @@ class LedgerSource:
         found = []
         if totals.problem:
             found.append(figure("Spending record", totals.problem, note=""))
-        found.append(figure("Spent", money(totals.today), period="today"))
-        found.append(figure("Spent", money(totals.last_7_days), period="in the last 7 days"))
+        elif totals.last_7_days_short:
+            found.append(figure("Spending record", usage.DAMAGE_UNCOUNTED, note=""))
+        found.append(figure("Spent", usage.counted(totals.today, totals.today_short, money),
+                            period="today"))
+        found.append(figure("Spent", usage.counted(totals.last_7_days, totals.last_7_days_short,
+                                                   money), period="in the last 7 days"))
         since = (f"since the total was reset on "
                  f"{uf.date_words(datetime.date.fromtimestamp(totals.reset_at))}"
                  if totals.reset_at else "since the total was reset")
@@ -176,13 +180,15 @@ class LedgerSource:
         found.append(figure(f"Left of your {money(totals.limits.overall)} limit",
                             money(totals.left)))
         if balance is not None:
-            spent = ledger.spent_since(balance.start_epoch)
-            if spent is None:
+            spending = ledger.spending_since(balance.start_epoch)
+            if spending is None:
                 found.append(figure("Starting balance",
                                     "not worked out: the record of spending can't be read",
                                     note=""))
             else:
-                found.append(Figure(self.name, "Starting balance", uf.balance_text(balance, spent),
+                spent, short = spending
+                found.append(Figure(self.name, "Starting balance",
+                                    uf.balance_text(balance, spent, short=short),
                                     source=SOURCE_RECORDS, as_of=now, note=""))
         return found
 

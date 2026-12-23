@@ -60,6 +60,9 @@ NOUNS = {c[0]: c[2] for c in CATEGORIES}
 
 SCOPE_MESSAGE = "message"
 SCOPE_CHAT = "chat"
+#: The kinds that are in a message itself, so one message alone (Express's
+#: latest reply, #971) has them. The rest come from the chat's history.
+IN_ONE_MESSAGE = (CODE, LINKS)
 #: The scope choice's wording, in order.
 SCOPES = ((SCOPE_MESSAGE, "This message"), (SCOPE_CHAT, "The whole chat"))
 

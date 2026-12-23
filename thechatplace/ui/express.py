@@ -26,7 +26,7 @@ from typing import List, Optional, Tuple
 
 import wx
 
-from .. import express
+from .. import express, lists
 from ..agents import AGENTS
 from ..providers.imported import IMPORTED
 from ..express import EXPRESS_KEY, ExpressRow
@@ -37,10 +37,12 @@ from ..sessions import (EXPRESS_FIELD_IDS, EXPRESS_FIELDS, DEFAULT_EXPRESS_FIELD
                         clean_express_fields,
                         field_short_name)
 from .. import session_filter as sf
+from ..relay import provider_name
 from ..transcript import ASSISTANT, ChatMessage
 from . import gtk_a11y, mac_a11y
 from .a11y import delete_rows, refresh_list_item, select_row, set_accessible_name, set_row_text
-from .dialogs import ContinueHereQuestionDialog, ExpressReplyDialog, SessionColumnsDialog
+from .dialogs import (ContinueHereQuestionDialog, ExpressReplyDialog, ListsDialog,
+                      SessionColumnsDialog)
 
 #: Not a chat's open generation (they count up from 0): a chat Express got
 #: ready isn't taken for the open one's (``_prepare_codex_owned``).
@@ -72,6 +74,8 @@ class ExpressView:
     def _express_init(self):
         #: The messages list is showing Express rather than a chat.
         self._express_open = False
+        #: Lists is open on a reply (``express_lists``), so it isn't opened twice.
+        self._express_lists_open = False
         #: The chats in the list, in its order, and each row's chat.
         self._express_keys: List[str] = []
         self._express_rows = {}
@@ -276,8 +280,11 @@ class ExpressView:
     def _express_key_held(self, event) -> bool:
         """Whether this press of Go to Express's key is a held key repeating.
         wxGTK never says so, so on Linux the key is asked after until it's
-        let go (under Wayland it can't be, and each repeat counts)."""
-        if event.IsAutoRepeat() or self._express_held is not None:
+        let go (under Wayland it can't be, and each repeat counts). Nor is
+        IsAutoRepeat asked there, as in ``_window_key_held``: an event made
+        in a test has it unset, and one came back as a repeat on CI (#977)."""
+        if ((not gtk_a11y.IS_LINUX and event.IsAutoRepeat())
+                or self._express_held is not None):
             return True
         if gtk_a11y.IS_LINUX:
             self._express_held = event.GetKeyCode()
@@ -830,10 +837,71 @@ class ExpressView:
                 self._express_focus_back(self.chat_list)
         self._express_whole_reply(info, show)
 
-    def _express_whole_reply(self, info, then):
+    def express_lists(self, category: Optional[str] = None):
+        """Lists, Links and Code Blocks in Express (#971): what's in the
+        latest reply on the row you're on, read whole as Shift+Enter reads it.
+        The other kinds need the chat's whole history, so they say to open it."""
+        info = self._express_selected()
+        if info is None:
+            self._feedback("No chat selected.")
+            return
+        if category not in (None, *lists.IN_ONE_MESSAGE):
+            self._feedback(f"Open {info.title} first to list its {lists.TITLES[category].lower()}.")
+            return
+        if not info.last_reply:
+            self._feedback(f"{info.title} has no reply yet.")
+            return
+        if category is None:
+            category = (self._lists_category if self._lists_category in lists.IN_ONE_MESSAGE
+                        else lists.LINKS)
+
+        def show(text):
+            if self._express_lists_open:
+                return  # pressed twice before the reply was read: one dialog
+            if self._open_modal() is not None:
+                # Another dialog opened while the reply was read (R's, say).
+                self._feedback(f"{lists.TITLES[category]}: another window is open. Close it and "
+                               "try again.")
+                return
+            if not text:
+                # Only the row's one line is kept, without its links and code.
+                self._feedback(f"Open {info.title} first to list its "
+                               f"{lists.TITLES[category].lower()}.")
+                return
+            # Before the dialog has the focus: the session list, or Express.
+            came_from = wx.Window.FindFocus()
+            message = ChatMessage(kind=ASSISTANT, text=text,
+                                  assistant_name=provider_name(info.provider))
+            cwd = info.cwd or ""
+            chosen, containing = None, False
+
+            def build(kind, scope):
+                return lists.build(kind, scope, [message], message, (), (), None, cwd=cwd)
+            dialog = ListsDialog(
+                self, f"Latest reply in {info.title}", build, self._copy_text, self._feedback,
+                category=category, scope=lists.SCOPE_MESSAGE, only_message=True,
+                unavailable={kind: f"Open {info.title} first to list its "
+                                   f"{lists.TITLES[kind].lower()}."
+                             for kind in lists.CATEGORY_IDS if kind not in lists.IN_ONE_MESSAGE})
+            self._express_lists_open = True
+            try:
+                self._show_lists(dialog)
+                chosen, containing = dialog.chosen_link, dialog.chosen_containing_folder
+                self._lists_category = dialog.category
+            finally:
+                self._express_lists_open = False
+                dialog.Destroy()
+            if self._express_open:
+                self._express_focus_back(came_from)
+            if chosen is not None:
+                self._open_found_link(chosen, containing=containing)
+        self._express_whole_reply(info, show, or_line=False)
+
+    def _express_whole_reply(self, info, then, or_line: bool = True):
         """``then(text)`` with ``info``'s whole latest reply, or the line the
         snapshot has when the chat can't say (an agent conversation, a read
         that failed), once it's read, if Express is still on the same row.
+        ``or_line`` False: "" then instead, for what that line leaves out.
         A working chat's is its latest so far, as the end of the chat shows."""
         key = info.key
         kept = info.last_reply
@@ -851,7 +919,7 @@ class ExpressView:
             selected = self._express_selected()
             if selected is None or selected.key != key:
                 return  # you've moved on: not a dialog for another row
-            then(text.strip() or kept)
+            then(text.strip() or (kept if or_line else ""))
         self._pool.submit(work)
 
     # -- replying -----------------------------------------------------------------

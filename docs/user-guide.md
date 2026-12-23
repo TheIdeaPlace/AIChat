@@ -675,6 +675,8 @@ stays about the loaded chat.
   says, for example, "About $18.60 left of $50.00, from spending recorded in The Chat Place
   since December 1. Spending outside The Chat Place isn't counted." Remove Balance takes it away.
   This is separate from the spending limits in Tools, API Keys, which are unchanged.
+  If part of the spending record was damaged since that date, it says the damaged part can't be
+  counted, so the amount may be wrong.
 - **Refresh** (Alt+R) reads the figures again. Ctrl+C copies the selected row, and Ctrl+Shift+C
   copies every row. Escape closes.
 
@@ -714,7 +716,8 @@ not a bill.
   top of the session list says how many chats need you and how many are working; Enter on it lists
   them, in the session list's order, each with what it's doing and its newest line. Enter opens one, R
   replies to it in a box named for it, and Escape goes back. View, Sort Express (Alt+V, P) gives it
-  an order of its own instead, newest first, say. Once it's on, **Ctrl+4** (View, Go to Express)
+  an order of its own instead, newest first, say. Ctrl+L there lists the links in the latest reply of the
+  chat you're on, and Ctrl+Shift+B its code blocks. Once it's on, **Ctrl+4** (View, Go to Express)
   goes to Express from anywhere in the window, and pressed again there goes back to where you were:
   the same chat, on the same message or in the reply box. The Applications key or Shift+F10 opens
   the selected chat's menu. Delete hides the chat. Shift+Delete asks before permanently deleting
@@ -1370,7 +1373,8 @@ these change the kind and leave you on its list:
 Lists opens on the kind you used last. Some keys open it on their own kind:
 
 - **Ctrl+Shift+B** in the messages: Code Blocks, for the selected message.
-- **Ctrl+L** (Tools, Links): Links, for the whole chat.
+- **Ctrl+L** (Tools, Links): Links, for the whole chat. In Express, this and Ctrl+Shift+B list from
+  the latest reply of the chat you're on.
 - **Ctrl+Shift+J** (Tools, Tasks): Tasks, for the whole chat.
 - **Tools, Subagents** (Alt+T, G): Subagents, for the whole chat. In the messages, the context menu
   (Applications key) of a turn that used subagents, on Claude's reply or its Agent tool call, has
