@@ -874,6 +874,22 @@ def test_a_lapsed_plan_replaces_limits_kept_with_a_tier_but_no_state():
     assert uf.load_report("muse")[1] == execution.plan
 
 
+def test_a_renewed_plan_replaces_a_lapsed_one():
+    """Renewed on the same tier, before Muse Code has limits for it: the plan
+    is active again, so "not active" doesn't stay."""
+    uf.save_report("muse", {"tierName": "Synthetic Tier", "subscriptionActive": False}, NOW)
+    execution, chats = _muse_chats({"tierName": "Synthetic Tier", "subscriptionActive": True})
+    chats.plan_usage()
+    assert uf.load_report("muse")[1] == execution.plan
+
+
+def test_a_renewed_plan_replaces_a_lapsed_one_kept_without_a_tier():
+    uf.save_report("muse", {"subscriptionActive": False}, NOW)
+    execution, chats = _muse_chats({"tierName": "Synthetic Tier", "subscriptionActive": True})
+    chats.plan_usage()
+    assert uf.load_report("muse")[1] == execution.plan
+
+
 def test_a_first_muse_answer_with_a_tier_and_no_limits_is_kept():
     """Nothing kept yet: the plan alone is kept, so Usage and Spending can
     say which plan it is."""
