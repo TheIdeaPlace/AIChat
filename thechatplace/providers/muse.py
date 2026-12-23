@@ -77,6 +77,9 @@ def session_from_muse(value):
                        state=STATUS_UNAVAILABLE)
 
 
+#: What a usage/refresh says of the plan itself; usage/read gives neither.
+PLAN_KEYS = ("tierName", "subscriptionActive")
+
 #: Why Muse Code served a history of "none" (HistoryNoneReason), in words
 #: that end "Muse Code didn't give this chat's history: ...". Its list is open:
 #: a reason not here is named only when it's a plain word (#701 review).
@@ -1677,9 +1680,11 @@ class MuseOwnedChats:
         try:
             result = self.execution.request("usage/refresh", {})
             if isinstance(result, dict):
-                self._plan_facts = {key: result[key] for key in ("tierName", "subscriptionActive")
-                                    if key in result}
-                self._plan_facts_at = time.monotonic()
+                self._plan_facts = {key: result[key] for key in PLAN_KEYS if key in result}
+                # The wall clock: the monotonic one stops while a Mac or Linux
+                # computer sleeps, which would make a tier read before a
+                # night's sleep look moments old.
+                self._plan_facts_at = time.time()
             kept = result
         except MuseRequestError:
             result = kept = self.execution.request("usage/read", {})
@@ -1688,9 +1693,10 @@ class MuseOwnedChats:
                 result = {**facts, **result}
                 # Kept with the tier only if this app read it moments ago (a
                 # second look within the minute Muse Code refuses): an older
-                # one would be given as being as new as this read.
+                # one would be given as being as new as this read. A clock
+                # set back since makes its age unknown, so not recent.
                 at = getattr(self, "_plan_facts_at", None)
-                if at is not None and time.monotonic() - at <= self.PLAN_FACTS_FRESH_SECONDS:
+                if at is not None and 0 <= time.time() - at <= self.PLAN_FACTS_FRESH_SECONDS:
                     kept = result
         if not isinstance(result, dict):
             raise MuseHistoryError("Muse Code didn't say how much of the plan is used.")
@@ -1709,16 +1715,22 @@ class MuseOwnedChats:
         (#701). One with a limit is kept. One with none is kept only if its
         plan differs from the kept one's (lapsed, or a new tier), since the
         old limits were the old plan's; otherwise the last good figures stay,
-        rather than being replaced by "not reported"."""
+        rather than being replaced by "not reported". A kept report with no
+        plan in it (a refused refresh's read) is of a plan unknown, not a
+        different one, so its figures stay too."""
         from .usage_figures import load_report, save_report
         if not isinstance(answer, dict):
             return
         if not muse_usage.has_limits(answer):
-            plan = {key: answer[key] for key in ("tierName", "subscriptionActive") if key in answer}
+            plan = {key: answer[key] for key in PLAN_KEYS if key in answer}
             entry = load_report(muse_usage.SAVED_REPORT)
-            last = entry[1] if entry is not None and isinstance(entry[1], dict) else {}
-            if not plan or plan == {key: last[key] for key in plan if key in last}:
+            if not plan:
                 return
+            # Nothing kept, or a damaged report: the plan alone is better.
+            if entry is not None and isinstance(entry[1], dict):
+                last = entry[1]
+                if all(plan[key] == last[key] for key in plan if key in last):
+                    return
         save_report(muse_usage.SAVED_REPORT, answer)
 
     def _effort_now(self, record: OwnSession, entry):

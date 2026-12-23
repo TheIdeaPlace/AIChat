@@ -791,11 +791,69 @@ def test_muse_plan_read_keeps_its_report():
     assert uf.load_report("muse")[1] == MUSE_REPORT
 
 
-def _muse_clock(monkeypatch):
+def _muse_clock(monkeypatch, still_monotonic=False):
+    """The wall clock, which a test moves on. The monotonic one moves with it,
+    or, with ``still_monotonic``, stays put, as it does while a Mac or Linux
+    computer sleeps."""
     from thechatplace.providers import muse as muse_module
-    clock = [1000.0]
-    monkeypatch.setattr(muse_module.time, "monotonic", lambda: clock[0])
+    clock = [NOW]
+    monkeypatch.setattr(muse_module.time, "time", lambda: clock[0])
+    monkeypatch.setattr(muse_module.time, "monotonic",
+                        (lambda: 1000.0) if still_monotonic else (lambda: clock[0] - NOW + 1000.0))
     return clock
+
+
+def test_a_tier_read_before_a_sleep_is_not_moments_ago(monkeypatch):
+    """Usage and Context opened, then the lid closed for 8 hours: the
+    monotonic clock hasn't moved, but the tier is 8 hours old, so a refused
+    refresh's read is kept without it."""
+    clock = _muse_clock(monkeypatch, still_monotonic=True)
+    execution, chats = _muse_chats(dict(MUSE_REPORT))
+    chats.plan_usage()
+    clock[0] += 8 * 3600
+    execution.refresh_refused = True
+    execution.plan["usage"] = {"window": {"usedPercent": 55, "windowDurationMins": 300}}
+    chats.plan_usage()
+    assert uf.load_report("muse")[1] == {"usage": execution.plan["usage"]}
+
+
+def test_a_tier_read_before_the_clock_went_back_is_not_moments_ago(monkeypatch):
+    clock = _muse_clock(monkeypatch)
+    execution, chats = _muse_chats(dict(MUSE_REPORT))
+    chats.plan_usage()
+    clock[0] -= 3600
+    execution.refresh_refused = True
+    execution.plan["usage"] = {"window": {"usedPercent": 55, "windowDurationMins": 300}}
+    chats.plan_usage()
+    assert uf.load_report("muse")[1] == {"usage": execution.plan["usage"]}
+
+
+def test_a_tier_with_no_limits_keeps_limits_kept_without_a_tier(monkeypatch):
+    """Limits kept without a tier (a refused refresh, the app's tier too old)
+    are the plan's as far as anyone knows: a later answer with a tier and no
+    limits isn't a changed plan, so it doesn't replace them."""
+    clock = _muse_clock(monkeypatch)
+    execution, chats = _muse_chats(dict(MUSE_REPORT))
+    chats.plan_usage()
+    clock[0] += 3600
+    execution.refresh_refused = True
+    execution.plan["usage"] = {"window": {"usedPercent": 55, "windowDurationMins": 300}}
+    chats.plan_usage()
+    kept = {"usage": execution.plan["usage"]}
+    assert uf.load_report("muse")[1] == kept
+    clock[0] += 120
+    execution.refresh_refused = False
+    execution.plan = {"tierName": "Synthetic Tier", "subscriptionActive": True}
+    chats.plan_usage()
+    assert uf.load_report("muse")[1] == kept
+
+
+def test_a_first_muse_answer_with_a_tier_and_no_limits_is_kept():
+    """Nothing kept yet: the plan alone is kept, so Usage and Spending can
+    say which plan it is."""
+    execution, chats = _muse_chats({"tierName": "Synthetic Tier", "subscriptionActive": True})
+    chats.plan_usage()
+    assert uf.load_report("muse")[1] == execution.plan
 
 
 def test_a_muse_usage_read_keeps_a_tier_read_moments_ago(monkeypatch):
