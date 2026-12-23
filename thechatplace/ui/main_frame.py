@@ -1797,8 +1797,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if info is None:
             self._feedback("No session selected.")
             return
+        # In Express, the chat's own menu has Bring Back Session (#979).
+        where = ("Bring Back Session from its menu in Express" if self._express_command_target()
+                 else "Session, Bring Back Session")
         if info.key in self.hidden:
-            self._feedback(f"{info.title} is already hidden. Session, Bring Back Session "
+            self._feedback(f"{info.title} is already hidden. {where[0].upper()}{where[1:]} "
                            "returns it to the list.")
             return
         if info.is_own and info.cli_session_id in self._runners:
@@ -1813,8 +1816,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return
         self._leave_list(info)
         self._feedback(f"Hid {info.title}. To bring it back, check Hidden under Show in Filter "
-                       f"Sessions ({key_name(your_key('Ctrl+Shift+V'))}), then choose Session, "
-                       "Bring Back Session.")
+                       f"Sessions ({key_name(your_key('Ctrl+Shift+V'))}), then choose {where}.")
 
     def on_unhide(self):
         """Session, Bring Back Session: a hidden session back in the list."""
