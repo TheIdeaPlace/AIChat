@@ -35,6 +35,16 @@ def test_missing_windows_and_control_character_labels_are_honest():
     assert usage_lines({})[-1] == 'Codex usage limits: not reported.'
 
 
+def test_a_saved_read_older_than_its_window_says_so_and_a_live_one_does_not():
+    report = {'rateLimits': bucket(25)}
+    live = usage_lines(report, now=NOW)
+    assert live[-1].startswith('5-hour limit: 25% used, 75% remaining, resets ')
+    old = usage_lines(report, now=NOW, read_at=NOW - 5 * 3600 - 1)[-1]
+    assert old.startswith('5-hour limit: 25% used when read, may have changed since, resets ')
+    # Exactly as long ago as the window lasts is still within it.
+    assert 'remaining' in usage_lines(report, now=NOW, read_at=NOW - 5 * 3600)[-1]
+
+
 def test_read_is_subscription_only_and_never_starts_a_chat():
     class Connection:
         calls = []

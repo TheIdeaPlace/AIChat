@@ -80,7 +80,8 @@ def when(epoch: float, now: Optional[float] = None) -> str:
         return f"tomorrow at {clock}"
     if days < 7:
         return f"on {time.strftime('%A', moment)} at {clock}"
-    return f"on {time.strftime('%d %B', moment).lstrip('0')} at {clock}"
+    # Month first ("on January 15"), as American English says a date.
+    return f"on {time.strftime('%B', moment)} {moment.tm_mday} at {clock}"
 
 
 def _windows(info: dict):
