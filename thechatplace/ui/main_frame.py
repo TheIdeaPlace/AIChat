@@ -1811,10 +1811,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             wx.MessageBox(f"Couldn't save your hidden sessions: {exc}", APP_NAME,
                           wx.OK | wx.ICON_WARNING, self)
             return
+        # In Express, the chat's own menu has Bring Back Session (#979).
+        where = ("Bring Back Session from its menu in Express" if self._express_command_target()
+                 else "Session, Bring Back Session")
         self._leave_list(info)
         self._feedback(f"Hid {info.title}. To bring it back, check Hidden under Show in Filter "
-                       f"Sessions ({key_name(your_key('Ctrl+Shift+V'))}), then choose Session, "
-                       "Bring Back Session.")
+                       f"Sessions ({key_name(your_key('Ctrl+Shift+V'))}), then choose {where}.")
 
     def on_unhide(self):
         """Session, Bring Back Session: a hidden session back in the list."""
