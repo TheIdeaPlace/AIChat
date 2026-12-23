@@ -1742,6 +1742,11 @@ class MuseOwnedChats:
                             and plan["tierName"] != last["tierName"])
                 if not (lapsed or renewed or new_tier):
                     return
+                # Lapsed or renewed with no tier said: the same plan as far
+                # as anyone knows, so its kept tier stays and the Plan line
+                # isn't lost.
+                if "tierName" not in answer and "tierName" in last:
+                    answer = {"tierName": last["tierName"], **answer}
         save_report(muse_usage.SAVED_REPORT, answer)
 
     def _effort_now(self, record: OwnSession, entry):

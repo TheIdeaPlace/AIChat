@@ -890,6 +890,25 @@ def test_a_renewed_plan_replaces_a_lapsed_one_kept_without_a_tier():
     assert uf.load_report("muse")[1] == execution.plan
 
 
+def test_a_renewal_without_a_tier_keeps_the_kept_tier():
+    """A renewal or lapse answered without a tier is of the same plan as far
+    as anyone knows, so the kept tier stays with it and the Plan line isn't
+    lost."""
+    uf.save_report("muse", {"tierName": "Synthetic Tier", "subscriptionActive": False}, NOW)
+    execution, chats = _muse_chats({"subscriptionActive": True})
+    chats.plan_usage()
+    assert uf.load_report("muse")[1] == {"tierName": "Synthetic Tier", "subscriptionActive": True}
+
+
+def test_a_lapse_without_a_tier_keeps_the_kept_tier():
+    uf.save_report("muse", MUSE_REPORT, NOW)
+    execution, chats = _muse_chats({"subscriptionActive": False})
+    chats.plan_usage()
+    assert uf.load_report("muse")[1] == {"tierName": "Synthetic Tier", "subscriptionActive": False}
+    group = next(g for g in uf.gather(NOW) if g.source_id == "muse-plan")
+    assert uf.rows([group], NOW)[1].startswith("Plan: Synthetic Tier, not active.")
+
+
 def test_a_first_muse_answer_with_a_tier_and_no_limits_is_kept():
     """Nothing kept yet: the plan alone is kept, so Usage and Spending can
     say which plan it is."""
