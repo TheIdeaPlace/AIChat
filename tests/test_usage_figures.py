@@ -605,12 +605,15 @@ def test_a_codex_figure_older_than_its_window_is_not_given_as_current():
     uf.save_report("codex", report, NOW - 16 * 3600)
     group = next(g for g in uf.gather(NOW) if g.source_id == "codex-plan")
     value = group.figures[0].value
-    assert value.startswith("25% used when read, may have changed since, resets on ")
+    assert value.startswith("25% used when read, may have changed since; resets on ")
     assert "remaining" not in value
     # Read within the window, it's given as current.
     uf.save_report("codex", report, NOW - 4 * 3600)
     group = next(g for g in uf.gather(NOW) if g.source_id == "codex-plan")
     assert group.figures[0].value.startswith("25% used, 75% remaining, resets on ")
+    # Old, and its reset gone by too: it says it has reset, as a fresh one does.
+    group = next(g for g in uf.gather(NOW + 25 * 86400) if g.source_id == "codex-plan")
+    assert group.figures[0].value == usage_sources.RESET_SINCE
 
 
 def test_a_corrupt_codex_or_copilot_report_is_no_group():

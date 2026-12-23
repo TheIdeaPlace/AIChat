@@ -207,7 +207,7 @@ def report_figures(name: str, lines: List[str], at: float, origin: str) -> List[
             label, value = "", line.strip()
         elif prefix:
             label = f"{prefix} {label[:1].lower()}{label[1:]}"
-        if ", resets now" in value:
+        if ", resets now" in value or "; resets now" in value:
             value = RESET_SINCE
         found.append(Figure(name, label, value, source=SOURCE_SAVED, as_of=at, origin=origin))
     return found

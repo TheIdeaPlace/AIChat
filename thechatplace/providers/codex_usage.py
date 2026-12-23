@@ -21,6 +21,9 @@ def _window(window, now, read_at=None):
     duration, used = window.get('windowDurationMins'), window.get('usedPercent')
     name = (f'{duration // 60}-hour limit' if type(duration) is int and duration > 0 and duration % 60 == 0
             else f'{duration}-minute limit' if type(duration) is int and duration > 0 else 'Usage limit')
+    # Before the reset; a semicolon after the stale wording, so "since" and
+    # "resets" aren't heard as one clause ("may have changed since, resets").
+    before_reset = ', '
     if type(used) not in (int, float) or not 0 <= used <= 100 or not math.isfinite(used):
         text = name + ': usage not reported'
     elif (read_at is not None and type(duration) is int and duration > 0
@@ -31,12 +34,13 @@ def _window(window, now, read_at=None):
         # can be far later than the window (one read gave a 5-hour limit
         # resetting in 24 days), so the reset alone can't tell.
         text = f'{name}: {used:g}% used {MAY_HAVE_CHANGED}'
+        before_reset = '; '
     else:
         text = f'{name}: {used:g}% used, {100 - used:g}% remaining'
     reset = window.get('resetsAt')
     if type(reset) is int and 0 < reset < 253402300800:
         try:
-            text += ', resets ' + when(reset, now)
+            text += before_reset + 'resets ' + when(reset, now)
         except (ValueError, OverflowError, OSError):
             text += '; reset time unavailable'
     else:
