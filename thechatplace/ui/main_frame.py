@@ -1064,8 +1064,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # desktop ones, in the same place so the layout is the same.
         self.own_reply = wx.Panel(root)
         osizer = wx.BoxSizer(wx.VERTICAL)
-        self.reply_label = wx.StaticText(self.own_reply,
-                                         label=key_name("&Your message (Ctrl+Enter sends):"))
+        # The very same words as the box's name: Windows gives this label as
+        # the box's name too, and JAWS read both while they differed (#980).
+        self.reply_label = wx.StaticText(self.own_reply, label="&Your message")
         osizer.Add(self.reply_label, 0, wx.BOTTOM, 4)
         # A rich edit box on purpose (TypingBox says why), whose text reads
         # with a line break for Shift+Enter (#841).
@@ -2545,6 +2546,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         name = "Your message, API credits" if api else "Your message"
         if getattr(self, "_reply_name", "Your message") != name:
             self._reply_name = name
+            self.reply_label.SetLabel("&" + name)  # the same words (#980)
             set_accessible_name(self.reply_text, name)
 
     @staticmethod

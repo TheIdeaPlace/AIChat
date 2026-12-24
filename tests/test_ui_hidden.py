@@ -2653,8 +2653,8 @@ def test_settings_are_in_tabs_each_setting_on_its_own(frame):
             "chats": [dialog.express, dialog.express_count, dialog.recent_limit,
                       dialog.clear_recent_btn, dialog.codex_enabled, dialog.copilot_enabled,
                       dialog.agent_auto, dialog.retention, dialog.retention_settings],
-            "claude": [dialog.remote_control, dialog.wait_limit, dialog.online_hours,
-                       dialog.task_list, dialog.chrome, dialog.suggestions],
+            "claude": [dialog.remote_control, dialog.about_remote_control, dialog.wait_limit,
+                       dialog.online_hours, dialog.task_list, dialog.chrome, dialog.suggestions],
             "api-credits": [dialog.api_confirm, dialog.api_cost],
             "updates": [dialog.check_updates, dialog.update_notice],
         }
@@ -3233,7 +3233,7 @@ def test_allow_for_this_chat_keeps_the_rule_and_folder_claude_code_suggests(fram
 
     class Picks(dialogs.PermissionDialog):
         def ShowModal(self):
-            assert self.session_button.GetName() == (
+            assert _described(self.session_button) == (
                 f"Allow, and don't ask again in this chat for Bash(mkdir capture-dir *), "
                 f"and let Claude work in the folder {folder}")
             self.choice = dialogs.ALLOW_SESSION
@@ -3270,7 +3270,7 @@ def test_allow_for_this_chat_keeps_a_read_rule_for_a_folder_outside_the_chat(fra
     class Picks(dialogs.PermissionDialog):
         def ShowModal(self):
             assert self.session_button is not None
-            assert self.session_button.GetName() == (
+            assert _described(self.session_button) == (
                 "Allow, and don't ask again in this chat for Read(//c/Users/probe/GitHub/**)")
             # As a click on the button does.
             self.session_button.Command(wx.CommandEvent(wx.wxEVT_BUTTON, self.session_button.GetId()))
@@ -3752,7 +3752,9 @@ def test_permission_dialog_buttons(frame):
         {"type": "addRules", "behavior": "allow",
          "rules": [{"toolName": "Bash", "ruleContent": "git push:*"}]}]))
     try:
-        assert with_rule.session_button.GetName() == (
+        # Its name is its label (#941); what it keeps is said after it.
+        assert with_rule.session_button.GetLabelText() == "Allow for This Chat"
+        assert _described(with_rule.session_button) == (
             "Allow, and don't ask again in this chat for Bash(git push:*)")
     finally:
         with_rule.Destroy()
@@ -14057,20 +14059,19 @@ def _settings_page_room(dialog) -> wx.Size:
                    dialog.book.GetSize().height - dialog._frame.height)
 
 
-def test_remote_control_wraps_but_says_all_it_says(frame):
+def test_a_long_setting_wraps_but_says_all_it_says(frame):
     from thechatplace.ui.dialogs import SettingsDialog
     dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options())
     try:
-        label = dialog.remote_control.GetLabel()
+        box = dialog.task_list
+        label = box.GetLabel()
         # Several lines, so it fits; the same words, so it's read the same.
         assert label.count("\n") >= 1
         assert " ".join(label.split()) == (
-            "&Turn on Remote Control for The Chat Place's sessions, so you can reach them "
-            "from claude.ai and other devices. Their conversations are copied to claude.ai "
-            "and kept there. (Session, Remote Control changes one session.)")
+            "Let Claude &keep a task list in The Chat Place's sessions, as it does in the "
+            "desktop app, so Tools, Tasks shows how far along it is (from the next turn)")
         # It fits in its tab: the tabs' width less their own frame (the page
         # itself isn't sized until the dialog shows, on GTK).
-        box = dialog.remote_control
         dialog.show_page(3)
         page_width = _settings_page_room(dialog).width
         assert box.GetBestSize().width + 10 <= page_width
@@ -14081,6 +14082,43 @@ def test_remote_control_wraps_but_says_all_it_says(frame):
         assert box.GetBestSize().width + 10 >= page_width - slack
     finally:
         dialog.Destroy()
+
+
+def test_remote_controls_name_is_its_label_and_what_it_means_is_beside_it(frame):
+    """#974: the explanation was in the check box's name, read on every visit."""
+    from thechatplace.ui.dialogs import SettingsDialog
+    dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options())
+    try:
+        assert " ".join(dialog.remote_control.GetLabel().split()) == (
+            "&Turn on Remote Control for The Chat Place's sessions")
+        about = dialog.about_remote_control
+        assert about.GetName() == "About Remote Control" and not about.IsEditable()
+        assert "copied to claude.ai and kept there" in about.GetValue()
+        # Tab goes to it from the check box.
+        children = [c for c in about.GetParent().GetChildren() if c.AcceptsFocus()]
+        assert children.index(about) == children.index(dialog.remote_control) + 1
+    finally:
+        dialog.Destroy()
+
+
+def test_the_reply_boxs_label_and_name_are_the_same_words(frame):
+    """#980: Windows gives the label as the box's name too, and JAWS read both."""
+    assert frame.reply_label.GetLabelText() == frame.reply_text.GetName() == "Your message"
+    frame._name_reply_box(True)
+    assert (frame.reply_label.GetLabelText() == frame.reply_text.GetName()
+            == "Your message, API credits")
+    frame._name_reply_box(False)
+    assert frame.reply_label.GetLabel() == "&Your message"
+
+
+def _described(button) -> str:
+    """What a screen reader reads of ``button`` after its name."""
+    from thechatplace.ui import gtk_a11y, mac_a11y
+    if sys.platform == "win32":
+        return button.GetAccessible().GetDescription(0)[1]
+    if sys.platform == "darwin":
+        return mac_a11y.get_help(button)
+    return gtk_a11y.get_description(button)
 
 
 def test_usage_is_wide_enough_for_its_longest_line(frame):
@@ -15026,6 +15064,8 @@ def test_codex_kept_approval_button_names_its_scope_and_has_safe_default(frame, 
     dialog = CodexPermissionDialog(frame, 'Owned', request, chat_rule=candidate(request, str(tmp_path)))
     try:
         assert dialog.chat_rule_button is not None
+        assert dialog.chat_rule_button.GetLabelText() == 'Allow for This Chat'
+        assert _described(dialog.chat_rule_button).startswith('Run git commit with supported')
         assert 'git commit' in dialog.chat_rule_button.GetToolTipText()
         assert 'outside the sandbox' in dialog.request_text.GetValue()
         assert SAVED_RULE_NOTE not in dialog.request_text.GetValue()
