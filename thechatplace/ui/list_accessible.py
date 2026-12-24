@@ -77,7 +77,9 @@ class ListAccessible(wx.Accessible):
         if self.dead:
             return (wx.ACC_NOT_IMPLEMENTED, "")
         if not childId:
-            text = self._backing.description()
+            # Not the busy text: the empty row says it (``_empty_row``), and
+            # NVDA read both as you came into a list that was loading.
+            text = self._backing.state.description
             return (wx.ACC_OK, text) if text else (wx.ACC_NOT_IMPLEMENTED, "")
         row = self._backing.row_at(childId - 1)
         if row is not None and row.description:
@@ -125,12 +127,16 @@ class ListAccessible(wx.Accessible):
           row after a menu closes (#800), without following a child id here to
           the row the list box then reports again (answered as a child id,
           NVDA read the row twice on arriving and after a dialog, bld05).
-        - An empty list: Windows' own answer (child 1, which ``_empty_row``
-          answers)."""
+        - An empty list: the list itself. Windows' own answer is row 1, which
+          isn't there, and Windows also reports focus on that row, which is
+          what reads the empty or busy text (``_empty_row``): answered here
+          too, NVDA read it twice."""
         if not self._has_focus():
             return (wx.ACC_NOT_IMPLEMENTED, 0, None)
+        if self._empty():
+            return (wx.ACC_OK, 0, self)
         index = self._backing.focus_index()
-        if index is not None and not self._empty():
+        if index is not None:
             row = self._backing.row_at(index)
             if row is not None:
                 return (wx.ACC_OK, 0, self.row_object(row.key))
