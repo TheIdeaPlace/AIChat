@@ -598,7 +598,9 @@ your Claude subscription.
 2. In **New Session** (Ctrl+N) choose **API credits** under **Charge to**. Fable is offered for
    these chats. To carry on a chat you already have, use **Chat, Continue on API Credits**: it
    makes a new chat that picks up from the old one, whose first message costs more because the
-   whole conversation goes again.
+   whole conversation goes again. **Chat, Continue on Subscription** is the way back once your
+   plan has room again: another new chat, on your subscription, that picks up from the one on
+   API credits. The first chat always stays as it was.
 
 You always know when a message is on API credits: the chat's row says "Claude API credits" in
 its Charged to column, the window's title says "API credits", each message you send is said to have gone on API credits once Claude Code has

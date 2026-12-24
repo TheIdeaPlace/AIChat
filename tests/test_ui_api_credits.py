@@ -755,6 +755,57 @@ def test_continue_on_api_credits_cancelled_makes_nothing(frame, env, monkeypatch
     assert env["feedback"][-1] == "No new chat was made."
 
 
+def test_continue_on_subscription_is_the_way_back(frame, env, monkeypatch):
+    """#707: from a chat on API credits, a new one on the subscription that
+    carries on from it. The API chat stays as it was, and nothing is sent."""
+    questions = []
+    monkeypatch.setattr(frame, "_confirm_continue_on_subscription",
+                        lambda title: questions.append(title) or True)
+    select(frame, "Mine")
+    frame.on_continue_on_subscription()
+    assert env["feedback"][-1].startswith("Mine isn't on API credits, so there's nothing to change.")
+    assert questions == []
+    frame.store.update("api-1", model="opus", effort="high", disabled_mcp=["github"])
+    before = {s.cli_session_id for s in frame.store.all()}
+    select(frame, "Paid")
+    frame.on_continue_on_subscription()
+    assert questions == ["Paid"]
+    made = next(s for s in frame.store.all() if s.cli_session_id not in before)
+    assert made.title == "Paid (continued)" and made.billing == "subscription"
+    assert made.fork_source == "api-1" and not made.started and made.prompt_fresh
+    assert (made.model, made.effort, made.disabled_mcp) == ("opus", "high", ["github"])
+    assert frame.store.get("api-1").billing == "api"  # untouched
+    assert frame._open.cli_session_id == made.cli_session_id and FakeRunner.instances == []
+    assert env["feedback"][-1] == ("Made Paid (continued), on your Claude subscription. Type your "
+                                   "message to carry on from Paid.")
+    # Sending goes to the subscription, with no question about API credits.
+    titles = asked(frame, monkeypatch)
+    frame.reply_text.SetValue("Carry on")
+    frame.on_send()
+    runner = FakeRunner.instances[-1]
+    assert runner.billing == "subscription" and "--fork-session" in runner.command
+    assert titles == []
+
+
+def test_going_there_and_back_never_makes_two_of_one_name(frame, env, monkeypatch):
+    monkeypatch.setattr(frame, "_confirm_continue_on_subscription", lambda title: True)
+    frame.store.update("api-1", title="Trip (continued)")
+    info = frame.store.get("api-1").to_info()
+    monkeypatch.setattr(frame, "_selected_session", lambda: info)
+    for name in ("Trip (continued 2)", "Trip (continued 3)"):
+        frame.on_continue_on_subscription()
+        assert env["feedback"][-1].startswith(f"Made {name}, on your Claude subscription.")
+
+
+def test_continue_on_subscription_cancelled_makes_nothing(frame, env, monkeypatch):
+    monkeypatch.setattr(frame, "_confirm_continue_on_subscription", lambda title: False)
+    before = len(frame.store.all())
+    select(frame, "Paid")
+    frame.on_continue_on_subscription()
+    assert len(frame.store.all()) == before
+    assert env["feedback"][-1] == "No new chat was made."
+
+
 # -- Usage and Settings -----------------------------------------------------------------------
 
 

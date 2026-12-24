@@ -797,7 +797,9 @@ question, cost setting and API-credit labels also apply to Codex:
   Credits** (Alt+C, E): after asking (Cancel is the default), it makes a new chat that carries
   on from it, named as Continue Here names a copy ("Notes (continued)"), and leaves the first as
   it was. That new chat's first message sends the whole conversation again, so it costs more
-  than later ones. Retry from Here and Branch from Here in a chat on API credits make chats on
+  than later ones. **Chat, Continue on Subscription** (Alt+C, U) is the way back, for a Claude
+  chat on API credits: a new chat on your subscription that carries on from it, made the same way
+  (#707). Retry from Here and Branch from Here in a chat on API credits make chats on
   API credits too. Agent conversations stay on the subscription for now: a chat on API credits
   can't join one, from New Agent Conversation or Send Reply to Another Chat.
 - **What's different.** Fable is offered in New Session and Change Model for chats on API

@@ -882,6 +882,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             "retry_from_here": lambda e: self.on_rewind_to_here(),
             "branch_from_here": lambda e: self.on_branch_from_here(),
             "continue_on_api_credits": lambda e: self.on_continue_on_api_credits(),
+            "continue_on_subscription": lambda e: self.on_continue_on_subscription(),
             "api_keys": lambda e: self.on_api_keys(),
             "new_session": self.on_new_session,
             "change_model": lambda e: self.on_change_model(),
@@ -7016,17 +7017,76 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if not self._confirm_continue_on_api(info.title):
             self._feedback("No new chat was made.")
             return
+        self._continue_charged_to(info, source, "api", "API credits")
+
+    def _continue_on_subscription_problem(self, info: Optional[SessionInfo]) -> str:
+        """Why Chat, Continue on Subscription can't be used on ``info``, or ""."""
+        if info is None:
+            return "No session selected."
+        if info.provider == "codex-api":
+            return ("Continue on Subscription is for Claude chats on API credits. A Codex chat on "
+                    "API credits can't be continued on your ChatGPT subscription yet.")
+        own = (self.store.get(info.cli_session_id)
+               if info.is_own and info.provider == "claude" else None)
+        if own is None or own.billing != "api":
+            return (f"{info.title} isn't on API credits, so there's nothing to change. Continue on "
+                    "Subscription is for a Claude chat that's charged to your API key.")
+        if not self._session_exists(own):
+            return (f"{info.title} has no conversation yet to carry on from. Start a new chat on "
+                    "your subscription with File, New Session instead.")
+        if not own.cwd or not os.path.isdir(own.cwd):
+            return (f"{info.title}'s folder ({own.cwd or 'unknown'}) doesn't exist any more, so "
+                    "a new chat can't be started in it.")
+        return ""
+
+    def _confirm_continue_on_subscription(self, title: str) -> bool:
+        """The question before Continue on Subscription, Cancel focused."""
+        dialog = wx.MessageDialog(
+            self, f"This makes a new chat, on your Claude subscription, that carries on from "
+            f"{title}. Its first message sends the whole conversation again, so it uses more of "
+            "your plan's limits than later ones.",
+            "Continue on Subscription",
+            wx.OK | wx.CANCEL | wx.CANCEL_DEFAULT | wx.ICON_QUESTION)
+        dialog.SetOKCancelLabels("&Continue", "Cancel")
+        try:
+            return dialog.ShowModal() == wx.ID_OK
+        finally:
+            dialog.Destroy()
+
+    def on_continue_on_subscription(self):
+        """Chat, Continue on Subscription (#707): the way back from API
+        credits, once your plan has room again. A new chat, as Continue on
+        API Credits makes, since how a chat is charged never changes."""
+        info = self._selected_session()
+        problem = self._continue_on_subscription_problem(info)
+        if problem:
+            self._feedback(problem)
+            return
+        source = self.store.get(info.cli_session_id)
+        if not self._confirm_continue_on_subscription(info.title):
+            self._feedback("No new chat was made.")
+            return
+        self._continue_charged_to(info, source, "subscription", "your Claude subscription")
+
+    def _continue_charged_to(self, info: SessionInfo, source: OwnSession, billing: str,
+                             spoken: str) -> None:
+        """A new chat that carries on from ``source``, charged to ``billing``."""
         now = int(time.time() * 1000)
         # Named as Continue Here names a copy: the row and the window title
-        # already say "API credits", so it isn't in the name too.
-        title = f"{info.title} (continued)"[:MAX_TITLE]
+        # already say "API credits", so it isn't in the name too. Going there
+        # and back numbers them, so no two chats have one name.
+        name = re.sub(r" \(continued(?: \d+)?\)$", "", info.title)
+        taken = {session.title for session in self.store.all()} | {info.title}
+        title, count = f"{name} (continued)"[:MAX_TITLE], 2
+        while title in taken and count < 100:
+            title, count = f"{name[:MAX_TITLE - 16]} (continued {count})", count + 1
         own = OwnSession(cli_session_id=new_session_id(), title=title, cwd=source.cwd,
                          permission_mode=source.permission_mode, started=False,
                          # Fable is kept: on API credits it's charged like
                          # any model (#658).
                          model=source.model, effort=source.effort,
                          fork_source=source.cli_session_id, forked_from=info.title,
-                         created_ms=now, last_activity_ms=now, billing="api",
+                         created_ms=now, last_activity_ms=now, billing=billing,
                          # The copy carries the source's recorded system
                          # prompt, so its Chat Options come with it (#468).
                          agent=source.agent, instructions=source.instructions,
@@ -7045,7 +7105,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self.open_session(own.to_info())
         self.refresh_sessions()
         self._reply_box_instead()
-        self._feedback(f"Made {title}, on API credits. Type your message to carry on from "
+        self._feedback(f"Made {title}, on {spoken}. Type your message to carry on from "
                        f"{info.title}.")
 
     def on_send(self, _event=None, keep_focus: bool = False):
