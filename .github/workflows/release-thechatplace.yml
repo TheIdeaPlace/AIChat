@@ -28,6 +28,8 @@ name: Release The Chat Place
 # way and publishes nothing; the files are kept as a workflow artifact. A hand run with "sign"
 # ticked, or a pull request labelled sign-build, also signs (and on the Mac notarizes) and checks
 # the signatures, which proves signing works without a release.
+# One difference: a pull request's unsigned Mac build doesn't run the tests, as the pytest (macOS)
+# job in thechatplace-tests.yml does (#815).
 #
 # Velopack and signing follow GHManage's ghmanage.yml and The-Idea-Place-Projects/signing
 # (lessons.md): sign the program first, then `vpk pack --azureTrustedSignFile` signs Setup, the
