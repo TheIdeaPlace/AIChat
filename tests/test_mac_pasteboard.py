@@ -3,6 +3,7 @@ and whether the app is in front (#143). The real calls, on a real Mac."""
 import ctypes
 import os
 import sys
+import unicodedata
 
 import pytest
 
@@ -58,8 +59,9 @@ def test_files_copied_in_the_finder_are_read_by_path(tmp_path, references):
     folder.mkdir()
     _copy([note, folder], references=references)
     read = mac_a11y.pasteboard_files(BOARD)
-    assert [os.path.realpath(p) for p in read] == [
-        os.path.realpath(p) for p in (note, folder)]
+    # The same names, though macOS may spell "ü" as two characters.
+    assert [unicodedata.normalize("NFC", os.path.realpath(p)) for p in read] == [
+        unicodedata.normalize("NFC", os.path.realpath(p)) for p in (note, folder)]
 
 
 @mac
