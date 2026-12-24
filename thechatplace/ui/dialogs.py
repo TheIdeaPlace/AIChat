@@ -4411,6 +4411,12 @@ class _QuestionBox(wx.StaticBox):
     the questions'. The title ends at the box's edge; the Question box above
     shows all of it."""
 
+    def __init__(self, parent, label: str):
+        super().__init__(parent, label=label)
+        # wx measured it while creating it, before the method below counted,
+        # and on Windows keeps that size.
+        self.InvalidateBestSize()
+
     def DoGetBestSize(self):
         return wx.Size(0, super().DoGetBestSize().height)
 
