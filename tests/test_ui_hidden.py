@@ -7371,7 +7371,7 @@ def test_a_long_choice_wraps_inside_the_question_dialog(frame):
     long = ("Keeps the branch, runs every check again on each platform, and waits for the "
             "last one before it merges, so nothing goes in that hasn't been tested whole. "
             "It takes the longest, and it's the one to pick when others are using the build")
-    options = [{"label": "Wait for every check", "description": long}, {"label": "Merge now"}]
+    options = [{"label": "Wait for every check", "description": long}, {"label": "Merge & go"}]
     request = SimpleNamespace(said="", questions=lambda: [
         {"header": "Merge", "question": "How?", "options": options},
         {"header": "Checks", "question": "Which?", "multiSelect": True, "options": options}])
@@ -7394,7 +7394,7 @@ def test_a_long_choice_wraps_inside_the_question_dialog(frame):
             inside()
             for _kind, (choice, short, *_rest), _text in dialog._controls:
                 assert choice.GetLabel().replace("\n", " ") == f"Wait for every check: {long}"
-                assert short.GetLabel() == "Merge now"
+                assert short.GetLabelText() == "Merge & go"  # the "&" is shown
                 if size is None:
                     assert "\n" in choice.GetLabel()
                     assert choice.GetSize().height > short.GetSize().height * 1.5
