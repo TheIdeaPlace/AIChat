@@ -760,7 +760,7 @@ def test_continue_on_subscription_is_the_way_back(frame, env, monkeypatch):
     carries on from it. The API chat stays as it was, and nothing is sent."""
     questions = []
     monkeypatch.setattr(frame, "_confirm_continue_on_subscription",
-                        lambda title: questions.append(title) or True)
+                        lambda question: questions.append(question) or True)
     select(frame, "Mine")
     frame.on_continue_on_subscription()
     assert env["feedback"][-1].startswith("Mine isn't on API credits, so there's nothing to change.")
@@ -769,7 +769,7 @@ def test_continue_on_subscription_is_the_way_back(frame, env, monkeypatch):
     before = {s.cli_session_id for s in frame.store.all()}
     select(frame, "Paid")
     frame.on_continue_on_subscription()
-    assert questions == ["Paid"]
+    assert len(questions) == 1 and "carries on from Paid." in questions[0]
     made = next(s for s in frame.store.all() if s.cli_session_id not in before)
     assert made.title == "Paid (continued)" and made.billing == "subscription"
     assert made.fork_source == "api-1" and not made.started and made.prompt_fresh
@@ -785,6 +785,40 @@ def test_continue_on_subscription_is_the_way_back(frame, env, monkeypatch):
     runner = FakeRunner.instances[-1]
     assert runner.billing == "subscription" and "--fork-session" in runner.command
     assert titles == []
+
+
+def test_continue_on_subscription_says_when_usage_credits_would_pay(frame):
+    """The way back is taken when a plan has run out: a plan that hasn't
+    reset would go on to usage credits, and only Fable stops for that."""
+    import time
+    source = frame.store.get("api-1")
+    question = frame._continue_on_subscription_question
+    assert "If your plan's limit hasn't reset and usage credits are on" in question(source)
+    frame._note_limits("own-1", {"isUsingOverage": True, "resetsAt": time.time() + 3600})
+    assert "are being charged to usage credits, so this one would be too" in question(source)
+    # What a turn on API credits reports says nothing about the plan.
+    frame._note_limits("api-1", {"isUsingOverage": False})
+    assert "are being charged to usage credits, so this one would be too" in question(source)
+    # Once that limit has reset, only the general words.
+    frame._note_limits("own-1", {"isUsingOverage": True, "resetsAt": time.time() - 1})
+    assert "this one would be too" not in question(source)
+    assert "Change Model" not in question(source)
+
+
+def test_continue_on_subscription_says_fable_isnt_in_the_plan(frame):
+    frame.claude_plan = "pro"
+    frame.store.update("api-1", model="fable")
+    text = frame._continue_on_subscription_question(frame.store.get("api-1"))
+    assert "keeps the model, Fable, which isn't confirmed in your plan" in text
+
+
+def test_a_report_from_api_credits_never_hides_fables_usage_credits(frame):
+    import time
+    on = {"isUsingOverage": True, "resetsAt": time.time() + 3600}
+    frame._note_limits("own-1", on, model="fable")
+    assert frame._overage_now()
+    frame._note_limits("api-1", {"isUsingOverage": False}, model="fable")
+    assert frame._overage_now()
 
 
 def test_going_there_and_back_never_makes_two_of_one_name(frame, env, monkeypatch):

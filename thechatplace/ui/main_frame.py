@@ -2686,8 +2686,14 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         has a weekly allowance of its own, so another model's turn saying it
         isn't on usage credits says nothing about Fable. ``model``: the one
         it came from, when it isn't the chat's turn (an aside's)."""
-        self._limits = info
         runner = self._runners.get(session_id)
+        # Never from a chat on API credits: whatever such a turn reports isn't
+        # the plan's limits, and mustn't be shown as them, or hide that the
+        # plan's turns are on usage credits.
+        own = self.store.get(session_id, provider="claude") if session_id else None
+        if getattr(runner, "billing", "") == "api" or getattr(own, "billing", "") == "api":
+            return
+        self._limits = info
         if model is None:
             model = getattr(runner, "overage_model", "") or ""
         if not model and runner is not None:
@@ -2697,11 +2703,6 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._fable_limits = info
         # Kept for Usage and Spending, so it outlives a restart: a small file,
         # replaced atomically, and never a reason to stop (it doesn't raise).
-        # Never from a chat on API credits: whatever such a turn reports isn't
-        # the plan's limits, and mustn't be shown as them.
-        own = self.store.get(session_id, provider="claude") if session_id else None
-        if getattr(runner, "billing", "") == "api" or getattr(own, "billing", "") == "api":
-            return
         from ..providers.usage_sources import save_claude_report
         save_claude_report(info, bool(overage_paused(model)))
 
@@ -2720,7 +2721,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
     def _overage_now(self) -> bool:
         """Whether the latest report from a Fable turn says turns are charged
         to usage credits (#722), and the limit it names hasn't reset since."""
-        info = self._fable_limits
+        return self._still_on_overage(self._fable_limits)
+
+    @staticmethod
+    def _still_on_overage(info) -> bool:
+        """``info``, a usage report, says turns are charged to usage credits,
+        and the limit it names hasn't reset since."""
         if not using_overage(info):
             return False
         resets = info.get("resetsAt")
@@ -7039,13 +7045,31 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                     "a new chat can't be started in it.")
         return ""
 
-    def _confirm_continue_on_subscription(self, title: str) -> bool:
+    def _continue_on_subscription_question(self, source: OwnSession) -> str:
+        """What Continue on Subscription asks. The way back is taken when a
+        plan has run out, so what a plan that hasn't reset would cost is part
+        of it: only Fable's turns are stopped before usage credits (#722)."""
+        text = (f"This makes a new chat, on your Claude subscription, that carries on from "
+                f"{source.title}. Its first message sends the whole conversation again, so it uses "
+                "more of your plan's limits than later ones. ")
+        if self._still_on_overage(self._limits):
+            text += ("Your plan's last report said messages are being charged to usage credits, so "
+                     "this one would be too until the limit resets.")
+        else:
+            text += ("If your plan's limit hasn't reset and usage credits are on in your Claude "
+                     "account, it's charged to those.")
+        on_plan = dataclasses.replace(source, billing="subscription")
+        if self._fable_send_problem(on_plan, plan_only=True)[0]:
+            text += (f"\n\nThe new chat keeps the model, {model_label(paused_family(source.model))}, "
+                     "which isn't confirmed in your plan, so messages on it won't be sent. Choose "
+                     "another with Chat, Chat Settings, "
+                     "Change Model before you send.")
+        return text
+
+    def _confirm_continue_on_subscription(self, question: str) -> bool:
         """The question before Continue on Subscription, Cancel focused."""
         dialog = wx.MessageDialog(
-            self, f"This makes a new chat, on your Claude subscription, that carries on from "
-            f"{title}. Its first message sends the whole conversation again, so it uses more of "
-            "your plan's limits than later ones.",
-            "Continue on Subscription",
+            self, question, "Continue on Subscription",
             wx.OK | wx.CANCEL | wx.CANCEL_DEFAULT | wx.ICON_QUESTION)
         dialog.SetOKCancelLabels("&Continue", "Cancel")
         try:
@@ -7063,7 +7087,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._feedback(problem)
             return
         source = self.store.get(info.cli_session_id)
-        if not self._confirm_continue_on_subscription(info.title):
+        if not self._confirm_continue_on_subscription(
+                self._continue_on_subscription_question(source)):
             self._feedback("No new chat was made.")
             return
         self._continue_charged_to(info, source, "subscription", "your Claude subscription")
@@ -7083,7 +7108,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         own = OwnSession(cli_session_id=new_session_id(), title=title, cwd=source.cwd,
                          permission_mode=source.permission_mode, started=False,
                          # Fable is kept: on API credits it's charged like
-                         # any model (#658).
+                         # any model (#658), and back on a plan its sends have
+                         # their own checks (_fable_send_problem).
                          model=source.model, effort=source.effort,
                          fork_source=source.cli_session_id, forked_from=info.title,
                          created_ms=now, last_activity_ms=now, billing=billing,

@@ -6,7 +6,7 @@ import pytest
 
 pytest.importorskip('wx')
 from thechatplace import agents
-from thechatplace.agents import (MODE_AUTO, AgentConversationStore, Member, Pending)
+from thechatplace.agents import (MODE_APPROVE, MODE_AUTO, AgentConversationStore, Member, Pending)
 from thechatplace.own_store import OwnSession
 from thechatplace.sessions import NEEDS_YOU, WORKING
 from thechatplace.ui.agent_chats import AgentChats
@@ -1058,6 +1058,37 @@ def test_hand_offs_with_automatic_off_open_settings_on_that_setting(tmp_path):
     w.on_settings = lambda **kwargs: opened.append(kwargs)
     w.on_agent_mode()
     assert opened == [{"focus": "agent_auto"}]
+
+
+@pytest.mark.parametrize("mode, each, opens_on", [
+    (MODE_APPROVE, True, "approve"), (MODE_AUTO, True, "each"), (MODE_AUTO, False, "stops")])
+def test_hand_offs_opens_on_what_it_is_and_cancel_changes_nothing(tmp_path, monkeypatch, mode, each,
+                                                                  opens_on):
+    from thechatplace.ui import agent_chats
+    w = Window(tmp_path, mode=mode, auto_setting=True)
+    w._selected_session = lambda: None
+    conversation = w.agents.get(w.cid)
+    conversation.announce_each, conversation.turn_limit = each, 9
+    w.agents.put(conversation)
+    opened = []
+
+    class Cancelled:
+        choice, turn_limit = "stops", 2  # chosen, then Escape
+
+        def __init__(self, parent, title, choice, turn_limit, auto_allowed):
+            opened.append((choice, turn_limit, auto_allowed))
+
+        def ShowModal(self):
+            return agent_chats.wx.ID_CANCEL
+
+        def Destroy(self):
+            pass
+    monkeypatch.setattr(agent_chats, "HandOffsDialog", Cancelled)
+    said = len(w.feedback)
+    w.on_agent_mode()
+    assert opened == [(opens_on, 9, True)]
+    assert (w.saved.mode, w.saved.announce_each, w.saved.turn_limit) == (mode, each, 9)
+    assert len(w.feedback) == said
 
 
 def test_automatic_asks_first_near_a_limit(tmp_path, monkeypatch):
