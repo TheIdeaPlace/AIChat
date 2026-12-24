@@ -14093,7 +14093,9 @@ def test_remote_controls_name_is_its_label_and_what_it_means_is_beside_it(frame)
             "&Turn on Remote Control for The Chat Place's sessions")
         about = dialog.about_remote_control
         assert about.GetName() == "About Remote Control" and not about.IsEditable()
-        assert "copied to claude.ai and kept there" in about.GetValue()
+        # Its first line is read on arrival: whole, and what matters most.
+        assert about.GetValue().splitlines()[0] == (
+            "Each chat's conversation is copied to claude.ai and kept there.")
         # Tab goes to it from the check box.
         children = [c for c in about.GetParent().GetChildren() if c.AcceptsFocus()]
         assert children.index(about) == children.index(dialog.remote_control) + 1

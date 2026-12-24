@@ -39,10 +39,12 @@ from .a11y import (describe_button, make_property_page, number_box, select_row,
 from .notify import SETTING_LABEL as NOTIFY_SETTING_LABEL, SETTING_NAME as NOTIFY_SETTING_NAME
 
 #: Beside Settings' Remote Control check box: what turning it on means (#974).
+#: A line for each thing: a screen reader reads the first as you arrive, so
+#: it's whole, and what matters most.
 ABOUT_REMOTE_CONTROL_NAME = "About Remote Control"
-ABOUT_REMOTE_CONTROL = ("With Remote Control, you can reach a chat from claude.ai and your other devices. "
-                        "Its conversation is copied to claude.ai and kept there. To change one "
-                        "chat, use Session, Remote Control.")
+ABOUT_REMOTE_CONTROL = ("Each chat's conversation is copied to claude.ai and kept there.\n"
+                        "You can then reach the chat from claude.ai and your other devices.\n"
+                        "To change one chat, use Session, Remote Control.")
 
 #: Settings' Claude in Chrome check box (#319). The note Claude is given
 #: when it's off points here by these words ("Let Claude use Chrome").
@@ -2635,7 +2637,7 @@ class SettingsDialog(wx.Dialog):
         outer.Add(wx.StaticText(page, label=f"{ABOUT_REMOTE_CONTROL_NAME}:"), 0,
                   wx.LEFT | wx.RIGHT, 10)
         self.about_remote_control = _read_only_text(page, ABOUT_REMOTE_CONTROL,
-                                                    ABOUT_REMOTE_CONTROL_NAME, min_height=54)
+                                                    ABOUT_REMOTE_CONTROL_NAME, min_height=60)
         outer.Add(self.about_remote_control, 0,
                   wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
 
