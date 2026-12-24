@@ -7842,7 +7842,8 @@ class ConnectedToolsDialog(wx.Dialog):
         # itself (bld13's acceptance test).
         self.tools = AccessibleList(self, ListState("Connected tools"), style=wx.LB_HSCROLL,
                                     on_move=lambda key: self._show_selected(),
-                                    on_ready=self._listed)
+                                    on_ready=self._listed,
+                                    on_unheard=lambda: wx.CallLater(400, self._say_loading))
         self.list = self.tools.window
         self.list.SetMinSize(dip(self, -1, 170))
         sizer.Add(self.list, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
@@ -7898,6 +7899,12 @@ class ConnectedToolsDialog(wx.Dialog):
         self.busy = ""
         self.tools.arrival.land()
         self._show_selected()
+
+    def _say_loading(self):
+        """The tools are still being read, and your screen reader didn't read
+        that in the list."""
+        if self._alive() and not self.loaded and self.tools.has_focus():
+            self._feedback(self.LOADING)
 
     def _selected(self):
         index = self.list.GetSelection()

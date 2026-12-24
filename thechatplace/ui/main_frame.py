@@ -1021,7 +1021,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             root, ListState("Messages", empty_text=NO_MESSAGES),
             Policy(menus=True, renumber="silent", steady_description=True),
             on_activate=self._chat_activated, on_move=self._express_moved,
-            takes_enter=False, on_ready=self._chat_arrived)
+            takes_enter=False, on_ready=self._chat_arrived,
+            on_unheard=lambda: self._later(LOADING_SAY_MS, self._say_loading,
+                                           self._open_generation))
         #: The list box itself.
         self.chat_list = self.chat_rows.window
         self.chat_list.SetMinSize(dip(self, LIST_MIN_WIDTH))  # see session_list
@@ -2311,6 +2313,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 or arrival.ready or arrival.heard or self.chat_list.GetCount()):
             return
         if arrival.coming or wx.Window.FindFocus() is self.chat_list:
+            arrival.heard = True
             self._feedback(LOADING_MESSAGES)
 
     def _go_to_open_chat(self) -> bool:

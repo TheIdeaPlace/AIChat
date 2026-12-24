@@ -741,7 +741,7 @@ def test_busy_is_the_lists_state_and_no_row(make):
         lst.set_busy("Reading…")
         heard = rec.take(None)
     assert focus_reports(heard) == [], heard
-    assert ("state", 0) in heard
+    assert heard == [] or all(e != "state" for e, _child in heard)  # JAWS reads it all again
     status, state = acc.GetState(0)
     assert status == wx.ACC_OK and state & 0x800  # busy
     assert acc.GetName(1) == (wx.ACC_OK, "Reading…")  # the row Windows says is there
@@ -749,6 +749,57 @@ def test_busy_is_the_lists_state_and_no_row(make):
     assert "Reading…" not in acc.GetDescription(0)[1]
     status, child, obj = acc.GetFocus()
     assert (status, child) == (wx.ACC_OK, 0) and obj is acc
+
+
+@msaa
+@pytest.mark.parametrize("filled", [("a", "b", "c"), ()])
+def test_a_busy_list_is_loading_until_its_rows_are_in(make, monkeypatch, filled):
+    """JAWS asks from inside this process, as each row goes in: it was told a
+    long chat had no messages, and the list's own state change had it read
+    the list and the row again (0.6.9 bld03)."""
+    lst = make()
+    lst.set_busy("Reading…")
+    lst.window.SetFocus()
+    pump(0.4)
+    acc, asked = lst._backing.acc, []
+
+    def asking(name):
+        real = getattr(lst.window, name)
+
+        def call(*args):
+            asked.append((acc.GetName(1)[1], bool(acc.GetState(0)[1] & 0x800)))
+            real(*args)
+            asked.append((acc.GetName(1)[1], bool(acc.GetState(0)[1] & 0x800)))
+        monkeypatch.setattr(lst.window, name, call)
+    asking("Set")
+    asking("Clear")
+    with recorder(lst) as rec:
+        rec.take(None)
+        lst.update(rows(*filled), Landing.on("c") if filled else Landing())
+        heard = rec.take(None)
+    assert set(asked) == ({("Reading…", True)} if filled else set())
+    assert all(e != "state" for e, _child in heard), heard
+    assert not acc.GetState(0)[1] & 0x800
+    if filled:
+        assert focus_reports(heard) == [3] and acc.GetName(3) == (wx.ACC_OK, "c")
+    else:
+        assert acc.GetName(1)[1] != "Reading…"
+
+
+@msaa
+@pytest.mark.parametrize("read", [True, False])
+def test_a_busy_text_nothing_read_is_told_to_the_owner(make, read):
+    """JAWS says "0 items" as you come into a loading list, not why."""
+    told = []
+    lst = make(on_unheard=lambda: told.append(True))
+    lst.set_busy("Reading…")
+    lst.window.SetFocus()
+    pump(0.05)
+    if read:
+        lst._backing.acc.GetDescription(1)  # as NVDA does as it reads the row
+    pump(1.2)
+    assert told == ([] if read else [True])
+    assert lst.arrival.heard is read
 
 
 @msaa

@@ -64,6 +64,10 @@ class ListAccessible(wx.Accessible):
         return (not self._empty_read and self._asked_at is not None
                 and time.monotonic() - self._asked_at < QUIET_S)
 
+    def was_read(self) -> bool:
+        """A screen reader has read the empty row since the focus came."""
+        return self._empty_read
+
     # -- the list -----------------------------------------------------------------
 
     def _alive(self) -> bool:
