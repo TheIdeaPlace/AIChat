@@ -2880,7 +2880,8 @@ text field, has no new line to start: Enter sends there, and Shift+Enter does no
 What each provider offers:
 
 - **Claude, a permission:** **Allow** (this request only), **Allow for This Chat** (keep a rule so
-  it doesn't ask again in this chat; shown when Claude Code suggests one, and named in full) or
+  it doesn't ask again in this chat; shown when Claude Code suggests one; a screen reader
+  reads what it would keep after the button's name) or
   **Deny**, the default, with a reason Claude reads if you like.
 - **Claude, a question:** it opens on the Question box, to read by line: what Claude wrote just
   before asking (often the thing it's asking about, such as a draft to approve), then each
@@ -3587,6 +3588,7 @@ the Speech tab, on Announcements.
 - **Turn on Remote Control for The Chat Place's sessions** (Alt+T): Claude chats started here
   only, and off at first. It counts from each chat's next turn. Session, Remote Control can set one
   chat on or off instead (see "Remote Control").
+- **About Remote Control** (read-only; Tab to it from the check box): what turning it on means.
 - **Claude chats kept open at once** (no access key; Tab to it): how many Claude chats can stay
   open waiting for a check Claude set, or online for Remote Control, 3 at first, up to 20; 0 keeps
   none open. Each one keeps its own copy of Claude Code running, about 250 MB of memory. A chat

@@ -944,10 +944,10 @@ Copilot chats don't have these yet.
   **Ctrl+Shift+A** opens the answer:
   - **Permission:** the whole request (the command, or the file and what would change) to
     read by line, then **Allow**, **Allow for This Chat** (shown when Claude Code suggests
-    something to keep, and named in full, such as "don't ask again in this chat for
-    Bash(git push:*)"), or **Deny**, which is the default button and can carry a reason Claude
+    something to keep; what it keeps is read after its name, such as "don't ask again in this chat
+    for Bash(git push:*)"), or **Deny**, which is the default button and can carry a reason Claude
     reads. For a command that writes, such as `mkdir`, Claude Code also suggests the folder it
-    works in, and Allow for This Chat keeps both, as its full name says ("…, and let Claude work
+    works in, and Allow for This Chat keeps both, as it says ("…, and let Claude work
     in the folder …"); without both, Claude Code would ask again next turn. A kept folder is
     given to every later turn as an extra working folder, so Claude can use it as it uses the
     chat's own folder, with any tool. The Chat Place never keeps a whole drive or share. When

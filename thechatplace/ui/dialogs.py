@@ -33,10 +33,18 @@ from ..list_model import Landing, ListState, Row, unique_keys
 from .list_control import AccessibleList
 from .sizes import SCREEN_MARGIN, dialog_size, dip, dip_width, screen_area
 from .typing_box import TypingBox
-from .a11y import (make_property_page, number_box, select_row,
+from .a11y import (describe_button, make_property_page, number_box, select_row,
                    set_accessible_name,
                    set_list_description, set_list_items_accessible, set_row_text, set_rows)
 from .notify import SETTING_LABEL as NOTIFY_SETTING_LABEL, SETTING_NAME as NOTIFY_SETTING_NAME
+
+#: Beside Settings' Remote Control check box: what turning it on means (#974).
+#: A line for each thing: a screen reader reads the first as you arrive, so
+#: it's whole, and what matters most.
+ABOUT_REMOTE_CONTROL_NAME = "About Remote Control"
+ABOUT_REMOTE_CONTROL = ("Each chat's conversation is copied to claude.ai and kept there.\n"
+                        "You can then reach the chat from claude.ai and your other devices.\n"
+                        "To change one chat, use Session, Remote Control.")
 
 #: Settings' Claude in Chrome check box (#319). The note Claude is given
 #: when it's off points here by these words ("Let Claude use Chrome").
@@ -2621,11 +2629,17 @@ class SettingsDialog(wx.Dialog):
         list, Claude in Chrome and prompt suggestions."""
         outer = wx.BoxSizer(wx.VERTICAL)
         self.remote_control = self._wrapping_check_box(
-            page, "&Turn on Remote Control for The Chat Place's sessions, so you can reach "
-                  "them from claude.ai and other devices. Their conversations are copied to "
-                  "claude.ai and kept there. (Session, Remote Control changes one session.)")
+            page, "&Turn on Remote Control for The Chat Place's sessions")
         self.remote_control.SetValue(speech.remote_control)
         outer.Add(self.remote_control, 0, wx.ALL, 10)
+        # What it means, in a box of its own to Tab to: in the check box's
+        # name it was read on every visit (#974).
+        outer.Add(wx.StaticText(page, label=f"{ABOUT_REMOTE_CONTROL_NAME}:"), 0,
+                  wx.LEFT | wx.RIGHT, 10)
+        self.about_remote_control = _read_only_text(page, ABOUT_REMOTE_CONTROL,
+                                                    ABOUT_REMOTE_CONTROL_NAME, min_height=60)
+        outer.Add(self.about_remote_control, 0,
+                  wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
 
         # #749: how many Claude chats may stay open at once for the checks
         # Claude sets for later, or online for Remote Control. Its label is
@@ -3965,9 +3979,8 @@ class PermissionDialog(wx.Dialog):
         session_label = request.allow_for_session_label()
         if session_label:
             self.session_button = wx.Button(self, ID_ALLOW_SESSION, "Allow for This &Chat")
-            # The button says what it does in full to a screen reader.
-            self.session_button.SetToolTip(session_label)
-            set_accessible_name(self.session_button, session_label)
+            # Its description says what it keeps, in full (#941).
+            describe_button(self.session_button, session_label)
             row.Add(self.session_button, 0, wx.RIGHT, 6)
         else:
             self.session_button = None
@@ -4052,9 +4065,9 @@ class CodexPermissionDialog(wx.Dialog):
         self.chat_rule_button = None
         if chat_rule is not None:
             self.chat_rule_button = wx.Button(self, label='Allow for This &Chat')
-            name = 'Allow for this chat: ' + chat_rule.description
-            self.chat_rule_button.SetToolTip(name)
-            set_accessible_name(self.chat_rule_button, name)
+            # Its description says what it keeps, in full (#941).
+            kept = chat_rule.description
+            describe_button(self.chat_rule_button, kept[:1].upper() + kept[1:])
             self.chat_rule_button.Enable(request.reviewable(file_detail))
             self.chat_rule_button.Bind(wx.EVT_BUTTON, lambda event: self._choose('tcp_chat_rule'))
             sizer.Add(self.chat_rule_button, 0, wx.ALIGN_RIGHT | wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)

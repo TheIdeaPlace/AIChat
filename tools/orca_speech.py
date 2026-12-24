@@ -250,7 +250,10 @@ STEPS = [
     Step("settings, Claude tab", ["ctrl+Page_Down"],
          expect=["Claude", "Turn on Remote Control"],
          expect_nvda=["Claude property page", "Turn on Remote Control"],
-         refuse=["Chats tab", "Chats page tab", "History retention"]),
+         refuse=["Chats tab", "Chats page tab", "History retention", "copied to claude.ai"]),
+    Step("settings, about Remote Control", ["Tab"],
+         expect=["About Remote Control", "copied to claude.ai"],
+         refuse=["unlabeled", "unlabelled"]),
     Step("settings, chats kept open at once", ["Tab"],
          expect=["Claude chats kept open at once"],
          refuse=["unlabeled", "unlabelled"]),
@@ -1236,13 +1239,10 @@ STEPS = [
          expect=[f"Messages in {COPILOT_TITLE}"],
          expect_dbus=["still asks before Copilot acts"], refuse=["Auto. It reads"]),
     # Answer opens on the Request box; Tab goes to Allow for This Chat, whose
-    # name says what it keeps.
+    # description says what it keeps (#941).
     Step("answer Copilot", ["ctrl+shift+a"], expect=["Copilot needs permission", "Request"]),
-    # On Windows a button's name is its label, so NVDA doesn't hear the
-    # command it keeps that Orca does (#941).
     Step("Tab to Allow for This Chat", ["Tab"],
-         expect=["Allow for this chat", "exactly this command: npm test"],
-         expect_nvda=["Allow for This Chat", "button"]),
+         expect=["Allow for This Chat", "Exactly this command: npm test"]),
     # Copilot carries on (#596); its state is the list's description (#870).
     Step("Alt+C allows it for this chat", ["alt+c"],
          expect=[f"Messages in {COPILOT_TITLE}"], refuse=["needs you"],
