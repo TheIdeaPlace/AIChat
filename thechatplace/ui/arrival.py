@@ -18,8 +18,8 @@ Two cases, each with its own rule:
   arrived: Windows delivers a timer only when nothing else waits, the screen
   reader's questions included, so its firing means the arrival was dealt with.
   Except in a dialog that has just opened: a screen reader has the dialog to
-  read first, and asks about the row later than that. So with one running, and
-  the empty row not asked about yet, the timer goes round again (``unread``).
+  read first, and the row after it. So while one is still asking about the list,
+  and hasn't read the empty row, the timer goes round again (``unread``).
   Rows that come after it wait for nothing, nor does a list you were in all
   along, or one you're not in.
 """
@@ -33,8 +33,8 @@ from . import gtk_a11y
 
 #: How long after you arrive in an empty, loading list its timer fires.
 SETTLE_MS = 150
-#: And again, while a screen reader hasn't asked about the empty row (``unread``),
-#: up to this long after you arrived: one that never asks doesn't keep the rows out.
+#: And again, while a screen reader is on its way to the empty row (``unread``),
+#: up to this long after you arrived.
 SETTLE_AGAIN_MS = 50
 SETTLE_MOST_MS = 1000
 
@@ -48,7 +48,7 @@ _IDLE_KEYS = {wx.WXK_SHIFT, wx.WXK_CONTROL, wx.WXK_RAW_CONTROL, wx.WXK_ALT, wx.W
 class Arrival:
     """``window``: the list box. ``later(ms, call)``: a delayed call, as
     wx.CallLater (the main window's stops with it). ``unread()``: a screen
-    reader is running and hasn't asked about the empty row since you arrived."""
+    reader is asking about the list and hasn't read its empty row yet."""
 
     def __init__(self, window: wx.Window, later: Callable = wx.CallLater,
                  unread: Callable[[], bool] = lambda: False):

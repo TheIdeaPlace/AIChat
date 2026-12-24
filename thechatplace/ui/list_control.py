@@ -165,7 +165,7 @@ class _ListBox:
     def _got_focus(self, event):
         event.Skip()
         if self.acc is not None:
-            self.acc.empty_asked = False
+            self.acc.arrived()
         self._told(self.focus_index())  # what the arrival reports
         self._show_description()  # what waited for you to leave (Linux)
         self.describe_row()
@@ -313,10 +313,8 @@ class _ListBox:
         gtk_a11y.set_row_description(self.window, index, row.description)
 
     def unread(self) -> bool:
-        """A screen reader is running and hasn't yet asked what the empty row
-        says, since the focus came in (``arrival``)."""
-        return (self.acc is not None and not self.acc.empty_asked
-                and platform_paths.screen_reader_running())
+        """A screen reader is on its way to reading the empty row (``arrival``)."""
+        return self.acc is not None and self.acc.unread()
 
     def busy_changed(self) -> None:
         """The list's busy state changed: one state change on the list itself,

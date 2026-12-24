@@ -22,12 +22,17 @@ still holds a row, so every answer checks ``dead`` first.
 """
 from __future__ import annotations
 
+import time
 from typing import Dict, Hashable, Optional
 
 import wx
 
 #: MSAA's busy state, which wx doesn't name.
 STATE_BUSY = getattr(wx, "ACC_STATE_SYSTEM_BUSY", 0x800)
+
+#: A screen reader that has asked nothing about the list for this long is done
+#: with it. NVDA's longest pause on its way to the row was 0.13 seconds.
+QUIET_S = 0.25
 
 
 class ListAccessible(wx.Accessible):
@@ -40,9 +45,24 @@ class ListAccessible(wx.Accessible):
         self._objects: Dict[Hashable, RowAccessible] = {}
         #: The list box is gone: every answer says so, and asks nothing of it.
         self.dead = False
-        #: The empty row's name was asked for since you arrived in the list
-        #: (``list_control._ListBox.unread``).
-        self.empty_asked = False
+        self.arrived()
+
+    # -- the empty row being read (``arrival``) --------------------------------------
+
+    def arrived(self) -> None:
+        """The focus has just come into the list."""
+        self._asked_at: Optional[float] = None
+        self._empty_read = False
+
+    def unread(self) -> bool:
+        """A screen reader is asking about the list and hasn't read its empty
+        row yet. NVDA asks the row's name as the focus arrives, then reads
+        whatever is round the list, a new dialog say, and asks the name again
+        as it speaks the row, then its description, which it asks for nothing
+        else (measured on CI, #861). For one that never asks that, it's done
+        once it has asked nothing for ``QUIET_S``."""
+        return (not self._empty_read and self._asked_at is not None
+                and time.monotonic() - self._asked_at < QUIET_S)
 
     # -- the list -----------------------------------------------------------------
 
@@ -62,12 +82,12 @@ class ListAccessible(wx.Accessible):
         return child == 1 and self._empty()
 
     def GetName(self, childId):
+        self._asked_at = time.monotonic()
         if self.dead:
             return (wx.ACC_OK, "")
         if not childId:
             return (wx.ACC_OK, self._backing.state.label)
         if self._empty_row(childId):
-            self.empty_asked = True
             state = self._backing.state
             return (wx.ACC_OK, state.busy_text or state.empty_text)
         row = self._backing.row_at(childId - 1)
@@ -78,6 +98,9 @@ class ListAccessible(wx.Accessible):
         return (wx.ACC_NOT_IMPLEMENTED, "")
 
     def GetDescription(self, childId):
+        self._asked_at = time.monotonic()
+        if childId and self._empty_row(childId):
+            self._empty_read = True
         if self.dead:
             return (wx.ACC_NOT_IMPLEMENTED, "")
         if not childId:
@@ -91,11 +114,13 @@ class ListAccessible(wx.Accessible):
         return (wx.ACC_NOT_IMPLEMENTED, "")
 
     def GetRole(self, childId):
+        self._asked_at = time.monotonic()
         if not self.dead and self._empty_row(childId):
             return (wx.ACC_OK, wx.ROLE_SYSTEM_LISTITEM)
         return (wx.ACC_NOT_IMPLEMENTED, wx.ROLE_NONE)
 
     def GetState(self, childId):
+        self._asked_at = time.monotonic()
         if self.dead:
             return (wx.ACC_NOT_IMPLEMENTED, 0)
         if self._empty_row(childId):
