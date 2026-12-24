@@ -2,6 +2,8 @@
 import json
 import time
 
+import pytest
+
 from thechatplace import usage
 from thechatplace.claude_cli import StreamParser
 from thechatplace.transcript import TranscriptParser
@@ -153,3 +155,37 @@ def test_fable_on_usage_credits_is_still_said_after_another_models_turn():
     # After the limit it named has reset, it isn't said any more.
     later = usage.with_fable_window(opus, fable, NOW + 7200)
     assert "Turns are now charged to usage credits." not in usage.limit_lines(later, NOW)
+
+
+@pytest.mark.parametrize("tokens, said", [
+    ((95, 5, 0), "95% of this chat's input was read from the cache, 5% written to it."),
+    ((950_000, 49_000, 1_000), "95% of this chat's input was read from the cache, 5% written to it, "
+                               "less than 1% not cached."),
+    ((0, 0, 40), "none of this chat's input was read from the cache."),
+    ((0, 100, 0), "none of this chat's input was read from the cache, 100% written to it."),
+    ((99_999, 1, 0), "over 99% of this chat's input was read from the cache, "
+                     "less than 1% written to it."),
+])
+def test_how_much_of_a_chats_input_came_from_the_cache(tokens, said):
+    """#978."""
+    assert usage.cache_line(*tokens) == ["Cache: " + said]
+
+
+def test_nothing_is_said_of_the_cache_before_any_input():
+    assert usage.cache_line(0, 0, 0) == []
+
+
+def test_a_replys_input_is_counted_once_whatever_it_has_in_it():
+    """Each part of a reply is a record of its own, with the reply's usage."""
+
+    def part(reply, read, written, fresh, text="Hi"):
+        return json.dumps({"type": "assistant", "uuid": f"{reply}-{text}", "message": {
+            "role": "assistant", "id": reply, "model": "claude-opus-5-5",
+            "content": [{"type": "text", "text": text}],
+            "usage": {"cache_read_input_tokens": read, "cache_creation_input_tokens": written,
+                      "input_tokens": fresh, "output_tokens": 5}}})
+    parser = TranscriptParser()
+    parser.feed([part("m1", 0, 900, 10, "One"), part("m1", 0, 900, 10, "Two")])
+    parser.feed([part("m1", 0, 950, 10, "Three"), part("m2", 950, 50, 2)])
+    read = parser.transcript
+    assert (read.cache_read, read.cache_written, read.uncached_input) == (950, 1000, 12)

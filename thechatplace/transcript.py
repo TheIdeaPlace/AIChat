@@ -310,6 +310,11 @@ class Transcript:
     #: cached input and output tokens. 0 until a reply says, and again after
     #: the conversation is compacted.
     context_tokens: int = 0
+    #: Input tokens of every reply so far, by where they came from (#978):
+    #: read from the cache, written to it, and neither.
+    cache_read: int = 0
+    cache_written: int = 0
+    uncached_input: int = 0
     #: The model of Claude's latest reply ("claude-opus-5-5").
     model: str = ""
     compactions: int = 0
@@ -434,6 +439,9 @@ class TranscriptParser:
         #: changed nothing, so it's applied only once it succeeds.
         self._task_calls: Dict[str, Tuple[str, dict]] = {}
         self._last_assistant_id: Optional[str] = None
+        #: The reply last counted in the cache totals, and what it added: each
+        #: part of a reply is a record of its own, with the reply's usage.
+        self._counted: tuple = (None, (0, 0, 0))
 
     # -- public -------------------------------------------------------------
 
@@ -509,9 +517,23 @@ class TranscriptParser:
                 "output_tokens") if isinstance(usage.get(k), (int, float)))
             if total:
                 self.transcript.context_tokens = total
+            self._count_input(message.get("id"), usage)
         model = message.get("model")
         if isinstance(model, str) and model and not model.startswith("<"):
             self.transcript.model = model
+
+    def _count_input(self, reply, usage: dict) -> None:
+        new = tuple(n if type(n) is int and n > 0 else 0 for n in (
+            usage.get("cache_read_input_tokens"), usage.get("cache_creation_input_tokens"),
+            usage.get("input_tokens")))
+        last, old = self._counted
+        if not reply or reply != last:
+            old = (0, 0, 0)
+        t = self.transcript
+        t.cache_read += new[0] - old[0]
+        t.cache_written += new[1] - old[1]
+        t.uncached_input += new[2] - old[2]
+        self._counted = (reply, new)
 
     def _add(self, kind: str, text: str, record: dict, key: str = "") -> ChatMessage:
         item = ChatMessage(kind=kind, text=text.strip(),
