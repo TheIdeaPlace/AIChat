@@ -77,23 +77,54 @@ def test_a_copied_file_thats_gone_and_plain_text_are_no_files(tmp_path):
 def test_the_app_is_in_front_only_with_a_window_that_has_the_keyboard(app):
     """wx.GetActiveWindow says None whatever has the keyboard."""
     from thechatplace.ui.main_frame import MainFrame
+    pointer = ctypes.c_void_p
+
+    def nsapp():
+        return mac_a11y._send(_class(b"NSApplication"), "sharedApplication")
     fake_env.pump(lambda: not mac_a11y.app_is_in_front(), timeout=5)
     assert mac_a11y.app_is_in_front() is False
     window = wx.Frame(None, title="In front")
     dialog = wx.Dialog(window, title="A dialog")
+
+    def key_title():
+        key = mac_a11y._send(nsapp(), "keyWindow")
+        return mac_a11y._to_str(mac_a11y._send(key, "title")) if key else None
     try:
         for shown in (window, dialog):
             shown.Show()
             shown.Raise()
             mac_a11y.activate_app()
-            assert fake_env.pump(lambda: mac_a11y.app_is_in_front(), timeout=5), shown.GetTitle()
-            assert MainFrame._app_is_active()
+            assert fake_env.pump(lambda: key_title() == shown.GetTitle(), timeout=5), key_title()
+            assert mac_a11y.app_is_in_front() and MainFrame._app_is_active()
+        # You go to another app: its windows are still open, but not in front.
+        mac_a11y._send(nsapp(), "hide:", None, restype=None, argtypes=(pointer,))
+        assert fake_env.pump(lambda: not mac_a11y.app_is_in_front(), timeout=5)
+        assert not MainFrame._app_is_active()
+        mac_a11y._send(nsapp(), "unhide:", None, restype=None, argtypes=(pointer,))
+        assert not mac_a11y.native_alert_open()
     finally:
         dialog.Destroy()
         window.Destroy()
+
+
+@mac
+def test_a_native_alert_is_seen_while_its_up(app):
+    """wx.MessageBox isn't one of wx's windows, and an update waits for it."""
+    seen = []
+
+    def look():
+        seen.append(mac_a11y.native_alert_open())
+        mac_a11y._send(mac_a11y._send(_class(b"NSApplication"), "sharedApplication"),
+                       "abortModal", restype=None)
+    timer = wx.CallLater(300, look)
+    wx.MessageBox("Probe", "Probe", wx.OK)
+    timer.Stop()
+    assert seen == [True]
+    assert not mac_a11y.native_alert_open()
 
 
 @pytest.mark.skipif(sys.platform == "darwin", reason="off a Mac")
 def test_elsewhere_neither_is_asked():
     assert mac_a11y.app_is_in_front() is None
     assert mac_a11y.pasteboard_files() == []
+    assert not mac_a11y.native_alert_open()
