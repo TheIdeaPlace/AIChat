@@ -10465,9 +10465,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
 
     def _modal_open(self) -> bool:
         """A dialog of ours is open. A native message box isn't among wx's
-        windows, but it is the active window while it's up."""
+        windows, but it is the active window while it's up. A Mac's
+        is asked for itself, as wx never says which window is active there
+        (#143): an update could restart the app under one."""
         if any(isinstance(w, wx.Dialog) and w.IsShown() and w.IsModal()
-               for w in wx.GetTopLevelWindows()):
+               for w in wx.GetTopLevelWindows()) or mac_a11y.native_alert_open():
             return True
         active = _active_top_level()
         return active is not None and active is not self
