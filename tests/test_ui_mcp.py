@@ -51,6 +51,18 @@ def select(frame, title):
     raise AssertionError(f"{title} not in list")
 
 
+def _read(dialog):
+    """Wait until its tools are in. On a machine where the hidden dialog's
+    list gets the focus, they wait for a timer (``ui.arrival``), which
+    ``pump`` doesn't run."""
+    arrival = dialog.tools.arrival
+    assert pump(lambda: dialog.loaded or arrival.ready, timeout=10)
+    if arrival.ready:
+        call, arrival._held, arrival._settling = arrival._held, None, None
+        call()
+    assert dialog.loaded
+
+
 def _connected_tools(frame, monkeypatch, drive):
     """Open Tools, Connected Tools on the selected chat; ``drive(dialog)``
     runs once its list has been read."""
@@ -59,7 +71,7 @@ def _connected_tools(frame, monkeypatch, drive):
 
     class Drives(dialogs.ConnectedToolsDialog):
         def ShowModal(self):
-            assert pump(lambda: self.loaded, timeout=10)
+            _read(self)
             seen["result"] = drive(self)
             return wx.ID_CANCEL
     monkeypatch.setattr("thechatplace.ui.main_frame.ConnectedToolsDialog", Drives)
@@ -1002,7 +1014,7 @@ def test_reconnect_reads_it_again(frame, env, monkeypatch):
         dialog.list.SetSelection(2)
         dialog.on_reconnect()
         assert pump(lambda: not dialog.busy, timeout=10)
-        return dialog.list.GetString(2)
+        return dialog.tools.rows[2].text  # on screen too, unless you're on it
     row = _connected_tools(frame, monkeypatch, drive)
     assert row == "github: connected, your settings"
     assert env["boxes"][-1] == "github: connected, your settings"
@@ -1091,7 +1103,7 @@ def test_turn_off_for_new_chats_stops_the_message_and_can_be_undone(frame, env, 
         assert dialog.list.GetSelection() == 1
         assert dialog.new_chats_btn.GetLabel() == "Turn On for &New Chats"
         assert "New chats start with this tool off" in dialog.details.GetValue()
-        return dialog.list.GetString(1)
+        return dialog.tools.rows[1].text  # on screen too, unless you're on it
     assert _connected_tools(frame, monkeypatch, off) == (
         "claude.ai Morningstar: needs sign-in, claude.ai connector, off for new chats")
     assert env["feedback"][-1] == ("claude.ai Morningstar is off for new chats. "
@@ -1153,12 +1165,12 @@ def test_a_tool_not_in_this_folder_is_only_for_the_new_chats_button(frame, env, 
         dialog.on_toggle()
         _key(dialog, wx.WXK_DELETE)
         dialog.on_toggle_new_chats()
-        assert dialog.list.GetString(index) == "elsewhere: on for new chats"
+        assert dialog.tools.rows[index].text == "elsewhere: on for new chats"
         assert dialog.list.GetSelection() == index
         assert dialog.new_chats_btn.GetLabel() == "Turn Off for &New Chats"
         assert frame.speech.mcp_off_for_new_chats == []
         dialog.on_toggle_new_chats()     # pressed again: the same tool, undone
-        assert dialog.list.GetString(index) == "elsewhere: off for new chats"
+        assert dialog.tools.rows[index].text == "elsewhere: off for new chats"
         assert frame.speech.mcp_off_for_new_chats == ["elsewhere"]
     _connected_tools(frame, monkeypatch, drive)
     assert boxes == [why] * 4
