@@ -1108,7 +1108,13 @@ STEPS = [
     # NVDA too, since Express is on the one list control (#876): it said only
     # the list's name after a menu closed over it (#800).
     Step("Escape returns to the same Express chat", ["Escape"], expect=["Visual probe"],
-         refuse=["Fix the flaky upload test"]),
+         refuse=["Fix the flaky upload test"], once=["Visual probe"]),
+    # Its age changes under the menu: read as the menu ends, and not again as
+    # what waited for the menu is written.
+    Step("Applications key, its age changes under the menu", ["Menu"], expect=["menu"],
+         trigger="express-ages-soon", refuse=["Visual probe"]),
+    Step("Escape, the chat once", ["Escape"], expect=["Visual probe"],
+         refuse=["Fix the flaky upload test"], once=["Visual probe"]),
     Step("Shift+Delete asks about that chat", ["shift+Delete"],
          expect=["permanently?", "No push button"],  # GTK's box says no title
          expect_nvda=["Delete Session Permanently", "permanently?", "No", "button"]),
@@ -1776,6 +1782,21 @@ def express(frame, on: bool) -> None:
                   timeout=10)
 
 
+def express_ages(frame) -> None:
+    """Every chat in Express two hours older, about 0.6 s from now, under the
+    menu the step's keys open, as a minute going by changes their rows."""
+    import wx
+    from unittest import mock
+    from thechatplace import express as rows
+    real = rows.row_text
+
+    def change():
+        with mock.patch.object(rows, "row_text", lambda row, fields, now, **how: real(
+                row, fields, now + 2 * 60 * 60 * 1000, **how)):
+            frame._express_fill()
+    wx.CallLater(600, change)
+
+
 def restore_express_chat(frame, env):
     """Restore the fixture chat hidden by Delete before the next session-list steps."""
     real_message_boxes(False)
@@ -1871,6 +1892,7 @@ TRIGGERS = {
     "agents": lambda frame, env: agent_conversation(frame, env, True),
     "agents-gone": lambda frame, env: agent_conversation(frame, env, False),
     "express-on": lambda frame, env: express(frame, True),
+    "express-ages-soon": lambda frame, env: express_ages(frame),
     "above-goes-soon": lambda frame, env: above(frame, False),
     "above-goes-yours-changes-soon": lambda frame, env: above(frame, False, yours_working=True),
     "above-comes-soon": lambda frame, env: above(frame, True),

@@ -4,21 +4,14 @@ Plain Python, so every case is tested without a window
 (tests/test_list_target.py). ``ui.list_control`` feeds it, for a list whose
 ``Policy`` has ``menus`` on.
 
-Two questions:
-
-- **Which chat does a command act on?** The one you were on as the menu
-  started (#826). A menu starting afresh captures afresh: one that isn't a
-  drop-down or submenu of a menu still open, or one starting after the last
-  menu was over. The capture lasts until the command has finished: the
-  list's next timer tick with no menu open and no dialog of the command's up
-  (``ready``). A dialog the command opens keeps it, so a command that asks
-  first still acts on your chat. Arrowing to another row ends it at once (a
-  menu can't be open then). A command reads it as it runs, not later.
-- **When is a held row written?** After a real menu (Windows' menu mode, or a
-  context menu): with what waited for the menu, a moment after it's over
-  (``list_control``'s ``_after_menu``, then ``wrote``), else when the capture
-  ends. A menu item's shortcut key alone is no real menu and writes
-  nothing.
+A command acts on the chat you were on as the menu started (#826). A menu
+starting afresh captures afresh: one that isn't a drop-down or submenu of a
+menu still open, or one starting after the last menu was over. The capture
+lasts until the command has finished: the list's next timer tick with no menu
+open and no dialog of the command's up (``ready``). A dialog the command
+opens keeps it, so a command that asks first still acts on your chat.
+Arrowing to another row ends it at once (a menu can't be open then). A
+command reads it as it runs, not later.
 
 Where Windows' menu mode can't be read, wx's balanced menu-open and close
 say a menu is open (Linux), with a failsafe for a close that never comes. A
@@ -55,8 +48,6 @@ class CommandTarget:
         #: A real menu (menu mode, or a context menu) was seen in this capture.
         self.real = False
         self._over = False      # the captured menu is over (its command may run)
-        self._written = False   # the held row was written since it ended
-        self._owed = False      # a held-row write carried from the last capture
         self._wx = 0
         self._popups = 0
         self._since = 0.0
@@ -109,18 +100,16 @@ class CommandTarget:
         if self.active and key != self.key:
             self._end()
 
-    def finish(self) -> bool:
+    def finish(self) -> None:
         """The command has moved you itself: the capture is over now, whatever
-        is left of its time. True if the held row is still to be written."""
-        return self._end()
+        is left of its time."""
+        self._end()
 
-    def tick(self, menu_mode_on: bool, ready: bool) -> Optional[bool]:
+    def tick(self, menu_mode_on: bool, ready: bool) -> None:
         """The list's timer. ``ready``: no dialog of the command's is up.
-        Ends the capture once no menu is open and it's ready; returns True
-        then if the held row is still to be written (a real menu, and no
-        update has written it), else False; None while it lasts."""
+        Ends the capture once no menu is open and it's ready."""
         if not self.active:
-            return None
+            return
         # Not "a menu-start event missed" from menu_mode_on: Windows' menu mode
         # is the whole thread's (another frame's menu, a dialog's edit-box
         # menu), so only this window's events make a menu real.
@@ -132,17 +121,11 @@ class CommandTarget:
             self._wx = 0
         if menu_mode_on or self._popups or wx_waits or not ready:
             self._over_at = None
-            return None
+            return
         if self._over_at is None:
             self._over_at = self._clock()
-        if self._clock() - self._over_at < self.grace_s:
-            return None
-        return self._end()
-
-    def wrote(self) -> None:
-        """The held row was written after the menu: later updates hold as
-        usual again, and the capture's end writes nothing."""
-        self._written = True
+        if self._clock() - self._over_at >= self.grace_s:
+            self._end()
 
     # -- state ---------------------------------------------------------------------
 
@@ -151,14 +134,10 @@ class CommandTarget:
         menu (a drop-down or submenu of it, or its late menu-start event)."""
         if self.active and not self._over and self._continues(menu_mode_on):
             return
-        owed = self._end()
+        self._end()
         self.active = True
         self.key = key
         self._since = self._clock()
-        # The last capture's held-row write, not yet made (a real menu, then
-        # Escape, then a shortcut key before the tick), carries over: apart
-        # from ``real``, so a shortcut key's capture still hosts no drop-down.
-        self._owed = owed
 
     def _continues(self, menu_mode_on: bool) -> bool:
         if self._popups:
@@ -169,15 +148,11 @@ class CommandTarget:
         # menu was seen. A shortcut key's capture never hosts a drop-down.
         return menu_mode_on and self.real
 
-    def _end(self) -> bool:
-        write = self.active and (self.real or self._owed) and not self._written
+    def _end(self) -> None:
         self.active = False
         self._over_at = None
-        self._owed = False
         self.key = None
         self.real = False
         self._over = False
-        self._written = False
         self._wx = 0
         self._popups = 0
-        return write

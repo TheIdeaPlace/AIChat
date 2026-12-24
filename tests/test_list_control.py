@@ -569,7 +569,9 @@ def test_a_menu_command_that_moves_a_held_row_writes_it_once(make):
 
 
 @msaa
-def test_a_held_row_is_written_when_a_real_menu_ends_with_no_command(make):
+def test_a_held_row_stays_held_when_a_menu_ends(make):
+    """A screen reader reads your row as the menu ends, and Windows can't write
+    it without reporting it, so written then it was read twice."""
     lst = make(Policy(menus=True))
     lst.update(rows("a", "b", "c"))
     on_row(lst, 1)
@@ -577,15 +579,16 @@ def test_a_held_row_is_written_when_a_real_menu_ends_with_no_command(make):
     menu_mode(lst, True)
     menu_mode(lst, False)
     assert lst.command_key() == "b" and lst.target.active  # its command is to come
-    if IS_WINDOWS:
-        # Not yet: a screen reader reads your row as the menu ends (#954).
-        assert lst.held == "b" and lst.window.GetString(1) == "b"
+    with recorder(lst) as rec:
+        rec.take(None)
         pump(0.2)
-    else:
-        lst._tick(None)               # the first tick with no menu open
+        lst._tick(None)
+        assert rec.take(None) == []
+    assert lst.held == "b" and lst.window.GetString(1) == "b"
+    assert not lst.target.active
+    on_row(lst, 2)
+    pump(0.1)
     assert lst.held is None and lst.window.GetString(1) == "b, new"
-    lst._tick(None)
-    assert not lst.target.active and lst.held is None
 
 
 @msaa
@@ -600,20 +603,22 @@ def test_a_shortcut_key_alone_doesnt_write_a_held_row(make):
 
 
 @msaa
-def test_after_a_real_menu_updates_hold_as_usual(make):
+def test_a_change_under_a_menu_and_after_it_holds_as_usual(make, monkeypatch):
     lst = make(Policy(menus=True))
     lst.update(rows("a", "b", "c"))
     on_row(lst, 1)
-    lst.update([Row("a", "a"), Row("b", "b, 1"), Row("c", "c")])
+    menus = [True]
+    monkeypatch.setattr(platform_paths, "in_menu_mode", lambda: menus[0])
     menu_mode(lst, True)
+    assert lst.update([Row("a", "a, 1"), Row("b", "b, 1"), Row("c", "c")]) is None  # it waits
+    menus[0] = False
     menu_mode(lst, False)
     pump(0.2)
     lst._tick(None)
-    assert lst.held is None and lst.window.GetString(1) == "b, 1"
-    lst.update([Row("a", "a"), Row("b", "b, 2"), Row("c", "c")])
-    assert lst.held == "b" and lst.window.GetString(1) == "b, 1"
+    assert lst.held == "b" and lst.window.GetStrings() == ["a, 1", "b", "c"]
+    lst.update([Row("a", "a, 1"), Row("b", "b, 2"), Row("c", "c")])
     lst._tick(None)
-    assert lst.held == "b" and lst.window.GetString(1) == "b, 1"
+    assert lst.held == "b" and lst.window.GetString(1) == "b"
 
 
 @msaa
@@ -1198,7 +1203,7 @@ MENU_MARKS = {"0x4": "menu start", "0x5": "menu end"}
 #: What changes while a menu is open over your row, "c" of a to d: the rows,
 #: what's announced, and what's told a moment after it ends.
 UNDER_A_MENU = {
-    "your row's text": (new_text("c", "a", "b", "c", "d"), (), [("focus", 3)]),
+    "your row's text": (new_text("c", "a", "b", "c", "d"), (), []),
     "your row's text, announced": (new_text("c", "a", "b", "c", "d"), ("c",), None),
     "another's text": (new_text("a", "a", "b", "c", "d"), (), []),
     "a move": (rows("c", "a", "b", "d"), (), [("focus", 1)]),
@@ -1280,7 +1285,8 @@ def test_nothing_is_told_over_an_open_context_menu(make, change):
     over it). Nothing at all changes in the list box from the menu's start
     until a moment after it ends: as it ends, JAWS reads the row it had
     before the menu by its number, which must still be yours. Then what
-    waited is written, and your row is reported once where it is."""
+    waited is written, and your row is reported once where it is, or not at
+    all if it hasn't moved and its change isn't one to be heard."""
     lst = make(Policy(menus=True, renumber="silent"))
     lst.update(rows("a", "b", "c", "d"))
     on_row(lst, 2)
@@ -1305,7 +1311,7 @@ def test_nothing_is_told_over_an_open_context_menu(make, change):
         assert after == told, heard
     assert keys(lst) == [r.key for r in given]
     assert lst.focused_key == ("d" if change == "yours goes" else "c")
-    assert lst.held is None
+    assert lst.held == ("c" if change == "your row's text" else None)
     lst._tick(None)
     assert not lst.target.active
 
