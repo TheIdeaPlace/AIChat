@@ -149,7 +149,7 @@ selection event.
 | A row's state changes (checked, sent) | EVENT_OBJECT_STATECHANGE on the row (ATK `state-changed:checked`) | Same | List view with check boxes: state change |
 | The list's description changes | No event while focused (it's read on request); EVENT_OBJECT_DESCRIPTIONCHANGE is allowed, never a name change | Same | |
 | The list's name | Never changes while the list has focus | Changes allowed | |
-| Busy | The list's state is busy (STATE_SYSTEM_BUSY with EVENT_OBJECT_STATECHANGE on the list; ATK `busy`); its description is the busy text; no rows, and no report on a row. Any update ends it | Same | |
+| Busy | The list's state is busy (STATE_SYSTEM_BUSY with EVENT_OBJECT_STATECHANGE on the list; ATK `busy`); no rows. Any update ends it. Coming into it, the busy text is read once: Windows reports focus on a row 1 that isn't there, which answers with it, so it isn't the list's description too, and accFocus answers the list (NVDA read it three times over, #876) | The busy text is the list's description | |
 | Menu open over the list | Nothing is written or reported until it closes, then once ("While a menu is open"; changed 2026-12-21, #954). A command acts on the row you were on as its menu started (`command_key`, #826) | n/a | Windows' list box changes rows under an open menu, and a screen reader reads them over it |
 
 What every answer gives (MSAA. UI Automation reads the list box and wx's generic data view through

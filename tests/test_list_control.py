@@ -739,8 +739,11 @@ def test_busy_is_the_lists_state_and_no_row(make):
     assert ("state", 0) in heard
     status, state = acc.GetState(0)
     assert status == wx.ACC_OK and state & 0x800  # busy
-    assert acc.GetDescription(0) == (wx.ACC_OK, "Reading…")
     assert acc.GetName(1) == (wx.ACC_OK, "Reading…")  # the row Windows says is there
+    # Said there and nowhere else, or NVDA reads it again as you come in.
+    assert "Reading…" not in acc.GetDescription(0)[1]
+    status, child, obj = acc.GetFocus()
+    assert (status, child) == (wx.ACC_OK, 0) and obj is acc
 
 
 @msaa
