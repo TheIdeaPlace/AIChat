@@ -4593,13 +4593,15 @@ class QuestionDialog(wx.Dialog):
         scroll_bar = max(wx.SystemSettings.GetMetric(wx.SYS_VSCROLL_X, self), 0)
         panel = self.questions_panel
         # The group box's 6 on each side and its frame, and the choice's 4.
+        glyph = self._option_glyph
         room = (panel.GetSize().width - scroll_bar - 2 * (6 + 4) - dip_width(self, 12)
-                - self._option_glyph)
+                - 2 * glyph)
         if room < dip_width(self, 80):
             return False  # not laid out yet, or too narrow to be any use
         changed = False
         for control, text in self._option_texts:
-            wrapped = _wrapped(panel, text, room)
+            # A choice's own "&" is shown, not taken as an access key.
+            wrapped = wx.Control.EscapeMnemonics(_wrapped(panel, text, room))
             # Only when it differs: a new label is heard as a change of name.
             if control.GetLabel() != wrapped:
                 control.SetLabel(wrapped)
@@ -4607,11 +4609,14 @@ class QuestionDialog(wx.Dialog):
                 changed = True
                 if (isinstance(control, wx.RadioButton)
                         and platform_paths.allow_button_lines(control.GetHandle())):
-                    # wx measures a radio button on Windows as one line.
+                    # wx measures a radio button on Windows as one line. One
+                    # glyph more than the text needs, as wx gives a check box:
+                    # Windows breaks a tight line again by itself.
                     dc = wx.ClientDC(control)
                     dc.SetFont(control.GetFont())
-                    width, height = dc.GetMultiLineTextExtent(wrapped)
-                    control.SetMinSize((width + self._option_glyph, height + 2))
+                    width, height = dc.GetMultiLineTextExtent(
+                        wx.Control.RemoveMnemonics(wrapped))
+                    control.SetMinSize((width + 2 * glyph, height + 2))
         return changed
 
     def tab_stops(self) -> list:

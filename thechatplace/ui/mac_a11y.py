@@ -273,16 +273,31 @@ def activate_app() -> bool:
 
 def app_is_in_front() -> bool | None:
     """Whether one of The Chat Place's windows has the keyboard: the main one,
-    a dialog or a native alert. ``NSApplication`` has a key window only while
-    the app is active. None where macOS can't be asked (``wx.GetActiveWindow``
-    can't say on a Mac: it's always None there, #143)."""
+    a dialog or a native alert. Both are asked: the app is active with no
+    window of its own open, and Apple says only that the key window "might be"
+    nil while it isn't active. None where macOS can't be asked
+    (``wx.GetActiveWindow`` can't say on a Mac: it's always None there, #143)."""
     if not IS_MACOS or _runtime() is None:
         return None
     try:
         app = _send(_runtime().objc_getClass(b"NSApplication"), "sharedApplication")
-        return bool(_send(ctypes.c_void_p(app), "keyWindow")) if app else None
+        if not app:
+            return None
+        return bool(_send(app, "isActive", restype=ctypes.c_bool) and _send(app, "keyWindow"))
     except Exception:  # noqa: BLE001
         return None
+
+
+def native_alert_open() -> bool:
+    """Whether a native alert or panel (wx.MessageBox, a file picker) is up,
+    which isn't among wx's windows. False off macOS."""
+    if not IS_MACOS or _runtime() is None:
+        return False
+    try:
+        app = _send(_runtime().objc_getClass(b"NSApplication"), "sharedApplication")
+        return bool(app and _send(app, "modalWindow"))
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def pasteboard_files(name: str = "") -> list[str]:
