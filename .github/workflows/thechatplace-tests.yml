@@ -10,6 +10,7 @@ jobs:
         include:
           - os: windows-latest
           - os: ubuntu-24.04
+          - os: macos-latest
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
