@@ -4605,6 +4605,13 @@ class QuestionDialog(wx.Dialog):
                 control.SetLabel(wrapped)
                 control.InvalidateBestSize()
                 changed = True
+                if (isinstance(control, wx.RadioButton)
+                        and platform_paths.allow_button_lines(control.GetHandle())):
+                    # wx measures a radio button on Windows as one line.
+                    dc = wx.ClientDC(control)
+                    dc.SetFont(control.GetFont())
+                    width, height = dc.GetMultiLineTextExtent(wrapped)
+                    control.SetMinSize((width + self._option_glyph, height + 2))
         return changed
 
     def tab_stops(self) -> list:

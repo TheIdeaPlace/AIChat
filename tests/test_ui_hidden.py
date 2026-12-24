@@ -7369,7 +7369,8 @@ def test_a_long_choice_wraps_inside_the_question_dialog(frame):
     from types import SimpleNamespace
     from thechatplace.ui.dialogs import QuestionDialog
     long = ("Keeps the branch, runs every check again on each platform, and waits for the "
-            "last one before it merges, so nothing goes in that hasn't been tested whole")
+            "last one before it merges, so nothing goes in that hasn't been tested whole. "
+            "It takes the longest, and it's the one to pick when others are using the build")
     options = [{"label": "Wait for every check", "description": long}, {"label": "Merge now"}]
     request = SimpleNamespace(said="", questions=lambda: [
         {"header": "Merge", "question": "How?", "options": options},
@@ -7384,9 +7385,10 @@ def test_a_long_choice_wraps_inside_the_question_dialog(frame):
                 for control in controls:
                     assert control.GetRect().right <= panel.GetClientSize().width, control.GetLabel()
                     # Room for all of it: more lines, not a cut one.
-                    assert control.GetSize().height >= control.GetBestSize().height
+                    rows = control.GetLabel().count("\n") + 1
+                    assert control.GetSize().height >= rows * control.GetCharHeight() * 0.9
         lines = []
-        for size in (None, (520, 500), (1100, 600)):
+        for size in (None, (420, 500), (1200, 600)):
             if size:
                 dialog.SetSize(size)
             inside()
@@ -7395,7 +7397,7 @@ def test_a_long_choice_wraps_inside_the_question_dialog(frame):
                 assert short.GetLabel() == "Merge now"
                 if size is None:
                     assert "\n" in choice.GetLabel()
-                    assert choice.GetBestSize().height > short.GetBestSize().height * 1.5
+                    assert choice.GetSize().height > short.GetSize().height * 1.5
             lines.append(choice.GetLabel().count("\n"))
         assert lines[1] > lines[0] > lines[2]  # narrower, more lines; wider, fewer
         # What's sent is the choice's own label, never the wrapped text.
