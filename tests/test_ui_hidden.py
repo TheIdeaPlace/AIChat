@@ -240,8 +240,26 @@ def frame(env):
 def messages_state(frame):
     """What the messages list says about its chat (#870): its description,
     never its name ("idle, read-only"; "working, on the default model")."""
-    from thechatplace.ui.a11y import list_state
-    return list_state(frame.chat_list)
+    return frame.chat_rows.state.description
+
+
+def in_messages(frame, monkeypatch):
+    """You're in the messages list: the focus is in it, and the window is the
+    active one, as the list control asks (#876). The tests' windows are never
+    shown, so neither can be true of itself."""
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.chat_list))
+    monkeypatch.setattr(frame, "IsActive", lambda: True)
+
+
+#: Windows' list box can't change the row you're on without its being read
+#: again, so the list control holds it (``_ListBox.quiet_rewrite``).
+holds_rows = pytest.mark.skipif(wx.Platform != "__WXMSW__", reason="only Windows holds a row")
+
+
+def row_name(frame, row):
+    """What a screen reader is given for a row of the messages list: its text
+    as last given, whether or not it's held on screen."""
+    return frame.chat_rows.rows[row].text
 
 
 def select(frame, title):
@@ -318,6 +336,7 @@ def test_a_message_added_above_your_queued_one_leaves_the_caret_on_it(frame, env
     queued = [ChatMessage(QUEUED, "Next thing", key="queued:a:0")]
     monkeypatch.setattr(frame, "_queued_rows", lambda: list(queued))
     frame._rebuild_chat_list()
+    in_messages(frame, monkeypatch)
     frame.chat_list.SetSelection(3)
     frame._chat_messages.append(ChatMessage(ASSISTANT, "One more.", key="m-new"))
     frame._rebuild_chat_list()
@@ -542,26 +561,42 @@ def test_a_right_click_selects_its_row_then_focuses_the_list(frame, env, monkeyp
 
 
 def test_express_waits_while_a_menu_is_open(frame, env, monkeypatch):
-    """#826 for Express, not on the list control yet: a refresh while a menu
-    is open writes the session list but leaves Express until every menu has
-    closed."""
+    """#826 for Express, on the list control too (#876): a refresh while a
+    menu is open over it waits, and the command chosen acts on the chat you
+    were on as the menu opened, even once that chat has gone."""
     from thechatplace.express import EXPRESS_KEY
+    for path, name in (("C:\\G\\Repo", "cli-a"), ("C:\\G\\Repo", "cli-b")):
+        add_transcript(env, path, name, [assistant_block(text_block("Done."), name)])
     frame._express_set(True, say=False)
+    frame.refresh_sessions(force=True)
     settle(frame)
     frame.session_list.SetSelection(frame._list_keys.index(EXPRESS_KEY))
     frame.on_open_session()
-    assert frame._express_open
-    filled = []
-    real = frame._express_fill
-    monkeypatch.setattr(frame, "_express_fill", lambda *a, **k: (filled.append(1), real(*a, **k)))
-    frame._on_menu_open_close(wx.MenuEvent(wx.wxEVT_MENU_OPEN), True)
-    add_desktop(env, "local_c", "cli-c", "Newcomer",
-                postTurnSummary={"status_category": "blocked"})
-    frame.refresh_sessions(force=True)
-    settle(frame)
-    assert filled == [] and any(r.startswith("Newcomer") for r in frame.session_list.GetStrings())
-    frame._on_menu_open_close(wx.MenuEvent(wx.wxEVT_MENU_CLOSE), False)
-    assert pump(lambda: filled)
+    assert frame._express_open and len(frame._express_keys) == 2
+    in_messages(frame, monkeypatch)
+    before = list(frame.chat_list.GetStrings())
+    yours = frame.chat_rows.focused_key
+    seen = []
+
+    def choose(menu, position):
+        add_desktop(env, "local_c", "cli-c", "Newcomer",
+                    postTurnSummary={"status_category": "blocked"})
+        frame.refresh_sessions(force=True)
+        settle(frame)
+        frame._apply_session_search("no such chat")  # yours leaves Express
+        seen.append(list(frame.chat_list.GetStrings()) == before)  # not written yet
+        seen.append(yours in frame._express_keys)
+        seen.append(frame._express_selected().key)
+        return wx.ID_NONE
+    monkeypatch.setattr(frame.chat_list, "GetPopupMenuSelectionFromUser", choose)
+    frame._on_message_menu()
+    assert seen == [True, False, yours] and frame._popups_open == 0
+    frame.chat_rows.target.grace_s = 0.0  # a Mac's
+    frame.chat_rows._after_menu_now(left_window=True)  # Windows: a moment after the menu
+    frame.chat_rows._tick(None)
+    from thechatplace.express import EMPTY_LINE
+    assert list(frame.chat_list.GetStrings()) == [EMPTY_LINE]
+    assert frame._express_selected() is None
 
 
 def test_focused_list_keeps_its_order_until_f5(frame, env, monkeypatch):
@@ -682,6 +717,8 @@ def test_escape_and_ctrl_shortcuts_move_between_the_three_parts(frame, monkeypat
     select(frame, "Hub probe")
     frame.on_open_session()
     assert pump(lambda: frame._chat_loaded)  # the focus goes with its messages (#954)
+    # Not in either list: a list that has the focus isn't given it again.
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
     focused = []
     for name in ("session_list", "chat_list", "reply_text", "desktop_note"):
         control = getattr(frame, name)
@@ -692,7 +729,6 @@ def test_escape_and_ctrl_shortcuts_move_between_the_three_parts(frame, monkeypat
     frame.focus_reply()
     assert focused == ["session_list", "chat_list", "reply_text"]
     # Escape from the reply box goes to the session list, still on Hub probe.
-    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
     event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
     event.SetKeyCode(wx.WXK_ESCAPE)
     frame._on_char_hook(event)
@@ -2239,11 +2275,13 @@ def test_a_queued_message_you_are_on_stays_your_row_once_it_is_sent(frame, env, 
     row = frame._chat_keys.index("queued:own-1:0")
     frame.chat_list.SetSelection(row)
     before = list(frame.chat_list.GetStrings())
+    yours = frame._chat_row_keys[row]
     frame._on_turn_event({"id": "own-1"}, "Hub probe", TurnEvent("finished", text="Done."))
     assert fake_runner.instances[-1].prompt == "second"
     pump(lambda: False, timeout=0.5)  # the chat read after the turn lands
-    # Sent, and not in the chat yet: the same row, still yours, but no
-    # longer one that Delete or Edit acts on as queued.
+    # Sent, and not in the chat yet: the same row, still yours, so it isn't
+    # read again, but no longer one that Delete or Edit acts on as queued.
+    assert frame._chat_row_keys[row] == yours
     assert list(frame.chat_list.GetStrings()) == before
     assert frame.chat_list.GetSelection() == row
     assert frame._chat_keys[row] == "sent:own-1"
@@ -4570,7 +4608,8 @@ def test_screen_reader_reads_whole_messages_in_the_list(frame, env):
     # The row's own text: the name must still be a string, or MSAA errors.
     assert accessible.GetName(9) == (wx.ACC_NOT_IMPLEMENTED, "")  # no such row
     frame.speech.full_messages_in_list = False
-    assert accessible.GetName(2) == (wx.ACC_NOT_IMPLEMENTED, "")
+    frame._rebuild_chat_list(rewrite=True)  # as Settings does
+    assert accessible.GetName(2) == (wx.ACC_OK, "Claude: Result.")
 
 
 def _shown_for_voiceover(window):
@@ -4599,7 +4638,7 @@ def test_voiceover_reads_whole_messages_in_the_list(frame, env):
     assert mac_a11y.row_text(frame.chat_list, 1) == ("Claude: Result. It passes. tests: 352. "
                                                      "Code block, Python, 1 line. Ship it.")
     frame.speech.full_messages_in_list = False
-    frame._rebuild_chat_list(keep_key=frame._chat_keys[1])  # as Settings does (#799)
+    frame._rebuild_chat_list(rewrite=True)  # as Settings does (#799)
     assert mac_a11y.row_text(frame.chat_list, 1) == "Claude: Result."
 
 
@@ -4634,7 +4673,7 @@ def test_mac_row_text_does_nothing_off_macos(monkeypatch):
 def test_rows_that_are_not_messages_read_as_shown(frame):
     accessible = frame.chat_list._hub_accessible
     assert frame.chat_list.GetString(0).startswith("No session loaded")
-    assert accessible.GetName(1) == (wx.ACC_NOT_IMPLEMENTED, "")
+    assert accessible.GetName(1) == (wx.ACC_OK, frame.chat_list.GetString(0))
 
 
 @msaa
@@ -4702,12 +4741,12 @@ def test_every_list_in_the_main_window_reads_its_row_once_and_says_when_empty(fr
             yield from lists(child)
 
     found = {box: box.GetAccessible() for box in lists(frame)
-             if box is not frame.session_list}  # on the list control (#876)
-    assert len(found) >= 2
+             if box not in (frame.session_list, frame.chat_list)}  # on the list control (#876)
+    assert found
     for box, accessible in found.items():
         assert isinstance(accessible, ListAccessible), box.GetName()
         assert accessible._empty_text != EMPTY_LIST_TEXT, box.GetName()
-    assert frame.chat_list.GetAccessible()._empty_text == "No messages"
+    assert frame.chat_rows.state.empty_text == "No messages"
     assert frame.attach_list.GetAccessible()._empty_text == "No attachments"
     # The messages list keeps its own name and rows' text alongside the empty text.
     assert frame.chat_list.GetAccessible().GetName(0)[0] == wx.ACC_OK
@@ -6151,10 +6190,10 @@ def test_a_message_rows_text_and_name_are_the_same_words(frame, env):
     frame.on_open_session()
     assert pump(lambda: frame._chat_loaded and frame.chat_list.GetCount() == 2)
     words = "Claude: Test results. 12 of 12 passed."
-    assert frame.chat_list.GetString(1) == frame._message_item_text(1) == words
+    assert frame.chat_list.GetString(1) == row_name(frame, 1) == words
     frame.speech.full_messages_in_list = False
-    frame._rebuild_chat_list(keep_key=frame._chat_keys[1])
-    assert frame._message_item_text(1) is None  # its name is its own text
+    frame._rebuild_chat_list(rewrite=True)
+    assert row_name(frame, 1) == frame.chat_list.GetString(1)
     assert "#" not in frame.chat_list.GetString(1)
     assert frame.chat_list.GetString(1).startswith("Claude: Test results")
 
@@ -6175,26 +6214,27 @@ def _moved(listbox):
 
 def _held_row(frame, env, monkeypatch):
     """A reply growing under you: its row, held as it was, while its chat
-    works (#851)."""
+    works (#851). Windows only: elsewhere it's written with nothing told."""
     _load_code(frame, env)
     monkeypatch.setattr(frame, "_chat_still_writing", lambda: True)
-    monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: True)
+    in_messages(frame, monkeypatch)
     frame.chat_list.SetSelection(1)
     before = frame.chat_list.GetString(1)
     _grow(frame, 1)
-    assert frame.chat_list.GetString(1) == before and frame._message_rows.held == 1
+    assert frame.chat_list.GetString(1) == before
+    assert frame.chat_rows.held == frame._chat_row_keys[1]
     return before
 
 
+@holds_rows
 def test_the_message_you_are_on_isnt_rewritten_as_it_grows(frame, env, monkeypatch):
     """#799: a row holds its whole message, so a reply being written would
     change the row under focus with every piece, and be read each time. It's
     held until you leave it; another row changes at once, and so does yours
     when its first line changes."""
     before = _held_row(frame, env, monkeypatch)
-    assert frame._message_item_text(1).endswith("And more.")  # read afresh on arrowing
-    # The session list being refreshed doesn't end the hold: its rows once kept
-    # what they were written from in the same place, and each wiped the other's.
+    assert row_name(frame, 1).endswith("And more.")  # say-line reads it as it is
+    # The session list being refreshed doesn't end the hold.
     sessions = dict(frame._row_basis)
     frame.refresh_sessions(force=True)
     settle(frame)
@@ -6206,46 +6246,68 @@ def test_the_message_you_are_on_isnt_rewritten_as_it_grows(frame, env, monkeypat
     frame.chat_list.SetSelection(0)
     _moved(frame.chat_list)
     assert pump(lambda: frame.chat_list.GetString(1).endswith("And more."))
-    assert frame._message_rows.held is None and frame.chat_list.GetSelection() == 0
+    assert frame.chat_rows.held is None and frame.chat_list.GetSelection() == 0
     frame.chat_list.SetSelection(1)
     frame._chat_messages[1] = dataclasses.replace(frame._chat_messages[1], text="Rewritten.")
     frame._rebuild_chat_list()
     assert frame.chat_list.GetString(1) == "Claude: Rewritten."
 
 
+@pytest.mark.skipif(wx.Platform == "__WXMSW__", reason="Windows holds the row")
+def test_a_reply_growing_under_you_is_written_where_nothing_is_told_of_it(
+        frame, env, monkeypatch):
+    """GTK's and a Mac's lists take a row's new text without reading it again
+    (the list control, #876), so there it's never behind."""
+    _load_code(frame, env)
+    monkeypatch.setattr(frame, "_chat_still_writing", lambda: True)
+    in_messages(frame, monkeypatch)
+    frame.chat_list.SetSelection(1)
+    _grow(frame, 1)
+    assert frame.chat_list.GetString(1).endswith("And more.")
+    assert frame.chat_rows.held is None and frame.chat_list.GetSelection() == 1
+
+
+@holds_rows
 def test_a_held_row_is_written_when_find_takes_you_off_it(frame, env, monkeypatch):
     """#799: Find moves the selection itself, with no event from the list."""
     before = _held_row(frame, env, monkeypatch)
     frame._find_text = "Thanks"
     frame.find_again()
     assert frame.chat_list.GetSelection() == 2
-    assert frame.chat_list.GetString(1) != before
-    assert frame.chat_list.GetString(1).endswith("And more.")
+    assert pump(lambda: frame.chat_list.GetString(1).endswith("And more."))
+    assert frame.chat_list.GetString(1) != before and frame.chat_list.GetSelection() == 2
 
 
+@holds_rows
 def test_a_held_row_is_written_when_a_search_result_takes_you_off_it(frame, env, monkeypatch):
     from thechatplace.search import Match
     _held_row(frame, env, monkeypatch)
     thanks = frame._chat_messages[2]
     frame._go_to_match(Match(frame._open.key, "Quiet one", thanks.key, "You", "", "Thanks", 2))
     assert frame.chat_list.GetSelection() == 2
-    assert frame.chat_list.GetString(1).endswith("And more.")
+    assert pump(lambda: frame.chat_list.GetString(1).endswith("And more."))
 
 
+@holds_rows
 def test_a_held_row_is_written_when_a_right_click_takes_you_off_it(frame, env, monkeypatch):
+    """Once the menu is over: under one the list doesn't change at all (#954)."""
     _held_row(frame, env, monkeypatch)
     monkeypatch.setattr(frame.chat_list, "HitTest", lambda point: 2)
     monkeypatch.setattr(frame.chat_list, "SetFocus", lambda: None)
     seen = []
     monkeypatch.setattr(frame.chat_list, "PopupMenu",
-                        lambda menu, position: seen.append(frame.chat_list.GetString(1)))
+                        lambda menu, position: seen.append(frame._selected_message().text))
     frame._on_message_menu(_RightClick())
-    assert len(seen) == 1 and seen[0].endswith("And more.")  # before the menu opens
+    assert seen == [frame._chat_messages[2].text]  # its menu is for the row clicked
+    frame.chat_rows._after_menu_now(left_window=True)  # a moment after the menu
+    assert pump(lambda: frame.chat_list.GetString(1).endswith("And more."))
+    assert frame.chat_list.GetSelection() == 2
 
 
+@holds_rows
 def test_a_held_row_is_written_when_the_list_loses_focus(frame, env, monkeypatch):
     before = _held_row(frame, env, monkeypatch)
-    monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: False)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
     event = wx.FocusEvent(wx.wxEVT_KILL_FOCUS, frame.chat_list.GetId())
     event.SetEventObject(frame.chat_list)
     frame.chat_list.GetEventHandler().ProcessEvent(event)
@@ -6254,15 +6316,7 @@ def test_a_held_row_is_written_when_the_list_loses_focus(frame, env, monkeypatch
     assert frame.chat_list.GetSelection() == 1
 
 
-def test_a_held_row_is_written_on_the_next_refresh_if_you_left_it_quietly(frame, env, monkeypatch):
-    _held_row(frame, env, monkeypatch)
-    frame._on_chat_timer()
-    assert frame._message_rows.held == 1  # still on it
-    frame.chat_list.SetSelection(0)  # no event
-    frame._on_chat_timer()
-    assert frame.chat_list.GetString(1).endswith("And more.")
-
-
+@holds_rows
 def test_a_held_row_is_written_once_its_reply_is_finished(frame, env, monkeypatch):
     """#851: the row you're on was held while the reply grew and written only
     on leaving it, so say-line read an older piece of a finished reply. Once
@@ -6272,13 +6326,59 @@ def test_a_held_row_is_written_once_its_reply_is_finished(frame, env, monkeypatc
     _held_row(frame, env, monkeypatch)
     monkeypatch.setattr(frame, "_chat_still_writing", lambda: writing[0])
     frame._on_chat_timer()
-    assert frame._message_rows.held == 1  # still being written
+    assert frame.chat_rows.held == frame._chat_row_keys[1]  # still being written
     writing[0] = False
     frame._on_chat_timer()
     assert frame.chat_list.GetString(1).endswith("And more.")
-    assert frame._message_rows.held is None and frame.chat_list.GetSelection() == 1
+    assert frame.chat_rows.held is None and frame.chat_list.GetSelection() == 1
     _grow(frame, 1, "\n\nLater.")
-    assert frame.chat_list.GetString(1).endswith("Later.") and frame._message_rows.held is None
+    assert frame.chat_list.GetString(1).endswith("Later.") and frame.chat_rows.held is None
+
+
+def test_messages_sharing_a_key_keep_rows_of_their_own(frame, env):
+    """Text either side of a tool call has one reply's key. Each row is known
+    by its place among them, tool activity shown or not (#876)."""
+    from thechatplace.transcript import ASSISTANT, TOOL, ChatMessage
+    _load_code(frame, env)
+    frame._chat_messages = [ChatMessage(ASSISTANT, "Looking.", key="m1"),
+                            ChatMessage(TOOL, "Bash: ls", key="m1"),
+                            ChatMessage(ASSISTANT, "Found it.", key="m1")]
+    frame._rebuild_chat_list()
+    keys = list(frame._chat_row_keys)
+    assert len(set(keys)) == 2 and frame._chat_keys == ["m1", "m1"]
+    frame.chat_list.SetSelection(1)
+    frame._set_activity(True)
+    assert frame.chat_list.GetCount() == 3
+    assert frame._selected_message().text == "Found it."
+    assert [keys[0], keys[1]] == [frame._chat_row_keys[0], frame._chat_row_keys[2]]
+
+
+def test_a_queued_message_keeps_its_row_as_one_before_it_goes(frame, env, monkeypatch):
+    """A queued message's key is its place in the queue, which the next one
+    takes: its row is known by its words, so you stay on yours, and a menu's
+    command never acts on the one that took its place (#826)."""
+    from thechatplace.transcript import QUEUED, ChatMessage
+    _load_code(frame, env)
+    waiting = ["One", "Two", "Three"]
+    monkeypatch.setattr(frame, "_queued_rows", lambda: [
+        ChatMessage(QUEUED, text, key=f"queued:a:{i}") for i, text in enumerate(waiting)])
+    frame._rebuild_chat_list()
+    in_messages(frame, monkeypatch)
+    frame.chat_list.SetSelection(4)
+    assert frame._selected_message().text == "Two" and frame._selected_queued() == 1
+    del waiting[0]
+    frame._rebuild_chat_list()
+    assert frame._selected_message().text == "Two" and frame._selected_queued() == 0
+    assert frame.chat_list.GetSelection() == 3 and _caret_with_selection(frame.chat_list)
+    seen = []
+
+    def choose(menu, position):
+        del waiting[0]  # yours is sent as its menu is open
+        frame._rebuild_chat_list()
+        seen.append((frame._selected_message(), frame._selected_queued()))
+    monkeypatch.setattr(frame.chat_list, "PopupMenu", choose)
+    frame._on_message_menu()
+    assert seen == [(None, None)]
 
 
 def test_the_status_bar_shows_a_reply_in_words_not_markdown(frame, env, fake_runner):
@@ -6327,7 +6427,7 @@ def test_a_read_begun_before_a_turn_ended_is_read_again_once(frame, env, fake_ru
 
 
 def test_the_loaded_chat_is_writing_only_while_its_turn_runs(frame, env, fake_runner):
-    """#851: what MessageRows asks before holding the row you're on."""
+    """#851: what's asked before the row you're on is held."""
     assert not frame._chat_still_writing()  # nothing loaded
     _start(frame, fake_runner)
     assert frame._chat_still_writing()
@@ -6335,14 +6435,15 @@ def test_the_loaded_chat_is_writing_only_while_its_turn_runs(frame, env, fake_ru
     assert not frame._chat_still_writing()
 
 
+@holds_rows
 def test_a_held_row_is_forgotten_when_another_chat_loads(frame, env, monkeypatch):
     """#799: the write still owed for it must not put "No messages yet." over
     the chat that's loading."""
     _held_row(frame, env, monkeypatch)
-    frame._message_rows._moved(wx.CommandEvent())  # one is already on its way
+    _moved(frame.chat_list)  # one is already on its way
     monkeypatch.setattr(frame, "_refresh_chat", lambda: None)  # still loading
     frame.open_session(frame._open)
-    assert frame._message_rows.held is None
+    assert frame.chat_rows.held is None
     wx.Yield()
     assert list(frame.chat_list.GetStrings()) == []  # loading: no rows
 
@@ -6355,13 +6456,15 @@ def test_messages_sharing_a_key_are_held_by_their_own_first_line(frame, env, mon
         frame._chat_messages[row] = dataclasses.replace(
             frame._chat_messages[row], key="shared", text=text)
     frame._rebuild_chat_list()
-    monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: True)
+    in_messages(frame, monkeypatch)
+    monkeypatch.setattr(frame, "_chat_still_writing", lambda: True)
     frame.chat_list.SetSelection(1)
     frame._chat_messages[1] = dataclasses.replace(frame._chat_messages[1], text="Changed.")
     frame._rebuild_chat_list()
     assert frame.chat_list.GetString(1) == "Claude: Changed."
 
 
+@holds_rows
 def test_a_queued_row_stays_put_while_the_reply_above_it_grows(frame, env, monkeypatch):
     """#799: the queue's rows come after the conversation, and aren't rewritten
     for it; nor is the row you're on held once a queued one goes."""
@@ -6371,10 +6474,76 @@ def test_a_queued_row_stays_put_while_the_reply_above_it_grows(frame, env, monke
     monkeypatch.setattr(frame, "_queued_rows", lambda: list(queued))
     frame._rebuild_chat_list()
     assert frame.chat_list.GetString(3) == "Queued: Next thing."
-    assert frame.chat_list.GetString(1) == before and frame._message_rows.held == 1
+    assert frame.chat_list.GetString(1) == before
+    assert frame.chat_rows.held == frame._chat_row_keys[1]
     queued.clear()
     frame._rebuild_chat_list()
-    assert frame.chat_list.GetCount() == 3 and frame._message_rows.held == 1
+    assert frame.chat_list.GetCount() == 3
+    assert frame.chat_rows.held == frame._chat_row_keys[1]
+
+
+def test_a_message_sent_as_a_menu_is_open_is_still_the_one_you_are_on(frame, env, monkeypatch):
+    """#822 under a menu, where the rows wait (#876): on a queued message, it's
+    sent and then the chat has it before the menu closes."""
+    from thechatplace.transcript import QUEUED, USER, ChatMessage
+    _load_code(frame, env)
+    tail = [ChatMessage(QUEUED, "Next", key="queued:a:0")]
+    monkeypatch.setattr(frame, "_queued_rows", lambda: list(tail))
+    frame._rebuild_chat_list()
+    in_messages(frame, monkeypatch)
+    frame.chat_list.SetSelection(3)
+
+    def meanwhile(menu, position):
+        # With others that were waiting, it goes as one message with them.
+        frame._sent_queued = ["a", "Next\n\nAnd this", 0, None]
+        tail[:] = [ChatMessage(QUEUED, "Next\n\nAnd this", key="sent:a")]
+        frame._rebuild_chat_list()
+        tail.clear()
+        frame._chat_messages = frame._chat_messages + [
+            ChatMessage(USER, "Next\n\nAnd this", key="m-new")]
+        frame._rebuild_chat_list()
+        assert frame.chat_list.GetCount() == 4  # not written yet
+    monkeypatch.setattr(frame.chat_list, "PopupMenu", meanwhile)
+    frame._on_message_menu()
+    frame._sent_queued = None
+    frame.chat_rows.target.grace_s = 0.0  # a Mac's
+    frame.chat_rows._after_menu_now(left_window=True)  # Windows: a moment after the menu
+    frame.chat_rows._tick(None)
+    assert frame._selected_message().key == "m-new"
+
+
+def test_a_steered_message_you_are_on_is_yours_once_the_chat_has_it(frame, env, monkeypatch):
+    """Not what Claude wrote just before it, read with it."""
+    from thechatplace.transcript import ASSISTANT, STEERING, USER, ChatMessage
+    _load_code(frame, env)
+    tail = [ChatMessage(STEERING, "The README too", key="steering:a:0", sender="taken in")]
+    monkeypatch.setattr(frame, "_queued_rows", lambda: list(tail))
+    frame._rebuild_chat_list()
+    in_messages(frame, monkeypatch)
+    frame.chat_list.SetSelection(3)
+    tail.clear()
+    frame._chat_messages = frame._chat_messages + [
+        ChatMessage(ASSISTANT, "Working.", key="m-a"),
+        ChatMessage(USER, "The README too", key="m-u")]
+    frame._rebuild_chat_list()
+    assert frame._selected_message().key == "m-u" and _caret_with_selection(frame.chat_list)
+
+
+def test_removing_a_queued_message_lands_on_the_next_not_one_just_sent(frame, env, monkeypatch):
+    from thechatplace.transcript import QUEUED, ChatMessage
+    _load_code(frame, env)
+    tail = [ChatMessage(QUEUED, "Sent one", key="sent:a"),
+            ChatMessage(QUEUED, "First", key="queued:a:0"),
+            ChatMessage(QUEUED, "Second", key="queued:a:1")]
+    monkeypatch.setattr(frame, "_queued_rows", lambda: list(tail))
+    frame._sent_queued = ["a", "Sent one", 0, None]
+    frame._rebuild_chat_list()
+    in_messages(frame, monkeypatch)
+    frame.chat_list.SetSelection(4)
+    tail[1:] = [ChatMessage(QUEUED, "Second", key="queued:a:0")]
+    frame._rebuild_chat_list()
+    frame._sent_queued = None
+    assert frame._selected_message().text == "Second"
 
 
 def _words_by_thread(monkeypatch):
@@ -6512,17 +6681,17 @@ def test_words_worked_out_as_the_list_changes_arent_lost(frame, env, monkeypatch
     assert [text for text, _main in worked].count("Brand new") == 1
 
 
-def test_a_very_long_message_is_cut_in_its_row_and_whole_in_its_name(frame, env):
-    """#799: Windows draws a very long row as a blank one."""
+def test_a_very_long_message_is_cut_in_its_row_and_its_name_alike(frame, env):
+    """#799: Windows draws a very long row as a blank one. A row and its name
+    are one text (#876); Enter reads the whole message."""
     from thechatplace.ui.message_rows import ROW_LIMIT, shown_text
     add_transcript(env, "C:\\G\\Repo", "cli-a", [
         user_text("q"), assistant_block(text_block("word " * 15_000 + "end"), "m1")])
     select(frame, "Quiet one")
     frame.on_open_session()
     assert pump(lambda: frame._chat_loaded and frame.chat_list.GetCount() == 2)
-    row, name = frame.chat_list.GetString(1), frame._message_item_text(1)
-    assert len(row) <= ROW_LIMIT and row.endswith("word…") and name.endswith("word end.")
-    assert name.startswith(row[:-1])
+    row, name = frame.chat_list.GetString(1), row_name(frame, 1)
+    assert len(row) <= ROW_LIMIT and row.endswith("word…") and name == row
     # As Windows counts them: an emoji is two.
     emoji = shown_text("\U0001F600" * 40_000)
     assert len(emoji.encode("utf-16-le")) // 2 <= ROW_LIMIT and emoji.endswith("\U0001F600…")
@@ -6546,12 +6715,12 @@ def test_a_tool_rows_command_is_exactly_as_it_was_run(frame, env):
     frame._set_activity(True)
     rows = list(frame.chat_list.GetStrings())
     assert rows[1:] == ["Tool: Bash: pytest -q *.py", "Claude: Passed."]
-    assert frame._message_item_text(1) == rows[1]
+    assert row_name(frame, 1) == rows[1]
 
 
 def test_code_blocks_are_described_listed_and_copied(frame, env, monkeypatch):
     _load_code(frame, env)
-    assert frame._message_item_text(1) == ("Claude: Two ways. Code block, Python, 1 line. or. "
+    assert row_name(frame, 1) == ("Claude: Two ways. Code block, Python, 1 line. or. "
                                            "Code block, Bash, 2 lines. Done.")
     frame.chat_list.SetSelection(1)
     frame.copy_last_code_block()  # Ctrl+Shift+C: the last block
@@ -8307,15 +8476,13 @@ def test_voiceover_gets_the_messages_lists_state_as_its_help_not_its_name(frame)
     """#870: the list's name is its label; the chat's state is its help,
     which VoiceOver reads after the name, and goes when there's none."""
     from thechatplace.ui import mac_a11y
-    from thechatplace.ui.a11y import set_accessible_name, set_list_state
-    set_accessible_name(frame.chat_list, "Messages in Hub probe")
-    set_list_state(frame.chat_list, "working, on Opus")
+    frame._set_messages_label("Messages in Hub probe", "working, on Opus")
     assert mac_a11y.get_label(frame.chat_list) == "Messages in Hub probe"
     assert _platform_description(frame, frame.chat_list) == "working, on Opus"
-    set_list_state(frame.chat_list, "idle, on Opus")
+    frame._set_messages_label("Messages in Hub probe", "idle, on Opus")
     assert _platform_description(frame, frame.chat_list) == "idle, on Opus"
     assert mac_a11y.get_label(frame.chat_list) == "Messages in Hub probe"
-    set_list_state(frame.chat_list, "")
+    frame._set_messages_label("Messages in Hub probe")
     assert _platform_description(frame, frame.chat_list) == ""
 
 
@@ -8778,8 +8945,9 @@ def test_a_right_click_means_the_row_under_the_mouse(frame, env, monkeypatch):
 def test_a_right_click_in_the_messages_means_the_message_under_the_mouse(frame, monkeypatch):
     # The messages list didn't select the row right-clicked either, so the
     # menu acted on the highlighted message, not the one clicked.
-    frame.chat_list.Set(["first", "second", "third"])
-    frame.chat_list.SetSelection(0)
+    from thechatplace.list_model import Row
+    frame.chat_rows.update([Row(text, text) for text in ("first", "second", "third")])
+    assert frame.chat_list.GetSelection() == 0
     monkeypatch.setattr(frame.chat_list, "HitTest", lambda point: 2)
     focus = {"on": frame.reply_text}
     monkeypatch.setattr(frame.chat_list, "SetFocus", lambda: focus.update(on=frame.chat_list))
@@ -12312,7 +12480,7 @@ def test_a_lost_timer_is_kept_after_its_reply_in_the_messages_list(frame, env, f
     reply = next(m for m in frame._chat_messages if m.key == "m1")
     assert reply.whole == f"I'll check again at 2:00 PM.\n\n{kept}"
     frame.speech.full_messages_in_list = True
-    assert frame._message_item_text(frame._chat_keys.index("m1")) == row
+    assert row_name(frame, frame._chat_keys.index("m1")) == row
     # Kept in The Chat Place's own store, so it's there after a restart.
     again = OwnSessionStore(env["tmp"] / "own.json")
     again.load()
@@ -14875,7 +15043,14 @@ def test_opening_chat_selects_latest_reply_before_permission_notices(frame, monk
                ChatMessage(QUEUED, 'Queued prompt', key='queued:prompt')]
     frame._chat_messages = visible[:1]
     monkeypatch.setattr(frame, '_visible_messages', lambda: visible)
-    frame._rebuild_chat_list(focus_newest=old_key is None, keep_key=old_key)
+    if old_key is not None:  # you're on one that isn't there now
+        was = ChatMessage(ASSISTANT, 'Gone', key=old_key)
+        frame._chat_messages = [was]
+        monkeypatch.setattr(frame, '_visible_messages', lambda: [was])
+        frame._rebuild_chat_list(focus_newest=True)
+        frame._chat_messages = visible[:1]
+        monkeypatch.setattr(frame, '_visible_messages', lambda: visible)
+    frame._rebuild_chat_list(focus_newest=old_key is None)
     assert frame._chat_keys[frame.chat_list.GetSelection()] == 'reply'
 
 
@@ -19323,7 +19498,7 @@ def test_the_messages_lists_name_is_only_its_label_and_its_state_is_its_descript
     description, changed whenever it changes, in the list or out of it, and
     the name is made again only for another chat or a new title."""
     import dataclasses
-    from thechatplace.ui import main_frame
+    from thechatplace.ui import a11y
     settle(frame)
     owned = next(info for info in frame._snapshot.sessions if info.is_own)
     frame._open = dataclasses.replace(owned, state="idle", detail="")
@@ -19333,8 +19508,8 @@ def test_the_messages_lists_name_is_only_its_label_and_its_state_is_its_descript
     assert frame.messages_label.GetLabelText() == f"{name}:"
     assert messages_state(frame).startswith("idle")
     named = []
-    real = main_frame.set_accessible_name
-    monkeypatch.setattr(main_frame, "set_accessible_name",
+    real = a11y.set_accessible_name
+    monkeypatch.setattr(a11y, "set_accessible_name",
                         lambda control, label, *a, **k: (named.append(label),
                                                          real(control, label, *a, **k)))
     labelled = []
@@ -19733,7 +19908,7 @@ def test_a_steered_message_is_a_row_until_the_chat_has_it(frame, env, fake_runne
     # Read with its new status, not the old one (the spoken name is cached).
     row = frame.chat_list.GetCount() - 1
     if frame.speech.full_messages_in_list:
-        assert frame._message_item_text(row).startswith("Steering, taken in by Claude:")
+        assert row_name(frame, row).startswith("Steering, taken in by Claude:")
     # The transcript now has it: the row goes, so it isn't there twice.
     frame._chat_loaded = True
     frame._chat_messages = frame._chat_messages + [ChatMessage(USER, "Also update the README")]
@@ -21868,10 +22043,10 @@ def test_message_list_columns_take_who_off_every_row(frame, env, monkeypatch):
     assert pump(lambda: frame._chat_loaded and frame.chat_list.GetCount() == 2)
     frame.chat_list.SetSelection(1)
     # The row you're on is written at once, not held as a growing reply's is.
-    monkeypatch.setattr(frame.chat_list, "HasFocus", lambda: True)
+    in_messages(frame, monkeypatch)
     seen = {}
     _choose_message_columns(frame, monkeypatch, ["message"], seen)
-    assert frame._message_rows.held is None
+    assert frame.chat_rows.held is None
     assert seen["title"] == "Message List Columns"
     assert seen["shown"] == ["Who (you, the AI, a tool)", "Message",
                              "Cost (what a reply on API credits cost)"]
@@ -21879,7 +22054,7 @@ def test_message_list_columns_take_who_off_every_row(frame, env, monkeypatch):
     assert seen["preview"] == "Claude: All 12 passed."  # the selected message, as it reads now
     assert [frame.chat_list.GetString(i) for i in range(2)] == [
         "How did it go?", "All 12 passed."]
-    assert frame._message_item_text(1) == "All 12 passed."
+    assert row_name(frame, 1) == "All 12 passed."
     assert frame.chat_list.GetSelection() == 1
     assert frame.speech.message_fields == ["message"]
     saved = json.loads((env["tmp"] / "speech.json").read_text(encoding="utf-8"))

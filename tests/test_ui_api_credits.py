@@ -1315,7 +1315,7 @@ def test_each_reply_ends_with_its_cost_even_when_it_isnt_said(frame, env, monkey
     # list (the default), ends with it too.
     frame.speech.full_messages_in_list = True
     row = frame._chat_keys.index("m1")
-    assert frame._message_item_text(row) == "Claude: Hi. Cost: 19 cents"
+    assert frame.chat_rows.rows[row].text == "Claude: Hi. Cost: 19 cents"
     # Copy Message leaves the cost line out: a copied reply goes elsewhere.
     copied = []
     monkeypatch.setattr(frame, "_copy_text", lambda text: copied.append(text) or True)

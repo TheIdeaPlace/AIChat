@@ -1,5 +1,7 @@
 """A messages list's rows (#799), the main window's and a subagent's
-conversation's alike: what each says, and when the one you're on is rewritten.
+conversation's alike: what each says (``MessageWords``), and in a subagent's
+conversation when the one you're on is rewritten (``MessageRows``). The main
+window's list leaves that to the one list control (``list_control``, #876).
 
 A row had two texts: the raw first line on screen ("Claude: ## Results") and,
 as its accessible name, the whole message in words. A screen reader that reads
@@ -92,30 +94,15 @@ def shown_text(text: str) -> str:
     return (cut[:space] if space > ROW_LIMIT // 4 else cut).rstrip(" ,.;:-") + "…"
 
 
-class MessageRows:
-    """``whole()`` is Settings' "read the whole message" as it is now.
-    ``write()`` brings the list up to date; it's called when the held row can
-    be written, and never once the list has gone."""
+class MessageWords:
+    """What each message's row says. ``whole()`` is Settings' "read the whole
+    message" as it is now; ``fields()`` View, Message List Columns' parts."""
 
-    def __init__(self, listbox: wx.ListBox, whole: Callable[[], bool],
-                 write: Callable[[], None],
-                 fields: Callable[[], Sequence[str]] = lambda: DEFAULT_MESSAGE_FIELDS,
-                 writing: Callable[[], bool] = lambda: True):
-        self._list = listbox
+    def __init__(self, whole: Callable[[], bool],
+                 fields: Callable[[], Sequence[str]] = lambda: DEFAULT_MESSAGE_FIELDS):
         self._whole = whole
-        self._write = write
-        #: Whether the chat is still writing its reply (#851). The row you're
-        #: on is held only while it is: once the turn ends nothing more comes,
-        #: so the row is written as it finished, once, as a native list's
-        #: row says its new text, and say-line reads the finished reply.
-        self._writing = writing
         #: View, Message List Columns as it is now: which parts a row reads.
         self._fields = fields
-        #: Each row's raw first line when the list was last filled. By row,
-        #: as two messages can share a key (text either side of a tool call).
-        self._basis: List[str] = []
-        #: The row waiting to be written, if one is.
-        self.held: Optional[int] = None
         #: Every message's words, so a long chat isn't worked out again with
         #: every piece of a reply. Only the window's thread touches it: a
         #: read fills a dict of its own (``prepare_words``), then added here.
@@ -125,8 +112,6 @@ class MessageRows:
         #: "3:42 PM" gains its day at midnight.
         self._times: Dict[str, str] = {}
         self._times_day = None
-        listbox.Bind(wx.EVT_LISTBOX, self._moved)
-        listbox.Bind(wx.EVT_KILL_FOCUS, self._moved)
 
     # -- what a row says -----------------------------------------------------
 
@@ -179,6 +164,36 @@ class MessageRows:
                 self.known[key] = before[key]
         return [self.row(message) for message in shown]
 
+    def clear(self) -> None:
+        """Another chat's messages next: nothing worked out is for them."""
+        self.known = {}
+
+
+class MessageRows(MessageWords):
+    """A list of them, kept up to date. ``write()`` brings the list up to
+    date; it's called when the held row can be written, and never once the
+    list has gone."""
+
+    def __init__(self, listbox: wx.ListBox, whole: Callable[[], bool],
+                 write: Callable[[], None],
+                 fields: Callable[[], Sequence[str]] = lambda: DEFAULT_MESSAGE_FIELDS,
+                 writing: Callable[[], bool] = lambda: True):
+        super().__init__(whole, fields)
+        self._list = listbox
+        self._write = write
+        #: Whether the chat is still writing its reply (#851). The row you're
+        #: on is held only while it is: once the turn ends nothing more comes,
+        #: so the row is written as it finished, once, as a native list's
+        #: row says its new text, and say-line reads the finished reply.
+        self._writing = writing
+        #: Each row's raw first line when the list was last filled. By row,
+        #: as two messages can share a key (text either side of a tool call).
+        self._basis: List[str] = []
+        #: The row waiting to be written, if one is.
+        self.held: Optional[int] = None
+        listbox.Bind(wx.EVT_LISTBOX, self._moved)
+        listbox.Bind(wx.EVT_KILL_FOCUS, self._moved)
+
     # -- keeping them up to date ---------------------------------------------
 
     def update(self, messages: Sequence[ChatMessage], lines: Sequence[str],
@@ -206,7 +221,8 @@ class MessageRows:
 
     def clear(self) -> None:
         """The list shows no messages now: another chat is loading, say."""
-        self._basis, self.held, self.known = [], None, {}
+        super().clear()
+        self._basis, self.held = [], None
 
     def settle(self) -> None:
         """Write the held row if you've left it, or once its chat has
