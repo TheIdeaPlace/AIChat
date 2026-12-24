@@ -128,7 +128,7 @@ def test_alt_l_m_and_y_move_the_focus_from_everywhere_in_an_own_chat(frame, env,
             seen.clear()
             env["feedback"].clear()
             assert alt(frame, monkeypatch, place, letter), (place, letter)
-            if place is target and letter == "l":
+            if place is target and letter in "lm":
                 # Already there: nothing is moved, so nothing's read again.
                 assert ("focus", target) not in seen, (place, letter, seen)
             else:
@@ -237,7 +237,7 @@ def test_in_express_alt_m_is_its_list_and_alt_y_says_where_to_reply(frame, env, 
     frame.on_open_session()
     assert frame._express_open and frame._open is None
     seen.clear()
-    assert alt(frame, monkeypatch, frame.chat_list, "m")
+    assert alt(frame, monkeypatch, frame.session_list, "m")
     assert ("focus", frame.chat_list) in seen
     env["feedback"].clear()
     assert alt(frame, monkeypatch, frame.chat_list, "y")

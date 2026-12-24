@@ -7,7 +7,8 @@ import pytest
 
 wx = pytest.importorskip("wx")
 
-from test_ui_hidden import env, fake_runner, frame, select, settle, tab_order  # noqa: F401,E402
+from test_ui_hidden import (_moved, env, fake_runner, frame, holds_rows,  # noqa: F401,E402
+                            select, settle, tab_order)
 from fake_env import add_transcript, pump, status_field  # noqa: E402
 from records import assistant_block, text_block, user_text  # noqa: E402
 from thechatplace import express as express_text  # noqa: E402
@@ -81,6 +82,8 @@ def test_off_by_default(frame):
 
 @pytest.mark.parametrize("move", [False, True])
 def test_express_menu_hides_only_its_original_chat(frame, env, focus, move, monkeypatch):
+    """The chat the menu opened on, though you're on another by the time its
+    command runs (#826)."""
     replies(env)
     turn_on(frame)
     open_express(frame)
@@ -107,8 +110,8 @@ def test_express_menu_hides_only_its_original_chat(frame, env, focus, move, monk
     monkeypatch.setattr(frame.chat_list, "GetPopupMenuSelectionFromUser", choose)
     monkeypatch.setattr(frame.chat_list, "PopupMenu", lambda *args: pytest.fail("bound popup"))
     frame._on_message_menu()
-    assert (key in frame.hidden) == (not move)
-    assert called == ([] if move else [0])
+    assert key in frame.hidden and len(frame.hidden.keys()) == 1
+    assert called == [0]
 
 
 @pytest.mark.parametrize("index", [0, 1, 2])
@@ -379,7 +382,8 @@ def test_a_resort_sets_every_row_then_selects_yours_once(frame, env, monkeypatch
     frame.on_sort_express("oldest")
     assert frame._express_keys != before and set(frame._express_keys) == set(before)
     mine = frame._express_keys.index(quiet)
-    assert calls == ["Set", "SetSelection"]
+    # On Linux GTK's cursor, put on it, selects it.
+    assert calls == ["Set", "SetSelection"][:1 if wx.Platform == "__WXGTK__" else 2]
     assert listbox.GetSelection() == mine
     assert list_box_caret(listbox.GetHandle()) in (None, mine)
 
@@ -414,7 +418,8 @@ def _set_chat(frame, title, **changes):
     return sessions[i]
 
 
-def test_the_row_you_are_on_holds_while_its_chat_works(frame, env):
+@holds_rows
+def test_the_row_you_are_on_holds_while_its_chat_works(frame, env, focus):
     """While its chat works, the row you're on isn't rewritten for each new
     line (it would be read again at every step); it is when its status
     changes, and as soon as you leave it. Other rows change at once."""
@@ -436,13 +441,13 @@ def test_the_row_you_are_on_holds_while_its_chat_works(frame, env):
     # Leaving it writes it as it is now.
     away = (on + 1) % frame.chat_list.GetCount()
     frame.chat_list.SetSelection(away)
-    frame._express_on_select(wx.CommandEvent(wx.wxEVT_LISTBOX, frame.chat_list.GetId()))
+    _moved(frame.chat_list)
     # Once the list has finished moving (wx.CallAfter).
     assert pump(lambda: "Step two" in frame.chat_list.GetString(on))
     assert frame.chat_list.GetSelection() == away
     # Back on it, a status change writes it at once.
     frame.chat_list.SetSelection(on)
-    frame._express_on_select(wx.CommandEvent(wx.wxEVT_LISTBOX, frame.chat_list.GetId()))
+    _moved(frame.chat_list)
     settle(frame)
     _set_chat(frame, "Quiet one", state=IDLE, last_message="Claude: All done")
     frame._express_fill(frozen=True)
@@ -515,31 +520,30 @@ def test_tab_goes_from_the_list_to_the_note_then_on(frame, env):
                                 frame.activity_check, frame.new_btn, frame.refresh_btn]
 
 
+@holds_rows
 def test_a_held_message_row_never_reaches_express(frame, env, monkeypatch):
     """#799: the list is shared. A chat's message row held while its reply
     grows is forgotten as Express opens, with the write still owed for it, and
-    Express's rows are written by Express alone, never held by MessageRows."""
+    Express's rows are written by Express alone, never from the chat's words."""
     from test_ui_hidden import _held_row
     replies(env)  # so Express has chats to list
     turn_on(frame)
     _held_row(frame, env, monkeypatch)
-    frame._message_rows._moved(wx.CommandEvent())  # its write is on its way
+    _moved(frame.chat_list)  # its write is on its way
     open_express(frame)
     rows = list(frame.chat_list.GetStrings())
-    assert frame._message_rows.held is None and frame._open is None
+    assert frame.chat_rows.held is None and frame._open is None
     assert not any("And more." in row and row.startswith("Claude:") for row in rows)
     used = []
-    for name in ("update", "filled", "lines", "row"):
+    for name in ("lines", "row"):
         monkeypatch.setattr(frame._message_rows, name, lambda *a, _name=name, **k: used.append(_name))
     wx.Yield()
-    frame._message_rows.settle()
+    frame._write_finished_row()
     frame._express_fill()
     frame._rebuild_chat_list()  # a turn's event for a chat that isn't loaded
-    event = wx.CommandEvent(wx.wxEVT_LISTBOX, frame.chat_list.GetId())
-    event.SetEventObject(frame.chat_list)
-    frame.chat_list.GetEventHandler().ProcessEvent(event)
+    _moved(frame.chat_list)
     wx.Yield()
-    assert used == [] and frame._message_rows.held is None
+    assert used == [] and frame.chat_rows.held is None
     assert frame.chat_list.GetCount() == len(rows) == len(frame._express_keys) == 3
 
 
@@ -738,7 +742,7 @@ def test_a_rows_text_is_as_much_of_the_reply_as_a_screen_reader_reads(frame, env
     open_express(frame)
     index = row_of(frame, "Hub probe")
     assert long[:900] in frame.chat_list.GetString(index)
-    assert frame._message_item_text(index) is None  # the row's own text
+    assert frame.chat_rows.rows[index].text == frame.chat_list.GetString(index)
     # Settings reading first lines only: every row cut short at once, the one
     # you're on too, which would otherwise be held as it was.
     import copy
@@ -897,6 +901,8 @@ def focus(frame, monkeypatch):
     for name in ("session_list", "chat_list", "express_note"):
         monkeypatch.setattr(getattr(frame, name), "SetFocus", lambda n=name: give(n))
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: state["window"]))
+    # Your window, though it's never shown: the list control asks.
+    monkeypatch.setattr(frame, "IsActive", lambda: True)
     return state
 
 
@@ -1050,9 +1056,10 @@ def test_express_columns_rewrites_the_row_you_are_on_once(frame, env, monkeypatc
     assert "activity" in old and fields != old
     focus["window"] = getattr(frame, where)
     written = []
-    write = frame._express_set_row
-    monkeypatch.setattr(frame, "_express_set_row",
-                        lambda i, line: (written.append((i, focus["window"])), write(i, line)))
+    backing = frame.chat_rows._backing
+    write = backing._set_row_text
+    monkeypatch.setattr(backing, "_set_row_text", lambda i, *args, **kwargs: (
+        written.append((i, focus["window"])), write(i, *args, **kwargs)))
     columns_dialog(frame, monkeypatch, focus, answer, fields)
     frame.on_session_columns()
     mine = [window for i, window in written if i == row]
@@ -1065,13 +1072,15 @@ def test_express_columns_rewrites_the_row_you_are_on_once(frame, env, monkeypatc
         assert after.startswith("active just now") if change == "first" else "active" not in after
     assert focus["window"] is getattr(frame, where) and focus["set"] == [where]
     assert frame.chat_list.GetSelection() == row
-    # An hour on: the other rows' ages change, the row you're on isn't rewritten.
+    # An hour on: the rows' ages change, and the one you're on is held while
+    # you're in the list, where writing it would have it read again.
     written.clear()
     now = express_ui.time.time() + 3600
     monkeypatch.setattr(express_ui, "time", SimpleNamespace(time=lambda: now))
     frame._express_fill(frozen=True)
-    assert row not in [i for i, _window in written]
-    assert frame.chat_list.GetString(row) == after
+    if where == "chat_list" and wx.Platform == "__WXMSW__":
+        assert row not in [i for i, _window in written]
+        assert frame.chat_list.GetString(row) == after
     assert bool(written) == ("activity" in frame.speech.express_fields)
 
 
@@ -1386,7 +1395,7 @@ def test_an_answered_chat_goes_once_you_move_to_another_row(frame, env, focus):
     key, other = answered_in_needs_you(frame, env)
     frame._express_fill()
     frame.chat_list.SetSelection(frame._express_keys.index(other))
-    frame._express_on_select(wx.CommandEvent(wx.wxEVT_LISTBOX, frame.chat_list.GetId()))
+    _moved(frame.chat_list)
     frame._express_fill()
     assert frame._express_keys == [other] and still_on(frame, other)
 
@@ -1585,12 +1594,13 @@ def test_rows_half_written_act_on_no_chat_until_the_next_refresh(frame, env, mon
     frame.hidden.hide(frame._express_keys[0] if frame._express_rows[
         frame._express_keys[0]].title != "Blocked one" else frame._express_keys[1])
 
-    real = express_ui.delete_rows
+    backing = frame.chat_rows._backing
+    real = backing._delete
 
-    def breaks(listbox, rows):
-        listbox.Delete(0)
+    def breaks(rows):
+        frame.chat_list.Delete(0)
         raise RuntimeError("half written")
-    monkeypatch.setattr(express_ui, "delete_rows", breaks)
+    monkeypatch.setattr(backing, "_delete", breaks)
     with pytest.raises(RuntimeError, match="half written"):
         frame._express_fill()
     assert frame._express_selected() is None
@@ -1598,7 +1608,7 @@ def test_rows_half_written_act_on_no_chat_until_the_next_refresh(frame, env, mon
     frame.express_open_chat()
     frame.express_reply()
     assert env["feedback"] == ["No chat selected."] * 2 and frame._express_open
-    monkeypatch.setattr(express_ui, "delete_rows", real)  # not undo(): env's go with it
+    monkeypatch.setattr(backing, "_delete", real)  # not undo(): env's go with it
     frame._express_fill()
     assert len(frame._express_keys) == frame.chat_list.GetCount() == 2
     for row, key in enumerate(frame._express_keys):
