@@ -787,22 +787,6 @@ def test_a_busy_list_is_loading_until_its_rows_are_in(make, monkeypatch, filled)
 
 
 @msaa
-@pytest.mark.parametrize("read", [True, False])
-def test_a_busy_text_nothing_read_is_told_to_the_owner(make, read):
-    """JAWS says "0 items" as you come into a loading list, not why."""
-    told = []
-    lst = make(on_unheard=lambda: told.append(True))
-    lst.set_busy("Reading…")
-    lst.window.SetFocus()
-    pump(0.05)
-    if read:
-        lst._backing.acc.GetDescription(1)  # as NVDA does as it reads the row
-    pump(1.2)
-    assert told == ([] if read else [True])
-    assert lst.arrival.heard is read
-
-
-@msaa
 def test_a_gone_list_answers_without_asking_its_window(make):
     """A screen reader can hold a row after the dialog closed: it answers as
     gone, and nothing raises."""
@@ -921,11 +905,11 @@ def make_with_button(app):
     """A list with a button before it, to arrive from (``focus_on``)."""
     made = []
 
-    def build(policy=None):
+    def build(policy=None, **kwargs):
         frame = wx.Frame(None, size=(400, 300))
         panel = wx.Panel(frame)
         button = wx.Button(panel, label="Elsewhere")
-        lst = AccessibleList(panel, ListState("Chats"), policy or Policy())
+        lst = AccessibleList(panel, ListState("Chats"), policy or Policy(), **kwargs)
         sizer = wx.BoxSizer(wx.VERTICAL)
         sizer.Add(button, 0)
         sizer.Add(lst.window, 1, wx.EXPAND)
@@ -1909,3 +1893,23 @@ def test_a_state_that_changes_often_waits_for_you_to_leave_on_linux(make):
     event.SetEventObject(lst.window)
     lst.window.GetEventHandler().ProcessEvent(event)
     assert gtk_a11y.get_description(lst.window) == "working"
+
+
+@msaa
+@pytest.mark.parametrize("read", [True, False])
+def test_a_busy_text_nothing_read_is_told_to_the_owner(make_with_button, read):
+    """JAWS says "0 items" as you come into a loading list, not why."""
+    told = []
+    lst, button = make_with_button(on_unheard=lambda: told.append(True))
+    button.SetFocus()
+    pump(0.1)
+    if not (button.HasFocus() and button.GetTopLevelParent().IsActive()):
+        pytest.skip("the window couldn't take the focus here")
+    lst.set_busy("Reading…")
+    lst.window.SetFocus()
+    pump(0.05)
+    if read:
+        lst._backing.acc.GetDescription(1)  # as NVDA does as it reads the row
+    pump(1.2)
+    assert told == ([] if read else [True])
+    assert lst.arrival.heard is read
