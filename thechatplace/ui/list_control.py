@@ -87,8 +87,8 @@ class Policy:
       stays behind, and only selecting your row again brings it along.
     - ``menus``: the list has menus (the menu bar's or its own context menu)
       whose commands act on its row: watch them, so ``command_key`` gives the
-      chat you were on as the menu started (#826) and a held row is written
-      once a real menu is over. Off for a dialog's list with no menus.
+      chat you were on as the menu started (#826), and nothing in the list
+      changes under an open menu. Off for a dialog's list with no menus.
     - ``steady_description``: the description changes often while you're in
       the list (a chat's state: working, done). On Linux ATK tells Orca of
       every new description, which it may say for the control you're on, so
@@ -633,8 +633,7 @@ class AccessibleList:
         if self.target.active and not self._menu_is_open():
             # Moved by the menu's command, or since: what you do next is about
             # this row (a Mac's capture outlasts its menu, #954).
-            if self.target.finish() and self.held is not None:
-                self.write_held()
+            self.target.finish()
 
     def remove(self, key: Hashable, focus: bool = False) -> None:
         """Row ``key`` out now, not at the next ``update``: you stay on your
@@ -872,12 +871,12 @@ class AccessibleList:
             self.update(*posted)
 
     def write_held(self) -> None:
-        """Write the held row's text now, though you're on it: a menu or dialog
-        over the list is done, and a screen reader reads your row as it comes
-        back, from the list box's own text (JAWS read the old text, bld01). By
-        key, at the row's place now. Nothing if nothing is held."""
+        """Write the held row's text now, though you're on it: a dialog over the
+        list is done, and a screen reader reads your row as it comes back,
+        from the list box's own text (JAWS read the old text, bld01). By key,
+        at the row's place now. Nothing if nothing is held."""
         if self.held is None or not self._live() or self._holding():
-            return  # held for a menu: written with the rest (_after_menu)
+            return  # a menu is open, or just over: nothing changes yet
         self._apply(self._wanted, Landing(), frozenset(), write=True)
 
     def _apply(self, rows: List[Row], landing: Landing, announce: frozenset,
@@ -989,19 +988,26 @@ class AccessibleList:
 
     def _menu_done(self) -> None:
         """A menu has closed, or is just closing: what waited for it is
-        written, the row you're on too, held or not, so your row is reported
-        once, as it is now. Nothing if nothing waited."""
+        written. If that moves you, or the rows above yours, your row is
+        reported once, so its new text goes with it, held or not. If not, a
+        change to your row that isn't to be heard stays held as it always is:
+        a screen reader has just read your row as the menu ended, and Windows
+        can't write it without reporting it, so it was read twice. Nothing if
+        nothing waited."""
         waiting, self._under_menu = self._under_menu, None
         switch, self._switch_due = self._switch_due, None
         if not self._live():
             return
         if switch is not None:
             self._switch_now(switch)
-        if waiting is None and self.held is None:
+        if waiting is None:
             return
-        rows, landing, announce, fresh = waiting or (self._wanted, Landing(), frozenset(), False)
-        self.target.wrote()
-        self._apply(rows, landing, announce, fresh=fresh, write=True)
+        rows, landing, announce, fresh = waiting
+        index = self._backing.focus_index()
+        stays = (landing.how == KEEP and not fresh and index is not None
+                 and [r.key for r in rows[:index + 1]]
+                 == [r.key for r in self._backing.rows[:index + 1]])
+        self._apply(rows, landing, announce, fresh=fresh, write=not stays)
         self._report_empty_due()
 
     def _after_menu_soon(self) -> None:
@@ -1034,10 +1040,10 @@ class AccessibleList:
         """A moment after a menu ended (#954). From the menu's start until
         now the list box hasn't changed at all: as the menu ends, a screen
         reader reads the row it held before it, by its number, which a
-        change would have given to another row. Now it's written once, what
-        waited for the menu and a held row with it, and if your row's number
-        is still not the one last reported (rows went from above it, which
-        reports nothing), focus is reported on it where it is."""
+        change would have given to another row. Now what waited for the menu
+        is written once, and if your row's number is still not the one last
+        reported (rows went from above it, which reports nothing), focus is
+        reported on it where it is."""
         self._place_due = None
         if not self._live() or self._menu_is_open():
             return
@@ -1099,11 +1105,7 @@ class AccessibleList:
             self.target.real = True
         if self._waiting() and not self._holding():
             self._menu_done()
-        write = self.target.tick(menu_mode, self._ready())
-        if write and self.held is not None and self._place_due is None:
-            # A real menu is over with no update since: the row you're on is
-            # written now (bld01's acceptance proposal 1).
-            self._apply(self._wanted, Landing(), frozenset(), write=True)
+        self.target.tick(menu_mode, self._ready())
         if not self.target.active and not self._waiting() and self._timer is not None:
             self._timer.Stop()
 

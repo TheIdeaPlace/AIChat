@@ -22,9 +22,15 @@ def linux():
     return CommandTarget(watch_wx=True, clock=clock), clock
 
 
+def over(t, *tick, **ready):
+    """Is the capture over once the list's timer has ticked?"""
+    t.tick(*tick, **ready)
+    return not t.active
+
+
 def test_nothing_captured_ends_nothing():
     t = windows()
-    assert not t.active and t.tick(False, True) is None
+    assert not t.active and over(t, False, True)
 
 
 def test_menu_bar_drop_down_command_then_the_tick():
@@ -33,10 +39,10 @@ def test_menu_bar_drop_down_command_then_the_tick():
     t.menu_mode_started("c", menu_mode_on=True)
     t.wx_menu_opened("d", menu_mode_on=True)   # rows moved; the drop-down keeps "c"
     assert t.key == "c"
-    assert t.tick(True, True) is None          # still in the menus
+    assert not over(t, True, True)  # still in the menus
     t.wx_menu_closed()
     assert t.key == "c"
-    assert t.tick(False, True) is True and not t.active
+    assert over(t, False, True)
 
 
 def test_a_late_menu_start_event_keeps_the_first_capture():
@@ -50,7 +56,7 @@ def test_a_shortcut_key_alone_is_not_a_real_menu():
     t = windows()
     t.wx_menu_opened("c", menu_mode_on=False)
     assert t.active and not t.real
-    assert t.tick(False, True) is False        # ended; no held row to write
+    assert over(t, False, True)  # ended
     t.wx_menu_closed()                         # its late close: nothing left
 
 
@@ -59,10 +65,10 @@ def test_a_dialog_the_command_opens_keeps_the_capture():
     the command still acts on yours (bld04's review, finding 3)."""
     t = windows()
     t.wx_menu_opened("c", menu_mode_on=False)  # Ctrl+Delete, say
-    assert t.tick(False, ready=False) is None  # the dialog is up
-    assert t.tick(False, ready=False) is None
+    assert not over(t, False, ready=False)  # the dialog is up
+    assert not over(t, False, ready=False)
     assert t.key == "c"
-    assert t.tick(False, ready=True) is False  # the command has returned
+    assert over(t, False, ready=True)  # the command has returned
 
 
 def test_a_capture_that_outlives_its_menu_is_replaced_by_the_next():
@@ -71,7 +77,7 @@ def test_a_capture_that_outlives_its_menu_is_replaced_by_the_next():
     tick after the command ends the capture, and the next menu captures afresh."""
     t = windows()
     t.wx_menu_opened("a", menu_mode_on=False)
-    assert t.tick(False, True) is False
+    assert over(t, False, True)
     t.menu_mode_started("b", menu_mode_on=True)
     assert t.key == "b"
 
@@ -79,7 +85,7 @@ def test_a_capture_that_outlives_its_menu_is_replaced_by_the_next():
 def test_where_wx_menus_are_counted_arrowing_ends_a_stale_capture():
     t, _ = linux()
     t.wx_menu_opened("a", menu_mode_on=False)   # its close never comes
-    assert t.tick(False, True) is None
+    assert not over(t, False, True)
     t.moved_to("b")                              # you arrowed: no menu is open
     t.wx_menu_opened("b", menu_mode_on=False)
     assert t.key == "b"
@@ -99,17 +105,9 @@ def test_a_context_menu():
     t.popup(True, "c", menu_mode_on=False)
     t.menu_mode_started("d", menu_mode_on=True)   # its menu mode
     assert t.key == "c" and t.real
-    assert t.tick(False, True) is None             # PopupMenu hasn't returned
-    t.wrote()                                      # with what waited for it
+    assert not over(t, False, True)  # PopupMenu hasn't returned
     t.popup(False)
-    assert t.tick(False, True) is False            # written already
-
-
-def test_the_held_row_is_written_once_after_a_real_menu():
-    t = windows()
-    t.menu_mode_started("c", menu_mode_on=True)
-    t.wrote()
-    assert t.tick(False, True) is False
+    assert over(t, False, True)
 
 
 def test_a_menu_starting_after_the_last_ended_captures_afresh():
@@ -126,47 +124,37 @@ def test_a_menu_starting_after_the_last_ended_captures_afresh():
 def test_wx_menus_keep_it_where_menu_mode_cant_be_read():
     t, clock = linux()
     t.wx_menu_opened("c", menu_mode_on=False)
-    assert t.tick(False, True) is None             # the menu is open
+    assert not over(t, False, True)  # the menu is open
     t.wx_menu_opened("d", menu_mode_on=False)      # a submenu
     t.wx_menu_closed()
-    assert t.tick(False, True) is None and t.key == "c"
+    assert not over(t, False, True) and t.key == "c"
     t.wx_menu_closed()
-    assert t.tick(False, True) is False
+    assert over(t, False, True)
 
 
 def test_the_failsafe_for_a_close_that_never_came():
     t, clock = linux()
     t.wx_menu_opened("c", menu_mode_on=False)
     clock.now += WX_MENU_MAX_S - 1
-    assert t.tick(False, True) is None
+    assert not over(t, False, True)
     clock.now += 2
-    assert t.tick(False, True) is False and not t.active
-
-
-def test_an_owed_write_carries_into_the_next_capture():
-    """A real menu, Escape, then a shortcut key before the tick: the held row
-    still gets written (the review of 542b00be, finding 2)."""
-    t = windows()
-    t.menu_mode_started("c", menu_mode_on=True)
-    t.menu_mode_ended()
-    t.wx_menu_opened("c", menu_mode_on=False)
-    assert t.tick(False, True) is True
+    assert over(t, False, True)
 
 
 def test_menu_mode_of_another_window_doesnt_make_a_shortcut_real():
     t = windows()
     t.wx_menu_opened("c", menu_mode_on=False)
-    assert t.tick(True, True) is None      # some menu of the thread's is up
-    assert t.tick(False, True) is False    # nothing owed
+    assert not over(t, True, True)  # some menu of the thread's is up
+    assert over(t, False, True)
 
 
-def test_a_carried_write_doesnt_let_a_shortcut_capture_host_a_drop_down():
+def test_a_shortcut_capture_after_a_menu_hosts_no_drop_down():
     """Real menu, Escape, a shortcut key, then Alt+F, all before a tick: Alt+F
-    captures afresh, and the write is still made once."""
+    captures afresh."""
     t = windows()
     t.menu_mode_started("a", menu_mode_on=True)
     t.menu_mode_ended()
-    t.wx_menu_opened("a", menu_mode_on=False)    # the shortcut key: owes the write
+    t.wx_menu_opened("a", menu_mode_on=False)    # the shortcut key
     t.wx_menu_opened("x", menu_mode_on=True)     # Alt+F
     assert t.key == "x"
 
@@ -181,24 +169,24 @@ def test_a_macs_tick_before_the_menus_command_keeps_the_chat():
     still your chat, until a moment after."""
     t, clock = mac()
     t.wx_menu_opened("c", menu_mode_on=False)
-    assert t.tick(False, True) is None     # said it's opening, not yet tracked
+    assert not over(t, False, True)  # said it's opening, not yet tracked
     clock.now += 0.1
-    assert t.tick(True, True) is None
+    assert not over(t, True, True)
     clock.now += 5                         # open for a while
-    assert t.tick(True, True) is None
+    assert not over(t, True, True)
     clock.now += 0.05
-    assert t.tick(False, True) is None and t.key == "c"   # closed: the command is to come
+    assert not over(t, False, True) and t.key == "c"  # closed: the command is to come
     clock.now += 0.31
-    assert t.tick(False, True) is not None and not t.active
+    assert over(t, False, True)
 
 
 def test_a_macs_next_menu_in_that_moment_captures_afresh():
     t, clock = mac()
     t.wx_menu_opened("c", menu_mode_on=False)
     t.real = True                          # seen open (the list's tick says so)
-    assert t.tick(True, True) is None
+    assert not over(t, True, True)
     clock.now += 0.05
-    assert t.tick(False, True) is None
+    assert not over(t, False, True)
     t.wx_menu_opened("d", menu_mode_on=False)
     assert t.key == "d"
 
@@ -207,10 +195,10 @@ def test_a_macs_dialog_outlasting_that_moment_ends_it_as_it_closes():
     t, clock = mac()
     t.wx_menu_opened("c", menu_mode_on=False)
     clock.now += 10
-    assert t.tick(False, False) is None and t.key == "c"
-    assert t.tick(False, True) is None and t.key == "c"   # its time starts now
+    assert not over(t, False, False) and t.key == "c"
+    assert not over(t, False, True) and t.key == "c"  # its time starts now
     clock.now += 0.31
-    assert t.tick(False, True) is not None and not t.active
+    assert over(t, False, True)
 
 
 @pytest.mark.parametrize("seen_open", [True, False])
@@ -220,10 +208,10 @@ def test_a_macs_stall_longer_than_that_moment_keeps_the_chat(seen_open):
     t, clock = mac()
     t.wx_menu_opened("c", menu_mode_on=False)
     if seen_open:
-        assert t.tick(True, True) is None
+        assert not over(t, True, True)
     clock.now += 2
-    assert t.tick(False, True) is None and t.key == "c"
+    assert not over(t, False, True) and t.key == "c"
     clock.now += 0.29
-    assert t.tick(False, True) is None and t.key == "c"
+    assert not over(t, False, True) and t.key == "c"
     clock.now += 0.02
-    assert t.tick(False, True) is not None and not t.active
+    assert over(t, False, True)

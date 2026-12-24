@@ -518,7 +518,7 @@ first then acted on the neighbour). So the capture is its own small state machin
   also covers a native message box). A dialog the command opens keeps it. Arrowing to another row
   ends it at once (no menu can be open then); the list losing the focus, or being emptied by a
   reload, doesn't. A command reads it as it runs, not from a CallAfter.
-- **A held row** is written once a real menu (menu mode, or a context menu) is over: by the first
+- **A held row** (since changed: it stays held, "While a menu is open") is written once a real menu (menu mode, or a context menu) is over: by the first
   update after it, usually the command's own (a context menu's runs inside PopupMenu, with menu mode
   already off), wherever that update puts the row; or at the capture's end if no update came. Later
   updates hold as usual. A menu shortcut key alone writes nothing.
@@ -793,9 +793,16 @@ takes itself (Enter, Delete) is about the row you're on, whatever is captured (`
 until 80 ms after Windows says it has ended (`MENU_END_REPORT_MS`), the list box doesn't change at all: no
 create, destroy, focus, selection or name events (`_holding`). The newest rows wait (`_under_menu`), with
 any landing and announcement asked for, and the menu's command's own update with them. Then one write sends
-whatever the net change needs (`_after_menu`): what waited, the row you're on with it, held or not, and, if
-your row's number is still not the one last reported (rows went from above it, which reports nothing),
-focus on your row where it is now. The command acts on the chat you opened the menu on (`command_key`).
+whatever the net change needs (`_after_menu`): what waited, and, if your row's number is still not the one
+last reported (rows went from above it, which reports nothing), focus on your row where it is now. The
+command acts on the chat you opened the menu on (`command_key`).
+
+- **A held row stays held after a menu** (changed 2026-12-24 for 0.6.9), unless what waited moves you or the
+  rows above yours, which reports your row once anyway, or its change is announced. Until then every menu
+  ending wrote it. Since #954 that came after the screen reader had read the row as the menu ended, and
+  Windows can't write the selected row without reporting it, so NVDA read the row twice whenever its age had
+  changed since you came to it (21 of 420 menus in a trace on CI, all from this). A held change is one the
+  list's owner has said isn't to be heard (R4), and the row's name is its newest text all the while.
 
 - **Why the list must not change.** As a menu ends, JAWS reads the row it held before the menu, by its child
   id. Anything written between the menu's start and its end, or between wx's menu-close and Windows'
