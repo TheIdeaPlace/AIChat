@@ -18,6 +18,8 @@
 #   TCP_SIGNING_IDENTITY   which certificate, if there's more than one
 #   TCP_KEYCHAIN           the keychain that holds it (CI uses a throwaway one);
 #                          codesign, notarytool and vpk all use it
+#   TCP_SKIP_TESTS=1       leave the tests out of an unsigned build (CI, for a
+#                          pull request: its pytest (macOS) job runs them)
 #   TCP_KEEP_RELEASES=1    keep releases/ (CI puts the previous release's
 #                          packages there, for a delta update)
 #
@@ -136,9 +138,16 @@ if [ "$NOTARIZE" = "1" ] && [ -z "${NOTARY_PROFILE:-}" ]; then
 fi
 
 # ------------------------------------------------------------------ tests ----
+# TCP_SKIP_TESTS=1 leaves them out: only a pull request's unsigned build sets it,
+# since the same commit's "pytest (macOS)" job runs the same suite (#815). A
+# signed build always runs them, whatever it says.
 echo ""
-echo "Running the tests..."
-"$PY" -m pytest -q tests || fail "the tests."
+if [ "${TCP_SKIP_TESTS:-0}" = "1" ] && [ "$SIGN" != "1" ]; then
+    echo "Tests skipped here (TCP_SKIP_TESTS=1): the pytest (macOS) job runs them."
+else
+    echo "Running the tests..."
+    "$PY" -m pytest -q tests || fail "the tests."
+fi
 
 VERSION=$("$PY" tools/check_version.py) || fail "tools/check_version.py"
 # The version to pack as: with TCP_BUILD_LABEL (a test build, as in bld05),

@@ -167,6 +167,11 @@ Run by hand or for a pull request, it does everything but publish, and keeps the
 workflow artifacts; check "sign" on a hand run, or label a pull request `sign-build`, to sign (and
 notarize) and check them too.
 
+A pull request's unsigned Mac build leaves the tests out (`TCP_SKIP_TESTS=1`), because its required
+`pytest (macOS)` job runs the same tests and Macs are scarce (#815). So a pull request's Mac app can
+exist while that job fails: check the job before giving anyone the app. A tag, a hand run and a
+`sign-build` pull request run the tests before building.
+
 Releases come from tags named `v<version>`, and
 each release carries four Velopack update feeds, `windows` (`releases.windows.json`), `osx`
 (`releases.osx.json`), `linux-x64` and `linux-arm64` (one for each processor, since an AppImage

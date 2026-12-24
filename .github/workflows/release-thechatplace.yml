@@ -28,6 +28,8 @@ name: Release The Chat Place
 # way and publishes nothing; the files are kept as a workflow artifact. A hand run with "sign"
 # ticked, or a pull request labelled sign-build, also signs (and on the Mac notarizes) and checks
 # the signatures, which proves signing works without a release.
+# One difference: a pull request's unsigned Mac build doesn't run the tests, as the pytest (macOS)
+# job in thechatplace-tests.yml does (#815).
 #
 # Velopack and signing follow GHManage's ghmanage.yml and The-Idea-Place-Projects/signing
 # (lessons.md): sign the program first, then `vpk pack --azureTrustedSignFile` signs Setup, the
@@ -368,6 +370,10 @@ jobs:
           TCP_KEEP_RELEASES: '1'
           TCP_SIGN_CODE: ${{ env.SIGN == 'true' && '1' || '0' }}
           TCP_NOTARIZE: ${{ env.SIGN == 'true' && '1' || '0' }}
+          # A pull request's tests run in thechatplace-tests.yml's required pytest (macOS) job.
+          # Running all of them here too cost a second scarce Mac machine 40 minutes (#815).
+          # A tag, a hand run and a signed build still run them first.
+          TCP_SKIP_TESTS: ${{ github.event_name == 'pull_request' && env.SIGN != 'true' && '1' || '0' }}
           TCP_SIGNING_IDENTITY: "${{ secrets.MACOS_SIGNING_IDENTITY || 'Developer ID Application: Kelly Ford (P887QF74N8)' }}"
           # codesign, notarytool's profile (which vpk notarizes with) and vpk all use it.
           TCP_KEYCHAIN: ${{ runner.temp }}/signing.keychain-db
