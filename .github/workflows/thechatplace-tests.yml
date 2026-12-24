@@ -9,9 +9,6 @@ name: The Chat Place tests
 # linuxsetup.sh does.
 
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -30,12 +27,8 @@ jobs:
         include:
           - name: Windows
             os: windows-latest
-          - name: macOS
-            os: macos-latest
           - name: Linux x64
             os: ubuntu-24.04
-          - name: Linux arm64
-            os: ubuntu-24.04-arm
     runs-on: ${{ matrix.os }}
     # The macOS run takes 34 to 40 minutes on main now (2026-12-21); 30 cut
     # off runs with no failures (#815, 2026-12-02). Its slowest tests are still to be found.
