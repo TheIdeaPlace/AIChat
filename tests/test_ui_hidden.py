@@ -7581,6 +7581,32 @@ def test_a_long_choice_wraps_inside_the_question_dialog(frame):
         dialog.Destroy()
 
 
+def test_a_long_question_keeps_its_answer_box_inside_the_dialog(frame):
+    """#203: the group box was made as wide as its title, the question, which
+    put the answer field's edge and scroll bar past the window's."""
+    from types import SimpleNamespace
+    from thechatplace.ui.dialogs import QuestionDialog
+    long = ("Three of the five checks have finished and nothing has failed so far, so should this "
+            "pull request be merged now, or should it wait until every one of them has finished?")
+    request = SimpleNamespace(said="", questions=lambda: [
+        {"header": "Merge", "question": long, "options": [{"label": "Now"}, {"label": "Wait"}]}])
+    dialog = QuestionDialog(frame, "Probe", request)
+    try:
+        panel = dialog.questions_panel
+        for size in (None, (480, 500)):
+            if size:
+                dialog.SetSize(size)
+            dialog.Layout()
+            (box, controls), = _boxes_and_their_controls(panel, panel.GetSizer())
+            assert box.GetLabel() == f"Merge: {long}"  # what a screen reader reads
+            assert long in dialog.question_text.GetValue()
+            for control in [box] + controls:
+                assert control.GetRect().right <= panel.GetClientSize().width
+            assert controls[-1].GetSize().width > panel.GetClientSize().width * 0.8
+    finally:
+        dialog.Destroy()
+
+
 def test_no_choice_starts_chosen_and_send_asks_for_one(frame, monkeypatch):
     """GTK can't leave a group of radio buttons with none chosen: each
     question's first choice came up chosen on Linux, and Send Answers sent it

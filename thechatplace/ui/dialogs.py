@@ -4403,6 +4403,18 @@ NONE_CHECKED = "None of these"
 RADIO_ARROW_STEPS = {wx.WXK_UP: -1, wx.WXK_LEFT: -1, wx.WXK_DOWN: 1, wx.WXK_RIGHT: 1}
 
 
+class _QuestionBox(wx.StaticBox):
+    """The box around a question's choices, titled with the question, which
+    is how a screen reader reads it. A title can't wrap, and wx makes the box
+    wide enough for all of it: a long question pushed the box and its answer
+    field past the window's edge (#203). So it asks for no width, and gets
+    the questions'. The title ends at the box's edge; the Question box above
+    shows all of it."""
+
+    def DoGetBestSize(self):
+        return wx.Size(0, super().DoGetBestSize().height)
+
+
 class QuestionDialog(wx.Dialog):
     """Claude's questions (AskUserQuestion), one group per question: the
     options as radio buttons (check boxes when several may be chosen), each
@@ -4460,7 +4472,8 @@ class QuestionDialog(wx.Dialog):
                 # classic Windows dialog: that is how JAWS and NVDA find a
                 # group's label when Tab moves into it. As the box's children,
                 # only the first question was read (the one focus starts in).
-                box = wx.StaticBoxSizer(wx.VERTICAL, panel, f"{header}: {question['question']}")
+                box = wx.StaticBoxSizer(
+                    _QuestionBox(panel, label=f"{header}: {question['question']}"), wx.VERTICAL)
                 parent_window = panel
                 options = [o for o in question.get("options") or [] if isinstance(o, dict)]
                 multi = bool(question.get("multiSelect"))
