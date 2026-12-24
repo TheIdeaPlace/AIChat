@@ -708,8 +708,7 @@ STEPS = [
     Step("Sounds, Scheme Actions menu", ["alt+a"], expect=["menu"]),
     Step("Scheme Actions menu closed, focus where it was", ["Escape"], expect=["Choose File"]),
     Step("Sound Scheme Gallery", ["alt+b"], expect=["Sound Scheme Gallery"],
-         refuse=["unlabeled", "unlabelled"],
-         doubles_ok="#938"),
+         refuse=["unlabeled", "unlabelled"]),
     Step("Gallery closed, back on Browse Gallery", ["Escape"], expect=["Browse Gallery"]),
     # The Sound Tutorial from Sounds (#596), and back on its button.
     Step("Sound Tutorial from Sounds", ["alt+u"], expect=["Sound Tutorial", "Tool ran"],
@@ -741,8 +740,9 @@ STEPS = [
     # Lands on the chat list, none chosen: its first row starts "Skip".
     Step("Export Chats", ["alt+f", "h"],
          expect=["Export Chats", "Skip"]),
-    Step("Space chooses the chat", ["space"], expect=["Export", "1 of"],
-         doubles_ok="#938"),
+    Step("Space chooses the chat", ["space"], expect=["Export", "1 of"]),
+    Step("Select None from the list", ["alt+n"], expect=["0 of"],
+         expect_nvda=["Skip", "0 of"]),
     Step("Export Chats closed, back in the messages", ["Escape"],
          expect=["Messages in Visual probe"]),
     # Chat, Stop Background Task (#468, #596), opened by the trigger once the

@@ -20917,7 +20917,7 @@ def test_restore_chooser_switches_rows_by_space_and_names_its_state(frame, env, 
         key.SetKeyCode(wx.WXK_SPACE)
         dialog._on_list_key(key)
         assert dialog.list.GetString(2) == "Skip: C, Claude"
-        assert dialog.list.GetName() == "Chats"
+        assert dialog.list.GetName() == "Chats" and dialog.chats.held is None
         # Enter on the list presses Restore, never switching the row (GTK
         # activates a row on Enter): with none chosen, it says so.
         dialog._set_all(False)
