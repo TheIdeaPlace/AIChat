@@ -2094,6 +2094,29 @@ def has_default_button_look(hwnd: int) -> bool:
     return (style & bs_typemask) == bs_defpushbutton
 
 
+def allow_button_lines(hwnd: int) -> bool:
+    """Let the check box or radio button ``hwnd`` show its label on more than
+    one line (BS_MULTILINE). wx sets it for a check box whose label has line
+    breaks, but not for a radio button, which then draws them all on one line
+    (#203). True if it's set; nothing to do elsewhere, and False."""
+    if sys.platform != "win32" or not hwnd:
+        return False
+    import ctypes
+    gwl_style, bs_multiline = -16, 0x2000
+    try:
+        user32 = ctypes.WinDLL("user32")
+        user32.GetWindowLongW.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        user32.GetWindowLongW.restype = ctypes.c_long
+        user32.SetWindowLongW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_long]
+        user32.SetWindowLongW.restype = ctypes.c_long
+        style = user32.GetWindowLongW(hwnd, gwl_style)
+        if not style & bs_multiline:
+            user32.SetWindowLongW(hwnd, gwl_style, style | bs_multiline)
+        return bool(user32.GetWindowLongW(hwnd, gwl_style) & bs_multiline)
+    except (OSError, AttributeError):
+        return False
+
+
 #: How long a check waits for git. These run on the thread reading Copilot's
 #: messages, so every chat waits too: a hung git mustn't hold them up for
 #: long, and the request asks, saying so (Kelly's review of 5d378b4).
