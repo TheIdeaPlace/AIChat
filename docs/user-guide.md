@@ -697,6 +697,11 @@ not a bill.
   - A Codex cost is worked out by The Chat Place from OpenAI's prices, checked November 19, 2026,
     and the usage Codex reports. That's why Codex costs are always said as "estimated".
   - A Codex model with no known price shows the tokens it used instead of a cost.
+- **Input read from the cache costs much less.** Each message sends the whole conversation again,
+  and the provider keeps a copy of it for a while, called a cache, so it needn't work through it
+  all each time. Claude charges a little more to write to its cache. That happens on a chat's first
+  message, for what each message adds, after a change of model or effort, and once the copy has
+  expired. Usage and Context has a chat's figures.
 - **Your actual charge can differ.** Price changes, discounts, taxes, credits, OpenAI's Priority
   processing, and usage that couldn't be counted (a message stopped partway, say) all make the bill
   differ from The Chat Place's figures.
@@ -3629,11 +3634,14 @@ status bar's context button opens it too.
   has run since The Chat Place started, lines after the context say what fills it, as Claude Code
   reported at the end of that turn: "System prompt: 2,362 tokens", "Memory files: 1,279 tokens",
   "Skills: 9,056 tokens", "Messages: …", "Free space: …". Tools Claude loads only when it needs
-  them say "(loaded when needed)".
+  them say "(loaded when needed)". A line after those says how much of the chat's input came from
+  the cache: "Cache: 95% of this chat's input was read from the cache, 5% written to it."
+  "Understanding model costs" says what that means.
 - **In a Codex chat:** your Codex account's limits: how much of each is used and left, and when
   it resets. They're shared by all your Codex chats, and anything Codex doesn't report says "not
   reported". A Codex chat started here also shows how many tokens its latest request used, and
-  how full its context is when Codex reports it; the status bar shows that too. Until Codex
+  how full its context is when Codex reports it; the status bar shows that too. It says how much
+  of the chat's input was read from the cache as well. Until Codex
   reports them, that line says "not reported on this connection yet". The Chat Place never fills
   them in with Claude's figures.
 - **In a Copilot chat:** how full its context is, once Copilot has answered in it since The
