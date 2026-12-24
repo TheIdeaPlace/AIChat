@@ -266,13 +266,19 @@ def agent_conversation(frame):
     return dialog, [dialog.mode, dialog.limit, dialog.first]
 
 
+def hand_offs(frame):
+    from thechatplace.ui.dialogs import HandOffsDialog
+    dialog = HandOffsDialog(frame, "Uploader fix", "each", 6, True)
+    return dialog, [dialog.limit, dialog.ok]
+
+
 @msaa
 @pytest.mark.parametrize("make", [settings_chats, settings_claude, backup_schedule,
-                                  agent_conversation],
+                                  agent_conversation, hand_offs],
                          ids=["settings-chats", "settings-claude", "backup-schedule",
-                              "agent-conversation"])
+                              "agent-conversation", "hand-offs"])
 def test_a_number_box_tells_a_screen_reader_no_more_than_windows_own(frame, make):
-    """Every one of the app's six number boxes, entered and left with Tab and
+    """Every one of the app's seven number boxes, entered and left with Tab and
     with Shift+Tab, from and to another number box, a check box, a button and
     a choice list as its dialog has them. Any event about the box that a
     native box didn't send for the same move fails, such as wx's value change

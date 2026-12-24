@@ -1040,8 +1040,7 @@ def test_automatic_can_say_only_stops(tmp_path):
 def test_hand_offs_offers_automatic_saying_only_stops(tmp_path, monkeypatch):
     w = Window(tmp_path, auto_setting=True)
     w._selected_session = lambda: None
-    picks = iter([2, 2])  # automatic, only stops; then a limit of 3
-    w._choose = lambda title, prompt, choices, selection=None, **_: next(picks)
+    w._ask_hand_offs = lambda conversation: ("stops", 3)
     w._agent_check_usage = lambda members, then: then()
     w.on_agent_mode()
     saved = w.saved
@@ -1054,7 +1053,7 @@ def test_hand_offs_with_automatic_off_open_settings_on_that_setting(tmp_path):
     conversations itself, not six Tab stops before it (#939's review)."""
     w = Window(tmp_path, auto_setting=False)
     w._selected_session = lambda: None
-    w._choose = lambda title, prompt, choices, selection=None, **_: 1
+    w._ask_hand_offs = lambda conversation: ("settings", 6)
     opened = []
     w.on_settings = lambda **kwargs: opened.append(kwargs)
     w.on_agent_mode()

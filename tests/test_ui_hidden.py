@@ -22627,3 +22627,37 @@ def test_unavailable_member_turn_status_still_says_where_you_are(frame, env, mon
     frame.on_turn_status()
     assert env["feedback"][-1].startswith(f"{member.name}'s own chat, in Fix 247.")
     assert "isn't available here now" in env["feedback"][-1]
+
+
+# -- Agent Conversation Hand-offs in one dialog (#909) ------------------------------------------
+
+def test_hand_offs_asks_both_things_in_one_dialog(frame):
+    from thechatplace.agents import MAX_TURN_LIMIT
+    from thechatplace.ui.dialogs import HandOffsDialog
+    dialog = HandOffsDialog(frame, "Uploader fix", "approve", 6, True)
+    try:
+        assert dialog.GetTitle() == "Hand-offs: Uploader fix"
+        assert dialog.choice == "approve" and not dialog.limit.IsEnabled()
+        assert dialog.limit.GetMax() == MAX_TURN_LIMIT and dialog.limit.GetMin() == 1
+        for index, choice in ((1, "each"), (2, "stops")):
+            dialog.how.SetSelection(index)
+            dialog._sync()
+            assert dialog.choice == choice and dialog.limit.IsEnabled()
+        dialog.limit.SetValue(9)
+        assert dialog.turn_limit == 9
+        dialog.how.SetSelection(0)
+        dialog._sync()
+        assert not dialog.limit.IsEnabled()
+    finally:
+        dialog.Destroy()
+
+
+def test_hand_offs_with_automatic_off_offers_settings_and_no_limit(frame):
+    from thechatplace.ui.dialogs import HandOffsDialog
+    # Even for a conversation made automatic before it was turned off.
+    dialog = HandOffsDialog(frame, "Uploader fix", "each", 6, False)
+    try:
+        assert dialog.how.GetCount() == 2 and dialog.choice == "settings"
+        assert "off in Settings" in dialog.how.GetString(1) and not dialog.limit.IsEnabled()
+    finally:
+        dialog.Destroy()

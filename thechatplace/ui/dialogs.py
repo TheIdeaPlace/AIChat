@@ -7689,6 +7689,97 @@ class RewindDialog(wx.Dialog):
         _end_modal(self, wx.ID_OK)
 
 
+class HandOffsDialog(wx.Dialog):
+    """Session, Agent Conversation Hand-offs (#909): how replies go across
+    and, when that's automatic, how many exchanges before it stops. One
+    dialog, so nothing changes until OK. ``choice``: "approve", "each" (automatic,
+    every reply said), "stops" (automatic, only stops said) or, with
+    automatic off in Settings, "settings" (open Settings there); ``turn_limit``."""
+
+    LIMIT_LABEL = "Turn &limit (exchanges before it stops):"
+
+    def __init__(self, parent, title: str, choice: str, turn_limit: int, auto_allowed: bool):
+        super().__init__(parent, title=f"Hand-offs: {title}", size=dialog_size(parent, 560, 300),
+                         style=wx.DEFAULT_DIALOG_STYLE)
+        from ..agents import MAX_TURN_LIMIT
+        key = key_name(your_key("Ctrl+Shift+E"))
+        choices = [("approve", f"Approve each hand-off ({key} passes each reply on)")]
+        if auto_allowed:
+            choices += [("each", "Automatic, saying every reply"),
+                        ("stops", "Automatic, saying only when it stops or needs you")]
+        else:
+            choices.append(("settings", "Automatic is off in Settings (Agent conversations, on "
+                                        "the Chats tab); choose to open Settings there"))
+        self._choices = [value for value, _label in choices]
+        sizer = wx.BoxSizer(wx.VERTICAL)
+        self.how = wx.RadioBox(self, label="&How replies go across",
+                               choices=[label for _value, label in choices],
+                               majorDimension=1, style=wx.RA_SPECIFY_COLS)
+        if not auto_allowed and choice != "approve":
+            choice = "settings"
+        self.how.SetSelection(self._choices.index(choice))
+        sizer.Add(self.how, 0, wx.EXPAND | wx.ALL, 8)
+        self.limit_label = wx.StaticText(self, label=self.LIMIT_LABEL)
+        sizer.Add(self.limit_label, 0, wx.LEFT | wx.RIGHT, 8)
+        self.limit = number_box(self, min=1, max=MAX_TURN_LIMIT, initial=turn_limit)
+        set_accessible_name(self.limit, "Turn limit, in exchanges")
+        sizer.Add(self.limit, 0, wx.LEFT | wx.RIGHT, 8)
+        # The dialog's text, which a screen reader reads as it opens.
+        sizer.Add(WrappingText(self, "Each reply passed from one agent to the next is one "
+                                     "exchange."), 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 8)
+        row = wx.BoxSizer(wx.HORIZONTAL)
+        self.ok = wx.Button(self, wx.ID_OK)
+        self.ok.SetDefault()
+        row.Add(self.ok, 0, wx.RIGHT, 6)
+        row.Add(wx.Button(self, wx.ID_CANCEL), 0)
+        sizer.Add(row, 0, wx.ALIGN_RIGHT | wx.ALL, 8)
+        self.SetSizer(sizer)
+        self.SetEscapeId(wx.ID_CANCEL)
+        self.how.Bind(wx.EVT_RADIOBOX, lambda e: self._sync())
+        self.Bind(wx.EVT_CHAR_HOOK, self._on_key)
+        if gtk_a11y.IS_LINUX:
+            # As in RewindDialog: wxGTK links the radio box's label to the
+            # control after it at idle time.
+            tries = [0]
+
+            def unlink(event):
+                event.Skip()
+                tries[0] += 1
+                if gtk_a11y.forget_labels(self.limit_label) or tries[0] >= 20:
+                    self.Unbind(wx.EVT_IDLE, handler=unlink)
+            self.Bind(wx.EVT_IDLE, unlink)
+        self._sync()
+        _fit_width(self)
+        _fit_height(self)
+        self.CentreOnParent()
+        wx.CallAfter(lambda: self and self.how.SetFocus())
+
+    @property
+    def choice(self) -> str:
+        return self._choices[max(0, self.how.GetSelection())]
+
+    @property
+    def turn_limit(self) -> int:
+        return self.limit.GetValue()
+
+    def _sync(self):
+        """The limit only counts when hand-offs are automatic: Tab skips it
+        otherwise."""
+        automatic = self.choice in ("each", "stops")
+        for control in (self.limit_label, self.limit):
+            control.Enable(automatic)
+
+    def _on_key(self, event):
+        if (event.AltDown() and not (event.ControlDown() or event.ShiftDown())
+                and event.GetKeyCode() == ord("H")):
+            # Windows doesn't take a radio box's label's access key (#468).
+            self.how.SetFocus()
+            return
+        if press_focused_button_on_a_mac(event):
+            return
+        event.Skip()
+
+
 class ConnectedToolsDialog(wx.Dialog):
     """Tools, Connected Tools (#468): a Claude chat's MCP servers and claude.ai
     connectors, one per row, read in full ("claude.ai Microsoft Learn:

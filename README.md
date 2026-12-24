@@ -1650,7 +1650,7 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
     waiting.
   - **Automatic**, once turned on in Settings: replies go across by themselves, up to a turn
     limit (6 exchanges unless you choose another, here or with Session, Agent Conversation
-    Hand-offs). Approving what an agent asks doesn't stop it; it pauses, with the last reply
+    Hand-offs, one dialog for how replies go across and the limit). Approving what an agent asks doesn't stop it; it pauses, with the last reply
     waiting for Ctrl+Shift+E, when you refused something or a request went unanswered. It
     stops when a turn fails, and you hear why; your next message goes back to that agent.
     Sending a message, or handing a reply on, starts it again with a fresh count.
