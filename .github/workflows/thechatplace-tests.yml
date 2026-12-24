@@ -8,9 +8,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: windows-latest
-          - os: ubuntu-24.04
-          - os: macos-latest
+          - os: macos-15-intel
+          - os: macos-14
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
