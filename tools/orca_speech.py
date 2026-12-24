@@ -1051,6 +1051,14 @@ STEPS = [
          expect_dbus=["Loaded Visual probe"],
          refuse=["Loading messages", "You: Make the uploader"],
          once=["Claude: What changed"]),
+    # The reply you're on grows as it's written (#851): nothing is read, and
+    # the whole of it is there once you come back to it.
+    Step("the reply you're on grows", [], trigger="reply-grows", after_trigger=True,
+         refuse=["What changed", "pineapples"]),
+    Step("Up, off it", ["Up"], expect=["Make the uploader flush"], refuse=["pineapples"]),
+    Step("Down, all of it", ["Down"], expect=["What changed", "pineapples"],
+         once=["pineapples"]),
+    Step("the reply as it was", [], trigger="reply-as-it-was", after_trigger=True),
     Step("Ctrl+3, the reply box", ["ctrl+3"], expect=["Your message"]),
     Step("a letter held", ["hold:x"]),
     # Left and come back to, as Orca reads what's in the box then.
@@ -1096,10 +1104,10 @@ STEPS = [
          after_trigger=True, expect=["Fix the flaky upload test"], doubles_ok="#938"),
     Step("Down to the idle Chat Place chat", ["Down"], expect=["Visual probe"]),
     Step("Applications key on an Express chat", ["Menu"], expect=["menu"]),
-    # NVDA says only the list's name after a menu closes over it (#800), as in
-    # the messages list; that you're still on the chat, the next step shows.
+    # NVDA too, since Express is on the one list control (#876): it said only
+    # the list's name after a menu closed over it (#800).
     Step("Escape returns to the same Express chat", ["Escape"], expect=["Visual probe"],
-         refuse=["Fix the flaky upload test"], expect_nvda=["Messages in Express"]),
+         refuse=["Fix the flaky upload test"]),
     Step("Shift+Delete asks about that chat", ["shift+Delete"],
          expect=["permanently?", "No push button"],  # GTK's box says no title
          expect_nvda=["Delete Session Permanently", "permanently?", "No", "button"]),
@@ -1738,6 +1746,28 @@ def above(frame, there: bool, yours_working: bool = False,
                   timeout=10)
 
 
+def grow_reply(frame, on: bool) -> None:
+    """The open chat's last message, a reply being written, grows by a few
+    pieces, each as a read of its history brings it; or is as it was."""
+    import dataclasses
+    message = frame._chat_messages[-1]
+    if on:
+        _GROWN["was"] = message
+        frame._chat_still_writing = lambda: True
+        for piece in ("One more thing.", "I counted", "the pineapples."):
+            message = dataclasses.replace(message, text=f"{message.text}\n\n{piece}")
+            frame._chat_messages[-1] = message
+            frame._rebuild_chat_list()
+        return
+    del frame._chat_still_writing
+    frame._chat_messages[-1] = _GROWN.pop("was")
+    frame._rebuild_chat_list()
+
+
+#: The reply before ``grow_reply``.
+_GROWN: dict = {}
+
+
 def express(frame, on: bool) -> None:
     """Express (#737) on or off, as View, Express does, and on, the chats'
     latest replies read before the step's keys."""
@@ -1847,6 +1877,8 @@ TRIGGERS = {
     "above-comes-soon": lambda frame, env: above(frame, True),
     "above-comes": lambda frame, env: above(frame, True, soon=False),
     "restore-express-chat": restore_express_chat,
+    "reply-grows": lambda frame, env: grow_reply(frame, True),
+    "reply-as-it-was": lambda frame, env: grow_reply(frame, False),
     "express-off": lambda frame, env: express(frame, False),
 }
 

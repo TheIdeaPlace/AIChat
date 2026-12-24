@@ -89,10 +89,17 @@ class Policy:
       whose commands act on its row: watch them, so ``command_key`` gives the
       chat you were on as the menu started (#826) and a held row is written
       once a real menu is over. Off for a dialog's list with no menus.
+    - ``steady_description``: the description changes often while you're in
+      the list (a chat's state: working, done). On Linux ATK tells Orca of
+      every new description, which it may say for the control you're on, so
+      there a change waits while the list has the focus, and is made as the
+      focus next arrives. Another list in its place (``switch``) or loading
+      is told at once. Elsewhere nothing is told of it anyway.
     """
     focused_row: str = "quiet"
     renumber: str = "report"
     menus: bool = False
+    steady_description: bool = False
 
 
 def notify(window: wx.Window, event: int, child: int) -> None:
@@ -158,6 +165,7 @@ class _ListBox:
     def _got_focus(self, event):
         event.Skip()
         self._told(self.focus_index())  # what the arrival reports
+        self._show_description()  # what waited for you to leave (Linux)
         self.describe_row()
 
     def _lost_focus(self, event):
@@ -273,11 +281,19 @@ class _ListBox:
         if description != (old.busy_text or old.description) or not old.label:
             if IS_MAC:
                 mac_a11y.set_help(self.window, description)
-            elif gtk_a11y.IS_LINUX:
-                # Never set to what it is: ATK reports every set as a change,
-                # and Orca may say it for the control you're on.
-                if (gtk_a11y.get_description(self.window) or "") != description:
-                    gtk_a11y.set_description(self.window, description)
+            elif (not self.owner.policy.steady_description or state.label != old.label
+                    or state.busy_text != old.busy_text or not self.has_focus()):
+                self._show_description()
+
+    def _show_description(self) -> None:
+        """Linux: the list's description as it is now. Never set to what it
+        is: ATK reports every set as a change, and Orca may say it for the
+        control you're on."""
+        if not gtk_a11y.IS_LINUX or not self.window:
+            return
+        description = self.description()
+        if (gtk_a11y.get_description(self.window) or "") != description:
+            gtk_a11y.set_description(self.window, description)
 
     def describe_row(self) -> None:
         """Linux: the selected row's ``description`` where Orca reads it,
@@ -389,6 +405,11 @@ class _ListBox:
             self.report_place(plan.focus)
         self._forget()
 
+    def lost(self) -> None:
+        """The list box isn't as ``rows`` says: something raised part way."""
+        self._set_rows([])
+        self._forget()
+
     def report_place(self, index: int) -> None:
         """Focus reported on row ``index``, yours, where it is now."""
         self._told(index)
@@ -485,13 +506,17 @@ class AccessibleList:
     can belong to an open menu on Linux).
     ``on_move(key)``: the focus moved to another row, by the user or by an
     update (your row went, or a landing moved you), once per move.
+    ``on_ready()``: called once a busy list's rows are in, in place of the
+    focus going to them if it was asked for (``arrival.land``), for a window
+    with more to do then; it calls that itself.
     ``style``: more wx.ListBox styles (wx.LB_HSCROLL)."""
 
     def __init__(self, parent: wx.Window, state: ListState, policy: Policy = Policy(),
                  on_activate: Optional[Callable[[Hashable], None]] = None,
                  on_move: Optional[Callable[[Hashable], None]] = None, style: int = 0,
-                 takes_enter: bool = True):
+                 takes_enter: bool = True, on_ready: Optional[Callable[[], None]] = None):
         self.policy = policy
+        self._on_ready = on_ready
         self._takes_enter = takes_enter and on_activate is not None
         self.state = state
         self._on_activate = on_activate
@@ -511,6 +536,8 @@ class AccessibleList:
         self._top.Bind(wx.EVT_ACTIVATE, self._activated_window)
         #: The newest rows given while a menu is open, until it closes.
         self._under_menu = None
+        #: The list it's to become once the menu closes (``switch``).
+        self._switch_due: Optional[ListState] = None
         self._empty_due = False  # ``report_empty`` asked for meanwhile
         self._empty_told = False  # and said, since the list last had rows
         #: The focus on its way here while the list is busy (``arrival``).
@@ -648,7 +675,7 @@ class AccessibleList:
     def will_have(self, key: Hashable) -> bool:
         """``key``'s row is shown, or is waiting for a menu to be written
         (a command run as its menu closes, landing on a chat it added)."""
-        return self.index_of(key) is not None or (self._holding() and key in self._given)
+        return self.index_of(key) is not None or (self._waiting() and key in self._given)
 
     def _key_at(self, index: Optional[int]) -> Hashable:
         row = self._backing.row_at(index) if index is not None else None
@@ -657,6 +684,15 @@ class AccessibleList:
     @property
     def focused_key(self) -> Hashable:
         return self._key_at(self._backing.focus_index()) if self._live() else None
+
+    @property
+    def place_key(self) -> Hashable:
+        """The row you'll be on once what waits for a menu is written: the one
+        it's to land on, if it says; else the one you're on."""
+        waiting = self._under_menu
+        if waiting is not None and waiting[1].how == "key" and waiting[1].key in self._given:
+            return waiting[1].key
+        return self.selected_key
 
     @property
     def selected_key(self) -> Hashable:
@@ -677,25 +713,87 @@ class AccessibleList:
         busy empties the list."""
         if not self._live():
             return
+        if self._switch_due is not None:
+            self.state = self._switch_due = state  # shown with the rest, as the menu's over
+            return
         was_busy = bool(self.state.busy_text)
         self.state = state
         self._backing.set_state(state)
         if state.busy_text and not was_busy:
-            self._wanted, self._given = [], {}
-            self.held = self._under_menu = self._ready_rows = None
-            self._empty_due = False  # it's loading, not empty
-            self._empty_told = False  # and if it's empty after, that's news
+            self._forget_waiting()
             self.arrival.begin()
-            self._applying = True  # emptying it isn't you arrowing
-            try:
-                self._backing.fill([], None)
-            finally:
-                self._applying = False
+            self._empty()
         if bool(state.busy_text) != was_busy:
             self._backing.busy_changed()
             if was_busy:
                 self._ready_rows = None
-                self.arrival.land()
+                self._land()
+
+    def _forget_waiting(self) -> None:
+        """What was given for the rows it has, and hasn't been written, is
+        for nothing now."""
+        self._wanted, self._given = [], {}
+        self.held = self._under_menu = self._ready_rows = None
+        self._empty_due = False  # it's loading, or another list, not empty
+        self._empty_told = False  # and if it's empty after, that's news
+
+    def _empty(self) -> None:
+        self._applying = True  # emptying it isn't you arrowing
+        try:
+            self._backing.fill([], None)
+        finally:
+            self._applying = False
+
+    def _land(self) -> None:
+        """The rows are in, unheard: now the focus, if it was asked for."""
+        if self._on_ready is not None:
+            self._on_ready()
+        else:
+            self.arrival.land()
+
+    def switch(self, state: ListState, rows: Sequence[Row] = (),
+               landing: Landing = Landing()) -> None:
+        """The list becomes another one, in place: a chat's messages, another
+        chat's, Express. Its label and state first, so its first row isn't
+        read as one of the last list's (#824), then every row at once: one
+        report, on the row landed on, if you're in it. With ``busy_text``
+        there are no rows yet: the next ``update`` brings them.
+
+        Nothing given for the last list is written after this. Just after a
+        menu over the list (the command that opens a chat is often one), it
+        waits with everything else until a screen reader has read the row it
+        held before the menu (``_after_menu``).
+
+        ``arrival`` starts loading here unless it already is: a window that
+        starts it itself, to know what it dropped, does so first."""
+        if not wx.IsMainThread():
+            raise RuntimeError("AccessibleList.switch is for the window's thread")
+        if not self._live():
+            return
+        self._forget_waiting()
+        rows = [] if state.busy_text else list(rows)
+        if state.busy_text and not self.arrival.loading:
+            self.arrival.begin()
+        if self._holding():
+            self.state = self._switch_due = state
+            self._wanted, self._given = rows, {r.key: r for r in rows}
+            if not state.busy_text:
+                self._under_menu = (rows, landing, frozenset(), True)
+            self._start_ticking()
+            return
+        self._switch_now(state)
+        if not state.busy_text:
+            self._apply(rows, landing, frozenset(), fresh=True)
+
+    def _switch_now(self, state: ListState) -> None:
+        self._switch_due = None
+        was_busy = bool(self._backing.state.busy_text)
+        self.state = state
+        self._backing.set_state(state)
+        if state.busy_text:
+            self._empty()
+        if bool(state.busy_text) != was_busy:
+            self._backing.busy_changed()
 
     def set_busy(self, text: str) -> None:
         """The rows are on their way ("Loading messages…"): no rows, and the
@@ -707,9 +805,12 @@ class AccessibleList:
         self.set_state(replace(self.state, description=text))
 
     def update(self, rows: Sequence[Row], landing: Landing = Landing(),
-               announce: Iterable[Hashable] = ()) -> Optional[Plan]:
+               announce: Iterable[Hashable] = (), fresh: bool = False) -> Optional[Plan]:
         """Show ``rows``. ``landing``: where the focus goes (KEEP: on your key).
         ``announce``: keys whose change should be read if you're on them.
+        ``fresh``: write every row at once, with one report on yours if
+        you're in the list, rather than work out what changed: for a change
+        to most of them (other columns, tool activity shown).
         Returns what was done; None once the list is gone, or while a menu is
         open (``Policy.menus``) or just after one (``_holding``), when it
         waits."""
@@ -717,12 +818,14 @@ class AccessibleList:
             raise RuntimeError("AccessibleList.update is for the window's thread: use post()")
         if not self._live():
             return None
-        given = _merge(self._under_menu, (list(rows), landing, frozenset(announce)))
+        given = _merge(self._under_menu, (list(rows), landing, frozenset(announce), fresh))
         if self._holding():
             self._under_menu = given
             self._wanted, self._given = given[0], {r.key: r for r in given[0]}
             self._start_ticking()  # in case nothing else says it closed
             return None
+        if self._switch_due is not None:
+            self._switch_now(self._switch_due)  # the menu closed, and nothing has said so yet
         given = _merge(self._ready_rows, given)
         if self.state.busy_text and self.arrival.hold(self._apply_ready):
             self._ready_rows = given  # you've only just come into the empty list
@@ -751,7 +854,8 @@ class AccessibleList:
         lost to a newer post (``_merge``)."""
         with self._post_lock:
             first = self._posted is None
-            self._posted = _merge(self._posted, (list(rows), landing, frozenset(announce)))
+            self._posted = _merge(self._posted,
+                                  (list(rows), landing, frozenset(announce), False))
         if first:
             wx.CallAfter(self._flush_posted)
 
@@ -771,8 +875,9 @@ class AccessibleList:
         self._apply(self._wanted, Landing(), frozenset(), write=True)
 
     def _apply(self, rows: List[Row], landing: Landing, announce: frozenset,
-               write: bool = False) -> Plan:
-        """``write``: hold nothing, not even the row you're on."""
+               fresh: bool = False, write: bool = False) -> Plan:
+        """``write``: hold nothing, not even the row you're on. ``fresh``:
+        see ``update``."""
         backing = self._backing
         # Only while its window is the active one: on Windows has_focus is false
         # under a dialog anyway; this covers a toolkit that keeps the list
@@ -789,6 +894,7 @@ class AccessibleList:
             backing.busy_changed()
         if rows:
             self._empty_told = False
+        anew = not shown or was_busy or (fresh and bool(rows))
         previous_given = self._given
         selected_before = self.selected_key
         self._wanted = rows
@@ -805,13 +911,13 @@ class AccessibleList:
                     # A sort that moves your row writes them all and reports
                     # yours once anyway: its new text goes with it.
                     and not backing.refills(plan(shown, rows, focused_key, landing,
-                                                 was_empty=(not shown) or was_busy))):
+                                                 was_empty=anew))):
                 # Held as it is until you leave it, whatever the landing, so
                 # a row being left isn't rewritten (and read) while selected.
                 wanted = [replace(after, text=before.text, cells=before.cells)
                           if r.key == focused_key else r for r in rows]
                 self.held = focused_key
-        result = plan(shown, wanted, focused_key, landing, was_empty=(not shown) or was_busy)
+        result = plan(shown, wanted, focused_key, landing, was_empty=anew)
         announce_focused = focused and result.focused_row_changed and (
             announce_all or result.focus_key in announce)
         # An announced change ends any hold on its row: if the row was held
@@ -833,6 +939,11 @@ class AccessibleList:
                 backing._select_row(result.focus)  # Windows' caret or GTK's cursor was elsewhere
             else:
                 backing.place_cursor(result.focus)
+        except Exception:
+            # Half written: which row is whose isn't known, so none is
+            # anyone's, and the next update writes them all.
+            backing.lost()
+            raise
         finally:
             self._applying = False
         if self.selected_key != selected_before and not backing.has_focus():
@@ -846,7 +957,7 @@ class AccessibleList:
         after_key = self.focused_key
         self._last_key = after_key
         if was_busy:
-            self.arrival.land()  # the rows are in, unheard; now the focus
+            self._land()
         if after_key != before_key and after_key is not None and self._on_move is not None:
             self._on_move(after_key)
         return result
@@ -855,8 +966,12 @@ class AccessibleList:
 
     def _start_ticking(self) -> None:
         if (self._timer is not None and not self._timer.IsRunning() and self._live()
-                and (self.target.active or self._under_menu is not None)):
+                and (self.target.active or self._waiting())):
             self._timer.Start(MENU_TICK_MS)
+
+    def _waiting(self) -> bool:
+        """Something is to be written once a menu is over."""
+        return self._under_menu is not None or self._switch_due is not None
 
     def _menu_is_open(self) -> bool:
         return self.policy.menus and self.target.menu_open(platform_paths.in_menu_mode())
@@ -871,11 +986,16 @@ class AccessibleList:
         written, the row you're on too, held or not, so your row is reported
         once, as it is now. Nothing if nothing waited."""
         waiting, self._under_menu = self._under_menu, None
-        if not self._live() or (waiting is None and self.held is None):
+        switch, self._switch_due = self._switch_due, None
+        if not self._live():
             return
-        rows, landing, announce = waiting or (self._wanted, Landing(), frozenset())
+        if switch is not None:
+            self._switch_now(switch)
+        if waiting is None and self.held is None:
+            return
+        rows, landing, announce, fresh = waiting or (self._wanted, Landing(), frozenset(), False)
         self.target.wrote()
-        self._apply(rows, landing, announce, write=True)
+        self._apply(rows, landing, announce, fresh=fresh, write=True)
         self._report_empty_due()
 
     def _after_menu_soon(self) -> None:
@@ -971,17 +1091,17 @@ class AccessibleList:
             # Seen open, so the next menu along the bar goes on with this
             # capture (menu-open came before AppKit started tracking it).
             self.target.real = True
-        if self._under_menu is not None and not self._holding():
+        if self._waiting() and not self._holding():
             self._menu_done()
         write = self.target.tick(menu_mode, self._ready())
         if write and self.held is not None and self._place_due is None:
             # A real menu is over with no update since: the row you're on is
             # written now (bld01's acceptance proposal 1).
             self._apply(self._wanted, Landing(), frozenset(), write=True)
-        if not self.target.active and self._under_menu is None and self._timer is not None:
+        if not self.target.active and not self._waiting() and self._timer is not None:
             self._timer.Stop()
 
-    def popup_menu(self, menu: wx.Menu) -> None:
+    def popup_menu(self, menu: wx.Menu, position=wx.DefaultPosition) -> None:
         """A context menu over the list. A command chosen from it runs inside
         PopupMenu, and acts on ``command_key``: the row you were on as it
         opened, under ``Policy.menus``."""
@@ -991,7 +1111,7 @@ class AccessibleList:
             self._start_ticking()
             self._popup = menu
         try:
-            self.window.PopupMenu(menu)
+            self.window.PopupMenu(menu, position)
         finally:
             self._popup = None
             if self.policy.menus and self._live():
@@ -1069,13 +1189,14 @@ class AccessibleList:
 def _merge(older, newer):
     """Two waiting updates as one: the newer rows; every announcement of both;
     the newer landing, unless it's KEEP and the older asked for a place (a new
-    chat to land on) that a routine refresh mustn't undo."""
+    chat to land on) that a routine refresh mustn't undo. Written anew if
+    either was to be."""
     if older is None:
         return newer
-    rows, landing, announce = newer
+    rows, landing, announce, fresh = newer
     if landing.how == KEEP and older[1].how != KEEP:
         landing = older[1]
-    return rows, landing, frozenset(older[2]) | frozenset(announce)
+    return rows, landing, frozenset(older[2]) | frozenset(announce), fresh or older[3]
 
 
 __all__ = ["AccessibleList", "Policy", "Row", "ListState", "Landing"]
