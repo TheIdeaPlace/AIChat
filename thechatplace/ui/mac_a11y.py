@@ -271,6 +271,66 @@ def activate_app() -> bool:
         return False
 
 
+def app_is_in_front() -> bool | None:
+    """Whether one of The Chat Place's windows has the keyboard: the main one,
+    a dialog or a native alert. ``NSApplication`` has a key window only while
+    the app is active. None where macOS can't be asked (``wx.GetActiveWindow``
+    can't say on a Mac: it's always None there, #143)."""
+    if not IS_MACOS or _runtime() is None:
+        return None
+    try:
+        app = _send(_runtime().objc_getClass(b"NSApplication"), "sharedApplication")
+        return bool(_send(ctypes.c_void_p(app), "keyWindow")) if app else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def pasteboard_files(name: str = "") -> list[str]:
+    """The paths of the files and folders on the clipboard, copied in the
+    Finder, say, or [] for none (#653).
+
+    Read from macOS, never through ``wx.FileDataObject``: the Finder puts a
+    file on the clipboard as a reference (``file:///.file/id=...``), and
+    wx 3.3.4 crashed the app turning one into a path. ``filePathURL`` is
+    macOS's own way from a reference to a path, and has no answer for a file
+    that's gone, which is then left out.
+
+    ``name``: another pasteboard than the clipboard, for tests.
+    """
+    if not IS_MACOS or _runtime() is None:
+        return []
+    objc = _runtime()
+    pointer = ctypes.c_void_p
+    try:
+        board = (_send(objc.objc_getClass(b"NSPasteboard"), "pasteboardWithName:",
+                       _nsstring(name), argtypes=(pointer,)) if name
+                 else _send(objc.objc_getClass(b"NSPasteboard"), "generalPasteboard"))
+        if not board:
+            return []
+        classes = _send(objc.objc_getClass(b"NSArray"), "arrayWithObject:",
+                        objc.objc_getClass(b"NSURL"), argtypes=(pointer,))
+        appkit = ctypes.cdll.LoadLibrary("/System/Library/Frameworks/AppKit.framework/AppKit")
+        only_files = _send(objc.objc_getClass(b"NSDictionary"), "dictionaryWithObject:forKey:",
+                           _send(objc.objc_getClass(b"NSNumber"), "numberWithBool:", True,
+                                 argtypes=(ctypes.c_bool,)),
+                           _appkit_constant(appkit, "NSPasteboardURLReadingFileURLsOnlyKey"),
+                           argtypes=(pointer, pointer))
+        urls = _send(board, "readObjectsForClasses:options:", classes, only_files,
+                     argtypes=(pointer, pointer))
+        if not urls:
+            return []
+        paths = []
+        for index in range(_send(urls, "count", restype=ctypes.c_ulong)):
+            url = _send(urls, "objectAtIndex:", index, argtypes=(ctypes.c_ulong,))
+            by_path = _send(url, "filePathURL")
+            path = _to_str(_send(by_path, "path")) if by_path else None
+            if path:
+                paths.append(path)
+        return paths
+    except Exception:  # noqa: BLE001 - nothing to attach; the paste carries on as text
+        return []
+
+
 #: NSEventModifierFlagCommand, in a key equivalent's modifier mask.
 _COMMAND_KEY_MASK = 1 << 20
 _BUTTON_CLASS = b"wxNSButton"  # the NSButton subclass wx makes every wx.Button from
