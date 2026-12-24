@@ -614,8 +614,9 @@ STEPS = [
     Step("tool answered later, back in the messages", ["Escape"],
          expect=["Messages in Visual probe"], refuse=["working"]),
     # Tools, Connected Tools (#468).
+    # Its first row once, as it opens (#861).
     Step("Connected Tools", ["alt+t", "c"], expect=["Connected tools"],
-         refuse=["unlabeled", "unlabelled"]),
+         refuse=["unlabeled", "unlabelled"], once=["claude.ai Microsoft Learn: connected"]),
     # Sign In, Reconnect, Turn Off for This Chat, then this one (#626).
     Step("Connected Tools, Turn Off for New Chats", ["Tab", "Tab", "Tab", "Tab"],
          expect=["Turn Off for New Chats"]),
@@ -812,11 +813,12 @@ STEPS = [
     # Connected Tools in a Codex chat started here (#596): Delete in the list
     # makes no copy of the chat, and says which button does.
     Step("Codex Connected Tools", [], trigger="codex-tools",
-         expect=["Connected Tools: Codex review", "project-notes"], refuse=["unlabeled", "unlabelled"]),
+         expect=["Connected Tools: Codex review"], refuse=["unlabeled", "unlabelled"],
+         once=["project-notes"]),
     Step("Delete says which button makes a copy", ["Delete"],
          expect=["a tool changes only in a new copy", "Copy with Tool Off"],
          refuse=["Make a new copy of this chat"]),
-    Step("message closed, back on the tool", ["Return"], expect=["project-notes"]),
+    Step("message closed, back on the tool", ["Return"], once=["project-notes"]),
     Step("Codex Connected Tools closed", ["Escape"], expect=["Fix the flaky upload test"]),
     # In a Codex chat started elsewhere, Delete says tools can't be turned off,
     # and focus goes back to the list, not to Turn Off for This Chat (bld12's

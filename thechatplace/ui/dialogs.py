@@ -29,11 +29,11 @@ from ..ui_text import (CODEX_DEFAULT, choose_access_key, codex_effort_label, key
                        mark_access_key,
                        shortcuts_text)
 from . import gtk_a11y, mac_a11y, paste
-from ..list_model import ListState, Row
+from ..list_model import Landing, ListState, Row, unique_keys
 from .list_control import AccessibleList
 from .sizes import SCREEN_MARGIN, dialog_size, dip, dip_width, screen_area
 from .typing_box import TypingBox
-from .a11y import (make_property_page, number_box, refresh_list_item, select_row,
+from .a11y import (make_property_page, number_box, select_row,
                    set_accessible_name,
                    set_list_description, set_list_items_accessible, set_row_text, set_rows)
 from .notify import SETTING_LABEL as NOTIFY_SETTING_LABEL, SETTING_NAME as NOTIFY_SETTING_NAME
@@ -7718,6 +7718,7 @@ class ConnectedToolsDialog(wx.Dialog):
         self.rows = []
         self.loaded = False
         self.load_error = ""
+        self._line = ""  # the row saying there are none, while there is one
         #: No tools of the user's own, only perhaps The Chat Place's session
         #: tools: the list then ends with a line saying why (#746).
         self._empty = False
@@ -7725,7 +7726,12 @@ class ConnectedToolsDialog(wx.Dialog):
         self.busy = ""
         sizer = wx.BoxSizer(wx.VERTICAL)
         sizer.Add(wx.StaticText(self, label="&Connected tools:"), 0, wx.LEFT | wx.TOP, 8)
-        self.list = wx.ListBox(self, style=wx.LB_SINGLE | wx.LB_HSCROLL)
+        # Its name is its label; the screen reader says how many rows there are
+        # itself (bld13's acceptance test).
+        self.tools = AccessibleList(self, ListState("Connected tools"), style=wx.LB_HSCROLL,
+                                    on_move=lambda key: self._show_selected(),
+                                    on_ready=self._listed)
+        self.list = self.tools.window
         self.list.SetMinSize(dip(self, -1, 170))
         sizer.Add(self.list, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
         row = wx.BoxSizer(wx.HORIZONTAL)
@@ -7757,26 +7763,29 @@ class ConnectedToolsDialog(wx.Dialog):
         if self.new_chats_btn is not None:
             self.new_chats_btn.Bind(wx.EVT_BUTTON, lambda e: self.on_toggle_new_chats())
         self.refresh_btn.Bind(wx.EVT_BUTTON, lambda e: self.on_refresh())
-        self.list.Bind(wx.EVT_LISTBOX, lambda e: self._show_selected())
         self.list.Bind(wx.EVT_KEY_DOWN, self._on_list_key)
         self.Bind(wx.EVT_CHAR_HOOK, self._on_key)
-        set_list_items_accessible(self.list, self._list_name, lambda index: None)
         self.reload()
-        wx.CallAfter(self.list.SetFocus)
+        # Into the list as the dialog opens, though it's still being read: its
+        # state says so, and its rows come after, one of them read, once (#861).
+        wx.CallAfter(lambda: self and self.tools.focus())
 
     # -- what it shows ----------------------------------------------------------
 
     def _alive(self) -> bool:
         return bool(self) and not self.IsBeingDeleted()
 
-    def _list_name(self) -> str:
-        # The label, as a native list's name is; the screen reader says how
-        # many rows there are itself (bld13's acceptance test).
-        return "Connected tools"
+    #: The row that stands for no tool: that there are none, or why they
+    #: couldn't be read.
+    _LINE = ("line",)
 
-    def _name_list(self):
-        self.list.SetName(self._list_name())
-        mac_a11y.set_label(self.list, self._list_name())
+    def _listed(self):
+        """A read's rows (or its line) are in the list: the focus after them,
+        if it was on its way, and what waited for them."""
+        self.loaded = True
+        self.busy = ""
+        self.tools.arrival.land()
+        self._show_selected()
 
     def _selected(self):
         index = self.list.GetSelection()
@@ -7797,7 +7806,7 @@ class ConnectedToolsDialog(wx.Dialog):
                 # The line saying there's nothing: how to add one (#746).
                 from ..connected_tools_help import empty_help
                 # The row's own text first, as for a tool's row.
-                text = "\n\n".join((self.list.GetString(len(self.rows)),
+                text = "\n\n".join((self._line,
                                     empty_help(self._provider()), self.host.note()))
             else:
                 text = self.load_error or self.host.note()
@@ -7833,15 +7842,16 @@ class ConnectedToolsDialog(wx.Dialog):
         counts = getattr(getattr(self.host, 'frame', None), 'connected_tool_counts', None)
         return counts if isinstance(counts, dict) else None
 
-    def _fill(self, rows, select=None, refreshed: bool = False, stay_on: str = ""):
+    def _fill(self, rows, select=None, refreshed: bool = False, stay_on: str = "",
+              announce: str = ""):
         """Show ``rows``, on row ``select``. None, as when the dialog opens,
         is the first of the user's own tools, or the line saying why there are
         none (#746). ``stay_on``: the name of the tool row ``select`` was,
         which can be on another row now. ``refreshed``: read again by Refresh,
-        which goes to that line if the last tool has gone since."""
+        which goes to that line if the last tool has gone since. ``announce``:
+        the name of the tool just changed, whose row is read if you're on it."""
         from ..connected_tools_help import empty_line, not_all_listed, own_tools
         self.rows = list(rows or [])
-        self.loaded = True
         self.load_error = ""
         mine = own_tools(self.rows)
         was_empty, self._empty = self._empty, not mine
@@ -7858,11 +7868,12 @@ class ConnectedToolsDialog(wx.Dialog):
             # A new idle Claude Code lists a turned-off tool after the rest,
             # and a tool added since can come before this one.
             select = next((i for i, r in enumerate(self.rows) if r.name == stay_on), select)
-        strings = [r.text() for r in self.rows]
+        lines = self._tool_rows()
         if self._empty:
             # A row of its own after any of The Chat Place's session tools, so
             # it's what's read as the list opens; no tool is selected on it.
-            strings.append(empty_line(self._provider(), counts, not_known=not_known))
+            self._line = empty_line(self._provider(), counts, not_known=not_known)
+            lines.append(Row(self._LINE, self._line, inert=True))
             # Also when the last tool has just gone (Refresh): the row you
             # were on is another now, and the line is what Refresh says.
             if select is None or (refreshed and not was_empty):
@@ -7871,21 +7882,27 @@ class ConnectedToolsDialog(wx.Dialog):
             # Not always the first row: Codex lists its servers, then The Chat
             # Place's session tools, then ChatGPT's apps.
             select = next(i for i, r in enumerate(self.rows) if r is mine[0])
-        self.list.Set(strings)
-        self.list.SetSelection(max(0, min(select or 0, len(strings) - 1)))
-        self._name_list()
-        refresh_list_item(self.list)  # Orca: the row changed under it
+        landing = Landing.on(lines[max(0, min(select or 0, len(lines) - 1))].key)
+        self.tools.update(lines, landing, announce=[r.key for r, tool in zip(lines, self.rows)
+                                                    if tool.name == announce])
         self._show_selected()
 
+    def _tool_rows(self):
+        """A row for each tool, by its name."""
+        return [Row(key, tool.text())
+                for key, tool in zip(unique_keys([t.name for t in self.rows]), self.rows)]
+
+    def _set_row(self, index: int, text: str):
+        """Tool ``index``'s row reads ``text``, told if you're on it."""
+        rows = self.tools.rows
+        rows[index] = dataclasses.replace(rows[index], text=text)
+        self.tools.update(rows, announce=[rows[index].key])
+
     def _failed(self, error: str):
-        self.loaded = True
         self.rows = []
         self._empty = False  # not known: the read failed
         self.load_error = f"Couldn't read the connected tools. {error}"
-        self.list.Set([self.load_error])
-        self.list.SetSelection(0)
-        self._name_list()
-        refresh_list_item(self.list)
+        self.tools.update([Row(self._LINE, self.load_error, inert=True)], Landing.on(self._LINE))
         self._show_selected()
 
     def on_refresh(self):
@@ -7907,23 +7924,20 @@ class ConnectedToolsDialog(wx.Dialog):
             return
         self.busy = "Still reading the connected tools. Try again in a moment."
         self.loaded = False
-        self.list.Set([self.LOADING])
-        self.list.SetSelection(0)
-        self._name_list()
+        self.tools.set_busy(self.LOADING)
         self.details.ChangeValue(self.host.note())
 
         def done(rows, error):
             if not self._alive():
                 return
-            self.busy = ""
             if error:
                 self._failed(error)
             else:
                 self._fill(rows, select, refreshed=announce, stay_on=stay_on)
             if announce:
                 # With nothing of the user's, the reason, as the list's row says it.
-                self._feedback(self.load_error or (self.list.GetString(len(self.rows))
-                                                   if self._empty else tools_summary(self.rows)))
+                self._feedback(self.load_error or (self._line if self._empty
+                                                   else tools_summary(self.rows)))
         # A Claude chat's Refresh starts a new idle Claude Code, which a load
         # doesn't need to; Codex reads its settings each time either way.
         ((announce and getattr(self.host, 'refresh', None)) or self.host.load)(done)
@@ -7975,6 +7989,10 @@ class ConnectedToolsDialog(wx.Dialog):
         server = self._selected()
         if server is None:
             self._tell(f"Select a connected tool to {action} first.", back_to=back_to)
+        elif getattr(server, "placeholder", False):
+            # Codex's "Apps unavailable" row: no tool to act on (#818).
+            self._tell(f"{server.text()}. Press Refresh to try again.", back_to=back_to)
+            return None
         return server
 
     @staticmethod
@@ -8034,14 +8052,14 @@ class ConnectedToolsDialog(wx.Dialog):
             return
         index = self.list.GetSelection()
         self.busy = f"Still reconnecting {server.label}. Try again in a moment."
-        set_row_text(self.list, index, f"{server.label}: reconnecting...")
+        self._set_row(index, f"{server.label}: reconnecting...")
 
         def done(rows, error):
             if not self._alive():
                 return
             self.busy = ""
             if error:
-                set_row_text(self.list, index, server.text())
+                self._set_row(index, server.text())
                 self._tell(f"Couldn't reconnect {server.label}. {error}", wx.ICON_WARNING,
                            back_to=self.reconnect_btn)
                 return
@@ -8082,7 +8100,7 @@ class ConnectedToolsDialog(wx.Dialog):
                 return
             # On the same tool: turned on again, a new idle Claude Code may
             # list it on another row.
-            self._fill(rows, index, stay_on=server.name)
+            self._fill(rows, index, stay_on=server.name, announce=server.name)
             if focus is not None and focus.GetTopLevelParent() is self:
                 focus.SetFocus()
         self.host.set_off(server, not server.off_for_chat, done)
@@ -8105,15 +8123,9 @@ class ConnectedToolsDialog(wx.Dialog):
             if error:
                 self._tell(error, wx.ICON_WARNING, back_to=self.new_chats_btn)
                 return
-            if [r.name for r in rows] == [r.name for r in self.rows]:
-                # Only the one row: rebuilding the list would read it again
-                # on top of what was just said.
-                self.rows = list(rows)
-                set_row_text(self.list, index, self.rows[index].text())
-                self.list.SetSelection(index)
-                self._show_selected()
-            else:
-                self._fill(rows, index, stay_on=server.name)
+            # Not announced: the row would be read on top of what the host
+            # just said. It's there on say-line, and as you come back to it.
+            self._fill(rows, index, stay_on=server.name)
             if focus is not None and focus.GetTopLevelParent() is self:
                 focus.SetFocus()
         self.host.set_off_for_new(server, not server.off_for_new, done)

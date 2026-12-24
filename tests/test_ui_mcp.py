@@ -467,6 +467,120 @@ def test_reconnect_and_new_chats_stay_on_a_tool_whose_row_has_moved(frame, env, 
     _connected_tools(frame, monkeypatch, drive)
 
 
+def test_turning_a_tool_on_never_ends_a_sign_in_thats_waiting(frame, env, monkeypatch):
+    """It takes a new idle Claude Code, and another tool's sign-in is waiting
+    on the one there is (#813): it says so, and nothing changes."""
+    from thechatplace.claude_mcp import SignIn
+    env["mcp"]["sign_in"] = SignIn("https://example.com/authorize", callback_expected=True)
+    frame.store.update("own-1", disabled_mcp=["github"])
+    select(frame, "Tools probe")
+
+    def drive(dialog):
+        dialog.list.SetSelection(1)
+        dialog.on_sign_in()
+        assert pump(lambda: not dialog.busy, timeout=10)
+        dialog.list.SetSelection(2)
+        dialog.on_toggle()
+        assert env["boxes"][-1].startswith("github is still off. Another tool's sign-in is waiting")
+        assert env["mcp"]["closed"] == 0 and not dialog.busy
+        assert frame.store.get("own-1").disabled_mcp == ["github"]
+        dialog.host._session.awaiting_sign_in = False  # the browser came back
+        dialog.on_toggle()
+        assert pump(lambda: not dialog.busy, timeout=10)
+        assert env["mcp"]["closed"] == 1 and frame.store.get("own-1").disabled_mcp == []
+        assert dialog._selected().name == "github" and not dialog._selected().off_for_chat
+    _connected_tools(frame, monkeypatch, drive)
+
+
+def test_the_apps_unavailable_row_isnt_a_tool_to_act_on(frame, env, monkeypatch):
+    """Copy with Tool On offered a copy "with Apps unavailable on", and Sign
+    In said to press it (#818): each says what the row is instead."""
+    from types import SimpleNamespace
+    from thechatplace.providers.codex_tools import CodexTool
+    from thechatplace.ui.codex_tools_host import CodexConnectedTools
+    from thechatplace.ui.dialogs import ConnectedToolsDialog
+    record = SimpleNamespace(cli_session_id="c-1", provider_options={})
+    host = CodexConnectedTools(_codex_frame(record), _codex_info(is_own=True))
+    unlisted = CodexTool("Apps unavailable", "Codex could not list apps", read_only=True,
+                         display_name="Apps unavailable", placeholder=True)
+    host.load = lambda done: done([unlisted], "")
+    for name in ("set_off", "sign_in", "reconnect"):
+        monkeypatch.setattr(host, name, lambda *a: pytest.fail("acted on a row that's no tool"))
+    dialog = ConnectedToolsDialog(frame, "Chat", host)
+    try:
+        dialog.list.SetSelection(0)
+        count = len(env["boxes"])
+        dialog.on_toggle()
+        dialog.on_sign_in()
+        dialog.on_reconnect()
+        _key(dialog, wx.WXK_DELETE)
+        assert env["boxes"][count:] == [
+            "Apps unavailable: Codex could not list apps. Press Refresh to try again."] * 4
+    finally:
+        dialog.Destroy()
+
+
+def _slow_host():
+    """A host whose read is answered when the test says."""
+    from types import SimpleNamespace
+    asked = []
+    host = SimpleNamespace(load=asked.append, note=lambda: "A note.", can_turn_off=True)
+    return host, asked
+
+
+def test_while_its_read_the_list_has_no_row_to_land_on(frame):
+    """ "Reading this chat's connected tools..." was a row, read, and then the
+    first tool twice in its place (#861): it's the list's state now."""
+    from thechatplace.ui.dialogs import ConnectedToolsDialog
+    host, asked = _slow_host()
+    dialog = ConnectedToolsDialog(frame, "Chat", host)
+    try:
+        assert dialog.list.GetCount() == 0 and dialog.busy and not dialog.loaded
+        assert dialog.tools.state.busy_text == dialog.LOADING
+        tools = [McpServer("notes", "connected"), McpServer("notes", "failed")]
+        asked[0](tools, "")
+        assert not dialog.busy and dialog.loaded and not dialog.tools.state.busy_text
+        # Two with one name are still two rows, and one is selected.
+        assert dialog.list.GetStrings() == [t.text() for t in tools]
+        assert dialog._selected() is tools[0]
+        assert dialog.details.GetValue().startswith(tools[0].text())
+    finally:
+        dialog.Destroy()
+
+
+@msaa
+def test_opening_reads_one_row_once(frame):
+    """One focus report on the row it opens on, when the tools come late and
+    when they come at once (#861)."""
+    import win_events
+    from thechatplace.ui.dialogs import ConnectedToolsDialog
+    tools = [McpServer("notes", "connected"), McpServer("github", "connected")]
+    for late in (True, False):
+        host, asked = _slow_host()
+        dialog = ConnectedToolsDialog(frame, "Chat", host)
+        try:
+            with win_events.Recorder(lambda: (dialog.list.GetHandle(),)) as rec:
+                dialog.Show()
+                dialog.Raise()
+                pump(lambda: False, timeout=0.3)
+                dialog.list.SetFocus()
+                if late:
+                    rec.deliver(0.5)
+                if not dialog.list.HasFocus() or not dialog.IsActive():
+                    pytest.skip("the window couldn't take the focus here")
+                if late:
+                    # Windows' own report, on the row that isn't there: what
+                    # reads the busy text.
+                    rec.heard.clear()
+                asked[0](tools, "")
+                rec.deliver(0.7)  # its timers too
+                assert dialog.loaded
+                heard = [c for e, c in rec.heard if e == "focus" and c]
+            assert heard == [1] if late else heard[-1] == 1 and len(heard) <= 2, (late, rec.heard)
+        finally:
+            dialog.Destroy()
+
+
 def test_closing_while_refresh_ends_the_old_process_starts_no_new_one(frame, env):
     import threading
     select(frame, "Tools probe")

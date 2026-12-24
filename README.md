@@ -1039,8 +1039,8 @@ Copilot chats don't have these yet.
   project's `.mcp.json` and plugins, the connectors you've added on claude.ai, and, for a chat
   started here, The Chat Place's own session tools. One row each, read in full: "claude.ai Microsoft Learn: connected,
   claude.ai connector, 3 tools", "claude.ai Morningstar: needs sign-in, claude.ai connector",
-  "github: failed: Connection closed, your settings", or "… : off for this chat". It says
-  "Reading this chat's connected tools..." while Claude Code is asked; a tool still connecting
+  "github: failed: Connection closed, your settings", or "… : off for this chat". The list has no
+  rows and says "Reading this chat's connected tools..." while Claude Code is asked; a tool still connecting
   is asked about again for a few seconds. **Details** (Alt+D) says more about the row you're on:
   its tools' names, or why it failed. Asking runs `claude -p` in the chat's folder with no
   message, so nothing is billed, and that process ends at Refresh, when the dialog closes or after 15
@@ -1076,7 +1076,9 @@ Copilot chats don't have these yet.
   from the next one, and **Turn On for This Chat** brings it back. It's kept with the chat and
   given to each turn as `--settings` with `deniedMcpServers`, which Claude Code applies to that
   turn's process only: other chats, the desktop app and Claude Code's own settings are left
-  alone. Only chats started here can do this; the session tools can't be turned off.
+  alone. Only chats started here can do this; the session tools can't be turned off. While
+  another tool's own sign-in is waiting in your browser, turning one on would end that sign-in, so
+  the tool stays off and a message says so (#813).
 - When a turn starts with a tool that needs sign-in or failed, it's said once each time The Chat
   Place runs ("Claude can't use claude.ai Morningstar: it needs sign-in. To sign in, or stop
   hearing this, use Tools, Connected Tools."), on the status bar and spoken at the Full level
