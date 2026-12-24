@@ -930,9 +930,10 @@ STEPS = [
     Step("R, can't be replied to here", ["r"], expect=["Cancel"],
          refuse=["unlabeled", "unlabelled"]),
     Step("Escape closes it, back in Express", ["Escape"], expect=["Express"]),
-    # Express Columns, opened in Express, then from the session list: each way
-    # out goes back to where it was opened (#802). The messages' name is what
-    # says it went to Express instead.
+    # Express Columns, opened in Express, then from the session list, where
+    # it's the session list's own (#820): each way out goes back to where it
+    # was opened (#802). The messages' name is what says it went to Express
+    # instead.
     Step("Express Columns, from Express", ["alt+v", "c"], expect=["Express Columns"],
          refuse=["unlabeled", "unlabelled"]),
     Step("Escape closes it, back in Express", ["Escape"],
@@ -957,12 +958,13 @@ STEPS = [
          expect=["Fix the flaky upload test", "active", "Express columns saved"],
          doubles_ok="#938"),
     Step("Escape, back on the Express row", ["Escape"], expect=["Express", "chats"]),
-    Step("Express Columns, from the session list", ["alt+v", "c"], expect=["Express Columns"],
-         refuse=["unlabeled", "unlabelled"]),
+    Step("Session List Columns, from the session list", ["alt+v", "c"],
+         expect=["Session List Columns"],
+         refuse=["unlabeled", "unlabelled", "Express Columns"]),
     Step("Escape closes it, back on the Express row", ["Escape"], expect=["Express", "chats"],
          refuse=["Messages in Express"]),
-    Step("Express Columns, from the session list again", ["alt+v", "c"],
-         expect=["Express Columns"]),
+    Step("Session List Columns, from the session list again", ["alt+v", "c"],
+         expect=["Session List Columns"]),
     # The button itself: on GTK, Enter in Shown columns also removes the column.
     # GTK puts OK last, after Cancel, and only OK says "unchanged", so this
     # can't pass on Cancel.
@@ -970,7 +972,7 @@ STEPS = [
          expect=["OK push button"], refuse=["Cancel push button"],
          refuse_nvda=[]),
     Step("OK, back on the Express row", ["Return"],
-         expect=["Express", "chats", "Express columns unchanged"],
+         expect=["Express", "chats", "Session list columns unchanged"],
          refuse=["Messages in Express", "removed", "columns saved"]),
     # Go to Express (#824), there and back from the session list, a message
     # and the reply box. What's typed after each way back is what proves it:

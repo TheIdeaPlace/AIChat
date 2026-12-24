@@ -9470,8 +9470,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         """View, Session List Columns (#134): choose which parts each session
         row reads and in what order; OK saves the choice and rewrites the rows
         at once, on the same session. While Express is open, Express's own
-        columns (#737)."""
-        if self._express_open:
+        columns (#737), unless you're in the session list (#820)."""
+        # A menu doesn't take the focus from the control you were on.
+        if self._express_open and wx.Window.FindFocus() is not self.session_list:
             self.on_express_columns()
             return
         selected = self._selected_session()

@@ -924,11 +924,10 @@ def columns_dialog(frame, monkeypatch, focus, answer, fields=None, during=lambda
 @pytest.mark.parametrize("answer, fields", [
     (wx.ID_CANCEL, None), (wx.ID_OK, None), (wx.ID_OK, ["status", "title"])],
     ids=["cancel", "ok-unchanged", "ok-changed"])
-@pytest.mark.parametrize("where", ["session_list", "chat_list", "express_note"])
+@pytest.mark.parametrize("where", ["chat_list", "express_note"])
 def test_express_columns_goes_back_to_where_it_was_opened(frame, env, monkeypatch, focus,
                                                           where, answer, fields):
-    """#802: opened from the session list, Cancel and OK went to Express's
-    messages. By the menu's own event, with a refresh while it's open."""
+    """#802, by the menu's own event, with a refresh while it's open."""
     replies(env)
     turn_on(frame)
     open_express(frame)
@@ -952,16 +951,42 @@ def test_express_columns_goes_back_to_where_it_was_opened(frame, env, monkeypatc
     assert "Quiet one" in frame.session_list.GetStringSelection()
 
 
+def test_the_session_lists_own_columns_with_express_open(frame, env, monkeypatch, focus):
+    """From the session list, its own columns, not Express's (#820): what you
+    choose is there, Express's rows are left alone, and Express stays open."""
+    from thechatplace.ui import dialogs
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    select(frame, "Quiet one")
+    focus["window"], focus["set"][:] = frame.session_list, []
+    express_fields, express_rows = list(frame.speech.express_fields), frame.chat_list.GetStrings()
+    seen = {}
+
+    def show(self):
+        seen["title"] = self.GetTitle()
+        self._shown = ["title"]
+        return wx.ID_OK
+    monkeypatch.setattr(dialogs.SessionColumnsDialog, "ShowModal", show)
+    frame.on_session_columns()
+    assert seen["title"] == "Session List Columns"
+    assert frame.speech.session_fields == ["title"]
+    assert frame.session_list.GetStringSelection().startswith("Quiet one")
+    assert frame._express_open and frame.speech.express_fields == express_fields
+    assert frame.chat_list.GetStrings() == express_rows
+    assert env["feedback"][-1].startswith("Session list columns saved.")
+
+
 def test_express_columns_leaves_focus_that_is_already_back(frame, env, monkeypatch, focus):
     from thechatplace.ui import dialogs
     replies(env)
     turn_on(frame)
     open_express(frame)
-    focus["window"], focus["set"][:] = frame.session_list, []
+    focus["window"], focus["set"][:] = frame.chat_list, []
     # Windows gives it back as the dialog closes.
     monkeypatch.setattr(dialogs.SessionColumnsDialog, "ShowModal", lambda self: wx.ID_CANCEL)
     frame.on_session_columns()
-    assert focus["window"] is frame.session_list and not focus["set"]
+    assert focus["window"] is frame.chat_list and not focus["set"]
 
 
 def test_express_columns_ok_writes_the_rows_before_the_dialog_closes(frame, env, monkeypatch,
@@ -1038,7 +1063,7 @@ def test_express_columns_goes_to_express_when_where_it_opened_is_hidden(frame, e
 
 @pytest.mark.parametrize("answer", [wx.ID_OK, wx.ID_CANCEL], ids=["ok", "cancel"])
 @pytest.mark.parametrize("change", ["off", "first"])
-@pytest.mark.parametrize("where", ["session_list", "chat_list"])
+@pytest.mark.parametrize("where", ["express_note", "chat_list"])
 def test_express_columns_rewrites_the_row_you_are_on_once(frame, env, monkeypatch, focus,
                                                           where, change, answer):
     """Only Last activity changed: the selected row, held for its clock, kept
