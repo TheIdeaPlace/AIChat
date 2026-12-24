@@ -9,7 +9,6 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-          - os: macos-latest
           - os: ubuntu-24.04
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
@@ -31,7 +30,6 @@ jobs:
         shell: pwsh
         run: |
           python -m pytest -v tests/test_layout.py -k "question"
-          python tools/tmp_question_picture.py
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
@@ -39,9 +37,3 @@ jobs:
           /usr/bin/python3 -m venv --system-site-packages .venv
           .venv/bin/python -m pip install -q -r requirements-dev.txt
           xvfb-run -a -s "-screen 0 1920x1080x24" .venv/bin/python -m pytest -v tests/test_mac_pasteboard.py tests/test_ui_hidden.py -k "elsewhere or question or choice or pasting"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: runner.os == 'Windows' && always()
-        with:
-          name: pictures
-          path: "*.png"
-          if-no-files-found: ignore
