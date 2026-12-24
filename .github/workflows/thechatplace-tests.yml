@@ -97,9 +97,9 @@ jobs:
   orca:
     name: Orca (Linux)
     runs-on: ubuntu-24.04
-    # Room for both Orca steps' limits (14 + 12 minutes) with install, so
+    # Room for both Orca steps' limits (20 + 12 minutes) with install, so
     # the step that keeps Orca's logs still runs after one that sticks.
-    timeout-minutes: 40
+    timeout-minutes: 46
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Install
@@ -115,11 +115,12 @@ jobs:
       - name: ATK names, with an accessibility bus
         run: tools/linux_a11y_session.sh .venv/bin/python -m pytest -v tests/test_linux.py
       - name: What Orca says
-        # About 10 minutes for 355 steps (main's took 9 of the 10 allowed,
-        # and Muse Code added its own). Inside the job's 40 with the next
-        # step's 12 and install's 2, so a run that sticks still shows its
-        # log. Orca's debug log and the app's output are kept.
-        run: timeout 14m tools/orca_speech.sh --json orca-speech.json --keep orca-logs
+        # About 13 minutes for main's 441 steps (2026-12-23); Muse Code's 40
+        # more (#701) took it past the 14 allowed, cut off at step 474 of
+        # 481 with none failed. Inside the job's 46 with the next step's 12
+        # and install's 2, so a run that sticks still shows its log. Orca's
+        # debug log and the app's output are kept.
+        run: timeout 20m tools/orca_speech.sh --json orca-speech.json --keep orca-logs
       - name: Every control Orca reaches has a name
         if: always()
         # About 5 minutes for 131 surfaces (it was 10 before #579 sped up
