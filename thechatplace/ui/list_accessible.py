@@ -40,6 +40,9 @@ class ListAccessible(wx.Accessible):
         self._objects: Dict[Hashable, RowAccessible] = {}
         #: The list box is gone: every answer says so, and asks nothing of it.
         self.dead = False
+        #: The empty row's name was asked for since you arrived in the list
+        #: (``list_control._ListBox.unread``).
+        self.empty_asked = False
 
     # -- the list -----------------------------------------------------------------
 
@@ -64,6 +67,7 @@ class ListAccessible(wx.Accessible):
         if not childId:
             return (wx.ACC_OK, self._backing.state.label)
         if self._empty_row(childId):
+            self.empty_asked = True
             state = self._backing.state
             return (wx.ACC_OK, state.busy_text or state.empty_text)
         row = self._backing.row_at(childId - 1)

@@ -863,7 +863,10 @@ of that, and is gone. The rule now depends on who moves the focus:
 - **You move in yourself** (Tab, Ctrl+2, Alt+M): you're in an empty list whose state is "Loading
   messages…". Rows that arrive just then wait for a timer started as your focus arrived (`SETTLE_MS`).
   Windows delivers a timer only when no other message waits, so its firing says the arrival was dealt with,
-  and the first row can't be read for it. Rows that come later wait for nothing.
+  and the first row can't be read for it. Rows that come later wait for nothing. In a dialog that has just
+  opened, NVDA reads the dialog first and asks about the row after that timer (Connected Tools, whose tools
+  can be read at once: the first was read twice, #861). So while a screen reader is running and hasn't asked
+  what the empty row says, the rows wait a little longer, a second at most.
 - **You were in the list all along** (Enter on a chat in Express, Ctrl+4 from its list): nothing arrives, so
   nothing waits; one report, on the row landed on.
 - **On Linux, in the list as its rows come**: GTK reports its cursor on a row's accessible, made only when

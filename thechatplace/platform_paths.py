@@ -1865,6 +1865,23 @@ def notify_win_event(event: int, hwnd: int, object_id: int, child: int) -> None:
     user32.NotifyWinEvent(event, hwnd, object_id, child)
 
 
+def screen_reader_running() -> bool:
+    """A screen reader says it's running (SPI_GETSCREENREADER, which JAWS,
+    NVDA and Narrator set). Windows only; False elsewhere."""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    from ctypes import wintypes
+
+    running = wintypes.BOOL(False)
+    user32 = ctypes.WinDLL("user32")
+    user32.SystemParametersInfoW.argtypes = (wintypes.UINT, wintypes.UINT, ctypes.c_void_p,
+                                             wintypes.UINT)
+    user32.SystemParametersInfoW.restype = wintypes.BOOL
+    return bool(user32.SystemParametersInfoW(0x0046, 0, ctypes.byref(running), 0)
+                and running.value)
+
+
 def list_box_item_rect(hwnd: int, index: int):
     """Row ``index`` of Windows' list box ``hwnd`` as (left, top, right,
     bottom) in the list's client coordinates (LB_GETITEMRECT), or None: a

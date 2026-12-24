@@ -20,7 +20,8 @@ from thechatplace.claude_cli import TurnEvent  # noqa: E402
 from thechatplace.express import EXPRESS_KEY  # noqa: E402
 from thechatplace.own_store import OwnSession  # noqa: E402
 from thechatplace.ui import main_frame  # noqa: E402
-from thechatplace.ui.arrival import SETTLE_MS  # noqa: E402
+from thechatplace import platform_paths  # noqa: E402
+from thechatplace.ui.arrival import SETTLE_AGAIN_MS, SETTLE_MOST_MS, SETTLE_MS  # noqa: E402
 
 #: Text either side of a tool call is one reply's, so both have its key.
 CHAT = [user_text("Probe it"),
@@ -270,6 +271,42 @@ def test_going_into_a_chat_still_loading_reads_as_loading_then_its_message(shown
     settled[1]()
     assert frame._chat_loaded and frame.chat_list.GetCount() > 1
     assert shown.rec.take(("focus",)) == [("focus", frame.chat_list.GetCount())]
+
+
+@msaa
+@pytest.mark.parametrize("asks", [True, False])
+def test_messages_wait_for_a_screen_reader_slow_to_ask_about_the_loading_list(
+        shown, frame, slow, monkeypatch, asks):
+    """NVDA, busy with the rest of a window as you arrive (Connected Tools
+    opening, #861), asks what the empty row says after the arrival's timer. The
+    messages wait until it has, or for a second if it never does."""
+    hold, gate = slow
+    later = []
+    monkeypatch.setattr(platform_paths, "screen_reader_running", lambda: True)
+    monkeypatch.setattr(frame.chat_rows.arrival, "_later",
+                        lambda ms, call: later.append((ms, call)))
+    shown.on(frame.session_list)
+    frame.unload_session()
+    hold()
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    frame.focus_messages()
+    gate.set()
+    assert pump(lambda: frame._chat_arrival.ready)
+    waited = 0
+    while later and (not asks or waited < SETTLE_MS + SETTLE_AGAIN_MS):
+        assert frame.chat_list.GetCount() == 0
+        ms, call = later.pop(0)
+        waited += ms
+        call()
+    if asks:
+        assert waited == SETTLE_MS + SETTLE_AGAIN_MS and frame.chat_list.GetCount() == 0
+        acc = frame.chat_list._hub_accessible
+        assert acc.GetName(1) == (wx.ACC_OK, "Loading messages…")
+        later.pop(0)[1]()
+    else:
+        assert waited == SETTLE_MOST_MS
+    assert frame._chat_loaded and frame.chat_list.GetCount() > 1 and later == []
 
 
 @msaa

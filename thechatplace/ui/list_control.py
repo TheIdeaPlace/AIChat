@@ -164,6 +164,8 @@ class _ListBox:
 
     def _got_focus(self, event):
         event.Skip()
+        if self.acc is not None:
+            self.acc.empty_asked = False
         self._told(self.focus_index())  # what the arrival reports
         self._show_description()  # what waited for you to leave (Linux)
         self.describe_row()
@@ -309,6 +311,12 @@ class _ListBox:
             return
         self._described = self._described or bool(row.description)
         gtk_a11y.set_row_description(self.window, index, row.description)
+
+    def unread(self) -> bool:
+        """A screen reader is running and hasn't yet asked what the empty row
+        says, since the focus came in (``arrival``)."""
+        return (self.acc is not None and not self.acc.empty_asked
+                and platform_paths.screen_reader_running())
 
     def busy_changed(self) -> None:
         """The list's busy state changed: one state change on the list itself,
@@ -541,7 +549,7 @@ class AccessibleList:
         self._empty_due = False  # ``report_empty`` asked for meanwhile
         self._empty_told = False  # and said, since the list last had rows
         #: The focus on its way here while the list is busy (``arrival``).
-        self.arrival = Arrival(self.window)
+        self.arrival = Arrival(self.window, unread=self._backing.unread)
         self._ready_rows = None  # rows waiting for ``arrival``
         self._place_due = None  # the timer for ``_after_menu``
         self._top.Bind(wx.EVT_CHAR_HOOK, self._key_in_window)
