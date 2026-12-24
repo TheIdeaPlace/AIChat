@@ -176,6 +176,31 @@ def usage_lines(context: Optional[Tuple[str, int, int]], info: Optional[dict],
     return [first] + limit_lines(info, now)
 
 
+def _share(part: int, whole: int) -> str:
+    """``part`` of ``whole`` as a percentage, never rounded to none or all."""
+    percent = 100 * part / whole
+    if part and percent < 1:
+        return "less than 1%"
+    if part < whole and percent > 99:
+        return "over 99%"
+    return f"{round(percent)}%"
+
+
+def cache_line(read: int, written: int, uncached: int) -> List[str]:
+    """How much of a chat's input so far came from the provider's cache, was
+    written to it or neither (#978), as one line; none before any input."""
+    whole = read + written + uncached
+    if whole <= 0:
+        return []
+    said = (f"Cache: {_share(read, whole) if read else 'none'} of this chat's input was read "
+            "from the cache")
+    if written:
+        said += f", {_share(written, whole)} written to it"
+    if uncached and (read or written):
+        said += f", {_share(uncached, whole)} not cached"
+    return [said + "."]
+
+
 #: Said in Usage when the loaded chat is on API credits (#658).
 PLAN_LIMITS_NOT_FOR_API = ("This chat is on API credits, so your plan's usage limits don't "
                            "apply to it.")

@@ -6028,7 +6028,9 @@ def test_usage_and_context_command(frame, env, monkeypatch):
     # The window isn't known yet: no percentage, and no warning.
     assert seen["rows"][0].startswith("Quiet one: Context: 171,000 tokens used; the "
                                       "window's size isn't known")
-    assert seen["rows"][1:] == ["Usage limits: not known until a Chat Place session runs a turn."]
+    cache = ("Cache: over 99% of this chat's input was read from the cache, "
+             "less than 1% not cached.")  # (#978)
+    assert seen["rows"][1:] == [cache, "Usage limits: not known until a Chat Place session runs a turn."]
     assert len(env["spoken"]) == spoken and len(env["feedback"]) == feedback
     # A turn of ours reported this model's window and the limits: now there's
     # a percentage, a line for each limit, and over 80% it's said once, unasked.
@@ -6036,9 +6038,10 @@ def test_usage_and_context_command(frame, env, monkeypatch):
     frame._limits = _limits(0.34)
     seen = _usage_dialog(frame, monkeypatch)
     assert seen["rows"][0].startswith("Quiet one: Context 86% full: 171,000 of 200,000")
-    assert seen["rows"][1].startswith("5-hour limit 10% used, resets ")
-    assert seen["rows"][2].startswith("Weekly limit 34% used, resets ")
-    assert len(seen["rows"]) == 3
+    assert seen["rows"][1] == cache
+    assert seen["rows"][2].startswith("5-hour limit 10% used, resets ")
+    assert seen["rows"][3].startswith("Weekly limit 34% used, resets ")
+    assert len(seen["rows"]) == 4
     frame._check_context()
     frame._check_context()
     assert sum("Context 86% full" in s for s in env["spoken"]) == 1

@@ -4947,6 +4947,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                                       self._reported_window(info, transcript.model))
         return tokens, window
 
+    def _cache_line(self, info: Optional[SessionInfo]) -> List[str]:
+        """Usage's line on a Claude chat's cache, from its transcript as read."""
+        if info is None or info.provider != "claude" or self._reader is None:
+            return []
+        read = self._reader.transcript
+        return usage.cache_line(read.cache_read, read.cache_written, read.uncached_input)
+
     def _reported_window(self, info: SessionInfo, model: str) -> int:
         """The context window Claude Code reported for this session (one of
         ours) or, failing that, for its model; 0 if neither."""
@@ -4995,8 +5002,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # The weekly Fable limit stays listed after other models' turns (#722).
         limits = usage.with_fable_window(self._limits, self._fable_limits)
         lines = usage.usage_lines(context, limits)
-        # What fills it, after the context line (#468).
-        lines[1:1] = self._context_breakdown(self._open)
+        # What fills it, after the context line (#468), then how much of the
+        # chat's input came from the cache (#978).
+        lines[1:1] = self._context_breakdown(self._open) + self._cache_line(self._open)
         if self._is_api_chat(self._open):
             # Right after the context, before the plan's limits (#658);
             # then the whole API credits section, which is this chat's.
