@@ -7430,19 +7430,16 @@ class ChatChooserDialog(wx.Dialog):
         sizer.Add(self.heading, 0, wx.EXPAND | wx.ALL, 8)
         sizer.Add(wx.StaticText(self, label=f"Chat &list (Space switches {verb} and Skip):"),
                   0, wx.LEFT | wx.RIGHT, 8)
-        self.list = wx.ListBox(self, choices=[self._text(i) for i in range(len(self._rows))],
-                               style=wx.LB_SINGLE)
-        set_list_items_accessible(self.list, lambda: "Chats", lambda index: None)
-        self.list.SetName("Chats")
-        mac_a11y.set_label(self.list, "Chats")  # VoiceOver; the line above is MSAA and ATK
+        self.chats = AccessibleList(self, ListState("Chats"), on_activate=self.toggle,
+                                    takes_enter=False)
+        #: The list box itself.
+        self.list = self.chats.window
+        self.chats.update(self._list_rows())
         # On the dialog, as every dialog here does: Space on the list
         # switches the row, and Enter presses the default button on every
         # platform (GTK would otherwise take it as activating the row, which
         # would switch it). A double-click switches the row too.
         self.Bind(wx.EVT_CHAR_HOOK, self._on_list_key)
-        self.list.Bind(wx.EVT_LISTBOX_DCLICK, lambda e: self.toggle(self.list.GetSelection()))
-        if self._rows:
-            self.list.SetSelection(0)
         sizer.Add(self.list, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
         self._add_options(sizer)
         buttons = wx.BoxSizer(wx.HORIZONTAL)
@@ -7462,13 +7459,16 @@ class ChatChooserDialog(wx.Dialog):
         self.SetSizer(sizer)
         self.SetEscapeId(wx.ID_CANCEL)
         self._update_go()
-        wx.CallAfter(self.list.SetFocus)
+        wx.CallAfter(lambda: self and self.chats.focus())
 
     def _add_options(self, sizer):
         """Controls between the list and the buttons; none by default."""
 
     def _text(self, index: int) -> str:
         return f"{self._verb if self.chosen[index] else self.SKIP}: {self._rows[index]}"
+
+    def _list_rows(self):
+        return [Row(i, self._text(i)) for i in range(len(self._rows))]
 
     def _count(self) -> int:
         return sum(self.chosen)
@@ -7478,34 +7478,23 @@ class ChatChooserDialog(wx.Dialog):
         self.go.SetLabel(f"&{self._verb} {count} Chat{'s' if count != 1 else ''}")
         self.Layout()
 
-    def _refresh_rows(self):
-        # Only the rows that changed: on Windows each SetString removes and
-        # re-adds the row, which a screen reader hears.
-        self.list.Freeze()
-        try:
-            for index in range(len(self._rows)):
-                text = self._text(index)
-                if self.list.GetString(index) != text:
-                    set_row_text(self.list, index, text)
-        finally:
-            self.list.Thaw()
-        self._update_go()
-
     def toggle(self, index: int):
         if not 0 <= index < len(self._rows):
             return
         self.chosen[index] = not self.chosen[index]
-        set_row_text(self.list, index, self._text(index))
-        self.list.SetSelection(index)
+        self.chats.update(self._list_rows(), Landing.on(index), announce={index})
         self._update_go()
         self._say(f"{self._verb if self.chosen[index] else self.SKIP}, "
                   f"{self._count()} of {len(self._rows)} chosen.")
 
     def _set_all(self, value: bool):
         self.chosen = [value] * len(self._rows)
-        self._refresh_rows()
+        # Your row is read once: now if you're in the list (Alt+A), else as
+        # the focus comes back to it from the button.
+        self.chats.update(self._list_rows(), announce=range(len(self._rows)))
+        self._update_go()
         self._say(f"{self._count()} of {len(self._rows)} chosen.")
-        self.list.SetFocus()
+        self.chats.focus()
 
     def _on_list_key(self, event):
         if press_focused_button_on_a_mac(event):
@@ -7525,7 +7514,7 @@ class ChatChooserDialog(wx.Dialog):
         if not self._count():
             wx.MessageBox(f"Choose at least one chat to {self._verb.lower()}, or Cancel.",
                           self._title, wx.OK | wx.ICON_INFORMATION, self)
-            self.list.SetFocus()
+            self.chats.focus()
             return
         event.Skip()
 

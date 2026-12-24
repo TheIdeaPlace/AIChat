@@ -922,7 +922,7 @@ Quiet dialog lists come first, the big three last; the order within each group i
 | 5 | A subagent's conversation (`SubagentChatDialog`) | Live; Ctrl+T's whole rewrite becomes one `update`; its status leaves the name for the description (#797); its context menu through `popup_menu` with `Policy(menus=True)` | #797 (its name) |
 | 6 | The Columns dialogs (`SessionColumnsDialog`: Session List, Express and Message List Columns) | One class, two lists (Available, Shown); rows by column id; Move Up and Down as re-sorts; nothing rewritten under the dialog in the list it changes (P3) | #820 (which list's columns open, decided with it) |
 | 7 | Filter Sessions (`filter_dialog.CheckedList`) | Check boxes: `Row.checked` and an `on_check`, and a checked list backing (today Windows' list view with check boxes, CheckListBox elsewhere); decide whether it stays a list view on Windows | #873 (VoiceOver and Orca, with its own fix) |
-| 8 | Export Chats' and Restore's chooser (`ChatChooserDialog`) | One class for both; Space marks a row chosen: a state change on the row, not a rewrite | #493 (the chooser half) |
+| 8 | Export Chats' and Restore's chooser (`ChatChooserDialog`) | One class for both; Space marks a row chosen: a state change on the row, not a rewrite. **Done in 0.6.9**, with the row's own text still saying Export or Skip (#450): one announced change | #493 (the chooser half) |
 | 9 | Prompts (`PromptsDialog`) | "Prompts, N" leaves the name (#797) | #797 (its name) |
 | 10 | Customize Keyboard Shortcuts (`KeyboardShortcutsDialog`) | "Commands, N" leaves the name (#797); a changed key rewrites its row, announced | #797 (its name) |
 | 11 | Chat permissions (`ChatPermissionsDialog`) | "Allowed for this chat, N" leaves the name (#797) | #797 (its name) |
@@ -935,7 +935,7 @@ Quiet dialog lists come first, the big three last; the order within each group i
 | 18 | Chat Options' more folders (`ChatOptionsDialog.folders`) | The "no more folders" row becomes the empty text | |
 | 19 | Usage and Properties (`LinesDialog` and its two subclasses) | One class | |
 | 20 | Sounds (`SoundsDialog.events`) and the sound tutorial (`SoundTutorialDialog.events`) | One file and the same event rows; two dialogs, but the same code | |
-| 21 | Sound gallery (`SoundGalleryDialog`) | Static | |
+| 21 | Sound gallery (`SoundGalleryDialog`) | Static. **Done in 0.6.9** | #938 |
 | 22 | Attachments (`main_frame.attach_list`) | In the main window, but quiet; Delete removes one: your row goes | |
 | 23 | Express and a chat's messages (`main_frame.chat_list`, `express.py`, `message_rows.py`) | One widget for both, so one pull request: `switch` between them; `Policy(menus=True)`; `MessageRows`' held row, the queued tail and sent rows become rows and descriptions; "Loading messages..." becomes `set_busy`; the name becomes the label and the chat's state the description (#372, P2); Express's own order and re-sorts (#853) as `update`s; held rows while working. **Done in 0.6.9** | #803, #858, #807, #854, #856, #857 (Ctrl+4 into Express, Express Columns' OK), #863, #911, #800 (with 24) |
 | 24 | The session list (`main_frame.session_list`), #954 | `Policy(menus=True)` replaces #869's menu hold and #826's capture; clock ticks are quiet changes; `_leave_list` becomes "your row goes"; Clear Filter and a hidden chat brought back as `update`s; Remote Control's change written once | #800 (closed by this, the last), #857 (three reads at start, Ctrl+4 back), #495, #920 |
