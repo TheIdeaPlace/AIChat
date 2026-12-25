@@ -1543,13 +1543,16 @@ class NewSessionDialog(wx.Dialog):
             # catalog. Its effort must survive the same wait.
             if kept == "codex" and model:
                 kept_effort = self._saved_choices[kept][1]
-        self._saved_choices[kept] = (model, kept_effort, max(self.mode.GetSelection(), 0))
+        mode = max(self.mode.GetSelection(), 0)
+        self._saved_choices[kept] = (model, kept_effort, mode)
+        if kept in ("codex", "codex-api"):
+            # File access belongs to the chat even when each billing route
+            # has a different model. Keep it when visiting another provider.
+            other = "codex-api" if kept == "codex" else "codex"
+            self._saved_choices[other] = (*self._saved_choices[other][:2], mode)
         self._shown_billing = self.billing()
         current = choices_key(provider, self._shown_billing)
         model, effort, mode_index = self._saved_choices[current] or ("", "", None)
-        if previous == provider and current != kept:
-            # File permissions still follow the user's choice across billing.
-            mode_index = self._saved_choices[kept][2]
         if provider == "copilot":
             # The models Copilot last offered; effort is Copilot's own. Shown,
             # not hidden, so the dialog keeps its shape and says so.

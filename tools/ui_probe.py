@@ -1349,6 +1349,12 @@ def d_settings_codex(frame, env):
     return d_settings(frame, env, "codex")
 
 
+def d_settings_codex_missing(frame, env):
+    from thechatplace import platform_paths
+    platform_paths.find_codex = lambda: None
+    return d_settings(frame, env, "codex")
+
+
 def d_settings_copilot(frame, env):
     """Settings once Copilot CLI has saved a session (#352): its check box shows."""
     folder = env["tmp"] / "copilot" / "session-state" / "synthetic-copilot"
@@ -2989,6 +2995,7 @@ SURFACES = {
     "settings-claude": ("dialog", d_settings_claude, "Settings, Claude tab"),
     "settings-api-credits": ("dialog", d_settings_api_credits, "Settings, API Credits tab"),
     "settings-updates": ("dialog", d_settings_updates, "Settings, Updates tab"),
+    "settings-codex-missing": ("dialog", d_settings_codex_missing, "Settings, installing Codex"),
     "settings-codex": ("dialog", d_settings_codex,
                        "Settings, Codex tab, with Codex automatically included"),
     "sounds": ("dialog", d_sounds, "Tools, Sounds"),
@@ -3206,6 +3213,7 @@ DIALOG_CLASSES = {
     "settings-api-credits": "SettingsDialog",
     "settings-updates": "SettingsDialog",
     "settings-codex": "SettingsDialog",
+    "settings-codex-missing": "SettingsDialog",
     "sounds": "SoundsDialog",
     "sounds-own-scheme": "SoundsDialog",
     "sound-gallery": "SoundGalleryDialog",

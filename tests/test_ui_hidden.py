@@ -16573,10 +16573,10 @@ def test_settings_scroll_on_a_short_screen_and_keep_ok_and_cancel_whole(frame, m
     instead, with the buttons their full size below them."""
     from thechatplace.ui import dialogs
     from thechatplace.ui.dialogs import SettingsDialog
-    monkeypatch.setattr(dialogs, "screen_area", lambda window: wx.Rect(0, 0, 1920, 400))
+    monkeypatch.setattr(dialogs, "screen_area", lambda window: wx.Rect(0, 0, 1920, 320))
     dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options())
     try:
-        assert dialog.GetSize().height <= 400
+        assert dialog.GetSize().height <= 320
         client = dialog.GetClientSize().height
         for button in (dialog.FindWindowById(wx.ID_OK), dialog.FindWindowById(wx.ID_CANCEL)):
             assert button.GetSize().height >= button.GetBestSize().height

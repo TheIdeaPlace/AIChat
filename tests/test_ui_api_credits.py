@@ -1410,3 +1410,19 @@ def test_remembered_codex_model_never_selects_a_paid_model(frame, folder, before
         dialog.charge.SetSelection(0)
         dialog._on_charge()
         assert dialog.values()[-1] == "gpt-5.5" and dialog.effort() == "high"
+
+
+def test_codex_file_access_survives_billing_and_provider_changes(frame, folder):
+    from thechatplace.ui.dialogs import NewSessionDialog
+    frame.speech.codex_remember_model = True
+    with NewSessionDialog(frame, folder, providers=("claude", "codex"),
+                          provider="codex", openai_key=True) as dialog:
+        dialog.charge.SetSelection(1)
+        dialog._on_charge()
+        dialog.mode.SetSelection(0)  # Read-only, chosen while on API credits.
+        dialog.provider_choice.SetSelection(0)
+        dialog._on_provider()
+        dialog.provider_choice.SetSelection(1)
+        dialog._on_provider()
+        assert dialog.billing() == "subscription"
+        assert dialog.mode.GetSelection() == 0

@@ -225,7 +225,7 @@
    "class": "SettingsDialog",
    "size": [
     680,
-    434
+    394
    ],
    "capture": "PrintWindow",
    "problems": [],
@@ -561,11 +561,11 @@
    "class": "SettingsDialog",
    "size": [
     680,
-    419
+    394
    ],
    "capture": "PrintWindow",
    "problems": [],
-   "about": "Settings, Chats tab, with Codex automatically included"
+   "about": "Settings, Codex tab, with Codex automatically included"
   },
   "codex-new": {
    "kind": "dialog",
@@ -1065,7 +1065,7 @@
    "class": "SettingsDialog",
    "size": [
     680,
-    459
+    419
    ],
    "capture": "PrintWindow",
    "problems": [],
@@ -1233,7 +1233,7 @@
    "class": "SettingsDialog",
    "size": [
     680,
-    434
+    432
    ],
    "capture": "PrintWindow",
    "problems": [],
@@ -2381,7 +2381,7 @@
    "class": "SettingsDialog",
    "size": [
     680,
-    434
+    394
    ],
    "capture": "PrintWindow",
    "problems": [],
@@ -2395,7 +2395,7 @@
    "class": "SettingsDialog",
    "size": [
     680,
-    434
+    394
    ],
    "capture": "PrintWindow",
    "problems": [],
@@ -2409,7 +2409,7 @@
    "class": "SettingsDialog",
    "size": [
     680,
-    434
+    394
    ],
    "capture": "PrintWindow",
    "problems": [],
@@ -2423,7 +2423,7 @@
    "class": "SettingsDialog",
    "size": [
     680,
-    434
+    394
    ],
    "capture": "PrintWindow",
    "problems": [],
@@ -2437,7 +2437,7 @@
    "class": "SettingsDialog",
    "size": [
     680,
-    434
+    394
    ],
    "capture": "PrintWindow",
    "problems": [],
@@ -2470,6 +2470,20 @@
    "capture": "PrintWindow",
    "problems": [],
    "about": "Tools, Usage and Spending with every provider's figures"
+  },
+  "settings-codex-missing": {
+   "kind": "dialog",
+   "png": "settings-codex-missing-light-100.png",
+   "json": "settings-codex-missing-light-100.json",
+   "title": "Settings",
+   "class": "SettingsDialog",
+   "size": [
+    680,
+    394
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Settings, installing Codex"
   }
  },
  "seconds": 278.6,
