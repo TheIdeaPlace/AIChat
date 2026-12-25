@@ -1074,7 +1074,7 @@ class CodexChats(SoundHost, CodexExtras):
             return
         name = provider_name(record.provider)
         # Stopped from Express, with no chat open: said by name.
-        elsewhere = self._open is None and take_back is None
+        elsewhere = getattr(self, '_express_open', False) and take_back is None
         stopping = f'Stopping {info.title}.' if elsewhere else 'Stopping.'
         state = self._codex_states.get(info.key)
         # Tied to the turn it's for (#915): only that turn's ending is the
