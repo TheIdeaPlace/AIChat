@@ -9560,7 +9560,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         try:
             if dialog.ShowModal() != wx.ID_OK:
                 return None
-            return dialog.GetSelection()
+            index = dialog.GetSelection()
+            return None if index == wx.NOT_FOUND else index  # OK on no row chooses nothing
         finally:
             dialog.Destroy()
 

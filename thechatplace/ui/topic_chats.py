@@ -198,7 +198,7 @@ class TopicChats:
             chosen = dialog.GetSelection() if dialog.ShowModal() == wx.ID_OK else None
         finally:
             dialog.Destroy()
-        if chosen is None:
+        if chosen is None or chosen == wx.NOT_FOUND:
             if returning_to:
                 returning_to.SetFocus()
             return

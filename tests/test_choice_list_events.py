@@ -39,21 +39,21 @@ def test_a_choice_list_reports_its_row_once_as_it_opens(frame, row):  # noqa: F8
             handles = {c.GetHandle(): c for c in dialog.GetChildren()}
             open_and_close(dialog, lambda d: focused.append(wx.Window.FindFocus()))
             watcher.settle(frame.GetHandle())
-            told = [(type(handles[hwnd]).__name__, child)
+            told = [(event, type(handles[hwnd]).__name__, child)
                     for hwnd, part, child, event in watcher.take()
                     if event in ("focus", "selection") and part == "client" and hwnd in handles]
         finally:
             dialog.Destroy()
     assert isinstance(focused[0], wx.ListBox)
     # The list itself (0), then its row: what any list box reports as it gets the focus.
-    assert told == [("ListBox", 0), ("ListBox", row + 1)]
+    assert told == [("focus", "ListBox", 0), ("focus", "ListBox", row + 1)]
 
 
 @msaa
 def test_a_choice_lists_tab_order_and_answers(frame):  # noqa: F811
-    """Made here on Windows, so what wx's own did is checked: the order Tab
-    goes in, OK as the button Enter presses, Escape's Cancel, and a double
-    click, which answers."""
+    """Made here on Windows, so what wx's own did is checked: the order of its
+    controls, OK as the default button, Cancel for Escape, a double click,
+    which answers, and a row that isn't there. (Real keys: the test VM.)"""
     assert issubclass(CHOICE_DIALOG, wx.Dialog)
     dialog = single_choice_dialog(frame, "Topics:", "Go to Topic", ROWS, selection=1)
     try:
@@ -65,6 +65,11 @@ def test_a_choice_lists_tab_order_and_answers(frame):  # noqa: F811
         assert (dialog.GetSelection(), dialog.GetStringSelection()) == (1, ROWS[1])
         dialog.SetSelection(7)  # no such row: stays where it is
         assert dialog.GetSelection() == 1
+
+        for wrong in (-1, 7):
+            other = single_choice_dialog(frame, "Topics:", "Go to Topic", ROWS, selection=wrong)
+            assert other.GetSelection() == 0  # as wx's own opens, never on no row
+            other.Destroy()
 
         def double_click(d):
             stops[0].SetSelection(0)
