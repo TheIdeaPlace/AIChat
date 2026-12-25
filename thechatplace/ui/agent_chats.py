@@ -1611,6 +1611,7 @@ class AgentChats:
         # Its row out and its members' in, in order, in one update; then the
         # focus: the row that takes its place is read, once, never another.
         self._agent_members_back(info)
+        self._favorites_to_members(info, conversation)  # #312
         self._leave_list(info, refocus=refocus, deleted=True)
         self.refresh_sessions(force=False, resort=True)
         self._feedback(f"Deleted {conversation.title}. Its member chats are back in the list.")

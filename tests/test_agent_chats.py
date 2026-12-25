@@ -72,6 +72,13 @@ class Window(AgentChats):
     def _modal_open(self):
         return False
 
+    # favorites (FavoritesHost's, #312): none
+    def _favorites_kept_note(self, info):
+        return ''
+
+    def _favorites_to_members(self, info, conversation):
+        pass
+
     # sounds (SoundHost's, recorded)
     def _sound(self, event_id, key=None, own=True, on_its_own=False):
         self.sounds.append((event_id, key))

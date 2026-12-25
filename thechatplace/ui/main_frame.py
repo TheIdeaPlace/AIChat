@@ -3772,9 +3772,14 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         finished writing (#851): the turn ends with no event here. (Leaving
         it writes it too: the list control's doing.)"""
         if (self.chat_rows.held is not None and self._chat_row_keys
-                and not (self._favorite_said and self._favorite_said[0] == self.chat_rows.held)
                 and not self._chat_still_writing()):
-            self._rebuild_chat_list()
+            # Held only for being marked a favorite, which was said (#312): it
+            # stays so until you leave it.
+            held = self.chat_rows.held
+            said = self._favorite_said
+            if (said is None or said[0] != held or held not in self._chat_shown
+                    or said[1] != self._message_rows.row(self._chat_shown[held])):
+                self._rebuild_chat_list()
 
     def _chat_command_key(self) -> Optional[Hashable]:
         """The row a command in the messages list or Express means: as the
@@ -4525,7 +4530,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             bool(self.groups.groups_of(info.key)))
         add(self._keyed("&Export Session...", "export_session"), self.on_export)
         favorite = menu.AppendCheckItem(wx.ID_ANY, self._keyed("Fa&vorite", "favorite"))  # #312
-        favorite.Check(self.favorites.has_chat(info.key))
+        favorite.Check(self.favorites.has_chat(info))
         actions[favorite.GetId()] = self.on_favorite
         menu.AppendSeparator()
         if info.key in self.hidden:
@@ -8997,7 +9002,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         desktop = self._snapshot.desktop_groups.by_session
         for info in sessions:
             info.hidden = info.key in self.hidden
-            info.favorite = self.favorites.has_chat(info.key)
+            info.favorite = self.favorites.has_chat(info)
             groups = list(self.groups.groups_of(info.key))
             if info.key in desktop:
                 theirs = desktop[info.key]

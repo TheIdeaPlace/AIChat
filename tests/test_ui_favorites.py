@@ -13,7 +13,8 @@ from test_ui_express import (focus, open_express, replies, row_of,  # noqa: E402
 from test_ui_hidden import (_agent_conversation, env, fake_runner, frame,  # noqa: E402,F401
                             in_messages, row_name, select, settle)
 from fake_env import add_desktop, add_transcript, pump  # noqa: E402
-from thechatplace.favorites import FavoritesStore  # noqa: E402
+from thechatplace.favorites import FavoriteChat, FavoritesStore  # noqa: E402
+from thechatplace.ui_text import key_name  # noqa: E402
 from thechatplace.transcript import ASSISTANT, ChatMessage  # noqa: E402
 
 FENCE = "`" * 3
@@ -51,6 +52,7 @@ def favorites_dialog(frame, monkeypatch, act=lambda dialog: None):
     def show(self):
         seen["rows"] = list(self.list.GetStrings())
         seen["about"] = self.favorites.state.description
+        seen["empty"] = self.favorites.state.empty_text
         seen["message"] = self.message.GetValue()
         act(self)
         seen["after"] = list(self.list.GetStrings())
@@ -165,6 +167,54 @@ def test_marked_half_written_it_is_kept_whole(frame, env, monkeypatch):
     assert row_name(frame, 3) == "Favorite. Claude: Half of it, and the rest."
 
 
+def test_an_older_message_marked_while_the_chat_works_is_not_read_when_it_ends(
+        frame, env, monkeypatch):
+    load(frame, env)
+    writing = [True]
+    monkeypatch.setattr(frame, "_chat_still_writing", lambda: writing[0])
+    mark(frame, monkeypatch, 1)
+    announced = []
+    update = frame.chat_rows.update
+
+    def record(rows, landing=None, announce=(), **kwargs):
+        announced.append(set(announce))
+        return update(rows, landing, announce, **kwargs) if landing is not None else update(rows)
+    monkeypatch.setattr(frame.chat_rows, "update", record)
+    writing[0] = False
+    frame._write_finished_row()
+    frame._rebuild_chat_list()
+    assert not any(announced)
+
+
+def test_deleting_a_conversation_leaves_its_favorite_with_the_chat(frame, env, monkeypatch):
+    _agent_conversation(frame, env)
+    row = next(i for i in range(frame.chat_list.GetCount()) if "Built it." in row_name(frame, i))
+    mark(frame, monkeypatch, row)
+    in_sessions(frame, monkeypatch)
+    select(frame, "Fix 247")
+    frame.on_delete_permanently()
+    settle(frame)
+    seen = favorites_dialog(frame, monkeypatch, go)
+    assert "Builder" in seen["rows"][0] and "chat gone" not in seen["rows"][0]
+    assert pump(lambda: frame._open is not None and frame._chat_loaded)
+    assert frame._open.title == "Builder"
+    assert "Favorite. Claude: Built it." in env["feedback"][-1]
+
+
+@pytest.mark.parametrize("key", [wx.WXK_DELETE, wx.WXK_NUMPAD_DELETE, wx.WXK_BACK])
+def test_delete_in_the_list_removes_it(frame, env, monkeypatch, key):
+    load(frame, env)
+    mark(frame, monkeypatch, 1)
+
+    def act(dialog):
+        monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: dialog.list))
+        event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+        event.SetKeyCode(key)
+        dialog._on_key(event)
+    favorites_dialog(frame, monkeypatch, act)
+    assert FavoritesStore().messages() == []
+
+
 # -- a chat -------------------------------------------------------------------
 
 
@@ -198,14 +248,22 @@ def test_a_chat_is_marked_from_express(frame, env, monkeypatch, focus):
     assert FavoritesStore().messages() == []
 
 
-def test_the_filter_shows_only_favorites(frame, env, monkeypatch):
+def test_the_filter_shows_only_favorites_and_says_when_the_last_goes(frame, env, monkeypatch):
     from thechatplace import session_filter as sf
     select(frame, "Quiet one")
     in_sessions(frame, monkeypatch)
     frame.on_favorite()
-    shown = [s.title for s in frame._snapshot.sessions
-             if sf.matches(s, sf.DEFAULT.with_cleared(sf.FAVORITE, {"no"}))]
-    assert shown == ["Quiet one"]
+    monkeypatch.setattr(frame, "_current_filter",
+                        lambda: sf.DEFAULT.with_cleared(sf.FAVORITE, {"no"}))
+    frame._refresh_list_in_place()
+    assert [s.split(",")[0] for s in frame.session_list.GetStrings()] == ["Quiet one"]
+    emptied = []
+    report = frame.session_rows.report_empty
+    monkeypatch.setattr(frame.session_rows, "report_empty",
+                        lambda: emptied.append(list(frame._list_keys)) or report())
+    frame.on_favorite()
+    assert emptied == [[]]  # with none left (#649)
+    assert env["feedback"][-1] == "Quiet one removed from favorites."
 
 
 # -- the list of favorite messages ---------------------------------------------
@@ -216,7 +274,9 @@ def test_the_list_with_none_says_how_to_add_one(frame, env, monkeypatch):
         assert not dialog.go_btn.IsEnabled() and not dialog.remove_btn.IsEnabled()
         dialog._on_menu()
     seen = favorites_dialog(frame, monkeypatch, act)
-    assert len(seen["rows"]) == 1 and seen["rows"][0].startswith("No favorite messages yet.")
+    assert seen["rows"] == [] and seen["about"] == ""
+    assert seen["empty"] == key_name("No favorite messages yet. On a message in a chat, Ctrl+D adds "
+                                     "it.")
     assert env["feedback"][-1] == "No favorite messages."
 
 
@@ -290,7 +350,9 @@ def test_a_message_with_no_code_has_no_block_to_copy(frame, env, monkeypatch):
 
     def act(dialog):
         assert not dialog.code_btn.IsEnabled()
-        items = {i.GetItemLabelText(): i.IsEnabled() for i in dialog.menu().GetMenuItems()}
+        menu = dialog.menu()
+        items = {i.GetItemLabelText(): i.IsEnabled() for i in menu.GetMenuItems()}
+        menu.Destroy()
         assert items == {"Go to Message": True, "Copy Message": True,
                          "Copy Code Block...": False, "Remove from Favorites": True}
     favorites_dialog(frame, monkeypatch, act)
@@ -309,7 +371,7 @@ def test_remove_from_the_list(frame, env, monkeypatch):
         assert env["feedback"][-1] == "Removed from favorites. None left."
         assert not dialog.go_btn.IsEnabled()
     seen = favorites_dialog(frame, monkeypatch, act)
-    assert len(seen["rows"]) == 2 and seen["after"][0].startswith("No favorite messages yet.")
+    assert len(seen["rows"]) == 2 and seen["after"] == []
     assert not env["boxes"]  # nothing's lost: the chat still has them
     assert not any(row_name(frame, i).startswith("Favorite") for i in range(3))
 
@@ -360,11 +422,12 @@ def test_deleting_a_chat_says_its_favorites_stay_and_keeps_them(frame, env, monk
     in_sessions(frame, monkeypatch)
     select(frame, "Hub probe")
     frame.on_favorite()
+    own = frame._selected_session()
     frame.on_delete_permanently()  # MessageBox stub answers Yes
     assert "favorite message stays in Tools, Favorite Messages" in env["boxes"][-1]
     settle(frame)
     assert frame.store.get("own-1") is None
-    assert not frame.favorites.has_chat("own:own-1")
+    assert not frame.favorites.has_chat(own)
     env["boxes"].clear()
 
     def act(dialog):
@@ -400,8 +463,11 @@ def test_a_message_whose_transcript_is_gone_is_still_there_to_copy(frame, env, m
         assert dialog.chosen is None
         assert env["feedback"][-1].startswith("The messages of Quiet one are gone from this ")
         dialog.copy()
+        assert not env["boxes"]
+        dialog.remove()  # the only copy, though its chat is still listed: it asks
     favorites_dialog(frame, monkeypatch, act)
     assert env["copied"] == [CODE]
+    assert len(env["boxes"]) == 1 and "can't be brought back" in env["boxes"][0]
 
 
 def test_a_message_no_longer_in_its_chat_says_so(frame, env, monkeypatch):
@@ -452,8 +518,10 @@ def test_a_restored_backup_adds_its_favorites(frame, env, monkeypatch):
     mark(frame, monkeypatch, 1)
     kept = FavoritesStore().messages()
     frame.on_favorite()  # taken back since the backup
-    key = frame._open.key
-    outcome = SimpleNamespace(groups={}, hidden=[], favorite_chats=[key], favorite_messages=kept)
+    outcome = SimpleNamespace(groups={}, hidden=[],
+                              favorite_chats=[FavoriteChat(frame._open.key)],
+                              favorite_messages=[(f, f) for f in kept])
     frame._apply_restored_metadata(outcome)
-    assert frame.favorites.has_chat(key)
+    assert outcome.favorites_added == 1
+    assert frame.favorites.has_chat(frame._open)
     assert [f.text for f in FavoritesStore().messages()] == [CODE]

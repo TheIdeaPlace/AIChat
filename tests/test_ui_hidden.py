@@ -9966,8 +9966,8 @@ def test_columns_preview_has_a_sample_when_nothing_is_selected(frame, env, monke
             pass
     monkeypatch.setattr(main_frame, "SessionColumnsDialog", Looks)
     frame.on_session_columns()
-    assert seen["line"].startswith("Example session, Claude, Claude subscription, Example, needs you: Choose a version "
-                                   "number, new reply, active 2 minutes ago")
+    assert seen["line"].startswith("Example session, favorite, Claude, Claude subscription, Example, needs you: "
+                                   "Choose a version number, new reply, active 2 minutes ago")
 
 
 # -- saved prompts (#131) -------------------------------------------------------------
@@ -22158,7 +22158,7 @@ def test_message_list_columns_unchanged_says_so(frame, env, monkeypatch):
 def test_message_list_columns_with_no_chat_preview_a_made_up_reply(frame, env, monkeypatch):
     seen = {}
     _choose_message_columns(frame, monkeypatch, ["cost", "message"], seen)
-    assert seen["preview"] == "Claude: Done. The tests pass. Cost: 19 cents"
+    assert seen["preview"] == "Favorite. Claude: Done. The tests pass. Cost: 19 cents"
     assert frame.speech.message_fields == ["cost", "message"]
 
 

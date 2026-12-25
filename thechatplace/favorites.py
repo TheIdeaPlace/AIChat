@@ -4,8 +4,8 @@ back to.
 Kept in ``favorites.json`` in The Chat Place's own folder, so they last across
 restarts and are in Back Up Now. Nothing is written to a provider's files.
 
-A favorite chat is its key, as a hidden chat's is. A favorite message has a
-copy of its text as well: Claude Code deletes old transcripts, and a chat can
+A favorite chat is its key, and its provider's own id, which finds it when its
+key has changed. A favorite message has a copy of its text as well: Claude Code deletes old transcripts, and a chat can
 be deleted here, and the message is then still there to read and copy.
 
 A message is found again by its key in its chat (``locate``): a Claude
@@ -23,7 +23,7 @@ import uuid
 from dataclasses import asdict, dataclass, fields, replace
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple, Union
 
 from . import platform_paths
 from .announce import first_spoken_line
@@ -31,11 +31,19 @@ from .codeblocks import CodeBlock, find_code_blocks
 from .provider_storage import atomic_write_json
 from .search import describe_moment
 from .sessions import SessionInfo, end_sentence
-from .transcript import ChatMessage
+from .transcript import RELAY, ChatMessage
 
 VERSION = 1
 #: Where the list of them is, as a sentence names it.
 WHERE = "Tools, Favorite Messages"
+
+
+@dataclass(frozen=True)
+class FavoriteChat:
+    """As a favorite message's own chat is kept: see ``FavoriteMessage``."""
+    chat_key: str
+    provider: str = ""
+    native_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -115,7 +123,12 @@ def locate(messages: Sequence[ChatMessage], favorite: FavoriteMessage,
     places = _by_key(messages) if places is None else places
     sharing = places.get(favorite.message_key, []) if favorite.message_key else []
     if len(sharing) == 1 and favorite.part == 0:
-        return sharing[0]
+        # Its words may have changed since, but not if they're elsewhere: then
+        # the key has been given to another message.
+        if messages[sharing[0]].text.startswith(favorite.text):
+            return sharing[0]
+        moved = _by_words(messages, favorite)
+        return moved if moved >= 0 else sharing[0]
     if sharing:
         # Its own words, or those it has grown from (marked while the reply
         # was still being written). Of several alike, the one in its place.
@@ -126,8 +139,12 @@ def locate(messages: Sequence[ChatMessage], favorite: FavoriteMessage,
                 own = sharing[favorite.part] if favorite.part < len(sharing) else None
                 return own if own in same else same[0]
         return -1
-    # A message with no key, or a provider that has numbered its messages
-    # again: only one that says the same, at the same time.
+    # A message with no key, or a provider that has numbered its messages again.
+    return _by_words(messages, favorite)
+
+
+def _by_words(messages: Sequence[ChatMessage], favorite: FavoriteMessage) -> int:
+    """The only message that says the same, at the same time, or -1."""
     same = [i for i, m in enumerate(messages)
             if m.text == favorite.text and m.kind == favorite.kind
             and m.timestamp == favorite.timestamp]
@@ -152,7 +169,7 @@ def find_all(messages: Sequence[ChatMessage],
 class FavoritesStore:
     def __init__(self, path: Optional[Path] = None) -> None:
         self.path = Path(path) if path else platform_paths.app_data_dir() / "favorites.json"
-        self._chats: frozenset = frozenset()
+        self._chats: Tuple[FavoriteChat, ...] = ()
         self._messages: Tuple[FavoriteMessage, ...] = ()
         self.load_error = ""
         #: Goes up with every change, so what's worked out from them is kept
@@ -161,7 +178,7 @@ class FavoritesStore:
         self.load()
 
     def load(self) -> None:
-        self._chats, self._messages, self.load_error = frozenset(), (), ""
+        self._chats, self._messages, self.load_error = (), (), ""
         try:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
         except FileNotFoundError:
@@ -177,42 +194,51 @@ class FavoritesStore:
                                "format, so The Chat Place won't change it.")
             return
         read = []
+        read_chats = [_from_json(FavoriteChat, entry) for entry in chats]
+        if None in read_chats:
+            self.load_error = (f"A favorite chat in {self.path} can't be read, so The Chat "
+                               "Place won't change the file.")
         for entry in messages:
-            favorite = _from_json(entry)
+            favorite = _from_json(FavoriteMessage, entry)
             if favorite is None or any(f.id == favorite.id for f in read):
                 # Saving would lose the one that can't be read.
                 self.load_error = (f"A favorite message in {self.path} can't be read, so The "
                                    "Chat Place won't change the file.")
                 continue
             read.append(favorite)
-        self._chats = frozenset(k for k in chats if isinstance(k, str) and k)
+        self._chats = tuple(dict.fromkeys(c for c in read_chats if c is not None))
         self._messages = tuple(read)
 
-    def _change(self, chats: Optional[Iterable[str]] = None,
+    def _change(self, chats: Optional[Iterable[FavoriteChat]] = None,
                 messages: Optional[Iterable[FavoriteMessage]] = None) -> None:
-        """Save, then keep: a change that can't be saved isn't made."""
+        """Save, then keep: a change that can't be saved isn't made, and is an
+        OSError whatever the reason (text no file can hold, say)."""
         if self.load_error:
             raise OSError(f"Changes cannot be saved: {self.load_error}")
-        chats = self._chats if chats is None else frozenset(chats)
+        chats = self._chats if chats is None else tuple(dict.fromkeys(chats))
         messages = self._messages if messages is None else tuple(messages)
         if chats == self._chats and messages == self._messages:
             return
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        atomic_write_json(self.path, {"version": VERSION, "chats": sorted(chats),
-                                      "messages": [asdict(m) for m in messages]})
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write_json(self.path, {"version": VERSION, "chats": [asdict(c) for c in chats],
+                                          "messages": [asdict(m) for m in messages]})
+        except ValueError as exc:
+            raise OSError(str(exc)) from exc
         self._chats, self._messages = chats, messages
         self.revision += 1
 
     # -- chats ---------------------------------------------------------------
 
-    def chats(self) -> List[str]:
-        return sorted(self._chats)
+    def chats(self) -> List[FavoriteChat]:
+        return list(self._chats)
 
-    def has_chat(self, key: str) -> bool:
-        return key in self._chats
+    def has_chat(self, info: SessionInfo) -> bool:
+        return any(is_in(c, info) for c in self._chats)
 
-    def set_chat(self, key: str, on: bool) -> None:
-        self._change(chats=self._chats | {key} if on else self._chats - {key})
+    def set_chat(self, info: SessionInfo, on: bool) -> None:
+        others = [c for c in self._chats if not is_in(c, info)]
+        self._change(chats=[*others, FavoriteChat(info.key, *info.identity)] if on else others)
 
     # -- messages ------------------------------------------------------------
 
@@ -235,7 +261,8 @@ class FavoritesStore:
     def rename_key(self, old: str, new: str, native_id: str) -> None:
         """A chat's key changed: Claude gave a new chat another id."""
         self._change(
-            chats=(self._chats - {old}) | {new} if old in self._chats else self._chats,
+            chats=[replace(c, chat_key=new, native_id=native_id) if c.chat_key == old else c
+                   for c in self._chats],
             messages=[replace(m, chat_key=new, native_id=native_id) if m.chat_key == old else m
                       for m in self._messages])
 
@@ -243,9 +270,24 @@ class FavoritesStore:
         """The chat ``info`` was deleted: it's no favorite any more, and its
         favorite messages stay, under the name it had."""
         self._change(
-            chats=self._chats - {info.key},
+            chats=[c for c in self._chats if not is_in(c, info)],
             messages=[replace(m, chat_deleted=True, title=info.title or m.title)
                       if is_in(m, info) else m for m in self._messages])
+
+    def conversation_deleted(self, info: SessionInfo, members: Sequence[Tuple[str, str]]) -> None:
+        """The agent conversation ``info`` was deleted, and its ``members``'
+        chats (each (provider, native id), in its order) weren't: what was
+        marked in it is a favorite of the chat it was said in."""
+        already = {m.origin for m in self._messages}
+        kept = []
+        for favorite in self._messages:
+            theirs = as_in_member(favorite, members) if is_in(favorite, info) else None
+            if theirs is None:
+                kept.append(favorite)
+            elif theirs.origin not in already:
+                already.add(theirs.origin)
+                kept.append(theirs)
+        self._change(messages=kept)
 
     def keep_up(self, info: SessionInfo, messages: Sequence[ChatMessage]) -> None:
         """Bring the saved copies up to date with the chat as it reads now: its
@@ -266,7 +308,7 @@ class FavoritesStore:
 
     # -- a backup's ----------------------------------------------------------
 
-    def restore(self, chats: Iterable[str], messages: Iterable[Tuple[FavoriteMessage,
+    def restore(self, chats: Iterable[FavoriteChat], messages: Iterable[Tuple[FavoriteMessage,
                                                                      FavoriteMessage]]) -> int:
         """Add a restored backup's favorites: chats by the keys they have here,
         and each message as (as it was in the backup, as it is here). A message
@@ -283,12 +325,27 @@ class FavoritesStore:
             kept.append(now if now.id not in ids else replace(now, id=uuid.uuid4().hex))
             ids.add(kept[-1].id)
             added += 1
-        self._change(chats=self._chats | set(chats), messages=kept)
+        self._change(chats=[*self._chats, *chats], messages=kept)
         return added
 
 
-def is_in(favorite: FavoriteMessage, info: SessionInfo) -> bool:
-    """Whether ``favorite`` is a message of the chat ``info``. A restored
+def as_in_member(favorite: FavoriteMessage, members: Sequence[Tuple[str, str]]
+                 ) -> Optional[FavoriteMessage]:
+    """``favorite``, marked in an agent conversation of ``members``, as it is
+    in the chat of the member who said it: the conversation puts which one
+    that is before the message's own key (``agents.combine``). None for the
+    conversation's own lines, which no member's chat has as they are."""
+    number, colon, key = favorite.message_key.partition(":")
+    if (not colon or not number.isdecimal() or int(number) >= len(members)
+            or favorite.kind == RELAY):
+        return None
+    provider, native_id = members[int(number)]
+    return replace(favorite, provider=provider, native_id=native_id, message_key=key,
+                   chat_key=f"{provider}:{native_id}")
+
+
+def is_in(favorite: Union[FavoriteMessage, FavoriteChat], info: SessionInfo) -> bool:
+    """Whether ``favorite`` is a message of the chat ``info``, or is it. A restored
     chat goes only by its key: its own id is another computer's, which two
     restored chats can share (#436)."""
     if favorite.chat_key == info.key:
@@ -297,37 +354,57 @@ def is_in(favorite: FavoriteMessage, info: SessionInfo) -> bool:
             and (favorite.provider, favorite.native_id) == info.identity)
 
 
-def _from_json(entry) -> Optional[FavoriteMessage]:
+def _from_json(kind, entry):
+    """A ``kind`` (FavoriteMessage or FavoriteChat) as it was saved, or None."""
     if not isinstance(entry, dict):
         return None
-    known = {f.name: f.type for f in fields(FavoriteMessage)}
+    known = {f.name: f.type for f in fields(kind)}
     kinds = {"str": str, "int": int, "bool": bool}
     values = {k: v for k, v in entry.items() if k in known}
     if any(type(v) is not kinds[known[k]] for k, v in values.items()):
         return None
     try:
-        favorite = FavoriteMessage(**values)
+        favorite = kind(**values)
     except TypeError:
         return None
-    return favorite if favorite.id and favorite.chat_key and favorite.part >= 0 else None
+    if not favorite.chat_key or kind is FavoriteMessage and (not favorite.id or favorite.part < 0):
+        return None
+    return favorite
 
 
-def from_backup(store: FavoritesStore, chosen: Dict[str, str], in_backup: Iterable[str]
-                ) -> Tuple[List[str], List[Tuple[FavoriteMessage, FavoriteMessage]]]:
+def from_backup(store: FavoritesStore, sessions, added: Dict[str, str], failed: Iterable[str],
+                conversations: Dict[str, Sequence[Tuple[str, str]]]
+                ) -> Tuple[List[FavoriteChat], List[Tuple[FavoriteMessage, FavoriteMessage]]]:
     """What ``FavoritesStore.restore`` is given for a backup's favorites,
-    ``store``. ``chosen``: the chats restored for the first time, their key in
-    the backup to their key here. ``in_backup``: every chat the backup has. A
-    message whose chat is in the backup but wasn't restored is left there; one
-    whose chat was gone already comes back, as its copy is all there is."""
-    in_backup = set(in_backup)
-    chats = [chosen[key] for key in store.chats() if key in chosen]
+    ``store``. ``sessions``: every chat the backup has (``source_key``,
+    ``provider``, ``native_id``). ``added``: those restored for the first
+    time, by their key in the backup, and their key here. ``failed``: those
+    that couldn't be. ``conversations``: the backup's agent conversations'
+    members, by the conversation's key; only the members' chats are restored.
+
+    A message whose chat is in the backup but wasn't chosen, or was here
+    already, is left there. One whose chat was gone, or couldn't be restored,
+    comes back: its copy is all there is."""
+    by_key = {s.source_key: s for s in sessions if s.source_key}
+    by_id = {(s.provider, s.native_id): s for s in sessions if s.native_id}
+    failed = set(failed)
+
+    def chat_of(favorite):
+        return by_key.get(favorite.chat_key) or by_id.get((favorite.provider, favorite.native_id))
+
+    chats = [FavoriteChat(added[chat.source_key], "imported") for chat in map(chat_of, store.chats())
+             if chat is not None and chat.source_key in added]
     messages = []
     for favorite in store.messages():
-        if favorite.chat_key in chosen:
-            messages.append((favorite, replace(favorite, chat_key=chosen[favorite.chat_key],
-                                               provider="imported", chat_deleted=False)))
-        elif favorite.chat_key not in in_backup:
+        there = favorite
+        if favorite.chat_key in conversations:
+            there = as_in_member(favorite, conversations[favorite.chat_key]) or favorite
+        chat = chat_of(there)
+        if chat is None or chat.source_key in failed:
             messages.append((favorite, favorite))
+        elif chat.source_key in added:
+            messages.append((favorite, replace(there, chat_key=added[chat.source_key],
+                                               provider="imported", chat_deleted=False)))
     return chats, messages
 
 

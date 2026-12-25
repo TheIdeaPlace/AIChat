@@ -1365,8 +1365,8 @@ The same commands are on the list's menu.
 **If a chat goes, its favorite messages stay.** The Chat Place keeps a copy of a message when you
 make it a favorite. If you delete the chat, or Claude Code removes its old transcript, the message
 is still in the list to read and copy, and Enter says the chat is gone. The question before a chat
-is deleted says how many favorite messages stay. Removing one whose chat is gone asks first, since
-that copy is the only one.
+is deleted says how many favorite messages stay. Removing one whose chat can't be opened asks
+first, since that copy may be the only one.
 
 Favorites are kept on this computer and aren't shared with your others. Back Up Now saves them, and
 Restore from Backup brings them back.
@@ -3856,7 +3856,8 @@ same computer or a new one.
 Chats come back in the groups they were in on the computer they came from, and ones that were
 hidden there are hidden here. A group with the same name is used, or made; your other groups
 aren't changed. Favorite chats are favorites here, and favorite messages come back with the chats
-they're in. Ones whose chat was gone already come back too.
+they're in. Ones whose chat was gone, or couldn't be read, come back too. A chat that was restored
+here before keeps the favorites it has now.
 
 Restored chats are **read-only**. You can read them, find in them (Find in All Sessions too),
 export them and list their changes, but not reply to them or continue them. Each row says

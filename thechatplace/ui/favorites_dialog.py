@@ -35,8 +35,6 @@ class FavoriteRow:
     favorite: FavoriteMessage
     #: What the list reads for it.
     text: str
-    #: Its chat is gone, so this copy is all there is.
-    gone: bool = False
 
 
 class FavoriteMessagesDialog(wx.Dialog):
@@ -161,8 +159,9 @@ class FavoriteMessagesDialog(wx.Dialog):
         if row is None:
             self._say("No favorite message selected.")
             return
-        if row.gone and wx.MessageBox(
-                "This message's chat is gone, so this copy of it can't be brought back. "
+        problem = self._problem(row.favorite)  # its transcript can be gone though it's listed
+        if problem and wx.MessageBox(
+                f"{problem} Once removed, this copy can't be brought back. "
                 "Remove it from your favorites?", "Remove from Favorites",
                 wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING, self) != wx.YES:
             return
@@ -190,7 +189,8 @@ class FavoriteMessagesDialog(wx.Dialog):
         key = event.GetKeyCode()
         if wx.Window.FindFocus() is self.list:
             plain = not event.HasAnyModifiers()
-            if key == wx.WXK_DELETE and plain:
+            # A Mac's Delete key sends Backspace.
+            if key in (wx.WXK_DELETE, wx.WXK_NUMPAD_DELETE, wx.WXK_BACK) and plain:
                 self.remove()
                 return
             if (key in (ord("C"), ord("c")) and event.ControlDown()

@@ -96,7 +96,7 @@ class FavoritesHost:
         if self._favorite_in_messages():
             return self._favorite_of(self._selected_message()) is not None
         info = self._selected_session()
-        return info is not None and self.favorites.has_chat(info.key)
+        return info is not None and self.favorites.has_chat(info)
 
     def _sync_favorite_item(self) -> None:
         """As a menu opens, and after a change: the check is for what you're
@@ -144,11 +144,8 @@ class FavoritesHost:
         self._find_favorite_rows()
         here = self.chat_rows.place_key
         message = self._chat_shown.get(here)
-        # While a reply's being written, the row you're on is held anyway, and
-        # read once it's finished (#851).
         self._favorite_said = ((here, self._message_rows.row(message))
-                               if message is not None and not self._chat_still_writing()
-                               else None)
+                               if message is not None else None)
         self._rebuild_chat_list()
 
     def _toggle_favorite_chat(self) -> None:
@@ -156,13 +153,15 @@ class FavoritesHost:
         if info is None:
             self._feedback("No session selected.")
             return
-        on = not self.favorites.has_chat(info.key)
-        self.favorites.set_chat(info.key, on)
+        on = not self.favorites.has_chat(info)
+        self.favorites.set_chat(info, on)
         self._favorite_quiet = info.key
         try:
             self._refresh_list_in_place()
         finally:
             self._favorite_quiet = None
+        if not on:
+            self._announce_if_list_emptied()  # listing only favorites, and that was the last
         self._feedback(f"{info.title} added to favorites." if on
                        else f"{info.title} removed from favorites.")
 
@@ -178,6 +177,14 @@ class FavoritesHost:
             self.favorites.chat_deleted(info)
         except OSError:
             pass  # its messages are still there; only what's said of the chat isn't as good
+
+    def _favorites_to_members(self, info: SessionInfo, conversation) -> None:
+        """The agent conversation ``info`` was deleted; its members' chats, and
+        what was marked in it, are still there."""
+        try:
+            self.favorites.conversation_deleted(info, [m.identity for m in conversation.members])
+        except OSError:
+            pass  # still listed, as from a chat that's gone
 
     # -- the list of them -----------------------------------------------------
 
@@ -230,7 +237,7 @@ class FavoritesHost:
             info, _there = self._favorite_chat(favorite)
             gone = info is None and not self._favorite_unlisted(favorite)
             rows.append(FavoriteRow(favorite, favorite.row(
-                title=info.title if info is not None else "", gone=gone), gone))
+                title=info.title if info is not None else "", gone=gone)))
         return rows
 
     def _remove_favorite(self, favorite: FavoriteMessage) -> bool:

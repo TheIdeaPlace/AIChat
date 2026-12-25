@@ -2,15 +2,17 @@
 deleted chat and a restored backup do to them."""
 import json
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 
 from thechatplace import favorites, message_columns
 from thechatplace import session_filter as sf
-from thechatplace.favorites import FavoritesStore, find_all, from_backup, locate, message_favorite
+from thechatplace.favorites import (FavoriteChat, FavoritesStore, find_all, from_backup, locate,
+                                    message_favorite)
 from thechatplace.message_columns import DEFAULT_MESSAGE_FIELDS, join_row
 from thechatplace.sessions import DEFAULT_EXPRESS_FIELDS, DEFAULT_FIELDS, SessionInfo
-from thechatplace.transcript import ASSISTANT, USER, ChatMessage
+from thechatplace.transcript import ASSISTANT, RELAY, USER, ChatMessage
 
 CODE = "Handy commands:\n\n```bash\ngit status\n\tgit log -1\n```\n\nand\n\n```python\nprint('hi')\n```"
 
@@ -35,15 +37,15 @@ def again(store):
 
 def test_they_are_there_after_a_restart(store):
     messages = [message("Go", "u1", USER), message(CODE, "m1")]
-    store.set_chat("own:a", True)
+    store.set_chat(chat(), True)
     store.add(message_favorite(chat(), messages, messages[1]))
     loaded = again(store)
-    assert loaded.chats() == ["own:a"] and loaded.has_chat("own:a")
+    assert loaded.chats() == [FavoriteChat("own:a", "claude", "a")] and loaded.has_chat(chat())
     [kept] = loaded.messages()
     assert (kept.text, kept.title, kept.who, kept.message_key) == (CODE, "Radar", "Claude", "m1")
     # The code is exactly as written, tabs and all.
     assert [b.code for b in kept.code_blocks()] == ["git status\n\tgit log -1", "print('hi')"]
-    loaded.set_chat("own:a", False)
+    loaded.set_chat(chat(), False)
     loaded.remove(kept.id)
     assert not again(store).chats() and not again(store).messages()
 
@@ -58,7 +60,8 @@ def test_the_one_marked_last_is_first(store):
 @pytest.mark.parametrize("text", [
     "not json", "[]", '{"version": 1, "chats": {}, "messages": []}',
     '{"version": 2, "chats": [], "messages": []}',
-    '{"version": 1, "chats": ["own:a"], "messages": [{"id": "x"}]}',
+    '{"version": 1, "chats": [], "messages": [{"id": "x"}]}',
+    '{"version": 1, "chats": ["own:a"], "messages": []}',
     '{"version": 1, "chats": [], "messages": [{"id": "x", "chat_key": "own:a", "provider": "claude",'
     ' "native_id": "a", "title": "t", "message_key": 5}]}'])
 def test_a_file_it_cant_read_is_never_written_over(tmp_path, text):
@@ -67,8 +70,8 @@ def test_a_file_it_cant_read_is_never_written_over(tmp_path, text):
     store = FavoritesStore(path)
     assert store.load_error
     with pytest.raises(OSError):
-        store.set_chat("own:b", True)
-    assert not store.has_chat("own:b") and path.read_text(encoding="utf-8") == text
+        store.set_chat(chat("own:b", "b"), True)
+    assert not store.has_chat(chat("own:b", "b")) and path.read_text(encoding="utf-8") == text
 
 
 def test_a_change_that_cant_be_saved_isnt_made(store, monkeypatch):
@@ -76,8 +79,16 @@ def test_a_change_that_cant_be_saved_isnt_made(store, monkeypatch):
         raise OSError("disk full")
     monkeypatch.setattr(favorites, "atomic_write_json", refuse)
     with pytest.raises(OSError):
-        store.set_chat("own:a", True)
-    assert not store.has_chat("own:a") and store.revision == 0
+        store.set_chat(chat(), True)
+    assert not store.has_chat(chat()) and store.revision == 0
+
+
+def test_text_no_file_can_hold_is_a_failed_save_too(store):
+    """Half of a surrogate pair, from a cut-off emoji: said, not a crash."""
+    m = message("half \ud83d", "1")
+    with pytest.raises(OSError):
+        store.add(message_favorite(chat(), [m], m))
+    assert store.messages() == []
 
 
 def test_a_field_from_a_newer_release_doesnt_stop_it_loading(store):
@@ -124,6 +135,12 @@ def test_a_renumbered_message_is_found_by_its_words_and_time():
     assert locate([message("The list", "a", stamp="2026-03-04T10:42:00Z")], favorite) == -1
 
 
+def test_a_key_given_to_another_message_isnt_gone_to():
+    old = [message("The list", "turn1:3")]
+    favorite = message_favorite(chat(), old, old[0])
+    assert locate([message("Other", "turn1:3"), message("The list", "turn1:4")], favorite) == 1
+
+
 def test_find_all_gives_each_place(store):
     messages = [message(str(i), f"k{i}") for i in range(5)]
     marked = [message_favorite(chat(), messages, messages[i]) for i in (4, 1)]
@@ -147,25 +164,44 @@ def test_the_copy_grows_with_the_reply_and_never_shrinks(store):
 
 def test_a_new_id_for_a_chat_takes_its_favorites_with_it(store):
     m = message("x", "1")
-    store.set_chat("own:a", True)
+    store.set_chat(chat(), True)
     store.add(message_favorite(chat(), [m], m))
     store.rename_key("own:a", "own:b", "b")
-    assert store.chats() == ["own:b"]
+    assert store.chats() == [FavoriteChat("own:b", "claude", "b")]
     assert store.in_chat(chat("own:b", "b")) and not store.in_chat(chat())
 
 
 def test_a_chat_is_known_by_its_own_id_when_its_row_has_another_key(store):
     m = message("x", "1")
     store.add(message_favorite(chat("terminal:a"), [m], m))
-    assert store.in_chat(chat("local_9", "a"))
+    store.set_chat(chat("terminal:a"), True)
+    assert store.in_chat(chat("local_9", "a")) and store.has_chat(chat("local_9", "a"))
     # Two restored chats can have one id, so those go by their key alone.
     assert not store.in_chat(chat("imported:1", "a", provider="imported"))
+    assert not store.has_chat(chat("imported:1", "a", provider="imported"))
     assert not store.in_chat(chat("codex:a", "a", provider="codex"))
+    store.set_chat(chat("local_9", "a"), False)
+    assert not again(store).has_chat(chat("terminal:a"))
+
+
+def test_deleting_a_conversation_leaves_its_favorites_with_the_chats_in_it(store):
+    talk = chat("agents:t", "t", provider="agents", title="Talk")
+    ours = [message("Built it.", "1:m1"), message("Claude passed it on.", "0:m2", RELAY)]
+    for m in ours:
+        store.add(message_favorite(talk, ours, m))
+    store.conversation_deleted(talk, [("claude", "a"), ("codex", "b")])
+    store.chat_deleted(talk)
+    codex = chat("codex:b", "b", provider="codex")
+    [kept] = again(store).in_chat(codex)
+    assert locate([message("x", "m0"), message("Built it.", "m1")], kept) == 1
+    # The conversation's own line went with it, but for this copy.
+    [relay] = again(store).in_chat(talk)
+    assert relay.chat_deleted and not kept.chat_deleted
 
 
 def test_deleting_a_chat_keeps_its_messages(store):
     m = message(CODE, "1")
-    store.set_chat("own:a", True)
+    store.set_chat(chat(), True)
     store.add(message_favorite(chat(), [m], m))
     store.add(message_favorite(chat("own:b", "b"), [m], m))
     store.chat_deleted(chat(title="Its last name"))
@@ -204,20 +240,53 @@ def test_copy_has_the_message_and_its_detail_without_the_apps_own_lines():
 # -- a backup ----------------------------------------------------------------
 
 
+def backed_up(key, native, provider="claude"):
+    return SimpleNamespace(source_key=key, native_id=native, provider=provider)
+
+
 def test_a_restore_brings_back_what_belongs_to_the_chats_restored(tmp_path, store):
     theirs = FavoritesStore(tmp_path / "theirs.json")
     m = message("x", "1")
-    for key in ("terminal:one", "terminal:two", "own:gone"):
-        theirs.set_chat(key, True)
-        theirs.add(message_favorite(chat(key, key.split(":")[1]), [m], m))
-    given = from_backup(theirs, {"terminal:one": "imported:1"}, ["terminal:one", "terminal:two"])
-    assert store.restore(*given) == 2
+    for key in ("terminal:one", "terminal:two", "own:gone", "own:bad"):
+        info = chat(key, key.split(":")[1])
+        theirs.set_chat(info, True)
+        theirs.add(message_favorite(info, [m], m))
+    sessions = [backed_up("terminal:one", "one"), backed_up("terminal:two", "two"),
+                backed_up("own:bad", "bad")]
+    given = from_backup(theirs, sessions, {"terminal:one": "imported:1"}, ["own:bad"], {})
+    assert store.restore(*given) == 3
     # One's with its restored chat; two wasn't chosen; the third's chat was
-    # gone before the backup, so its copy is all there is.
-    assert store.chats() == ["imported:1"]
-    assert {f.chat_key for f in store.messages()} == {"imported:1", "own:gone"}
+    # gone before the backup and the last couldn't be read, so their copies
+    # are all there is.
+    assert [c.chat_key for c in store.chats()] == ["imported:1"]
+    assert {f.chat_key for f in store.messages()} == {"imported:1", "own:gone", "own:bad"}
     # Again adds nothing.
-    assert store.restore(*given) == 0 and len(again(store).messages()) == 2
+    assert store.restore(*given) == 0 and len(again(store).messages()) == 3
+    assert len(store.chats()) == 1
+
+
+def test_a_restore_finds_a_chat_whose_key_changed_since_it_was_marked(tmp_path, store):
+    theirs = FavoritesStore(tmp_path / "theirs.json")
+    m = message("x", "1")
+    theirs.set_chat(chat("terminal:a"), True)
+    theirs.add(message_favorite(chat("terminal:a"), [m], m))
+    store.restore(*from_backup(theirs, [backed_up("local_9", "a")], {"local_9": "imported:1"},
+                               [], {}))
+    restored = chat("imported:1", "a", provider="imported")
+    assert store.has_chat(restored) and len(store.in_chat(restored)) == 1
+
+
+def test_a_restore_puts_a_conversations_favorites_in_its_members_chats(tmp_path, store):
+    theirs = FavoritesStore(tmp_path / "theirs.json")
+    talk = chat("agents:t", "t", provider="agents")
+    ours = [message("Built it.", "1:m1")]
+    theirs.add(message_favorite(talk, ours, ours[0]))
+    store.restore(*from_backup(
+        theirs, [backed_up("own:a", "a"), backed_up("codex:b", "b", "codex")],
+        {"own:a": "imported:1", "codex:b": "imported:2"}, [],
+        {"agents:t": [("claude", "a"), ("codex", "b")]}))
+    [kept] = store.in_chat(chat("imported:2", "b", provider="imported"))
+    assert locate([message("Built it.", "m1")], kept) == 0
 
 
 def test_a_restore_on_the_same_computer_doesnt_add_what_is_there(tmp_path, store):
@@ -225,15 +294,26 @@ def test_a_restore_on_the_same_computer_doesnt_add_what_is_there(tmp_path, store
     store.add(message_favorite(chat(), [m], m))
     theirs = FavoritesStore(tmp_path / "theirs.json")
     theirs.add(message_favorite(chat(), [m], m))
-    assert store.restore(*from_backup(theirs, {"own:a": "imported:1"}, ["own:a"])) == 0
+    assert store.restore(*from_backup(theirs, [backed_up("own:a", "a")],
+                                      {"own:a": "imported:1"}, [], {})) == 0
     assert len(store.messages()) == 1
+
+
+def test_what_a_restore_says_of_favorites():
+    from thechatplace.imported_store import RestoreOutcome, restore_summary
+    none = {"added": 0, "updated": 0, "unchanged": 0, "failed": 0}
+    assert restore_summary(RestoreOutcome({**none, "added": 1}, favorites_added=2)).endswith(
+        "2 favorite messages are in Tools, Favorite Messages.")
+    assert restore_summary(RestoreOutcome(none, favorites_added=1)) == (
+        "The backup has no chats to restore. 1 favorite message is in Tools, Favorite Messages.")
+    assert restore_summary(RestoreOutcome({**none, "added": 1})).endswith("marked as imported.")
 
 
 def test_back_up_now_has_them(tmp_path, monkeypatch):
     from thechatplace import backup, platform_paths
     monkeypatch.setattr(platform_paths, "app_data_dir", lambda: tmp_path)
     monkeypatch.setattr(platform_paths, "claude_home", lambda: tmp_path / "claude")
-    FavoritesStore().set_chat("own:a", True)
+    FavoritesStore().set_chat(chat(), True)
     assert "thechatplace/data/favorites.json" in [i.arcname for i in backup.tcp_inventory().items]
 
 

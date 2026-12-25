@@ -630,7 +630,7 @@ class ExpressView:
         add("&Reply...\tR", self.express_reply)
         add("&Copy Latest Reply\tCtrl+C", self._express_copy)
         favorite = menu.AppendCheckItem(wx.ID_ANY, self._keyed("Fa&vorite", "favorite"))  # #312
-        favorite.Check(self.favorites.has_chat(info.key))
+        favorite.Check(self.favorites.has_chat(info))
         actions[favorite.GetId()] = self.on_favorite
         menu.AppendSeparator()
         if info.key in self.hidden:
