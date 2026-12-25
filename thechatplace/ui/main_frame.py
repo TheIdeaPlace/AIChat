@@ -585,6 +585,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._attachments: Dict[str, List[str]] = {}  # per session, for its next message
         self._aside_histories: Dict[tuple, list] = {}  # Ask Aside's, while the app is open
         self._whole_chat_building = False
+        self._row_usage_busy = False  # reading a chat that isn't open for Usage and Context
         # Search (#21): text the session list is filtered by, and the last
         # text looked for in the messages.
         self._session_search = ""
@@ -1384,6 +1385,22 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return self._current_info(self._open.key) or self._open
         key = self._session_command_key()
         return self._current_info(key) if key is not None else None
+
+    def _command_chat(self) -> Optional[SessionInfo]:
+        """The chat a command about one chat means, for the commands that used
+        to know only the open one (Usage and Context, Turn Status, Stop,
+        Answer): the open chat, wherever you are; in Express, where none is
+        open, the one you're on."""
+        if self._open is not None or not self._express_open:
+            return self._open
+        return self._selected_session()
+
+    def _open_first(self, what: str, otherwise: str) -> str:
+        """What a command that needs a chat's messages or its reply box says
+        with none open: in Express, that the chat you're on has to be opened,
+        by name, rather than that nothing is loaded; ``otherwise`` elsewhere."""
+        info = self._command_chat() if self._open is None else None
+        return f"Open {info.title} first {what}." if info is not None else otherwise
 
     @property
     def _list_keys(self) -> List[str]:
@@ -3894,7 +3911,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         a long chat with tool activity on measured 3 seconds."""
         info = self._open
         if info is None:
-            self._feedback("Load a chat first.")
+            self._feedback(self._open_first("to read it as a web page", "Load a chat first."))
             return
         if not self._chat_loaded:
             self._feedback("The messages are still loading.")
@@ -4614,7 +4631,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         info = self._open
         if info is None:
             self._sync_activity_controls(False)
-            self._feedback("No session loaded. Show Tool Activity is set for each session.")
+            self._feedback(self._open_first(
+                "to show its tool activity",
+                "No session loaded. Show Tool Activity is set for each session."))
             return
         self._sync_activity_controls(show)
         if not show:
@@ -4983,22 +5002,31 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 self.turn_status.SetLabelText(label)  # an & is shown, not an access key
         self._update_status_session()
 
-    def _context(self, info: Optional[SessionInfo]):
-        """(tokens, window) for a session, from its transcript as read."""
-        if info is None or info.provider != "claude" or self._reader is None or self._open is None \
-                or info.key != self._open.key:
+    def _transcript_of(self, info: Optional[SessionInfo]):
+        """The open chat's transcript, if ``info`` is that chat; else None."""
+        if (info is None or self._reader is None or self._open is None
+                or info.key != self._open.key):
+            return None
+        return self._reader.transcript
+
+    def _context(self, info: Optional[SessionInfo], transcript=None):
+        """(tokens, window) for a session, from its transcript as read:
+        ``transcript``, or the open chat's."""
+        if transcript is None:
+            transcript = self._transcript_of(info)
+        if transcript is None or info.provider != "claude":
             return 0, 0
-        transcript = self._reader.transcript
         tokens = self._compaction_tokens.get(info.cli_session_id, transcript.context_tokens)
         window = usage.context_window(transcript.model, tokens,
                                       self._reported_window(info, transcript.model))
         return tokens, window
 
-    def _cache_line(self, info: Optional[SessionInfo]) -> List[str]:
-        """Usage's line on a Claude chat's cache, from its transcript as read."""
-        if info is None or info.provider != "claude" or self._reader is None:
+    def _cache_line(self, info: Optional[SessionInfo], transcript=None) -> List[str]:
+        """Usage's line on a Claude chat's cache, from its transcript as read:
+        ``transcript``, or the open chat's."""
+        read = transcript if transcript is not None else self._transcript_of(info)
+        if read is None or info.provider != "claude":
             return []
-        read = self._reader.transcript
         return usage.cache_line(read.cache_read, read.cache_written, read.uncached_input)
 
     def _reported_window(self, info: SessionInfo, model: str) -> int:
@@ -5015,18 +5043,19 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         a list to arrow through (#130). It used to be only spoken, which
         left someone who can't follow the system voice (#98) nothing to
         read. The dialog's title and the focused line are what a screen
-        reader says, so nothing is spoken on top."""
-        if self._open is not None and self._open.provider == AGENTS:
-            self.on_agent_usage()  # both members (#248)
+        reader says, so nothing is spoken on top. In Express, it's for the
+        chat you're on."""
+        info = self._command_chat()
+        if info is not None and info.provider == AGENTS:
+            self.on_agent_usage(info)  # both members (#248)
             return
-        if not self._require_capability("usage", self._open):
+        if not self._require_capability("usage", info):
             return
-        if self._open is not None and self._open.provider in RUNTIME_PROVIDERS:
-            name = provider_name(self._open.provider)
+        if info is not None and info.provider in RUNTIME_PROVIDERS:
+            name = provider_name(info.provider)
             if getattr(self, '_codex_usage_busy', False):
                 self._feedback(f'Still reading {name} usage.')
                 return
-            info = self._open
             self._codex_usage_busy = True
             # It can take a few seconds: Copilot's starts Copilot CLI.
             reading = f'Reading {name} usage.'
@@ -5035,7 +5064,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 self._codex_usage_busy = False
                 if self._status_latest == announce.status_text(reading):
                     self._status('')
-                if self._open is None or self._open.key != info.key:
+                if not self._usage_still_for(info):
                     return
                 if error:
                     self._feedback(f'Could not read {name} usage. Check {name} sign-in and try again.')
@@ -5043,39 +5072,66 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                     self._modal(UsageDialog(self, lines, self._copy_usage))
             self._codex_work(lambda: self.sessions.usage_lines(info), done)
             return
+        if info is None or self._open is not None:
+            self._show_usage(info)
+            return
+        # The chat you're on, not open: its own transcript, read off the
+        # window's thread.
+        if self._row_usage_busy:
+            return
+        self._row_usage_busy = True
+
+        def read(transcript, error):
+            self._row_usage_busy = False
+            if not self._usage_still_for(info):
+                return
+            if error:
+                self._feedback(f"Couldn't read {info.title}, so its context isn't known.")
+                return
+            self._show_usage(info, transcript)
+        self._codex_work(lambda: self.sessions.read(info), read)
+
+    def _usage_still_for(self, info: SessionInfo) -> bool:
+        """Whether usage just read for ``info`` is still wanted: you haven't
+        gone to another chat, or opened a dialog, meanwhile."""
+        now = self._command_chat()
+        return now is not None and now.key == info.key and self._open_modal() is None
+
+    def _show_usage(self, info: Optional[SessionInfo], transcript=None):
+        """Usage and Context for ``info``, from ``transcript`` if it isn't the
+        open chat."""
         context = None
-        if self._open is not None:
-            context = (self._open.title, *self._context(self._open))
+        if info is not None:
+            context = (info.title, *self._context(info, transcript))
         # The weekly Fable limit stays listed after other models' turns (#722).
         limits = usage.with_fable_window(self._limits, self._fable_limits)
         lines = usage.usage_lines(context, limits)
         # What fills it, after the context line (#468), then how much of the
         # chat's input came from the cache (#978).
-        lines[1:1] = self._context_breakdown(self._open) + self._cache_line(self._open)
-        if self._is_api_chat(self._open):
+        lines[1:1] = self._context_breakdown(info) + self._cache_line(info, transcript)
+        if self._is_api_chat(info):
             # Right after the context, before the plan's limits (#658);
             # then the whole API credits section, which is this chat's.
             lines.insert(1, usage.PLAN_LIMITS_NOT_FOR_API)
-            lines += self._api_usage_lines()
+            lines += self._api_usage_lines(info)
         else:
             # On the subscription, the plan's limits stay last, where End
             # finds them: API credits get one line before them.
-            summary = self._api_usage_lines(summary=True)
+            summary = self._api_usage_lines(info, summary=True)
             plan = len(usage.limit_lines(limits))
             lines[len(lines) - plan:len(lines) - plan] = summary
         self._modal(UsageDialog(self, lines, self._copy_usage))
 
-    def _api_usage_lines(self, summary: bool = False) -> List[str]:
+    def _api_usage_lines(self, info: Optional[SessionInfo], summary: bool = False) -> List[str]:
         """Usage's API credits section (#658): shown once a key has been
-        added, anything spent, or an API chat is loaded. ``summary``: one
+        added, anything spent, or ``info`` is an API chat. ``summary``: one
         line, for a chat on the subscription."""
         from ..spend_ledger import default_ledger
         try:
             totals = default_ledger().totals()
         except Exception:  # noqa: BLE001 - Usage without it, not an error
             return []
-        api_open = self._is_api_chat(self._open)
-        if not (api_open or self._has_api_key() or totals.spent or totals.today
+        if not (self._is_api_chat(info) or self._has_api_key() or totals.spent or totals.today
                 or totals.last_7_days or totals.held or totals.problem):
             return []
         if summary:
@@ -6082,13 +6138,16 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                   about=info.cli_session_id)  # the chat's own news (#663)
 
     def on_turn_status(self, _event=None):
-        """How long the running turn has taken, and what it is doing."""
-        prefix = self._agent_own_chat_sentence(self._open)
+        """How long the running turn has taken, and what it is doing: the open
+        chat's, or in Express, that of the chat you're on."""
+        info = self._command_chat()
+        # The task list and its place are the open chat's only.
+        tasks_read = self._chat_tasks if self._open is not None else []
+        prefix = self._agent_own_chat_sentence(info)
 
         def feedback(text):
             self._feedback((prefix + " " if prefix else "") + text)
 
-        info = self._open
         if info is not None and info.provider == AGENTS:
             feedback(self._agent_status_text(info))
             return
@@ -6100,8 +6159,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             state = self._codex_states.get(info.key)
             text = self._codex_status_text(state, info.provider)
             working = state is not None and state.outcome == 'inProgress'
-            if self._chat_tasks and (working or tasklist.is_current(self._chat_tasks, self._chat_turns)):
-                text += ' ' + tasklist.progress(self._chat_tasks, working)
+            if tasks_read and (working or tasklist.is_current(tasks_read, self._chat_turns)):
+                text += ' ' + tasklist.progress(tasks_read, working)
             feedback(f"{info.title}: {text}")
             return
         if info is not None and info.provider != "claude" and not self._require_capability("send", info):
@@ -6109,7 +6168,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         runner = self._runners.get(info.cli_session_id) if info else None
         # Where Claude is on its task list in the loaded chat (#231):
         # "Task 3 of 7: Running the tests. 2 done." while a turn runs here.
-        progress = tasklist.progress(self._chat_tasks) if runner is not None else ""
+        progress = tasklist.progress(tasks_read) if runner is not None else ""
         tasks = f" {progress}" if progress else ""
         if runner is not None and self._pending.get(info.cli_session_id):
             request = self._pending[info.cli_session_id][0]
@@ -6146,10 +6205,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # turn, as where Claude stopped. Named, since the rest is about
         # other sessions.
         loaded = ""
-        if info is not None and self._chat_tasks:
+        if info is not None and tasks_read:
             working = info.state == WORKING
-            if working or tasklist.is_current(self._chat_tasks, self._chat_turns):
-                loaded = f" {info.title}: {tasklist.progress(self._chat_tasks, working)}"
+            if working or tasklist.is_current(tasks_read, self._chat_turns):
+                loaded = f" {info.title}: {tasklist.progress(tasks_read, working)}"
         if not self._runners:
             feedback(f"No turns are running.{loaded}")
             return
@@ -6184,15 +6243,17 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         return {sid: queue[0].summary() for sid, queue in self._pending.items() if queue}
 
     def _next_waiting_session(self) -> Optional[str]:
-        """The loaded session if it is waiting, otherwise the one that has
-        waited longest."""
-        if (self._open is not None and self._open.is_own and self._open.provider == "claude"
-                and self._pending.get(self._open.cli_session_id)):
-            return self._open.cli_session_id
+        """The loaded session if it is waiting (in Express, the one you're
+        on), otherwise the one that has waited longest."""
+        info = self._command_chat()
+        if (info is not None and info.is_own and info.provider == "claude"
+                and self._pending.get(info.cli_session_id)):
+            return info.cli_session_id
         return next((sid for sid, queue in self._pending.items() if queue), None)
 
     def on_answer(self):
-        conversation = self._agent_conversation()
+        here = self._command_chat()
+        conversation = self._agent_conversation(here)
         if conversation is not None:
             for member in conversation.members:
                 if member.provider == "claude" and self._pending.get(member.native_id):
@@ -6204,10 +6265,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                     if info is not None:
                         self._answer_codex_owned(info, state)
                         return
-        if self._open is not None and self._open.provider in RUNTIME_PROVIDERS:
-            state = self._codex_states.get(self._open.key)
+        if here is not None and here.provider in RUNTIME_PROVIDERS:
+            state = self._codex_states.get(here.key)
             if state is not None and state.requests:
-                self._answer_codex_owned(self._open, state)
+                self._answer_codex_owned(here, state)
                 return
         session_id = self._next_waiting_session()
         if session_id is None:
@@ -6578,7 +6639,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if info is not None and info.provider != "claude" and not self._require_capability("attachments", info):
             return
         if info is None or not info.is_own:
-            self._feedback("Attachments are for The Chat Place's own sessions: load one first.")
+            self._feedback(self._open_first(
+                "to attach files to it",
+                "Attachments are for The Chat Place's own sessions: load one first."))
             return
         opened_on = info.key
         wildcard = ("All files (*.*)|*.*|Images (*.png;*.jpg;*.jpeg;*.gif;*.webp)|"
@@ -8895,7 +8958,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                                         else message)
 
     def on_stop(self, _event=None):
-        info = self._open
+        """Stop (Ctrl+Period): the open chat's running turn, or in Express,
+        that of the chat you're on, named as it's stopped."""
+        info = self._command_chat()
+        is_open = self._open is not None
         if info is not None and info.provider == AGENTS:
             self._agent_stop(info)
             return
@@ -8906,7 +8972,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return
         runner = self._runners.get(info.cli_session_id) if info else None
         if runner is None:
-            self._feedback("Nothing is running.")
+            self._feedback("Nothing is running." if is_open or info is None
+                           else f"Nothing is running here in {info.title}.")
             return
         # Stop ends the process, and every check Claude set in it (#749):
         # said first, and not again when the turn ends. There's no stopping
@@ -8932,16 +8999,20 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         online_only = self._online_only(runner)
         runner.cancel()
         offline = online_only and getattr(runner, "idle_end", False) is True
-        stopping = f"{info.title} is offline now." if offline else "Stopping."
+        stopping = (f"{info.title} is offline now." if offline
+                    else "Stopping." if is_open else f"Stopping {info.title}.")
         if offline:
             self._going_offline.add(info.cli_session_id)
         queued = self._take_queued(info.cli_session_id)
         if queued:
-            self._rebuild_chat_list()
-            self._give_back(info.cli_session_id, queued, True)
+            if is_open:
+                self._rebuild_chat_list()
+            self._give_back(info.cli_session_id, queued, is_open)
             self._update_send_state()
             self._feedback(announce.then(ends or stopping,
-                                         "Your queued message is back in the message box."))
+                                         "Your queued message is back in the message box."
+                                         if is_open else
+                                         "Your queued message is back in its message box."))
             return
         self._feedback(ends or stopping)
         if offline:
@@ -9244,7 +9315,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
 
     def _find_in_messages(self):
         if self._open is None:
-            self._feedback(key_name(f"No session loaded. In the session list, {your_key('Ctrl+F')} finds sessions."))
+            self._feedback(self._open_first("to find text in its messages", key_name(
+                f"No session loaded. In the session list, {your_key('Ctrl+F')} finds sessions.")))
             return
         returning_to = wx.Window.FindFocus()
         text = self._ask_text("Find in Messages", "Find messages containing:", self._find_text)
@@ -10801,8 +10873,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if info is not None and info.provider != "claude" and not self._require_capability("send", info):
             return
         if info is None or not info.is_own:
-            self._feedback("Commands and skills are for The Chat Place's own sessions: load one "
-                           "first.")
+            self._feedback(self._open_first(
+                "to put a command or skill in its reply box",
+                "Commands and skills are for The Chat Place's own sessions: load one first."))
             return
         commands = self._commands.get(_folder_key(info.cwd))
         if commands is None:
@@ -10855,8 +10928,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
     def _prompt_refused(self) -> str:
         """Why a prompt can't go into a reply box now, or ""."""
         if self._open is None:
-            return ("Load one of The Chat Place's own sessions first: a prompt goes into "
-                    "its reply box.")
+            return self._open_first(
+                "to put a prompt in its reply box",
+                "Load one of The Chat Place's own sessions first: a prompt goes into "
+                "its reply box.")
         if self._open.provider != "claude" and not self._can_edit(self._open):
             return f"This chat is read-only here. Reply in {self._open.provider.capitalize()}."
         if not self._open.is_own:

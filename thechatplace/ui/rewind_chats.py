@@ -55,7 +55,9 @@ class RewindChats:
         once it's said why not."""
         info = self._open
         if info is None:
-            self._feedback(f"Load a chat first, then choose a message to {verb} from.")
+            self._feedback(self._open_first(
+                f"to {verb} from one of its messages",
+                f"Load a chat first, then choose a message to {verb} from."))
             return None
         if info.provider == "claude" and info.cowork and info.source != "kept":
             # Said instead of the general "isn't available for Claude chats".

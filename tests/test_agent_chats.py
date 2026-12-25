@@ -76,6 +76,13 @@ class Window(AgentChats):
         own = self.store.get(session_id)
         return own.list_key if own is not None else f"own:{session_id}"
 
+    # MainFrame's, for the open conversation
+    def _command_chat(self):
+        return self._open
+
+    def _usage_still_for(self, info):
+        return self._open is not None and self._open.key == info.key
+
     # sounds (SoundHost's, recorded)
     def _sound(self, event_id, key=None, own=True, on_its_own=False):
         self.sounds.append((event_id, key))

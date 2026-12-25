@@ -619,7 +619,8 @@ STEPS = [
     # Tools, Connected Tools (#468).
     # Its first row once, as it opens (#861).
     Step("Connected Tools", ["alt+t", "c"], expect=["Connected tools"],
-         refuse=["unlabeled", "unlabelled"], once=["claude.ai Microsoft Learn: connected"]),
+         refuse=["unlabeled", "unlabelled", "Details"],
+         once=["claude.ai Microsoft Learn: connected"]),
     # Sign In, Reconnect, Turn Off for This Chat, then this one (#626).
     Step("Connected Tools, Turn Off for New Chats", ["Tab", "Tab", "Tab", "Tab"],
          expect=["Turn Off for New Chats"]),

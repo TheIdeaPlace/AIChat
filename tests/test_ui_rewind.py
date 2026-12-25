@@ -280,7 +280,8 @@ def test_rewind_the_first_message_starts_a_chat_with_no_history(frame, env, fake
     frame.on_rewind_to_here()
     own = frame.store.get(frame._open.cli_session_id)
     assert (own.fork_source, own.fork_at, own.forked_from) == ("", "", "Fixes")
-    assert pump(lambda: "no history" in frame.chat_list.GetString(0))
+    assert pump(lambda: frame.chat_list.GetCount()
+                and "no history" in frame.chat_list.GetString(0))
     frame.on_rewind_to_here()
     assert env["feedback"][-1] == "Fixes (retry) has no messages yet."
     frame.reply_text.SetValue("Create a.txt")

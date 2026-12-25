@@ -1079,8 +1079,9 @@ Copilot chats don't have these yet.
   project's `.mcp.json` and plugins, the connectors you've added on claude.ai, and, for a chat
   started here, The Chat Place's own session tools. One row each, read in full: "claude.ai Microsoft Learn: connected,
   claude.ai connector, 3 tools", "claude.ai Morningstar: needs sign-in, claude.ai connector",
-  "github: failed: Connection closed, your settings", or "… : off for this chat". The list has no
-  rows and says "Reading this chat's connected tools..." while Claude Code is asked; a tool still connecting
+  "github: failed: Connection closed, your settings", or "… : off for this chat". While Claude
+  Code is asked, the focus is on Close, and The Chat Place says "Reading this chat's connected tools..." if
+  that takes a moment. It goes to the list with the tools, unless you've moved; a tool still connecting
   is asked about again for a few seconds. **Details** (Alt+D) says more about the row you're on:
   its tools' names, or why it failed. Asking runs `claude -p` in the chat's folder with no
   message, so nothing is billed, and that process ends at Refresh, when the dialog closes or after 15
@@ -1836,7 +1837,8 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
 - **Usage and Context** (Ctrl+Shift+U, Tools menu) opens a list to read with the arrow keys: first
   how full the loaded session's context is ("Quiet one: Context 62% full: 124,000 of 200,000
   tokens"), then how much of a Claude or Codex chat's input came from the cache, then each of
-  your plan's usage limits on a line of its own. When something isn't known
+  your plan's usage limits on a line of its own. In Express it's for the chat you're on, and so
+  are Turn Status, Answer and Stop. When something isn't known
   yet, the line says so. Copy (Alt+C), or Ctrl+C in the list, copies the selected line, and Copy
   All (Alt+A) copies every line; Escape or Close (Alt+L) closes it. The context comes from the token counts of Claude's latest
   reply (the percentage only once the window's size is known: Claude Code reports it for a model

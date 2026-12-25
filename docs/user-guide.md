@@ -3205,8 +3205,10 @@ in again is quietly left out until it is, so The Chat Place shows them.
 ### See a chat's connected tools
 
 Select or load a Claude chat and choose **Tools, Connected Tools (MCP)** (Alt+T,
-C). While Claude Code is asked, the list says "Reading this chat's
-connected tools...". Then each tool is one row, read in full:
+C). While Claude Code is asked, you're on the Close button (on a Mac, in the list), and if it
+takes a moment you hear "Reading this chat's connected tools...". Then you're taken to the list, unless you've
+moved. Each tool is one row, read
+in full:
 
 - "claude.ai Microsoft Learn: connected, claude.ai connector, 3 tools"
 - "claude.ai Morningstar: needs sign-in, claude.ai connector"
@@ -3666,7 +3668,10 @@ the Speech tab, on Announcements.
 
 **Ctrl+Shift+U** (Tools, Usage and Context) opens a list to read with the arrow keys. Ctrl+C
 copies the selected line, Copy All (Alt+A) copies every line, and Escape closes the list. The
-status bar's context button opens it too.
+status bar's context button opens it too. In Express it's for the chat you're on, without opening
+it, and so are **Ctrl+Shift+T** (Turn Status), **Ctrl+Shift+A** (Answer) and **Ctrl+Period**
+(Stop). Commands that need the chat's messages or its reply box, such as Find in Messages, say to
+open it first.
 
 - **In a Claude chat:** how full the chat's context is ("Context 62% full: 124,000 of 200,000
   tokens"), then each of your plan's usage limits on its own line. Once a Fable turn has run, that

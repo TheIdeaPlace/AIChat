@@ -7819,6 +7819,12 @@ class ConnectedToolsDialog(wx.Dialog):
     """
 
     LOADING = "Reading this chat's connected tools..."
+    #: Not on a Mac, where a button takes the focus only with Full Keyboard
+    #: Access on: it was somewhere else, such as Details, and staying there
+    #: didn't count as moving there. The list has it at once, as before.
+    WAIT_ON_CLOSE = wx.Platform != "__WXMAC__"
+    #: Tools slower than this after the dialog opens have ``LOADING`` said.
+    SAY_LOADING_MS = 800
 
     def __init__(self, parent, title: str, host, feedback=None):
         super().__init__(parent, title=f"Connected Tools: {title}",
@@ -7829,6 +7835,7 @@ class ConnectedToolsDialog(wx.Dialog):
         self._feedback = feedback or (lambda text: None)
         self.rows = []
         self.loaded = False
+        self._said_loading = False
         self.load_error = ""
         self._line = ""  # the row saying there are none, while there is one
         #: No tools of the user's own, only perhaps The Chat Place's session
@@ -7879,9 +7886,18 @@ class ConnectedToolsDialog(wx.Dialog):
         self.list.Bind(wx.EVT_KEY_DOWN, self._on_list_key)
         self.Bind(wx.EVT_CHAR_HOOK, self._on_key)
         self.reload()
-        # Into the list as the dialog opens, though it's still being read: its
-        # state says so, and its rows come after, one of them read, once (#861).
-        wx.CallAfter(lambda: self and self.tools.focus())
+        #: The focus is waiting on Close for the rows (``_focus_list``).
+        self._on_close = self.WAIT_ON_CLOSE and not self.loaded
+        if self._on_close:
+            # The focus waits on Close and comes to the list after its rows.
+            # JAWS read the first tool three times when it came to a list you
+            # were already in (#861, 0.6.9's bld04). Not in Details, whose text
+            # is the tool's by the time a screen reader reads it. The list is
+            # disabled meanwhile, or Windows gives it the focus as the dialog
+            # opens.
+            self.list.Disable()
+            self.close_btn.SetFocus()
+        wx.CallAfter(self._focus_list)
 
     # -- what it shows ----------------------------------------------------------
 
@@ -7892,6 +7908,20 @@ class ConnectedToolsDialog(wx.Dialog):
     #: couldn't be read.
     _LINE = ("line",)
 
+    def _focus_list(self):
+        """As the dialog opens: into the list, once its rows are in."""
+        if not self._alive():
+            return
+        if not self._on_close:
+            self.tools.focus()
+            return
+        if not self.loaded:
+            if not self.close_btn.HasFocus():
+                self.close_btn.SetFocus()
+            wx.CallLater(self.SAY_LOADING_MS, self._say_loading)
+        self.list.Enable()
+        self.tools.focus_when_ready()
+
     def _listed(self):
         """A read's rows (or its line) are in the list: the focus after them,
         if it was on its way, and what waited for them."""
@@ -7901,9 +7931,10 @@ class ConnectedToolsDialog(wx.Dialog):
         self._show_selected()
 
     def _say_loading(self):
-        """The tools are still being read, and your screen reader didn't read
-        that in the list."""
-        if self._alive() and not self.loaded and self.tools.has_focus():
+        """The tools are still being read, and nothing on the screen has said
+        so to a screen reader: The Chat Place says it, once."""
+        if self._alive() and not self.loaded and not self._said_loading and self.IsActive():
+            self._said_loading = True
             self._feedback(self.LOADING)
 
     def _selected(self):
@@ -8042,7 +8073,7 @@ class ConnectedToolsDialog(wx.Dialog):
             self._tell(self.busy, back_to=self.refresh_btn)
             return
         self.busy = "Still reading the connected tools. Try again in a moment."
-        self.loaded = False
+        self.loaded = self._said_loading = False
         self.tools.set_busy(self.LOADING)
         self.details.ChangeValue(self.host.note())
 
