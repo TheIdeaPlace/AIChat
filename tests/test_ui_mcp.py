@@ -560,6 +560,12 @@ def test_while_its_read_the_list_has_no_row_to_land_on(frame):
         dialog.Destroy()
 
 
+#: A Mac's buttons take the focus only with Full Keyboard Access on, so the
+#: focus doesn't wait on one there.
+not_on_a_mac = pytest.mark.skipif(sys.platform == "darwin",
+                                  reason="the focus doesn't wait on Close on a Mac")
+
+
 def _opened(frame, host, feedback=None):
     from thechatplace.ui.dialogs import ConnectedToolsDialog
     dialog = ConnectedToolsDialog(frame, "Chat", host, feedback)
@@ -569,6 +575,7 @@ def _opened(frame, host, feedback=None):
     return dialog
 
 
+@not_on_a_mac
 def test_the_focus_waits_on_close_and_comes_to_the_list_after_its_tools(frame):
     """JAWS read the first tool three times when it came to a list you were
     already in (#861): the focus comes after it. From Close, whose name is
@@ -591,6 +598,7 @@ def test_the_focus_waits_on_close_and_comes_to_the_list_after_its_tools(frame):
         dialog.Destroy()
 
 
+@not_on_a_mac
 def test_slow_tools_are_said_to_be_read_once_and_quick_ones_arent(frame, monkeypatch):
     from thechatplace.ui.dialogs import ConnectedToolsDialog
     monkeypatch.setattr(ConnectedToolsDialog, "IsActive", lambda self: True)
@@ -641,7 +649,7 @@ def test_tools_that_cant_be_read_have_the_focus_come_to_the_line_saying_so(frame
     host, asked = _slow_host()
     dialog = _opened(frame, host)
     try:
-        if not dialog.close_btn.HasFocus():
+        if not (dialog.close_btn if dialog.WAIT_ON_CLOSE else dialog.list).HasFocus():
             pytest.skip("the window couldn't take the focus here")
         asked[0]([], "Claude Code didn't answer.")
         assert pump(lambda: dialog.list.HasFocus())

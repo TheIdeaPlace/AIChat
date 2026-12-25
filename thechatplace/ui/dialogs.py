@@ -7819,6 +7819,10 @@ class ConnectedToolsDialog(wx.Dialog):
     """
 
     LOADING = "Reading this chat's connected tools..."
+    #: Not on a Mac, where a button takes the focus only with Full Keyboard
+    #: Access on: it was somewhere else, such as Details, and staying there
+    #: didn't count as moving there. The list has it at once, as before.
+    WAIT_ON_CLOSE = wx.Platform != "__WXMAC__"
     #: Tools slower than this after the dialog opens have ``LOADING`` said.
     SAY_LOADING_MS = 800
 
@@ -7882,7 +7886,9 @@ class ConnectedToolsDialog(wx.Dialog):
         self.list.Bind(wx.EVT_KEY_DOWN, self._on_list_key)
         self.Bind(wx.EVT_CHAR_HOOK, self._on_key)
         self.reload()
-        if not self.loaded:
+        #: The focus is waiting on Close for the rows (``_focus_list``).
+        self._on_close = self.WAIT_ON_CLOSE and not self.loaded
+        if self._on_close:
             # The focus waits on Close and comes to the list after its rows.
             # JAWS read the first tool three times when it came to a list you
             # were already in (#861, 0.6.9's bld04). Not in Details, whose text
@@ -7905,6 +7911,9 @@ class ConnectedToolsDialog(wx.Dialog):
     def _focus_list(self):
         """As the dialog opens: into the list, once its rows are in."""
         if not self._alive():
+            return
+        if not self._on_close:
+            self.tools.focus()
             return
         if not self.loaded:
             if not self.close_btn.HasFocus():

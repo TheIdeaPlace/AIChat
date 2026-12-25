@@ -888,7 +888,9 @@ of that, and is gone. The rule now depends on who moves the focus:
   the list after its rows (`focus_when_ready`). The Chat Place says "Reading this chat's connected tools..."
   itself if they take longer than `SAY_LOADING_MS`. Waiting in Details instead, with that as its text, was
   tried (bld05): with quick tools, Orca read Details late, when its text was the first tool's, and then the
-  tool in the list. If you go to the list yourself while it's empty, JAWS may still read it three times.
+  tool in the list. Not on a Mac, whose buttons take the focus only with Full Keyboard Access on: the focus was
+  elsewhere in the dialog, and someone who had chosen to be there was taken to the list (a Mac's tests, Dec 25).
+  There the focus goes to the list at once, as it did. If you go to the list yourself while it's empty, JAWS may still read it three times.
 - **A screen reader held up for longer than that** (0.6.9). NVDA had been told of the empty row, asked its
   state, and then did nothing for 5 to 7 seconds; by the time it read the row, the chat's first message was
   there, and it read that and then yours (9 of 35 in bld04; every time on CI with NVDA stopped for 3 seconds

@@ -3165,8 +3165,9 @@ in again is quietly left out until it is, so The Chat Place shows them.
 ### See a chat's connected tools
 
 Select or load a Claude chat and choose **Tools, Connected Tools (MCP)** (Alt+T,
-C). While Claude Code is asked, you're on the Close button, and if it takes a moment you hear
-"Reading this chat's connected tools...". Then you're taken to the list, unless you've moved. Each tool is one row, read
+C). While Claude Code is asked, you're on the Close button (on a Mac, in the list), and if it
+takes a moment you hear "Reading this chat's connected tools...". Then you're taken to the list, unless you've
+moved. Each tool is one row, read
 in full:
 
 - "claude.ai Microsoft Learn: connected, claude.ai connector, 3 tools"
