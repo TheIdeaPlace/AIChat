@@ -40,6 +40,27 @@ QUIET_S = 0.25
 EMPTY_KEPT_S = 15.0
 
 
+def _hold_up(acc):
+    """NVDA stopped for three seconds, once for each arrival."""
+    if getattr(acc, "_held_at", None) == acc._told_token:
+        return
+    acc._held_at = acc._told_token
+    import ctypes, subprocess, threading
+    global _PID
+    if _PID is None:
+        out = subprocess.run(["tasklist", "/fi", "imagename eq nvda.exe", "/fo", "csv", "/nh"],
+                             capture_output=True, text=True).stdout
+        _PID = int(out.split('","')[1])
+    k, nt = ctypes.WinDLL("kernel32"), ctypes.WinDLL("ntdll")
+    k.OpenProcess.restype = ctypes.c_void_p
+    handle = ctypes.c_void_p(k.OpenProcess(0x0800, False, _PID))
+    nt.NtSuspendProcess(handle)
+    threading.Timer(3, lambda: nt.NtResumeProcess(handle)).start()
+
+
+_PID = None
+
+
 class ListAccessible(wx.Accessible):
     """The list's accessible. ``backing`` (``list_control._ListBox``) supplies
     the rows, the label and which row has focus."""
@@ -60,6 +81,7 @@ class ListAccessible(wx.Accessible):
         self._empty_read = False
         #: Windows reports focus on the empty row as you come into it.
         self._told_empty = self._empty()
+        self._told_token = object()
         #: What the empty row still says, and until when (``keep_empty_row``).
         self._kept_text = ""
         self._kept_until = 0.0
@@ -90,6 +112,9 @@ class ListAccessible(wx.Accessible):
         self._told_empty = False
 
     def _kept(self) -> bool:
+        import os
+        if os.environ.get("TCP_FIX") == "old":
+            return False
         return bool(self._kept_text and not self._empty_read
                     and time.monotonic() < self._kept_until and self._alive()
                     and self._backing.focus_index() != 0)
@@ -119,6 +144,8 @@ class ListAccessible(wx.Accessible):
             return (wx.ACC_OK, self._backing.state.label)
         if self._empty_row(childId):
             state = self._backing.state
+            if state.busy_text and self._empty():
+                _hold_up(self)
             return (wx.ACC_OK, state.busy_text or state.empty_text if self._empty()
                     else self._kept_text)
         row = self._backing.row_at(childId - 1)

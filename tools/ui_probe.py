@@ -497,7 +497,11 @@ def build_world(root: Path, patch=setattr, empty: bool = False, formatted_view: 
                                                               "self._file.close()\n"
                                                               "self.done.set()"}, "e1"), "m1"),
         tool_result("e1", "The file has been updated.", toolUseResult={"filePath": edit_path}),
-        assistant_block(text_block(LONG_MESSAGE), "m2")])
+        assistant_block(text_block(LONG_MESSAGE), "m2")]
+        + [m for i in range(3000) for m in (
+            user_text(f"Step {i}: what next for part {i}?"),
+            assistant_block(text_block(f"Part {i} is done. " + "More words here. " * 12), f"mm{i}"))]
+        + [assistant_block(text_block("LAST WORDS of the reply."), "mlast")])
     return env
 
 
