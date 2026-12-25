@@ -17,7 +17,7 @@ import ui_probe  # noqa: E402
 
 
 #: wx's own dialogs the probe photographs, which aren't classes of ours.
-WX_DIALOGS = {"TextEntryDialog", "SingleChoiceDialog"}
+WX_DIALOGS = {"TextEntryDialog"}
 
 
 def test_every_dialog_is_photographed_or_says_why_not():

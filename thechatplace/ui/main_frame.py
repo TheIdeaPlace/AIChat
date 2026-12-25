@@ -9540,8 +9540,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
     def _choose(self, title: str, prompt: str, choices: List[str],
                 selection: Optional[int] = None, list_name: str = "",
                 before_close=None) -> Optional[int]:
-        """A standard single-choice list (wx's own dialog, which screen
-        readers handle well). The chosen index, or None. ``list_name``: the
+        """A standard single-choice list (``single_choice_dialog``). The chosen index, or None. ``list_name``: the
         list's own name, for a prompt that explains rather than labels.
         ``before_close(index)``: run on OK while the dialog is still up, for
         a change to the row you come back to: made after, its old text is
@@ -9549,9 +9548,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # Over the dialog it was chosen from (Chat Permissions' Change, #329),
         # so closing it returns there rather than to the disabled window.
         dialog = single_choice_dialog(self._open_modal() or self, prompt, title, choices,
-                                      list_name=list_name)
-        if selection is not None:
-            dialog.SetSelection(selection)  # on the current choice, not the first
+                                      list_name=list_name,
+                                      # on the current choice, not the first
+                                      selection=selection or 0)
         if before_close is not None:
             box = next(c for c in dialog.GetChildren() if isinstance(c, wx.ListBox))
 
