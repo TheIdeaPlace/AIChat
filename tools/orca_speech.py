@@ -1284,6 +1284,19 @@ STEPS = [
          expect=["Members: Uploader fix", "The whole conversation: Uploader fix"]),
     Step("Enter returns to the whole conversation", ["Return"],
          expect=["Messages in Uploader fix"]),
+    # Topics (#780), in a chat of their own. A new one puts you in the reply
+    # box, and typing there proves it; the topic keys then go by the rows.
+    Step("a chat for topics", [], trigger="topics", expect=["Messages in Support desk"]),
+    Step("New Topic", ["ctrl+shift+m"], expect=["Your message"],
+         expect_dbus=["New topic. Earlier messages stay here for you"]),
+    Step("typing goes in the reply box", ["h", "i"], reply_is="hi"),
+    Step("Previous Topic", ["shift+F8"], expect=["Topic 1", "Where is the log"]),
+    Step("Next Topic", ["F8"], expect=["Topic 2"]),
+    Step("no topic after it", ["F8"], expect_dbus=["No next topic"]),
+    Step("Go to Topic", ["alt+c", "o", "g"], expect=["Go to Topic", "Topic 2"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("the first one", ["Up"], expect=["Topic 1"]),
+    Step("Enter goes to it", ["Return"], expect=["Topic 1"]),
 ]
 
 #: The question "question" asks (STEPS above).
@@ -1387,6 +1400,13 @@ def real_message_boxes(real: bool) -> None:
 
 #: The plan "plan" has Claude send (STEPS above).
 PLAN = "Add a note for Linux to the README.\n\n1. Write it.\n2. Run the tests."
+
+
+def _open_topics_chat(frame, env) -> None:
+    """A chat with one exchange, ready for its second topic (#780)."""
+    import ui_probe
+    ui_probe.add_topics_chat(frame, env)
+    frame.chat_list.SetFocus()
 
 
 def ask_plan(frame) -> None:
@@ -1856,6 +1876,7 @@ TRIGGERS = {
     "filter-clear": lambda frame, env: filter_needs(frame, False),
     "agent-members-own": lambda frame, env: _codex_dialog("d_agent_members_own", frame, env),
     "suggestion": lambda frame, env: suggestion(frame),
+    "topics": lambda frame, env: _open_topics_chat(frame, env),
     "suggestion-done": lambda frame, env: suggestion_done(frame),
     'local-file-links': lambda frame, env: _codex_dialog('d_local_file_links', frame, env),
     'openai-unpriced-confirm': lambda frame, env: _codex_dialog('d_openai_unpriced', frame, env),

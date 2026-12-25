@@ -98,6 +98,9 @@ def find_session(sessions: Iterable, session_id: str):
     for info in sessions:
         if info.is_own and info.cli_session_id.casefold() == wanted:
             return info
+    for info in sessions:  # made while an earlier topic was its current one (#780)
+        if any(topic.native_id.casefold() == wanted for topic in info.topics):
+            return info
     for info in sessions:
         if not info.is_own and info.desktop_session_id.casefold() == wanted:
             return info

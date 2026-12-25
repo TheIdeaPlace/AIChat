@@ -117,7 +117,7 @@ class SessionToolsHost:
                 own = self.store.get(self_id, provider=provider)
                 if own is not None:
                     current = own.to_info()
-        running = {f"own:{session_id}" for session_id in self._runners}
+        running = {self._own_key(session_id) for session_id in self._runners}
         running.update(key for key, state in getattr(self, "_codex_states", {}).items()
                        if state.outcome == "inProgress" or state.requests or state.queued)
         return session_tools.View(sessions=sessions, hidden=set(self.hidden.keys()),

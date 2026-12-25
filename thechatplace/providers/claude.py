@@ -13,9 +13,10 @@ from pathlib import Path
 from ..transcript import TranscriptReader, TranscriptParser, split_jsonl
 from .. import platform_paths
 from ..desktop_groups import load_desktop_groups
-from ..sessions import (IDLE, KEPT, NEEDS_YOU, STOPPED_DETAIL, TERMINAL, WORKING, SessionInfo,
+from ..sessions import (IDLE, KEPT, NEEDS_YOU, OWN, STOPPED_DETAIL, TERMINAL, WORKING, SessionInfo,
                         DesktopLoadResult, ran_since_stop,
                         load_desktop_sessions, load_terminal_sessions)
+from ..topics import TopicsReader
 from .base import Snapshot
 
 
@@ -80,7 +81,9 @@ class ClaudeProvider:
                 # "stopped" no longer says how it stands.
                 info.detail = ""
             sessions.append(info)
-        listed = desktop.desktop_cli_ids | desktop.cowork_cli_ids | {o.cli_session_id for o in own}
+        listed = desktop.desktop_cli_ids | desktop.cowork_cli_ids | {
+            # Earlier topics (#780) are read in their chat, never chats of their own.
+            native for o in own for native in o.native_ids()}
         sessions.extend(load_terminal_sessions(self.projects_dir(), live, listed, self.terminal_facts))
         for info in sessions:
             # Last activity follows Claude's work (#209): the desktop app's time,
@@ -133,13 +136,28 @@ class ClaudeConversations:
     def has_history(self, session) -> bool:
         if session.provider != self.provider_id:
             raise ValueError("Not a Claude session")
-        return _history_path(session) is not None
+        return any(_history_path(each) is not None for each in each_topic(session))
 
     def open_reader(self, session):
         if session.provider != self.provider_id:
             raise ValueError("Not a Claude session")
+        if session.topics:
+            return self._open_topics(session)
         path = _history_path(session)
         return KeptClaudeReader(session, path) if path is not None else None
+
+    def _open_topics(self, session):
+        """The chat's topics as one history (#780), or None with none of it
+        on this computer."""
+        if not self.has_history(session):
+            return None
+        by_id = {each.cli_session_id: each for each in each_topic(session)}
+
+        def open_topic(topic):
+            info = by_id[topic.native_id]
+            path = _history_path(info)
+            return KeptClaudeReader(info, path) if path is not None else None
+        return TopicsReader(session.topics, open_topic)
 
     def last_reply(self, session) -> str:
         if session.provider != self.provider_id:
@@ -153,10 +171,25 @@ class ClaudeConversations:
         if session.provider != self.provider_id:
             raise ValueError("Not a Claude session")
         path = _history_path(session)
+        if session.topics:
+            # Named and sized by the current topic's, "" before its first message.
+            name, size = transcript_facts(path) if path is not None else ("", 0)
+            return self._open_topics(session), name, size
         if path is None:
             return None, "", 0
         name, size = transcript_facts(path)
         return (KeptClaudeReader(session, path), name, size) if name else (None, "", 0)
+
+
+def each_topic(session):
+    """The session itself, or one for each of its topics (#780). The current
+    topic's is the session, so what's learned of it (its original gone)
+    shows on its row."""
+    if not session.topics:
+        return [session]
+    return [replace(session, cli_session_id=topic.native_id, cwd=topic.cwd or session.cwd,
+                    topics=(), source=OWN, state=IDLE, kept_transcript=None)
+            for topic in session.topics[:-1]] + [session]
 
 
 def last_reply_from_tail(path: Path, max_bytes: int = 512 * 1024) -> str:
@@ -230,6 +263,8 @@ def preserve_sessions(sessions):
     # moves with the desktop app's data (#542): the chat listed from its new
     # home is the same chat as a record saved from the old one.
     listed = {(session.cli_session_id, session.key) for session in sessions}
+    # An earlier topic's kept copy (#780) is read in its chat, never a row.
+    topics = {topic.native_id for session in sessions for topic in session.topics}
     # A kept record of a chat that's listed under another native id (a desktop
     # chat whose cliSessionId changed) would be a second row with its key:
     # the list control refuses repeated keys, and every refresh failed (#954).
@@ -253,7 +288,8 @@ def preserve_sessions(sessions):
             continue
         try:
             native_id = metadata['cli_session_id']
-            if (native_id, metadata.get('key')) in listed or metadata.get('key') in listed_keys:
+            if ((native_id, metadata.get('key')) in listed or native_id in topics
+                    or metadata.get('key') in listed_keys):
                 continue
             if (not platform_paths.is_safe_id(native_id)
                     or any(not isinstance(metadata.get(key), str) for key in
