@@ -9158,7 +9158,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._find_in_messages()
 
     def _ask_text(self, title: str, prompt: str, value: str,
-                  on_ok: Optional[Callable[[str], None]] = None) -> Optional[str]:
+                  on_ok: Optional[Callable[[str], None]] = None,
+                  max_length: int = 0) -> Optional[str]:
         """The text typed, or None for Cancel. ``on_ok(text)``, if given, runs
         on OK while the dialog is still up, so what it changes behind is right
         when focus comes back there (Find Sessions, #548).
@@ -9177,6 +9178,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         and nothing is done later that could select what you've typed."""
         dialog = wx.TextEntryDialog(self, prompt, title, value)
         box = next((c for c in dialog.GetChildren() if isinstance(c, wx.TextCtrl)), None)
+        if max_length:
+            dialog.SetMaxLength(max_length)
         if value and box is not None:
             box.SelectAll()
         if on_ok is not None:

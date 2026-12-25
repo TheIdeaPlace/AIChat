@@ -1286,7 +1286,8 @@ STEPS = [
          expect=["Messages in Uploader fix"]),
     # Topics (#780), in a chat of their own. A new one puts you in the reply
     # box, and typing there proves it; the topic keys then go by the rows.
-    Step("a chat for topics", [], trigger="topics", expect=["Messages in Support desk"]),
+    Step("a chat for topics", [], trigger="topics", expect=["In the app's own folder"],
+         expect_dbus=["Loaded Support desk"]),
     Step("New Topic", ["ctrl+shift+m"], expect=["Your message"],
          expect_dbus=["New topic. Earlier messages stay here for you"]),
     Step("typing goes in the reply box", ["h", "i"], reply_is="hi"),

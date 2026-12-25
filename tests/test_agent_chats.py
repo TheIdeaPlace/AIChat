@@ -72,6 +72,10 @@ class Window(AgentChats):
     def _modal_open(self):
         return False
 
+    def _own_key(self, session_id):
+        own = self.store.get(session_id)
+        return own.list_key if own is not None else f"own:{session_id}"
+
     # sounds (SoundHost's, recorded)
     def _sound(self, event_id, key=None, own=True, on_its_own=False):
         self.sounds.append((event_id, key))

@@ -230,32 +230,21 @@ class TopicChats:
             return
         messages = [m for m in self._chat_messages if m.topic == native_id]
         returning_to = wx.Window.FindFocus()
-        dialog = wx.TextEntryDialog(
-            self, f"New name for topic {index + 1}. Leave it empty to use its first message.",
-            "Rename Topic", topics.name_of(topic, messages))
-        dialog.SetMaxLength(topics.MAX_TOPIC_TITLE)
         renamed: List[str] = []
 
         def rename(text: str) -> None:
+            # Written while the dialog is up, so the row you come back to is
+            # read once, with its new name (as #920).
             title = topics.clean_title(text)
             if self._rename_topic(info, native_id, title):
                 renamed.append(title)
-
-        def chosen(event):
-            # Written while the dialog is up, so the row you come back to is
-            # read once, with its new name (as #920). The dialog takes its own
-            # answer from the box only after this.
-            box = next(c for c in dialog.GetChildren() if isinstance(c, wx.TextCtrl))
-            rename(box.GetValue())
-            event.Skip()
-        dialog.Bind(wx.EVT_BUTTON, chosen, id=wx.ID_OK)
         try:
-            if dialog.ShowModal() != wx.ID_OK:
-                return
-            if not renamed:
-                rename(dialog.GetValue())
+            self._ask_text(
+                "Rename Topic",
+                f"New name for topic {index + 1}. Leave it empty to use its first message.",
+                topics.name_of(topic, messages), on_ok=rename,
+                max_length=topics.MAX_TOPIC_TITLE)
         finally:
-            dialog.Destroy()
             if returning_to:
                 returning_to.SetFocus()
         if not renamed:

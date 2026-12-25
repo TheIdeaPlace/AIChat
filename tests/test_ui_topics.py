@@ -37,6 +37,13 @@ def chat(frame, env, records=None, title="Support"):
     return folder
 
 
+def open_other(frame, title):
+    """Another chat, opened as you would: from the session list."""
+    frame.session_list.SetFocus()
+    select(frame, title)
+    frame.on_open_session()
+
+
 def rows(frame):
     return [m.kind for m in frame._visible_messages()]
 
@@ -93,8 +100,7 @@ def test_new_topic_is_refused_in_an_empty_topic_and_in_other_chats(frame, env):
     assert env["feedback"][-1] == ("This topic has no messages yet. Send one before you start "
                                    "a new topic.")
     assert frame._open.cli_session_id == current
-    select(frame, "Quiet one")
-    frame.on_open_session()
+    open_other(frame, "Quiet one")
     assert pump(lambda: frame._chat_loaded)
     frame.on_new_topic()
     assert env["feedback"][-1] == ("Topics are only for Claude chats started in "
@@ -152,12 +158,35 @@ def test_go_to_topic_lists_them_on_the_one_youre_in(frame, env, monkeypatch):
     assert frame.chat_list.GetSelection() == 0
 
 
+def type_a_name(monkeypatch, name, selected=None, after=lambda: None):
+    """Rename Topic's dialog, never shown: ``name`` typed in it, then OK.
+    ``selected`` gets what was selected as it opened; ``after`` runs while it's
+    still up."""
+    class Entry(wx.TextEntryDialog):
+        def __init__(self, *a, **k):
+            super().__init__(*a, **k)
+            # Bound first, so it runs last: the click stops before wx's own
+            # handler would end a modal loop that isn't running (GTK asserts).
+            self.Bind(wx.EVT_BUTTON, lambda event: None, id=wx.ID_OK)
+
+        def ShowModal(self):
+            box = next(c for c in self.GetChildren() if isinstance(c, wx.TextCtrl))
+            if selected is not None:
+                selected.append(box.GetStringSelection())
+            box.WriteText(name)  # as typing does: over what's selected
+            click = wx.CommandEvent(wx.wxEVT_BUTTON, wx.ID_OK)
+            click.SetEventObject(self.FindWindow(wx.ID_OK))
+            self.GetEventHandler().ProcessEvent(click)
+            after()
+            return wx.ID_OK
+    monkeypatch.setattr(wx, "TextEntryDialog", Entry)
+
+
 def test_renaming_a_topic_changes_its_row(frame, env, monkeypatch):
     folder = chat(frame, env)
     current = second_topic(frame, env, folder)
     frame.chat_list.SetSelection(1)
-    monkeypatch.setattr(wx.TextEntryDialog, "ShowModal", lambda self: wx.ID_OK)
-    monkeypatch.setattr(wx.TextEntryDialog, "GetValue", lambda self: "Sounds")
+    type_a_name(monkeypatch, "Sounds")
     frame.on_rename_topic()
     assert env["feedback"][-1] == "Topic 1 is now Sounds."
     assert pump(lambda: "Sounds" in frame.chat_list.GetString(0))
@@ -201,11 +230,9 @@ def test_deleting_permanently_deletes_every_topic(frame, env, monkeypatch):
 def test_dividers_arent_counted_as_messages(frame, env):
     folder = chat(frame, env)
     second_topic(frame, env, folder)
-    select(frame, "Quiet one")
-    frame.on_open_session()
+    open_other(frame, "Quiet one")
     assert pump(lambda: frame._chat_loaded)
-    select(frame, "Support")
-    frame.on_open_session()
+    open_other(frame, "Support")
     assert pump(lambda: any("4 messages in 2 topics" in said for said in env["feedback"]))
     assert sum(1 for kind in rows(frame) if kind == USER) == 2
 
@@ -253,6 +280,7 @@ def test_a_cleaned_up_chat_goes_on_in_a_new_topic(frame, env, fake_runner):
     frame.store.update("own-t", last_activity_ms=now_ms() + 1)
     frame.refresh_sessions(force=True)
     settle(frame)
+    frame._on_chat_timer()  # each tick matches the reply box to the chat
     assert frame._open.source == KEPT and not frame.own_reply.IsShown()
     new_topic(frame)
     assert frame._open.is_own and frame.own_reply.IsShown() and not frame.desktop_reply.IsShown()
@@ -301,25 +329,18 @@ def test_a_topics_new_name_is_in_its_row_before_you_are_back_on_it(frame, env, m
     folder = chat(frame, env)
     second_topic(frame, env, folder)
     frame.chat_list.SetSelection(0)
-    seen = []
-
-    def ok(dialog):
-        next(c for c in dialog.GetChildren() if isinstance(c, wx.TextCtrl)).SetValue("Sounds")
-        event = wx.CommandEvent(wx.wxEVT_BUTTON, wx.ID_OK)
-        dialog.ProcessEvent(event)
-        seen.append(frame.chat_list.GetString(0))
-        return wx.ID_OK
-    monkeypatch.setattr(wx.TextEntryDialog, "ShowModal", ok)
+    seen, selected = [], []
+    type_a_name(monkeypatch, "Sounds", selected, lambda: seen.append(frame.chat_list.GetString(0)))
     frame.on_rename_topic()
-    assert "Sounds" in seen[0]
+    assert selected == ["First question"]
+    assert len(seen) == 1 and seen[0].startswith("Topic 1: Sounds")
     assert env["feedback"].count("Topic 1 is now Sounds.") == 1
 
 
 def test_a_landing_isnt_kept_for_another_chat(frame, env):
     chat(frame, env)
     frame.on_new_topic()
-    select(frame, "Quiet one")
-    frame.on_open_session()
+    open_other(frame, "Quiet one")
     assert frame._topic_landing is None
 
 
