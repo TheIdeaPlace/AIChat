@@ -48,6 +48,9 @@ SHOW = "show"
 #: The AIs listed even before any of their chats are: the ones The Chat
 #: Place starts chats with. Any other provider id is listed once a chat has it.
 KNOWN_AIS = (("claude", "Claude"), ("codex", "Codex"), ("copilot", "GitHub Copilot"))
+#: Names for AIs listed once a chat has them, said as their apps say them
+#: ("Muse Code", not "Muse", #701).
+AI_NAMES = {"muse": "Muse Code"}
 #: Provider ids that aren't an AI of their own: an agent conversation's and an
 #: imported chat's AIs are their ``member_providers``.
 _NOT_AN_AI = frozenset({"agents", "imported"})
@@ -124,7 +127,8 @@ def _ai_values(info: SessionInfo) -> FrozenSet[str]:
 
 
 def ai_name(ai_id: str) -> str:
-    return dict(KNOWN_AIS).get(ai_id) or ai_id.replace("_", " ").replace("-", " ").capitalize()
+    return (dict(KNOWN_AIS).get(ai_id) or AI_NAMES.get(ai_id)
+            or ai_id.replace("_", " ").replace("-", " ").capitalize())
 
 
 def _seen(context: Context, values, known: Iterable[str]) -> List[str]:

@@ -39,6 +39,8 @@ You need:
   with `brew install copilot-cli`; on a Mac or Linux, with GitHub's install script
   (`curl -fsSL https://gh.io/copilot-install | bash`). An npm install isn't used. Tools,
   Sign In, **Copilot** says whether it's installed and signed in.
+- For Muse Code chats (a preview): Muse Code, installed and signed in, and
+  **Include Muse Code chats** turned on in Settings. See "Muse Code chats (preview)".
 - For Claude chats: Claude Code, installed with its native installer and signed in to your
   Claude subscription. This is the `claude` command, using the same sign-in as the Claude
   desktop app. The desktop app's own copy of Claude Code isn't meant for other programs, so the
@@ -670,6 +672,12 @@ stays about the loaded chat.
   in a Codex or Copilot chat, with how long ago that was. A Codex limit read longer ago than it
   lasts, such as a 5-hour limit read yesterday, gives the figure as it was then and says it may
   have changed since.
+- **Muse Code plan:** your plan and its limits, from the last time Usage and Context read them in
+  a Muse Code chat, with how long ago that was. A limit that has reset since says so rather than
+  giving the old figure, and one read longer ago than it lasts gives the figure as it was then and
+  says it may have changed since. If Muse Code answers with no limits, the last figures stay,
+  unless your plan has changed (it's no longer active, or it's a different plan): then the new
+  plan is shown, with its limits not yet reported.
 - **Set Starting Balance** (Alt+B) is for promotional or bought API credit. Choose the provider,
   type the amount and the date it started (such as 2026-12-01), and choose Save. The list then
   says, for example, "About $18.60 left of $50.00, from spending recorded in The Chat Place
@@ -1326,18 +1334,20 @@ session list, the messages or the reply box:
 
 - **Code Blocks:** each code block, by language and size, with its code to read.
 - **Links:** each link, its words and where it goes, then who wrote it and roughly when.
-- **Changed Files** (Claude, Codex and Copilot chats): each file changed, with how many lines were added
+- **Changed Files** (Claude, Codex, Copilot and Muse Code chats): each file changed, with how many lines were added
   and removed, and its changes to read line by line (see "Reviewing changed files" below). A deleted file says "deleted". A renamed file
   says "renamed", with the old path in its details; Copy copies the new path. This works for
   desktop app chats and chats started in Codex or Copilot CLI too. Codex lists its completed file
   changes: pending, declined and failed edits aren't counted, nor are changes made through shell
-  commands or other tools that don't report file changes.
-- **Commands** (Claude chats): each command Claude ran: what it said it was doing, then "done",
-  "failed" or "no result yet". Its full text shows the command and its output.
+  commands or other tools that don't report file changes. Muse Code lists its completed edits and
+  whole-file writes, in chats started anywhere. Muse Code doesn't say whether a write created a
+  file or replaced one, so a write counts only the lines it wrote, not those it replaced.
+- **Commands** (Claude and Muse Code chats): each command the AI ran, or you ran in Muse Code: what
+  it said it was doing, then "done", "failed" or "no result yet". Its full text shows the command and its output.
 - **Decisions** (Claude chats): each question Claude asked you, with your answer.
 - **Tasks** (Claude chats, and Codex chats started here): the task list, each step with "to do",
   "in progress" or "done" (see "The task list" above).
-- **Subagents** (Claude and Codex chats): the work the AI handed to a subagent (for Claude,
+- **Subagents** (Claude, Codex and Muse Code chats): the work the AI handed to a subagent (for Claude,
   code-reviewer, Explore or one of your own), newest first: "code-reviewer: Review the branch. Done, 34 messages, 12 tool calls,
   4 minutes". One still working says "Running" and how long so far; one that ended early says
   "Failed" or "Stopped". Its details are the prompt Claude gave it and its final report. **Enter**
@@ -1429,8 +1439,8 @@ with Show Tool Activity on.
 
 ### Subagent conversations
 
-Claude and Codex can hand part of their work to a subagent, which works in a conversation of its
-own. The examples here are Claude's; a Codex chat's subagents are listed and read the same way. Enter on
+Claude, Codex and Muse Code can hand part of their work to a subagent, which works in a conversation of its
+own. The examples here are Claude's; a Codex or Muse Code chat's subagents are listed and read the same way. Enter on
 a subagent in Lists opens that conversation, titled "Subagent code-reviewer, in" and the chat's
 name. It reads like the messages list: each row is who spoke and the whole message (or its first
 line, if Settings says so for the messages list), where Claude is the one who asked and the
@@ -1449,8 +1459,8 @@ chat says how many subagents it has.
 ## Reviewing changed files
 
 Changed Files lists each file the AI changed in a chat and lets you read each change a line at
-a time. It works for Claude, Codex and Copilot chats, including desktop app chats and chats
-started in Codex or Copilot CLI. It's built from the chat's own record, so it needs no git.
+a time. It works for Claude, Codex, Copilot and Muse Code chats, including desktop app chats and
+chats started in Codex or Copilot CLI or in Muse Code. It's built from the chat's own record, so it needs no git.
 
 ### Opening it
 
@@ -2127,6 +2137,226 @@ started, newest first.
 A Copilot chat started here can be in an agent conversation, and Send Reply to Another
 Chat can send a reply into it.
 
+## Muse Code chats (preview)
+
+### Turning them on
+
+Muse Code is a preview, off at first, contributed and maintained by Doug Lawlor. Turn on
+**Include Muse Code chats (preview; restart required)** in Settings (Alt+Q, on its Chats tab), save and restart: then its chats are
+listed and read, and chats of your own run here. The option appears once Muse Code is
+installed. With it off, nothing else of Muse Code's is looked for, started or read.
+
+### Signing in
+
+Tools, **Sign In**, **Muse Code** provides setup assistance for Muse Code. It checks
+installation and sign-in, shows status, errors and installation instructions in
+standard OK dialogs, and helps you sign in and check again. You run the installer yourself.
+If sign-in is needed, confirm the offer, read or copy the browser address and
+device code, then choose **Open Browser** to sign in. **Cancel** stops waiting;
+the app checks your status again afterward. An older Muse build may need an
+update before the app can check its account. If Muse reports a stored API key,
+manage it in Muse Code first: it takes precedence over browser sign-in.
+
+Muse Code chats send only on your sign-in: before each message, Ask Aside or `/compact`,
+The Chat Place asks Muse Code which account it would use. If that's an API key, a service
+set up to need no sign-in, no sign-in at all, or something it can't confirm, nothing is
+sent and it says why. A message you sent goes back in the reply box.
+
+Signing in to Muse Code does not create a saved conversation.
+
+### Reading Muse Code's chats
+
+With Muse Code installed and its preview on, its stored conversations appear automatically in the
+session list. **Filter Sessions** (Ctrl+Shift+V) with only Muse Code checked under AI
+shows only those chats.
+Press Enter to open one, then read, copy, find or export its messages using the
+existing conversation controls. The read-only reply area explains that replies
+to those chats must be made in Muse Code. Reading does not resume a session or start a turn.
+
+In the Status column, a Muse Code chat started
+here says Working, Needs you or Idle. One started in Muse Code says status unavailable:
+The Chat Place can't see what another Muse Code program is doing. If a refresh fails, the
+last good session list and loaded messages stay available; press F5 to retry. An item Muse
+Code shortened says so where it is, history the app can't read is identified, and a history
+format the app cannot read safely must be opened in Muse Code. If Muse Code gives no history
+for a chat, the chat says so and gives Muse Code's reason, and the app says it once. Background discovery does not start sign-in.
+The Last message column uses a cached preview after you read a conversation;
+it does not fetch every chat in the background.
+
+If Muse has no stored conversations, a list filtered to Muse Code alone explains that none were
+found. Start a conversation in Muse Code, then press F5 to refresh the list.
+Pending or unavailable discovery is reported separately. With no rows listed,
+Enter repeats this guidance. Deleting Muse chats here is not available yet.
+
+### Starting a Muse Code chat
+
+File, New Session offers Muse Code as the Provider to start a chat here.
+After Title, Model lists the models Muse Code offers, after Muse Code's default;
+Effort lists the efforts the chosen model offers, after the model's default (with
+Muse Code's default model, only the efforts every model offers); and Permission mode
+lists Muse Code's Read only, Ask me (the default), Auto-review and Unrestricted. Start
+asks you first, with No as the default, before Auto-review or Unrestricted. If Muse
+Code doesn't take the model or effort you chose, you hear that the chat started on its
+default instead, before your first message is sent.
+
+The chat streams replies, and each
+pending request is announced with its chat title, even while you read another
+conversation. It says what Muse Code would do and which tool is asking: run a command,
+read or write a file, connect to a site or a local socket, control a process, use a tool or
+take over computer use, for example "Muse Code asks to write src/app.py, using write_file".
+Press Ctrl+Shift+A in that chat to choose Muse Code's one-time Allow once
+or Reject for a request (Reject also ends the turn), or to answer its questions.
+
+### Steering, model and effort
+
+While a turn runs, Chat, Steer (Ctrl+Alt+Enter) sends what you've typed into it; if
+the turn ends just then, Muse Code refuses it and your message comes back to the
+reply box. Steer sends only text: files you've attached stay for your next message,
+and you hear so.
+
+Chat, Chat Settings, Change Model lists the models Muse Code offers the chat,
+with its own marked "(now)", and switches it from Muse's next model call, even during a
+turn. Muse lists some models an account can't use: if a turn then fails, you hear that
+the chat's model may not be available to you. Change Effort lists the efforts the
+chat's model offers, with the one it uses marked "(now)". Switching to a model that
+doesn't offer the chat's effort sets that model's default, and you hear which.
+
+### Skills and compacting
+
+Chat, Insert Command or Skill (Ctrl+/) lists the chat's Muse Code skills, with a
+search box, and puts the one you choose before your message as "/name ". A message
+starting with a skill's name runs that skill, with the rest as what you ask it; a
+name Muse doesn't list goes as ordinary text.
+
+**/compact**, listed first, compacts the chat's context instead of sending a message: send
+a message whose first line is `/compact`, and anything after it stays in the reply box. You
+hear "context compacted" when it's done, usually in seconds. Muse Code also compacts a chat by
+itself when it fills up. Either way, Muse Code keeps the messages from before, and The Chat Place
+reads their tool calls from Muse Code's own log, so Changed Files and the Commands tab still list
+the earlier file changes and commands, and Tools, Subagents its earlier sub-agents; a line after
+the earlier messages says so. For some older
+chats Muse Code can't give its log, and that line says their tool calls weren't kept;
+their earlier sub-agents are still listed, with how each went, as Muse Code says.
+
+### Ask Aside and attachments
+
+Chat, Ask Aside (Ctrl+Shift+Y) asks Muse Code a quick question about the chat in a
+read-only side chat that never asks you anything; the question and answer don't join
+the chat. Muse Code keeps each side chat in its own list, so The Chat Place hides it
+from yours: Filter Sessions with Hidden checked under Show lists them.
+
+Chat, Attach Files (Ctrl+Shift+F) attaches files to your next message: Muse Code sees
+an image, and reads any other file wherever it is. You can attach several screenshots at
+once. Muse Code takes about 10 MB in one message, so if the images are more than that
+together you hear so when you attach them, and the largest are sent as smaller copies
+until they fit; your files aren't changed. A GIF, or an image that can't be made smaller,
+goes for Muse Code to open itself instead. Attachments are listed under the reply box,
+where Delete removes one. While images are being made smaller you hear so, and Stop then
+keeps the message from going. If a message is refused before it goes, your text and your
+attachments are put back; if it may have gone, the message comes back as it was sent, naming
+each image, but the images aren't attached again, so they aren't sent twice.
+
+### Permissions
+
+A chat starts on the permissions chosen in New Session. Chat, Chat Settings, Change Permission
+Mode (Ctrl+Shift+O) switches it between Read only, Ask me, Auto-review and Unrestricted,
+and asks you first, with No as the default, before the two that don't ask you: with
+Auto-review an AI reviewer may approve restricted actions, and Unrestricted has no file
+sandbox and no approval prompts. In Unrestricted, commands can use
+anything your account can, including the sign-ins and passwords your computer has saved.
+Muse's **Ask me** policy prompts for restricted actions; safe actions can run without asking.
+
+On Windows, a command you allow runs in Muse's sandbox from Muse
+Code 1.4.24; with 1.4.20 it doesn't run, because Muse reports that its sandbox is
+unavailable. If a command in a Muse Code chat says "Access is denied", Git says a folder has
+"dubious ownership", or `git` and `gh` aren't signed in to GitHub there, see Troubleshooting,
+Muse Code.
+
+### Retry and Branch
+
+Chat, Retry from Here (Ctrl+Shift+Z), also on the messages list's menu, makes a new
+chat of the history before one of your messages and opens it with that message in the
+reply box to change and send; the original chat is kept. Files aren't put back, and
+the copy keeps the chat's permission profile.
+
+Branch from Here, on the Chat menu and the messages list's menu, asks first, then
+makes a new chat through the whole turn of your message or Muse Code's reply, ready for
+your next message; the original is kept.
+
+### Usage and Context
+
+Tools, Usage and Context (Ctrl+Shift+U) works for every Muse Code chat. For a chat started
+here it says how full the context is, such as "Context 5% full: 47,956 of 1,007,997 tokens,
+normal" ("nearly full" or "full" as it fills), and the last turn's tokens. A chat started in
+Muse Code itself says its context is known only for chats started in The Chat Place. Then
+come your Muse Code plan and whether it's active, and the 5-hour and weekly limits when
+Muse Code reports them.
+
+### Agent conversations and Continue Here
+
+A Muse Code chat started here can be in an agent conversation (Ctrl+Shift+G), as an
+existing chat or a new one, and Send Reply to Another Chat can send a reply into it. Its
+replies are handed on like any other agent's; a request it makes is announced with the
+chat's title, and denying it pauses the hand-offs.
+
+A chat started in Muse Code itself is read-only here; to carry it on in The Chat Place, press
+Ctrl+Shift+N (File, Continue Here). The copy is a new Muse Code chat of The Chat Place's
+own, in the same folder, with the whole conversation so far, Muse Code's tool calls included.
+Model and Effort start the same as the original chat's, and Permission mode on Ask me; Start
+asks first before Auto-review or Unrestricted. The original is never sent anything and its
+conversation isn't changed, though Muse Code notes in its record that it was copied. A chat
+with a turn still running in Muse Code can be continued once that turn ends.
+
+### Workflows and background work
+
+For bigger jobs, such as reviewing a whole code base, Muse Code can start a workflow:
+several sub-agents that work in the background after its reply. You hear that Muse Code
+is working in the background; each sub-agent's permission request is announced like any
+other (Ctrl+Shift+A), and when the work is done Muse Code replies with the results and
+you hear that it finished. The conversation shows the workflow, whether it's still
+running, and each sub-agent's task. Meanwhile the chat's Status is Working, and Needs
+you while a sub-agent waits for your answer.
+
+A Muse Code chat's sub-agents are those of its workflows, named as Muse Code names them
+("workflow-agent 2"), with the task each was given and its report. One Muse Code found had stopped
+unexpectedly says "Failed"; one Muse Code never said had finished, in a chat that's no longer
+working, says "Stopped". Their file changes are in Changed Files, marked with the sub-agent's name.
+
+A command Muse Code leaves running after its
+reply, such as a test suite, keeps the chat Working in the same way, and you hear that it's
+working in the background, until the command ends.
+Chat, Stop Background Task lists the chat's running background work by tool and
+command, asks before stopping the one you choose, and the turn carries on.
+
+### Stopping and quitting
+
+Stop waits for Muse to confirm cancellation, and when a turn ends you hear whether it
+finished or stopped. Quitting The Chat Place stops the turns it's running in Muse Code
+chats, so it asks first while one is working, in the background too, being compacted, or waiting
+for you, and an update waits until it's done.
+
+### Muse Code versions
+
+History supports Muse Code 1.4.18, 1.4.20, 1.4.24, 1.4.25, 1.4.28, 1.5.0 and 1.5.1; execution
+targets 1.4.24, 1.4.25, 1.4.28, 1.5.0 and 1.5.1. To update, run `muse` in a terminal: it
+updates itself.
+
+Sending is unavailable if Muse Code can't confirm the chat's permission profile. Muse Code
+updates itself. If it updates to a version The Chat Place hasn't been checked with yet, the
+app says once which version it is, and shows it in an empty Muse Code list, and Muse Code
+chats started here work as usual; if something fails, the app says why, and Help, Check for
+Updates may have a version of The Chat Place checked with it.
+
+If a version is known not to
+work with the app, the app says so and why: its chats are listed and read, and Stop and
+answering requests still work, but sending, Steer, a new Muse Code chat, Retry, Branch, Ask
+Aside, `/compact` and changing a chat's model, effort or permissions are refused before
+anything is sent, until Muse Code updates past it or The Chat Place is updated (Help, Check
+for Updates). If Muse Code changes its protocol altogether, the app says that
+version isn't compatible with this version of The Chat Place yet: chats listed before stay
+but may be out of date, new ones don't appear, and the Muse Code view points to Help, Check
+for Updates.
+
 ## Starting a chat and replying
 
 ### A new chat
@@ -2691,7 +2921,7 @@ other agent: those still come to you, in each chat, as they always do.
 
 ### Agent conversations
 
-An **agent conversation** puts two chats, any of Claude, Codex and Copilot or two of one, in one
+An **agent conversation** puts two chats, any of Claude, Codex, Copilot and Muse Code or two of one, in one
 conversation with you, and passes each one's replies to the other. A third chat can join, and then replies
 go round in turn: the first agent's to the second, the second's to the third, the third's back
 to the first, and each agent is sent the replies it missed along with the one passed to it.
@@ -2710,7 +2940,7 @@ It's Send Reply to Another Chat done for you, turn after turn.
       decide.
     - **Plan and do:** one makes a plan without changing anything; the other carries it out.
 - **Title:** the conversation's name. Left empty, it's the opening message's first line.
-- **First agent's chat** and **Second agent's chat:** a new Claude, Codex or Copilot chat, or
+- **First agent's chat** and **Second agent's chat:** a new Claude, Codex, Copilot or Muse Code chat, or
   one of your chats started here, which keeps its history. New Copilot chats are offered once
   the Copilot preview is on in Settings and Copilot CLI is installed. A chat can be in one conversation at a time.
 - **Third agent's chat** (optional): "No third agent" unless you choose one.
@@ -2722,6 +2952,10 @@ It's Send Reply to Another Chat done for you, turn after turn.
   Copilot has one, "Asks you before it changes files or runs commands": it asks you about each
   edit and command that your rules, Auto or a kept command doesn't answer, whatever the template, so a reviewer told not to edit files is trusting
   Copilot to keep to its role, and you to refuse if it asks.
+  A new Muse Code chat offers the four profiles New Session does: Read only, Ask me (where it
+  starts), Auto-review and Unrestricted; a template's reviewer starts on Read only. Start asks
+  you first, with No as the default, before Auto-review or Unrestricted, since in a
+  conversation that hands work on by itself nothing would ask you.
   **Folder for new chats** is where they work.
 - **Hand-offs:** approve each one, or automatic (offered once it's on in Settings), with a
   **Turn limit**.
@@ -3285,7 +3519,8 @@ With many chats, these keep the list manageable.
 chooses what the list shows. Its dialog has one checked list for each kind of choice, in this
 order:
 
-- **AI** (Alt+A): Claude, Codex, GitHub Copilot, and any other AI whose chats are listed.
+- **AI** (Alt+A): Claude, Codex, GitHub Copilot, and any other AI whose chats are listed, such
+  as Muse Code, whose chats are listed when it's installed as The Chat Place starts.
 - **Session type** (Alt+T): Desktop app, Cowork, Chat Place and Terminal, plus any other kind a
   chat has, such as agent conversation, imported or kept chat.
 - **Status** (Alt+S): Needs you, Working and Idle.
@@ -3346,7 +3581,7 @@ listed.
 what order. Move Status to the top, for example, and each line starts with "needs you", "working"
 or "idle", so you can stop on the one you want before hearing its title.
 
-The parts are called columns: Title, Provider (Claude, Codex or Copilot), Charged to, Cost, Folder,
+The parts are called columns: Title, Provider (Claude, Codex, Copilot or Muse Code), Charged to, Cost, Folder,
 Status, New reply, Last activity, Kind (desktop app, Cowork, terminal, The Chat Place and the
 others in "The kinds side by side"), Remote Control, Archived, Hidden and Groups, all read at
 first. Started and Last message are read only once you add them. Charged to says how each of
@@ -3567,6 +3802,14 @@ the Speech tab, on Announcements.
 - **Include GitHub Copilot CLI chats (preview; restart required)** (Alt+I): shown only once
   Copilot CLI is installed or has saved a session on your computer. Off at first. Restart for a
   change to count.
+- **Include Muse Code chats (preview; restart required)** (Alt+Q): shown only once Muse Code is
+  installed. Off at first. Restart for a change to count. Muse Code support is contributed and
+  maintained by Doug Lawlor.
+- **Use Git's OpenSSL connection in Muse Code chats (restart required)** (Alt+C):
+  Windows only, shown once Muse Code is installed and its preview is on. On at first, as Git needs
+  it in Muse Code's sandbox. Turn it off only if your organization's certificates are in Windows
+  alone and you run Muse Code chats Unrestricted. Restart for a change to count. See
+  Troubleshooting, Muse Code.
 - **Let agent conversations hand replies across automatically** (Alt+G): off at first. With it
   on, each agent conversation can choose automatic hand-offs.
 - **History retention and kept copies** (Alt+Y): how long each AI keeps chats, and what The Chat
@@ -4241,11 +4484,51 @@ answer was billed to GitHub Copilot, open the chat again, or restart The Chat Pl
 stopped sending to Copilot altogether. The other reasons (a folder's Copilot hooks, a chat used
 in Copilot CLI since you opened it, a message starting with `/`) are in Starting a Copilot chat.
 
+### Muse Code
+
+**A Muse Code command fails with "Access is denied", such as when it runs Python.** On Windows,
+Muse's sandbox runs the commands you allow as a separate Windows account of its own, not as you.
+A command that is an app shortcut installed for your account only can't start for that account.
+The Python install manager's `python` is one: it's in `C:\Program Files\WindowsApps`, so Muse
+reports that the sandbox denied launching Python. Python itself is reachable: make a virtual
+environment in the chat's folder, in a terminal of your own (`py -m venv .venv`, then install
+the project's packages with `.venv\Scripts\python -m pip install`), and ask Muse to run
+`.venv\Scripts\python` instead of `python`. Putting that in the project's instructions for
+agents saves asking again.
+
+**Git in a Muse Code chat says the folder has "dubious ownership".** It's the same separate
+account: the folder belongs to you, and Git trusts another account's folder only if told to.
+In a terminal run as administrator, run
+`git config --system --add safe.directory C:/path/to/folder`, with the chat's folder written
+with forward slashes.
+
+**Git in a Muse Code chat can't reach GitHub.** The separate account has no Windows profile, so
+Git's usual Windows connection fails there before it reaches the site. Muse Code chats started in
+The Chat Place use Git's other connection (OpenSSL), which works there, so `git clone`, `pull`
+and `push` over HTTPS reach GitHub and other sites. A chat started in Muse Code itself doesn't
+get this. It's **Use Git's OpenSSL connection in Muse Code chats** in Tools, Settings (Alt+C),
+on unless you turn it off. If it's off, turn it on and restart.
+
+**Git in a Muse Code chat says a site's certificate isn't trusted.** OpenSSL doesn't use the
+Windows certificate store. If your organization's certificates are only there, and you run the
+chat Unrestricted (outside Muse Code's sandbox), turn off
+**Use Git's OpenSSL connection in Muse Code chats** in Tools, Settings (Alt+C), then restart. Git then uses its own choice again. In the
+sandbox it can't, so with it off, Git in sandboxed chats can't reach any site over HTTPS.
+
+**`git` or `gh` in a Muse Code chat isn't signed in to GitHub.** The separate account can't see
+your Windows Credential Manager, where `gh` and Git Credential Manager keep your GitHub sign-in,
+and The Chat Place doesn't pass your sign-in on: any command in any Muse Code chat could read
+it, not only Git. To use GitHub from a sandboxed chat, set a `GH_TOKEN` of your own before you
+start The Chat Place, ideally a fine-grained token limited to the repositories you want. It
+reaches the chats as any variable does, and the AI in them can read it. A chat on Unrestricted
+runs outside the sandbox and can use your own sign-in.
+
 ### Reporting a problem
 
 **Something else.** Help, Report a Bug asks what happened and shows exactly what the report
 includes before it goes anywhere: version numbers and settings, whether Claude, Codex and Copilot
-are turned on and signed in, their recent errors and how long ago they happened, and how many
+are turned on and signed in, on Windows whether Muse Code chats use Git's OpenSSL connection,
+their recent errors and how long ago they happened, and how many
 chats of each it lists. Never your chats' titles, folders or messages, or your account. It checks
 each sign-in first, which takes a moment. Open on GitHub files it; Copy Report copies it, to email to
 support@theideaplace.net.

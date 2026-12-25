@@ -256,6 +256,11 @@ def _copilot_lines(report, now, at=None):
     return usage_lines(report, now=now)[1:]
 
 
+def _muse_lines(report, now, at=None):
+    from .muse_usage import saved_plan_lines
+    return saved_plan_lines(report, now=now, read_at=at)
+
+
 def _claude_ledger():
     from ..spend_ledger import default_ledger
     return default_ledger("claude")
@@ -280,3 +285,5 @@ def register_builtins() -> None:
                              _has_secret(platform_paths.OPENAI_API_KEY_SECRET)))
     uf.register(SavedReportSource("copilot", "GitHub Copilot", "copilot",
                                   "the last Copilot usage read", _copilot_lines))
+    uf.register(SavedReportSource("muse-plan", "Muse Code plan", "muse",
+                                  "the last Muse Code usage read", _muse_lines))

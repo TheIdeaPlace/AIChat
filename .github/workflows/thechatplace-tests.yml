@@ -43,6 +43,9 @@ jobs:
     # window test than main. Most likely: a chat opening now waits 150 ms for
     # its rows (ui/arrival.py's SETTLE_MS), and a Mac's window tests run the
     # timers.
+    # With Muse Code's tests (#701) it reached 45 minutes too: one run passed
+    # with a second to spare, and two were cut off with no failures, one at
+    # 97% (2026-12-09).
     timeout-minutes: 60
     steps:
       # Pinned to release commits (v7.0.1, v7.1.0).
@@ -94,7 +97,9 @@ jobs:
   orca:
     name: Orca (Linux)
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # Room for both Orca steps' limits (20 + 12 minutes) with install, so
+    # the step that keeps Orca's logs still runs after one that sticks.
+    timeout-minutes: 46
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Install
@@ -110,10 +115,12 @@ jobs:
       - name: ATK names, with an accessibility bus
         run: tools/linux_a11y_session.sh .venv/bin/python -m pytest -v tests/test_linux.py
       - name: What Orca says
-        # About 10 minutes for some 340 steps (about 1.6 seconds each). Inside
-        # the job's 30, so a run that sticks still shows its log. Orca's
+        # About 13 minutes for main's 441 steps (2026-12-23); Muse Code's 40
+        # more (#701) took it past the 14 allowed, cut off at step 474 of
+        # 481 with none failed. Inside the job's 46 with the next step's 12
+        # and install's 2, so a run that sticks still shows its log. Orca's
         # debug log and the app's output are kept.
-        run: timeout 14m tools/orca_speech.sh --json orca-speech.json --keep orca-logs
+        run: timeout 20m tools/orca_speech.sh --json orca-speech.json --keep orca-logs
       - name: Every control Orca reaches has a name
         if: always()
         # About 5 minutes for 131 surfaces (it was 10 before #579 sped up

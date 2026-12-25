@@ -57,7 +57,7 @@ import wx
 from ..changes import summary_text
 from ..codeblocks import find_code_blocks
 from .. import (__version__, about_you, announce, attachments, backup, build_info, bugreport,
-               codex_signin, copilot_signin, signin, export, hub, links,
+               codex_signin, copilot_signin, muse_signin, signin, export, hub, links,
                platform_paths, properties, relay, usage, workplaces)
 from ..commands import (MENU_BAR, Menu, command as find_command, default_key, menu_label,
                         menu_path as find_command_path, with_key)
@@ -84,6 +84,7 @@ from ..hub import (Snapshot, collect, fill_last_message, finished_turns,
 from .. import lists, subagents, tasklist
 from ..session_controller import SessionController
 from ..providers.base import ConversationReader
+from ..providers.discovery import UNAVAILABLE
 from ..providers.claude import ClaudeConversations
 from ..providers.imported import IMPORTED, ImportedChats
 from .. import imported_store
@@ -98,7 +99,7 @@ from ..titles import MAX_TITLE, TitleStore, clean_title
 from ..sessions import (FIELD_ACTIVITY, FIELD_LAST_MESSAGE, FIELD_STARTED, IDLE,
                         NEEDS_YOU, OWN, SORT_ORDERS,
                         SORT_SPOKEN, STOPPED_DETAIL,
-                        WORKING, STATUS_UNAVAILABLE,
+                        WORKING, STATUS_UNAVAILABLE, provider_label,
                         SessionInfo, field_short_name, end_sentence, LISTED_PROVIDERS, RUNTIME_PROVIDERS, home_app,
                         sort_sessions, state_with_detail)
 from .. import session_filter as sf
@@ -141,9 +142,9 @@ from .keys_dialog import KeyboardShortcutsDialog, event_key
 from .live_turns import LiveTurns
 from .claude_extras import ClaudeExtras
 from ..aside import AsideRunner  # noqa: F401 - tests stand in for it here
-from ..agents import AGENTS, AgentConversationStore, provider_name
+from ..agents import AGENTS, AgentConversationStore, provider_name as _agent_provider_name
 from ..providers.agents import AgentConversations
-from .permission_hosts import ClaudePermissions, CodexPermissions, CopilotPermissions
+from .permission_hosts import ClaudePermissions, CodexPermissions, CopilotPermissions, MusePermissions
 from .message_rows import MessageRows, prepare_words
 from .mcp_host import ClaudeConnectedTools
 from ..claude_mcp import (ElicitationRequest, elicitation_response, init_servers,
@@ -158,7 +159,8 @@ from .dialogs import (ALLOW, ALLOW_SESSION, ID_PLAIN_TEXT, PLAN_HOLD, AboutYouDi
                       ChatPermissionsDialog,
                       FindResultsDialog,
                       FormattedMessageDialog, ListsDialog, WrappingText,
-                      BugReportDialog, CommandPickerDialog, MessageDialog, NewSessionDialog, PermissionDialog, PlanDialog,
+                      BugReportDialog, CommandPickerDialog, MessageDialog, MuseLoginDialog,
+                      NewSessionDialog, PermissionDialog, PlanDialog,
                       ManageGroupsDialog, PromptsDialog, QuestionDialog, SessionColumnsDialog,
                       PropertiesDialog, SettingsDialog, ShortcutsDialog, UpdateInstalledDialog, UsageDialog,
                       formatted_view_available, FORMATTED_BROKEN_TEXT, show_formatted_page, press_focused_button_on_a_mac,
@@ -166,6 +168,17 @@ from .dialogs import (ALLOW, ALLOW_SESSION, ID_PLAIN_TEXT, PLAN_HOLD, AboutYouDi
                       single_choice_dialog)
 
 APP_NAME = "The Chat Place"
+_MUSE_HISTORY_STATUS = "Muse Code history is unavailable. Try refreshing."
+_MUSE_NO_HISTORY_STATUS = "Muse Code didn't give this chat's history. Try refreshing."
+_MUSE_HISTORY_FEEDBACK = (
+    "Muse Code history is unavailable. Existing messages remain available; try refreshing.")
+
+
+def provider_name(provider: str) -> str:
+    """Return the UI name for a provider, including listed Muse history."""
+    return provider_label(provider) if provider == "muse" else _agent_provider_name(provider)
+
+
 #: Said for Approve, Don't Start (#738), and how _apply_answer knows that
 #: button was pressed: its answer is a deny, like Keep Planning's.
 PLAN_HELD_SAID = "Plan approved. Claude won't start on it."
@@ -185,9 +198,47 @@ def _dollars(amount: float) -> str:
     cents = int(round(max(0.0, amount or 0.0) * 100))
     return f"${cents // 100:,}" if cents % 100 == 0 else f"${cents // 100:,}.{cents % 100:02d}"
 
+
 # Scheduled backups (#437): how often to look whether one is due, and how
 # long after starting to look first (after the first list and sign-in checks).
 BACKUP_CHECK_MS = 10 * 60 * 1000
+def _muse_provider(speech, store):
+    """Muse Code's provider, or None while its preview is off or it isn't
+    installed. A preview, off until turned on in Settings, as Copilot's is:
+    off, nothing of Muse Code's is looked for, started or read (#701).
+
+    History and execution stay on separate lazy hosts: neither starts Muse
+    or requests authentication until first use. Git's OpenSSL choice goes to
+    the chats' Muse process (not history's). It's taken now, so a change
+    counts from the next start, as Settings says. The program found here
+    isn't kept: Muse Code updates itself while the app runs and can remove
+    the old one, so each host looks for the current one as it starts (one
+    already running stays on its build until then). ``store()``: the app's
+    own chats, where each Muse Code chat's options are kept."""
+    if not speech.muse_enabled or not platform_paths.find_muse().path:
+        return None
+    from ..providers.muse import MuseProvider
+    from ..providers.muse_connection import ManagedMuseExecution
+    muse = MuseProvider(execution=ManagedMuseExecution(git_openssl=speech.muse_git_openssl))
+    muse.set_owned_persistence(lambda record: store().update(
+        record.cli_session_id, provider="muse",
+        provider_options=dict(record.provider_options)))
+    return muse
+
+
+def _muse_preview_off(platform=None) -> str:
+    """Said where Muse Code would be, while its preview is off (#701), with
+    the tab it's on (#939) and their keys. A Mac has no access keys, and
+    Option and a letter types a character there, so it names them alone."""
+    if (platform or sys.platform) == "darwin":
+        return ("Muse Code's chats are a preview, off until you turn it on: Tools, Settings, "
+                "Chats tab, Include Muse Code chats, then restart The Chat Place.")
+    return key_name("Muse Code's chats are a preview, off until you turn it on: Tools, Settings, "
+                    "Chats tab (Alt+H), Include Muse Code chats (Alt+Q), then restart The Chat "
+                    "Place.", platform)
+#: How long closing waits for the image worker's current file (#701): long
+#: enough for one screenshot, not for a slow network share.
+IMAGE_CLOSE_WAIT = 2.0
 BACKUP_STARTUP_DELAY_MS = 2 * 60 * 1000
 LIST_REFRESH_MS = 5000
 #: How often the window looks for a link another copy handed it (#144).
@@ -381,6 +432,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._codex_preparing = {}
         self._codex_preparation_running = set()
         self._codex_send_pending = {}
+        #: Chats whose message is having its images readied (#701): a send on
+        #: its way, counted in _codex_send_pending too.
+        self._codex_readying = {}
         self._codex_policy_pending = set()
         self._codex_delayed_updates = {}
         self._codex_finished = set()
@@ -413,6 +467,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 # opened; only chats this app owns can be sent to (#352).
                 providers.append(CopilotProvider(execution=True,
                     on_update=lambda state: wx.CallAfter(self._on_owned_update, "copilot", state)))
+            muse = _muse_provider(self.speech, lambda: self.store)
+            if muse is not None:
+                # What the chats' process has, for Settings' restart message.
+                self._muse_git_started = self.speech.muse_git_openssl
+                providers.append(muse)
             sessions = SessionController(providers)
         self.sessions = sessions
         if not hasattr(self, "_imported"):
@@ -479,6 +538,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 lambda: self and gtk_a11y.press_menu_bar_key(self)))
 
         self._pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix="hub")
+        #: Readying a Muse Code message's images (#701): seconds of work, kept
+        #: off the shared workers.
+        self._image_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="images")
+        #: Set as the app closes: image work stops, rather than run on in wx.
+        self._image_stop = threading.Event()
+        self._image_futures = set()  # the image worker's jobs (#701)
         self._snapshot = Snapshot()
         self._snapshot_busy = False
         self._previous_states: Dict[str, str] = {}
@@ -585,6 +650,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         #: Chat history reads so far: a steer whose turn ended is settled by
         #: the first read after that, not one already under way (#410).
         self._history_reads = 0
+        # A foreign Muse host can disappear between reads. Keep its last good
+        # transcript visible, and announce each error once per session until
+        # a later read succeeds: what was said, so a different one (no
+        # history, with Muse Code's reason, after an outage) is said too.
+        self._muse_history_error_keys: Dict[str, str] = {}
         self._attachments: Dict[str, List[str]] = {}  # per session, for its next message
         self._aside_histories: Dict[tuple, list] = {}  # Ask Aside's, while the app is open
         self._whole_chat_building = False
@@ -642,6 +712,26 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # What Claude is waiting for you to answer, per session, oldest first
         # (#187, #188). The turn is paused until each is answered.
         self._pending: Dict[str, List[PermissionRequest]] = {}
+        # Muse Code approvals announced by the owned-chat poller, per
+        # (native id, request id): answered here, in Muse Code, or by Stop.
+        self._muse_approvals: Dict[tuple, object] = {}
+        self._muse_monitors: Dict[str, threading.Event] = {}
+        self._muse_runtime: Dict[str, dict] = {}
+        # For a Muse Code turn's sounds (#701): the watch that saw each chat's
+        # turn at work, its turn id for your Stop, requests answered here
+        # that Muse Code still lists for a moment, and requests announced
+        # before a check failed, put back quietly when listed again.
+        self._muse_turn_seen: Dict[str, threading.Event] = {}
+        self._muse_turn_ids: Dict[str, str] = {}
+        self._muse_answered: set = set()
+        self._muse_announced: set = set()
+        # The chats being compacted, one entry for each /compact (#701).
+        self._muse_compacting: Dict[object, str] = {}
+        #: Each provider warning said this run (provider_notices, #701).
+        self._notices_said: Dict[str, str] = {}
+        # Muse Code requests answered in The Chat Place, per native id, oldest
+        # first, for Lists Approvals: (request id, decision text).
+        self._muse_decisions: Dict[str, list] = {}
         self._chat_keys: List[str] = []
         self._announce_load = False  # say "Loaded X" once its chat arrives
         # Activity in the open session waiting to be said (#12).
@@ -893,7 +983,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             "new_agent_conversation": lambda e: self.on_new_agent_conversation(),
             "agent_conversation_members": lambda e: self.on_agent_members(),
             "agent_conversation_handoffs": lambda e: self.on_agent_mode(),
-            "refresh": lambda e: self.refresh_sessions(force=True, resort=True),
+            "refresh": lambda e: self.on_refresh_asked(),
             "rename_session": lambda e: self.on_rename(),
             "hide_session": lambda e: self.on_hide(),
             "bring_back_session": lambda e: self.on_unhide(),
@@ -956,6 +1046,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             "claude_sign_in": lambda e: self.on_sign_in(),
             "codex_sign_in": lambda e: self.on_codex_sign_in(),
             "copilot_sign_in": lambda e: self.on_copilot_sign_in(),
+            "muse_sign_in": lambda e: self.on_muse_sign_in(),
             "report_bug": lambda e: self.on_report_bug(),
             "about": self.on_about,
         }
@@ -1168,8 +1259,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         row.Add(refresh_btn, 0)
         vsizer.Add(row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
         new_btn.Bind(wx.EVT_BUTTON, self.on_new_session)
-        refresh_btn.Bind(wx.EVT_BUTTON,
-                         lambda e: self.refresh_sessions(force=True, resort=True))
+        refresh_btn.Bind(wx.EVT_BUTTON, lambda e: self.on_refresh_asked())
 
         outer.Add(vsizer, 3, wx.EXPAND)
         root.SetSizer(outer)
@@ -1422,12 +1512,27 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 self._feedback(f"{info.title} is a kept copy (Claude Code removed the "
                                "original): it's read-only.")
                 return supported
+            if info.provider == "muse" and not info.is_own:
+                # True for every action, where "not available yet" would
+                # suggest it might be one day: this chat is Muse Code's.
+                self._feedback(f"{info.title} was started in Muse Code, so it's read-only "
+                               "here. Do that in Muse Code.")
+                return supported
             kind = ("agent conversations" if info.provider == AGENTS
-                    else f"{info.provider.capitalize()} chats")
+                    else f"{provider_label(info.provider)} chats")
             self._feedback(f"This action isn't available for {kind} yet.")
         return supported
 
     # ----------------------------------------------------------- session list
+
+    def on_refresh_asked(self):
+        """F5 or Refresh: providers that can catch up on chats made elsewhere
+        are told first (an older Muse Code restarts its history host, #701),
+        then the list is gathered and its totals said."""
+        ask = getattr(getattr(self, "sessions", None), "ask_for_new_chats", None)
+        if callable(ask):
+            ask()
+        self.refresh_sessions(force=True, resort=True)
 
     def refresh_sessions(self, force: bool = False, resort: bool = False):
         """Reload the list in the background.
@@ -1513,8 +1618,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
 
     def _runtime_announces(self, info):
         # A conversation's members announce through it (#248).
+        # A Muse chat started here: its monitor says "Muse Code finished." and
+        # announces each request, so the list mustn't say so again.
         return info.provider == AGENTS or (
-            info.is_own and (info.provider == 'claude' or info.key in self._codex_states))
+            info.is_own and (info.provider in ('claude', 'muse') or info.key in self._codex_states))
 
     def _apply_snapshot(self, snap: Snapshot, ended, replies, force, resort=False,
                         running: Optional[Set[str]] = None):
@@ -1580,10 +1687,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                     continue  # its own turn says so, with more to say
                 if info.state == NEEDS_YOU:
                     self._notify(info.key, f"{info.title} needs you",
-                                 info.detail or f"{info.provider.capitalize()} is waiting for you.", needs_you=True)
+                                 info.detail or f"{provider_label(info.provider)} is waiting for you.", needs_you=True)
                 elif self._open is not None and info.key == self._open.key:
                     self._notify(info.key, f"{info.title} finished",
-                                 replies.get(info.key, "") or f"{info.provider.capitalize()} finished its turn.")
+                                 replies.get(info.key, "") or f"{provider_label(info.provider)} finished its turn.")
         self._first_snapshot = False
         keep_order = (not resort and not first
                       and wx.Window.FindFocus() is self.session_list)
@@ -1667,9 +1774,16 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             if snap.unreadable_files:
                 text += (" Couldn't read "
                          f"{announce.counted(snap.unreadable_files, 'session file')}.")
-            if snap.stale_providers:
-                names = ", ".join(p.capitalize() for p in sorted(snap.stale_providers))
+            # Only a provider whose discovery failed. One still refreshing is
+            # stale too (its last list is shown while it finishes), and is
+            # after every F5, since discovery waits only briefly for it.
+            unsaid = sorted(p for p, why in snap.provider_errors.items() if why == UNAVAILABLE)
+            if unsaid:
+                names = ", ".join(provider_label(p) for p in unsaid)
                 text += f" {names} discovery unavailable; listed chats may be out of date."
+            for provider in sorted(set(snap.provider_errors) - set(unsaid)):
+                # The failure said why, in the app's own words (#701).
+                text += f" {snap.provider_errors[provider]} Its listed chats may be out of date."
             if force and not first:
                 self._feedback(text)  # F5: Kelly asked
             elif (first and not flt.is_default
@@ -1688,8 +1802,19 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         for provider in sorted(snap.newly_failed_providers):
             # The registry keeps useful cached rows; explain their freshness
             # once per outage without exposing private backend diagnostics.
-            self._feedback(f"{provider.capitalize()} session discovery is unavailable. "
-                           "Its listed chats may be out of date.")
+            why = snap.provider_errors.get(provider, UNAVAILABLE)
+            if why == UNAVAILABLE:
+                self._feedback(f"{provider_label(provider)} session discovery is unavailable. "
+                               "Its listed chats may be out of date.")
+            else:
+                self._feedback(f"{why} Its listed chats may be out of date.")
+        # A provider's warning, once each run, and again only if it changes:
+        # a Muse Code build the app hasn't checked yet, or one it blocks (#701).
+        said = self._notices_said
+        for provider, notice in sorted(getattr(snap, "provider_notices", {}).items()):
+            if notice and said.get(provider) != notice:
+                said[provider] = notice
+                self._feedback(notice)
         self._run_pending_refresh()
 
     def _update_session_list(self, sessions: List[SessionInfo], keep_order: bool = False,
@@ -1849,7 +1974,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             prompt = f"New name for {info.title}:"
         else:
             keeper = ("the backup" if info.provider == IMPORTED else
-                      info.provider.capitalize() if info.provider != "claude" else
+                      provider_label(info.provider) if info.provider != "claude" else
                       "Claude Code" if info.is_terminal else "the Claude desktop app")
             prompt = (f"New name for {info.title}. It shows only in The Chat Place; "
                       f"{keeper} keeps its own name for it. Leave it empty to go "
@@ -1887,7 +2012,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 return
         else:
             keeper = ("the backup's" if info.provider == IMPORTED else
-                      f"{info.provider.capitalize()}'s" if info.provider != "claude" else
+                      f"{provider_label(info.provider)}'s" if info.provider != "claude" else
                       "Claude Code's" if info.is_terminal else "the desktop app's")
             if not title and info.key not in self.titles:
                 self._feedback(f"{old} already has {keeper} name.")
@@ -2141,7 +2266,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return
         info = self._current_info(key) if key is not None else None
         if info is None:
-            self._feedback("No session selected.")
+            self._feedback(self._muse_empty_view_message()
+                           if self._muse_only_filter() and not self._list_keys
+                           else "No session selected.")
             return
         if self._open is not None and info.key == self._open.key:
             if info.provider in RUNTIME_PROVIDERS and info.is_own:
@@ -2479,12 +2606,52 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self.SetTitle(APP_NAME)
             self._show_no_session()
 
+    def _muse_only_filter(self) -> bool:
+        """Whether Filter Sessions lists Muse Code's chats and no other AI's
+        (it was View, Show Sessions, Muse Code Chats, #701). Never while Muse
+        Code is off: an empty list is then down to the filter, not to Muse
+        Code. Turned off in Settings, its chats stay until the restart."""
+        if not (self.speech.muse_enabled or self.sessions.has_provider("muse")):
+            return False
+        cleared = self._current_filter().cleared_in(sf.AI)
+        others = {ai for ai, _ in sf.KNOWN_AIS if ai != "muse"}
+        return "muse" not in cleared and others <= cleared
+
+    def _muse_empty_view_message(self) -> str:
+        """Explain an empty filter without mistaking failed discovery for no chats."""
+        if not self.sessions.has_provider("muse"):
+            return ("Muse Code wasn't found when this app started. Choose Tools, Sign In, "
+                    "Muse Code to check installation, then restart The Chat Place.")
+        if self._first_snapshot or "muse" in self._snapshot.pending_providers:
+            return "Checking Muse Code conversations. Wait for the list to refresh."
+        why = self._snapshot.provider_errors.get("muse", UNAVAILABLE)
+        if why != UNAVAILABLE:
+            # Muse Code's only reason it says is a build the app hasn't been
+            # checked with (MuseUnsupportedBuild): retrying or signing in
+            # can't help, an update of the app can (#701).
+            return (f"{why} Its chats can be listed once an update of The Chat Place supports it: "
+                    "Help, Check for Updates.")
+        if "muse" in self._snapshot.stale_providers or "muse" in self._snapshot.provider_errors:
+            return (f"Muse Code conversations couldn't be checked. Press {key_name(your_key('F5'))} to retry. "
+                    "Tools, Sign In, Muse Code checks installation and sign-in.")
+        # A build the app hasn't checked, or one it blocks: its warning, said
+        # once at the start, is here too, where you'd look for its chats (#701).
+        notice = getattr(self._snapshot, "provider_notices", {}).get("muse", "")
+        warning = f" {notice}" if notice else ""
+        if any(info.provider == "muse" for info in self._snapshot.sessions):
+            return ("No Muse Code conversations match the filter. Check the search, and "
+                    f"Filter Sessions ({key_name(your_key('Ctrl+Shift+V'))})." + warning)
+        return ("No Muse Code conversations were found. Start one in Muse Code, "
+                f"then press {key_name(your_key('F5'))} here to refresh this list." + warning)
+
     def _no_session_line(self) -> str:
         """What the messages list says with no session loaded. With no
         sessions at all (a first run), it says how to start one, rather than
         to choose from an empty list (#182)."""
         # Every session, not just those the view shows: a group with none in
         # it isn't a first run.
+        if self._muse_only_filter() and not self._list_keys:
+            return self._muse_empty_view_message()
         if not self._first_snapshot and not self._snapshot.sessions:
             return no_sessions_yet()
         return key_name("No session loaded. Choose one in the session list and press Enter.")
@@ -3301,7 +3468,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             line = ("This restored chat's history is gone. Restoring the backup again "
                     "brings it back.")
         elif info.provider != "claude":
-            line = f"Chat history is unavailable from {info.provider.capitalize()}. Try refreshing."
+            line = f"Chat history is unavailable from {provider_label(info.provider)}. Try refreshing."
         elif info.is_own and (info.cli_session_id in self._runners
                             or (own is not None and not own.started)):
             line = ("No messages yet. Claude is starting this session."
@@ -3384,6 +3551,37 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         else:
             self._status(f"{title}: Claude Code command {'failed' if failed else 'finished'}.")
 
+    def _report_muse_history_error(self, error=None):
+        """Keep the last good Muse transcript readable during an outage.
+
+        The transport's exception text is intentionally not surfaced here:
+        it may include implementation details. A history Muse Code gave
+        none of says so, with its reason (MuseNoHistory, the app's own
+        words, #701 review). The status bar remains a persistent,
+        keyboard-readable indication; speech is emitted once per session
+        until a successful read clears it.
+        """
+        info = self._open
+        if info is None or info.provider != "muse":
+            return
+        from ..providers.muse import MuseNoHistory
+        none = isinstance(error, MuseNoHistory)
+        said = str(error) if none else _MUSE_HISTORY_FEEDBACK
+        if self._muse_history_error_keys.get(info.key) != said:
+            self._muse_history_error_keys[info.key] = said
+            self._feedback(said)
+        # Keep the persistent status canonical even after the one-time
+        # feedback announcement updates the same status bar part.
+        self._status(_MUSE_NO_HISTORY_STATUS if none else _MUSE_HISTORY_STATUS)
+
+    def _clear_muse_history_error(self):
+        info = self._open
+        if info is None or info.provider != "muse":
+            return
+        self._muse_history_error_keys.pop(info.key, None)
+        if self._status_latest in (_MUSE_HISTORY_STATUS, _MUSE_NO_HISTORY_STATUS):
+            self._status("")
+
     def _apply_chat(self, generation, changed, messages, unreadable, error,
                     edits=None, turns=0, commands=None, tasks=None, words=None):
         self._reader_busy = False
@@ -3400,21 +3598,37 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             # the first worker still holds the old file snapshot (#249).
             wx.CallAfter(self._refresh_chat)
         if error is not None:
+            if self._open.provider == "muse":
+                self._report_muse_history_error(error)
             self._select_on_load = self._land_on_load = None
-            if not self._chat_loaded:
+            # A Muse Code chat showing only an error line shows the latest:
+            # Muse Code's reason after an outage, or the other way round.
+            if not self._chat_loaded or (self._open.provider == "muse" and not self._history_known):
                 name = provider_name(self._open.provider)
-                line = ("Couldn't load this Codex API chat. Try again, or check its key in Tools, API Keys."
+                from ..providers.muse import MuseNoHistory
+                line = (str(error) if isinstance(error, MuseNoHistory)
+                        else "Couldn't load this Codex API chat. Try again, or check its key in Tools, API Keys."
                         if self._open.provider == "codex-api" else f"Couldn't load this {name} chat. Try again, or open it in "
                         f"{home_app(self._open.provider)} to read it."
                         if self._open.provider in LISTED_PROVIDERS
                         else f"Couldn't read this transcript: {error}")
-                self._fill_messages([line], 0)
-                self._chat_keys = []
-                self._message_rows.clear()
+                # The chat is read every two seconds: the same line isn't
+                # written again, which could have it read out each time.
+                showing = (self._chat_loaded and self.chat_list.GetCount() == 1
+                           and self.chat_list.GetString(0) == line)
+                if not showing:
+                    self._fill_messages([line], 0)
+                    self._chat_keys = []
+                    self._message_rows.clear()
                 self._chat_loaded = True
                 self._chat_arrived()
             return
-        first_load = not self._chat_loaded
+        if self._open.provider == "muse":
+            self._clear_muse_history_error()
+        # A displayed load-error row is not previously read Muse history.
+        # Recovery must not announce its old replies as newly arrived.
+        first_load = (not self._chat_loaded
+                      or (self._open.provider == "muse" and not self._history_known))
         self._message_rows.known.update(words or {})
         self._history_known = True
         if edits is not None:
@@ -3970,6 +4184,15 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                                and message.kind in rewind_chats.BRANCHABLE
                                and anchored)
             menu.Bind(wx.EVT_MENU, lambda e: self.on_branch_from_here(), branch_item)
+        elif (self._open is not None and self._open.provider == "muse" and self._open.is_own
+              and self._can_edit(self._open)):
+            rewind_item = menu.Append(wx.ID_ANY, self._keyed("Retr&y from Here...", "retry_from_here"))
+            rewind_item.Enable(message is not None and message.kind == USER and bool(message.key))
+            menu.Bind(wx.EVT_MENU, lambda e: self.on_rewind_to_here(), rewind_item)
+            branch_item = menu.Append(wx.ID_ANY, "Branc&h from Here")
+            branch_item.Enable(message is not None and message.kind in rewind_chats.BRANCHABLE
+                               and bool(message.key))
+            menu.Bind(wx.EVT_MENU, lambda e: self.on_branch_from_here(), branch_item)
         # Properties stays last, as on the session list's menu.
         props = menu.Append(wx.ID_ANY, self._keyed("&Properties...", "properties"))
         read.Enable(message is not None)
@@ -4050,7 +4273,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         edits = list(self._chat_edits) if files_supported else []
         # Codex's child conversations are read into the same list (#558);
         # leaving them out had Lists say "none" in a chat that has some.
-        subagent_list = list(self._chat_subagents) if info.provider in ("claude", "codex") else []
+        subagent_list = list(self._chat_subagents) if info.provider in ("claude", "codex", "muse") else []
         # Edits a subagent made count too, marked with who made them (#468).
         # Sorted by turn (stably), so files read in the order first changed.
         if files_supported and subagent_list:
@@ -4061,11 +4284,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # For unsupported categories, say so rather than show
         # an empty list that reads as "none" (#279).
         unavailable = {}
-        provider = info.provider.capitalize()
+        provider = provider_label(info.provider)
         if not files_supported:
             unavailable[lists.FILES] = f"Changed files aren't listed for {provider} chats yet."
         if info.provider != "claude":
-            unavailable[lists.COMMANDS] = f"Commands aren't listed for {provider} chats yet."
+            # Muse Code's shell commands are read from its history (#701).
+            if info.provider != "muse":
+                unavailable[lists.COMMANDS] = f"Commands aren't listed for {provider} chats yet."
             unavailable[lists.DECISIONS] = f"Decisions aren't listed for {provider} chats yet."
             if info.provider in ('codex', 'codex-api'):
                 if not info.is_own:
@@ -4073,7 +4298,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                                                 "run in The Chat Place.")
             else:
                 unavailable[lists.TASKS] = f"Tasks aren't listed for {provider} chats yet."
-            if info.provider not in ('codex', 'codex-api'):
+            if info.provider not in ('codex', 'codex-api', 'muse'):
                 unavailable[lists.SUBAGENTS] = f"Subagents aren't listed for {provider} chats yet."
         approvals, approvals_problem = self._approvals_for(info)
         if approvals_problem:
@@ -4110,10 +4335,18 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         first, and what to say instead when there are none to list: Codex's
         automatic review and your saved rules, in Codex chats run here. The
         history is a small local file, so it's read here, not on a thread."""
+        if info.provider == "muse":
+            if not info.is_own:
+                return [], ("Auto approvals are listed only for Muse Code chats run in "
+                            "The Chat Place.")
+            from .. import approvals as approval_reader
+            rows = [("", approval_reader.MUSE_PREFIX + request_id, text)
+                    for request_id, text in self._muse_decisions.get(info.cli_session_id, ())]
+            return rows, ""
         if info.provider not in ('codex', 'codex-api') or not info.is_own:
             if info.provider in ('codex', 'codex-api'):
                 return [], "Auto approvals are listed only for Codex chats run in The Chat Place."
-            return [], f"Auto approvals aren't listed for {info.provider.capitalize()} chats yet."
+            return [], f"Auto approvals aren't listed for {provider_label(info.provider)} chats yet."
         from .. import approvals
         state = self._codex_states.get(info.key)
         live = getattr(state, "permission_notices", ()) if state is not None else ()
@@ -4709,7 +4942,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             wx.MessageBox("There are no chats in the session list to export.", "Export Chats",
                           wx.OK | wx.ICON_INFORMATION, self)
             return
-        rows = [export.chat_row(info.title, info.provider_label or info.provider.capitalize(),
+        rows = [export.chat_row(info.title, info.provider_label or provider_label(info.provider),
                                 info.cwd, info.last_activity_ms) for info in infos]
         heading = (f"{len(infos)} chat{'s' if len(infos) != 1 else ''} in the session list as "
                    "it's filtered now, newest first. Choose the ones to export and the format; the "
@@ -4813,7 +5046,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._feedback(f"{info.title} was restored from a backup: it's read-only.")
             return
         if info.provider != "claude":
-            self._feedback(f"Open in Claude isn't available for {info.provider.capitalize()} chats.")
+            self._feedback(f"Open in Claude isn't available for {provider_label(info.provider)} chats.")
             return
         if not info.can_open_in_claude:
             if info.is_terminal:
@@ -4853,6 +5086,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if info is not None and info.provider in RUNTIME_PROVIDERS and self._can_edit(info):
             self.send_btn.Enable(True)
             self.stop_btn.Enable(True)
+            if info.provider == "muse":
+                label = self._muse_state_text(info)
+                if self.turn_status.GetLabelText() != label:
+                    self.turn_status.SetLabelText(label)
+                self._update_status_session()
+                return
             state = self._codex_states.get(info.key)
             name = provider_name(info.provider)
             label = (f"Getting {name} ready." if self._still_preparing(info) else
@@ -5753,6 +5992,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if selected.provider == "copilot":
             self._change_copilot_model(selected)
             return
+        if selected is not None and selected.provider == "muse":
+            self._change_muse_model(selected)
+            return
         found = self._own_for_setting("model", selected)
         if found is None:
             return
@@ -5809,6 +6051,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if selected is not None and selected.provider == 'copilot':
             self._change_copilot_mode(selected)
             return
+        if (selected is not None and selected.provider == 'muse' and not selected.is_own
+                and not self._require_capability("options", selected)):
+            return  # Muse Code's own chat: read-only here
+        if selected is not None and selected.provider == 'muse':
+            self._change_muse_mode(selected)
+            return
         found = self._own_for_setting("permission mode", selected)
         if found is None:
             return
@@ -5842,19 +6090,26 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if info is None:
             self._feedback("No session selected.")
             return
-        if not info.is_own or info.provider not in ("claude", "codex", "codex-api", "copilot"):
+        if info.provider == "muse" and not info.is_own:
+            self._feedback(f"{info.title} was started in Muse Code, so it's read-only here. "
+                           "Muse Code decides what it may do.")
+            return
+        if not info.is_own or info.provider not in ("claude", "codex", "codex-api", "copilot", "muse"):
             where = "terminal" if info.is_terminal else "desktop app"
             self._feedback(f"{info.title} is {kind_name(info)}: it's read-only here, so it keeps "
                            f"no permissions in The Chat Place. Its {where} decides what it may do.")
             return
-        if info.provider in ("codex", "codex-api", "copilot"):
+        if info.provider in ("codex", "codex-api", "copilot", "muse"):
             record = self.store.get(info.cli_session_id, provider=info.provider)
             if record is None:
                 self._feedback(f"This {provider_name(info.provider)} chat is no longer in The "
                                "Chat Place.")
                 return
-            host = (CodexPermissions if info.provider in ('codex', 'codex-api') else CopilotPermissions)(
-                self, info, record)
+            if info.provider == "muse":
+                host = MusePermissions(self, info, record)
+            else:
+                host = (CodexPermissions if info.provider in ('codex', 'codex-api') else CopilotPermissions)(
+                    self, info, record)
         else:
             if self.store.get(info.cli_session_id) is None:
                 self._feedback("This chat is no longer in The Chat Place.")
@@ -5945,6 +6200,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if selected.provider in ('codex', 'codex-api'):
             self._change_codex_settings(selected, 'effort')
             return
+        if selected.provider == "muse":
+            self._change_muse_effort(selected)
+            return
         found = self._own_for_setting("effort", selected)
         if found is None:
             return
@@ -6010,6 +6268,25 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                   "compact the conversation when it's full; /compact does it now.",
                   about=info.cli_session_id)  # the chat's own news (#663)
 
+    def _muse_state_text(self, info) -> str:
+        """What a Muse chat started here is doing, from Muse's own state as
+        last read: the turn-status line and Turn Status both say this."""
+        update = self._muse_runtime.get(info.cli_session_id, {})
+        if self._is_readying(info.key):
+            return "Getting the images ready to send."
+        labels = {
+            "waiting": f"Muse Code is waiting for you. {key_name(your_key('Ctrl+Shift+A'))} answers.",
+            "cancelling": "Muse Code is cancelling the turn.",
+            "running": "Muse Code is working.",
+            "submitting": "Sending to Muse Code.",
+            "unknown": "Muse Code's running state is unknown. Check the chat before sending again.",
+        }
+        if update.get("background") and update.get("state", "idle") == "idle":
+            # The turn has ended, but a workflow or command it started is
+            # still running.
+            labels["idle"] = "Muse Code is working in the background."
+        return update.get("notice") or labels.get(update.get("state", "idle"), "Ready.")
+
     def on_turn_status(self, _event=None):
         """How long the running turn has taken, and what it is doing."""
         prefix = self._agent_own_chat_sentence(self._open)
@@ -6024,6 +6301,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if (prefix and info.provider in RUNTIME_PROVIDERS and not self._can_edit(info)):
             feedback(f"{info.title}: {provider_name(info.provider)} isn't available here now, "
                      "so this chat is read-only.")
+            return
+        if info is not None and info.provider == "muse" and self._can_edit(info):
+            # Muse's state is its own (_muse_runtime), not Codex's.
+            self._feedback(f"{info.title}: {self._muse_state_text(info)}")
             return
         if info is not None and info.provider in RUNTIME_PROVIDERS and self._can_edit(info):
             state = self._codex_states.get(info.key)
@@ -6127,6 +6408,15 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 if member.provider == "claude" and self._pending.get(member.native_id):
                     self._answer_claude(member.native_id)
                     return
+                if member.provider == "muse":
+                    # Its requests are its monitor's, not runtime state (#701).
+                    waiting = [approval for (native_id, _), approval in self._muse_approvals.items()
+                               if native_id == member.native_id]
+                    info = self._agent_member_info(member)
+                    if waiting and info is not None:
+                        self._answer_muse_owned(info, waiting[0])
+                        return
+                    continue
                 state = self._codex_states.get(member.key)
                 if member.provider in RUNTIME_PROVIDERS and state is not None and state.requests:
                     info = self._agent_member_info(member)
@@ -6137,6 +6427,19 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             state = self._codex_states.get(self._open.key)
             if state is not None and state.requests:
                 self._answer_codex_owned(self._open, state)
+                return
+        if self._open is not None and self._open.provider == "muse":
+            waiting = [approval for (native_id, _), approval in self._muse_approvals.items()
+                       if native_id == self._open.cli_session_id]
+            if waiting:
+                self._answer_muse_owned(self._open, waiting[0])
+                return
+            # A different Muse chat may be waiting; do not strand its request
+            # just because the person is reading this conversation.
+        for (native_id, _), approval in tuple(self._muse_approvals.items()):
+            record = self.store.get(native_id, provider="muse")
+            if record is not None:
+                self._answer_muse_owned(record.to_info(), approval)
                 return
         session_id = self._next_waiting_session()
         if session_id is None:
@@ -6345,13 +6648,15 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         lookup = platform_paths.find_claude()
         codex_available = self.sessions.can_create("codex")
         copilot_available = self.sessions.can_create("copilot")
+        muse_available = self.sessions.can_create("muse")
         if forward is not None and not (lookup.path if forward.provider == "claude"
                                         else codex_available if forward.provider in ('codex', 'codex-api')
-                                        else copilot_available):
-            self._relay_kept(forward.message, f"{forward.provider.capitalize()} isn't "
+                                        else copilot_available if forward.provider == "copilot"
+                                        else muse_available):
+            self._relay_kept(forward.message, f"{provider_label(forward.provider)} isn't "
                                               "available, so no chat was started.")
             return
-        if not lookup.path and not codex_available and not copilot_available:
+        if not lookup.path and not codex_available and not copilot_available and not muse_available:
             wx.MessageBox(lookup.problem, APP_NAME, wx.OK | wx.ICON_ERROR, self)
             return
         exe = lookup.path
@@ -6391,16 +6696,18 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 prefill["copilot_plan"] = False
             codex_available = codex_available and forward.provider in ('codex', 'codex-api')
             copilot_available = copilot_available and forward.provider == "copilot"
+            muse_available = muse_available and forward.provider == "muse"
         offered = tuple(p for p, ok in (("claude", bool(lookup.path)), ("codex", codex_available),
-                                        ("copilot", copilot_available)) if ok)
+                                        ("copilot", copilot_available), ("muse", muse_available)) if ok)
         provider_options = ({"providers": offered,
                              "provider": self.speech.new_session_provider,
                              "load_models": self._load_codex_models if codex_available else None,
                              "load_api_models": self._load_codex_api_models if codex_available else None,
                              "load_rules": self._load_codex_rules if codex_available else None,
                              "copilot_models": self._copilot_models() if copilot_available else (),
-                             "load_copilot_models": lambda done: self._codex_work(self._copilot_models, done)}
-                            if codex_available or copilot_available else {})
+                             "load_copilot_models": lambda done: self._codex_work(self._copilot_models, done),
+                             "load_muse_choices": self._load_muse_choices if muse_available else None}
+                            if codex_available or copilot_available or muse_available else {})
         dialog = NewSessionDialog(self, root, recent=recent, projects_root=root,
                                   feedback=self._feedback,
                                   clone_root=str(platform_paths.clone_root()),
@@ -6426,6 +6733,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             provider = getattr(dialog, "provider", lambda: "claude")()
             policy = getattr(dialog, 'codex_policy', lambda: {})() if provider in ('codex', 'codex-api') else {}
             copilot_mode = getattr(dialog, "copilot_mode", lambda: "")()
+            muse_profile = getattr(dialog, "muse_profile", lambda: "")()
             chat_options, more_folders = getattr(dialog, "chat_options", _no_options)()
             # What New Session made, said once the chat has started (#561).
             worktree_said = getattr(dialog, "worktree_said", "")
@@ -6455,6 +6763,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if provider == "copilot":
             self._create_codex_owned(folder, title, message, made=made, joint=joint,
                                      provider="copilot", model=model, copilot_mode=copilot_mode)
+            return
+        if provider == "muse":
+            self._create_muse_owned(folder, title, message, made=made, joint=joint,
+                                    model=model, effort=effort, profile=muse_profile)
             return
         if not lookup.path:
             wx.MessageBox(lookup.problem, APP_NAME, wx.OK | wx.ICON_ERROR, self)
@@ -6567,6 +6879,141 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
     def _attachment_key(info):
         return info.cli_session_id if info.provider == 'claude' else info.key
 
+    def _send_muse_with_attachments(self, info, typed, attached):
+        """A Muse Code message with attachments: built on a worker, as making
+        many screenshots smaller takes seconds (#701), then sent. Refused
+        there, your text and attachments come back as they were."""
+        from ..providers import muse_input
+        from . import image_shrink
+        # What attaching read, not read again on the window's thread (#701).
+        shrinking = muse_input.will_shrink(attached, typed, image_shrink.can_shrink,  # not when none can be
+                                           known=getattr(self, "_attachment_facts", {}).get(
+                                               self._attachment_key(info)))
+
+        def refuse_back(message=None):
+            # As every refusal is: the sound, and all of it given back (#701).
+            self._sound(sound_events.NOT_SENT, info.key)
+            note = self._give_back_refused(info.key, typed, attached)
+            self._feedback((message or "Couldn't get the images ready. "
+                                       "Your message is back in the reply box.") + note)
+        # A send on its way, as far as the rest of the window knows: the Send
+        # button, agent conversations, Rewind and every send path (#701).
+        state = self._start_readying(info.key, typed, attached)
+        # Stopped by the app closing, or by Stop for this message (#701).
+        shrink = image_shrink.Shrinker(stop=(self._image_stop, state["cancel"]))
+
+        def build():
+            try:
+                return muse_input.build_input(typed, attached, shrink=shrink)
+            except OSError:
+                raise muse_input.MuseInputRefused("An attached file is no longer there. "
+                                                  "Attach it again.") from None
+
+        def built(message, error):
+            # Readying ends whatever happens, a send that fails to start
+            # included: else every later send to the chat is refused as
+            # still readying (#701).
+            try:
+                ready(message, error)
+            finally:
+                self._end_readying(info.key, state)
+
+        def ready(message, error):
+            # The chat as it is now: its settings may have changed meanwhile.
+            current = self.store.get(info.cli_session_id, provider="muse")
+            if state["stopped"]:
+                return  # stopped: given back already
+            if current is None or info.key in self._codex_deleting:
+                # Gone, or going, meanwhile: there's no reply box to give it
+                # back to, as Send refuses a chat being deleted (#701).
+                self._sound(sound_events.NOT_SENT, info.key)
+                self._feedback("Your message with images wasn't sent, as its chat is gone."
+                               if current is None else
+                               "Your message with images wasn't sent, as its chat is being deleted.")
+                return
+            if error:
+                refuse_back(message)
+                return
+            # Sent before readying ends, so what was held back for it waits
+            # for the send itself, not just the gap between (#701).
+            # The message carries what you typed and attached, given back
+            # if it's refused: one source for both (#701).
+            self._send_codex_owned(current, message, readied=True)
+        # A refusal (too large, too many) is said in its own words; on a
+        # worker of its own, as the shared three serve the session list,
+        # chat loading and polls (#701).
+        try:
+            job = self._codex_work(build, built, plain=(muse_input.MuseInputRefused,), pool=self._image_pool)
+        except RuntimeError as error:
+            if self._image_stop.is_set():
+                # Closing has begun: nothing said into a window going away,
+                # nor held updates replayed (#701).
+                state["ended"] = True
+                self._codex_readying.pop(info.key, None)
+                return
+            # Not left readying for ever, nothing lost, and logged (#701).
+            from .. import codex_diagnostics
+            codex_diagnostics.record_failure(error)
+            self._end_readying(info.key, state)
+            refuse_back()
+            return
+        if shrinking:  # said once it's on its way, not before a refusal
+            self._feedback("Making the images smaller to fit what Muse Code takes in one message.")
+        if job is not None:  # waited for, a moment, at close
+            self._image_futures.add(job)
+            job.add_done_callback(self._image_futures.discard)
+
+    def _start_readying(self, key, typed="", attached=()) -> dict:
+        state = {"stopped": False, "typed": typed, "attached": list(attached),
+                 "cancel": threading.Event()}
+        self._codex_readying[key] = state
+        self._codex_send_pending[key] = self._codex_send_pending.get(key, 0) + 1
+        self._update_send_state()
+        return state
+
+    def _end_readying(self, key, state) -> None:
+        """Once per readying: when its worker finishes, or Stop ends it first."""
+        if state.get("ended"):
+            return
+        state["ended"] = True
+        if self._codex_readying.get(key) is state:
+            del self._codex_readying[key]
+        # As a send on its way ends (_send_pending_done, _deliver_held).
+        if not self._send_pending_done(key):
+            self._deliver_held(key, "muse")
+        self._update_send_state()
+
+    def _stop_image_work(self) -> None:
+        """At close: image work is told to stop, and waited for a moment
+        (one image at most, usually), not for as long as a slow file on a
+        network share takes: the window doesn't hang while it's read (#701)."""
+        from concurrent.futures import wait
+        self._image_stop.set()
+        self._image_pool.shutdown(wait=False, cancel_futures=True)
+        running = set(getattr(self, "_image_futures", ()))
+        if running:
+            wait(running, timeout=IMAGE_CLOSE_WAIT)
+
+    def _stop_readying(self, key, quiet=False):
+        """Stop a Muse Code message whose images are still being readied:
+        nothing has gone, so it's kept from going and given back now. Said
+        here, or (``quiet``) with the turn's own Stop, which says the note
+        returned (attachments left out, if any; "" else). None when there was
+        nothing being readied (#701)."""
+        state = self._codex_readying.get(key)
+        if state is None:  # none, or stopped already (it's ended then)
+            return None
+        state["stopped"] = True
+        state["cancel"].set()  # no more shrinking for it (#701)
+        # Ended now, not when the worker finishes: sending again isn't
+        # refused as still readying, nor the status left saying so (#701).
+        self._end_readying(key, state)
+        note = self._give_back_refused(key, state["typed"], state["attached"])
+        if not quiet:
+            self._sound(sound_events.NOT_SENT, key)  # as every refusal (#701)
+            self._feedback("Not sent, as you pressed Stop. It's back in the reply box." + note)
+        return note
+
     def _add_attachments(self, session_id: str, paths: List[str]):
         current = self._attachments.setdefault(session_id, [])
         added = [p for p in paths if p not in current]
@@ -6576,7 +7023,28 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self.reply_text.SetFocus()
         if added:
             names = ", ".join(os.path.basename(p) for p in added)
-            self._feedback(f"Attached {names}. {attachments.describe(current)}.")
+            note = ""
+            if session_id.startswith("muse:"):
+                # Said now, not only once sent: over Muse Code's limit
+                # together, the images will go smaller (#701).
+                from ..providers.muse_input import too_large_note
+                from . import image_shrink
+                # Each file's kind and size read once, as it's attached, not
+                # again for every file already there (#701).
+                # Per chat: attaching in one doesn't lose another's (#701).
+                every = getattr(self, "_attachment_facts", None)
+                if every is None:
+                    every = self._attachment_facts = {}
+                facts = every.get(session_id, {})
+                # A chat with nothing attached keeps nothing: Muse Code chats
+                # aren't deleted here, so this is how theirs go (#701).
+                for other in [k for k in every if k != session_id and not self._attachments.get(k)
+                              and not self._codex_send_pending.get(k)]:  # its may come back
+                    del every[other]
+                facts = every[session_id] = {p: facts[p] for p in current if p in facts}
+                note = too_large_note(current, self.reply_text.GetValue(), image_shrink.can_shrink,
+                                      known=facts)
+            self._feedback(f"Attached {names}. {attachments.describe(current)}.{note}")
 
     def _clear_attachments(self, session_id: str):
         self._attachments.pop(session_id, None)
@@ -6677,7 +7145,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         """The loaded session's attachments, under the reply box."""
         info = self._open
         paths = (self._attachments.get(self._attachment_key(info), [])
-                 if info and info.is_own and info.provider in ('claude', 'codex', 'codex-api') else [])
+                 if info and info.is_own and info.provider in ('claude', 'codex', 'codex-api', 'muse')
+                 else [])
         if paths:
             self.attach_list.Set([os.path.basename(p) for p in paths])
             self.attach_list.SetSelection(0)
@@ -6838,6 +7307,30 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._create_codex_owned(info.cwd, title, message, source=info, provider="copilot",
                                      model=model, copilot_mode=copilot_mode)
             return
+        if info.provider == "muse":
+            # A copy of the whole chat, Muse Code's tool calls included, made
+            # with Muse Code's own fork; the original is never resumed or sent
+            # to (#701). Its folder must still be there for the copy to work in.
+            if not info.cwd or not os.path.isdir(info.cwd):
+                wx.MessageBox(f"This chat's folder ({info.cwd or 'unknown'}) doesn't exist any "
+                              "more, so it can't be continued here.", APP_NAME,
+                              wx.OK | wx.ICON_WARNING, self)
+                return
+            dialog = NewSessionDialog(self, info.cwd, continue_from=info.title,
+                                      providers=("muse",), provider="muse",
+                                      source_state=info.state, feedback=self._feedback,
+                                      load_muse_choices=self._load_muse_choices)
+            try:
+                if dialog.ShowModal() != wx.ID_OK:
+                    return
+                _folder, title, _mode, message, model = dialog.values()
+                effort = dialog.effort()
+                profile = dialog.muse_profile()
+            finally:
+                dialog.Destroy()
+            self._create_muse_owned(info.cwd, title, message, model=model, effort=effort,
+                                    profile=profile, source=info)
+            return
         if info.cowork:
             # Its transcript is in the session's own Claude Code home, where
             # claude -p on this PC can't resume it (#91).
@@ -6938,6 +7431,14 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         Like the app's other items it stays on the menu and says why."""
         if info is None:
             return "No session selected."
+        if info.provider == "muse":
+            # Not "can't use API credits": Muse Code bills a stored API key
+            # ahead of its sign-in, which is why each send checks first and
+            # refuses one (#701). Say what this command is, and what the chat
+            # runs on, rather than suggest Claude's Continue Here.
+            return (f"{info.title} is a Muse Code chat. Continue on API Credits is for Claude "
+                    "chats. Muse Code chats send only on your Muse Code sign-in, and refuse to "
+                    "send while Muse Code is set to use an API key.")
         if not info.is_own or info.provider != "claude":
             return (f"{info.title} isn't a Claude chat started in The Chat Place, so it can't "
                     "be continued on API credits. Continue Here makes a copy of a desktop or "
@@ -7070,7 +7571,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 if self.reply_text.GetValue().strip() == message:
                     self.reply_text.SetValue('')
                 return
-            if not message and not (info.provider in ('codex', 'codex-api') and self._attachments.get(self._attachment_key(info))):
+            if self._refuse_while_readying(info.key):
+                # Ahead of /compact too, which would otherwise go first (#701).
+                return
+            if info.provider == "muse" and self._handle_muse_command(info, message):
+                return  # /compact, done instead of sent (#701)
+            if not message and not (info.provider in ('codex', 'codex-api', 'muse')
+                                    and self._attachments.get(self._attachment_key(info))):
                 self._feedback("Type a message first.")
                 return
             record = self.store.get(info.cli_session_id, provider=info.provider)
@@ -7091,14 +7598,14 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 attached = list(self._attachments.get(self._attachment_key(info), []))
                 self.reply_text.SetValue("")
                 self._codex_drafts.pop(info.key, None)
-                if info.provider in ('codex', 'codex-api'):
-                    # Cleared before it goes: a send refused at once gives
-                    # them back, and clearing after would lose them again.
+                if info.provider in ('codex', 'codex-api', 'muse'):
+                    # Cleared before it goes: a send refused gives them back.
                     self._clear_attachments(self._attachment_key(info))
                     getattr(self, '_codex_skills', {}).pop(info.key, None)
-                    self._send_codex_owned(record, message, attached=attached, typed=typed)
-                else:
-                    self._send_codex_owned(record, message)
+                if info.provider == 'muse' and attached:
+                    self._send_muse_with_attachments(info, message, attached)
+                    return
+                self._send_codex_owned(record, message, attached=attached, typed=typed)
             return
         if info is not None and info.provider != "claude" and not self._require_capability("send", info):
             return
@@ -8509,6 +9016,57 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._feedback("This chat is still loading. Steer again in a moment.")
         return True
 
+    def _steer_muse_owned(self, info):
+        """Steer for a Muse chat started here, from Muse's own state
+        (_muse_runtime). Muse refuses a steer for a turn that has ended
+        (expectedTurnId), so it never lands in the next one; refused or
+        unconfirmed, the text comes back to the reply box, never resent."""
+        if self._refuse_while_readying(info.key):
+            return  # it would go ahead of the message being readied (#701)
+        state = self._muse_runtime.get(info.cli_session_id, {}).get("state", "idle")
+        if state not in ("running", "waiting", "cancelling", "submitting"):
+            self.on_send()  # nothing running to steer (unknown: Send explains)
+            return
+        if state == "waiting":
+            self._feedback("Muse Code is waiting for you: answer it first with "
+                           f"{key_name(your_key('Ctrl+Shift+A'))}.")
+            return
+        if state != "running":
+            self._feedback("Muse Code can't take a message while its turn is starting or "
+                           "stopping. Send it once the turn has ended.")
+            return
+        message = self.reply_text.GetValue().strip()
+        # A steer takes text only: files stay for your next message, said so
+        # they aren't thought to have gone with it (#701).
+        files = len(self._attachments.get(self._attachment_key(info), []))
+        waiting = (f"{files} attachment{'s are' if files != 1 else ' is'} still waiting for "
+                   "your next message.") if files else ""
+        if not message:
+            self._feedback("Type a message first." + (
+                f" Files can't go into a running Muse Code turn: {waiting}" if files else ""))
+            return
+        record = self.store.get(info.cli_session_id, provider="muse")
+        if record is None:
+            self._feedback("That chat is no longer in The Chat Place's list.")
+            return
+        self.reply_text.SetValue("")
+        self._codex_drafts.pop(info.key, None)
+
+        def done(result, error):
+            if error:
+                self._restore_codex_text(info.key, (message,))
+                self._sound(sound_events.NOT_SENT, info.key)
+                reason = result or "Muse Code could not confirm your message."
+                self._feedback(f"{reason} Your message is back in the reply box.")
+            else:
+                self._sound(sound_events.STEERED, info.key)
+                self._feedback(announce.steered_text(record.title, message, self.speech.announce,
+                                                     self.speech.announce_own, accepted=True)
+                               + (f" Only your text went. {waiting}" if files else ""))
+                self._poll_muse_owned(record)
+            self._update_send_state()
+        self._codex_work(lambda: self.sessions.owned_action("steer", record, message), done)
+
     def _can_steer(self, info: Optional[SessionInfo]) -> bool:
         """Whether this chat's provider can take a message into a running turn
         (#238, #239)."""
@@ -8526,6 +9084,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         info = self._open
         if info is None or info.provider == AGENTS or not info.is_own:
             self.on_send()
+            return
+        if info.provider == "muse" and self._can_edit(info):
+            self._steer_muse_owned(info)
             return
         if info.provider in RUNTIME_PROVIDERS and self._can_edit(info):
             state = self._codex_states.get(info.key)
@@ -8748,7 +9309,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._agent_stop(info)
             return
         if info is not None and info.provider in RUNTIME_PROVIDERS and self._can_edit(info):
-            self._stop_codex_owned(info)
+            self._stop_codex_owned(info, yours=True)
             return
         if info is not None and info.provider != "claude" and not self._require_capability("send", info):
             return
@@ -8935,6 +9496,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         flt = self._current_filter()
         if self._session_search:
             return f'No sessions matching "{self._session_search}"'
+        if self._muse_only_filter():
+            # Why none are listed, not mistaking failed discovery for none (#701).
+            return self._muse_empty_view_message()
         what = sf.describe(flt, context)
         if not context.sessions or not what and not sf.left_out(context.sessions, flt):
             return "No sessions"
@@ -10047,12 +10611,24 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if isinstance(getattr(outcome, "hidden", None), list):
             outcome.hidden[:] = hidden   # the summary says only what was hidden
 
+    def _muse_git_settings_note(self, before) -> str:
+        """What Settings' Muse Code git option needs, said after saving. The
+        running Muse process keeps what it started with until the app restarts,
+        so a restart is asked for only when the choice now differs from that."""
+        started = getattr(self, "_muse_git_started", before.muse_git_openssl)
+        openssl = self.speech.muse_git_openssl
+        if openssl != before.muse_git_openssl and openssl != started:
+            return (" Restart The Chat Place for Muse Code chats' git to "
+                    + ("use OpenSSL." if openssl else "stop using OpenSSL."))
+        return ""
+
     def on_settings(self, _event=None, page=None, focus=None):
         """Tools, Settings. ``page`` opens it on that tab (``SETTINGS_PAGES``),
         for the visual probe, and ``focus`` on that setting (an attribute of
         the dialog's, such as "agent_auto"); the menu and Ctrl+Comma open it
         on Speech."""
-        previous_providers = (self.speech.includes_codex(), self.speech.copilot_enabled)
+        previous_providers = (self.speech.includes_codex(), self.speech.copilot_enabled,
+                              self.speech.muse_enabled)
         before = self.speech
         options = self._speech_options or default_options()
         dialog = SettingsDialog(self, self.speech, options,
@@ -10082,8 +10658,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                           wx.OK | wx.ICON_WARNING, self)
         self._feedback("Settings saved." + (
             " Restart The Chat Place to change which chats are listed."
-            if previous_providers != (self.speech.includes_codex(), self.speech.copilot_enabled)
-            else ""))
+            if previous_providers != (self.speech.includes_codex(), self.speech.copilot_enabled,
+                                      self.speech.muse_enabled)
+            else "") + self._muse_git_settings_note(before))
         self._express_settings_changed(before)  # Express on, off, or its count (#737)
         if (before.full_messages_in_list != self.speech.full_messages_in_list
                 and self._open is not None and self._chat_keys):
@@ -10358,6 +10935,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         keys = set(self._codex_send_pending)
         keys.update(key for key, state in self._codex_states.items()
                     if state.state == WORKING or state.outcome == 'inProgress' or state.requests)
+        # Muse Code's state is its monitor's, not in _codex_states (#701).
+        keys.update(getattr(self, "_running_muse_keys", set)())
         return keys
 
     def _online_seconds(self) -> float:
@@ -10670,6 +11249,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             if self._require_capability('send', info):
                 self._codex_commands(info)
             return
+        if (info is not None and info.provider == "muse" and not info.is_own
+                and not self._require_capability("send", info)):
+            return  # Muse Code's own chat: read-only here
+        if info is not None and info.provider == "muse" and info.is_own and self._can_edit(info):
+            self._muse_skills(info)
+            return
         if info is not None and info.provider in RUNTIME_PROVIDERS:
             self._feedback("The command and skill picker isn't available for "
                            f"{provider_name(info.provider)} chats yet.")
@@ -10734,7 +11319,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return ("Load one of The Chat Place's own sessions first: a prompt goes into "
                     "its reply box.")
         if self._open.provider != "claude" and not self._can_edit(self._open):
-            return f"This chat is read-only here. Reply in {self._open.provider.capitalize()}."
+            return f"This chat is read-only here. Reply in {provider_label(self._open.provider)}."
         if not self._open.is_own:
             return (f"This is {kind_name(self._open)}, which The Chat Place only reads. "
                     "Load one of The Chat Place's own sessions to use a prompt in its reply "
@@ -11030,6 +11615,200 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         before turning it on."""
         self._feedback("Checking Copilot CLI's sign-in.")
         self._check_copilot_sign_in()
+
+    def _muse_setup_busy(self):
+        return (getattr(self, "_muse_signin_busy", False)
+                or getattr(self, "_muse_login_operation", None) is not None)
+
+    def on_muse_sign_in(self):
+        """Check setup without starting a session or taking over another login."""
+        if self._gone() or self._closing or self._muse_setup_busy():
+            return
+        self._muse_signin_focus = wx.Window.FindFocus()
+        self._feedback("Checking Muse Code's sign-in.")
+        self._check_muse_sign_in()
+
+    def _check_muse_sign_in(self, report_only=False):
+        if self._gone() or self._closing or self._muse_setup_busy():
+            return
+        self._muse_signin_busy = True
+
+        def work():
+            try:
+                status = muse_signin.check()
+            except Exception:  # always return a safe, reviewable result
+                status = muse_signin.SignIn(False, problem="Muse Code's sign-in status could not be checked")
+            wx.CallAfter(self._on_muse_sign_in_result, status, report_only)
+        try:
+            self._pool.submit(work)
+        except RuntimeError:
+            self._muse_signin_busy = False
+
+    def _muse_modal(self, dialog):
+        """Return keyboard focus after the interactive device-code dialog."""
+        returning_to = (getattr(self, "_muse_signin_focus", None)
+                        or wx.Window.FindFocus())
+        try:
+            return self._modal(dialog)
+        finally:
+            self._restore_muse_focus(returning_to)
+
+    def _restore_muse_focus(self, returning_to=None):
+        returning_to = returning_to or getattr(self, "_muse_signin_focus", None)
+        try:
+            if returning_to and returning_to.IsShown() and returning_to.IsEnabled():
+                returning_to.SetFocus()
+        except RuntimeError:
+            pass
+        if getattr(self, "_muse_signin_focus", None) is returning_to:
+            self._muse_signin_focus = None
+
+    def _muse_notice(self, text, icon=wx.ICON_INFORMATION):
+        """Match the other providers' native OK notices and restore focus."""
+        try:
+            return wx.MessageBox(text, "Muse Code Sign-in", wx.OK | icon, self)
+        finally:
+            self._restore_muse_focus()
+
+    def _on_muse_sign_in_result(self, status, report_only=False):
+        if self._gone() or self._closing:
+            return
+        self._muse_signin_busy = False
+        text = muse_signin.describe(status)
+        if not (status.missing or status.unusable) and not self.speech.muse_enabled:
+            text += "\n\n" + _muse_preview_off()  # the next step, once it's here (#701)
+        if status.missing or status.unusable:
+            guidance = status.install_help or platform_paths.muse_install_help()
+            if guidance and guidance not in text:
+                text += "\n\n" + guidance
+            self._muse_notice(text, wx.ICON_WARNING)
+            return
+        if report_only or not status.known or not status.needs_login:
+            information = status.known and (status.signed_in is True or (
+                status.account_state == "loggedOut" and not status.credential_required))
+            self._muse_notice(text, wx.ICON_INFORMATION if information else wx.ICON_WARNING)
+            return
+        answer = wx.MessageBox(
+            f"{text}\n\nSign in now? The next dialog shows a browser address and device "
+            "code. Open Browser starts your browser; Cancel stops waiting. "
+            "The Chat Place checks the account again afterward.",
+            "Muse Code Sign-in", wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION, self)
+        if answer != wx.YES:
+            self._restore_muse_focus()
+            return
+        self._start_muse_device_login(status)
+
+    def _start_muse_device_login(self, status):
+        if self._gone() or self._closing or self._muse_setup_busy():
+            return
+        if not status.executable:
+            self._muse_notice("Muse Code is no longer available. Choose Tools, Sign In, "
+                              "Muse Code again to check it.", wx.ICON_WARNING)
+            return
+        # Retain the host before posting any callback: app shutdown can happen
+        # after the worker finishes but before the UI receives its prompt.
+        operation = {"cancel": threading.Event(), "flow": None, "dialog": None}
+        self._muse_login_operation = operation
+
+        def start():
+            flow = None
+            delivered = False
+            failed = False
+            try:
+                if operation["cancel"].is_set():
+                    return
+                flow = muse_signin.LoginFlow(status.executable)
+                operation["flow"] = flow
+                if operation["cancel"].is_set():
+                    return
+                prompt = flow.start()
+                if operation["cancel"].is_set():
+                    return
+                wx.CallAfter(self._on_muse_login_prompt, operation, prompt)
+                delivered = True
+            except Exception:
+                failed = True
+            finally:
+                if flow is not None and not delivered:
+                    flow.close()
+            if failed:
+                wx.CallAfter(self._on_muse_login_done, "failed", operation)
+        try:
+            self._pool.submit(start)
+        except RuntimeError:
+            operation["cancel"].set()
+            self._muse_login_operation = None
+
+    def _on_muse_login_prompt(self, operation, prompt):
+        if (self._gone() or self._closing
+                or getattr(self, "_muse_login_operation", None) is not operation
+                or operation["cancel"].is_set()):
+            threading.Thread(target=operation["flow"].close,
+                             name="muse-sign-in-close", daemon=True).start()
+            return
+        dialog = MuseLoginDialog(self, prompt.verification_url, prompt.user_code,
+                                lambda: self._open_muse_browser(prompt.verification_url, dialog))
+        operation["dialog"] = dialog
+
+        def wait_for_login():
+            outcome = "failed"
+            try:
+                outcome = operation["flow"].wait(cancel_event=operation["cancel"], timeout=600.)
+            except Exception:
+                pass
+            finally:
+                operation["flow"].close()
+            wx.CallAfter(self._on_muse_login_done, outcome, operation)
+
+        threading.Thread(target=wait_for_login, name="muse-sign-in-wait", daemon=True).start()
+        try:
+            self._muse_modal(dialog)
+        finally:
+            operation["dialog"] = None
+            operation["cancel"].set()
+            # The operation remains active until its worker has cancelled and
+            # closed the host. A second login must not race that cleanup.
+
+    def _cancel_muse_login(self):
+        operation = getattr(self, "_muse_login_operation", None)
+        if operation is not None:
+            operation["cancel"].set()
+            flow = operation["flow"]
+            if flow is not None:
+                threading.Thread(target=flow.close, name="muse-sign-in-close", daemon=True).start()
+
+    def _open_muse_browser(self, url, parent=None):
+        try:
+            platform_paths.open_url(url)
+        except OSError:
+            wx.MessageBox("Couldn't open your browser. Use the address shown in the Muse Code "
+                          "sign-in dialog.", "Muse Code Sign-in", wx.OK | wx.ICON_WARNING,
+                          parent if parent is not None else self)
+            return False
+        self._feedback("Muse Code's sign-in page opened in your browser.")
+        return True
+
+    def _on_muse_login_done(self, outcome, operation):
+        if (self._gone() or self._closing
+                or getattr(self, "_muse_login_operation", None) is not operation):
+            return
+        dialog = operation["dialog"]
+        try:
+            if dialog is not None and dialog.IsModal():
+                dialog.EndModal(wx.ID_OK)
+        except RuntimeError:
+            pass  # the user closed it before the worker delivered its result
+        self._muse_login_operation = None
+        messages = {
+            "granted": "Muse Code sign-in finished. Checking the account again.",
+            "denied": "Muse Code sign-in was declined.",
+            "cancelled": "Muse Code sign-in cancelled.",
+            "expired": "Muse Code's sign-in code expired. Choose Tools, Sign In, Muse Code to try again.",
+            "timeout": "Muse Code sign-in timed out. Choose Tools, Sign In, Muse Code to try again.",
+        }
+        self._feedback(messages.get(outcome, "Muse Code sign-in did not finish. Choose Tools, "
+                                            "Sign In, Muse Code to try again."))
+        wx.CallAfter(self._check_muse_sign_in, True)
 
     def _check_copilot_sign_in(self):
         if self._gone():
@@ -11765,6 +12544,18 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             if job.get("thread") is not None:
                 job["thread"].join(timeout=10)
         self._closing = True
+        self._cancel_muse_login()
+        for cancelled in self._muse_monitors.values():
+            cancelled.set()
+        self._muse_monitors.clear()
+        self._muse_turn_seen.clear()
+        self._muse_turn_ids.clear()
+        self._muse_answered.clear()
+        self._muse_announced.clear()
+        self._muse_compacting.clear()
+        monitor = getattr(self, "_muse_monitor_thread", None)
+        if monitor is not None:
+            monitor.close()  # its thread ends; nothing more is delivered
         runners = list(self._runners.values())
         for runner in runners:
             runner.cancel()
@@ -11780,6 +12571,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         speaker.window_announcer = None
         self._notifier.close()  # its icon would keep the app running
         self._pool.shutdown(wait=False, cancel_futures=True)
+        self._stop_image_work()
         self._close_session_tools()
         self._close_providers()
         self._forget_long_messages()  # no turn of this run will read them now (#625)

@@ -399,6 +399,19 @@ Since #939, Settings opens on the Chats tab in this picture. The dialog is 680 b
 
 **What looks off:** Nothing.
 
+## settings-muse: Settings, Chats tab, with Muse Code installed and its preview on (Windows)
+
+Not captured yet: no baseline, and no picture to describe from. Since #939 this
+surface opens Settings on the Chats tab, with Muse Code installed and its preview
+on for as long as it shows (#701). Expected there, between "Include GitHub Copilot
+CLI chats" (when shown) and the agent-conversation check box: "Include Muse Code
+chats (preview; restart required)", checked, with the Q of "required" underlined
+(Alt+Q); then "Use Git's OpenSSL connection in Muse Code chats (restart
+required)", checked, with the C of "connection" underlined (Alt+C). The Git check box shows only while the preview is on. The probe needs
+running on this surface in the test VM (light-100 and a High Contrast variant),
+and this description writing from the pictures. An earlier capture, of the
+single-page Settings before #939, no longer applies.
+
 ## settings-speech-problem: Settings after an announcement wasn't spoken
 
 Since #939, the Speech tab. The same 680 by 434 dialog, with a read-only box (490 by 44) under the Speaking rate row, lined up with the dropdowns, reading "Last announcement not spoken: JAWS is running but refused the text." "Windows notifications:" and its dropdown move down below it and end 12 pixels above the bottom of the page, so the page doesn't scroll (the single page scrolled here). The box is 2 pixels right of the dropdowns (154 against 152), as Windows draws a text box beside a dropdown. In High Contrast the box has a white (Aquatic) or dark (Desert) outline, with the theme's text colors. At 175% everything fits.

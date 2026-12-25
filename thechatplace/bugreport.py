@@ -317,6 +317,14 @@ def environment(speech, counts: Dict[str, Dict[str, int]],
     if api_key is None:
         api_key = claude_api_key_set()
     facts.append(("Claude API key", "set" if api_key else "not set"))
+    # Whether Muse Code's preview is on, so "preview off" reads apart from
+    # "not installed" (#464, #701).
+    facts.append(("Muse Code", "preview on" if speech.muse_enabled else "preview off"))
+    # Muse Code chats' git option (Windows only, where it does anything):
+    # it explains git failing in a chat.
+    if sys.platform == "win32":
+        facts.append(("Git's OpenSSL in Muse Code chats",
+                      "on" if speech.muse_git_openssl else "off"))
     facts += [
         ("Announcements", f"{speech.announce}, speech engine {speech.engine}"),
         # Which categories the filter narrows, never what's in them: a

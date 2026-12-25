@@ -19,9 +19,12 @@ by a build before this is moved out on load, as the mixed format is.
 """
 from __future__ import annotations
 
+import functools
 import json
 import os
+import threading
 import time
+import uuid
 from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -165,10 +168,10 @@ _FIELDS = {f.name for f in fields(OwnSession)}
 _TYPES = {f.name: f.type for f in fields(OwnSession)}
 _DEFAULTS = {f.name: f.default for f in fields(OwnSession)}
 #: Every provider a record may name.
-PROVIDERS = ("claude", "codex", "copilot", "codex-api")
+PROVIDERS = ("claude", "codex", "copilot", "codex-api", "muse")
 #: Providers kept in a companion file of their own, never in
 #: provider-sessions.json (see the module docstring).
-SEPARATE_PROVIDERS = ("copilot", "codex-api")
+SEPARATE_PROVIDERS = ("copilot", "codex-api", "muse")
 #: The name Claude's API-credit chats' own file goes by (#663), in the
 #: place a separate provider's would.
 API_CHATS = "claude-api"
@@ -204,6 +207,54 @@ def _valid_codex_extra(name: str, value) -> bool:
     return (isinstance(value, list) and len(value) <= 100
             and len(set(map(str, value))) == len(value)
             and all(is_safe_server_name(n) and n.strip() for n in value))
+
+
+def _valid_muse_options(options: dict) -> bool:
+    """Keep only bounded command recovery state, never a prompt or policy grant."""
+    if not options:
+        return True
+    if not set(options) <= {"muse_command", "muse_profile"}:
+        return False
+    # The permission profile chosen with Change Permission Mode: one of Muse
+    # Code's four, passed when the chat is reopened and checked before sends.
+    if "muse_profile" in options and options["muse_profile"] not in {
+            ":read-only", ":ask-me", ":auto-review", ":unrestricted"}:
+        return False
+    if "muse_command" not in options:
+        return True
+    command = options["muse_command"]
+    if not isinstance(command, dict) or not (
+            {"command_id", "turn_id", "state"} <= set(command)
+            <= {"command_id", "turn_id", "state", "terminal", "steers"}):
+        return False
+    # Steers sent into the turn: Muse makes each its own turn (id = its
+    # commandId), so the turn's end may be a steer's. Bounded UUIDv7 ids only.
+    if "steers" in command:
+        steers = command["steers"]
+        if not isinstance(steers, list) or len(steers) > 16:
+            return False
+        for steer in steers:
+            try:
+                parsed = uuid.UUID(steer)
+            except (ValueError, TypeError, AttributeError):
+                return False
+            if parsed.version != 7 or str(parsed) != steer:
+                return False
+    # How native Muse ended a finished turn, so Stop isn't said as finished.
+    if "terminal" in command and (command["state"] != "completed"
+                                  or command["terminal"] not in {"completed", "cancelled", "failed"}):
+        return False
+    try:
+        ident = uuid.UUID(command["command_id"])
+        if ident.version != 7 or str(ident) != command["command_id"]:
+            return False
+    except (ValueError, TypeError, AttributeError):
+        return False
+    turn = command["turn_id"]
+    return (isinstance(turn, str) and len(turn) <= 128 and not any(ord(c) < 32 for c in turn)
+            and isinstance(command["state"], str)
+            and command["state"] in {"submitting", "running", "waiting", "cancelling",
+                                      "unknown", "completed", "rejected"})
 
 
 def _stored_record(session: "OwnSession") -> dict:
@@ -255,6 +306,11 @@ def _session_from_dict(item: dict) -> Optional[OwnSession]:
             options = item[name]
             if not isinstance(options, dict):
                 return None
+            if provider == "muse":
+                if not _valid_muse_options(options):
+                    return None
+                values[name] = json.loads(json.dumps(options))
+                continue
             # Separate backend settings; never interpret Codex policy names as
             # Claude permission modes. Runtime model support needs validation.
             allowed = {"model", "effort", "sandbox", "approval_policy", "workspace_root", "approvals_reviewer"}
@@ -373,8 +429,24 @@ def _session_from_dict(item: dict) -> Optional[OwnSession]:
     return OwnSession(**values)
 
 
+def _one_at_a_time(method):
+    """A change to the store, or a save, with no other under way: Muse Code
+    saves a turn's state from worker and monitor threads (#701), and a save
+    writes every provider's file, so two at once could write an older list
+    over a newer one."""
+    @functools.wraps(method)
+    def run(self, *args, **kwargs):
+        with self._changing:
+            return method(self, *args, **kwargs)
+    return run
+
+
 class OwnSessionStore:
     def __init__(self, path: Optional[Path] = None) -> None:
+        #: Held by each change and save (_one_at_a_time). Reading (``all``,
+        #: ``get``, ``contains``) never takes it: the window lists chats on
+        #: its own thread, which mustn't wait for a slow disk.
+        self._changing = threading.RLock()
         self.path = Path(path) if path else platform_paths.app_data_dir() / "sessions.json"
         self._files = PartitionedFile(self.path)
         #: provider -> its own companion file (SEPARATE_PROVIDERS).
@@ -392,6 +464,7 @@ class OwnSessionStore:
 
     # -- persistence ----------------------------------------------------------
 
+    @_one_at_a_time
     def load(self) -> None:
         self._sessions = {}
         self._extras = {}
@@ -585,6 +658,7 @@ class OwnSessionStore:
                 records.append(item)
         return {"version": 1, "sessions": records}
 
+    @_one_at_a_time
     def save(self, *, force_legacy: bool = False) -> None:
         if self._save_blocked:
             raise OSError(f"Changes cannot be saved: {self.load_error}")
@@ -626,7 +700,8 @@ class OwnSessionStore:
 
     def all(self, provider: Optional[str] = "claude") -> List[OwnSession]:
         """Legacy callers see only Claude; None explicitly requests all agents."""
-        return [s for s in self._sessions.values()
+        # Copied first, in one step: another thread may add a chat meanwhile.
+        return [s for s in list(self._sessions.values())
                 if provider is None or s.provider == provider]
 
     def get(self, cli_session_id: str, provider: str = "claude") -> Optional[OwnSession]:
@@ -635,6 +710,7 @@ class OwnSessionStore:
     def contains(self, cli_session_id: str, provider: str = "claude") -> bool:
         return (provider, cli_session_id) in self._sessions
 
+    @_one_at_a_time
     def add(self, session: OwnSession) -> None:
         if not platform_paths.is_safe_id(session.cli_session_id):
             raise ValueError("Not a valid session id.")
@@ -647,6 +723,7 @@ class OwnSessionStore:
         self._sessions[session.identity] = session
         self.save()
 
+    @_one_at_a_time
     def rename_id(self, old_id: str, new_id: str, provider: str = "claude") -> None:
         """Claude reported a different session id than the one we asked for."""
         if not platform_paths.is_safe_id(new_id):
@@ -664,6 +741,7 @@ class OwnSessionStore:
             self._extras[session.identity] = extras
         self.save()
 
+    @_one_at_a_time
     def update(self, cli_session_id: str, *, provider: str = "claude", **changes) -> None:
         session = self.get(cli_session_id, provider)
         if session is None:
@@ -683,6 +761,7 @@ class OwnSessionStore:
             setattr(session, name, value)
         self.save()
 
+    @_one_at_a_time
     def add_reply_cost(self, cli_session_id: str, key: str, line: str,
                        provider: str = "claude") -> bool:
         """Keep what a reply in a chat on API credits cost (#692), as its
@@ -698,6 +777,7 @@ class OwnSessionStore:
         self.update(cli_session_id, provider=provider, reply_costs=costs)
         return True
 
+    @_one_at_a_time
     def add_reply_note(self, cli_session_id: str, key: str, line: str) -> bool:
         """Keep the line saying which of Claude's waits won't run (#749)
         with the reply it follows, and save. False when there's no such
@@ -712,8 +792,10 @@ class OwnSessionStore:
         self.update(cli_session_id, provider="claude", reply_notes=notes)
         return True
 
-    def remove(self, cli_session_id: str, provider: str = "claude") -> None:
-        """Remove a session (Session, Delete Session Permanently) (its transcript is left alone)."""
+    @_one_at_a_time
+    def _remove_entry(self, cli_session_id: str, provider: str) -> None:
+        """The entry itself, put back if that can't be saved. The rest of
+        ``remove`` has files and a lock of its own, so it isn't held here."""
         session = self._sessions.pop((provider, cli_session_id), None)
         extras = self._extras.pop((provider, cli_session_id), None)
         if session is not None:
@@ -724,6 +806,10 @@ class OwnSessionStore:
                 if extras:
                     self._extras[session.identity] = extras
                 raise
+
+    def remove(self, cli_session_id: str, provider: str = "claude") -> None:
+        """Remove a session (Session, Delete Session Permanently) (its transcript is left alone)."""
+        self._remove_entry(cli_session_id, provider)
         if provider in ('codex', 'codex-api'):
             # What The Chat Place saved for the chat goes with its entry: its
             # task list, its Allow for This Chat rules and its automatic
