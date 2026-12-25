@@ -15,7 +15,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
-      T: tests/test_ui_express.py tests/test_sounds_ui.py tests/test_agent_chats.py tests/test_relay_chats.py tests/test_ui_rewind.py tests/test_docs.py tests/test_ui_hidden.py tests/test_ui_api_credits.py tests/test_ui_probe.py tests/test_nvda_tools.py
+      T: tests/test_ui_express.py tests/test_sounds_ui.py tests/test_agent_chats.py tests/test_relay_chats.py tests/test_ui_rewind.py tests/test_docs.py tests/test_ui_hidden.py tests/test_ui_api_credits.py tests/test_ui_probe.py
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0

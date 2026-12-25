@@ -1356,6 +1356,14 @@ def serve(root: Path) -> int:
     from thechatplace.ui import sounds_dialog
     sounds_dialog._default_gallery = ui_probe.probe_gallery
     from thechatplace.ui import sound_gallery_dialog
+    import wx, itertools
+    turn = itertools.count()
+    def _run(self, work, done):
+        # The window busy until the schemes are in, as on a slow PC.
+        self._generation += 1
+        wx.MilliSleep((next(turn) % 8) * 40)
+        done(work(), None)
+    sound_gallery_dialog.SoundGalleryDialog._run = _run
     if os.environ.get("GALLERY_WAIT") == "old":
         sound_gallery_dialog.SoundGalleryDialog.WAIT_ON_RELOAD = False
     frame = ui_probe.build_frame(env)
