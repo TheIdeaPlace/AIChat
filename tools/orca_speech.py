@@ -410,6 +410,8 @@ STEPS = [
          orca=False, doubles_ok="#938"),
     Step("Filter, Remote Control", ["Tab"], expect=["Remote Control", "On Remote Control"],
          orca=False, doubles_ok="#938"),
+    Step("Filter, Favorites", ["Tab"], expect=["Favorites", "Favorites check box"],
+         orca=False, doubles_ok="#938"),
     Step("Filter, Group", ["Tab"], expect=["Group", "Ungrouped"], orca=False, doubles_ok="#938"),
     Step("Filter, Show", ["Tab"], expect=["Show", "Current chats"], orca=False, doubles_ok="#938"),
     Step("Filter, Count", ["Tab"], expect=["Count", "Shows 4 of 4 chats"], orca=False),

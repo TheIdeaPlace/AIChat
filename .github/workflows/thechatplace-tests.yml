@@ -163,9 +163,9 @@ jobs:
           New-ItemProperty -Force $key -Name DumpFolder -PropertyType ExpandString -Value "$env:GITHUB_WORKSPACE\nvda-logs\dumps" | Out-Null
           New-ItemProperty -Force $key -Name DumpType -PropertyType DWord -Value 1 | Out-Null
       - name: What NVDA says
-        # Three passes take about 31 minutes; the step stops a hung run well
+        # Three passes take about 43 minutes; the step stops a hung run well
         # before the job's hour, so the self-test and the artifact still run.
-        timeout-minutes: 48
+        timeout-minutes: 52
         shell: pwsh
         run: python tools/nvda_speech.py check --repeat 3 --json nvda-speech.json --keep nvda-logs
       - name: The check fails on a mismatch

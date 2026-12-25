@@ -55,6 +55,10 @@ def test_the_one_marked_last_is_first(store):
     store.add(replace(message_favorite(chat(), [one, two], two), added_ms=1))
     store.add(replace(message_favorite(chat(), [one, two], one), added_ms=2))
     assert [m.text for m in store.messages()] == ["one", "two"]
+    # In the same millisecond too.
+    three = message("three", "3")
+    store.add(replace(message_favorite(chat(), [three], three), added_ms=2))
+    assert [m.text for m in store.messages()] == ["three", "one", "two"]
 
 
 @pytest.mark.parametrize("text", [

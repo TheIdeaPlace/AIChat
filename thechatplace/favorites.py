@@ -244,7 +244,7 @@ class FavoritesStore:
 
     def messages(self) -> List[FavoriteMessage]:
         """Every favorite message, the one marked last first."""
-        return sorted(self._messages, key=lambda m: -m.added_ms)
+        return sorted(reversed(self._messages), key=lambda m: -m.added_ms)
 
     def in_chat(self, info: SessionInfo) -> List[FavoriteMessage]:
         """The favorite messages of the chat ``info``."""
