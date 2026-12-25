@@ -25,6 +25,7 @@ from thechatplace.own_store import OwnSession, OwnSessionStore  # noqa: E402
 from thechatplace.providers import copilot_runtime  # noqa: E402
 from thechatplace.scheduled_waits import Wait  # noqa: E402
 from thechatplace.sessions import IDLE, NEEDS_YOU  # noqa: E402
+from thechatplace.ui.dialogs import CHOICE_DIALOG  # noqa: E402
 
 from records import (assistant_block, lines, text_block, tool_result, tool_use_block,  # noqa: E402
                      user_text)
@@ -9394,7 +9395,7 @@ def test_remote_controls_row_is_written_before_its_dialog_closes(frame, env, mon
     env["feedback"].clear()
 
     def choose():
-        dialog = next(w for w in wx.GetTopLevelWindows() if isinstance(w, wx.SingleChoiceDialog))
+        dialog = next(w for w in wx.GetTopLevelWindows() if isinstance(w, CHOICE_DIALOG))
         box = next(c for c in dialog.GetChildren() if isinstance(c, wx.ListBox))
         box.SetSelection(1)
         if how == "OK":
@@ -22549,7 +22550,7 @@ def test_codex_model_list_opens_after_the_which_agent_question(frame, env, monke
             return wx.ID_OK
         return wx.ID_CANCEL
 
-    monkeypatch.setattr(wx.SingleChoiceDialog, "ShowModal", modal)
+    monkeypatch.setattr(CHOICE_DIALOG, "ShowModal", modal)
     frame.on_change_model()
     assert pump(lambda: len(shown) == 2), env["feedback"][-3:]
     assert shown == ["Change Model: Fix 247", "Change Model"]
@@ -22658,7 +22659,7 @@ def test_members_native_dialog_selects_whole_conversation(frame, env, monkeypatc
         seen.append((dialog.GetSelection(), box.GetSelection(), box.GetString(box.GetSelection())))
         return wx.ID_OK
 
-    monkeypatch.setattr(wx.SingleChoiceDialog, "ShowModal", modal)
+    monkeypatch.setattr(CHOICE_DIALOG, "ShowModal", modal)
     frame.on_agent_members()
     assert seen == [(0, 0, "The whole conversation: Fix 247")]
     assert pump(lambda: frame._chat_loaded and frame._open.key == conversation.key)

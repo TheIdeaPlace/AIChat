@@ -1817,8 +1817,8 @@ def d_codex_mode(frame, env, plan=False):
     dialog = single_choice_dialog(frame, codex_permission_prompt(frame, title, folder, access),
         'Change Permission Mode', [label + (' (now)' if value == now else '')
                                    + (' (file access now)' if plan and value == grant else '')
-                                   for value, label in choices])
-    dialog.SetSelection([value for value, _label in choices].index(now))
+                                   for value, label in choices],
+        selection=[value for value, _label in choices].index(now))
     return lambda: frame._modal(dialog)
 
 
@@ -1839,8 +1839,8 @@ def d_copilot_change_mode(frame, env):
     labels = [f"{label} (now)" if value == COPILOT_AUTO else label
               for value, label in offered]
     dialog = single_choice_dialog(frame, f"Mode for {title}:",
-                                  "Change Permission Mode", labels)
-    dialog.SetSelection(len(labels) - 1)
+                                  "Change Permission Mode", labels,
+                                  selection=len(labels) - 1)
     return lambda: frame._modal(dialog)
 
 
@@ -2615,7 +2615,6 @@ def d_stop_background_task(frame, env):
     dialog = single_choice_dialog(frame, "Background work in Visual probe. Stop which?",
                                   "Stop Background Task",
                                   [live_turn.background_choice(e, 190.0) for e in entries])
-    dialog.SetSelection(0)
     return lambda: frame._modal(dialog)
 
 

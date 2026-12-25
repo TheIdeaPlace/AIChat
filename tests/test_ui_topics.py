@@ -15,6 +15,7 @@ from thechatplace.own_store import OwnSession  # noqa: E402
 from thechatplace.sessions import KEPT  # noqa: E402
 from thechatplace.transcript import TOPIC, USER  # noqa: E402
 from thechatplace.ui import rewind_chats  # noqa: E402
+from thechatplace.ui.dialogs import CHOICE_DIALOG  # noqa: E402
 
 SAID = "New topic. Earlier messages stay here for you and aren't sent to Claude."
 
@@ -151,7 +152,7 @@ def test_go_to_topic_lists_them_on_the_one_youre_in(frame, env, monkeypatch):
         seen["at"] = dialog.GetSelection()
         dialog.SetSelection(0)
         return wx.ID_OK
-    monkeypatch.setattr(wx.SingleChoiceDialog, "ShowModal", answer)
+    monkeypatch.setattr(CHOICE_DIALOG, "ShowModal", answer)
     frame.chat_list.SetSelection(5)
     frame.on_go_to_topic()
     assert seen["at"] == 1

@@ -192,9 +192,9 @@ class TopicChats:
             return
         returning_to = wx.Window.FindFocus()
         dialog = single_choice_dialog(self, "Topics:", "Go to Topic",
-                                      [self._message_rows.short_line(m) for _row, m in rows])
+                                      [self._message_rows.short_line(m) for _row, m in rows],
+                                      selection=self._topic_here(rows))
         try:
-            dialog.SetSelection(self._topic_here(rows))
             chosen = dialog.GetSelection() if dialog.ShowModal() == wx.ID_OK else None
         finally:
             dialog.Destroy()
