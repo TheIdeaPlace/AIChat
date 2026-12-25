@@ -1798,7 +1798,8 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
 - **Usage and Context** (Ctrl+Shift+U, Tools menu) opens a list to read with the arrow keys: first
   how full the loaded session's context is ("Quiet one: Context 62% full: 124,000 of 200,000
   tokens"), then how much of a Claude or Codex chat's input came from the cache, then each of
-  your plan's usage limits on a line of its own. When something isn't known
+  your plan's usage limits on a line of its own. In Express it's for the chat you're on, and so
+  are Turn Status, Answer and Stop. When something isn't known
   yet, the line says so. Copy (Alt+C), or Ctrl+C in the list, copies the selected line, and Copy
   All (Alt+A) copies every line; Escape or Close (Alt+L) closes it. The context comes from the token counts of Claude's latest
   reply (the percentage only once the window's size is known: Claude Code reports it for a model

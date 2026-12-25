@@ -44,6 +44,13 @@ class Window(CodexChats, CodexExtras, RelayChats):
     what was sent and said. CodexExtras for the reply box's handling of
     Codex chat controls and skills (#742)."""
 
+    # MainFrame's, away from Express.
+    def _command_chat(self):
+        return self._open
+
+    def _open_first(self, what, otherwise):
+        return otherwise
+
     def __init__(self):
         self.builder = _own('claude-1', 'Builder', 'claude')
         self.reviewer = _own('codex-1', 'Reviewer', 'codex')

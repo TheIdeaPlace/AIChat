@@ -16,12 +16,15 @@ from .dialogs import RelayDialog
 
 class RelayChats:
     def on_send_reply_to(self):
-        info = self._open
+        info = self._command_chat()
         if info is not None and info.provider == "agents":
             self.on_agent_hand_off()  # an agent conversation's hand-off (#248)
             return
+        info = self._open
         if info is None:
-            self._feedback("Load a chat first, then send one of its replies to another chat.")
+            self._feedback(self._open_first(
+                "to send one of its replies to another chat",
+                "Load a chat first, then send one of its replies to another chat."))
             return
         if not self._chat_loaded:
             self._feedback(f"{info.title} is still loading.")
