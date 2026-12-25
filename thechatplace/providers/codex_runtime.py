@@ -7,7 +7,7 @@ from .codex_connection import ManagedCodexConnection
 from .codex_execution import CodexExecutionConnection, CodexTurnExecutor
 from .codex_owned import CodexOwnedThreads
 from .codex_policy import CodexPolicy
-from .codex_rpc import (CodexMessageTooLong, MAX_MESSAGE_CHARS, CodexRpcError, CodexTurnRejected, CodexConnectionFailure, CodexApprovalNotSent,
+from .codex_rpc import (CodexMessageTooLong, MAX_MESSAGE_CHARS, CodexNotSent, CodexRpcError, CodexTurnRejected, CodexConnectionFailure, CodexApprovalNotSent,
                         CodexRememberedApprovalError, CodexSteerRefused, CodexRuntimeProblem, STOP_TO_RECONNECT)
 from .codex_permissions import CodexPermissionStore, CodexReviewStore, candidate, matches
 from .codex_tokens import CodexTokenUsage
@@ -775,7 +775,7 @@ class CodexChatRuntime:
 
     def _context(self, record, *, allow_problem=False, allow_reopening=False):
         if not isinstance(record, OwnSession) or record.provider != self.provider_id or record.started is not True:
-            raise CodexRpcError('Only owned Codex chats can send')
+            raise CodexNotSent('Only Codex chats started here can do this.')
         with self._lock:
             proof, executor = self._proofs.get(record.cli_session_id), self._executor
             reopening = record.cli_session_id in self._reopening
@@ -784,7 +784,8 @@ class CodexChatRuntime:
             raise CodexRuntimeProblem(problem)
         if (record.provider != self.provider_id or proof is None or executor is None
                 or (reopening and not allow_reopening) or not proof.connection.owns_runtime(proof)):
-            raise CodexRpcError('Reopen this Codex chat before sending')
+            # Said for Stop and answers too, not only a send (#701).
+            raise CodexNotSent('Reopen this Codex chat first.')
         return proof, executor
 
     def selected_apps(self, native_id):
@@ -849,15 +850,19 @@ class CodexChatRuntime:
         proof, executor = self._context(record)
         native_id = proof.native_id
         with self._lock:
+            # _context's checks again, now under the lock: still refusals
+            # before anything is written, so the window gives back what was
+            # attached (#701).
             if self._stop.is_set():
-                raise CodexRpcError('Codex chats are closing')
+                raise CodexNotSent('Codex chats are closing, so nothing was sent.')
             if self._problems.get(native_id):
-                raise CodexRpcError(self._problems[native_id])
+                raise CodexRuntimeProblem(self._problems[native_id])
             if native_id in self._stopping:
-                raise CodexRpcError('This Codex turn is still stopping')
+                raise CodexNotSent('This Codex turn is still stopping, so nothing was sent. '
+                                   'Send it again in a moment.')
             if (native_id in self._reopening or self._proofs.get(native_id) is not proof
                     or self._executor is not executor):
-                raise CodexRpcError('Reopen this Codex chat before sending')
+                raise CodexNotSent('Reopen this Codex chat before sending. Nothing was sent.')
             active = executor.snapshot(proof).status == 'inProgress' or native_id in self._sending
             if active:
                 queue = self._queues.setdefault(native_id, [])
@@ -941,9 +946,11 @@ class CodexChatRuntime:
                 stopping = native_id in self._stopping
             if stopping:
                 executor.interrupt(proof)
-        except (CodexTurnRejected, CodexMessageTooLong) as error:
+        except (CodexTurnRejected, CodexMessageTooLong, CodexNotSent) as error:
             # No prompt was sent, so a fresh verified retry is safe. Do not
             # latch an uncertain-turn problem or make this chat unrecoverable.
+            # CodexNotSent too: refused before the request was written (the
+            # connection not ready), so the window gives back what was attached.
             rejected = True
             rejection_reason = str(error)
             raise
@@ -992,8 +999,11 @@ class CodexChatRuntime:
                 del self._pending_dispatch[native_id]
             try:
                 self._start(proof, executor, text, automatic=True)
-            except CodexTurnRejected:
-                pass  # _start recovered this prompt plus its remaining queue FIFO
+            except (CodexTurnRejected, CodexMessageTooLong, CodexNotSent):
+                # _start recovered this prompt plus its remaining queue FIFO
+                # for every refusal it treats as one; giving it back here too
+                # returned it twice.
+                pass
             except Exception:
                 # An automatic queued dispatch has no send-result UI callback
                 # to recover its text. Return it for deliberate reconciliation,
@@ -1065,8 +1075,10 @@ class CodexChatRuntime:
             turn_id = executor.steer(proof, text)
             accepted = True
             return turn_id
-        except (CodexSteerRefused, CodexTurnRejected) as error:
-            refused = error  # nothing was taken: safe to keep it queued
+        except (CodexSteerRefused, CodexTurnRejected, CodexNotSent) as error:
+            # Nothing was taken (CodexNotSent: refused before turn/steer was
+            # written, such as signing in again failing): safe to keep it queued.
+            refused = error
             raise
         except CodexConnectionFailure as error:
             with self._lock:

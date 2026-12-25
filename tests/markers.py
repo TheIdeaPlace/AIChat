@@ -37,3 +37,17 @@ atk = pytest.mark.skipif(not sys.platform.startswith("linux"),
 
 #: NTFS junctions, which only Windows makes and which a delete must never follow.
 windows_junctions = pytest.mark.skipif(sys.platform != "win32", reason="junctions are Windows-only")
+
+#: Windows' dialog manager: the default button's style
+#: (platform_paths.has_default_button_look).
+windows_dialogs = pytest.mark.skipif(sys.platform != "win32",
+                                     reason="Windows' dialog manager is Windows-only")
+
+#: The real Windows clipboard, where wx takes back what it copied as the app
+#: exits unless it was flushed (ui/clipboard.py).
+windows_clipboard = pytest.mark.skipif(sys.platform != "win32",
+                                       reason="OLE's clipboard flush is Windows-only")
+
+#: GTK's clipboard, whose flush waits on the desktop's clipboard manager.
+gtk_clipboard = pytest.mark.skipif(not sys.platform.startswith("linux"),
+                                   reason="GTK's clipboard flush is Linux-only")

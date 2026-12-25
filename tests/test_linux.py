@@ -321,6 +321,9 @@ def test_a_rows_description_is_the_rest_of_its_message():
                 "Claude: The plan has three steps and more") == "and more"
     assert rest("Claude: Let me think…", "Claude: Let me think… Now, step one") == "Now, step one"
     assert rest("You: hello", "You: hello") == ""
+    # Nor the punctuation after the last word, when the row is the whole message (#799).
+    for said in ("Claude: Done ✅.", 'Claude: He said "yes".', "Tool: Bash: ls *"):
+        assert rest(said, said) == "" and rest(said, said + " ") == ""
     assert rest("Tool: x", "Claude: other") == "Claude: other"  # no match: all of it
     assert rest("Loading messages…", "") == ""
 
@@ -333,6 +336,8 @@ def test_off_linux_nothing_is_touched():
     assert gtk_a11y.announce(object(), "x") is False
     assert gtk_a11y.forget_labels(object()) == 0
     assert gtk_a11y.focus_web_view(object()) is False
+    assert gtk_a11y.focus_inside(object()) is False
+    assert gtk_a11y.label_target_is_inner(object(), object()) is None
 
 
 # -- ATK itself (Linux) --------------------------------------------------------------------
@@ -371,6 +376,87 @@ def test_a_list_is_named_where_orca_lands(app):
         text = wx.TextCtrl(frame, style=wx.TE_MULTILINE)
         set_accessible_name(text, "Your message")
         assert gtk_a11y.get_label(text) == "Your message"
+    finally:
+        frame.Destroy()
+
+
+@atk
+def test_a_lists_access_key_goes_to_the_list_not_its_scroll_pane(app):
+    """wxGTK points a label's access key at the control after it, at idle
+    and again each time the tab order changes, and for a list box that was
+    the scrolled window around it: Alt+M landed on "scroll pane" (#786).
+    Named through set_accessible_name, the scrolled window can't take focus,
+    so wxGTK itself points the key at the list inside, every time. The
+    multi-line box is a guard: wxGTK already gets it right."""
+    import wx
+    from thechatplace.ui.a11y import set_accessible_name
+
+    def idle():
+        # A yield runs wx's idle processing (wxEventLoopBase::YieldFor calls
+        # ProcessIdle), so each window's OnInternalIdle and RealizeTabOrder.
+        for _ in range(5):
+            wx.GetApp().ProcessPendingEvents()
+            wx.WakeUpIdle()
+            wx.YieldIfNeeded()
+
+    frame = wx.Frame(None)
+    try:
+        panel = wx.Panel(frame)
+        plain_label = wx.StaticText(panel, label="&Plain:")
+        plain = wx.ListBox(panel, choices=["One"])
+        label = wx.StaticText(panel, label="&Messages:",
+                              style=wx.ST_ELLIPSIZE_END | wx.ST_NO_AUTORESIZE)
+        listbox = wx.ListBox(panel, choices=["One", "Two"])
+        box_label = wx.StaticText(panel, label="&Your message:")
+        box = wx.TextCtrl(panel, style=wx.TE_MULTILINE)
+        button = wx.Button(panel, label="Send")
+        set_accessible_name(listbox, "Messages")
+        set_accessible_name(box, "Your message")
+        frame.Show()
+        idle()
+        # wxGTK's own choice, for a list not named through the helper: the
+        # scroll pane. This is what the fix is against.
+        assert gtk_a11y.label_target_is_inner(plain_label, plain) is False
+        assert gtk_a11y.label_target_is_inner(label, listbox) is True
+        assert gtk_a11y.label_target_is_inner(box_label, box) is True
+        # A control enabled again makes wxGTK point every label again.
+        button.Disable()
+        idle()
+        button.Enable()
+        idle()
+        assert gtk_a11y.label_target_is_inner(label, listbox) is True
+        assert gtk_a11y.label_target_is_inner(box_label, box) is True
+        # A label set again (a chat's name in it) keeps where its key goes.
+        label.SetLabel("&Messages in Visual probe:")
+        idle()
+        assert gtk_a11y.label_target_is_inner(label, listbox) is True
+    finally:
+        frame.Destroy()
+
+
+@atk
+def test_gtks_cursor_goes_to_the_selected_row(app):
+    """wx's SetSelection leaves GTK's cursor behind, so the arrow keys went on
+    from another row (#830)."""
+    import wx
+    frame = wx.Frame(None)
+    try:
+        listbox = wx.ListBox(frame, choices=["One", "Two", "Three"])
+        chosen = []
+        listbox.Bind(wx.EVT_LISTBOX, lambda e: chosen.append(e.GetSelection()))
+        frame.Show()
+        listbox.SetSelection(0)
+        gtk_a11y.set_list_cursor(listbox, 0)
+        assert gtk_a11y.list_cursor(listbox) == 0
+        # One event came by here on CI, for row 0, as the first cursor was made;
+        # moving it to the selected row, which is what Alt+L does, sends none.
+        chosen.clear()
+        listbox.SetSelection(2)
+        assert gtk_a11y.list_cursor(listbox) == 0, "what this is against"
+        assert gtk_a11y.set_list_cursor(listbox, 2)
+        assert (listbox.GetSelection(), gtk_a11y.list_cursor(listbox)) == (2, 2)
+        assert not gtk_a11y.set_list_cursor(listbox, 2)  # there already
+        assert chosen == []
     finally:
         frame.Destroy()
 
@@ -528,3 +614,38 @@ def test_alt_puts_the_keyboard_in_the_menu_bar_as_f10_does(app):
         gtk.gtk_menu_shell_deactivate(shell)
     finally:
         frame.Destroy()
+
+
+@atk
+def test_no_event_being_handled_is_no_activation():
+    """The real call (#824): nothing is being pressed here. Real keys are in
+    tools/orca_speech.py's Express steps."""
+    pytest.importorskip("wx")
+    from thechatplace.ui import gtk_a11y
+    assert gtk_a11y.activated_by() is None
+
+
+@atk
+def test_settings_check_boxes_after_a_group_keep_their_own_label(app):
+    """wxGTK makes a group box's or radio box's label the label of the
+    control after it, and Orca read that instead of the control's name:
+    "Reading messages check box" for Open full messages as a formatted page,
+    and "Announcements, Announce when..." (#939). Settings takes them away
+    at idle; none is left once it has shown."""
+    import wx
+    from thechatplace.ui.dialogs import SettingsDialog
+    owner = wx.Frame(None)
+    dialog = SettingsDialog(owner, speech.SpeechSettings(), speech.default_options(),
+                            clear_recent=lambda: None)
+    try:
+        dialog.Show()
+        for _ in range(25):
+            wx.GetApp().ProcessPendingEvents()
+            wx.WakeUpIdle()
+            wx.YieldIfNeeded()
+        assert gtk_a11y.forget_labels(dialog.formatted) == 0
+        assert gtk_a11y.forget_labels(dialog.all_sessions) == 0
+    finally:
+        dialog.Destroy()
+        owner.Destroy()
+

@@ -13,15 +13,15 @@ from types import SimpleNamespace
 import wx
 
 from ..providers.codex_requests import QUESTIONS, ELICITATION
-from ..providers.codex_rpc import MAX_MESSAGE_CHARS, CodexMessageTooLong, CodexRpcError, CodexSteerRefused, CodexTurnRejected
+from ..providers.codex_rpc import MAX_MESSAGE_CHARS, CodexMessageTooLong, CodexNotSent, CodexRpcError, CodexSteerRefused, CodexTurnRejected
 from ..providers.codex_runtime import STOP_TO_RECHECK, CodexThreadGone
-from ..sessions import IDLE, WORKING, STATUS_UNAVAILABLE, home_app
+from ..sessions import IDLE, STOPPED_DETAIL, WORKING, STATUS_UNAVAILABLE, home_app
 from ..agents import provider_name
 from .. import announce, sound_events
 from ..claude_cli import describe_elapsed
 from .. import codex_long_messages, reply_costs
 from ..codex_diagnostics import record_failure, safe_reason
-from ..ui_text import key_name, with_stop_key, your_key
+from ..ui_text import answer_words, cut_line, key_name, with_stop_key, your_key
 from .dialogs import (COPILOT_AUTO, COPILOT_AUTO_LABEL, COPILOT_SESSION_MODES,
                       CodexPermissionDialog, QuestionDialog, codex_permission_prompt,
                       copilot_auto_warning, copilot_mode_name)
@@ -91,7 +91,7 @@ class CodexChats(SoundHost, CodexExtras):
             codex_long_messages.forget_chat(info.cli_session_id)
             self._aside_histories.pop(('codex', info.cli_session_id), None)
             self._attachments.pop(self._attachment_key(info), None)
-            self._leave_list(info)
+            self._leave_list(info, deleted=True)
             self._feedback(f'{info.title} was already gone.' if gone
                            else f'Deleted {info.title} permanently.')
 
@@ -236,6 +236,78 @@ class CodexChats(SoundHost, CodexExtras):
             show = getattr(self, '_show_attachments', None)
             if show is not None:
                 show()
+
+
+    def _give_back_refused(self, key, typed, attached=(), text=None) -> str:
+        """A refused send, given back: what you typed to the reply box, its
+        attachments, and the skills picked for it. The one way every refusal
+        does it, so none misses a part. Returns the note for attachments left
+        out, said with the caller's own message."""
+        self._restore_codex_text(key, (typed,))
+        skills = self._give_back_skills(key, text) if text is not None else 0
+        return self._give_back_attachments(key, attached, skills)
+
+    def _give_back_attachments(self, key, paths, skills=0) -> str:
+        """A refused send's attachments, attached again, ahead of any you
+        attached since, up to as many as a message takes, less the ``skills``
+        it named (files and skills share the limit, so it can be sent again).
+        What's left out is handed back as a note for the caller to say with
+        its own message, so neither talks over the other."""
+        if not paths or not hasattr(self, '_attachments'):
+            return ""
+        from ..attachments import MAX_ATTACHMENTS  # every provider's
+        room = max(MAX_ATTACHMENTS - skills, 0)
+        since = [p for p in self._attachments.get(key, []) if p not in paths]
+        back = list(dict.fromkeys(paths))
+        kept = (back + since)[:room]
+        self._attachments[key] = kept
+        left_out = [p for p in back + since if p not in kept]
+        show = getattr(self, '_show_attachments', None)
+        if show is not None:
+            show()
+        if not left_out:
+            return ""
+        names = ", ".join(os.path.basename(p) for p in left_out)
+        return (f" Not attached, as a message takes {MAX_ATTACHMENTS}: {names}. "
+                "Attach them again after this one goes.")
+
+    def _give_back_maybe_sent(self, key, text, attached) -> str:
+        """A send or steer that may have reached Codex, given back: the
+        message as it was sent, with its line for each file, so none goes
+        unnamed, and its skills. The files aren't attached again, as sent
+        again they'd go twice; the note returned says so."""
+        skills = self._message_skills(text)
+        # The message ends with a "$name" line for each skill (build_input);
+        # given back with the skill, sending again adds it once more.
+        blocks = str(text).split('\n\n')
+        while len(blocks) > 1 and blocks[-1] in {'$' + name for name in skills}:
+            blocks.pop()
+        self._restore_codex_text(key, ('\n\n'.join(blocks),))
+        self._give_back_skills(key, text)
+        return (" Your attachments weren't attached again, as it may have gone; "
+                "the message names them." if attached else "")
+
+    @staticmethod
+    def _message_skills(text) -> dict:
+        """The skills a message carries, by name: {name: path}."""
+        parts = getattr(text, 'parts', None)
+        if parts is None:
+            parts = [dict(part) for part in getattr(text, '_parts', ())]
+        return {part['name']: part['path'] for part in parts
+                if part.get('type') == 'skill' and part.get('name') and part.get('path')}
+
+    def _give_back_skills(self, key, text) -> int:
+        """A message's picked skills ($review), picked again, so sending it
+        once more uses the skill, not just its name. The window let go of them
+        as the message went. Returns how many it named."""
+        skills = self._message_skills(text)
+        if not skills:
+            return 0
+        chosen = getattr(self, '_codex_skills', None)
+        if chosen is None:
+            chosen = self._codex_skills = {}
+        chosen.setdefault(key, {}).update(skills)
+        return len(skills)
 
     def _restore_codex_text(self, key, texts):
         self._restore_codex_parts(key, texts)
@@ -394,7 +466,7 @@ class CodexChats(SoundHost, CodexExtras):
         if state is not None and state.problem and not message:
             self._say(f'{record.title}: {with_stop_key(state.problem)}', interrupt=False)
 
-    def _change_copilot_model(self, info):
+    def _change_copilot_model(self, info, prepared=False):
         """Chat, Chat Settings, Change Model for a Copilot chat: the models Copilot offers
         that chat, each with the premium requests a message costs. From its
         next turn (what a turn already running does is Copilot's; unchecked)."""
@@ -414,6 +486,24 @@ class CodexChats(SoundHost, CodexExtras):
             return
         state = self._codex_states.get(info.key)
         models = tuple(getattr(state, 'models', ()) or ())
+        if not models and not prepared and self._agent_membership(info) is not None:
+            # Asked for from its agent conversation (#885): the chat may not
+            # be open in Copilot yet, and opening it can take a while.
+            mark = self._codex_mark()
+            self._feedback("Getting Copilot's models.")
+
+            def ready(result, error):
+                if error:
+                    self._feedback(result or "Copilot model choices are unavailable.")
+                    return
+                if self.store.get(info.cli_session_id, provider='copilot') is not record:
+                    self._feedback("That chat is gone.")
+                    return
+                if self._codex_may_open(mark, "Copilot's models are"):
+                    self._change_copilot_model(info, prepared=True)
+
+            self._codex_work(lambda: self.sessions.owned_action('prepare', record), ready)
+            return
         if not models:
             self._feedback(f"{info.title} isn't open in Copilot yet, so its models aren't known. "
                            "Select it, wait until it's ready, then change its model.")
@@ -421,8 +511,10 @@ class CodexChats(SoundHost, CodexExtras):
         now = getattr(state, 'model', '')
         names = dict(models)
         current = names.get(now, now or "Copilot's own")
-        chosen = self._change_setting('Change Model', f'Model for {info.title}, now {current}:',
-                                      models, now)
+        # The label alone; when the list can't mark the current model
+        # (Copilot's own, not offered), _change_setting adds it.
+        chosen = self._change_setting('Change Model', f'Model for {info.title}:', models, now,
+                                      now_label=current)
         if chosen is None:
             return
         def done(result, error):
@@ -485,9 +577,10 @@ class CodexChats(SoundHost, CodexExtras):
         from ..providers.copilot_runtime import copilot_managed
         offered = COPILOT_SESSION_MODES + (() if copilot_managed() and not auto_now
                                            else ((COPILOT_AUTO, COPILOT_AUTO_LABEL),))
-        chosen = self._change_setting('Change Permission Mode',
-                                      f'Mode for {info.title}, now {now_name}:',
-                                      offered, '' if blocked else now)
+        # Blocked, or a mode Copilot reports that isn't offered, nothing is
+        # marked "(now)", so _change_setting says it in the label.
+        chosen = self._change_setting('Change Permission Mode', f'Mode for {info.title}:',
+                                      offered, '' if blocked else now, now_label=now_name)
         if chosen is None:
             return False
         folder = record.cwd
@@ -677,6 +770,12 @@ class CodexChats(SoundHost, CodexExtras):
         info = self._open
         if info is None or self._codex_preparing.get(info.key) != generation:
             return
+        self._prepare_runtime_chat(info)
+
+    def _prepare_runtime_chat(self, info):
+        """Get ``info`` ready to take a message, on a worker: the open chat,
+        or one Express is replying to (#737), which isn't open. A message
+        waiting for it (``_relay_waiting``) goes once it's ready."""
         # A runtime chat's key starts with its provider ("codex:<id>"); some
         # callers pass a bare object with only a key and an id.
         provider = getattr(info, 'provider', '') or info.key.split(':', 1)[0]
@@ -850,16 +949,28 @@ class CodexChats(SoundHost, CodexExtras):
         return (' It was too long to send directly, so '
                 f'{provider_name(record.provider)} was given it as a file to read.')
 
-    def _send_codex_owned(self, record, text, announce_send=True, restore=True, on_result=None):
+    def _send_codex_owned(self, record, text, announce_send=True, restore=True, on_result=None,
+                          refused=None, attached=None, typed=None):
         """``announce_send`` and ``restore`` off: an agent conversation (#248)
-        says what was sent, and keeps the text if it fails (``on_result``)."""
+        says what was sent, and keeps the text if it fails (``on_result``).
+        ``refused(problem)``: told instead, before anything goes, when API
+        credits stop it (no key, a limit, Cancel at the question); the caller
+        keeps the text (Express's reply box, #737). False is returned then.
+        ``attached``, ``typed``: the files attached to it, which the window
+        cleared as it went, and the text as you typed it (the message itself
+        carries a line for each file); a send refused before it went gives
+        them back."""
         key = record.to_info().key
+        typed = text if typed is None else typed
+        attached = () if attached is None else attached
         if record.provider == 'codex-api':
             problem = self._api_send_problem(key)
+            if problem is not None and refused is not None:
+                refused(problem)
+                return False
             if problem is not None:
-                if restore:
-                    self._restore_codex_text(key, (text,))
-                self._feedback(problem or "Not sent. Your message is in the reply box.")
+                note = self._give_back_refused(key, typed, attached, text) if restore else ""
+                self._feedback((problem or "Not sent. Your message is in the reply box.") + note)
                 if on_result is not None:
                     on_result(problem or 'No message was sent.', True)
                 return
@@ -869,7 +980,7 @@ class CodexChats(SoundHost, CodexExtras):
                 self._say_or_hold_read_back(key, announce.sent_text(record.title, text,
                     self.speech.announce, self.speech.announce_own, api=True), True, True)
         sendable, saved = text, None
-        refused = []  # refused before anything went: its file can go (#625)
+        not_sent = []  # refused before anything went: its file can go (#625)
         self._codex_send_pending[key] = self._codex_send_pending.get(key, 0) + 1
         def done(queued, error):
             remaining = self._codex_send_pending[key] - 1
@@ -877,14 +988,24 @@ class CodexChats(SoundHost, CodexExtras):
                 self._codex_send_pending[key] = remaining
             else:
                 del self._codex_send_pending[key]
-            if saved and error and refused:
+            if saved and error and not_sent:
                 self._drop_long_message(key, saved)
+            if error and not remaining:
+                # A Stop waiting for this send's turn: none is coming (#915).
+                self._sound_stop_drop_after(key)
             if error and not restore:
                 self._sound(sound_events.NOT_SENT, key, on_its_own=True)
             elif error:
                 self._sound(sound_events.NOT_SENT, key)
-                self._restore_codex_text(key, (text,))
-                self._feedback(queued or f'{provider_name(record.provider)} could not confirm this send. Check the chat history before sending again.')
+                # Only a known refusal gives back the attachments: any other
+                # error may have come after the message went, and sent again
+                # they'd go twice. Then the message comes back as it was sent,
+                # with its line for each file, so none goes unnamed.
+                if not_sent:
+                    note = self._give_back_refused(key, typed, attached, text)
+                else:
+                    note = self._give_back_maybe_sent(key, text, attached)
+                self._feedback((queued or f'{provider_name(record.provider)} could not confirm this send. Check the chat history before sending again.') + note)
             elif record.provider == 'codex-api' and not queued:
                 self._sound(sound_events.SENT, key)
                 # The writer's api_sent consumed the held read-back and
@@ -917,6 +1038,7 @@ class CodexChats(SoundHost, CodexExtras):
         # conversations and relays use this mixin on windows without rewinding.
         going_back = getattr(self, '_files_going_back_in', None)
         if going_back is not None and going_back(getattr(record, 'cwd', '')):
+            not_sent.append(True)  # nothing went: a refusal
             done('Still putting files back in this folder. Send again in a moment.', True)
             return
         from ..providers.codex_input import prepend_context
@@ -929,34 +1051,42 @@ class CodexChats(SoundHost, CodexExtras):
             sendable, saved = self._codex_sendable(record, prepend_context(
                 text, record.api_context if record.provider == "codex-api" else ""))
         except (ValueError, OSError) as error:
+            not_sent.append(True)  # couldn't be prepared: nothing went
             done(str(error), True)
             return
 
         def send():
             try:
                 return self.sessions.owned_action('send', record, sendable)
-            except (CodexTurnRejected, CodexMessageTooLong, ValueError):
-                # Refusals written before anything is sent; any other error
-                # may have reached Codex, so its file is kept (until close).
-                refused.append(True)
+            except (CodexTurnRejected, CodexMessageTooLong, CodexNotSent, ValueError):
+                # Refusals before anything is sent (the chat needing reopening
+                # included); any other error may have reached Codex, so its
+                # file is kept (until close).
+                not_sent.append(True)
                 raise
         self._codex_work(send, done)
 
-    def _steer_codex_owned(self, record, text, index=None):
+    def _steer_codex_owned(self, record, text, index=None, attached=None, typed=None):
         """Steer (#239): ``text`` into the running turn, or the queued message
         at ``index``. Said once Codex has accepted it. Refused (the turn has
         just ended, or another steer is on its way): the text comes back to
         the reply box, or a queued message stays queued, with why. Never sent
-        as a new turn without Kelly choosing to."""
+        as a new turn without Kelly choosing to. ``attached``, ``typed``: as
+        for a send, the files the window cleared and the text as you typed
+        it, given back with the skills when it's refused before it went."""
         key = record.to_info().key
         name = provider_name(record.provider)
+        typed = text if typed is None else typed
+        attached = () if attached is None else attached
         if record.provider == 'codex-api':
             problem = self._api_send_problem(key, ask=False)
             if problem is not None:
+                note = (self._give_back_refused(key, typed, attached, text)
+                        if index is None else "")
                 if problem:
-                    self._feedback(problem)
-                if index is None:
-                    self._restore_codex_text(key, (text,))
+                    self._feedback(problem + note)
+                elif note:
+                    self._feedback(note.strip())
                 return
         if index is None:
             sendable, saved = self._codex_sendable(record, text, steer=True)
@@ -979,7 +1109,7 @@ class CodexChats(SoundHost, CodexExtras):
                     turn = self.sessions.owned_action('steer', record, sendable)
                 else:
                     turn = self.sessions.owned_action('steer_queued', record, index, text)
-            except (CodexSteerRefused, CodexTurnRejected, CodexMessageTooLong) as exc:
+            except (CodexSteerRefused, CodexTurnRejected, CodexMessageTooLong, CodexNotSent) as exc:
                 # ``returned``: a queued one that Stop sent back to the box.
                 return (safe_reason(exc) or f'{name} could not take it.',
                         getattr(exc, 'returned', False))
@@ -1017,15 +1147,14 @@ class CodexChats(SoundHost, CodexExtras):
                     entry['mode'] = 'waiting'  # still queued (or back, as unsent)
             if error:
                 # Not known whether it arrived: back in the box, never resent.
-                if index is None:
-                    self._restore_codex_text(key, (text,))
+                note = self._give_back_maybe_sent(key, text, attached) if index is None else ""
                 self._feedback(f'{name} could not confirm your message. Check the chat '
-                               'history before sending again.')
+                               'history before sending again.' + note)
             elif refused:
                 reason, returned = refused
                 if index is None:
-                    self._restore_codex_text(key, (text,))
-                    self._feedback(f'{reason} Your message is back in the reply box.')
+                    note = self._give_back_refused(key, typed, attached, text)
+                    self._feedback(f'{reason} Your message is back in the reply box.' + note)
                 elif returned:
                     self._feedback(f'{reason} It is back in the reply box.')
                 else:
@@ -1044,9 +1173,12 @@ class CodexChats(SoundHost, CodexExtras):
         record = self.store.get(info.cli_session_id, provider=info.provider)
         if record is None:
             return
-        self._sound_note_stop(info.key)
         name = provider_name(record.provider)
         state = self._codex_states.get(info.key)
+        # Tied to the turn it's for (#915): only that turn's ending is the
+        # Stop you asked for.
+        self._sound_note_stop(info.key, state,
+                              sending=bool(self._codex_send_pending.get(info.key)))
         recover_idle = (record.provider in ('codex', 'codex-api') and state is not None
                         and state.outcome in ('idle', 'completed', 'failed', 'interrupted'))
         # Copilot's Stop always goes to the runtime, never decided from the
@@ -1056,10 +1188,15 @@ class CodexChats(SoundHost, CodexExtras):
         # (Kelly, #372, #386).
         def done(result, error):
             if error:
+                self._sound_stop_for_turn(info.key, '')  # nothing was stopped
                 self._feedback(result or f'Could not stop or recover this {name} chat. Check its state in {name}.')
                 self._update_send_state()
                 return
             reconnected, waiting, stopped = result
+            if reconnected:
+                # Recovered, not stopped: no turn was running to tie it to,
+                # and none is coming (#915).
+                self._sound_stop_for_turn(info.key, '')
             if waiting and take_back is not None:
                 waiting = tuple(take_back(waiting))
             if waiting:
@@ -1075,15 +1212,21 @@ class CodexChats(SoundHost, CodexExtras):
             elif reconnected:
                 text = f'{name} chat reconnected after verifying its previous turn ended. No message was resent.'
             elif record.provider in ('codex', 'codex-api'):
-                text = f'Stop requested. If the turn does not finish, press Stop again to check whether {name} has ended it.'
+                # As a Claude chat's Stop says (#915); "<chat>: stopped."
+                # follows when the turn ends. If Codex hasn't confirmed it a
+                # while later, that's said once, with what to do.
+                text = 'Stopping.'
+                self._codex_watch_stop(info.key, name)
             elif stopped is not None:
                 # Worded only from what the runtime's record of the turn said
                 # (copilot_runtime.Stopped.report, #758).
                 text = stopped.said(record.title, name, waiting)
+                # Which turn it ended, the runtime's state says itself
+                # (stopped_turn, #915), whichever reaches the window first.
+                # The window's own tie is dropped: its state can lag.
+                self._sound_stop_for_turn(info.key, '')
             else:
-                from ..providers.copilot_runtime import CANCEL_GRACE_SECONDS
-                text = (f'Stop requested. If {name} does not stop within '
-                        f'{CANCEL_GRACE_SECONDS:g} seconds, The Chat Place closes it.')
+                text = 'Stopping.'
             self._feedback(text + back)
             self._update_send_state()
         def recover():
@@ -1111,6 +1254,31 @@ class CodexChats(SoundHost, CodexExtras):
             # nothing, is taken to have cancelled.
             return False, (tuple(stopped) if isinstance(stopped, tuple) else ()), None
         self._codex_work(stop_or_recover, done)
+
+    def _codex_watch_stop(self, key, name):
+        """After a Codex Stop's "Stopping." (#915): if Codex hasn't ended the
+        turn the Stop is for within the time it's given to answer a request
+        (codex_rpc.REQUEST_SECONDS), say so once, with what to do. A second
+        Stop starts the wait again; the turn ending ends it."""
+        from ..providers.codex_rpc import REQUEST_SECONDS
+        token = object()
+        self._codex_stop_watch[key] = token
+        self._later(int(REQUEST_SECONDS * 1000), self._codex_stop_unconfirmed, key, name, token)
+
+    def _codex_stop_unconfirmed(self, key, name, token=None):
+        """The wait's end: said only if this is still the latest Stop's wait,
+        and the turn it was for is still running."""
+        if self._gone() or self._codex_stop_watch.get(key) is not token:
+            return
+        self._codex_stop_watch.pop(key, None)
+        state = self._codex_states.get(key)
+        if (state is None or state.outcome != 'inProgress'
+                or not self._stop_pending_for(key, state.turn_id)):
+            return
+        record = self.store.get(state.native_id, provider=key.split(':', 1)[0])
+        title = f'{record.title}: ' if record is not None else ''
+        # Named, as it may come once you've moved to another chat.
+        self._feedback(f"{title}{name} hasn't stopped yet. Press Stop again to check.")
 
     def _usage_check_slot(self, provider):
         """Each provider's own pending/again pair, so one provider's check
@@ -1322,6 +1490,11 @@ class CodexChats(SoundHost, CodexExtras):
         if (state.turn_id and state.outcome == 'inProgress' and not state.problem
                 and (previous is None or previous.turn_id != state.turn_id)):
             self._status(f'{record.title}: {name} is working.')
+            if getattr(record, 'detail', '') == STOPPED_DETAIL:
+                # A new turn: the last one's "stopped" no longer says how it
+                # stands (#915).
+                self._store_write(self.store.update, state.native_id, provider=provider,
+                                  detail='', stopped_ms=0)
         from ..providers.copilot_runtime import MODE_PROBLEMS
         if (state.problem and (previous is None or previous.problem != state.problem)
                 and key not in getattr(self, '_codex_policy_pending', ())
@@ -1358,9 +1531,13 @@ class CodexChats(SoundHost, CodexExtras):
         if state.requests and not state.problem and (previous is None or previous.requests != state.requests):
             request = state.requests[0]
             from ..billing import scrub
-            summary = scrub(" ".join(request.summary().split()))[:200]
+            # Cut at a word, with "…", like every other line cut short; then
+            # a sentence of its own, whatever it ends in ("Question: Which
+            # file?", "Command: git push"), before the key that answers it.
+            summary = cut_line(scrub(request.summary()), 200)
             self._sound(sound_events.NEEDS_YOU, key)
-            self._say(f'{record.title}: {name} needs your answer. {summary} {key_name(your_key("Ctrl+Shift+A"))} answers.', interrupt=False)
+            self._say(f'{record.title}: {name} needs your answer. {answer_words(summary)}',
+                      interrupt=False)
             self._notify(key, f'{record.title} needs you', summary, needs_you=True)
         if loaded and state.plan_received and provider in ('codex', 'codex-api'):  # plans are Codex's own
             self._apply_tasks(self._codex_task_steps(state, self._chat_turns),
@@ -1370,11 +1547,26 @@ class CodexChats(SoundHost, CodexExtras):
                           and finished not in self._codex_finished)
         if fresh_terminal:
             # Taken whatever the ending, so a Stop that came too late can't label a later turn.
-            stop_asked = self._sound_stop_was_asked(key)
+            # Only the turn the Stop was pressed for (#915), never a later one.
+            stop_asked = self._sound_stop_was_asked(key, state.turn_id)
+            # Copilot's runtime says itself which turn your Stop ended, so
+            # it doesn't matter whether this ending or the Stop's answer
+            # reaches the window first.
+            stop_asked = stop_asked or getattr(state, 'stopped_turn', '') == state.turn_id
             self._codex_finished.add(finished)
-            self._store_write(self.store.update, state.native_id, provider=provider,
-                              state=IDLE, unread=not loaded,
-                              last_activity_ms=int(time.time() * 1000))
+            getattr(self, '_codex_stop_watch', {}).pop(key, None)
+            # The turn you stopped (#915): "stopped", not a failure, and the
+            # row stays where it was, as a Claude chat's does. One the
+            # provider or its runtime ended without your Stop isn't this.
+            stopped = stop_asked and state.outcome == 'interrupted'
+            if stopped:
+                self._store_write(self.store.update, state.native_id, provider=provider,
+                                  state=IDLE, detail=STOPPED_DETAIL,
+                                  stopped_ms=int(time.time() * 1000))
+            else:
+                self._store_write(self.store.update, state.native_id, provider=provider,
+                                  state=IDLE, detail='', unread=not loaded, stopped_ms=0,
+                                  last_activity_ms=int(time.time() * 1000))
             reply = '\n\n'.join(text for _identity, text in state.replies)
             # /compact runs as a turn of its own, which answers nothing (#467).
             compacted = getattr(state, 'compaction', False) and state.outcome == 'completed'
@@ -1398,7 +1590,11 @@ class CodexChats(SoundHost, CodexExtras):
                     f'{record.title}: {name} answered.' if state.outcome == 'completed'
                     else f'{record.title}: {name} turn {state.outcome}.')
             # Use the same configured announcement level as Claude replies.
-            if reply and not compacted:
+            if stopped:
+                # What it wrote before Stop is in the chat; the ending says
+                # only that it stopped, as a Claude chat's does (#915).
+                text = announce.stopped_text(record.title)
+            elif reply and not compacted:
                 text = announce.reply_text(record.title, reply, self.speech.announce)
             if not quiet:  # an agent conversation says it, by its own name (#248)
                 self._say(text, interrupt=False)
@@ -1540,7 +1736,7 @@ class CodexChats(SoundHost, CodexExtras):
                 current = self._codex_states.get(info.key)
                 if current is not None and self._open.state != current.state:
                     self._open = replace(self._open, state=current.state)
-                    self._update_messages_label(arriving=True)
+                    self._update_messages_label()
                     self._update_heading()
             if not error:
                 # Any answer that went, a refusal too (#250); for any chat, as for Claude's.

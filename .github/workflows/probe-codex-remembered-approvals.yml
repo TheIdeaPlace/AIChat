@@ -29,16 +29,11 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '22'
+      # platform_paths finds and starts codex through app-kit (#910): the pin in requirements.txt.
+      - name: Install app-kit
+        shell: bash
+        run: python -m pip install "$(grep '^theideaplace-appkit' requirements.txt)"
       - run: npm install -g @openai/codex@${{ matrix.codex }}
-      - name: Install the shared library used by tool approval forms
-        shell: python
-        run: |
-          from pathlib import Path
-          import subprocess
-          import sys
-          requirement = next(line for line in Path('requirements.txt').read_text().splitlines()
-                             if line.startswith('theideaplace-appkit'))
-          subprocess.run([sys.executable, '-m', 'pip', 'install', '--no-deps', requirement], check=True)
       - name: Exercise real Codex approvals and workflows with local synthetic services
         shell: bash
         run: |

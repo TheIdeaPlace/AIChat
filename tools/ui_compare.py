@@ -44,6 +44,10 @@ def _key(control: dict) -> tuple:
     # identity: keyed by class and name, its text is compared separately.
     if control["class"] == "TextCtrl":
         return control["class"], control["name"], ""
+    # Nor is a panel's, which is never shown: "panel" from wx in pictures
+    # taken before #829, nothing since.
+    if control["class"] in ("Panel", "ScrolledWindow") and control["label"] == "panel":
+        return control["class"], control["name"], ""
     return control["class"], control["name"], control["label"]
 
 

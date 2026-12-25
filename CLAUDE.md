@@ -2,6 +2,10 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+**Keep both `CLAUDE.md` and `AGENTS.md`.** Other AI assistants (Codex, Muse Code) read
+`AGENTS.md`, which points here. Never delete, rename or merge either file into the other;
+`tests/test_project_files.py` checks both are there.
+
 ## What this is
 
 The Chat Place: a wxPython desktop app for Windows, macOS and Linux (Windows came first) that is a keyboard- and screen-reader-friendly
@@ -24,7 +28,7 @@ keep that in step with the build and release scripts.
 ```
 ./macsetup.sh  |  winsetup.bat  |  ./linuxsetup.sh   # make .venv from requirements-build.txt (replaces an existing one)
 .venv/bin/python -m thechatplace                   # run from source (Windows: .venv\Scripts\pythonw TheChatPlace.pyw)
-.venv/bin/python -m pytest -q tests                # what CI runs, on Windows, macOS and Linux (under xvfb-run)
+.venv/bin/python -m pytest -q tests                # what CI runs, on Windows, macOS and Linux (under xvfb-run); not on a developer's PC, see below
 .venv/bin/python -m pytest tests/test_claude_cli.py -k resume   # one file / one test
 BuildAndRelease/MacBuilds/build_macos.sh           # tests, app, Velopack osx feed, .dmg; signed if the keychain has a Developer ID
 BuildAndRelease\WinBuilds\build_windows.cmd         # Windows: tests, app, Velopack installer and feed (always unsigned)
@@ -35,6 +39,10 @@ powershell -File tools\ui_probe_vm.ps1 [-Variant light-100] [-Surface settings] 
 .venv/bin/python tools/coverage_check.py coverage.json [--accept]   # weekly Coverage run against testing/coverage/baseline.json
 ```
 
+- The full suite builds wx windows (`test_ui_hidden.py`, `test_layout.py`, `test_ui_probe.py` and
+  others), hidden but still windows that can take focus and be read aloud. On a developer's own PC
+  run only windowless files (for example `test_tasks.py`, `test_transcript.py`, `test_lists.py`,
+  `test_claude_cli.py`); run the whole suite in the test VM or let CI run it on the pull request.
 - Tests of Windows-only behaviour (made-up `C:\` paths, MSAA via `wx.Accessible`) are marked with
   `windows_paths` / `msaa` / `windows_layout` from `tests/markers.py` and skip elsewhere; ATK names
   (what Orca reads) with `atk`, which runs on Linux only. Use them for new tests of that kind
@@ -48,21 +56,11 @@ powershell -File tools\ui_probe_vm.ps1 [-Variant light-100] [-Surface settings] 
 - The built app supports `--smoke-test out.json`. It imports everything and checks the data files
   (each platform's speech scripts, `speech.engine_script_names()`; `WebView2Loader.dll` on Windows;
   ATK on Linux). A new lazily imported module or data file needs adding to those command lines.
-- Linux build: after PyInstaller, `build_linux.sh` deletes every bundled library except Python's,
-  wxWidgets' and the image ones distributions name differently, so the app runs on the system's
-  GTK, accessibility bridge and WebKitGTK (what Orca reads). The build machine is then the oldest
-  Linux it runs on (Ubuntu 24.04 in CI). Never keep a library every distribution names alike
-  (OpenSSL broke Debian 13's libcurl). The AppImage needs FUSE 2 to run; the build smoke-tests it
-  with `APPIMAGE_EXTRACT_AND_RUN=1` and requires `"updater": "<version>"`.
-- Mac build (follows GHManage): sign inside-out with `sign.sh` (never `codesign --deep`), then
-  `vpk pack --signDisableDeep` adds `Contents/MacOS/UpdateMac` and signs it and the bundle; the
-  `.dmg` is made from the app in `TheChatPlace-osx-Portable.zip` (named "The Chat Place.app"),
-  never from `dist/`, and the build fails unless the packed app's smoke test reports
-  `"updater": "<version>"`. `TCP_SIGN_CODE=0|1` (default: sign if a certificate exists),
-  `TCP_NOTARIZE=1`. `TheChatPlace.entitlements` (vpk insists on the extension) includes Apple
-  Events, which VoiceOver speech (`osascript`) needs under the hardened runtime.
-- Signing secrets come from `~/Documents/GitHub/The-Idea-Place-Projects/signing` (`repos.json`,
-  `sync-secrets.py`), not by hand.
+- Linux and Mac build internals (which libraries the AppImage keeps, inside-out Mac signing,
+  `UpdateMac`, the entitlements) are in DEVELOPING.md, "Build internals". Read them before
+  changing `build_linux.sh`, `build_macos.sh` or `sign.sh`.
+- Signing secrets come from the `signing` folder of The-Idea-Place-Projects (`repos.json`,
+  `sync-secrets.py`; the `signing` skill explains it), not by hand.
 
 ## Releasing
 
@@ -79,7 +77,9 @@ that succeeded. Linux is non-blocking until it has a release or two behind it; t
 over a release without its platform's feed (`updater.latest_published_version`).
 Versions below 1.0 publish as pre-releases. Every platform updates through Velopack
 (`updater.CHANNEL`: `windows`, `osx`, `linux-x64`, `linux-arm64`). Velopack calls every Mac app portable, so the portable check is Windows-only
-(`updater.PORTABLE_COPIES_EXIST`); applying it on a Mac silently stops all Mac updates.
+(`updater.PORTABLE_COPIES_EXIST`). Applied on a Mac, it would switch off every Mac update: the
+zip's folder checks would look at `TheChatPlace.app/Contents`, which never has a `current` folder,
+so the write check always fails.
 
 **Test builds for Kelly say which build they are** (2026-11-26). Make one with a hand run of the
 release workflow, unsigned, with `build_label` set to the folder it goes in (`bld05` for
@@ -94,7 +94,7 @@ details; every build path writes `thechatplace/_build.py` (never committed) befo
 Only Kelly can release or sign: tags are admin-only by ruleset, and every
 signing run (a tag, a hand run with "sign", a `sign-build` pull request) waits for his approval of
 the `azure-signing` environment, where the signing secrets belong. After his "go", approve only the
-tag run he pushed, never a run on someone else's branch (it runs that branch's workflow with the
+tag run pushed after his go, never a run on someone else's branch (it runs that branch's workflow with the
 secrets), then watch it. The run takes a few seconds to appear after the push; wait until
 `gh run list` shows it waiting, or `id` comes back empty:
 
@@ -117,7 +117,8 @@ a release can take a file added after publishing; releases published in that win
   `__version__`, bumped right after the last release (above).
 - The order: a short intro (what it updates, pre-release or not, that it offers itself as an
   update), then **Added**, **Changed** and **Fixed** as needed (what's new is what most people
-  came to read), then the footers, copied from the last release: **Reporting Issues**, **Downloads**,
+  came to read), then **Known issues** if there are any (faults a user may meet in this release,
+  each citing its issue; from 0.6.7), then the footers, copied from the last release: **Reporting Issues**, **Downloads**,
   **Requirements**, and the independence line. That line credits "Kelly Ford and other
   contributors" (from 0.6.3 on, since contributions are now sizable); release notes up to 0.6.2
   say "Kelly Ford" alone, so don't copy it from those. The README, the user guide and the About
@@ -153,11 +154,20 @@ formats are undocumented, and it never writes to them:
 - `own_store.py`, `groups.py`: the app's own state in `%APPDATA%\TheChatPlace` (`~/.config/TheChatPlace`
   on Linux; the only place it writes, apart from the AppImage's desktop entry).
   `desktop_groups.py` reads the desktop app's groups without changing them.
-- `platform_paths.py`: **every** path and OS call (`win32`, `darwin` and Linux branches; Linux is
-  `sys.platform.startswith("linux")`) (Windows job objects, pid checks, opening URLs,
-  finding `claude.exe`). OS-specific code goes here, so a port changes only this file and the speech
-  scripts. Tests monkeypatch its functions (`desktop_sessions_dirs`, `projects_dir`,
-  `app_data_dir`, …) to point at `tmp_path`.
+- `platform_paths.py`: every path and OS call of the app's own (`win32`, `darwin` and Linux
+  branches; Linux is `sys.platform.startswith("linux")`): pid checks, opening URLs, data folders,
+  and the entry points for finding and starting `claude` and `codex`, which call app-kit (below).
+  OS-specific code goes here or in app-kit, so a port changes only those and the speech scripts.
+  Tests monkeypatch its functions (`desktop_sessions_dirs`, `projects_dir`, `app_data_dir`,
+  `find_claude`, `start_codex_server`, …) to point at `tmp_path` or a fake.
+
+**Shared with app-kit (#910).** The program finders (`find_claude`, `find_codex`, the native-program
+check), job objects and process trees (`ProcessTree`), the child environment strip lists and the
+API-key checks live in app-kit's `theideaplace_appkit.cli_agents`, and the Codex app-server process,
+sign-in check and model list in `codex_app_server`. `platform_paths`, `claude_cli`, `billing`,
+`signin`, `codex_signin` and `codex_models` wrap them in this app's words. Bumping the app-kit pin
+in `requirements.txt` is a safety change: `tests/test_appkit_cli_agents.py` (which names every
+stripped variable itself) must pass, and app-kit's diff since the old pin needs a review.
 
 **Running turns (`claude_cli.py`).** Builds the `claude -p` command lines, runs a turn in a
 kill-on-close Windows job (started suspended, then assigned to the job), parses stream-json into
@@ -190,8 +200,10 @@ menu item goes there, with its handler in `MainFrame._command_handlers`, never s
 (the `LAYOUT` and `SHORTCUTS` lists, which the Help dialog and the README both show).
 
 **Other modules:** `build_info.py` (which build this is, for About, bug reports and the smoke
-test), `updater.py` (Velopack updates for installed copies only, which refuse to run
-if the data folder is inside the install folder), `rendering.py` (markdown to safe HTML for the
+test), `updater.py` (Velopack updates for built copies, including the Windows portable zip
+unless it's a test build, isn't in a folder of its own or can't write its folder (#747); an
+update is refused if the data
+folder is inside the install folder), `rendering.py` (markdown to safe HTML for the
 WebView2 formatted view), `usage.py`, `changes.py`, `codeblocks.py`, `attachments.py`, `export.py`,
 `bugreport.py`, `signin.py`, `sound_events.py` (which sound for which event; `ui/sound_host.py` and
 `ui/sounds_dialog.py` are its window side, and app-kit's `theideaplace_appkit.sounds` plays them).
@@ -213,9 +225,18 @@ WebView2 formatted view), `usage.py`, `changes.py`, `codeblocks.py`, `attachment
 - **Linux is never tested by hand for a release** (Kelly's rule). CI's non-blocking `Orca (Linux)`
   job runs real Orca headless (`tools/linux_a11y_session.sh`): `tools/orca_speech.sh` checks what
   Orca says for each key step, and `tools/orca_names.py` fails on any unnamed control in the probe's
-  Orca audit. A change to a keyboard path (focus, menus, dialogs, Escape) adds or updates a step in
-  `STEPS` in `tools/orca_speech.py`. To run it on the Ubuntu VM, use the `tcptest` user (Orca runs
-  one copy per user). DEVELOPING.md's "How it's been tested" has the details.
+  Orca audit. To run it on the Ubuntu VM, use the `tcptest` user (Orca runs one copy per user).
+- **NVDA in CI too** (#936). The non-blocking `NVDA (Windows)` job runs real NVDA on a hosted
+  Windows runner (`tools/nvda_speech.py`, installed by `tools/nvda_ci_install.ps1`), on the same
+  `STEPS`, three times over. A step whose result changes between runs fails. Something said twice
+  in a row fails too, unless the step's `doubles_ok` cites the issue (#938) or probe setup.
+  - **A change to a keyboard path** (focus, menus, dialogs, Escape) adds or updates a step in
+    `STEPS` in `tools/orca_speech.py`, which both Orca and NVDA run. Give it `expect_nvda` or
+    `refuse_nvda` where NVDA's words differ (it says "button", not "push button"). Give it
+    `reply_is` where typing should land in the reply box.
+  - **What CI can't replace:** JAWS (licensed; run it in the VM), braille, the owner's own screen
+    reader settings, and anything needing a real sign-in.
+  - Neither job runs on Kelly's PC. DEVELOPING.md's "How it's been tested" has the details.
 - **Kelly is not the manual tester.** On a Mac, `tests/test_mac_voiceover.py` focuses every
   control on every probe surface, and each Go to command and F6 stop, and asks macOS what VoiceOver
   lands on (`mac_a11y.focused_element`): it fails on the bare window or an unnamed element (#726).

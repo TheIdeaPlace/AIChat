@@ -162,7 +162,7 @@ def run(binary):
       if hasattr(rpc, "process"): rpc.close()
      finally:
       server.shutdown();server.server_close()
-    
+
     return report
 
 

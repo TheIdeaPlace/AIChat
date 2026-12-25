@@ -1,0 +1,134 @@
+{
+ "title": "Settings",
+ "class": "SettingsDialog",
+ "size": [
+  1020,
+  609
+ ],
+ "client": [
+  998,
+  553
+ ],
+ "dpi": [
+  144,
+  144
+ ],
+ "content_scale": 1.0,
+ "controls": [
+  {
+   "class": "Notebook",
+   "name": "notebook",
+   "label": "",
+   "rect": [
+    8,
+    8,
+    982,
+    493
+   ],
+   "best": [
+    969,
+    67
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "ScrolledWindow",
+   "name": "panel",
+   "label": "Updates",
+   "rect": [
+    12,
+    42,
+    974,
+    455
+   ],
+   "best": [
+    592,
+    25
+   ],
+   "depth": 1,
+   "parent": 0,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "CheckBox",
+   "name": "check",
+   "label": "Check for up&dates when The Chat Place starts",
+   "rect": [
+    22,
+    52,
+    394,
+    25
+   ],
+   "best": [
+    394,
+    25
+   ],
+   "depth": 2,
+   "parent": 1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "CheckBox",
+   "name": "check",
+   "label": "&Tell me when an update has been installed, with a link to what's new",
+   "rect": [
+    22,
+    87,
+    572,
+    25
+   ],
+   "best": [
+    572,
+    25
+   ],
+   "depth": 2,
+   "parent": 1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "Button",
+   "name": "button",
+   "label": "OK",
+   "rect": [
+    747,
+    509,
+    114,
+    36
+   ],
+   "best": [
+    114,
+    36
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "Button",
+   "name": "button",
+   "label": "Cancel",
+   "rect": [
+    871,
+    509,
+    114,
+    36
+   ],
+   "best": [
+    114,
+    36
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  }
+ ],
+ "capture": "PrintWindow"
+}

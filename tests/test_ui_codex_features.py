@@ -218,11 +218,15 @@ def test_direct_steering_keeps_image_and_skill_inputs(frame, env, monkeypatch):
     monkeypatch.setattr(frame, '_can_edit', lambda info: True)
     monkeypatch.setattr(frame, '_can_steer', lambda info: True)
     monkeypatch.setattr(frame, '_history_unknown', lambda: False)
-    steered = []
-    monkeypatch.setattr(frame, '_steer_codex_owned', lambda rec, text: steered.append(text))
+    steered, handed = [], []
+    monkeypatch.setattr(frame, '_steer_codex_owned',
+                        lambda rec, text, **given: (steered.append(text), handed.append(given)))
     frame.on_steer()
     assert [part['type'] for part in steered[0].items()] == ['text', 'localImage', 'skill']
     assert info.key not in frame._attachments and info.key not in frame._codex_skills
+    # What a refused steer gives back: the files, cleared as it went, and the
+    # text as typed (#928).
+    assert handed[0] == {'attached': [str(path)], 'typed': '$review this'}
 
 
 # -- pickers and dialogs that come back from Codex (#467) -------------------------------
@@ -857,7 +861,7 @@ def test_change_permission_mode_offers_plan_and_leaves_it_with_a_grant(frame, en
     frame.sessions = SessionController([ClaudeConversations(), CodexProvider(connection, runtime=service)])
     info = record.to_info()
     asked, answers = [], [CODEX_PLAN, ('workspace-write', 'on-request', 'user')]
-    def change_setting(title, prompt, choices, now):
+    def change_setting(title, prompt, choices, now, now_label=''):
         asked.append((prompt, choices, now))
         return answers.pop(0)
     monkeypatch.setattr(frame, '_selected_session', lambda: info)
@@ -922,7 +926,15 @@ def test_codex_queue_actions_use_the_selected_occurrence_without_stop(frame,env,
         return expected
     monkeypatch.setattr(frame.sessions,'owned_action',action)
     _sync_work(frame,monkeypatch)
-    (frame.edit_queued if editing else frame.remove_queued)()
+    monkeypatch.setattr(frame, "_can_steer", lambda info: True)
+    menu = frame._message_menu()
+    try:
+        items = {item.GetItemLabelText(): item for item in menu.GetMenuItems() if not item.IsSeparator()}
+        assert {"Send Now", "Steer", "Edit Queued Message", "Remove Queued Message"} <= items.keys()
+        target = items["Edit Queued Message" if editing else "Remove Queued Message"]
+        menu.ProcessEvent(wx.CommandEvent(wx.wxEVT_MENU, target.GetId()))
+    finally:
+        menu.Destroy()
     assert calls==[('take_queued',record,0,message)]
     assert frame.reply_text.GetValue()==('Queued request\n\nNew draft' if editing else 'New draft')
     assert not frame._queued_rows()
@@ -947,7 +959,7 @@ def test_edited_queue_attachments_can_be_removed_without_sending_internal_lines(
     record = owned(frame, env)
     monkeypatch.setattr(frame, '_can_edit', lambda info: True)
     monkeypatch.setattr(frame, '_require_capability', lambda *a: True)
-    message = build_input('Review this', [str(image)], skills=[('review', str(skill))])
+    message = build_input('Use $review', [str(image)], skills=[('review', str(skill))])
     state = CodexChatState(record.cli_session_id, 'working', 'turn', 'inProgress', queued=(message,))
     frame._codex_states[record.to_info().key] = state
     frame._chat_messages = []
@@ -960,11 +972,11 @@ def test_edited_queue_attachments_can_be_removed_without_sending_internal_lines(
     monkeypatch.setattr(frame.sessions, 'owned_action', action)
     _sync_work(frame, monkeypatch)
     frame.edit_queued()
-    assert frame.reply_text.GetValue() == 'Review this'
+    assert frame.reply_text.GetValue() == 'Use $review'
     assert frame.attach_list.GetStrings() == ['queued.png', 'SKILL.md']
     for _ in range(2):
         frame.attach_list.SetSelection(0)
         event = wx.KeyEvent(wx.wxEVT_KEY_DOWN); event.SetKeyCode(wx.WXK_DELETE)
         frame._on_attach_key(event)
     resent = frame._codex_message(frame._open, frame.reply_text.GetValue())
-    assert input_items(resent) == [{'type': 'text', 'text': 'Review this'}]
+    assert input_items(resent) == [{'type': 'text', 'text': 'Use $review'}]

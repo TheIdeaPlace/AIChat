@@ -3,11 +3,11 @@
  "class": "SettingsDialog",
  "size": [
   680,
-  963
+  419
  ],
  "client": [
   664,
-  924
+  380
  ],
  "dpi": [
   96,
@@ -16,18 +16,18 @@
  "content_scale": 1.0,
  "controls": [
   {
-   "class": "ScrolledWindow",
-   "name": "panel",
-   "label": "panel",
+   "class": "Notebook",
+   "name": "notebook",
+   "label": "",
    "rect": [
-    0,
-    0,
-    664,
-    885
+    8,
+    8,
+    648,
+    333
    ],
    "best": [
-    663,
-    16
+    646,
+    44
    ],
    "depth": 0,
    "parent": -1,
@@ -35,37 +35,56 @@
    "problems": []
   },
   {
-   "class": "RadioBox",
-   "name": "radioBox",
-   "label": "Announcements",
+   "class": "ScrolledWindow",
+   "name": "panel",
+   "label": "Chats",
    "rect": [
-    10,
-    10,
-    644,
-    91
-   ],
-   "best": [
-    351,
-    91
-   ],
-   "depth": 1,
-   "parent": 0,
-   "enabled": true,
-   "problems": []
-  },
-  {
-   "class": "RadioButton",
-   "name": "radioButton",
-   "label": "Full: read the whole reply",
-   "rect": [
-    20,
+    12,
     32,
+    640,
+    305
+   ],
+   "best": [
+    481,
+    16
+   ],
+   "depth": 1,
+   "parent": 0,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "CheckBox",
+   "name": "check",
+   "label": "Show Express at the top of the session list",
+   "rect": [
+    22,
+    46,
+    239,
+    15
+   ],
+   "best": [
+    239,
+    15
+   ],
+   "depth": 2,
+   "parent": 1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "StaticText",
+   "name": "staticText",
+   "label": "Chats Express shows at most:",
+   "rect": [
+    277,
+    45,
     154,
-    15
+    16
    ],
    "best": [
     154,
-    15
+    16
    ],
    "depth": 2,
    "parent": 1,
@@ -73,377 +92,31 @@
    "problems": []
   },
   {
-   "class": "RadioButton",
-   "name": "radioButton",
-   "label": "Summary: the session's name and the reply's first sentence",
+   "class": "SpinCtrl",
+   "name": "Chats Express shows at most",
+   "label": "",
    "rect": [
-    20,
-    54,
-    331,
-    15
+    441,
+    44,
+    44,
+    23
    ],
    "best": [
-    331,
-    15
+    44,
+    23
    ],
    "depth": 2,
    "parent": 1,
    "enabled": true,
    "problems": []
-  },
-  {
-   "class": "RadioButton",
-   "name": "radioButton",
-   "label": "Silent: status bar only",
-   "rect": [
-    20,
-    76,
-    134,
-    15
-   ],
-   "best": [
-    134,
-    15
-   ],
-   "depth": 2,
-   "parent": 1,
-   "enabled": true,
-   "problems": []
-  },
-  {
-   "class": "CheckBox",
-   "name": "check",
-   "label": "Announce when &any listed session finishes a turn, not just the open one",
-   "rect": [
-    10,
-    111,
-    399,
-    15
-   ],
-   "best": [
-    399,
-    15
-   ],
-   "depth": 1,
-   "parent": 0,
-   "enabled": true,
-   "problems": []
-  },
-  {
-   "class": "CheckBox",
-   "name": "check",
-   "label": "Read your own &messages back when they're sent",
-   "rect": [
-    10,
-    136,
-    279,
-    15
-   ],
-   "best": [
-    279,
-    15
-   ],
-   "depth": 1,
-   "parent": 0,
-   "enabled": true,
-   "problems": []
-  },
-  {
-   "class": "StaticBox",
-   "name": "groupBox",
-   "label": "Reading messages",
-   "rect": [
-    10,
-    161,
-    644,
-    70
-   ],
-   "best": [
-    115,
-    23
-   ],
-   "depth": 1,
-   "parent": 0,
-   "enabled": true,
-   "problems": []
-  },
-  {
-   "class": "CheckBox",
-   "name": "check",
-   "label": "Open full messages as a formatted &page (headings, lists and tables), not plain text",
-   "rect": [
-    21,
-    184,
-    450,
-    15
-   ],
-   "best": [
-    450,
-    15
-   ],
-   "depth": 1,
-   "parent": 0,
-   "enabled": true,
-   "problems": []
-  },
-  {
-   "class": "CheckBox",
-   "name": "check",
-   "label": "Read the &whole message on each item in the messages list (otherwise just its first line)",
-   "rect": [
-    21,
-    205,
-    473,
-    15
-   ],
-   "best": [
-    473,
-    15
-   ],
-   "depth": 1,
-   "parent": 0,
-   "enabled": true,
-   "problems": []
-  },
-  {
-   "class": "StaticBox",
-   "name": "groupBox",
-   "label": "API credits",
-   "rect": [
-    10,
-    241,
-    644,
-    70
-   ],
-   "best": [
-    74,
-    23
-   ],
-   "depth": 1,
-   "parent": 0,
-   "enabled": true,
-   "problems": []
-  },
-  {
-   "class": "CheckBox",
-   "name": "check",
-   "label": "Ask &before the first API-credit message in each chat",
-   "rect": [
-    21,
-    264,
-    293,
-    15
-   ],
-   "best": [
-    293,
-    15
-   ],
-   "depth": 1,
-   "parent": 0,
-   "enabled": true,
-   "problems": []
-  },
-  {
-   "class": "CheckBox",
-   "name": "check",
-   "label": "Gi&ve the cost of each API-credit reply",
-   "rect": [
-    21,
-    285,
-    217,
-    15
-   ],
-   "best": [
-    217,
-    15
-   ],
-   "depth": 1,
-   "parent": 0,
-   "enabled": true,
-   "problems": []
-  },
-  {
-   "class": "StaticText",
-   "name": "staticText",
-   "label": "Speech &engine:",
-   "rect": [
-    10,
-    334,
-    81,
-    16
-   ],
-   "best": [
-    81,
-    16
-   ],
-   "depth": 1,
-   "parent": 0,
-   "enabled": true,
-   "problems": []
-  },
-  {
-   "class": "Choice",
-   "name": "Speech engine",
-   "label": "",
-   "rect": [
-    151,
-    331,
-    503,
-    23
-   ],
-   "best": [
-    407,
-    23
-   ],
-   "depth": 1,
-   "parent": 0,
-   "enabled": true,
-   "problems": [],
-   "value": "Automatic (your screen reader, or a system voice when none is running)"
-  },
-  {
-   "class": "StaticText",
-   "name": "staticText",
-   "label": "Speaking &rate:",
-   "rect": [
-    10,
-    365,
-    75,
-    16
-   ],
-   "best": [
-    75,
-    16
-   ],
-   "depth": 1,
-   "parent": 0,
-   "enabled": true,
-   "problems": []
-  },
-  {
-   "class": "Choice",
-   "name": "Speaking rate",
-   "label": "",
-   "rect": [
-    151,
-    362,
-    68,
-    23
-   ],
-   "best": [
-    68,
-    23
-   ],
-   "depth": 1,
-   "parent": 0,
-   "enabled": false,
-   "problems": [],
-   "value": "Default"
-  },
-  {
-   "class": "StaticText",
-   "name": "staticText",
-   "label": "Voice and rate follow your screen reader's own settings.",
-   "rect": [
-    229,
-    365,
-    293,
-    16
-   ],
-   "best": [
-    293,
-    16
-   ],
-   "depth": 1,
-   "parent": 0,
-   "enabled": true,
-   "problems": []
-  },
-  {
-   "class": "StaticText",
-   "name": "staticText",
-   "label": "Windows &notifications:",
-   "rect": [
-    10,
-    396,
-    122,
-    16
-   ],
-   "best": [
-    122,
-    16
-   ],
-   "depth": 1,
-   "parent": 0,
-   "enabled": true,
-   "problems": []
-  },
-  {
-   "class": "Choice",
-   "name": "Windows notifications, while The Chat Place isn't the active window",
-   "label": "",
-   "rect": [
-    151,
-    393,
-    335,
-    23
-   ],
-   "best": [
-    335,
-    23
-   ],
-   "depth": 1,
-   "parent": 0,
-   "enabled": true,
-   "problems": [],
-   "value": "When your sessions finish a turn, or any session needs you"
-  },
-  {
-   "class": "StaticText",
-   "name": "staticText",
-   "label": "Mark c&hanged lines with:",
-   "rect": [
-    10,
-    427,
-    133,
-    16
-   ],
-   "best": [
-    133,
-    16
-   ],
-   "depth": 1,
-   "parent": 0,
-   "enabled": true,
-   "problems": []
-  },
-  {
-   "class": "Choice",
-   "name": "Mark changed lines with",
-   "label": "",
-   "rect": [
-    151,
-    424,
-    271,
-    23
-   ],
-   "best": [
-    271,
-    23
-   ],
-   "depth": 1,
-   "parent": 0,
-   "enabled": true,
-   "problems": [],
-   "value": "Words (Added, Removed, Unchanged)"
   },
   {
    "class": "StaticText",
    "name": "staticText",
    "label": "Recent &folders New Session offers:",
    "rect": [
-    10,
-    460,
+    22,
+    78,
     181,
     16
    ],
@@ -451,8 +124,8 @@
     181,
     16
    ],
-   "depth": 1,
-   "parent": 0,
+   "depth": 2,
+   "parent": 1,
    "enabled": true,
    "problems": []
   },
@@ -461,27 +134,27 @@
    "name": "Recent folders New Session offers",
    "label": "",
    "rect": [
-    199,
-    457,
-    46,
+    213,
+    77,
+    50,
     23
    ],
    "best": [
-    46,
+    50,
     23
    ],
-   "depth": 1,
-   "parent": 0,
+   "depth": 2,
+   "parent": 1,
    "enabled": true,
    "problems": []
   },
   {
    "class": "Button",
    "name": "button",
-   "label": "C&lear Recent Folders",
+   "label": "Cl&ear Recent Folders",
    "rect": [
-    253,
-    457,
+    269,
+    75,
     128,
     23
    ],
@@ -489,65 +162,8 @@
     128,
     23
    ],
-   "depth": 1,
-   "parent": 0,
-   "enabled": true,
-   "problems": []
-  },
-  {
-   "class": "CheckBox",
-   "name": "check",
-   "label": "T&urn on Remote Control for The Chat Place's sessions, so you can reach them from claude.ai and other devices.\nTheir conversations are copied to claude.ai and kept there. (Session, Remote Control changes one session.)",
-   "rect": [
-    10,
-    490,
-    624,
-    30
-   ],
-   "best": [
-    624,
-    30
-   ],
-   "depth": 1,
-   "parent": 0,
-   "enabled": true,
-   "problems": []
-  },
-  {
-   "class": "CheckBox",
-   "name": "check",
-   "label": "Let Claude &keep a task list in The Chat Place's sessions, as it does in the desktop app, so Tools, Tasks shows how\nfar along it is (from the next turn)",
-   "rect": [
-    10,
-    530,
-    624,
-    30
-   ],
-   "best": [
-    624,
-    30
-   ],
-   "depth": 1,
-   "parent": 0,
-   "enabled": true,
-   "problems": []
-  },
-  {
-   "class": "CheckBox",
-   "name": "check",
-   "label": "Let Claude use Chrome in Claude chats on your subscription (needs the Claude in Chrome extension; from the next\nturn)",
-   "rect": [
-    10,
-    570,
-    643,
-    30
-   ],
-   "best": [
-    643,
-    30
-   ],
-   "depth": 1,
-   "parent": 0,
+   "depth": 2,
+   "parent": 1,
    "enabled": true,
    "problems": []
   },
@@ -556,8 +172,8 @@
    "name": "check",
    "label": "Include Code&x chats (restart required)",
    "rect": [
-    10,
-    610,
+    22,
+    108,
     219,
     15
    ],
@@ -565,8 +181,8 @@
     219,
     15
    ],
-   "depth": 1,
-   "parent": 0,
+   "depth": 2,
+   "parent": 1,
    "enabled": true,
    "problems": []
   },
@@ -575,8 +191,8 @@
    "name": "check",
    "label": "Let a&gent conversations hand replies across automatically",
    "rect": [
-    10,
-    635,
+    22,
+    133,
     325,
     15
    ],
@@ -584,46 +200,8 @@
     325,
     15
    ],
-   "depth": 1,
-   "parent": 0,
-   "enabled": true,
-   "problems": []
-  },
-  {
-   "class": "CheckBox",
-   "name": "check",
-   "label": "Check for up&dates when The Chat Place starts",
-   "rect": [
-    10,
-    656,
-    263,
-    15
-   ],
-   "best": [
-    263,
-    15
-   ],
-   "depth": 1,
-   "parent": 0,
-   "enabled": true,
-   "problems": []
-  },
-  {
-   "class": "CheckBox",
-   "name": "check",
-   "label": "&Tell me when an update has been installed, with a link to what's new",
-   "rect": [
-    10,
-    681,
-    382,
-    15
-   ],
-   "best": [
-    382,
-    15
-   ],
-   "depth": 1,
-   "parent": 0,
+   "depth": 2,
+   "parent": 1,
    "enabled": true,
    "problems": []
   },
@@ -632,8 +210,8 @@
    "name": "staticText",
    "label": "Histor&y retention and kept copies:",
    "rect": [
-    10,
-    716,
+    22,
+    168,
     179,
     16
    ],
@@ -641,8 +219,8 @@
     179,
     16
    ],
-   "depth": 1,
-   "parent": 0,
+   "depth": 2,
+   "parent": 1,
    "enabled": true,
    "problems": []
   },
@@ -651,17 +229,17 @@
    "name": "History retention and kept copies",
    "label": "Claude Code: cleanupPeriodDays is 30 days in readable global settings (default 30). Folder settings or administrator policy can override this. Recent Claude versions exempt desktop-host transcripts by default.\r\nCodex: no documented automatic age limit for saved threads. Prompt history limits are separate.\r\nCopilot CLI: no documented automatic age limit for saved sessions.\r\nThe Chat Place keeps copies of Claude transcripts it sees, including terminal chats. After the original disappears, the copy is read-only. Copies have no automatic expiry and are unencrypted. Back Up Now includes them; a copy on this disk still needs a backup.\r\nKept Claude chats: 2. Copy or catalog problems: 0. New copies may still be running in the background.",
    "rect": [
-    12,
-    734,
-    644,
+    24,
+    186,
+    620,
     110
    ],
    "best": [
     127,
     158
    ],
-   "depth": 1,
-   "parent": 0,
+   "depth": 2,
+   "parent": 1,
    "enabled": true,
    "problems": [],
    "value": "Claude Code: cleanupPeriodDays is 30 days in readable global settings (default 30). Folder settings or administrator policy can override this. Recent Claude versions exempt desktop-host transcripts by default.\nCodex: no documented automatic age limit for saved threads. Prompt history limits are separate.\nCopilot CLI: no documented automatic age limit for saved sessions.\nThe Chat Place keeps copies"
@@ -671,8 +249,8 @@
    "name": "button",
    "label": "Open Claude's retention settings",
    "rect": [
-    10,
-    852,
+    22,
+    304,
     193,
     23
    ],
@@ -680,8 +258,8 @@
     193,
     23
    ],
-   "depth": 1,
-   "parent": 0,
+   "depth": 2,
+   "parent": 1,
    "enabled": true,
    "problems": []
   },
@@ -691,7 +269,7 @@
    "label": "OK",
    "rect": [
     494,
-    893,
+    349,
     75,
     23
    ],
@@ -710,7 +288,7 @@
    "label": "Cancel",
    "rect": [
     577,
-    893,
+    349,
     75,
     23
    ],

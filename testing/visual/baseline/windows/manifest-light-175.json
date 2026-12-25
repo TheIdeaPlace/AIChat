@@ -225,11 +225,11 @@
    "class": "SettingsDialog",
    "size": [
     1190,
-    996
+    695
    ],
    "capture": "PrintWindow",
    "problems": [],
-   "about": "Settings with no Codex installation"
+   "about": "Settings, Speech tab"
   },
   "new-session": {
    "kind": "dialog",
@@ -603,11 +603,11 @@
    "class": "SettingsDialog",
    "size": [
     1190,
-    996
+    735
    ],
    "capture": "PrintWindow",
    "problems": [],
-   "about": "Settings once Copilot CLI has a session: its check box shows"
+   "about": "Settings, Chats tab, once Copilot CLI has a session: its check box shows"
   },
   "main-copilot": {
    "kind": "window",
@@ -785,11 +785,11 @@
    "class": "SettingsDialog",
    "size": [
     1190,
-    996
+    665
    ],
    "capture": "PrintWindow",
    "problems": [],
-   "about": "Settings with Codex automatically included"
+   "about": "Settings, Chats tab, with Codex automatically included"
   },
   "codex-review-history": {
    "kind": "dialog",
@@ -1303,7 +1303,7 @@
    "class": "SettingsDialog",
    "size": [
     1190,
-    996
+    695
    ],
    "capture": "PrintWindow",
    "problems": [],
@@ -1448,6 +1448,90 @@
    "capture": "PrintWindow",
    "problems": [],
    "about": "OpenAI Usage with estimated maximum and unknown spending"
+  },
+  "codex-tools-empty": {
+   "kind": "dialog",
+   "png": "codex-tools-empty-light-175.png",
+   "json": "codex-tools-empty-light-175.json",
+   "title": "Connected Tools: Codex review",
+   "class": "ConnectedToolsDialog",
+   "size": [
+    1225,
+    945
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Codex Connected Tools with none set up: why, and how to add one"
+  },
+  "settings-reading": {
+   "kind": "dialog",
+   "png": "settings-reading-light-175.png",
+   "json": "settings-reading-light-175.json",
+   "title": "Settings",
+   "class": "SettingsDialog",
+   "size": [
+    1190,
+    695
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Settings, Reading tab"
+  },
+  "settings-chats": {
+   "kind": "dialog",
+   "png": "settings-chats-light-175.png",
+   "json": "settings-chats-light-175.json",
+   "title": "Settings",
+   "class": "SettingsDialog",
+   "size": [
+    1190,
+    695
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Settings, Chats tab, with no Codex installation"
+  },
+  "settings-claude": {
+   "kind": "dialog",
+   "png": "settings-claude-light-175.png",
+   "json": "settings-claude-light-175.json",
+   "title": "Settings",
+   "class": "SettingsDialog",
+   "size": [
+    1190,
+    695
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Settings, Claude tab"
+  },
+  "settings-api-credits": {
+   "kind": "dialog",
+   "png": "settings-api-credits-light-175.png",
+   "json": "settings-api-credits-light-175.json",
+   "title": "Settings",
+   "class": "SettingsDialog",
+   "size": [
+    1190,
+    695
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Settings, API Credits tab"
+  },
+  "settings-updates": {
+   "kind": "dialog",
+   "png": "settings-updates-light-175.png",
+   "json": "settings-updates-light-175.json",
+   "title": "Settings",
+   "class": "SettingsDialog",
+   "size": [
+    1190,
+    695
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Settings, Updates tab"
   }
  },
  "seconds": 94.1

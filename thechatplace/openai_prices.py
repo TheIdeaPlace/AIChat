@@ -108,7 +108,7 @@ def model_choices(catalog=()):
     choices = {m.model: m for m in catalog}
     for i, model in enumerate(PRICES):
         if model not in choices and model in SOURCES and SOURCES[model].endswith('/' + model):
-            choices[model] = CodexModel(model, model, ('low', 'medium', 'high'), 'low', i == 0)
+            choices[model] = CodexModel(model, model, ('low', 'medium', 'high'), 'low', i == 0, catalog_source='dated')
     # Ultra automatically delegates work. API subagents remain blocked until
     # their usage can be attributed, even if the catalog advertises it.
     return tuple(replace(m, label=m.label.removesuffix(' (price unknown)') +

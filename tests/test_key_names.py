@@ -73,6 +73,11 @@ def test_ui_shortcut_literals_are_translated_except_native_menu_accelerators():
                     # your_key('Ctrl+Shift+A') inside key_name(...), directly
                     # or in a sentence: your key, translated (#635).
                     canonical = True
+                if (path.name == 'a11y.py' and isinstance(ancestor, ast.FunctionDef)
+                        and ancestor.name == 'label_shortcut'):
+                    # MSAA's keyboard shortcut, in Windows' own form ("Alt+P"):
+                    # never shown or said by the app, and only on Windows (#785).
+                    canonical = True
                 if (path.name == 'ui_text.py' and isinstance(ancestor, ast.FunctionDef)
                         and ancestor.name == 'with_stop_key'):
                     canonical = True  # Stop's key: it puts it through key_name itself

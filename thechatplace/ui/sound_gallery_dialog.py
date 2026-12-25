@@ -13,7 +13,6 @@ from theideaplace_appkit import soundgallery as shared
 
 from .. import sound_events, sound_gallery
 from .a11y import set_accessible_name, set_list_items_accessible
-from .dialogs import READ_ONLY_BOX_STYLE
 from .sizes import dialog_size, dip
 
 LOADING = "Loading the sound scheme gallery…"
@@ -48,7 +47,7 @@ class SoundGalleryDialog(wx.Dialog):
         outer.Add(self.list, 1, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
         outer.Add(wx.StaticText(self, label="&Details:"), 0, wx.LEFT | wx.RIGHT, 10)
         # Read-only text, not a label, so it's in the Tab order and read by line.
-        self.details = wx.TextCtrl(self, style=READ_ONLY_BOX_STYLE)
+        self.details = wx.TextCtrl(self, style=wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_RICH2)
         set_accessible_name(self.details, "Details", read_only_box=True)
         self.details.SetMinSize(dip(self, -1, 70))
         outer.Add(self.details, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
@@ -186,6 +185,8 @@ class SoundGalleryDialog(wx.Dialog):
         if wx.Window.FindFocus() is self.add:
             self.list.SetFocus()
         self._busy = self._downloading = True
+        from .dialogs import running_loop
+        self._download_loop = running_loop()  # this dialog's own: Add was pressed in it
         self._show()
         text = f"Downloading {entry.name}…"
         self._set_status(text)
@@ -201,4 +202,6 @@ class SoundGalleryDialog(wx.Dialog):
             return
         self.result = (entry, data)
         if self.IsModal():
-            self.EndModal(wx.ID_OK)
+            # Not under a dialog that opened over this one meanwhile (#870).
+            from .dialogs import _end_modal_on_top
+            _end_modal_on_top(self, wx.ID_OK, getattr(self, "_download_loop", None))

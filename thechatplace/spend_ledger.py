@@ -102,8 +102,8 @@ did a fork (from its source). Then:
   the turn says its cost isn't known (``CostTracker.guessed``), rather than
   saying the guess as what it cost.
 
-Which baseline was restored (#663). Claude Code saves a chat's cost only
-when its process ends cleanly. Checked with 2.1.325 (Stop is an interrupt,
+Which baseline was restored (#663). Claude Code saves a chat's cost when
+its process ends, and not when it's killed. Checked with 2.1.325 (Stop is an interrupt,
 then a kill): turn 1 ended cleanly at 0.003942; turn 2 was stopped, its
 result 0.007856; turn 3, resumed, reported 0.004945, which is turn 1's
 0.003942 plus its own 0.001003. Turn 2's cost was never saved. So each chat
@@ -119,6 +119,35 @@ saves a stopped turn's cost. A chat with no clean end on record (an
 earlier build's entry, or one whose processes have all been stopped) has
 no usable baseline: what was saved isn't known, so a restored first result
 is counted up to the reservation and its cost said as not known.
+
+What Claude Code saved, read from the chat itself (#960). The app's own
+record of the clean total can be out of date: Claude Code can save a chat's
+cost at an end the app didn't take as clean, and what it saves can include
+a little spent after the last result. A chat on the subscription was
+recorded at $22.32 when Claude Code had saved $122.69, so continuing it on
+API credits counted $100.38 that was never charged. Claude Code writes what
+it saves to the chat's transcript (transcript.saved_cost), so a process
+that resumes or forks reads it there just before it starts.
+
+So a restored first result counts from whichever of the three (saved, clean,
+latest) its tokens match; with no match, from the saved one, or else the
+clean one, or else the latest. Tokens can fail to match a right baseline: a
+subagent's or a side model's are in modelUsage and may not be in the
+result's own usage. So a saved one is believed without a match, and counted
+from in full, a request's overrun included. Unless the transcript, read
+again, says something newer: the source chat's process saved in between,
+and which was restored isn't known (the newer one is, if the tokens match
+it). Then, and with the app's own two, which may be out of date, a result
+that doesn't match counts no more than the reservation, and is a guess if
+it would have been more.
+
+What was spent after the last result is in no result, and the next process
+counts from a saved total that has it in, so it would never be counted. So
+when an API turn's process is over, what it saved is read, and anything
+above the last result's total is settled then (CostTracker.finish). The
+record doesn't say which process wrote it, and the same chat can be open in
+a terminal too, so one that's the same as before the process started adds
+nothing, and a newer one never takes the process past its reservation.
 
 Within one process a total never shrinks; if it does, that result adds
 nothing and the tracker starts again from it. ``CUMULATIVE_COST`` False
@@ -236,6 +265,18 @@ class Totals:
     unpriced_missing: set = field(default_factory=set)
     unpriced_missing_all_time: set = field(default_factory=set)
     unpriced_releasable: float = 0.0
+    #: Settled spending from ``_replay``'s ``since`` on, across Resets
+    #: (Usage and Spending's starting balance).
+    since_start: float = 0.0
+    #: The latest moment a damaged line can have been written: when the good
+    #: lines around it were (the later, in case the clock was put back), or
+    #: now with none after it; 0 with no damage. What it recorded isn't known,
+    #: so spending counted from before then may be wrong. A Reset doesn't clear it, as it does ``problem``:
+    #: today, the last 7 days and a starting balance count across Resets.
+    damaged_until: float = 0.0
+    #: Today's and the last 7 days' totals leave some out for that reason.
+    today_short: bool = False
+    last_7_days_short: bool = False
     priced_unknown_chats: set = field(default_factory=set)
 
     @property
@@ -345,8 +386,11 @@ class CostTracker:
     (0.0 for a new chat, None when it isn't known), ``start_models`` its
     costs by model and ``start_tokens`` its cumulative tokens. ``clean``:
     the chat's clean baseline (a Baseline: the total when its last process
-    that ended cleanly ended), or None. ``resumed``: the process restores a
-    chat's cost state (``--resume``, a fork's included); by default, when
+    that ended cleanly ended), or None. ``saved``: what Claude Code itself
+    last saved for that chat (a Baseline, from its transcript, #960), or
+    None; it's counted from before the other two. ``reread``: reads that
+    again, to tell whether it changed as the process started. ``resumed``:
+    the process restores a chat's cost state (``--resume``, a fork's included); by default, when
     ``start`` isn't 0.0. ``cap``: the turn's reservation, the most a
     restored first result with no usable baseline is counted at; None for
     no cap (a subscription turn, which spends nothing)."""
@@ -355,7 +399,9 @@ class CostTracker:
                  start_models: Optional[Dict[str, float]] = None,
                  cap: Optional[float] = None, resumed: Optional[bool] = None,
                  clean: Optional[Baseline] = None,
-                 start_tokens: Optional[int] = None) -> None:
+                 start_tokens: Optional[int] = None,
+                 saved: Optional[Baseline] = None,
+                 reread: Optional[Callable[[], Optional[Baseline]]] = None) -> None:
         self.cumulative = CUMULATIVE_COST if cumulative is None else cumulative
         self.resumed = (start != 0.0) if resumed is None else bool(resumed)
         start = _money(start) if start is not None else None
@@ -365,6 +411,9 @@ class CostTracker:
         self._start_tokens = _count(start_tokens) if start is not None else None
         self._clean = clean if isinstance(clean, Baseline) and _money(clean.total) is not None \
             else None
+        self._saved = saved if isinstance(saved, Baseline) and _money(saved.total) is not None \
+            else None
+        self._reread = reread
         self._first = True
         self.cap = _money(cap) if cap is not None else None
         #: What the first result showed: True restored, False not, None no
@@ -374,6 +423,9 @@ class CostTracker:
         #: couldn't be told (#663): what this process cost isn't known, and
         #: the turn says so rather than saying the guess.
         self.guessed = False
+        #: Something was spent past what the results said, and how much isn't
+        #: known (``finish``): the cost is at least what they said.
+        self.incomplete = False
         #: Everything this process has cost so far, and by model.
         self.total = 0.0
         self.models: Dict[str, float] = {}
@@ -383,21 +435,69 @@ class CostTracker:
         """What this process cost, to be said, or None when it's a guess."""
         return None if self.guessed else self.total
 
-    def _restored_base(self, total: float, counted) -> Optional[Baseline]:
-        """The baseline a restored first result's total includes, or None
-        if neither fits (see "Which baseline was restored")."""
+    def _restored_base(self, total: float, counted) -> Tuple[Optional[Baseline], bool]:
+        """(the baseline a restored first result's total includes, whether
+        it's sure to be the one), or (None, False) if none fits (see "Which
+        baseline was restored")."""
         latest = (Baseline(self._last_total, dict(self._last_models), self._start_tokens)
                   if self._last_total is not None else None)
-        fits = [b for b in (self._clean, latest)
+        fits = [b for b in (self._saved, self._clean, latest)
                 if b is not None and total >= b.total - _SAME]
         if counted is not None:
             restored_tokens = counted[1] - counted[0]
             for base in fits:
                 if base.tokens is not None and base.tokens == restored_tokens:
-                    return base
-        # No tokens to match by: the clean one, as only a clean end saves
-        # the cost; never an under-count, as it's the smaller of the two.
-        return fits[0] if fits else None
+                    return base, True
+            if self._saved is not None and fits and fits[0] is self._saved:
+                now = self._reread() if self._reread is not None else self._saved
+                if now is None or now == self._saved:
+                    return self._saved, True
+                # Saved again since: the newer one if the tokens say so.
+                if now.tokens == restored_tokens and total >= now.total - _SAME:
+                    return now, True
+        # What Claude Code saved, or else the clean one: never an
+        # under-count, as it's the smaller of the app's two.
+        return (fits[0] if fits else None), False
+
+    def finish(self, saved: Optional[Baseline]) -> Tuple[float, Dict[str, float]]:
+        """(cost, {model: cost}) this process spent that no result said:
+        what Claude Code ``saved`` for the chat as the process ended, over
+        the last result's total, or with no result over what it started
+        from (#960). Nothing if it saved nothing newer than was there
+        before it started (it was killed), or what it started from isn't
+        known. No more than what's left of the reservation: past that, some
+        of it is another process's, so the cost is a guess."""
+        if saved is None or _money(saved.total) is None or saved == self._saved:
+            return 0.0, {}
+        if not self._first:
+            base, base_models = self._last_total, self._last_models
+        elif not self.resumed:
+            base, base_models = 0.0, {}
+        elif self._saved is not None:
+            base, base_models = self._saved.total, self._saved.models
+        else:
+            return 0.0, {}
+        if base is None or saved.total <= base + _SAME:
+            return 0.0, {}
+        delta = saved.total - base
+        by_model = {m: c - base_models.get(m, 0.0) for m, c in saved.models.items()
+                    if c - base_models.get(m, 0.0) > _SAME}
+        left = None if self.cap is None else max(0.0, self.cap - self.total)
+        if left is not None and left <= _SAME:
+            # Already at or over the limit: what the results said is known,
+            # and there's a little more that can't be told: "at least".
+            self.incomplete = True
+            return 0.0, {}
+        if left is not None and delta > left + _SAME:
+            self.guessed = True
+            by_model = {m: c * left / delta for m, c in by_model.items()}
+            delta = left
+        self._first = False
+        self._last_total, self._last_models = saved.total, dict(saved.models)
+        self.total += delta
+        for model, cost in by_model.items():
+            self.models[model] = self.models.get(model, 0.0) + cost
+        return delta, by_model
 
     def add(self, total_cost, model_costs=None, tokens=None):
         """(cost added, {model: cost added}) for one result. ``tokens``:
@@ -429,7 +529,8 @@ class CostTracker:
             else:
                 restored = counted[1] > counted[0]
             self.restored = restored
-            restored_from = self._restored_base(total, counted) if restored else None
+            restored_from, matched = (self._restored_base(total, counted) if restored
+                                      else (None, False))
             if restored is False:
                 # Nothing restored: the whole total is this process's own,
                 # counted in full, even past the reservation (a turn can run
@@ -440,6 +541,12 @@ class CostTracker:
                 delta = max(0.0, total - restored_from.total)
                 by_model = {m: max(0.0, c - restored_from.models.get(m, 0.0))
                             for m, c in models.items()}
+                if not matched and self.cap is not None and delta > self.cap + _SAME:
+                    # More than this process may spend, from a baseline that
+                    # may not be what was restored: out of date (#960).
+                    self.guessed = True
+                    scale = self.cap / delta
+                    delta, by_model = self.cap, {m: c * scale for m, c in by_model.items()}
             else:
                 # Restored with no baseline to take off (or none the total
                 # is at or above, so neither is what was restored), or no
@@ -665,8 +772,11 @@ class SpendLedger:
 
     # -- reading ----------------------------------------------------------------
 
-    def _replay(self, now: Optional[float] = None):
-        """(Totals, open reservations by id), read from the file."""
+    def _replay(self, now: Optional[float] = None, since: Optional[float] = None):
+        """(Totals, open reservations by id), read from the file. ``since``
+        (epoch seconds): also total settled spending from then on, across
+        Resets, in ``Totals.since_start``, each correction dated by the
+        spending it takes back, as today's and the last 7 days' are."""
         now = self._clock() if now is None else now
         limits, problem = self._read_limits()
         totals = Totals(limits=limits, problem=problem)
@@ -675,6 +785,8 @@ class SpendLedger:
         midnight = time.mktime((local.tm_year, local.tm_mon, local.tm_mday, 0, 0, 0, 0, 0, -1))
         week_start = midnight - 6 * 86400
         damage = ""
+        unplaced = False  # a damaged line, with no good one read after it yet
+        before = 0.0  # when the last good line was
         try:
             data = self.path.read_bytes()
         except FileNotFoundError:
@@ -704,7 +816,12 @@ class SpendLedger:
             record = self._parse(raw)
             if record is None:
                 damage = damage or f"line {number}"
+                unplaced = True
                 continue
+            if unplaced:
+                totals.damaged_until = max(totals.damaged_until, before, record['at'])
+                unplaced = False
+            before = record['at']
             try:
                 if record['type'] in ('release', 'reset'):
                     ids = record.get('ids', []) if record['type'] == 'release' else list(reservations)
@@ -758,17 +875,20 @@ class SpendLedger:
                     settled_counted[rid] = settled_counted.get(rid, 0) + counted
                     today_cost = cost if record['at'] >= midnight else 0
                     week_cost = cost if record['at'] >= week_start else 0
+                    since_cost = cost if since is not None and record['at'] >= since else 0
                     dated = settlement_dates.setdefault(rid, [])
                     if cost >= 0:
                         dated.append([cost, record['at']])
                     else:
-                        left, today_cost, week_cost = -cost, 0, 0
+                        left, today_cost, week_cost, since_cost = -cost, 0, 0, 0
                         for batch in reversed(dated):
                             taken = min(left, batch[0])
                             if batch[1] >= midnight:
                                 today_cost -= taken
                             if batch[1] >= week_start:
                                 week_cost -= taken
+                            if since is not None and batch[1] >= since:
+                                since_cost -= taken
                             batch[0] -= taken
                             left -= taken
                             if left <= .0000001:
@@ -777,8 +897,15 @@ class SpendLedger:
                                   _today_cost=today_cost, _week_cost=week_cost)
                 self._replay_line(record, reservations, totals, renamed, chat_of,
                                   midnight, week_start)
+                if record['type'] in ('settle', 'correction'):
+                    totals.since_start += since_cost
             except Exception:  # noqa: BLE001 - a line can only ever be damage (#663)
                 damage = damage or f"line {number}"
+                totals.damaged_until = max(totals.damaged_until, record['at'])
+        if unplaced:
+            totals.damaged_until = max(totals.damaged_until, before, now)
+        totals.today_short = totals.damaged_until >= midnight
+        totals.last_7_days_short = totals.damaged_until >= week_start
         # Settlements before a reset still count in today and the last 7
         # days, which are kept across resets: worked out apart.
         totals.held = sum(max(0.0, e.amount - e.settled) for e in reservations.values())
@@ -915,6 +1042,25 @@ class SpendLedger:
     def totals(self, now: Optional[float] = None) -> Totals:
         with _LOCK:
             return self._replay(now)[0]
+
+    def spent_since(self, start: float) -> Optional[float]:
+        """``spending_since``'s amount alone."""
+        found = self.spending_since(start)
+        return None if found is None else found[0]
+
+    def spending_since(self, start: float) -> Optional[Tuple[float, bool]]:
+        """(settled spending from ``start`` (epoch seconds) on, whether a
+        damaged line in that time can't be counted, so it may be wrong),
+        across Resets, each correction dated by the spending it takes back: what a starting
+        balance in Usage and Spending is measured against. From the same
+        replay as the totals, so damage counts as it does there: None while
+        the record needs attention (until Reset puts damage behind you), so
+        no estimate is made from part of it."""
+        with _LOCK:
+            totals = self._replay(since=start)[0]
+        if totals.problem or not math.isfinite(totals.since_start):
+            return None
+        return max(0.0, totals.since_start), totals.damaged_until >= start
 
     def chat_cost(self, chat_id):
         """Recorded amount, retained hold, and whether any cost is unresolved."""

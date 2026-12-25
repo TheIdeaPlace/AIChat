@@ -226,7 +226,7 @@
   },
   {
    "class": "ListBox",
-   "name": "listBox",
+   "name": "Change Permission Mode",
    "label": "",
    "rect": [
     17,

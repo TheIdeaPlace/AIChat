@@ -54,6 +54,22 @@ def test_a_pixel_or_two_of_movement_is_not_a_change():
     assert ui_compare.layout_changes(old, new) == []
 
 
+@pytest.mark.parametrize("cls", ["Panel", "ScrolledWindow"])
+def test_a_panels_own_text_from_wx_isnt_a_change_but_a_real_one_is(cls):
+    """The baseline's panels have wx's "panel" as their text, which is never
+    shown; since #829 they have none."""
+    def picture(label):
+        return {"controls": [_control(cls, label, [0, 0, 80, 60])]}
+    assert ui_compare.layout_changes(picture("panel"), picture("")) == []
+    assert ui_compare.layout_changes(picture(""), picture("panel")) == []
+    assert ui_compare.layout_changes(picture("panel"), picture("Something")) == [
+        f"{cls} '{cls.lower()}' is gone", f"{cls} 'Something' is new"]
+    # Only a panel's: a button that says "panel" shows it.
+    old = {"controls": [_control("Button", "panel", [0, 0, 80, 24])]}
+    new = {"controls": [_control("Button", "", [0, 0, 80, 24])]}
+    assert len(ui_compare.layout_changes(old, new)) == 2
+
+
 def test_a_new_problem_on_a_control_is_reported():
     old = {"controls": [_control("Button", "OK", [10, 10, 80, 24])]}
     new = {"controls": [_control("Button", "OK", [10, 10, 80, 24],

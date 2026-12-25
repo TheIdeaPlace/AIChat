@@ -440,6 +440,22 @@ def test_stop_stops_running_members_and_the_relay(tmp_path):
     assert w.saved.stop_reason == 'Stopped.'
 
 
+def test_status_ends_what_a_member_asks_once(tmp_path):
+    """"Claude is waiting for you: Claude asks: Which test?." had a full
+    stop after the question mark (0.6.7 bld12's acceptance test)."""
+    from thechatplace.claude_cli import PermissionRequest
+    w = Window(tmp_path, mode=MODE_AUTO, auto_setting=True)
+    w._runners['c1'] = SimpleNamespace(elapsed=lambda: 75.0)
+    w._pending['c1'] = [PermissionRequest('q1', 'AskUserQuestion', {'questions': [
+        {'question': 'Which test should run on every push?'}]})]
+    text = w._agent_status_text(w._open)
+    assert ('Claude is waiting for you: Claude asks: Which test should run on every push? '
+            'Codex is idle.') in text
+    w._pending['c1'] = [PermissionRequest('r1', 'Bash', {'command': 'git push'})]
+    assert ('Claude is waiting for you: Claude wants to run git push. Codex is idle.'
+            in w._agent_status_text(w._open))
+
+
 def test_status_says_who_is_doing_what_and_where_your_words_go(tmp_path):
     w = Window(tmp_path, mode=MODE_AUTO, auto_setting=True)
     w._runners['c1'] = SimpleNamespace(elapsed=lambda: 75.0)
@@ -472,6 +488,9 @@ def test_rename_and_properties(tmp_path):
                          'Turn limit: 3 exchanges (0 so far)']
     assert 'Claude: Builder chat; role: Build' in lines
     assert 'Codex: Reviewer chat; role: Review' in lines
+    # Each agent's settings, in the app's usual words (#885).
+    assert 'Claude: the default model, the default effort' in lines
+    assert "Codex: Codex's default, Codex's default effort" in lines
 
 
 def test_the_mixin_never_answers_a_request(tmp_path):
@@ -527,14 +546,25 @@ def test_stop_ends_a_waiting_reply(tmp_path):
     assert w.feedback[-1].endswith("The waiting reply wasn't passed on.")
 
 
-def test_deleting_a_conversation_forgets_what_waits_for_codex(tmp_path, monkeypatch):
+@pytest.mark.parametrize(("express_open", "sessions_focused", "refocus"), [
+    (True, False, False), (True, True, True), (False, True, True)])
+def test_deleting_a_conversation_forgets_what_waits_for_codex(
+        tmp_path, monkeypatch, express_open, sessions_focused, refocus):
     from thechatplace.ui import agent_chats
     w = Window(tmp_path, codex_ready=False)
-    w.session_list = SimpleNamespace(SetFocus=lambda: None)
-    w.unload_session = lambda: None
+    from thechatplace.ui.express import ExpressView
+    w._express_open = express_open
+    w.session_list = object()
+    monkeypatch.setattr(agent_chats.wx.Window, "FindFocus",
+                        lambda: w.session_list if sessions_focused else None)
+    w._express_command_target = lambda: ExpressView._express_command_target(w)
+    left = []
+    w._leave_list = lambda info, **how: left.append(how)
+    w._agent_members_back = lambda info: None
     monkeypatch.setattr(agent_chats.wx, 'MessageBox', lambda *a, **k: agent_chats.wx.YES)
     w.send('@Codex review this')
     w._agent_delete(w._open)
+    assert left == [dict(refocus=refocus, deleted=True)]
     action, done = w.work.pop()
     done(None, False)
     assert w.codex_sent == []
@@ -1011,12 +1041,24 @@ def test_hand_offs_offers_automatic_saying_only_stops(tmp_path, monkeypatch):
     w = Window(tmp_path, auto_setting=True)
     w._selected_session = lambda: None
     picks = iter([2, 2])  # automatic, only stops; then a limit of 3
-    w._choose = lambda title, prompt, choices, selection=None: next(picks)
+    w._choose = lambda title, prompt, choices, selection=None, **_: next(picks)
     w._agent_check_usage = lambda members, then: then()
     w.on_agent_mode()
     saved = w.saved
     assert saved.mode == MODE_AUTO and saved.turn_limit == 3 and saved.announce_each is False
     assert w.feedback[-1].endswith("you'll hear when it stops or needs you.")
+
+
+def test_hand_offs_with_automatic_off_open_settings_on_that_setting(tmp_path):
+    """Automatic is off in Settings: choosing it opens Settings on Agent
+    conversations itself, not six Tab stops before it (#939's review)."""
+    w = Window(tmp_path, auto_setting=False)
+    w._selected_session = lambda: None
+    w._choose = lambda title, prompt, choices, selection=None, **_: 1
+    opened = []
+    w.on_settings = lambda **kwargs: opened.append(kwargs)
+    w.on_agent_mode()
+    assert opened == [{"focus": "agent_auto"}]
 
 
 def test_automatic_asks_first_near_a_limit(tmp_path, monkeypatch):

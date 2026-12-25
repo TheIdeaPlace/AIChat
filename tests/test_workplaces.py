@@ -190,12 +190,22 @@ def fake_gh(monkeypatch):
 
 def test_list_github_repos(fake_gh, monkeypatch):
     monkeypatch.setenv("FAKE_GH_REPOS", json.dumps([
-        {"nameWithOwner": "me/One", "description": "First", "isPrivate": False},
-        {"nameWithOwner": "me/Two", "description": None, "isPrivate": True},
-        {"nameWithOwner": "bad name/x"}, "junk"]))
+        {"full_name": "me/One", "description": "First", "private": False},
+        {"full_name": "MyOrg/Two", "description": None, "private": True},
+        {"full_name": "bad name/x"}, "junk"]))
     repos = workplaces.list_github_repos(fake_gh)
     assert [(r.name, r.description, r.private) for r in repos] == [
-        ("me/One", "First", False), ("me/Two", "", True)]
+        ("me/One", "First", False), ("MyOrg/Two", "", True)]
+
+
+def test_list_github_repos_reads_every_page_up_to_its_limit(fake_gh, monkeypatch):
+    """Your organizations' come mixed in with yours (#216), so there can be a
+    lot of them; one that moved between two pages is listed once."""
+    names = [f"MyOrg/r{n}" for n in range(230)]
+    names[100] = names[99]
+    monkeypatch.setenv("FAKE_GH_REPOS", json.dumps([{"full_name": n} for n in names]))
+    assert [r.name for r in workplaces.list_github_repos(fake_gh)] == names[:100] + names[101:]
+    assert [r.name for r in workplaces.list_github_repos(fake_gh, limit=50)] == names[:50]
 
 
 def test_list_github_repos_says_why_it_failed(fake_gh, monkeypatch):

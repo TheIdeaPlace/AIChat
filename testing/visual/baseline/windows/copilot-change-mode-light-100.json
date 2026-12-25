@@ -18,15 +18,15 @@
   {
    "class": "StaticText",
    "name": "staticText",
-   "label": "Mode for Plan the synthetic probe project's long refactor, now Auto:",
+   "label": "Mode for Plan the synthetic probe project's long refactor:",
    "rect": [
     15,
     15,
-    361,
+    303,
     16
    ],
    "best": [
-    361,
+    303,
     16
    ],
    "depth": 0,
@@ -36,7 +36,7 @@
   },
   {
    "class": "ListBox",
-   "name": "listBox",
+   "name": "Change Permission Mode",
    "label": "",
    "rect": [
     17,

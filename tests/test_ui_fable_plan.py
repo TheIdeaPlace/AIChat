@@ -139,7 +139,7 @@ def test_a_fable_chat_isnt_sent_without_a_plan_that_includes_it(frame, monkeypat
     assert FakeRunner.instances == [] and calls == []
     assert says in shown[-1] and "Change Model" in shown[-1]
     assert frame.reply_text.GetValue() == "Next step"
-    # Nor queued, Other Machines' way or an agent's relay.
+    # Nor queued, or an agent's relay.
     assert says in frame._send_now("fab-1", "Queued one", queued=True)
     assert not frame._send_claude(frame.store.get("fab-1").to_info(), "Relayed", [],
                                   announce_send=False)
@@ -240,14 +240,6 @@ def test_what_isnt_you_pressing_send_never_goes_on_usage_credits(frame, monkeypa
     assert not frame._send_claude(frame.store.get("fab-1").to_info(), "Relayed", [],
                                   announce_send=False)
     assert calls == [] and FakeRunner.instances == []
-
-
-def test_other_machines_asks_as_send_does(frame, monkeypatch):
-    signed_in(frame, "max")
-    calls = asked(frame, monkeypatch, "credits")
-    frame._fable_limits = overage()
-    frame._send_generated(frame.store.get("fab-1").to_info(), "Send this on", "Sending.")
-    assert len(calls) == 1 and FakeRunner.instances[-1].allow_overage is True
 
 
 def test_more_into_a_running_fable_turn_is_asked_about_each_time(frame, monkeypatch):

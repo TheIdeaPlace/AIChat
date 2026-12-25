@@ -13,7 +13,8 @@ from pathlib import Path
 from ..transcript import TranscriptReader, TranscriptParser, split_jsonl
 from .. import platform_paths
 from ..desktop_groups import load_desktop_groups
-from ..sessions import (IDLE, KEPT, NEEDS_YOU, TERMINAL, WORKING, SessionInfo, DesktopLoadResult,
+from ..sessions import (IDLE, KEPT, NEEDS_YOU, STOPPED_DETAIL, TERMINAL, WORKING, SessionInfo,
+                        DesktopLoadResult, ran_since_stop,
                         load_desktop_sessions, load_terminal_sessions)
 from .base import Snapshot
 
@@ -23,7 +24,7 @@ class ClaudeProvider:
 
     def __init__(self, own, running_own_ids, *, desktop_dir, live_dir, alive,
                  waiting, started, background, projects_dir, terminal_facts,
-                 load_live_status):
+                 load_live_status, online=None):
         self.own = [item for item in own if getattr(item, "provider", "claude") == "claude"]
         self.running_own_ids = set(running_own_ids)
         self.desktop_dir = desktop_dir
@@ -32,6 +33,9 @@ class ClaudeProvider:
         self.waiting = waiting
         self.started = started
         self.background = background
+        #: Own sessions kept open only to stay online for Remote Control
+        #: (#118), each with its row's detail.
+        self.online = online or {}
         self.projects_dir = projects_dir
         self.terminal_facts = terminal_facts
         self.load_live_status = load_live_status
@@ -42,8 +46,8 @@ class ClaudeProvider:
         alive, started = self.alive, self.started
         waiting, background = self.waiting, self.background
         live = self.load_live_status(live_dir, alive=alive, started=started)
-        # Archived ones too, flagged: the list shows them only in its Archived view
-        # (#32) or a group they're in.
+        # Archived ones too, flagged: the list shows them only when its filter's
+        # Show includes Archived (#32, #548).
         desktop: DesktopLoadResult = load_desktop_sessions(desktop_dir, live,
                                                            include_archived=True,
                                                            alive=alive, started=started)
@@ -55,13 +59,26 @@ class ClaudeProvider:
             if item.cli_session_id in running_own_ids and waiting.get(item.cli_session_id):
                 info.state, info.detail = NEEDS_YOU, waiting[item.cli_session_id]
             elif item.cli_session_id in running_own_ids:
-                info.state, info.detail = WORKING, (
-                    "answered, background work running"
-                    if item.cli_session_id in (background or ()) else "")
+                # ``background`` may give each its own detail: a chat kept
+                # open for Claude's waits says the next one (#749).
+                detail = ""
+                if item.cli_session_id in (background or ()):
+                    detail = (background.get(item.cli_session_id) if isinstance(background, dict)
+                              else "") or "answered, background work running"
+                info.state, info.detail = WORKING, detail
+            elif self.online.get(item.cli_session_id):
+                # Idle, but its process is kept so a message from claude.ai or
+                # the Claude app starts a turn (#118): the row says until when.
+                info.detail = self.online[item.cli_session_id]
             elif (live.get(item.cli_session_id) is not None
                   and live[item.cli_session_id].status == "busy"):
                 # Someone resumed it elsewhere (a terminal); it is busy there.
                 info.state, info.detail = WORKING, "running outside The Chat Place"
+            elif (info.detail == STOPPED_DETAIL
+                  and ran_since_stop(getattr(item, 'stopped_ms', 0), info.transcript_written_ms())):
+                # Stopped here, then carried on elsewhere (#915): its
+                # "stopped" no longer says how it stands.
+                info.detail = ""
             sessions.append(info)
         listed = desktop.desktop_cli_ids | desktop.cowork_cli_ids | {o.cli_session_id for o in own}
         sessions.extend(load_terminal_sessions(self.projects_dir(), live, listed, self.terminal_facts))
@@ -213,6 +230,10 @@ def preserve_sessions(sessions):
     # moves with the desktop app's data (#542): the chat listed from its new
     # home is the same chat as a record saved from the old one.
     listed = {(session.cli_session_id, session.key) for session in sessions}
+    # A kept record of a chat that's listed under another native id (a desktop
+    # chat whose cliSessionId changed) would be a second row with its key:
+    # the list control refuses repeated keys, and every refresh failed (#954).
+    listed_keys = {session.key for session in sessions}
     for session in sessions:
         if not platform_paths.is_safe_id(session.cli_session_id):
             result.append(session)
@@ -232,7 +253,7 @@ def preserve_sessions(sessions):
             continue
         try:
             native_id = metadata['cli_session_id']
-            if (native_id, metadata.get('key')) in listed:
+            if (native_id, metadata.get('key')) in listed or metadata.get('key') in listed_keys:
                 continue
             if (not platform_paths.is_safe_id(native_id)
                     or any(not isinstance(metadata.get(key), str) for key in

@@ -115,6 +115,10 @@ def install(root: Path, patch, formatted_view: bool = False) -> dict:
     patch(bugreport, "claude_code_version", lambda: "2.1.286 (Claude Code)")
     patch(bugreport, "cli_version", lambda provider: {
         "claude": "2.1.286 (Claude Code)", "codex": "0.163.0", "copilot": "1.0.105"}[provider])
+    # Pasting reads env["pasted"], never the real clipboard (#701).
+    from thechatplace.ui import paste
+    pasted = {"text": ""}
+    patch(paste, "clipboard_text", lambda: pasted["text"])
     copied = []
     patch(main_frame.MainFrame, "_copy_text",
             lambda self, text: copied.append(text) or True)
@@ -249,8 +253,12 @@ def install(root: Path, patch, formatted_view: bool = False) -> dict:
 
     class FakeMcpSession:
         closed = False
+        awaiting_sign_in = False
 
         def __init__(self, exe, cwd, disabled=(), mcp_config=None, chrome=False):
+            # As Claude Code does, it has the servers set up when it starts and
+            # never hears of one added later (#746).
+            self._servers = list(mcp["servers"])
             mcp["calls"].append(("open", cwd))
             mcp["opened_with"] = {"disabled": list(disabled), "mcp_config": mcp_config}
             mcp["chrome"] = chrome  # Claude in Chrome listed too (#319)
@@ -262,21 +270,23 @@ def install(root: Path, patch, formatted_view: bool = False) -> dict:
         def status(self):
             mcp["calls"].append(("status",))
             self._check()
-            return claude_mcp.parse_servers({"mcpServers": mcp["servers"]})
+            return claude_mcp.parse_servers({"mcpServers": self._servers})
 
         def sign_in(self, name):
             mcp["calls"].append(("sign_in", name))
             self._check()
+            self.awaiting_sign_in = mcp["sign_in"].callback_expected
             return mcp["sign_in"]
 
         def reconnect(self, name):
             mcp["calls"].append(("reconnect", name))
             self._check()
-            for server in mcp["servers"]:
+            for server in self._servers:
                 if server["name"] == name:
                     server.update(status="connected", error=None)
 
         def close(self):
+            mcp["calls"].append(("close",))
             mcp["closed"] += 1
     patch(claude_mcp, "open_session", FakeMcpSession)
     # Nor take the Mac's menu bar from the app you're using.
@@ -286,7 +296,7 @@ def install(root: Path, patch, formatted_view: bool = False) -> dict:
     return {"desktop": desktop, "cowork": cowork, "projects": projects, "spoken": spoken,
             "kept": kept, "about": about, "again": again, "forgotten": forgotten,
             "no_resay": no_resay,
-            "copied": copied, "feedback": feedback, "opened": opened, "boxes": boxes, "tmp": root,
+            "copied": copied, "pasted": pasted, "feedback": feedback, "opened": opened, "boxes": boxes, "tmp": root,
             "live": live, "notified": notified, "activated": activated, "mcp": mcp,
             "sounds": sounds, "previews": previews, "sound_stops": sound_stops, "players": players}
 
@@ -448,8 +458,19 @@ class FakeRunner:
     def __init__(self, command, cwd, prompt, on_event, images=None, remote_control=None,
                  task_list=False, mcp_config=None, disabled_mcp=(), context_usage=False,
                  billing="subscription", api_key_name="", ledger=None, chat_id="",
-                 purpose="turn", cost_baselines=None, suggestions=False, allow_overage=False):
+                 purpose="turn", cost_baselines=None, suggestions=False, allow_overage=False,
+                 wait_slots=None, online_seconds=0):
         self.allow_overage = allow_overage  # usage credits for this turn (#722)
+        # Kept open for Claude's waits (#749, Part 2): a test sets
+        # ``waiting_for_waits`` and ``held`` (the waits holding it).
+        self.wait_slots = wait_slots
+        self.waiting_for_waits = False
+        self.held = []
+        self.pending_waits = []
+        # Online for Remote Control after its turn (#118): how long the
+        # window asked for, and, set by a test, until when it's online.
+        self.online_seconds = online_seconds
+        self.online_until = None
         self.command, self.cwd, self.prompt, self.on_event = command, cwd, prompt, on_event
         self.suggestions = suggestions  # prompt suggestions asked for (#474)
         # How the turn is charged (#658), as the window asked.
@@ -485,6 +506,13 @@ class FakeRunner:
 
     def cancel(self):
         self.cancelled = True
+        # As TurnRunner: stopped with no turn running, kept open and idle.
+        # A test sets ``wakes_at_stop`` for a message that woke the chat
+        # just before Stop reached it: a turn stopped, not an idle chat.
+        if getattr(self, "wakes_at_stop", False):
+            self.waiting_for_waits = False
+        if self.waiting_for_waits:
+            self.idle_end = True
 
     def join(self, timeout=None):
         self.joined = timeout
@@ -515,11 +543,32 @@ class FakeRunner:
         return ([("steer", text) for text in self.steering]
                 + [("now", text) for text in getattr(self, "now_untaken", [])])
 
+    @property
+    def kept_open(self):
+        return self.waiting_on_background or self.waiting_for_waits
+
+    def held_waits(self):
+        return list(self.held)
+
+    def online_until_now(self):
+        return self.online_until if self.waiting_for_waits else None
+
+    def go_offline(self, reason=""):
+        self.went_offline = getattr(self, "went_offline", 0) + 1
+        self.online_until = None
+
+    def refresh_online(self):
+        self.refreshed = getattr(self, "refreshed", 0) + 1
+
+    def waits_to_lose(self):
+        return list(self.pending_waits or self.held)
+
     def send_follow_up(self, prompt, images=None):
-        if not self.waiting_on_background:
+        if not (self.waiting_on_background or self.waiting_for_waits):
             return False
         self.follow_ups = getattr(self, "follow_ups", []) + [(prompt, images)]
         self.waiting_on_background = False
+        self.waiting_for_waits = False
         return True
 
     def _control(self, subtype, value, on_done):

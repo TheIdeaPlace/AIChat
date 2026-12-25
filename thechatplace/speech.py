@@ -51,6 +51,7 @@ import sys
 import tempfile
 import threading
 import time
+from bisect import bisect_left
 from collections import deque
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
@@ -175,6 +176,27 @@ def _default_fields() -> List[str]:
     return list(DEFAULT_FIELDS)
 
 
+def _default_message_fields() -> List[str]:
+    from .message_columns import DEFAULT_MESSAGE_FIELDS
+    return list(DEFAULT_MESSAGE_FIELDS)
+
+
+def _default_express_fields() -> List[str]:
+    from .sessions import DEFAULT_EXPRESS_FIELDS
+    return list(DEFAULT_EXPRESS_FIELDS)
+
+
+def _default_express_order() -> str:
+    from .express import DEFAULT_ORDER
+    return DEFAULT_ORDER
+
+
+#: Express (#737): how many chats it shows at most, and the range Settings allows.
+EXPRESS_COUNT_DEFAULT = 10
+EXPRESS_COUNT_MIN = 1
+EXPRESS_COUNT_MAX = 50
+
+
 @dataclass
 class SpeechSettings:
     """What the user chose. Persisted as one small JSON file."""
@@ -193,12 +215,19 @@ class SpeechSettings:
     #: How the session list is sorted (View, Sort Sessions): a value from
     #: ``sessions.SORT_VALUES``. Kept here so the choice survives a restart.
     session_order: str = "status"
-    #: The screen reader reads each message in the messages list whole, not
-    #: just the first line the row shows (#11).
+    #: Each message's row in the messages list is the whole message in words,
+    #: not just its first line (#11, #799).
     full_messages_in_list: bool = True
-    #: Which sessions the list shows (View, Show Sessions, #32): a value from
-    #: ``sessions.VIEWS`` or "group:<name>".
+    #: Which sessions the list showed in releases before the filter (View,
+    #: Show Sessions, #32): "all", "needs", "provider:codex", "group:<name>"
+    #: and so on. Read once, to make the first filter
+    #: (``session_filter.from_old_view``), and kept as it was, so an older
+    #: release still finds the view it saved.
     session_view: str = "all"
+    #: Which sessions the list shows (View, Show Sessions, Filter Sessions,
+    #: #548): ``SessionFilter.to_json``, what's cleared in each category.
+    #: None until the first filter is made.
+    session_filter: Optional[dict] = None
     #: Windows notifications when The Chat Place isn't the active window: a
     #: value from ``NOTIFY_LEVELS``.
     notifications: str = NOTIFY_ALL
@@ -218,6 +247,9 @@ class SpeechSettings:
     #: The session list's columns, in the order each row reads them (View,
     #: Session List Columns, #134): ids from ``sessions.FIELD_IDS``.
     session_fields: List[str] = field(default_factory=_default_fields)
+    #: The messages list's columns, in the order each row reads them (View,
+    #: Message List Columns): ids from ``message_columns.MESSAGE_FIELD_IDS``.
+    message_fields: List[str] = field(default_factory=_default_message_fields)
     #: One-time Provider-column upgrade (#184). Save this even if the user
     #: removes Provider, so later starts respect that choice.
     provider_column_added: bool = True
@@ -231,8 +263,23 @@ class SpeechSettings:
     #: The version that last started, recorded by installed copies only, so
     #: the first start after an update can say so (#141).
     last_run_version: str = ""
+    #: Each portable copy's folder, with the version an update to it was
+    #: downloaded to, recorded before it's applied, so that copy can tell its
+    #: own update from someone unzipping another (#747). Cleared once that
+    #: copy starts on that version or a newer one.
+    portable_updates: Dict[str, str] = field(default_factory=dict)
     #: How many recent folders New Session offers (#215); 0 offers none.
     recent_folder_limit: int = 20
+    #: How many Claude chats may stay open at once for the checks Claude set
+    #: for later (#749), or to stay online for Remote Control (#118): the
+    #: rest end with the reply, saying which checks won't run. 0 keeps none
+    #: open. Default in ``scheduled_waits.DEFAULT_WAIT_LIMIT``.
+    wait_limit: int = 3
+    #: How many hours a chat on Remote Control stays online after each turn
+    #: (#118), so a message sent from claude.ai or the Claude app starts a
+    #: turn. 0 keeps none online between turns. Default in
+    #: ``scheduled_waits.DEFAULT_ONLINE_HOURS``.
+    online_hours: int = 3
     #: Claude connected tools that new chats start without and that are never
     #: warned about (Connected Tools, Turn Off for New Chats). The server names.
     mcp_off_for_new_chats: List[str] = field(default_factory=list)
@@ -278,6 +325,16 @@ class SpeechSettings:
     api_confirm_first: bool = True
     #: Say what each reply on API credits cost ("Reply finished, 6 cents").
     api_say_cost: bool = True
+    #: Express (#737): one row at the top of the session list that opens a
+    #: list of what each chat is doing. Off until turned on.
+    express_enabled: bool = False
+    #: How many chats Express shows at most: the ones with the newest activity.
+    express_count: int = EXPRESS_COUNT_DEFAULT
+    #: Express's own columns, ids from ``sessions.EXPRESS_FIELD_IDS``.
+    express_fields: List[str] = field(default_factory=_default_express_fields)
+    #: View, Sort Express: one of ``express.ORDER_VALUES``, the same as the
+    #: session list unless chosen (#848).
+    express_order: str = field(default_factory=_default_express_order)
 
     def includes_codex(self) -> bool:
         """Only a found native CLI enables discovery, even with an explicit on."""
@@ -329,11 +386,10 @@ class SpeechSettings:
         order = str(raw.get("session_order", SORT_STATUS))
         settings.session_order = order if order in SORT_VALUES else SORT_STATUS
         settings.full_messages_in_list = bool(raw.get("full_messages_in_list", True))
-        from .sessions import GROUP_VIEW_PREFIX, VIEWS
-        view = str(raw.get("session_view", "all"))
-        known = view in [v for v, _label in VIEWS] or (
-            view.startswith(GROUP_VIEW_PREFIX) and len(view) > len(GROUP_VIEW_PREFIX))
-        settings.session_view = view if known else "all"
+        view = raw.get("session_view", "all")
+        settings.session_view = view if isinstance(view, str) and view else "all"
+        saved_filter = raw.get("session_filter")
+        settings.session_filter = saved_filter if isinstance(saved_filter, dict) else None
         notify = str(raw.get("notifications", NOTIFY_ALL))
         settings.notifications = notify if notify in NOTIFY_LEVELS else NOTIFY_ALL
         settings.remote_control = raw.get("remote_control") is True
@@ -373,10 +429,22 @@ class SpeechSettings:
         settings.update_installed_notice = raw.get("update_installed_notice") is not False
         last = raw.get("last_run_version", "")
         settings.last_run_version = last.strip() if isinstance(last, str) else ""
+        from .updater import portable_update_records
+        settings.portable_updates = portable_update_records(raw.get("portable_updates"))
         from .workplaces import RECENT_LIMIT, RECENT_MAX
         limit = raw.get("recent_folder_limit", RECENT_LIMIT)
         settings.recent_folder_limit = limit if isinstance(limit, int) \
             and not isinstance(limit, bool) and 0 <= limit <= RECENT_MAX else RECENT_LIMIT
+        from .scheduled_waits import DEFAULT_WAIT_LIMIT, MAX_WAIT_LIMIT
+        waits = raw.get("wait_limit", DEFAULT_WAIT_LIMIT)
+        settings.wait_limit = waits if isinstance(waits, int) \
+            and not isinstance(waits, bool) and 0 <= waits <= MAX_WAIT_LIMIT \
+            else DEFAULT_WAIT_LIMIT
+        from .scheduled_waits import DEFAULT_ONLINE_HOURS, MAX_ONLINE_HOURS
+        hours = raw.get("online_hours", DEFAULT_ONLINE_HOURS)
+        settings.online_hours = hours if isinstance(hours, int) \
+            and not isinstance(hours, bool) and 0 <= hours <= MAX_ONLINE_HOURS \
+            else DEFAULT_ONLINE_HOURS
         from .claude_mcp import is_safe_server_name
         names = raw.get("mcp_off_for_new_chats")
         settings.mcp_off_for_new_chats = list(dict.fromkeys(
@@ -411,6 +479,19 @@ class SpeechSettings:
         settings.api_send_notice = notice if notice in API_NOTICES else API_NOTICE_SPEECH
         settings.api_confirm_first = raw.get("api_confirm_first") is not False
         settings.api_say_cost = raw.get("api_say_cost") is not False
+        # Express (#737): off unless turned on; a count out of range is the default.
+        settings.express_enabled = raw.get("express_enabled") is True
+        count = raw.get("express_count", EXPRESS_COUNT_DEFAULT)
+        settings.express_count = (count if type(count) is int
+                                  and EXPRESS_COUNT_MIN <= count <= EXPRESS_COUNT_MAX
+                                  else EXPRESS_COUNT_DEFAULT)
+        from .sessions import clean_express_fields, upgrade_express_fields
+        settings.express_fields = upgrade_express_fields(
+            clean_express_fields(raw.get("express_fields")), "express_order" not in raw)
+        from .message_columns import clean_message_fields
+        settings.message_fields = clean_message_fields(raw.get("message_fields"))
+        from .express import clean_order
+        settings.express_order = clean_order(raw.get("express_order"))
         return settings
 
     #: True when settings.json was there but couldn't be read, so these are
@@ -647,16 +728,83 @@ def list_speech_options(timeout: float = 25.0) -> List[SpeechOption]:
 CODE_NOTE = "Code block omitted."
 # An unclosed fence (a pasted, truncated snippet) runs to the end of the text.
 _INLINE_CODE = re.compile(r"`([^`\n]+)`")
-_LINK = re.compile(r"\[([^\]]+)\]\([^)]+\)")
 _HEADING = re.compile(r"^#{1,6}\s*", re.MULTILINE)
 _QUOTE = re.compile(r"^[ \t]*(?:>[ \t]?)+", re.MULTILINE)
 _RULE = re.compile(r"^[ \t]*(?:[-*_][ \t]*){3,}$", re.MULTILINE)
-_EMPHASIS = re.compile(r"(\*{1,3})(\S(?:.*?\S)?)\1")
 # Underscores only count as emphasis at a word boundary. Without the
 # lookarounds this ate the internal underscores of snake_case identifiers:
 # "MAX_TOOL_ROUNDS" was spoken as "MAXTOOLROUNDS" and "some_var_name" as
 # "somevarname" — names that do not exist in the code being discussed.
-_EMPHASIS_UNDERSCORE = re.compile(r"(?<!\w)(_{1,3})(\S(?:.*?\S)?)\1(?!\w)")
+#
+# Where an emphasis of each width can end: these marks, after something that
+# isn't a space (and, for underscores, at a word's end).
+_EMPHASIS_ENDS = {
+    "*": [re.compile(r"(?<=\S)(?=\*{%d})" % width) for width in (1, 2, 3)],
+    "_": [re.compile(r"(?<=\S)(?=_{%d}(?!\w))" % width) for width in (1, 2, 3)],
+}
+#: Anything strip_for_speech could take out.
+_MARKS = re.compile(r"[`\[#>\-*_|]")
+_EMPHASIS_STARTS = {"*": re.compile(r"\*\S"), "_": re.compile(r"(?<!\w)_\S")}
+_WORD_CHARACTER = re.compile(r"\w")
+
+
+def _without_emphasis(text: str, mark: str) -> str:
+    """``text`` without its ``mark`` emphasis: one to three marks, words that
+    neither start nor end with a space, and the same marks, all on one line.
+    The same as substituting ``(\\*{1,3})(\\S(?:.*?\\S)?)\\1`` away, but that
+    searched to the end of the text for every mark with no partner: a long
+    message of C pointers or _private names took seconds, and held up the
+    whole window (#799). Here the ends are found once."""
+    if text.count(mark) < 2 or not _EMPHASIS_STARTS[mark].search(text):
+        return text  # most lines, snake_case names and all
+    ends = [[m.start() for m in pattern.finditer(text)] for pattern in _EMPHASIS_ENDS[mark]]
+    newlines = [m.start() for m in re.finditer("\n", text)]
+    parts, done, at = [], 0, text.find(mark)
+    while at != -1:
+        after = at + 1
+        if mark == "*" or not (at and _WORD_CHARACTER.match(text[at - 1])):
+            for width in (3, 2, 1):
+                start = at + width
+                if (not text.startswith(mark * width, at) or start >= len(text)
+                        or text[start].isspace()):
+                    continue
+                here = ends[width - 1]
+                found = bisect_left(here, start + 2)
+                if (found < len(here)
+                        and bisect_left(newlines, start) == bisect_left(newlines, here[found])):
+                    end = here[found]  # on the same line
+                elif found and here[found - 1] == start + 1:
+                    end = start + 1  # one character, as the pattern tried it: last
+                else:
+                    continue
+                parts += [text[done:at], text[start:end]]
+                done = after = end + width
+                break
+        at = text.find(mark, after)
+    return "".join(parts) + text[done:]
+
+
+def _without_links(text: str) -> str:
+    """``text`` with each "[words](address)" as its words. In one pass, where
+    ``\\[([^\\]]+)\\]\\([^)]+\\)`` searched on from every "[" (#799)."""
+    parts, done, at = [], 0, text.find("[")
+    close = stop = -1
+    while at != -1:
+        if close <= at:
+            close = text.find("]", at + 1)
+        if close == -1:
+            break
+        after = at + 1
+        if close > at + 1 and text.startswith("(", close + 1):
+            if stop < close + 2:
+                stop = text.find(")", close + 2)
+            if stop == -1:
+                break
+            if stop > close + 2:
+                parts += [text[done:at], text[at + 1:close]]
+                done = after = stop + 1
+        at = text.find("[", after)
+    return "".join(parts) + text[done:]
 
 
 def without_code_blocks(text: str, replacement: str) -> str:
@@ -674,14 +822,21 @@ def strip_for_speech(text: str) -> str:
     markers vanish, and so do quote markers and horizontal rules.
     Deliberately light-handed — the goal is listenable, not a full renderer.
     """
-    text = without_code_blocks(text or "", f" {CODE_NOTE} ")
+    text = text or ""
+    # Asked for every line of every message in a chat (#799), and most lines
+    # have no marks at all.
+    if "```" in text or "~~~" in text:
+        text = without_code_blocks(text, f" {CODE_NOTE} ")
+    else:
+        text = text.replace("\r\n", "\n")  # as that does
+    if not _MARKS.search(text):
+        return text.strip()
     text = _INLINE_CODE.sub(r"\1", text)
-    text = _LINK.sub(r"\1", text)
+    text = _without_links(text)
     text = _HEADING.sub("", text)
     text = _QUOTE.sub("", text)
     text = _RULE.sub("", text)
-    text = _EMPHASIS.sub(r"\2", text)
-    text = _EMPHASIS_UNDERSCORE.sub(r"\2", text)
+    text = _without_emphasis(_without_emphasis(text, "*"), "_")
     text = text.replace("|", " ")
     return text.strip()
 

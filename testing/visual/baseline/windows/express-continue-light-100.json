@@ -1,0 +1,77 @@
+{
+ "title": "Reply to Fix the flaky upload test (Claude)",
+ "class": "ContinueHereQuestionDialog",
+ "size": [
+  520,
+  204
+ ],
+ "client": [
+  504,
+  165
+ ],
+ "dpi": [
+  96,
+  96
+ ],
+ "content_scale": 1.0,
+ "controls": [
+  {
+   "class": "StaticText",
+   "name": "staticText",
+   "label": "This session belongs to the Claude desktop app, so you reply to it in Claude. The Chat Place only reads it: sending from here while the desktop app has it open could run two turns at once and tangle the conversation. Open in Claude switches the desktop app to it. Continue Here starts a Chat Place copy of it, with the whole conversation so far, that you can reply to here; the desktop app session isn't changed.\n\nContinue it here, as a copy you can reply to?",
+   "rect": [
+    12,
+    12,
+    480,
+    106
+   ],
+   "best": [
+    471,
+    106
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "Button",
+   "name": "button",
+   "label": "&Continue Here...",
+   "rect": [
+    302,
+    130,
+    107,
+    23
+   ],
+   "best": [
+    107,
+    23
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "Button",
+   "name": "button",
+   "label": "Cancel",
+   "rect": [
+    417,
+    130,
+    75,
+    23
+   ],
+   "best": [
+    75,
+    23
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  }
+ ],
+ "capture": "PrintWindow"
+}

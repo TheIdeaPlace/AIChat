@@ -1,4 +1,7 @@
 import json
+import re
+import time
+from random import Random
 from dataclasses import fields as dataclasses_fields
 
 import pytest
@@ -19,6 +22,15 @@ def test_reply_levels():
     assert announce.reply_text("Build", "  ", ANNOUNCE_FULL) is None
 
 
+def test_a_reply_announced_has_no_markdown_marks():
+    """#859: the status bar shows the announcement; it showed "**2 lines**"."""
+    reply = "Got it. You sent **2 lines** in `one` go."
+    assert announce.reply_text("Build", reply, ANNOUNCE_FULL) == (
+        "Build replied. Got it. You sent 2 lines in one go.")
+    assert announce.reply_text("Build", "**Done** now. Next.", ANNOUNCE_SUMMARY) == (
+        "Build replied: Done now. 3 words.")
+
+
 def test_turn_end_levels():
     assert announce.turn_end_text("QM", IDLE, "", "", ANNOUNCE_FULL) == "QM finished."
     assert announce.turn_end_text("QM", NEEDS_YOU, "Approve it", "Ready? Yes.",
@@ -31,7 +43,62 @@ def test_turn_end_levels():
 def test_first_sentence_and_status_text():
     assert announce.first_sentence("No full stop here") == "No full stop here"
     assert announce.first_sentence("a" * 300).endswith("…")
-    assert len(announce.status_text("x " * 200)) == 150
+    cut = announce.status_text("x " * 200)
+    assert len(cut) <= 150 and cut.endswith("x…")
+    assert announce.status_text("x" * 150) == "x" * 150  # fits: as it is
+
+
+def test_the_status_bar_cuts_at_a_word():
+    """0.6.7 bld01's acceptance test: "a test covers a slow se." Cut at a
+    word, with "…", and nothing else changed (batch 1: __init__.py kept)."""
+    text = "Fixed __init__.py. " + "A test covers a slow server " * 10
+    cut = announce.status_text(text)
+    assert cut.startswith("Fixed __init__.py.") and cut.endswith("…")
+    assert cut[:-1].rsplit(" ", 1)[1] in {"A", "test", "covers", "a", "slow", "server"}
+
+
+def test_a_reply_cut_for_the_status_bar_ends_with_an_ellipsis_not_a_full_stop():
+    """0.6.7 bld12's acceptance test read "…A test covers a slow." in the
+    status bar, which sounds like the end of the reply. The app's text ended
+    "slow…": the test's log is plain ASCII, where "…" came out as "." (its
+    "Loading messages…" is "Loading messages." too). Pinned with that reply,
+    and that speech is given the "…" as it is."""
+    from thechatplace.speech import strip_for_speech
+    said = announce.reply_text(
+        "Shopping list", "## The fix\n\nThe timer now starts in `on_connect`, after the socket "
+        "opens. It starts after the socket opens. A test covers a slow server.\n\n"
+        "```python\ndef on_connect(self):\n    self.timer.start()\n    return True\n```\n",
+        ANNOUNCE_FULL)
+    assert said.endswith("A test covers a slow server. Code block, Python, 3 lines.")
+    cut = announce.status_text(said)
+    assert cut.endswith("A test covers a slow…") and len(cut) <= 150
+    assert strip_for_speech(cut) == cut
+    assert announce.status_text(said[:150]) == said[:150]  # not cut: its own ending
+    # Joined to a sentence after it, a cut text keeps the "…" and gets no full stop.
+    from thechatplace.ui_text import end_sentence
+    assert end_sentence(cut) == cut
+
+
+def test_a_reply_says_its_list_items_as_the_messages_list_does():
+    """0.6.7 bld01: the status bar kept each list item's "-" ("Summary. - First
+    point: …"); the messages list says them as sentences, without it."""
+    reply = ("## Summary\n\nThe retry timer now starts in `on_connect`.\n\n"
+             "- First point: the socket opens first.\n- Second point: a **slow** server.\n")
+    full = announce.reply_text("Count test", reply, ANNOUNCE_FULL)
+    assert full == ("Count test replied. Summary. The retry timer now starts in on_connect. "
+                    "First point: the socket opens first. Second point: a slow server.")
+    assert full.split("replied. ", 1)[1] == announce.spoken_markdown(reply, describe_code=True)
+    assert announce.reply_sentence(reply) == "Summary. The retry timer now starts in on_connect."
+    listed = "- First point: the socket opens first.\n- Second point."
+    assert announce.reply_sentence(listed) == "First point: the socket opens first."
+    summary = announce.reply_text("Count test", listed, ANNOUNCE_SUMMARY)
+    assert summary.startswith("Count test replied: First point: the socket opens first.")
+    assert "-" not in summary
+    # A code block is what it is, as in the list, in the whole reply; its
+    # first sentence keeps the short note.
+    coded = "Run this:\n\n```python\nprint(1)\n```\n"
+    assert "Code block, Python, 1 line" in announce.reply_text("QM", coded, ANNOUNCE_FULL)
+    assert announce.reply_sentence("```python\nprint(1)\n```") == "Code block omitted."
 
 
 def test_own_message_read_back_follows_the_level_and_setting():
@@ -251,6 +318,54 @@ def test_spoken_markdown_reads_a_whole_message():
     assert spoken_markdown("") == "" and spoken_markdown("```\nonly code\n```") == "Code block omitted."
 
 
+#: What strip_for_speech's emphasis and link passes replaced (#799).
+_OLD_LINK = re.compile(r"\[([^\]]+)\]\([^)]+\)")
+_OLD_STARS = re.compile(r"(\*{1,3})(\S(?:.*?\S)?)\1")
+_OLD_UNDERSCORES = re.compile(r"(?<!\w)(_{1,3})(\S(?:.*?\S)?)\1(?!\w)")
+
+
+def test_marks_are_dropped_as_the_patterns_they_replaced_did():
+    from thechatplace.speech import _without_emphasis, _without_links
+    random = Random(799)
+    for _ in range(20_000):
+        text = "".join(random.choice("**__ab \n[]()é\t") for _ in range(random.randrange(24)))
+        assert _without_emphasis(text, "*") == _OLD_STARS.sub(r"\2", text), repr(text)
+        assert _without_emphasis(text, "_") == _OLD_UNDERSCORES.sub(r"\2", text), repr(text)
+        assert _without_links(text) == _OLD_LINK.sub(r"\1", text), repr(text)
+    from thechatplace.speech import strip_for_speech
+    assert strip_for_speech("one\r\ntwo ") == "one\ntwo"  # no marks at all
+
+
+@pytest.mark.parametrize("piece", ["*a ", "char *name, ", "self._private = _other ", "[a ", "[a](b ",
+                                   "**", "_ ", "a_ _b "])
+def test_a_long_message_of_marks_with_no_partner_is_quick(piece):
+    """#799: 60 KB of "*a " took half a minute, on the window's lock. Every
+    chat's messages are put into words as it loads now."""
+    from thechatplace.announce import spoken_markdown
+    text = piece * (60_000 // len(piece))
+    start = time.perf_counter()
+    spoken_markdown(text, describe_code=True)
+    assert time.perf_counter() - start < 2  # about a tenth of a second on a slow PC
+
+
+@pytest.mark.parametrize("text, said", [
+    ("https://github.com/a/b/issues/3 fails", "https://github.com/a/b/issues/3 fails"),  # whole
+    ("```python\nprint(1)\n```\nDone", "Code block, Python, 1 line."),
+    ("~~~\na\nb\n~~~", "Code block, 2 lines."),
+    ("---\n\nAfter the line", "After the line"),
+    ("~~gone~~ stays", "~~gone~~ stays"),
+    ("## **Results**\n\nAll passed", "Results."),
+    ("## Results:", "Results:"),
+    ("- one\n- two", "one"),
+    ("Use `pytest` on test_a_b", "Use pytest on test_a_b"),
+    ("word " * 100, "word " * 59 + "word…"),
+    ("---", ""), ("", ""),
+])
+def test_a_first_line_loses_only_its_marks(text, said):
+    from thechatplace.announce import first_spoken_line
+    assert first_spoken_line(text) == said
+
+
 def test_peer_message_announcement():
     """#123: a message from another session names it; silent says nothing."""
     assert announce.peer_text("Hub", "coordinate", "PR is up. CI running.", ANNOUNCE_FULL) ==         "Hub: message from coordinate. PR is up. CI running."
@@ -293,10 +408,17 @@ def test_update_notice_settings_round_trip_and_default(tmp_path):
     again = SpeechSettings.load(path)
     assert again.update_installed_notice is False
     assert again.last_run_version == "0.1.4"
-    path.write_text('{"update_installed_notice": "no", "last_run_version": 7}', encoding="utf-8")
+    assert again.portable_updates == {}
+    # Each portable copy's update being applied, under its folder (#747).
+    again.portable_updates = {r"D:\Tools\TheChatPlace": "0.1.5"}
+    again.save(path)
+    assert SpeechSettings.load(path).portable_updates == {r"D:\Tools\TheChatPlace": "0.1.5"}
+    path.write_text('{"update_installed_notice": "no", "last_run_version": 7, '
+                    '"portable_updates": "0.1.5"}', encoding="utf-8")
     odd = SpeechSettings.load(path)
     assert odd.update_installed_notice is True
     assert odd.last_run_version == ""
+    assert odd.portable_updates == {}
 
 
 def test_startup_update_check_setting_round_trip_and_default(tmp_path):

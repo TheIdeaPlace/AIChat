@@ -45,6 +45,17 @@ class Command:
     #: Its key can't be changed (#635): the window writes its label itself,
     #: so a key in it would never be an accelerator.
     fixed_key: bool = False
+    #: Its default key on a Mac, where ``key`` belongs to macOS (Cmd+Shift+4
+    #: takes a screenshot). Written as ``key`` is: Ctrl is Cmd, Alt is Option.
+    mac_key: str = ""
+
+
+def default_key(item: "Command", platform: Optional[str] = None) -> str:
+    """A command's default key on ``platform``: its Mac key on a Mac, when it
+    has one."""
+    if item.mac_key and (platform or sys.platform) == "darwin":
+        return item.mac_key
+    return item.key
 
 
 @dataclass(frozen=True)
@@ -152,21 +163,33 @@ MENU_BAR: Tuple[Menu, ...] = (
             # Agent, instructions, output style and more folders (#468).
             Command("chat_options", "Chat &Options..."),
         )),
-        Command("other_machines", "Other &Machines...", "Ctrl+Shift+M"),
     )),
     # Moving around, what the list shows, and reading (#575).
     Menu("&View", (
         Command("go_to_sessions", "Go to &Sessions", "Ctrl+1"),
         Command("go_to_messages", "Go to &Messages", "Ctrl+2"),
         Command("go_to_reply", "Go to &Reply", "Ctrl+3"),
+        # To Express, and back to where you were (#824).
+        Command("go_to_express", "&Go to Express", "Ctrl+4"),
         Command("go_to_status_bar", "Go to Status &Bar", "Ctrl+9"),
         SEPARATOR,
         # Radio items: a screen reader says which order is checked.
         Menu("S&ort Sessions", id="sort_sessions"),
-        # Which sessions to list (#32): radio items, groups at the end (#31).
-        Menu("S&how Sessions", id="show_sessions"),
+        # Which sessions to list (#548): a filter of several categories that
+        # combine, in place of #32's views, of which only one could be chosen.
+        # A submenu, so Alt+V, H still leads there.
+        Menu("S&how Sessions", (
+            Command("filter_sessions", "&Filter Sessions...", "Ctrl+Shift+V"),
+            Command("clear_filter", "&Clear Filter"),
+        )),
         # What each row says, and in what order (#134).
         Command("session_list_columns", "Session List &Columns..."),
+        # The same for the messages list (#845): who, the message, cost and time.
+        Command("message_list_columns", "Message List Col&umns..."),
+        # A row at the top of the list with what every chat is doing (#737).
+        Command("express_toggle", "E&xpress", check=True),
+        # Express's own order, apart from the session list's: radio items.
+        Menu("Sort Ex&press", id="sort_express"),
         Command("show_tool_activity", "Show &Tool Activity", "Ctrl+T", check=True),
         Command("refresh", "Re&fresh", "F5"),
         SEPARATOR,
@@ -188,6 +211,11 @@ MENU_BAR: Tuple[Menu, ...] = (
         Command("subagents", "Suba&gents..."),  # #468
         Command("changed_files", "Change&d Files...", "Ctrl+Shift+D"),
         Command("usage_and_context", "&Usage and Context...", "Ctrl+Shift+U"),
+        # Every usage and spending figure for every provider, whichever chat
+        # is loaded. Ctrl+Shift+4 is the $ key on a US keyboard; a Mac's
+        # Cmd+Shift+4 takes a screenshot, so there it's Cmd+Option+4.
+        Command("usage_and_spending", "Usag&e and Spending...", "Ctrl+Shift+4",
+                mac_key="Ctrl+Alt+4"),
         SEPARATOR,
         Command("what_ai_knows", "What AI Knows &About You...", "Ctrl+Shift+K"),
         # A Claude chat's MCP servers and claude.ai connectors (#468).
@@ -280,7 +308,7 @@ def menu_label(item: Command, platform: Optional[str] = None,
         if "{key}" in label:
             return label.replace("{key}", shown)
         return f"{label} ({shown})"
-    key = item.key if key is None else key
+    key = default_key(item, platform) if key is None else key
     # The default that isn't an accelerator on a Mac stays off there; a key
     # chosen in its place is an accelerator like any other.
     if key and not (item.not_on_mac and platform == "darwin" and key == item.key):

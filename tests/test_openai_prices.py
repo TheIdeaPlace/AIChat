@@ -9,9 +9,16 @@ from thechatplace import openai_prices as prices
 
 def test_every_exact_price_has_its_own_limits_and_source():
     assert prices.PRICES.keys() == prices.TOKEN_LIMITS.keys() == prices.SOURCES.keys()
+    # Each price checked while it's valid: a promotional price expires
+    # (EXPIRES), and after that it's unknown by design, which
+    # test_promotional_expiry_uses_clock_and_labels_unknown covers. Checking
+    # against today's date failed every run once gpt-5.6-sol's ran out.
     for model in prices.PRICES:
-        assert prices.request_ceiling(model) > 0
-        assert prices.request_ceiling(model, 1_050_000) == prices.request_ceiling(model)
+        before = prices.EXPIRES.get(model, datetime.max.replace(tzinfo=timezone.utc))
+        as_of = min(prices.pricing_time(), before - timedelta(microseconds=1))
+        assert prices.request_ceiling(model, as_of=as_of) > 0
+        assert (prices.request_ceiling(model, 1_050_000, as_of=as_of)
+                == prices.request_ceiling(model, as_of=as_of))
     assert prices.TOKEN_LIMITS['gpt-6-luna'] == (922_000, 128_000)
     assert prices.TOKEN_LIMITS['gpt-5-nano'] == (272_000, 128_000)
     assert prices.request_ceiling('gpt-5-nano') == pytest.approx(.0648)

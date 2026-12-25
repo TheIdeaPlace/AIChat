@@ -72,6 +72,8 @@ def _load():
             gtk.gtk_container_get_children.restype = vp
             gtk.gtk_container_get_children.argtypes = [vp]
             gtk.gtk_widget_grab_focus.argtypes = [vp]
+            gtk.gtk_get_current_event.restype = vp
+            gtk.gtk_get_current_event.argtypes = []
             gtk.gtk_menu_bar_get_type.restype = ctypes.c_size_t
             gobject.g_signal_connect_data.restype = ctypes.c_ulong
             gobject.g_signal_connect_data.argtypes = [vp, cp, vp, vp, vp, i]
@@ -82,6 +84,12 @@ def _load():
             gtk.gtk_widget_list_mnemonic_labels.restype = vp
             gtk.gtk_widget_list_mnemonic_labels.argtypes = [vp]
             gtk.gtk_widget_remove_mnemonic_label.argtypes = [vp, vp]
+            gtk.gtk_label_get_type.restype = ctypes.c_size_t
+            gtk.gtk_widget_get_can_focus.restype = b
+            gtk.gtk_widget_get_can_focus.argtypes = [vp]
+            gtk.gtk_widget_set_can_focus.argtypes = [vp, b]
+            gtk.gtk_label_get_mnemonic_widget.restype = vp
+            gtk.gtk_label_get_mnemonic_widget.argtypes = [vp]
             glib.g_list_free.argtypes = [vp]
             gobject.g_type_check_instance_is_a.restype = b
             gobject.g_type_check_instance_is_a.argtypes = [vp, ctypes.c_size_t]
@@ -103,6 +111,17 @@ def _load():
             atk.atk_table_ref_at.argtypes = [vp, i, i]
             atk.atk_table_get_type.restype = ctypes.c_size_t
             gobject.g_object_unref.argtypes = [vp]
+            gtk.gtk_tree_view_get_type.restype = ctypes.c_size_t
+            gtk.gtk_tree_view_get_cursor.restype = None
+            gtk.gtk_tree_view_get_cursor.argtypes = [vp, ctypes.POINTER(vp), vp]
+            gtk.gtk_tree_view_set_cursor.restype = None
+            gtk.gtk_tree_view_set_cursor.argtypes = [vp, vp, vp, i]
+            gtk.gtk_tree_path_new_from_string.restype = vp
+            gtk.gtk_tree_path_new_from_string.argtypes = [cp]
+            gtk.gtk_tree_path_get_indices.restype = ctypes.POINTER(i)
+            gtk.gtk_tree_path_get_indices.argtypes = [vp]
+            gtk.gtk_tree_path_free.restype = None
+            gtk.gtk_tree_path_free.argtypes = [vp]
             # Variadic: its arguments are given types at each call.
             gobject.g_signal_emit_by_name.restype = None
             _libs = (gtk, atk, gobject, glib)
@@ -180,13 +199,15 @@ def set_description(window, text: str) -> bool:
     """Give `window` a description Orca reads after its name and role. True
     if it was applied. False, never an exception, off Linux or without a
     native widget."""
-    if not IS_LINUX or not text:
+    if not IS_LINUX:
         return False
     try:
         accessible = _accessible(window)
         if accessible is None:
             return False
-        _load()[1].atk_object_set_description(accessible, text.encode("utf-8"))
+        # Empty text clears it: a description that's no longer true, such as
+        # the session list's filter once cleared (#548), must go.
+        _load()[1].atk_object_set_description(accessible, (text or "").encode("utf-8"))
         return True
     except Exception:  # noqa: BLE001 - never break the window over a description
         return False
@@ -255,6 +276,166 @@ def role_number(role: str) -> int | None:
     return libs[1].atk_role_for_name(role.encode("ascii")) if libs else None
 
 
+def _gtk_label(window):
+    """`window`'s GtkLabel (a wx.StaticText's widget is one), or None."""
+    libs = _load()
+    widget = _widget(window) if libs else None
+    if widget is None:
+        return None
+    gtk, _atk, gobject, _glib = libs
+    if gobject.g_type_check_instance_is_a(widget, gtk.gtk_label_get_type()):
+        return widget
+    return None
+
+
+def focus_inside(window) -> bool:
+    """A list takes focus on the tree view inside its scrolled window, the
+    widget Orca reads, never on the scrolled window itself (#786). GTK 3 lets
+    a scrolled window take focus, and wxGTK points the access key of the
+    label before a control at the control's outer widget whenever that can
+    take focus. (A multi-line text box's scrolled window wxGTK already makes
+    unfocusable, so this changes nothing for one.) It does so again at
+    idle, each time the tab order changes (a control enabled, added or
+    removed: wxWindowGTK::RealizeTabOrder), so pointing it elsewhere once
+    doesn't last. With the outer widget unable to take focus, wxGTK itself
+    picks the inner one every time. Tab is unchanged: GTK passes focus from
+    the scrolled window to its child. True if it applied. False, never an
+    exception, off Linux or for any other widget."""
+    if not IS_LINUX:
+        return False
+    try:
+        libs = _load()
+        outer = _widget(window) if libs else None
+        if outer is None:
+            return False
+        gtk, _atk, gobject, _glib = libs
+        if not gobject.g_type_check_instance_is_a(outer, gtk.gtk_scrolled_window_get_type()):
+            return False
+        inner = gtk.gtk_bin_get_child(outer)
+        if not inner or not gtk.gtk_widget_get_can_focus(ctypes.c_void_p(inner)):
+            return False
+        gtk.gtk_widget_set_can_focus(outer, False)
+        return True
+    except Exception:  # noqa: BLE001 - never break the window over an access key
+        return False
+
+
+def list_cursor(listbox) -> int | None:
+    """The row GTK's cursor is on in `listbox`: the one the arrow keys move
+    from and Orca follows, and not always the selected one
+    (``set_list_cursor``). None off Linux, or with no cursor."""
+    if not IS_LINUX:
+        return None
+    try:
+        libs = _load()
+        tree = _target(listbox) if libs else None
+        if tree is None or not libs[2].g_type_check_instance_is_a(
+                tree, libs[0].gtk_tree_view_get_type()):
+            return None
+        path = ctypes.c_void_p()
+        libs[0].gtk_tree_view_get_cursor(tree, ctypes.byref(path), None)
+        if not path:
+            return None
+        try:
+            return libs[0].gtk_tree_path_get_indices(path)[0]
+        finally:
+            libs[0].gtk_tree_path_free(path)
+    except Exception:  # noqa: BLE001 - never break the window over a cursor
+        return None
+
+
+def set_list_cursor(listbox, row: int) -> bool:
+    """GTK's cursor on `row`, already selected. wx's SetSelection moves only
+    the selection, so the arrow keys went on from the row you'd left, and in
+    a list with the focus Orca said nothing (#830). Nothing is done if it's
+    there already. True if it was moved."""
+    if not IS_LINUX or row < 0 or list_cursor(listbox) == row:
+        return False
+    return _put_cursor(listbox, row)
+
+
+def _put_cursor(listbox, row: int) -> bool:
+    try:
+        libs = _load()
+        tree = _target(listbox) if libs else None
+        if tree is None or not libs[2].g_type_check_instance_is_a(
+                tree, libs[0].gtk_tree_view_get_type()):
+            return False
+        path = ctypes.c_void_p(libs[0].gtk_tree_path_new_from_string(str(row).encode()))
+        try:
+            libs[0].gtk_tree_view_set_cursor(tree, path, None, 0)
+        finally:
+            libs[0].gtk_tree_path_free(path)
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def report_row(listbox, row: int) -> bool:
+    """Focus reported on `row` of a list you're already in, whose rows have
+    just come (#954). GTK reports its cursor's move on the row's accessible,
+    which it makes only when something asks for that row, and nothing has asked
+    for a row this new: Orca heard only that the list's selection changed, and
+    read nothing. So the row is asked for, then the cursor put on it. True if
+    it was."""
+    if not IS_LINUX or row < 0:
+        return False
+    try:
+        accessible = _accessible(listbox)
+        libs = _load()
+        if accessible is None or not libs[2].g_type_check_instance_is_a(
+                accessible, libs[1].atk_table_get_type()):
+            return False
+        cell = libs[1].atk_table_ref_at(accessible, row, 0)
+        if not cell:
+            return False
+        libs[2].g_object_unref(ctypes.c_void_p(cell))  # the list keeps it
+    except Exception:  # noqa: BLE001 - never break the window over a report
+        return False
+    return _put_cursor(listbox, row)
+
+
+def label_target_is_inner(label, control) -> bool | None:
+    """Whether `label`'s access key goes to `control`'s inner widget (the one
+    Orca reads), or None off Linux or without native widgets. For tests."""
+    if not IS_LINUX:
+        return None
+    try:
+        gtk_label = _gtk_label(label)
+        target = _target(control)
+        if gtk_label is None or target is None:
+            return None
+        pointed = _load()[0].gtk_label_get_mnemonic_widget(gtk_label)
+        return bool(pointed) and pointed == target.value
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def clear_focus(window) -> bool:
+    """Take the keyboard focus off every widget in `window`'s top-level
+    window, for the moment before Settings changes tab (#939). GtkNotebook,
+    switching pages while a page has the focus, gives it to the control the
+    new page last had, and Orca said that before the page's first setting;
+    with nothing focused it leaves the focus alone. True if done, never an
+    exception."""
+    if not IS_LINUX:
+        return False
+    try:
+        libs = _load()
+        widget = _widget(window) if libs else None
+        if widget is None:
+            return False
+        gtk = libs[0]
+        toplevel = gtk.gtk_widget_get_toplevel(widget)
+        if not toplevel:
+            return False
+        gtk.gtk_window_set_focus.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        gtk.gtk_window_set_focus(ctypes.c_void_p(toplevel), None)
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def forget_labels(window) -> int:
     """Take away the labels wxGTK gave `window` on its own. When a control
     is made, wxGTK makes the label of the control before it (a static text,
@@ -315,8 +496,8 @@ def announce(window, text: str, interrupt: bool = True) -> bool:
 def set_row_description(listbox, row: int, text: str) -> bool:
     """What Orca reads after row `row`'s own text (#11). Orca reads a list
     row's displayed text, not its accessible name, but it does read the
-    description after it, so a row that shows a message's first line gets
-    the rest of the message here. "" removes it."""
+    description after it, so a row that shows less than it should say gets
+    the rest here. "" removes it."""
     if not IS_LINUX or row < 0:
         return False
     try:
@@ -364,11 +545,14 @@ def get_row_description(listbox, row: int) -> str | None:
 
 def rest_of(shown: str, full: str) -> str:
     """What `full` says beyond `shown`, the row's own text, so Orca doesn't
-    read the first line twice. Matched word by word, since the row shows
-    the first line as written ("Claude: ## Plan") and `full` is it as words
-    ("Claude: Plan. ..."). All of `full` when it doesn't start with the
+    read the row twice. Matched word by word, since a row may be written
+    with marks ("Claude: ## Plan") that `full`, in words, leaves out
+    ("Claude: Plan. ..."). A message's row is `full` itself (#799), so
+    there's nothing more, but for a held one that has grown. All of `full` when it doesn't start with the
     row's words. Pure, for tests."""
     full = full.strip()
+    if shown.strip() == full:
+        return ""  # with nothing left over, not even an emoji or a quote mark
     shortened = shown.rstrip().endswith("…")  # a long first line, cut mid-word
     shown_words = [w.lower() for w in re.findall(r"\w+", shown.rstrip().rstrip("…"))]
     if not full or not shown_words:
@@ -489,6 +673,35 @@ class _GdkEventKey(ctypes.Structure):
 _KEY_HANDLER = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)
 _GDK_KEY_PRESS, _GDK_KEY_RELEASE = 8, 9
 _KEPT: list = []
+
+
+#: What GTK's list activates a row with: Return, the keypad's and ISO Enter.
+_ENTER_KEYVALS = (0xFF0D, 0xFF8D, 0xFE34)
+
+
+def activated_by() -> tuple | None:
+    """What the list event being handled came from (#824): ("enter", mods),
+    ("key", mods) for any other key (GTK's lists activate a row on Space too)
+    or ("mouse", ()), where mods are those of "Ctrl", "Alt" and "Shift" held
+    when it was pressed, in that order. None when GTK can't say. Asked of the
+    event itself, as by now the keys may have been let go."""
+    libs = _load()
+    if libs is None:
+        return None
+    event = libs[0].gtk_get_current_event()
+    if not event:
+        return None
+    try:
+        key = ctypes.cast(event, ctypes.POINTER(_GdkEventKey)).contents
+        if key.type != 8:  # GDK_KEY_PRESS
+            return "mouse", ()
+        held = tuple(name for name, bit in (("Ctrl", 4), ("Alt", 8), ("Shift", 1))
+                     if key.state & bit)
+        return ("enter" if key.keyval in _ENTER_KEYVALS else "key"), held
+    finally:
+        gdk = _load_gdk()
+        if gdk is not None:
+            gdk.gdk_event_free(event)  # GTK hands over a copy
 
 
 def watch_alt_tap(window, on_tap) -> bool:

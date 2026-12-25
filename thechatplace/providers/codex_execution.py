@@ -7,7 +7,7 @@ from .codex_events import CodexTurnBuffer, CodexTokenUsageEvent, CodexEvent, _te
 from .codex_tokens import CodexTokenUsage
 from .codex_owned import CodexLifecycleConnection
 from .codex_rpc import (check_startable, CodexMessageTooLong, MAX_MESSAGE_CHARS, CodexRpcError, CodexTurnRejected, CodexConnectionFailure, CodexApprovalNotSent,
-                        CodexSteerRefused)
+                        CodexNotSent, CodexSteerRefused)
 from .codex_requests import CodexRequest, CodexRequestResolved, CodexRequestDeclined, QUESTIONS, ELICITATION
 from .codex_input import input_items, validate_input
 from .codex_billing import account_matches, route_config, is_api
@@ -547,9 +547,10 @@ class CodexTurnExecutor:
                 if buffer.status != 'inProgress':
                     self._busy.discard(proof.native_id)
             return buffer
-        except CodexTurnRejected:
-            # A refused preflight never sent turn/start. Closing the shared
-            # stream here would kill unrelated chats' active tools (#247).
+        except (CodexTurnRejected, CodexNotSent):
+            # A refused preflight never sent turn/start, nor did a connection
+            # not yet ready. Closing the shared stream here would kill
+            # unrelated chats' active tools (#247).
             with self._lock:
                 self._busy.discard(proof.native_id)
                 self._pending_events.pop(proof.native_id, None)

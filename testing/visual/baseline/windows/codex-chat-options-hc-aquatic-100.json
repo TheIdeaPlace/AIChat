@@ -3,11 +3,11 @@
  "class": "ChatOptionsDialog",
  "size": [
   620,
-  600
+  670
  ],
  "client": [
   604,
-  561
+  631
  ],
  "dpi": [
   96,
@@ -42,7 +42,7 @@
     12,
     18,
     584,
-    261
+    331
    ],
    "best": [
     127,
@@ -60,7 +60,7 @@
    "label": "More &folders:",
    "rect": [
     10,
-    287,
+    357,
     71,
     16
    ],
@@ -75,11 +75,11 @@
   },
   {
    "class": "ListBox",
-   "name": "More folders, Delete removes one",
+   "name": "More folders",
    "label": "",
    "rect": [
     12,
-    305,
+    375,
     584,
     70
    ],
@@ -102,7 +102,7 @@
    "label": "A&dd Folder...",
    "rect": [
     10,
-    383,
+    453,
     88,
     23
    ],
@@ -121,7 +121,7 @@
    "label": "&Remove",
    "rect": [
     104,
-    383,
+    453,
     75,
     23
    ],
@@ -140,7 +140,7 @@
    "label": "A&bout these options:",
    "rect": [
     10,
-    416,
+    486,
     111,
     16
    ],
@@ -159,7 +159,7 @@
    "label": "Instructions are sent with each Codex turn. Codex can change files in these folders only when its permission mode lets it edit files. A folder you remove is left out of the next turn. Changes apply when you choose OK.",
    "rect": [
     12,
-    434,
+    504,
     584,
     90
    ],
@@ -179,7 +179,7 @@
    "label": "OK",
    "rect": [
     434,
-    530,
+    600,
     75,
     23
    ],
@@ -198,7 +198,7 @@
    "label": "Cancel",
    "rect": [
     517,
-    530,
+    600,
     75,
     23
    ],

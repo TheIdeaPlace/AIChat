@@ -7,7 +7,6 @@ Columns, the help pages and the main window.
 Regenerate it with `tools/ui_review_prompt.md` whenever screens change.
 Updated on 2026-11-02 for 0.5 (#468) from light-100 and hc-aquatic-100 pictures of every screen changed or added: the Lists dialog's Subagents kind, Chat Options, the connected-tool forms, Rewind to Here, Stop Background Task, a subagent's conversation and what fills the context. The 0.5 pictures are from the probe run at commit 9e97c5b.
 Updated on 2026-11-03 for 0.5 (#468) from light-100 and hc-aquatic-100 pictures of every screen changed or added since: Continue Here's Folder box in its three dialogs, the connected-tool form, Rewind to Here and its warning, and the settings that lost their underlined letter when turned off. In the same run the High Contrast Aquatic main-window pictures lost the one-pixel black line under the menu bar: that row is now #202020, like the window. Nothing else in them moved.
-Updated on 2026-11-28 for #763 from light-100 and hc-aquatic-100 pictures (probe run at commit 3a47d696, compared with one at 16810318 before the change) of the 31 screens with a read-only box: every read-only box of text is now a plain multi-line box, not a rich one. They look as before (white, or the Folder box's button grey, the same text in the same place, give or take a pixel), except that the one with focus now shows its text cursor and the blue focus line at its foot, and the web page request's Address box (below). Nothing moved anywhere else, and nothing is cut off.
 
 **Since 0.1.6, in every main-window picture:** each session row now says which AI it is
 straight after the title ("Fix the flaky upload test, Claude, AIChat, needs you: ..."), so
@@ -38,27 +37,31 @@ The main window in the pictures is 1000 by 720, with a 984 by 630 inside area. A
 
 **Since #575 (2026-11-12, #638):** light-100 and hc-aquatic-100 pictures of the main window (main-start, main-own, main-desktop) and of every screen whose words name a menu. The menu bar reads File, Session, Chat, View, Tools and Help, each with its first letter underlined. The buttons' underlines moved: Attach Files has I, Open in Claude has I, Continue Here has E; their sizes and places didn't change. New Session's About permissions notes (Claude, Codex and Copilot) now name Chat, Chat Settings, and Copilot's still shows all seven lines; Copilot's Chat Permissions note names Chat, Chat Settings; the Sound Tutorial's first line ends "Change sounds in Tools, Sounds.", still two lines; the plain-text shortcuts name the new menus. Only text changed, so contrast is as before.
 
+**Since #799 (2026-12-02, #810):** light-100 and hc-aquatic-100 pictures of every main-window screen that shows a chat's messages, and of a subagent's conversation, from commit fd3c3a05 (2026-12-03; the same pixels as at 68a07898). A message's row is the whole message in words, on one line with no markdown marks: "Claude: What changed. The upload test failed one run in ten because it read the progress file before the writ", cut off mid-word at the list's right edge with no scroll bar, as a long session row is. Short messages read as before, some with a full stop added at the end ("Tool result: Bash returned: 1 failed, 11 passed."); a command has none ("Tool: Bash: pytest tests/test_upload.py -q"). Sizes and places didn't change. Contrast was measured from the pixels: black on white 21:1 and white on #0078D4 4.5:1 in light; white on #202020 16.3:1 and #263B50 on aqua #8EE3F0 7.9:1 in High Contrast Aquatic. Accepted into the baseline in those two variants: the 24 main-window screens whose message rows changed. They took older changes with them: the six menus and the moved underlines (#575), the Charged to column in the session rows (#684), the heading's stop in the Last message column (#744, main-codex-last-message), and, in High Contrast Aquatic, the line under the menu bar that went in 0.5 (#468). Not accepted, as this change doesn't alter them: main-api-chat and main-copilot-copy, which are still behind (#660). main-express and subagent-chat matched the baseline already.
+
 ## main-start: Main window as it opens: session list, no session loaded
 
-The window is split into two columns. On the left, "Session list:" heads a white list box 378 wide that runs the full height (590 tall), about 38% of the width. It holds four one-line sessions, the last with a deliberately long title ("A session whose title goes on and on to show what a very long title doe..."). The first is selected in blue with the dotted focus outline, and long rows are cut off at the list's right edge with no horizontal scroll bar. On the right, after a 16-pixel gap, "Messages:" heads a white list 574 wide and 512 tall. Its only row, "No session loaded. Choose one in the session list and press Enter.", is also selected in blue. Below that list are a "Show tool activity" check box and, side by side, "New Session..." and "Refresh" buttons. The status bar is split into three parts: "4 sessions: 1 need you, 0 working." on the left (464 wide), "No session loaded" in the middle (312 wide), and a button "1 session needs you" on the right (146 wide).
+The window is split into two columns. On the left, "Session list:" heads a white list box 378 wide that runs the full height (590 tall), about 38% of the width. It holds four one-line sessions, the last with a deliberately long title ("A session whose title goes on and on to show what a very long title doe..."). The first is selected in blue with the dotted focus outline, and long rows are cut off at the list's right edge with no horizontal scroll bar. On the right, after a 16-pixel gap, "Messages:" heads a white list 574 wide and 512 tall. Its only row, "No session loaded. Choose one in the session list and press Enter.", is also selected in blue. Below that list are a "Show tool activity" check box and, side by side, "New Session..." and "Refresh" buttons. The status bar is split into three parts: "4 sessions: 1 needs you, 0 working." on the left (464 wide), "No session loaded" in the middle (312 wide), and a button "1 session needs you" on the right (146 wide).
 
 **What looks off:** Both lists show a solid blue selected row, so it is hard to tell which one has focus (#181). Most of the right column is empty white space.
 
 ## main-own: An own session loaded: messages and the reply box
 
-This picture has the same two columns as main-start, with the session list 378 wide. At the top right, a plain-text line reads "Visual probe, Scratch, idle. Chat Place session on the default model." It fits on one line. Under it, "Messages in Visual probe (idle, on the default model):" heads the messages list (574 by 323, about half the height). Its two rows are "You: Make the uploader flush before it signals." and the selected "Claude: ## What changed", which has the focus outline. Below the list, "Your message (Ctrl+Enter sends):" heads a white multi-line box 120 tall with a vertical scroll bar. Under that is a row of four buttons, "Send", "Stop", "Commands..." and "Attach Files...", and under the buttons, on a line of its own, the word "Ready." (#179 moved it there from beside the buttons). Then come "Show tool activity", "New Session..." and "Refresh" as before. The status bar reads "Loaded Visual probe, 2 messages." and "Visual probe: idle", with the "1 session needs you" button on the right.
+This picture has the same two columns as main-start, with the session list 378 wide. At the top right, a plain-text line reads "Visual probe, Scratch, idle. Chat Place session on the default model." It fits on one line. Under it, "Messages in Visual probe:" heads the messages list (574 by 323, about half the height). Its two rows are "You: Make the uploader flush before it signals." and the selected "Claude: What changed. The upload test failed one run in ten because it read the progress file before the writ", cut off at the list's edge, which has the focus outline. Below the list, "Your message (Ctrl+Enter sends):" heads a white multi-line box 120 tall with a vertical scroll bar. Under that is a row of four buttons, "Send", "Stop", "Commands..." and "Attach Files...", and under the buttons, on a line of its own, the word "Ready." (#179 moved it there from beside the buttons). Then come "Show tool activity", "New Session..." and "Refresh" as before. The status bar reads "Loaded Visual probe, 2 messages." and "Visual probe: idle", with the "1 session needs you" button on the right.
 
-**What looks off:** The message row shows the raw Markdown "## What changed". The session list's selected row is just as blue as the focused messages row (#181). The message area's buttons are all the same small grey size, so Send doesn't stand out.
+**Fixed:** The message row used to show the raw Markdown "## What changed" (#799).
+
+**What looks off:** The session list's selected row is just as blue as the focused messages row (#181). The message area's buttons are all the same small grey size, so Send doesn't stand out.
 
 ## main-own-working: An own session mid-turn, one more message queued and a draft typed
 
-The layout matches main-own, and the split stays where it is: the session list is 378 wide and the right column 574, as in main-own. The status line under the buttons is longer, "1 message queued. Claude is working (1 minute 15 seconds).", and fits on its line. The heading line and the label above the messages now say "working": "Visual probe, Scratch, working. Chat Place session on the default model." and "Messages in Visual probe (working, on the default model):". The session's own row in the list says "working" too, and the status bar's left part reads "4 sessions: 1 need you, 1 working.". The messages list gains a third row, "Queued: And then open a PR.". The reply box holds "Draft of a message still being typed" with the text cursor in it. The middle part of the status bar is too short for "Visual probe: 1 message queued. Claude is working (1 minute 15 seconds).", so it ends in "..." before the "1 session needs you" button.
+The layout matches main-own, and the split stays where it is: the session list is 378 wide and the right column 574, as in main-own. The status line under the buttons is longer, "1 message queued. Claude is working (1 minute 15 seconds).", and fits on its line. The heading line and the label above the messages now say "working": "Visual probe, Scratch, working. Chat Place session on the default model." and "Messages in Visual probe:". The session's own row in the list says "working" too, and the status bar's left part reads "4 sessions: 1 needs you, 1 working.". The messages list gains a third row, "Queued: And then open a PR.". The reply box holds "Draft of a message still being typed" with the text cursor in it. The middle part of the status bar is too short for "Visual probe: 1 message queued. Claude is working (1 minute 15 seconds).", so it ends in "..." before the "1 session needs you" button.
 
 **Fixed:** The column split used to jump 110 pixels when the status text changed length, so the session list lost almost a third of its width while a turn ran; the status bar's middle text was cut mid-word (#179). The split now stays put, and text that doesn't fit ends in "...".
 
 ## main-own-steering: An own session mid-turn with a steered message not yet taken in
 
-The layout matches main-own-working, with the split in the same place. The messages list has three rows: "You: Make the uploader flush before it signals.", "Claude: ## What changed" (selected), and, at the end where a queued message would be, "Steering, waiting for Claude: Also update the README while you're there." in the same plain text as the rows above it. There's no "Queued:" row, because a steered message goes into the turn rather than waiting. The reply box is empty with the text cursor in it. The status line under the buttons reads "1 steered message not taken in yet. Claude is working (1 minute 15 seconds)." and fits on its line. As in main-own-working, the middle part of the status bar is too short for the whole sentence, so "Visual probe: 1 steered message not taken in yet. Claude..." ends in "...". In High Contrast Aquatic the line is light text on black, like the rest of the window.
+The layout matches main-own-working, with the split in the same place. The messages list has three rows: "You: Make the uploader flush before it signals.", "Claude: What changed. The upload test failed one run in ten because…" cut off at the list's edge (selected), and, at the end where a queued message would be, "Steering, waiting for Claude: Also update the README while you're there." in the same plain text as the rows above it. There's no "Queued:" row, because a steered message goes into the turn rather than waiting. The reply box is empty with the text cursor in it. The status line under the buttons reads "1 steered message not taken in yet. Claude is working (1 minute 15 seconds)." and fits on its line. As in main-own-working, the middle part of the status bar is too short for the whole sentence, so "Visual probe: 1 steered message not taken in yet. Claude..." ends in "...". In High Contrast Aquatic the line is light text on black, like the rest of the window.
 
 ## main-attachments: An own session with two files attached to the next message
 
@@ -74,13 +77,13 @@ This picture is the same as main-own, except that a small white list 48 tall app
 
 ## main-desktop: A desktop app session loaded: the read-only panel instead of a reply box
 
-Here the session list is 378 wide and the right column 574 wide, the same split as main-own. The heading at the top right, "Fix the flaky upload test, AIChat, needs you: Pick a name for the release branch. Claude desktop app session, read-only.", is too long for one line, so it wraps onto two (574 by 31), breaking before "session, read-only.". Everything below moves down 15 pixels to make room. "Messages in Fix the flaky upload test (needs you: Pick a name for the release branch, read-only):" heads the messages list and fits on its line in full, so it shows no "...". The messages list is 574 by 328 and shows four rows, with the last one, "You: Thanks. Which branch name should the release use?", selected. Where the reply box would be, "About replying:" heads a read-only box of the same size. It holds a four-line paragraph explaining that the session belongs to the Claude desktop app. Under it are two buttons, "Open in Claude" and "Continue Here...". The rest matches main-own. The status bar's middle part is too short for its text and ends in "..." (#179).
+Here the session list is 378 wide and the right column 574 wide, the same split as main-own. The heading at the top right, "Fix the flaky upload test, AIChat, needs you: Pick a name for the release branch. Claude desktop app session, read-only.", is too long for one line, so it wraps onto two (574 by 31), breaking before "session, read-only.". Everything below moves down 15 pixels to make room. "Messages in Fix the flaky upload test:" heads the messages list and fits on its line in full, so it shows no "...". The messages list is 574 by 328 and shows four rows, with the last one, "You: Thanks. Which branch name should the release use?", selected. Where the reply box would be, "About replying:" heads a read-only box of the same size. It holds a four-line paragraph explaining that the session belongs to the Claude desktop app. Under it are two buttons, "Open in Claude" and "Continue Here...". The rest matches main-own. The status bar's middle part is too short for its text and ends in "..." (#179).
 
 **What looks off:** The read-only box looks just like an editable reply box. The status-bar text doesn't fit, though it now ends in "..." rather than mid-word (#179). The column split matches main-own, so the list doesn't move sideways between kinds of session.
 
 ## main-activity: Show tool activity turned on
 
-This picture is the same as main-desktop, but the "Show tool activity" box is ticked (a blue check box), and the messages list has six rows. Two new rows appear between Claude's messages: "Tool: Bash: pytest tests/test_upload.py -q" and "Tool result: Bash returned: 1 failed, 11 passed". They look exactly like the other rows, in the same font and colour with no indent. The status bar's left part reads "Tool activity shown in Fix the flaky upload test." (#162: the setting is per session now).
+This picture is the same as main-desktop, but the "Show tool activity" box is checked (a blue check box), and the messages list has six rows. Two new rows appear between Claude's messages: "Tool: Bash: pytest tests/test_upload.py -q" and "Tool result: Bash returned: 1 failed, 11 passed.". They look exactly like the other rows, in the same font and colour with no indent. The status bar's left part reads "Tool activity shown in Fix the flaky upload test." (#162: the setting is per session now).
 
 **What looks off:** Tool rows can't be told apart from messages at a glance, apart from the "Tool:" word at the start. The status bar's middle text ends in "..." as in main-desktop.
 
@@ -98,7 +101,7 @@ The window matches main-own. The status bar now has five parts: "Loaded Visual p
 
 ## main-narrow: An own session in a 640 by 480 window
 
-The same layout is squeezed into 640 by 480. The session list is 234 wide and 350 tall, and its rows are cut after about 40 characters ("Fix the flaky upload test, AIChat, needs you:"). The right column is 358 wide; the heading line wraps onto two lines, and "Messages in Visual probe (idle, on the default model):" fits on one. The messages list shrinks to 68 tall, enough for about four rows, and the reply box stays 120 tall. The button row "Send / Stop / Commands... / Attach Files..." fills the column, and "Ready." sits whole on its own line under it (#179). The status bar holds "Loaded Visual probe, 2 messages.", "Visual probe: idle" and the "1 session needs you" button.
+The same layout is squeezed into 640 by 480. The session list is 234 wide and 350 tall, and its rows are cut after about 40 characters ("Fix the flaky upload test, AIChat, needs you:"). The right column is 358 wide; the heading line wraps onto two lines, and "Messages in Visual probe:" fits on one. The messages list shrinks to 68 tall, enough for about four rows, and the reply box stays 120 tall. The button row "Send / Stop / Commands... / Attach Files..." fills the column, and "Ready." sits whole on its own line under it (#179). The status bar holds "Loaded Visual probe, 2 messages.", "Visual probe: idle" and the "1 session needs you" button.
 
 **What looks off:** The reply box is almost twice as tall as the messages list, so the conversation gets less room than the draft. #179 made this worse (the list was 103 tall): the status line under the buttons and the wrapped heading take two more lines. "Ready." is no longer cut off.
 
@@ -110,19 +113,19 @@ The same window as main-own, with two more rows in the messages list after Claud
 
 ## main-codex: A Codex chat read from Codex, in the shared window
 
-The same two columns as main-desktop. The session list has a fifth row, "Codex history preview, Codex, Scratch, active 2 hours ago, external sess...", selected. The heading reads "Codex history preview, Scratch, status unavailable. Codex chat, read-only." and "Messages in Codex history preview (read-only):" heads two rows, "You: Explain the upload test." and "Codex: ## What changed" (selected). Where the reply box would be, "About replying:" heads a read-only box with one line, "This is a Codex chat. The Chat Place currently reads its local history. Reply in Codex.", and there are no Open in Claude or Continue Here buttons. The status bar reads "Loaded Codex history preview, 2 messages." and "Codex history preview: status unavailable". High Contrast Aquatic follows the theme like the other main-window pictures.
+The same two columns as main-desktop. The session list has a fifth row, "Codex history preview, Codex, Scratch, active 2 hours ago, external sess...", selected. The heading reads "Codex history preview, Scratch, status unavailable. Codex chat, read-only." and "Messages in Codex history preview:" heads two rows, "You: Explain the upload test." and "Codex: What changed. The upload test failed one run in ten because…" cut off at the list's edge (selected). Where the reply box would be, "About replying:" heads a read-only box with one line, "This is a Codex chat. The Chat Place currently reads its local history. Reply in Codex.", and there are no Open in Claude or Continue Here buttons. The status bar reads "Loaded Codex history preview, 2 messages." and "Codex history preview: status unavailable". High Contrast Aquatic follows the theme like the other main-window pictures.
 
-**What looks off:** The About replying box is 150 tall for one line. The message row shows raw Markdown, as Claude's do.
+**What looks off:** The About replying box is 150 tall for one line.
 
 ## main-codex-owned: A Codex chat started here, mid-turn, with a message queued and a draft
 
-Like main-own. The chat's row has moved to second place in the session list and reads "Codex history preview, Codex, Scratch, working, active 2 hours ago, Ch...", and the status bar's left part reads "5 sessions: 1 need you, 1 working.". The heading is "Codex history preview, Scratch, working. Codex chat." and the label "Messages in Codex history preview (working, on Codex):". The messages are "You: Explain the upload test.", "Codex: ## What changed" (selected) and "Queued: Run the unit tests next.". The reply is selected; the queued message remains immediately below it without selection. The reply box holds "Draft of a message still being typed", with Send, Stop, Commands... and Attach Files... under it and "Codex is working. 1 message queued." below them. The status bar's middle part reads "Codex history preview: working".
+Like main-own. The chat's row has moved to second place in the session list and reads "Codex history preview, Codex, ChatGPT subscription, Scratch, working,..." (cut at the list's edge; a chat started here names how it's charged after the provider, #682), and the status bar's left part reads "5 sessions: 1 needs you, 1 working.". The heading is "Codex history preview, Scratch, working. Codex chat." and the label "Messages in Codex history preview:". The messages are "You: Explain the upload test.", "Codex: What changed. The upload test failed one run in ten because…" cut off at the list's edge (selected) and "Queued: Run the unit tests next.". The reply is selected; the queued message remains immediately below it without selection. The reply box holds "Draft of a message still being typed", with Send, Stop, Commands... and Attach Files... under it and "Codex is working. 1 message queued." below them. The status bar's middle part reads "Codex history preview: working".
 
 **What looks off:** Nothing.
 
 ## main-codex-interrupted: A Codex chat whose connection was interrupted
 
-The owned chat after Codex sent a request the app can't answer. The heading wraps onto two lines: "Codex history preview, Scratch, status unavailable: Codex connection interrupted: an unsupported approval or question was received. Use Stop to reconnect. Codex chat.", with one full stop after "reconnect". The session row and the status bar say the same, cut with "...". The line under the buttons shows whole at every size: "Codex connection interrupted: an unsupported approval or question was received. Use Stop to reconnect." The Messages label reads "Messages in Codex history preview (working, on Codex):", because a state change isn't put on the label while the messages list has focus (#372). The messages are the two history rows; the queued message is gone.
+The owned chat after Codex sent a request the app can't answer. The heading wraps onto two lines: "Codex history preview, Scratch, status unavailable: Codex connection interrupted: an unsupported approval or question was received. Use Stop to reconnect. Codex chat.", with one full stop after "reconnect". The session row and the status bar say the same, cut with "...". The line under the buttons shows whole at every size: "Codex connection interrupted: an unsupported approval or question was received. Use Stop to reconnect." The Messages label reads "Messages in Codex history preview:": the label is the chat's title alone, and its state is in the heading above (#870). The messages are the two history rows; the queued message is gone.
 
 **What looks off:** Nothing.
 
@@ -140,7 +143,7 @@ Like main-codex-request-declined, with the reply selected and the queued row bel
 
 ## main-codex-filter: The session list showing only Codex chats, with a Provider column
 
-The list's label reads "Session list, Codex chats, 1 of 5:", and the list holds one row, "Codex history preview, Codex, Scratch, status unavailable" (selected). The right column is as in main-codex.
+The list's label reads "Session list:" (what the filter shows is the list's description, which isn't drawn, #872), and the list holds one row, "Codex history preview, Codex, Scratch, status unavailable" (selected). The right column is as in main-codex.
 
 **What looks off:** The rest of the list is empty white. Nothing else.
 
@@ -158,31 +161,33 @@ The same as main-codex, except that the status bar's left part reads "Codex sess
 
 ## main-copilot: A GitHub Copilot CLI chat in the shared window
 
-The main window with a synthetic Copilot CLI chat added to the list and opened (#352, #355). The session list's fifth and last row, selected, reads "Copilot history preview, Copilot, Scratch, idle, active just now, external" (cut there) and is cut at the list's edge like the rows above it; the other four are Claude's. The right column's summary reads "Copilot history preview, Scratch, idle. Copilot chat, read-only." The messages list, labelled "Messages in Copilot history preview (idle, read-only):", holds "You: Explain the upload test." and "Copilot: ## What changed" (selected, white on Windows blue, 4.5:1). The heading's hashes show here just as they do for Claude in main-own. In place of a reply box, a read-only "About replying:" box says "This is a Copilot chat. The Chat Place currently reads its local history. Reply in Copilot CLI." Below it are "Show tool activity" (unticked), "New Session..." and "Refresh", with no Send or Cancel. The status bar reads "Loaded Copilot history preview, 2 messages.", "Copilot history preview: idle" and a "1 session needs you" button. In High Contrast Aquatic the selected message is dark blue-grey on light aqua (#263B50 on #8EE3F0, 7.9:1), and in Desert cream on brown (#FFF5E3 on #903909, 7.0:1). The About replying text is 16.3:1 in Aquatic and 10.4:1 in Desert. dark-100 looks the same as light-100 (#177). At 175% everything is in view, larger.
+The main window with a synthetic Copilot CLI chat added to the list and opened (#352, #355). The session list's fifth and last row, selected, reads "Copilot history preview, Copilot, Scratch, idle, active just now, external" (cut there) and is cut at the list's edge like the rows above it; the other four are Claude's. The right column's summary reads "Copilot history preview, Scratch, idle. Copilot chat, read-only." The messages list, labelled "Messages in Copilot history preview:", holds "You: Explain the upload test." and "Copilot: What changed. The upload test failed one run in ten because…" cut off at the list's edge (selected, white on Windows blue, 4.5:1). The heading's hashes show here just as they do for Claude in main-own. In place of a reply box, a read-only "About replying:" box says "This is a Copilot chat. The Chat Place currently reads its local history. Reply in Copilot CLI." Below it are "Show tool activity" (unchecked), "New Session..." and "Refresh", with no Send or Cancel. The status bar reads "Loaded Copilot history preview, 2 messages.", "Copilot history preview: idle" and a "1 session needs you" button. In High Contrast Aquatic the selected message is dark blue-grey on light aqua (#263B50 on #8EE3F0, 7.9:1), and in Desert cream on brown (#FFF5E3 on #903909, 7.0:1). The About replying text is 16.3:1 in Aquatic and 10.4:1 in Desert. dark-100 looks the same as light-100 (#177). At 175% everything is in view, larger.
 
 **What looks off:** Nothing beyond the cut session rows, which is normal for that list.
 
 ## main-copilot-filter: The session list showing only Copilot CLI chats
 
-View, Show Sessions, GitHub Copilot Chats. The list's label reads "Session list, GitHub Copilot chats, 1 of 5:", and the list holds one row, "Copilot history preview, Copilot, Scratch, idle" (selected), with the Provider column shown. The right column is as in main-copilot.
+View, Show Sessions, GitHub Copilot Chats. The list's label reads "Session list:" (what the filter shows is the list's description, which isn't drawn, #872), and the list holds one row, "Copilot history preview, Copilot, Scratch, idle" (selected), with the Provider column shown. The right column is as in main-copilot.
 
 **What looks off:** The rest of the list is empty, as in main-codex-filter. Nothing else.
 
 ## main-copilot-owned: A Copilot chat started here, mid-turn, with a message queued and a draft
 
-Like main-codex-owned, for Copilot (#352, #372). The chat's row is second in the session list and reads "Copilot history preview, Copilot, Scratch, working, active just now, Cha..." (cut at the list's edge). The heading is "Copilot history preview, Scratch, working. Copilot chat." and the label "Messages in Copilot history preview (working, on Copilot):". The messages are "You: Explain the upload test.", "Copilot: ## What changed" (selected, white on Windows blue, #FFFFFF on #0078D4, 4.5:1) and "Queued: Run the unit tests next.". The reply box holds "Draft of a message still being typed", with Send, Stop, Commands... and Attach Files... under it and "Copilot is working. 1 message queued." below them. The status bar reads "5 sessions: 1 need you, 1 working.", "Copilot history preview: working", a "Context 32% reported" button and "1 session needs you". In High Contrast Aquatic the selected message is #263B50 on light aqua #8EE3F0 (7.9:1), with the usual white outlines on near-black.
+Like main-codex-owned, for Copilot (#352, #372). The chat's row is second in the session list and reads "Copilot history preview, Copilot, Copilot plan, Scratch, working, active..." (cut at the list's edge). The heading is "Copilot history preview, Scratch, working. Copilot chat." and the label "Messages in Copilot history preview:". The messages are "You: Explain the upload test.", "Copilot: What changed. The upload test failed one run in ten because…" cut off at the list's edge (selected, white on Windows blue, #FFFFFF on #0078D4, 4.5:1) and "Queued: Run the unit tests next.". The reply box holds "Draft of a message still being typed", with Send, Stop, Commands... and Attach Files... under it and "Copilot is working. 1 message queued." below them. The status bar reads "5 sessions: 1 needs you, 1 working.", "Copilot history preview: working", a "Context 32% reported" button and "1 session needs you". In High Contrast Aquatic the selected message is #263B50 on light aqua #8EE3F0 (7.9:1), with the usual white outlines on near-black.
 
 **What looks off:** Nothing beyond the cut session rows, which is normal for that list.
 
 ## main-copilot-copy: A Copilot Continue Here copy, with the carried history as one row
 
-The main window with a Copilot chat made by Continue Here opened (#423). Its row is last in the session list, selected, and reads "Copilot history preview (continued), Copilot, Scratch, idle, active just n..." (cut at the list's edge, as the other rows are). The heading is "Copilot history preview (continued), Scratch, idle. Copilot chat." and the label "Messages in Copilot history preview (continued) (idle, on Copilot):". The messages list holds three rows: "Earlier conversation: 2 messages from "Copilot history preview".", then "You: Now make the upload test faster." and "Copilot: It waits a fixed two seconds; I'll wait for the upload's own signal instead." (selected, white on Windows blue, #FFFFFF on #0078D4, 4.5:1). The carried history doesn't show inside the You row. Below are the reply box, Send, Stop, Commands... and Attach Files..., "Ready.", "Show tool activity", "New Session..." and "Refresh", as in main-copilot-owned. The status bar reads "Loaded Copilot history preview (continued), 3 messages.", "Copilot history preview (continued): idle" and "1 session needs you". In High Contrast Aquatic the rows are white on #202020 (16.3:1) and the selected ones dark on light aqua (#202020 on #8EE3F0, 11.2:1).
+The main window with a Copilot chat made by Continue Here opened (#423). Its row is last in the session list, selected, and reads "Copilot history preview (continued), Copilot, Scratch, idle, active just n..." (cut at the list's edge, as the other rows are). The heading is "Copilot history preview (continued), Scratch, idle. Copilot chat." and the label "Messages in Copilot history preview (continued):". The messages list holds three rows: "Earlier conversation: 2 messages from "Copilot history preview".", then "You: Now make the upload test faster." and "Copilot: It waits a fixed two seconds; I'll wait for the upload's own signal instead." (selected, white on Windows blue, #FFFFFF on #0078D4, 4.5:1). The carried history doesn't show inside the You row. Below are the reply box, Send, Stop, Commands... and Attach Files..., "Ready.", "Show tool activity", "New Session..." and "Refresh", as in main-copilot-owned. The status bar reads "Loaded Copilot history preview (continued), 3 messages.", "Copilot history preview (continued): idle" and "1 session needs you". In High Contrast Aquatic the rows are white on #202020 (16.3:1) and the selected ones dark on light aqua (#202020 on #8EE3F0, 11.2:1).
 
 **What looks off:** Nothing beyond the cut session rows, which is normal for that list.
 
 ## shortcuts-page: Help, Keyboard Shortcuts (formatted page)
 
 This is an 820 by 620 dialog. A web page fills almost all of it (796 by 534) inside a thin grey border, with a grey vertical scroll bar on the right. The page has a large bold "Keyboard shortcuts" heading, an intro paragraph (five lines in 0.1.7, now naming the Provider and Kind columns), then a "Moving around" heading and a two-column table, "Keys" and "What it does". Keys are in bold, and the table has thin grey grid lines and generous row padding. The text is about 12 point, noticeably bigger than the rest of the app. At the bottom right are two small buttons, "Read as Plain Text" (115 wide) and "Close".
+
+The 2026-12-03 light and High Contrast Aquatic captures add a row to the Moving around table, "Ctrl+4" and "Go to Express, or from Express back to where you were" (#824), on one line between Ctrl+3 and F6. Nothing else moves but the rows below it. Measured contrast of the text: black on white 21:1 in light, white on #202020 16.3:1 in High Contrast Aquatic.
 
 **What looks off:** The table's last visible row is cut through mid-line at the bottom, which is normal for a page that scrolls. The buttons look tiny next to the large page text. Nothing else.
 
@@ -193,6 +198,9 @@ Changed Files shortcut's text. The opening viewport and layout are unchanged;
 the High Contrast scrollbar thumb shifts slightly with the new text length.
 The 2026-11-02 text adds Rewind to Here (Ctrl+Shift+Z), Ask Aside (Ctrl+Shift+Y), Codex to Insert a Command, Attach Files and pasting a picture, subagents to Lists, and restored or kept chats to Shift+Delete. All of it is below the first screenful, so the pictures look as before except that the scroll thumb is a little shorter.
 The 2026-11-09 light and High Contrast Aquatic captures reword the Ctrl+Shift+Z line: Codex doesn't restore files, and a Codex copy can't change files without asking (#602). It's below the first screenful, so the pictures look as before. Measured contrast of the text: black on white 21:1 in light, white on #202020 16.3:1 in High Contrast Aquatic.
+The 2026-12-03 light and High Contrast Aquatic captures catch the baseline up with earlier changes: the Express section (#737, #741) and the fuller Ctrl+L Links line (#687). This PR's own change is the wording, R's "Ctrl+Enter sends, Enter starts a new line", and Ctrl+Shift+A's "a plan's note, or a reason for Deny, Enter starts a new line and Ctrl+Enter sends" (#834). All of it is below the first screenful, so the pictures look as before but for the scroll thumb.
+
+The 2026-12-03 light and High Contrast Aquatic captures add the line "Ctrl+4: Go to Express, or from Express back to where you were" after Ctrl+3 (#824), so the lines below are one lower. Same measured contrast.
 
 This is a smaller 620 by 520 dialog. "Shortcuts:" heads a white read-only text box 588 by 402 that fills most of the dialog. It holds the same content as plain text. It opens with a five-line paragraph about the window's three parts in Tab order, ending with Provider and Kind as default session-list columns, then section names such as "Moving around:" and "Session list:" on their own lines, and each shortcut indented two spaces, as in "Ctrl+1: Go to the session list". Long lines wrap with no hanging indent, so continuation lines start at the left margin. The text is the small standard font. A single "Close" button sits at the bottom right. The 2026-10-25 run's text adds New Agent Conversation (Ctrl+Shift+G) and the agent-conversation use of Ctrl+Shift+E (#347), What AI Knows About You with Claude or Codex (Ctrl+Shift+K, #371) and Codex's approval reviewer under Change Permission Mode (Ctrl+Shift+O, #374); all of these are below the first screenful, so the light-100 and hc-aquatic-100 pictures look as before. At 175% the first screenful now shows the longer opening paragraph, five lines, so everything below it starts two lines lower. Since the user guide review (#392), the Session list section's Ctrl+Shift+L line reads "Copy Session Link (Claude chats): ..." and wraps onto three lines at 100% (two at 150% and 175%). "Ctrl+N: New Chat Place session" is gone from that section, so Ctrl+Shift+N follows Ctrl+Shift+L directly; Ctrl+N is now listed among the shortcuts that work from anywhere, below the first screenful.
 
@@ -222,50 +230,45 @@ This uses the same 820 by 620 frame as the other formatted pages, titled "Full c
 
 **What looks off:** Nothing. The ring is #101010 on white (19:1) in light mode and #8EE3F0 on #202020 (11:1) in High Contrast Aquatic, where the page text is white on #202020 (16.3:1) and the link #75E9FC (11.5:1). The buttons look small beside the page text, as on every formatted page.
 
-## settings: Settings
+## settings: Settings, Speech tab
 
-**Since #474 (2026-11-23):** 680 by 1003 in light-100, 25 pixels taller, for an unchecked "Suggest what to send next after each reply in Claude chats on your subscription (from the next turn)" check box. It sits just under the Chrome one, wrapped onto two lines, lined up with the others at the left, and has no underlined letter. Everything below moves down 25 pixels. Its label measures 18.4:1 in light (#000000 on #F0F0F0) and 16.3:1 in High Contrast Aquatic (#FFFFFF on #202020), as the boxes around it do. Only light-100 and hc-aquatic-100 were run; the Codex, Copilot and speech-problem Settings pictures weren't run again.
+**Since #939 (2026-12-18):** Settings is no longer one long scrolling page. It's a 680 by 434 dialog (light-100) holding six tabs: Speech, Reading, Chats, Claude, API Credits and Updates, in that order along a strip at the top left, with OK and Cancel below the tabs at the bottom right (OK at 494, 364, each 75 by 23). Every page is the same size, 640 by 320, sized for the tallest (Chats), so the dialog doesn't scroll in any variant and no page has a scroll bar. Each tab opens with the focus on its first setting, drawn as a dotted rectangle round its label. The pages are a slightly lighter grey (#F9F9F9) than the dialog around them (#F0F0F0). The selected tab is drawn as Windows draws it: 2 pixels taller than the others, filled like the page and open into it, while unselected tabs are #F3F3F3 with a line under them. The difference is faint in light (the fills are 1.05:1 and the outlines #E5E5E5, 1.1 to 1.2:1). The Chats tab is as wide as the Claude tab, so it has more empty space after its label than the others (12 pixels at 100%, 21 at 175%). Tab labels are black, 19.95:1 selected and 18.93:1 unselected. Every variant (light-100, 150, 175, dark-100, hc-aquatic-100, hc-desert-100) of all nine Settings surfaces was run and reviewed, with no layout problems flagged. This section and the five that follow replace the descriptions of the single page.
 
-**Since #319 (2026-11-22):** the light-100 picture is 680 by 978, 40 pixels taller, for an
-unchecked "Let Claude use Chrome in Claude chats on your subscription (needs the Claude in
-Chrome extension; from the next turn)" check box, wrapped onto two lines, between the task-list
-and Codex check boxes and lined up with them at the left. It has no underlined letter (every
-letter in it is taken in Settings). Everything below moves down 40 pixels; nothing else changed.
-Its label measures 18.4:1 in light (#000000 on #F0F0F0) and 16.3:1 in High Contrast Aquatic
-(#FFFFFF on #202020), the same as the check boxes around it. The Codex, Copilot and
-speech-problem Settings pictures were accepted again from the same runs, each 40 pixels taller
-(42 for speech-problem, which now scrolls, with its check boxes wrapped short of the scroll
-bar). Only light-100 and hc-aquatic-100 were run.
+**Since #939's access keys (2026-12-19):** each tab's label has an underlined letter: S in Speech, R in Reading, h in Chats, l in Claude, A in API Credits and U in Updates. Six settings' underlines moved: Announce when any (W), Speaking rate (T), Mark changed lines (M), Clear Recent Folders (E), Turn on Remote Control (T) and, when it shows, On API credits, say each send by (N). Nothing moved or changed size; light-100 and hc-aquatic-100 of all nine Settings surfaces were run and accepted, with no layout problems flagged. Only underlines changed, so contrast is as before.
 
-**Since #658 (2026-11-17):** the light-100 picture is 680 by 938, 80 pixels taller, for an
-"API credits" group under Reading messages, framed like the groups above it, holding two
-checked boxes: "Ask before the first API-credit message in each chat" (B underlined) and
-"Give the cost of each API-credit reply" (V underlined). Everything below moves down 80
-pixels; nothing else changed. The text measures 21:1 in light and 16.3:1 in High Contrast
-Aquatic, as the rest of Settings. Accepted in all six variants, with the Codex, Copilot and
-speech-problem Settings pictures, from the probe run at commit eb7f1a1. The paragraphs
-below describe the dialog before this group.
+The Speech tab, selected, is the one Settings opens on. From the top: an "Announcements" group, framed, the full width of the page (620 by 91), with three choices, "Full: read the whole reply" (chosen, with the focus), "Summary: the session's name and the reply's first sentence" and "Silent: status bar only". Below the group are two checked boxes, "Announce when any listed session finishes a turn, not just the open one" (W underlined) and "Read your own messages back when they're sent" (M underlined). Then a form of three rows, labels at the left and controls lined up at x=152: "Speech engine:" with a dropdown reaching the right edge of the page (490 wide), "Automatic (your screen reader, or a system voice when none is running)"; "Speaking rate:" (T underlined) with a small greyed dropdown, "Default", and beside it "Voice and rate follow your screen reader's own settings."; and "Windows notifications:" with a dropdown, "When your sessions finish a turn, or any session needs you". About 50 pixels of empty page remain below. Text is black on #F9F9F9 (19.95:1); the focus rectangle's dots are #060606 (19.25:1); the greyed "Default" is #6D6D6D on #FAFAFA (4.96:1). At 150% (1020 by 609) and 175% (1190 by 695) everything scales up in place and fits. dark-100 is identical to light-100, pixel for pixel (#177). In High Contrast Aquatic the page is #202020 with white text (16.29:1), white outlines on the tabs, the group and the dropdowns, a solid #DFDFDF focus outline (12.23:1), the greyed "Default" #A6A6A6 (6.69:1), and OK filled light aqua (#202020 on #8EE3F0, 11.17:1). In Desert it's #202020 on cream #FFFAEF (15.65:1), the focus dots #000510 (19.6:1), and OK rust brown with cream text (7.27:1).
 
-The light-100 picture was 680 by 858: 25 pixels taller than in #438, for "Check for
-updates when The Chat Place starts" (#611, #612), checked, with D underlined, between the
-agent-conversation and update-notice check boxes, lined up with them at the left and
-spaced as they are. Its label measures 18.4:1 in light and 16.3:1 in High Contrast
-Aquatic. The upper groups, dropdown grid, recent-folder row and check boxes
-keep their previous layout. Full announcements is chosen, with a dotted focus
-rectangle. Below the update-notice check box is "History retention and kept copies",
-with Y underlined. A read-only box 644 wide and 110 high fills most of the width;
-its scrollbar reaches the remaining retention and copy-status text. Below it,
-"Open Claude's retention settings" sits at the left. OK and Cancel remain together
-at the bottom right. The dialog fits its contents at this 1920 by 1080 work area.
-On a shorter screen the body scrolls above the fixed buttons.
+**What looks off:** Only Windows' own drawing. The selected tab is told apart mainly by being taller and open into the page; the Chats tab has extra space after its label. In Desert the inactive title bar's text almost vanishes.
 
-The light picture has a pale grey dialog, white text boxes and black text. Pixel
-samples inside the retention box are #000000 on #FFFFFF, 21:1. High Contrast
-Aquatic uses #FFFFFF on #202020, 16.29:1, with white group frames, control outlines
-and focus marks; OK has an aqua fill. All eight pictures were inspected. The probe
-reported no clipping, overlaps or controls outside the window. No new visual defect
-was found at the two captured 100% variants. Higher scaling was not recaptured for
-#438; its earlier descriptions should not be read as validation of the new controls.
+## settings-reading: Settings, Reading tab
+
+The same 680 by 434 dialog with Reading selected. A framed "Reading messages" group, the full width of the page (620 by 70), holds two checked boxes: "Open full messages as a formatted page (headings, lists and tables), not plain text" (P underlined, with the focus) and "Read the whole message on each item in the messages list (otherwise just its first line)" (W underlined). Below the group, "Mark changed lines with:" (M underlined) has a dropdown at its right showing "Words (Added, Removed, Unchanged)". The rest of the page, about 190 pixels, is empty. Contrast is as on the Speech tab: black on #F9F9F9, 19.95:1; white on #202020, 16.29:1, in Aquatic; #202020 on cream, 15.65:1, in Desert. At 175% both check boxes still fit on one line each.
+
+**What looks off:** A tall empty space below the dropdown, because every page is the height of the Chats page.
+
+## settings-chats: Settings, Chats tab
+
+The same 680 by 434 dialog with Chats selected; this is the tallest page, and the dialog is sized for it. From the top: "Show Express at the top of the session list" (unchecked, with the focus), and on the same row "Chats Express shows at most:" with a number box showing 10; then "Recent folders New Session offers:" (F underlined) with a number box showing 20 and a "Clear Recent Folders" button (E underlined); then the check boxes, all unchecked: "Include Codex chats (restart required). Codex isn't installed on this computer; install the Codex app or CLI, then restart." (X underlined, wrapped onto two lines, 592 wide), and "Let agent conversations hand replies across automatically" (G underlined). Below them "History retention and kept copies:" (Y underlined) heads a read-only white box, 620 by 110 (it was 58 on the single page), showing about seven lines of the retention text with a scroll bar, and under it "Open Claude's retention settings" at the left. The button ends 10 pixels above the bottom of the page. Text is black on #F9F9F9 (19.95:1) and black on white in the box (21:1). In Aquatic the box is white on #202020 (16.29:1); in Desert, #3D3D3D on cream (10.43:1). At 175% (1190 by 695) everything fits; the box's last visible line is cut through at its bottom edge, as a scrolling box shows it.
+
+**What looks off:** Nothing.
+
+## settings-claude: Settings, Claude tab
+
+The same 680 by 434 dialog with Claude selected. From the top: "Turn on Remote Control for The Chat Place's sessions, so you can reach them from claude.ai and other devices. Their conversations are copied to claude.ai and kept there. (Session, Remote Control changes one session.)" (unchecked, T underlined, with the focus), wrapped onto three lines at 100%, the last only "session.)", with its box beside the middle line. Then one row: "Claude chats kept open at once:" with a number box showing 3, and "Hours a Remote Control chat stays online:" with a number box showing 3. Then "Let Claude keep a task list in The Chat Place's sessions, as it does in the desktop app, so Tools, Tasks shows how far along it is (from the next turn)" (checked, K underlined) on two lines; "Let Claude use Chrome in Claude chats on your subscription (needs the Claude in Chrome extension; from the next turn)" (unchecked) on two lines; and "Suggest what to send next after each reply in Claude chats on your subscription (from the next turn)" (unchecked) on one line. The long labels wrap to the page's width: at 100% they're 595 to 618 wide on a 640-wide page; at 150%, 908 to 937 of 974; at 175%, 1064 to 1103 of 1142, where Remote Control takes two lines. About 125 pixels of page remain empty below. Contrast is as on the Speech tab (19.95:1 light, 16.29:1 Aquatic, 15.65:1 Desert).
+
+**What looks off:** Nothing. Each check box sits centered beside its label's lines, so the Remote Control box is beside its middle line, as Windows draws a check box with more than one line.
+
+## settings-api-credits: Settings, API Credits tab
+
+The same 680 by 434 dialog with API Credits selected. Two checked boxes at the top left: "Ask before the first API-credit message in each chat" (B underlined, with the focus) and "Give the cost of each API-credit reply" (V underlined). The rest of the page, about 250 pixels, is empty. Contrast is as on the Speech tab.
+
+**What looks off:** Mostly empty page, because every page is the height of the Chats page.
+
+## settings-updates: Settings, Updates tab
+
+The same 680 by 434 dialog with Updates selected. Two checked boxes at the top left: "Check for updates when The Chat Place starts" (D underlined, with the focus) and "Tell me when an update has been installed, with a link to what's new" (T underlined). The rest of the page, about 250 pixels, is empty. Contrast is as on the Speech tab.
+
+**What looks off:** Mostly empty page, as on API Credits.
 
 ## api-keys: Tools, API Keys, with no key (#658)
 
@@ -386,25 +389,21 @@ The same dialog, opened by Tools, Sounds' Sound Tutorial button, on the Wood sch
 
 ## settings-codex: Settings with Codex automatically included
 
-The same layout, 680 by 843 (with the update check box, #612). The Codex check box is checked and fits one line, moving
-the controls below it 15 pixels above their positions in the ordinary Settings
-picture. The new retention box and editor button remain full width and fully inside
-the dialog. High Contrast follows the same dark background and white text as Settings.
+Since #939, Settings opens on the Chats tab in this picture. The dialog is 680 by 419, 15 pixels shorter than settings, because "Include Codex chats (restart required)" is checked and fits one line (Codex is installed), so the Chats page, the tallest, is shorter. Everything below it moves up 15 pixels; the retention box is still 620 by 110 and the button ends 10 pixels above the page's bottom. High Contrast follows the theme as on the other tabs.
+
+**What looks off:** Nothing.
 
 ## settings-copilot: Settings once Copilot CLI has a session
 
-The same layout, 680 by 883 (with the update check box, #612). The unchecked Copilot check box sits between the Codex
-and agent-conversation check boxes; the new retention area follows the update notice.
-All check boxes line up at the left. Both captured themes have intact labels and
-separate OK and Cancel buttons below the body. No new visual defect was found.
+Since #939, Settings opens on the Chats tab in this picture. The dialog is 680 by 459, 25 pixels taller than settings, for the unchecked "Include GitHub Copilot CLI chats (preview; restart required)" (I underlined) between the Codex box (two lines, Codex not installed) and the agent-conversation box. Every page grows with it, so nothing scrolls; the retention button ends 10 pixels above the page's bottom. At 175% the dialog is 1190 by 735 and everything fits.
+
+**What looks off:** Nothing.
 
 ## settings-speech-problem: Settings after an announcement wasn't spoken
 
-The same layout, 680 by 910 (with the update check box, #612; the task-list label now ends "from the next turn", #608). A separate read-only Speech problem box remains below
-Speaking rate, in the dropdowns' column. The retention area is below all check boxes,
-and its editor button is separate from the dialog's confirmation buttons. The High
-Contrast picture uses white text and outlines on the dark background for both boxes.
-No new visual defect was found.
+Since #939, the Speech tab. The same 680 by 434 dialog, with a read-only box (490 by 44) under the Speaking rate row, lined up with the dropdowns, reading "Last announcement not spoken: JAWS is running but refused the text." "Windows notifications:" and its dropdown move down below it and end 12 pixels above the bottom of the page, so the page doesn't scroll (the single page scrolled here). The box is 2 pixels right of the dropdowns (154 against 152), as Windows draws a text box beside a dropdown. In High Contrast the box has a white (Aquatic) or dark (Desert) outline, with the theme's text colors. At 175% everything fits.
+
+**What looks off:** Nothing.
 
 ## new-session: File, New Session
 
@@ -432,13 +431,13 @@ This is a tiny 272 by 126 dialog. One line of text reads "The Chat Place was upd
 
 ## permission: Claude asks permission to run a command
 
-This is a 700 by 540 dialog. "Request:" heads a large read-only box (668 by 340, about 63% of the dialog). It holds "Claude wants to run git push origin release/0.2.", a blank line, "Bash command:" and the command, and the rest of the box is empty. "Reason to give Claude if you deny (optional):" heads a box 668 by 50, room for two or three lines, with a scroll bar (Shift+Enter starts a new line in it, #591). It looks as the one-line box did, only taller: white, with the system's gray line along the bottom, #838383 on #F0F0F0 (3.33:1); its outline is white on #202020 in High Contrast Aquatic (16.29:1) and #202020 on #FFFAEF in Desert (15.65:1). At the bottom right are three buttons: "Allow", "Deny" and "Answer Later". Deny is outlined in blue as the default button. A small resize grip sits in the bottom-right corner.
+This is a 700 by 540 dialog. "Request:" heads a large read-only box (668 by 340, about 63% of the dialog). It holds "Claude wants to run git push origin release/0.2.", a blank line, "Bash command:" and the command, and the rest of the box is empty. "Reason to give Claude if you deny (optional):" heads a box 668 by 50, room for two or three lines, with a scroll bar (Enter starts a new line in it, #591). It looks as the one-line box did, only taller: white, with the system's gray line along the bottom, #838383 on #F0F0F0 (3.33:1); its outline is white on #202020 in High Contrast Aquatic (16.29:1) and #202020 on #FFFAEF in Desert (15.65:1). At the bottom right are three buttons: "Allow", "Deny" and "Answer Later". Deny is outlined in blue as the default button. A small resize grip sits in the bottom-right corner.
 
 **What looks off:** The request box is mostly empty white space for a four-line request. The default button is Deny, not Allow (this may be intended). The command is in the same proportional font as the prose, so it doesn't stand out as code.
 
 ## question: Claude asks questions (one choice and several choices)
 
-This is a 700 by 591 dialog. At the top, "Question:" labels a read-only box 671 pixels wide and 120 tall, with the focus (a caret at its start). It holds both questions in full, one per line: "Branch: Which name should the release branch use?" and "Checks: Which checks should run first?" (#415). Below it, the first framed group, titled "Branch: Which name should the release branch use?", holds three radio buttons, "release/0.2: Matches the last release", "v0.2-prep: Shorter" and "Other (type below)", with a full-width text box below them, 646 by 50: room for two or three lines, with a scroll bar, as Shift+Enter starts a new line in it (#591). The second framed group, "Checks: Which checks should run first?", holds four unchecked check boxes (Unit tests, Smoke test, Lint, Other (type below)) and its own box of the same size. The boxes look as the one-line boxes did, only taller: white, with the system's gray line along the bottom, #838383 on #F0F0F0 (3.33:1). "Send Answers" (default), "Don't Answer" and "Answer Later" sit at the bottom right. Label contrast is measured at 18.43:1 in light (#000000/#F0F0F0), 16.29:1 in High Contrast Aquatic (#FFFFFF/#202020) and 15.65:1 in Desert (#202020/#FFFAEF).
+This is a 700 by 591 dialog. At the top, "Question:" labels a read-only box 671 pixels wide and 120 tall, with the focus (a caret at its start). It holds both questions in full, one per line: "Branch: Which name should the release branch use?" and "Checks: Which checks should run first?" (#415). Below it, the first framed group, titled "Branch: Which name should the release branch use?", holds three radio buttons, "release/0.2: Matches the last release", "v0.2-prep: Shorter" and "Other (type below)", with a full-width text box below them, 646 by 50: room for two or three lines, with a scroll bar, as Enter starts a new line in it (#591). The second framed group, "Checks: Which checks should run first?", holds four unchecked check boxes (Unit tests, Smoke test, Lint, Other (type below)) and its own box of the same size. The boxes look as the one-line boxes did, only taller: white, with the system's gray line along the bottom, #838383 on #F0F0F0 (3.33:1). "Send Answers" (default), "Don't Answer" and "Answer Later" sit at the bottom right. Label contrast is measured at 18.43:1 in light (#000000/#F0F0F0), 16.29:1 in High Contrast Aquatic (#FFFFFF/#202020) and 15.65:1 in Desert (#202020/#FFFAEF).
 
 **What looks off:** Nothing. The Question box has room to spare for two short questions; it's sized for the text a chat writes before asking. At 175% it stays inside the dialog, with the buttons in view.
 
@@ -456,7 +455,7 @@ A 512 by 128 dialog titled "Use usage credits?". Its question wraps onto two lin
 
 ## plan: Claude's plan to approve
 
-This is a 760 by 600 dialog. "Plan:" heads a large read-only box (728 by 385, about 64% of the height) showing the plan as raw Markdown: "# Plan" and three numbered steps, with the rest of the box empty. Below it are two form rows. The first is "With Approve, carry on in:" (it was "If approved, carry on in:" until #738) with a dropdown reading "Auto: Claude decides what is safe to run without asking". The second is "Note (for Keep Planning or Don't Start):" (was "What to change (for Keep Planning):"), its label level with the top of a box room for two or three lines, with a scroll bar (Shift+Enter starts a new line in it, #591). Five buttons sit at the bottom right: "Read Formatted...", "Approve", "Approve, Don't Start" (new in #738, D underlined), "Keep Planning" (outlined in blue as the default) and "Answer Later"; the new button moved Read Formatted and Approve 134 pixels to the left. In High Contrast Aquatic the buttons are white-outlined on near-black and Keep Planning is filled aqua. At 175% all five labels fit their buttons, with the row still inside the dialog. Seen in light-100, hc-aquatic-100 and light-175 at commit c8e4791d.
+This is a 760 by 600 dialog. "Plan:" heads a large read-only box (728 by 385, about 64% of the height) showing the plan as raw Markdown: "# Plan" and three numbered steps, with the rest of the box empty. Below it are two form rows. The first is "With Approve, carry on in:" (it was "If approved, carry on in:" until #738) with a dropdown reading "Auto: Claude decides what is safe to run without asking". The second is "Note (for Keep Planning or Don't Start):" (was "What to change (for Keep Planning):"), its label level with the top of a box room for two or three lines, with a scroll bar (Enter starts a new line in it, #591). Five buttons sit at the bottom right: "Read Formatted...", "Approve", "Approve, Don't Start" (new in #738, D underlined), "Keep Planning" (outlined in blue as the default) and "Answer Later"; the new button moved Read Formatted and Approve 134 pixels to the left. In High Contrast Aquatic the buttons are white-outlined on near-black and Keep Planning is filled aqua. At 175% all five labels fit their buttons, with the row still inside the dialog. Seen in light-100, hc-aquatic-100 and light-175 at commit c8e4791d.
 
 **What looks off:** The default button is Keep Planning, not Approve (on purpose: Enter never approves). There is a larger gap between Read Formatted and Approve than between the others. The plan box is mostly empty.
 
@@ -699,7 +698,7 @@ Like main-copilot-owned, with the heading ending "Copilot chat, Auto." and "Copi
 
 ## copilot-change-mode: Change Permission Mode for an owned Copilot chat in plan mode
 
-wx's standard single-choice dialog, 647 by 189 so the Auto row fits, titled "Change Permission Mode" (#424, #426). It lists Agent, Plan and Auto, with Auto selected and marked "(now)". The prompt reads "Mode for Plan the synthetic probe project's long refactor, now Auto:", black on #F0F0F0 (18.4:1). Below it a list with two rows: "Agent: asks before running commands or changing files", black on white (21:1), and, selected, "Plan: plans first and doesn't edit your files; asks before anything else (now)", white on the system blue (#FFFFFF on #0078D4, 4.5:1). The selected row's text ends just short of the list's scroll bar, in full. "OK" (default) and "Cancel" sit at the bottom right. In High Contrast Aquatic the dialog is near-black with white text (16.3:1), the selected row is light aqua with dark text (#202020 on #8EE3F0, 11.2:1), and OK is filled light aqua.
+wx's standard single-choice dialog, 647 by 189 so the Auto row fits, titled "Change Permission Mode" (#424, #426). It lists Agent, Plan and Auto, with Auto selected and marked "(now)". The prompt reads "Mode for Plan the synthetic probe project's long refactor:" (the list marks the current mode), black on #F0F0F0 (18.4:1). Below it a list with two rows: "Agent: asks before running commands or changing files", black on white (21:1), and, selected, "Plan: plans first and doesn't edit your files; asks before anything else (now)", white on the system blue (#FFFFFF on #0078D4, 4.5:1). The selected row's text ends just short of the list's scroll bar, in full. "OK" (default) and "Cancel" sit at the bottom right. In High Contrast Aquatic the dialog is near-black with white text (16.3:1), the selected row is light aqua with dark text (#202020 on #8EE3F0, 11.2:1), and OK is filled light aqua.
 
 **What looks off:** The list keeps a scroll bar though both rows fit, which is wx's own list. Nothing else.
 
@@ -749,13 +748,22 @@ The same dialog for "Codex policy preview", a Codex chat the app started: "Kind:
 
 This is a 700 by 560 dialog. A two-line intro runs across the top (668 by 31): "Each session in the list is read as one line. Choose what it says, and in what order: put Status first to hear what each session is" and "doing before its title.". Below it are two equal lists side by side, each 326 by 294: "Available columns:" with two rows, "Started (when the session began)" (selected) and "Last message", and "Shown columns, in the order they're read:" with eleven rows: Title, "Provider (Claude, Codex or Copilot)" (#355), Folder, "Status (needs you, working or idle)", New reply, Last activity, "Kind (desktop app, Cowork, terminal or The Chat Place)", Remote Control, Archived, Hidden and Groups. Every row fits, the Kind row with its closing bracket. Both have a selected row; the right one has the focus outline. Under them is one row of seven ordinary-sized buttons: "Add", "Remove", "Move Up", "Move Down", "Move to Top", "Move to Bottom" and "Reset to Default", the last ending near the right list's edge. "Preview of the selected session's line:" heads a 60-tall read-only box whose text wraps onto two lines: "Fix the flaky upload test, Claude, AIChat, needs you: Pick a name for the release branch, active 1 minute ago, desktop app" and "session". "OK" (default) and "Cancel" are at the bottom right. At 175% the dialog is 1190 by 956 (the earlier 175% picture was 1120 wide, from before #300): the two lists are 567 wide, all seven buttons fit on one row with Reset to Default at its end, and the preview wraps onto two lines, ending "desktop app session".
 
-**Since #682 (2026-11-19):** "Charged to (subscription, plan or API credits)" is a column; a VM screenshot at 100% showed it fits in either list. **Since #684,** it's shown at first, third in "Shown columns" (twelve rows), and "Available columns" is back to Started and Last message. The probe couldn't be run for this change (the only free VM had no network), so the picture will be retaken with #668's probe run.
+**Since #682 (2026-11-19):** "Charged to (subscription, plan or API credits)" is a column; a VM screenshot at 100% showed it fits in either list. **Since #684,** it's shown at first, third in "Shown columns" (twelve rows), and "Available columns" is back to Started and Last message. The probe couldn't be run for this change (the only free VM had no network), so the picture will be retaken with #668's probe run. Retaken 2026-12-04 (#845): the Shown list now has Charged to and Cost.
 
 **What looks off:** Nothing (#289).
+
+## message-columns: View, Message List Columns (#845)
+
+The Session List Columns dialog with the messages list's columns, 626 by 553 at 100%, with no chat open. A two-line intro: "Each message in the messages list is read as one line. Choose what it says, and in what order: remove Who if you" and "don't need to hear who sent each one, or put Cost first." "Available columns:" holds one row, "Time (when it was sent)", selected. "Shown columns, in the order they're read:" holds "Who (you, the AI, a tool)" (selected, focus outline), "Message" and "Cost (what a reply on API credits cost)". The dialog is narrower than Session List Columns, so six buttons (Add to Move to Bottom) fill one row and "Reset to Default" wraps to its own row, stretched to the row's width. "Preview of a message's line:" heads a read-only box with "Claude: Done. The tests pass. Cost: 19 cents". OK (default) and Cancel at the bottom right. In High Contrast Aquatic the lists are white on black with light aqua selections, and OK is filled light aqua. The probe flagged no layout problems.
+
+**What looks off:** Nothing.
 
 ## keyboard-shortcuts: Tools, Customize Keyboard Shortcuts (#635)
 
 A dialog, 666 by 553 at 100%. "Filter:" (F underlined) over an empty box the dialog's width. "Commands:" (m underlined) over a list filling the middle, with a vertical scroll bar: the first row, "New Session, Ctrl+N, File menu", selected, then New Agent Conversation, Continue Here, Export Session, Export Chats, the four Backup items ("Back Up Now, no key, File, Backup"), Exit, then the Session menu's commands, and Answer to Turn Status of the Chat menu at the bottom edge. In one row along the bottom, "Change Key...", "Remove Key", "Reset to Default" and "Reset All..." (C, R, D, A underlined), and "Close" (l underlined) at the right. In High Contrast Aquatic the list is white on #202020 and the selected row light aqua with dark text.
+
+The 2026-12-03 light and High Contrast Aquatic captures (#834) have 76 commands where the baseline had 73, from changes on main. Only the scroll thumb looks different.
+Later the same day, Go to Express makes it 77 commands (#824); it's below the first screenful, so again only the scroll thumb differs.
 
 **What looks off:** Nothing.
 
@@ -785,7 +793,7 @@ This is a 620 by 460 dialog. "Name:" heads a single-line box holding "Review". "
 
 ## main-agents: An agent conversation loaded, a reply waiting to be handed on (#248)
 
-The main window with the agent conversation "Uploader fix" loaded. Its row in the session list reads "Uploader fix, Claude, Scratch, needs you: Claude 2's reply waiting to go to Claude 1..." and is selected; its two member chats aren't in the list. The heading reads "Uploader fix, Scratch, needs you: Claude 2's reply waiting to go to Claude 1. Agent conversation, Claude." The messages list is labelled "Messages in Uploader fix (needs you: Claude 2's reply waiting to go to Claude 1, agent conversation):" and has five rows: "You, to Claude 1: Make the uploader flush before it signals.", "Claude 1: ## What changed", "Relay: Setup sent to Claude 2: who the other agent is, the roles, and to end with DONE when the work is finished." (cut off at the right edge, as long rows are), "Relay: Claude 1's reply passed to Claude 2, with your changes. Enter reads what went." (the probe's hand-off differs from Claude 1's reply), and, selected, "Claude 2: One problem: close() can run twice when the upload is cancelled. Guard it with a flag." Under Send and Stop the status line reads "Claude 2's reply is waiting to go to Claude 1. Ctrl+Shift+E hands it on." Measured contrast: 4.53:1 for the light selected row (Windows' highlight), 7.89:1 in High Contrast, 16:1 or more for the rest.
+The main window with the agent conversation "Uploader fix" loaded. Its row, the fifth in the session list, reads "Uploader fix, Claude, Scratch, needs you: Claude 2's reply waiting to go..." and is selected; its two member chats ("Uploader build" and "Uploader review", the conversation's own since #885) aren't in the list, and "Visual probe" stays there as the second row. The heading reads "Uploader fix, Scratch, needs you: Claude 2's reply waiting to go to Claude 1. Agent conversation, Claude." The messages list is labelled "Messages in Uploader fix:" and has five rows: "You, to Claude 1: Make the uploader flush before it signals.", "Claude 1: What changed. The upload test failed one run in ten because…" cut off at the list's edge, "Relay: Setup sent to Claude 2: who the other agent is, the roles, and to end with DONE when the work is finished." (cut off at the right edge, as long rows are), "Relay: Claude 1's reply passed to Claude 2, with your changes. Enter reads what went." (the probe's hand-off differs from Claude 1's reply), and, selected, "Claude 2: One problem: close() can run twice when the upload is cancelled. Guard it with a flag." Under Send and Stop the status line reads "Claude 2's reply is waiting to go to Claude 1. Ctrl+Shift+E hands it on." Measured contrast: 4.53:1 for the light selected row (Windows' highlight), 7.89:1 in High Contrast, 16:1 or more for the rest.
 
 **What looks off:** Nothing new: long rows run off the list's right edge, as everywhere in the messages list.
 
@@ -815,9 +823,45 @@ The same dialog, filled in by "Builder and reviewer" and with a third agent. The
 
 ## agent-hand-off: An agent conversation's hand-off, Ctrl+Shift+E (#248)
 
-The Send Reply to Another Chat dialog with its own title, "Hand Off: Uploader fix", 700 by 560. "Send to:" lists one row, "Claude 1, Visual probe", selected. "Message:" holds "From Claude 2 (agent conversation "Uploader fix"):", a blank line, and "One problem: close() can run twice when the upload is cancelled. Guard it with a flag." "Send" (default) and "Cancel" are at the bottom right. In High Contrast Aquatic the boxes are dark with white text, and the selected row and Send are cyan with dark text.
+The Send Reply to Another Chat dialog with its own title, "Hand Off: Uploader fix", 700 by 560. "Send to:" lists one row, "Claude 1, Uploader build", selected. "Message:" holds "From Claude 2 (agent conversation "Uploader fix"):", a blank line, and "One problem: close() can run twice when the upload is cancelled. Guard it with a flag." "Send" (default) and "Cancel" are at the bottom right. In High Contrast Aquatic the boxes are dark with white text, and the selected row and Send are cyan with dark text.
 
 **What looks off:** Nothing; with one possible target the list is mostly empty, as in the relay surface.
+
+## agent-members-own: Agent Conversation Members from an agent's own chat (#885)
+
+wx's own single-choice dialog, 432 by 189, titled "Members: Uploader fix". "Go to the whole conversation, or another member's own chat?" sits above a list 386 by 49 with three rows: "The whole conversation: Uploader fix" (selected), "Claude 1: Uploader build (you're here), role: Build the uploader fix" and "Claude 2: Uploader review, role: Review each change". The list is just tall enough for the three rows; the third sits on its bottom edge. A divider, then "OK" and "Cancel" at the bottom right. In High Contrast Aquatic the list is white on near-black with the selected row aqua, and the list shows a scroll bar's arrows. System colors throughout, as in the app's other single-choice questions. Seen in light-100 and hc-aquatic-100 at commit 1b2618a0.
+
+**What looks off:** Nothing; the list fits its rows with no room to spare.
+
+## agent-model: Change Model on an agent conversation asks which agent (#885)
+
+The same kind of dialog, 446 by 189, titled "Change Model: Uploader fix", with "Model for which agent?" above a 400 by 49 list: "Claude 1: Uploader build, now the default model, the default effort" (selected) and "Claude 2: Uploader review, now the default model, the default effort". Both rows fit. "OK" and "Cancel" at the bottom right; High Contrast Aquatic as in agent-members-own. Seen in light-100 and hc-aquatic-100 at commit 1b2618a0.
+
+**What looks off:** Nothing.
+
+## agent-effort: Change Effort on an agent conversation asks which agent (#885)
+
+The same kind of dialog, 346 by 189, titled "Change Effort: Uploader fix", with "Effort for which agent?" above a 300 by 49 list: "Claude 1: Uploader build, now the default effort" (selected) and "Claude 2: Uploader review, now the default effort". "OK" and "Cancel" at the bottom right; High Contrast Aquatic as in agent-members-own. Seen in light-100 and hc-aquatic-100 at commit 1b2618a0.
+
+**What looks off:** Nothing.
+
+## main-express: Express open: what each chat is doing (#737)
+
+The main window, about 986 by 713, titled "Express — The Chat Place". In the session list on the left, the first row is "Express, 2 chats, 1 needs you", selected, above the probe's four chats. On the right, a line reads "Express: what each chat is doing. Enter opens a chat, R replies to it." "Messages in Express:" heads the list, 574 by 481, with one row per chat, needs you first, the first selected: "Fix the flaky upload test, Claude, needs you: Pick a name for the release branch, You: Thanks. Which branch…" and "Visual probe, Claude, idle, Claude: What changed. The upload test failed one run in ten because it read the p…". Each row is name, provider, status and newest line, and runs past the list's right edge, as long session rows do. A heading in a reply ends with a stop (#744). Below the list, where the reply box would be, "About replying:" sits beside a read-only box one line high, 485 wide, white-backed (it is a multi-line box sized to one line, so Tab stops on it), saying "Press R to reply to the chat you're on." It was a tall box until #741's fixes, and the list took its room. Show tool activity, New Session and Refresh are under it as usual. The status bar's middle part reads "Express, 2 chats". In High Contrast Aquatic the list's selected row is aqua with dark text and the rest white on near-black. Seen in light-100 and hc-aquatic-100 at commit dd0974eb.
+
+**What looks off:** The Express rows run past the list's right edge, as the session list's long rows do; a screen reader reads the whole row.
+
+## express-continue: Express, R on a chat you can't reply to here (#737)
+
+A small dialog, 506 by 197 in the picture, titled "Reply to Fix the flaky upload test (Claude)". A five-line paragraph, 480 wide, says the session belongs to the Claude desktop app, that The Chat Place only reads it, what Open in Claude does, and that Continue Here starts a copy you can reply to. A blank line under it comes before "Continue it here, as a copy you can reply to?" "Continue Here..." (C underlined) and "Cancel" are at the bottom right. Cancel has the focus and is the default, outlined in blue. All the text shows whole. Text is #000000 on #F0F0F0 (18.4:1), and the blue outline is #006BBE on #F0F0F0 (4.8:1). In High Contrast Aquatic the dialog is near-black with white text (16.3:1), Continue Here is outlined in white, and Cancel is filled aqua (#8EE3F0) with dark text (#263B50, 7.9:1) and a dotted focus outline. Seen in light-100 and hc-aquatic-100 at commit 0d487124.
+
+**What looks off:** Nothing.
+
+## express-reply: Express, R: the reply box for one chat (#737)
+
+A 546 by 313 dialog titled "Reply to Visual probe (Claude)". The same words label a multi-line text box, with its caret at the start and a scroll bar, filling most of the dialog. Under the box, on a line of its own at the left, "Ctrl+Enter sends. Enter starts a new line." in the standard label font (#834; the box is 24 pixels shorter to make room). Send (default, S underlined) and Cancel are at the bottom right. Seen in light-100 and hc-aquatic-100 at commit 3483f7ee; in High Contrast Aquatic the box and buttons are white-outlined on near-black. Measured contrast of the line under the box: #000000 on #F0F0F0 18.4:1 in light, #FFFFFF on #202020 16.3:1 in High Contrast Aquatic.
+
+**What looks off:** Nothing.
 
 ## relay: Send Reply to Another Chat: a Codex reply going to a Claude chat (#248)
 
@@ -1008,6 +1052,8 @@ Text is black on white (21:1) and the selected row white on #0078D4 (4.5:1). In 
 
 The 606 by 493 Backup Schedule dialog. From the top: "Back up automatically:" over a full-width box reading "Every day". "Folder for the backups:" over the folder path, with Browse... beside it. "Backups to keep:" over a narrow spin box reading 5. Then a row with the checked box "Encrypt them with a passphrase kept on this computer" and, at the right, Change Passphrase.... Below is a read-only box filling the width and most of the remaining height, with three paragraphs: how scheduled backups run and are pruned; what the kept passphrase means; and the last backup and the last failure. All of it wraps inside the box, with about a third of it empty below. Save (the default) and Cancel are at the bottom right. Nothing is cut off or overlapping.
 
+**Since #118's number boxes (2026-12-13):** the "Backups to keep" box is framed as the Folder box above it is, and now matches it: white, a faint edge at the top and left and the same grey line along the bottom (#838383 on #F0F0F0, 3.3:1), in place of its dark outline; one white line all round in High Contrast Aquatic and one dark line in Desert, as the Folder box has there. It is 4 pixels wider (50 by 23), and nothing else moved. Run in every variant with no layout problems flagged; accepted in light-100, hc-aquatic-100 and hc-desert-100, the variants with a baseline.
+
 Labels are black on #F0F0F0 (18.4:1), the box text black on white (21:1), and the buttons' text black on #FDFDFD (20.6:1). In High Contrast Desert, text is #202020 on cream #FFFAEF (15.7:1), and the default Save button is cream on rust brown (#FFF5E3 on #903909, 7.0:1).
 
 **What looks off:** Nothing.
@@ -1074,6 +1120,28 @@ High Contrast Aquatic uses white on #202020 (16.2933:1), selected text #263B50
 on aqua #8EE3F0 (7.8933:1), and focus #711C0F on aqua (7.6773:1). The native
 focus defect is unchanged from the prior baseline; accepting this layout does
 not mark that defect fixed.
+
+**codex-tools-empty (2026-12-02, #746):** The same 700 by 540 dialog with two rows at the top
+of the 668 by 211 list: The Chat Place session tools, then, selected, "Codex has no connected
+tools set up yet. The last Claude chat you checked has 4 connected tools. Details (Alt+D) says
+how to add one." That row is wider than the list, which cuts it off after "says how to" at
+100% (inside "add" at 175%), with a horizontal scroll bar below. The buttons are as in
+codex-tools, every label whole. Details starts with the row's whole text, on two lines, then a
+blank line, four lines on where Codex's tools come from and what to do after adding one, a blank line
+and the note. The note's last line ("you.") is cut through by the box's bottom edge at 100%, and so is the
+line of it ending "...it's declined for you." at 175%; the box has a vertical scroll bar.
+In Light, text is black on white (21:1), the selected row white on #0078D4 (4.53:1) and button text
+black on #FDFDFD (20.65:1), the same at 175%. In High Contrast Aquatic, text and button labels are
+white on #202020 (16.29:1) and the selected row is #263B50 on #8EE3F0 (7.89:1). Its dotted focus
+mark is the one described for codex-tools (#181).
+
+**connected-tools-empty (2026-12-02, #746):** The Claude dialog with one row, selected: "Claude has
+no connected tools in this chat's folder. The last Codex chat you checked has 2 connected tools.
+Details (Alt+D) says how to add one." The list cuts it off inside "says", with a horizontal scroll bar
+below. The button row is connected-tools', every label whole. Details has the row's whole text on
+two lines, a blank line, four lines on where Claude's tools come from, a blank line, and the note,
+whose fifth line is cut through by the box's bottom edge, with the rest below it; the box has a vertical
+scroll bar. The colours and ratios are codex-tools-empty's, in both Light and High Contrast Aquatic.
 
 **codex-commands:** Search at the top, a large command/skill list below, and
 Insert/Cancel at the lower right. The twelve synthetic rows include /plan,
@@ -1159,7 +1227,7 @@ Rows and Details are black on white (21:1) and selected rows white on #0078D4 (4
 
 ## subagent-chat: A subagent's conversation, read like a chat (#468)
 
-A 760 by 560 dialog titled "Subagent code-reviewer, in Fix the flaky upload test". "Messages:" heads a white list, 728 by 458, that fills the dialog, with two rows: "Claude: Review the retry change in the uploader against main. Report anything that could make the upload test fail." and, selected, "code-reviewer: The retry waits too little: the server can take ten seconds to be ready. I raised the test's retries to three." Both fit with room to spare. Along the bottom, "Show tool activity (Ctrl+T)", unticked, at the left and Close at the right. No button is the default, as in Lists. Selected row white on #0078D4 (4.5:1); in High Contrast Aquatic #263B50 on aqua #8EE3F0 (7.9:1), other text white on #202020 (16.3:1).
+A 760 by 560 dialog titled "Subagent code-reviewer, in Fix the flaky upload test". "Messages:" heads a white list, 728 by 458, that fills the dialog, with two rows: "Claude: Review the retry change in the uploader against main. Report anything that could make the upload test fail." and, selected, "code-reviewer: The retry waits too little: the server can take ten seconds to be ready. I raised the test's retries to three." Both fit with room to spare. Along the bottom, "Show tool activity (Ctrl+T)", unchecked, at the left and Close at the right. No button is the default, as in Lists. Selected row white on #0078D4 (4.5:1); in High Contrast Aquatic #263B50 on aqua #8EE3F0 (7.9:1), other text white on #202020 (16.3:1).
 
 **What looks off:** The list is mostly empty with two messages, as it would be for a short subagent.
 
@@ -1183,13 +1251,13 @@ A 620 by 670 dialog titled "Chat Options: Visual probe" (70 taller than before #
 
 ## elicitation-form: A connected tool asks for input with a form (#468)
 
-A 680 by 522 dialog titled "trip-planner asks: Visual probe". The probe's form has long text in it, to show how it wraps. "Message:" heads a read-only box, 648 by 110, with one line, "Where would you like to go, and for how long?", the text cursor at its start and a scroll bar. Below it the form, top to bottom. "City (required):" over a text box, with its description under the box on two lines: "Which city to plan for, written the way the local tourist office writes it, so that the hotels, trains and restaurants we" and "look up are all in the right place". "Nights (required):" over a text box, with "Between 1 and 14" under the box. Each label sits 2 pixels above its box, as Message's does. A check box, unticked, whose label takes two lines: "Bringing pets, which some places charge extra for and a few don't allow at all, even when their own website says" and "they're welcome". A framed group, "Extras", with two unticked check boxes: "Breakfast each morning, served in your room or downstairs, for everyone staying with you, and for anyone" and "who joins you later on", on two lines, then "Parking". The two text boxes line up with the Message box, starting at x=10 and 648 wide. C, N, B and E are underlined in City, Nights, Bringing pets and Extras, as M is in Message and S, D and L in the buttons. Send (default), Decline and Answer Later are at the bottom right. The form fits whole, with no scroll bar: the group ends 6 pixels above the form's lower edge, and every wrapped line shows whole, tails of letters included. Text is black on #F0F0F0 (18.4:1); the group's frame is pale, #DCDCDC, as in every group here. In High Contrast Aquatic the text and the frame are white on #202020 (16.3:1), and Send is filled aqua with #263B50 text (7.9:1).
+A 680 by 522 dialog titled "trip-planner asks: Visual probe". The probe's form has long text in it, to show how it wraps. "Message:" heads a read-only box, 648 by 110, with one line, "Where would you like to go, and for how long?", the text cursor at its start and a scroll bar. Below it the form, top to bottom. "City (required):" over a text box, with its description under the box on two lines: "Which city to plan for, written the way the local tourist office writes it, so that the hotels, trains and restaurants we" and "look up are all in the right place". "Nights (required):" over a text box, with "Between 1 and 14" under the box. Each label sits 2 pixels above its box, as Message's does. A check box, unchecked, whose label takes two lines: "Bringing pets, which some places charge extra for and a few don't allow at all, even when their own website says" and "they're welcome". A framed group, "Extras", with two unchecked check boxes: "Breakfast each morning, served in your room or downstairs, for everyone staying with you, and for anyone" and "who joins you later on", on two lines, then "Parking". The two text boxes line up with the Message box, starting at x=10 and 648 wide. C, N, B and E are underlined in City, Nights, Bringing pets and Extras, as M is in Message and S, D and L in the buttons. Send (default), Decline and Answer Later are at the bottom right. The form fits whole, with no scroll bar: the group ends 6 pixels above the form's lower edge, and every wrapped line shows whole, tails of letters included. Text is black on #F0F0F0 (18.4:1); the group's frame is pale, #DCDCDC, as in every group here. In High Contrast Aquatic the text and the frame are white on #202020 (16.3:1), and Send is filled aqua with #263B50 text (7.9:1).
 
 **What looks off:** Wrapped text still stops short of the boxes' right edge: City's description by 50 pixels, the Bringing pets label by 42 and the Breakfast label by about 60 (the first two were 68 and 67, and Breakfast's hasn't moved). Breakfast and Parking have no underlined letter of their own. The Message box is mostly empty for one line.
 
 ## elicitation-url: A connected tool asks you to open a web page (#468)
 
-A 680 by 380 dialog titled "notes (from the probe-tools plugin) asks: Visual probe". "Address:" heads a white read-only box, 648 by 44, with the text cursor in its one line, "Opens example.com: https://example.com/sign-in?session=probe", a sideways scroll bar under it and the blue focus line at its foot. **Since #729's acceptance fixes (2026-11-27):** the host and the whole address share that one line. **Since #763 (2026-11-28):** it's a multi-line box holding that line, not the one-line grey box (648 by 23) that Tab and Shift+Tab went past; JAWS reads the line with the box's name. A longer address runs past the box's right edge. "Message:" heads a second read-only box, 648 by 194, with "Open this page to finish signing in." All the boxes' text is black on white (21:1), white on #202020 in High Contrast Aquatic (16.3:1), measured at commit 3a47d696. Open in Browser, Decline (the default, outlined in blue) and Answer Later are at the bottom right. Text is black on white (21:1). In High Contrast Aquatic it is white on #202020 (16.3:1), and Decline is filled aqua with #263B50 text (7.9:1).
+A 680 by 380 dialog titled "notes (from the probe-tools plugin) asks: Visual probe". "Address:" heads a read-only box, 648 by 60, with the text cursor in it and two lines: "Opens example.com" and "https://example.com/sign-in?session=probe". "Message:" heads a second read-only box, 648 by 178, with "Open this page to finish signing in." Open in Browser, Decline (the default, outlined in blue) and Answer Later are at the bottom right. Text is black on white (21:1). In High Contrast Aquatic it is white on #202020 (16.3:1), and Decline is filled aqua with #263B50 text (7.9:1).
 
 **What looks off:** The Message box is mostly empty for one line.
 
@@ -1251,6 +1319,203 @@ The Lists dialog for "Codex history preview", on "Auto Approvals (5)", the eight
 
 **What looks off:** Nothing. The denied row is told apart by its first word only, as the list has no colours of its own.
 
+
+
+## About models and New Session (#843, 2026-12-03; Claude re-captured 2026-12-05)
+
+## New surfaces
+
+### About models: Claude
+
+A 740 by 620 dialog. Models is a full-width list near the top, 704 by 130, with six rows:
+Default (your Claude Code setting, currently Opus 5.5), Opus (currently Opus 5.5), Sonnet (currently Sonnet 5.5),
+Haiku (currently Haiku 5.5), Opus 4.8 and Haiku 4.5. Sonnet is selected. Model details below is 704 by
+256 with a vertical scrollbar; its text names Sonnet, its identifier, the version now, Claude
+Code's own line, the effort levels, fast mode and thinking, that it is always the newest Sonnet,
+the subscription, then one paragraph about effort, with room to spare. List status beneath is
+704 by 74 and says Claude Code's own list was read at 2:41 PM. Use selected model, Refresh model
+list and Close sit in a right-aligned bottom row, each with its access key
+underlined. White boxes and black text on light gray; HC uses dark fields, white text and aqua
+selection and Close fill. Nothing is clipped (#843, re-captured 2026-12-05).
+
+### About models: Codex
+
+The same 740 by 620 arrangement and field sizes. Two synthetic models occupy the list's first
+two rows; Synthetic fast model is selected. Details shows probe-fast, Codex's description for
+small quick tasks, low and high effort with default low, text input and the ChatGPT
+subscription, then the effort paragraph. The bottom field says this is a synthetic provider
+catalog for the probe. Colors, scrollbars and button row match the Claude surface in both themes.
+
+### About models: Copilot
+
+The same arrangement and dimensions. The list contains Copilot's configured model and Synthetic
+Copilot model (1x), with the second selected. Details names probe, says Copilot offered it to the
+latest chat, explains the request multiplier and Copilot's own effort. List status says these are
+the models Copilot offered its latest chat, and that Refresh doesn't start a chat. The light and
+HC palettes match the other About models surfaces. No clipping or crowding.
+
+### About models: Codex, API credits
+
+The same 740 by 620 arrangement. GPT-5 nano is selected above a synthetic unpriced model.
+Details shows gpt-5-nano, what it suits with OpenAI's deprecation and check date, low to high
+effort, that it comes from TCP's own price table, the price per million tokens, the largest input
+and output, and the API-key billing line, then the effort paragraph, all wrapping cleanly with
+room below. Status says these are dated API choices. Light: white and light gray with blue
+selection; HC: dark with white text and aqua selection and Close.
+
+### New Session with Claude Code's list read
+
+New Session. Model shows Haiku 4.5, a pinned version chosen in About models; the
+About models... button (L underlined) is under it. Effort is disabled and reads Not offered for
+this model in gray text. Permission mode, Chat Options and the permission note follow, then the
+empty First message and Start and Cancel. No clipping in either theme (#843, 2026-12-05).
+
+## Changed and newly captured New Session forms
+
+### Claude New Session
+
+The form is 680 by 637, 17 taller than its baseline. About models is a 105 by 23 button under
+Model, aligned with the input fields. Effort and subsequent fields move down 31 pixels. The
+First message field is 644 by 72, 14 shorter than before; Start/Cancel move down 17 pixels.
+The existing two-column alignment and full-width permission note remain. Light uses black text
+on white/light gray; HC uses white on dark and aqua for the selected folder and Start. No overlap.
+
+### Codex New Session with models
+
+The form grows from 680 by 697 to 680 by 728. About models appears under the selected Synthetic
+Codex model. Effort, permissions, note, First message and bottom buttons all move down 31 pixels.
+Effort shows Extra high. The permission note is fully readable in its allotted field, and First
+message remains 644 by 72. Both themes follow their native colors with visible selected Provider
+focus and Start outline/fill. No clipping or unusual spacing.
+
+### Copilot New Session
+
+The form grows from 680 by 651 to 680 by 682. About models sits under the long preview model
+name, which still fits. Effort, permissions and everything beneath move down 31 pixels; the
+First message field stays 644 by 72. Copilot's effort field is gray/disabled. Its permission note
+fits in both themes. The previous alignment and button sizes remain.
+
+### Codex New Session on API credits
+
+This run supplies its first baseline: 680 by 728. Charge to sits above Model and reads API
+credits; Model shows gpt-5-nano. About models is directly below it. Effort reads Codex's default;
+Permission mode allows edits in this folder. The API-credit permission note spans the form under
+Chat Options. First message is 644 by 117, above Start and Cancel. All labels and buttons fit.
+The light form uses white fields on gray; HC is dark with white text and aqua selected folder
+and Start button. There is no prior baseline for comparison in this run.
+
+## codex-auto-review
+
+The provider is fixed to Codex, with folder, work-in, disabled branch/start-from, title and disabled default model/effort fields. About models remains enabled beneath Model. Permission mode shows automatic approval review. The permission note and empty first message follow, with Start and Cancel at bottom right.
+
+Current dialog: 680 by 697. About models is 105 by 23 at (241, 227); First message is 644 by 87.
+Previous dialog: 680 by 666; First message was 644 by 87. The added row moves effort and subsequent fields down 31 pixels. Bottom controls remain in the window.
+
+## codex-continue
+
+Continue Here fixes the folder and fills the title with Codex still working (continued). The form starts at x=114 rather than the wider branch-column alignment. About models sits below the disabled default model, above effort and read-only permission mode. About continuing includes the still-working warning and saved-rule explanation; first message and bottom buttons remain visible.
+
+Current dialog: 680 by 620. About models is 105 by 23 at (114, 103); First message is 644 by 74.
+Previous dialog: 680 by 620; First message was 644 by 105. The added row moves effort and subsequent fields down 31 pixels. Bottom controls remain in the window.
+
+## codex-new
+
+Provider has Codex selected. The default Model and Effort are disabled while choices load, but About models is enabled. Permission mode allows edits, followed by Chat Options, the saved-rule note and an empty message field.
+
+Current dialog: 680 by 728. About models is 105 by 23 at (241, 258); First message is 644 by 72.
+Previous dialog: 680 by 697; First message was 644 by 72. The added row moves effort and subsequent fields down 31 pixels. Bottom controls remain in the window.
+
+## continue-here
+
+Continue Here fixes the folder and fills the upload-test title. Model and Effort show Claude Code defaults. About models is the new button under Model; auto permission mode and Chat Options remain. The continuing note and message field sit below, with no controls pushed off the form.
+
+Current dialog: 680 by 620. About models is 105 by 23 at (114, 103); First message is 644 by 119.
+Previous dialog: 680 by 620; First message was 644 by 150. The added row moves effort and subsequent fields down 31 pixels. Bottom controls remain in the window.
+
+## copilot-continue
+
+Continue Here fixes the folder and fills Copilot still working (continued). Copilot's configured model and disabled own-effort field are separated by About models. Agent permission mode precedes the large continuing note. The first message field and Start/Cancel remain visible below.
+
+Current dialog: 680 by 620. About models is 105 by 23 at (114, 103); First message is 644 by 90.
+Previous dialog: 680 by 620; First message was 644 by 121. The added row moves effort and subsequent fields down 31 pixels. Bottom controls remain in the window.
+
+## copilot-new
+
+Provider shows Copilot; default Model and own-effort fields are disabled. About models is enabled between them. Agent permission mode, the multi-line Copilot explanation and empty message field follow. No Chat Options row appears.
+
+Current dialog: 680 by 682. About models is 105 by 23 at (241, 258); First message is 644 by 72.
+Previous dialog: 680 by 651; First message was 644 by 72. The added row moves effort and subsequent fields down 31 pixels. Bottom controls remain in the window.
+
+## new-session-api-credits
+
+Charge to shows API credits above the selected Fable model. About models is below it. The API-key explanation appears in the scrollable permission note, with more text below the initially visible portion. First message and the bottom buttons fit. This scrolling also occurred in the previous baseline.
+
+Current dialog: 680 by 668. About models is 105 by 23 at (241, 258); First message is 644 by 72.
+Previous dialog: 680 by 637; First message was 644 by 72. The added row moves effort and subsequent fields down 31 pixels. Bottom controls remain in the window.
+
+## new-session-branch-in-use
+
+Work in shows A new worktree, Branch shows main (in use in another worktree), and Start from is disabled. About models sits under the default Claude model. Effort and auto permission mode are followed by the permission note and empty message field.
+
+Current dialog: 680 by 637. About models is 105 by 23 at (241, 227); First message is 644 by 72.
+Previous dialog: 680 by 620; First message was 644 by 86. The added row moves effort and subsequent fields down 31 pixels. Bottom controls remain in the window.
+
+## new-session-fable-plan
+
+The subscription form selects Fable, with About models beneath. Its permission note starts with the plan allowance and usage-credit explanation, then ordinary permissions. The note fits, and the message field remains fully inside the dialog.
+
+Current dialog: 680 by 682. About models is 105 by 23 at (241, 227); First message is 644 by 72.
+Previous dialog: 680 by 651; First message was 644 by 72. The added row moves effort and subsequent fields down 31 pixels. Bottom controls remain in the window.
+
+## new-session-unpriced
+
+The final picture displays API credits and selects Future model (price unknown), fully visible in the Model field. About models is directly below it. Permission and billing explanations sit above the large empty First message field; Start/Cancel remain at bottom right. Both themes fit and follow their native colors.
+
+Current dialog: 680 by 728. About models is 105 by 23 at (241, 258); First message is 644 by 117.
+No prior baseline exists for this surface in this checkout.
+
+## new-session-worktree
+
+Work in shows A new worktree; Branch reads fix/login and Start from reads origin/main, fetched first, both enabled. About models appears below the default Claude model. Effort, permission mode, note, message and Start/Cancel retain the two-column/full-width alignment.
+
+Current dialog: 680 by 637. About models is 105 by 23 at (241, 227); First message is 644 by 72.
+Previous dialog: 680 by 620; First message was 644 by 86. The added row moves effort and subsequent fields down 31 pixels. Bottom controls remain in the window.
+
+
+## About models before Copilot has saved choices
+
+A 740 by 620 dialog with the same 704 by 130 Models list, 704 by 256 scrollable Model details
+field and 704 by 74 List status field as the other About Models surfaces. The sole row,
+Copilot's configured model, is selected. Details says Identifier: Provider default, explains that
+the actual model is known when the chat starts, and attributes the default to Copilot's
+configuration rather than a cached model response. The start of About effort remains visible
+at the bottom and continues through the scrollbar. List status fits in two lines and explicitly
+says no model list has been saved, only the configured model is available, and opening a
+Copilot chat then refreshing obtains choices. Use selected model, Refresh model list and Close
+remain at the bottom right. Light uses black text on white fields, gray form background and a
+blue selected row; HC uses white text/dark fields with aqua selection and Close fill. Both pass;
+zero JSON flags and no visible clipping, crowding, overlap or theme mismatch. This is a new
+surface, with no prior baseline to compare.
+
+## 0.6.7 batch fixes (#816, #828; probe run 2026-12-08, light-100 and hc-aquatic-100)
+
+- **main-express:** the pixels are unchanged: each row is still one line, cut off at the list's right edge. What changed is the row's text, which now holds as much of the reply as a screen reader reads (#816), so the row's text and its accessible name match.
+- **lists-decisions, lists-subagents:** only the Kinds list's "Links" count changed, from 1 to 3. That comes from the probe's sample reply gaining local file links in #687 (2026-11-20); these two pictures hadn't been re-taken since. No layout change.
+- The other 12 pictures matched the baseline. No layout problems were flagged in any of the 18.
+
+## starting-balance: Usage and Spending, Set Starting Balance (#970; probe run 2026-12-22, light-100 and hc-aquatic-100)
+
+A small dialog, 464 by 266, titled "Set Starting Balance". Three labeled fields run down it, each label above its field and each field the dialog's full width: "Provider:" with a dropdown showing "Claude API credits", "Amount in dollars:" with a text box holding "50.00", and "Start date (year-month-day):" (access key D, so Alt+S is Save's alone) with a text box holding "2026-12-01". Two lines of plain text follow: "Spending The Chat Place records from the start date on is taken from the balance." and "Spending outside The Chat Place isn't counted." Both fit, the first ending a few pixels short of the right edge. "Save" (the default button, with a blue outline), "Remove Balance" and "Cancel" sit at the bottom right. Light is black text on the gray form and on white fields (18.4:1 and 21:1). High Contrast Aquatic is white on near-black (16.3:1), with Save filled light aqua and dark text (7.9:1). No layout problems were flagged.
+
+**What looks off:** Nothing.
+
+Retaken at bb421183 with the access key moved from "&Start date" to "Start &date"; nothing else changed.
+
+## usage-spending: Usage and Spending (#970, #976; probe run 2026-12-22 at 7a0a6721, light-100 and hc-aquatic-100)
+
+A dialog about 871 by 420, titled "Usage and Spending". A label, "Usage and spending:", sits above a list that fills most of the dialog (839 wide). The list has 14 rows, grouped under plain heading rows: "Claude plan" (selected, with its 5-hour and weekly limits), "Claude API credits" (spent today, in the last 7 days, since the total was reset, left of the $20.00 limit, and the starting balance), "Codex plan" (its 5-hour limit, read six hours ago, so longer ago than its window: "Codex 5-hour limit: 40% used when read, may have changed since; resets on March 1 at 9:00 AM. From the last Codex usage read, 6 hours ago.") and "GitHub Copilot" (chat messages and premium requests). Reset dates read month first ("resets on March 1 at 9:00 AM"). The longest row, "Starting balance: About $18.60 left of $50.00, from spending recorded in The Chat Place since December 1. Spending outside The Chat Place isn't counted.", is shown in full, ending about 20 pixels short of the list's right edge. Four buttons sit at the bottom right: "Check Claude now", "Set Starting Balance...", "Refresh" and "Close" (the default). Light is black on white rows (21:1), with the selected row white on blue (4.53:1) and buttons 20.7:1. High Contrast Aquatic is white on near-black (16.3:1), the selected row and Close dark on light aqua (7.9:1 and 11.2:1), and the yellow title bar 10.0:1. No layout problems were flagged.
+
+**What looks off:** Nothing. The earlier run's cut-off Starting balance row (the list was 728 wide) is fixed. The stale Codex row (#976) is the second longest and ends well inside the list.
 
 
 ## Codex workflows (2026-11-25, #729)

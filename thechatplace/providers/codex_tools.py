@@ -33,6 +33,21 @@ class CodexTool:
     #: "unsupported" (stdio), "bearerToken", or "" when Sign In may apply.
     #: Sign In says there's nothing to sign in to for the first two (#729).
     auth: str = ''
+    #: A row saying something couldn't be listed ("Apps unavailable"), not a
+    #: tool (#746).
+    placeholder: bool = False
+
+    @property
+    def is_users_own(self):
+        """Set up by the user (#746): a configured server, or an app that's
+        connected in ChatGPT or chosen for this chat. ``app/list`` also gives
+        ChatGPT's whole directory of apps, which aren't anyone's until
+        they're connected."""
+        if self.is_session_tools or self.placeholder or self.informational:
+            return False
+        if self.app_id:
+            return self.status == 'available' or not (self.off_for_chat or self.read_only)
+        return True
 
     @property
     def can_be_denied(self):
@@ -47,6 +62,8 @@ class CodexTool:
             return f"{self.label}: {self.status}"
         if self.is_session_tools:
             return 'The Chat Place session tools: available while this app is running'
+        if self.placeholder:
+            return f'{self.label}: {self.status}'  # not a server, so not called one
         if self.app_id:
             state = 'off for this chat' if self.off_for_chat else self.status
             return f'{self.label}: {state}, Codex app'
@@ -72,7 +89,7 @@ def apps_unavailable(reason):
     return CodexTool('Apps unavailable',
         reason + ' This does not mean your account has no apps. Press Refresh to try again. '
         'Configured servers, if listed, can still be used.',
-        off_for_chat=False, read_only=True, display_name='Apps unavailable', informational=True)
+        off_for_chat=False, read_only=True, display_name='Apps unavailable', informational=True, placeholder=True)
 
 
 def _in_order(names):

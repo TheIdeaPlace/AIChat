@@ -21,10 +21,11 @@ import wx
 
 from .. import agents, announce, sound_events
 from ..agents import AGENTS, MODE_APPROVE, MODE_AUTO, AgentConversation, Member, Pending
-from ..claude_cli import describe_elapsed, new_session_id
+from ..claude_cli import (EFFORT_LABELS, describe_elapsed, is_pinned_model, model_label,
+                          model_spoken, new_session_id)
 from ..own_store import OwnSession
-from ..sessions import NEEDS_YOU, RUNTIME_PROVIDERS, WORKING
-from ..ui_text import key_name, your_key
+from ..sessions import NEEDS_YOU, RUNTIME_PROVIDERS, WORKING, end_sentence
+from ..ui_text import CODEX_DEFAULT, codex_effort_label, key_name, your_key
 from .dialogs import AgentConversationDialog, RelayDialog
 
 
@@ -51,6 +52,120 @@ class AgentChats:
     def _agent_member_info(self, member):
         record = self.store.get(member.native_id, provider=member.provider)
         return record.to_info() if record is not None else None
+
+    def _agent_membership(self, info):
+        if info is not None:
+            conversation = self.agents.containing(*info.identity)
+            if conversation is not None:
+                return conversation, next(m for m in conversation.members if m.identity == info.identity)
+        return None
+
+    def _agent_own_chat_sentence(self, info):
+        membership = self._agent_membership(info)
+        if membership is None:
+            return ""
+        conversation, member = membership
+        return f"{member.name}'s own chat, in {conversation.title}."
+
+    #: The providers whose chats have a model to change here, and those with
+    #: an effort too: a Copilot chat's effort is Copilot's own setting (#885).
+    _AGENT_MODEL_PROVIDERS = ("claude", "codex", "codex-api", "copilot")
+    _AGENT_EFFORT_PROVIDERS = ("claude", "codex", "codex-api")
+
+    def _agent_model(self, member):
+        """A member's model as Change Model and Properties say it (#885):
+        "the default model", "Codex's default" or "Copilot's own" for one
+        that hasn't been chosen. "not known" only when the app can't say: the
+        chat is gone, or Copilot hasn't reported on it yet. A Codex model is
+        the one chosen, as Properties shows it, never the one last used."""
+        record = self.store.get(member.native_id, provider=member.provider)
+        if record is None:
+            return "not known"
+        if member.provider == "claude":
+            # As Change Model says it (MainFrame._model_said): a pinned
+            # version by its name.
+            return (model_spoken(record.model) if is_pinned_model(record.model)
+                    else model_label(record.model))
+        if member.provider == "copilot":
+            state = self._codex_states.get(member.key)
+            if state is None:
+                return "not known"
+            now = getattr(state, "model", "")
+            return dict(getattr(state, "models", ()) or ()).get(now, now or "Copilot's own")
+        return record.provider_options.get("model") or CODEX_DEFAULT
+
+    def _agent_effort(self, member):
+        """A member's effort as its Change Effort list names it, in lower
+        case for the middle of a sentence ("extra high"), and whether one is
+        chosen; None for a chat that's gone."""
+        record = self.store.get(member.native_id, provider=member.provider)
+        if record is None:
+            return None
+        if member.provider == "claude":
+            return EFFORT_LABELS.get(record.effort, record.effort).lower(), bool(record.effort)
+        value = record.provider_options.get("effort") or ""
+        return codex_effort_label(value).lower(), bool(value)
+
+    def _agent_setting(self, member, what, properties=False):
+        """What the which-agent question says after "now" (#885): the model
+        and then the effort for Change Model ("the default model, extra
+        high"), the effort alone for Change Effort. ``properties``: the same
+        for the conversation's Properties, which names the effort ("Opus 5.5,
+        effort high"). A Copilot member has a model only."""
+        model = self._agent_model(member)
+        if member.provider not in self._AGENT_EFFORT_PROVIDERS:
+            return model
+        said = self._agent_effort(member)
+        if said is None:
+            return "not known"
+        effort, chosen = said
+        codex = member.provider != "claude"
+        if what == "effort":
+            return effort if chosen else CODEX_DEFAULT if codex else "the default effort"
+        if not chosen:
+            return f"{model}, {CODEX_DEFAULT + ' effort' if codex else 'the default effort'}"
+        return f"{model}, effort {effort}" if properties else f"{model}, {effort}"
+
+    def _agent_setting_target(self, info, what):
+        """Keep the chosen member fixed even if a hand-off arrives in a dialog (#885)."""
+        if info is None:
+            self._feedback("No session selected.")
+            return None
+        conversation = self._agent_conversation(info)
+        if conversation is None:
+            return info
+        members = [m for m in conversation.members
+                   if m.provider in (self._AGENT_MODEL_PROVIDERS if what == "model"
+                                     else self._AGENT_EFFORT_PROVIDERS)]
+        if not members:
+            article = "an" if what == "effort" else "a"
+            self._feedback(f"No agent in {conversation.title} has {article} {what} setting.")
+            return None
+        if len(members) == 1:
+            member = members[0]
+        else:
+            choices = []
+            for member in members:
+                chat = self._agent_member_info(member)
+                title = chat.title if chat is not None else "its chat is gone"
+                choices.append(f"{member.name}: {title}, now {self._agent_setting(member, what)}")
+            # Where the keyboard was. Windows puts the focus back as the
+            # question closes; GTK and macOS do it a moment later, and the
+            # Codex and Copilot lists that follow open only if the focus is
+            # where it was when they were asked for (_codex_mark), so it is
+            # put back here, as Ask Aside does (#885 review).
+            focus = wx.Window.FindFocus()
+            index = self._choose(f"Change {what.title()}: {conversation.title}",
+                                 f"{what.title()} for which agent?", choices)
+            if focus and wx.Window.FindFocus() is not focus:
+                focus.SetFocus()
+            if index is None:
+                return None
+            member = members[index]
+        target = self._agent_member_info(member)
+        if target is None:
+            self._feedback("That chat is gone.")
+        return target
 
     def _agent_quiet(self, provider, native_id) -> bool:
         """A member's turn that the conversation started: the conversation
@@ -157,9 +272,15 @@ class AgentChats:
             return conversation.stop_reason
         return f"Ready. What you type goes to {conversation.members[conversation.next_index].name}."
 
+    #: Members' chats, taken out of the list by the last read (``_agent_rows``).
+    _agent_members_out = ()
+
     def _agent_rows(self, sessions):
+        self._agent_members_out = ()
         if not self.agents.all():
             return list(sessions)
+        inside = agents.member_identities(self.agents.all())
+        self._agent_members_out = tuple(s for s in sessions if s.identity in inside)
         from ..sessions import sort_sessions
         waiting = {cid for cid, _index, _text in self._agent_codex_waiting_items()}
         rows = agents.rows(sessions, self.agents.all(),
@@ -244,7 +365,7 @@ class AgentChats:
                 folders.append(info.cwd)
         dialog = AgentConversationDialog(
             self, existing, new_kinds, folders=folders[:20],
-            auto_allowed=self.speech.agent_auto_mode)
+            auto_allowed=self.speech.agent_auto_mode, feedback=self._feedback)
         try:
             if dialog.ShowModal() != wx.ID_OK or dialog.result is None:
                 return
@@ -1170,8 +1291,9 @@ class AgentChats:
             if member.provider == "claude":
                 runner = self._runners.get(member.native_id)
                 if runner is not None and self._pending.get(member.native_id):
-                    parts.append(f"{member.name} is waiting for you: "
-                                 f"{self._pending[member.native_id][0].summary()}.")
+                    parts.append(end_sentence(
+                        f"{member.name} is waiting for you: "
+                        f"{self._pending[member.native_id][0].summary()}"))
                 elif runner is not None:
                     parts.append(f"{member.name} is working ({describe_elapsed(runner.elapsed())}).")
                 else:
@@ -1208,24 +1330,46 @@ class AgentChats:
     def on_agent_members(self):
         """Session, Agent Conversation Members: who's in it, their roles, and
         going to one of their chats (they aren't in the list on their own)."""
-        selected = self._selected_session()
-        conversation = self._agent_conversation(selected) if selected is not None else None
-        if conversation is None:
+        here = self._selected_session()
+        conversation = self._agent_conversation(here) if here is not None else None
+        membership = self._agent_membership(here) if conversation is None else None
+        if conversation is None and membership is None:
+            # Neither is selected (the session list is on another row): the
+            # conversation that's loaded, or the member's chat that is.
             conversation = self._agent_conversation()
+            if conversation is None:
+                here = self._open
+                membership = self._agent_membership(here)
+        if membership is not None:
+            conversation = membership[0]
         if conversation is None:
             self._feedback("Load an agent conversation first.")
             return
-        choices = []
+        in_member = membership is not None
+        choices = [f"The whole conversation: {conversation.title}"] if in_member else []
         for member in conversation.members:
             info = self._agent_member_info(member)
             where = info.title if info is not None else "its chat is gone"
+            if in_member and member.identity == here.identity:
+                where += " (you're here)"
             role = f", role: {member.role}" if member.role else ""
             choices.append(f"{member.name}: {where}{role}")
         index = self._choose(f"Members: {conversation.title}",
+                             "Go to the whole conversation, or another member's own chat?"
+                             if in_member else
                              "Go to which member's own chat? (Its messages are also in the "
                              "conversation.)", choices)
         if index is None:
             return
+        if in_member:
+            if index == 0:
+                self._agent_open(conversation)
+                return
+            index -= 1
+            if conversation.members[index].identity == here.identity:
+                # Loading it again would lose your place in it.
+                self._feedback(f"You're already in {conversation.members[index].name}'s own chat.")
+                return
         info = self._agent_member_info(conversation.members[index])
         if info is None:
             self._feedback("That chat is gone.")
@@ -1247,8 +1391,8 @@ class AgentChats:
             choices += ["Automatic, saying every reply",
                         "Automatic, saying only when it stops or needs you"]
         else:
-            choices.append("Automatic is off in Settings (Agent conversations); choose to "
-                           "open Settings")
+            choices.append("Automatic is off in Settings (Agent conversations, on the "
+                           "Chats tab); choose to open Settings there")
         current = (0 if conversation.mode != MODE_AUTO
                    else 1 if conversation.announce_each or not self.speech.agent_auto_mode else 2)
         index = self._choose(f"Hand-offs: {conversation.title}", "How replies go across:",
@@ -1256,7 +1400,7 @@ class AgentChats:
         if index is None:
             return
         if index == 1 and not self.speech.agent_auto_mode:
-            self.on_settings()
+            self.on_settings(focus="agent_auto")  # on Agent conversations itself
             return
         mode = MODE_AUTO if index in (1, 2) else MODE_APPROVE
         announce_each = index != 2
@@ -1439,6 +1583,7 @@ class AgentChats:
         conversation = self._agent_conversation(info)
         if conversation is None:
             return
+        refocus = not self._express_command_target()
         names = agents.join_names(m.name for m in conversation.members)
         answer = wx.MessageBox(
             f"Delete the agent conversation {conversation.title}? Its member chats ({names}) "
@@ -1465,11 +1610,36 @@ class AgentChats:
         except Exception as exc:  # noqa: BLE001
             self._feedback(f"Couldn't delete the agent conversation: {exc}")
             return
-        if self._open is not None and self._open.key == conversation.key:
-            self.unload_session()
-        self.session_list.SetFocus()
+        # Its row out and its members' in, in order, in one update; then the
+        # focus: the row that takes its place is read, once, never another.
+        self._agent_members_back(info)
+        self._leave_list(info, refocus=refocus, deleted=True)
         self.refresh_sessions(force=False, resort=True)
         self._feedback(f"Deleted {conversation.title}. Its member chats are back in the list.")
+
+    def _agent_members_back(self, info):
+        """The session list as it is without the conversation ``info``, just
+        deleted: its row gone, its members' chats back, sorted, all written at
+        once. Left to the next read, the members came in after its row went:
+        two moves, and NVDA read the chat that was where yours had been (#954).
+        The read that follows finds the list as it already is."""
+        from ..sessions import sort_sessions
+        still_inside = agents.member_identities(self.agents.all())
+        back = [s for s in self._agent_members_out if s.identity not in still_inside]
+        self._agent_members_out = tuple(s for s in self._agent_members_out if s not in back)
+        for chat in back:
+            chat.hidden = chat.key in self.hidden
+            record = self.store.get(chat.cli_session_id, provider=chat.provider) \
+                if chat.is_own else None
+            if record is not None:
+                chat.title = record.title  # as it is now, if you've renamed it since
+                chat.remote = chat.provider == "claude" and self._remote_shown(record)
+            elif chat.key in self.titles:
+                chat.title = self.titles.get(chat.key)
+        self._snapshot.sessions = sort_sessions(
+            [s for s in self._snapshot.sessions if s.key != info.key] + back,
+            self.speech.session_order)
+        self._update_session_list(self._in_current_view(self._snapshot.sessions))
 
     def _agent_properties(self, info):
         conversation = self._agent_conversation(info)
@@ -1486,6 +1656,7 @@ class AgentChats:
             member_info = self._agent_member_info(member)
             where = member_info.title if member_info is not None else "chat gone"
             lines.append(f"{member.name}: {where}" + (f"; role: {member.role}" if member.role else ""))
+            lines.append(f"{member.name}: {self._agent_setting(member, 'model', properties=True)}")
         if conversation.paused and conversation.stop_reason:
             lines.append(f"Relay: {conversation.stop_reason}")
         lines.append("Started: " + time.strftime("%Y-%m-%d %H:%M",

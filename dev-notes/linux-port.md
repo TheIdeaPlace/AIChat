@@ -40,9 +40,10 @@ idle event (any earlier and wx links it again).
 On Windows the screen reader reads each row as the whole message (MSAA, `ListAccessible`).
 On Linux the row's accessible name can be set (it's a `GtkTextCellAccessible`), and Orca's log
 showed the new name, but Orca 48 speaks a table cell's displayed text, not its name. It does
-speak the cell's description after it, so the selected row's description is the rest of the
-message: the spoken message less the words the row shows (matched word by word, since the row
-has the first line as written and the message is read as words). It's set when the selection or
+speak the cell's description after it, so the selected row's description is whatever the row's
+words say beyond its text (matched word by word). Since #799 a message's row is the whole message
+in words, so there's none, except on the row you're on while a reply grows, which isn't rewritten
+until you leave it; Express's rows still use it. It's set when the selection or
 focus changes, which wx handles inside GTK's own signal, before Orca's query reaches the app.
 GTK makes a cell's accessible only when it's asked for, so rows aren't done ahead.
 

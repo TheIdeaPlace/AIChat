@@ -27,8 +27,10 @@ from . import platform_paths
 #: (#215), and the most Settings allows.
 RECENT_LIMIT = 20
 RECENT_MAX = 100
-#: How many of your repositories From GitHub lists.
-REPO_LIMIT = 300
+#: How many repositories From GitHub lists: the ones pushed to last.
+REPO_LIMIT = 500
+#: GitHub's most for one page of them.
+_REPO_PAGE = 100
 
 #: GitHub's own rule for owner and repository names, near enough: letters,
 #: digits, "-", "_" and "."; never starting with "-" (it would read as an
@@ -268,21 +270,33 @@ def parse_repo(text: str) -> Optional[str]:
 
 
 def list_github_repos(gh: str, limit: int = REPO_LIMIT) -> List[GitHubRepo]:
-    """Your repositories, as ``gh repo list`` gives them (most recently
-    pushed first). Uses gh's own sign-in; ToolError if it can't."""
-    out = _run([*_gh(gh), "repo", "list", "--limit", str(limit),
-                "--json", "nameWithOwner,description,isPrivate"], timeout=60)
-    try:
-        items = json.loads(out or "[]")
-    except ValueError:
-        raise ToolError("gh gave an answer The Chat Place couldn't read.") from None
-    repos = []
-    for item in items if isinstance(items, list) else []:
-        name = parse_repo(str(item.get("nameWithOwner") or "")) if isinstance(item, dict) else None
-        if name:
-            repos.append(GitHubRepo(name, str(item.get("description") or ""),
-                                    bool(item.get("isPrivate"))))
-    return repos
+    """The repositories you can use: yours, your organizations' and those
+    you're a collaborator on (``gh repo list`` gives only your own, #216),
+    most recently pushed first. Uses gh's own sign-in; ToolError if it can't."""
+    repos: List[GitHubRepo] = []
+    seen = set()
+    for page in range(1, -(-limit // _REPO_PAGE) + 1):
+        # Only what's shown is asked back for: GitHub sends about 6 KB each.
+        out = _run([*_gh(gh), "api",
+                    f"user/repos?per_page={_REPO_PAGE}&page={page}&sort=pushed"
+                    "&affiliation=owner,collaborator,organization_member",
+                    "--jq", "[.[] | {full_name, description, private}]"], timeout=60)
+        try:
+            items = json.loads(out or "[]")
+        except ValueError:
+            raise ToolError("gh gave an answer The Chat Place couldn't read.") from None
+        if not isinstance(items, list):
+            break
+        for item in items:
+            name = parse_repo(str(item.get("full_name") or "")) if isinstance(item, dict) else None
+            # One pushed to between two pages comes on both.
+            if name and name.lower() not in seen:
+                seen.add(name.lower())
+                repos.append(GitHubRepo(name, str(item.get("description") or ""),
+                                        bool(item.get("private"))))
+        if len(items) < _REPO_PAGE:
+            break
+    return repos[:limit]
 
 
 def clone_target(root: Path, repo: str) -> Path:

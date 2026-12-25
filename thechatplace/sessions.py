@@ -28,11 +28,28 @@ from typing import Callable, Dict, Iterable, List, Optional, Set
 
 from . import platform_paths
 from .transcript import SessionFactsCache
+from .ui_text import cut_line, end_sentence  # noqa: F401 - end_sentence is used from here too
 
 WORKING = "working"
 NEEDS_YOU = "needs you"
 IDLE = "idle"
 STATUS_UNAVAILABLE = "status unavailable"
+#: The detail of an idle chat whose last turn you stopped (#915): "idle,
+#: stopped". It isn't waiting on you, so it isn't NEEDS_YOU.
+STOPPED_DETAIL = "stopped"
+#: How much later than a Stop was recorded the chat's own files may say it
+#: was last written and still be the stopped turn's ending (file times are
+#: coarse, and a provider can finish writing the turn just after the window
+#: hears it ended).
+STOPPED_SLACK_MS = 5000
+
+
+def ran_since_stop(stopped_ms: int, activity_ms: int) -> bool:
+    """Whether a chat stopped at ``stopped_ms`` (0: not known) has worked
+    since, going by when its own records were last written (#915): a turn
+    run elsewhere, in a terminal or the provider's own app. Then the row's
+    "stopped" no longer says how it stands."""
+    return bool(stopped_ms) and activity_ms > stopped_ms + STOPPED_SLACK_MS
 #: Backends whose chats come from the other app's own list (#184, #352): only
 #: an explicit idle finishes a turn there, and their history is read in that
 #: app's terms ("Reply in Copilot CLI"), never as a Claude transcript.
@@ -76,13 +93,6 @@ def state_with_detail(state: str, detail: str, joiner: str = ": ") -> str:
     return f"{state}{joiner}{detail}" if detail else state
 
 
-def end_sentence(text: str) -> str:
-    """``text`` with a full stop after it, unless it already ends in one,
-    a question or exclamation mark or an ellipsis ("Claude asks: Which
-    file?" rather than "Which file?.", #291)."""
-    text = text.rstrip()
-    return text if text.endswith((".", "?", "!", "…")) else f"{text}."
-
 #: postTurnSummary.status_category values that mean "waiting on Kelly".
 _NEEDS_YOU_CATEGORIES = {"blocked", "review_ready", "needs_input", "waiting",
                          "needs_action", "needs_you"}
@@ -104,11 +114,17 @@ class SessionInfo:
     last_activity_ms: int = 0
     #: When the session began, for the Started column (#209); 0 if unknown.
     created_ms: int = 0
+    #: When its latest turn began, where its provider can tell that apart
+    #: from other writes (Copilot's log, which a resume or shutdown also
+    #: touches); 0 if it can't, and last activity stands in. Read only to
+    #: see whether a turn ran after a Stop (#915).
+    turn_started_ms: int = 0
     state: str = IDLE
     detail: str = ""            # needs_action text, error, etc.
     permission_mode: str = ""
     unread: bool = False
-    #: The desktop app archived it (shown only in the Archived view, #32).
+    #: Its app archived it (listed only when the filter's Show includes
+    #: Archived, #32, #548).
     archived: bool = False
     #: On Remote Control (claude.ai). For a desktop app session: the desktop
     #: app has linked it. For one of The Chat Place's own, set by the window
@@ -117,7 +133,8 @@ class SessionInfo:
     remote: bool = False
     #: Chat Place groups it's in (#31), set by the window, read in its row.
     groups: tuple = ()
-    #: Hidden with Session, Hide Session: only in the Hidden view.
+    #: Hidden with Session, Hide Session: listed only when the filter's Show
+    #: includes Hidden (#548).
     hidden: bool = False
     #: A desktop app Cowork session (#91) rather than a Code one.
     cowork: bool = False
@@ -130,14 +147,18 @@ class SessionInfo:
     #: The Last message column (#146), "Claude: ..." or "You: ...", filled
     #: in by the snapshot only while that column is shown ("" otherwise).
     last_message: str = ""
+    #: Its latest reply from the AI, never your own message, as one plain
+    #: line (``ui_text.reply_line``): Express's Last reply (#737). Filled in
+    #: with ``last_message``, while that column or Express is on.
+    last_reply: str = ""
     #: Agent backend, separate from where a session was discovered. Existing
     #: Claude keys stay unchanged so groups, hidden rows and titles survive.
     provider: str = "claude"
     #: What the Provider column says when it isn't the provider's own name:
     #: "Claude + Codex" for an agent conversation (#248).
     provider_label: str = ""
-    #: An agent conversation's members' providers, so View, Show Sessions,
-    #: Claude Chats (or Codex Chats) lists it too.
+    #: An agent conversation's members' providers, so the filter's AI list
+    #: counts it as each of theirs (#548).
     member_providers: tuple = ()
     #: A Codex chat's model provider as Codex lists it ("openai" for
     #: ChatGPT), "" when not known (#644). A chat made under another
@@ -297,6 +318,8 @@ class SessionInfo:
             FIELD_HIDDEN: "hidden" if self.hidden else "",
             FIELD_GROUPS: groups,
             FIELD_LAST_MESSAGE: self.last_message,
+            # Express's column only (#737); cut as the Last message column is.
+            FIELD_LAST_REPLY: cut_line(self.last_reply) if self.last_reply else "",
         }
 
 
@@ -350,24 +373,68 @@ OPTIONAL_FIELDS = (FIELD_STARTED, FIELD_LAST_MESSAGE)
 #: just after it.
 DEFAULT_FIELDS = [f for f in FIELD_IDS if f not in OPTIONAL_FIELDS]
 
+#: Express's own columns (#737): one row per chat, saying what it's doing.
+#: Chosen apart from the session list's, with the same dialog; saved as
+#: ``SpeechSettings.express_fields``. The ids are saved; never rename one.
+#: Newest line is the session list's Last message, the end of the chat as
+#: it is now; Last reply skips your own messages.
+FIELD_LAST_REPLY = "last_reply"
+EXPRESS_FIELDS = [
+    (FIELD_TITLE, "Name"),
+    (FIELD_PROVIDER, "Provider (Claude, Codex or Copilot)"),
+    (FIELD_STATUS, "Status (needs you, working or idle)"),
+    (FIELD_LAST_MESSAGE, "Newest line (yours or the AI's)"),
+    (FIELD_ACTIVITY, "Last activity"),
+    (FIELD_LAST_REPLY, "Last reply (the AI's only)"),
+    (FIELD_KIND, "Kind (desktop app, Cowork, terminal or The Chat Place)"),
+    (FIELD_FOLDER, "Folder"),
+]
+EXPRESS_FIELD_IDS = [field_id for field_id, _name in EXPRESS_FIELDS]
+DEFAULT_EXPRESS_FIELDS = [FIELD_TITLE, FIELD_PROVIDER, FIELD_STATUS, FIELD_LAST_MESSAGE,
+                          FIELD_ACTIVITY]
+#: The default before Express said what each chat is doing; a saved copy of
+#: it, from a test build, becomes the new default (``clean_express_fields``).
+_OLD_DEFAULT_EXPRESS_FIELDS = [FIELD_TITLE, FIELD_PROVIDER, FIELD_LAST_REPLY, FIELD_ACTIVITY]
 
-def field_short_name(field_id: str) -> str:
-    """A column's name without its explanation, for "Status moved to top"."""
-    return FIELD_NAMES.get(field_id, field_id).split(" (")[0]
+
+def field_short_name(field_id: str, columns=None) -> str:
+    """A column's name without its explanation, for "Status moved to top".
+    ``columns``: another list's (id, name) pairs (Express, #737)."""
+    names = FIELD_NAMES if columns is None else dict(columns)
+    return names.get(field_id, field_id).split(" (")[0]
 
 
-def clean_fields(raw) -> List[str]:
+def clean_fields(raw, known_ids=None, default=None) -> List[str]:
     """A saved column order made safe: known ids only (a newer version's
     columns are dropped, not kept as blanks), each once, in the saved order.
-    Anything unusable, or a list with no known column left, is the default."""
+    Anything unusable, or a list with no known column left, is the default.
+    ``known_ids`` and ``default``: another list's columns (Express, #737)."""
+    default = DEFAULT_FIELDS if default is None else default
     if not isinstance(raw, list):
-        return list(DEFAULT_FIELDS)
-    known = set(FIELD_IDS)
+        return list(default)
+    known = set(FIELD_IDS if known_ids is None else known_ids)
     fields: List[str] = []
     for value in raw:
         if isinstance(value, str) and value in known and value not in fields:
             fields.append(value)
-    return fields or list(DEFAULT_FIELDS)
+    return fields or list(default)
+
+
+def clean_express_fields(raw) -> List[str]:
+    """Express's saved columns made safe, as ``clean_fields`` does (#737)."""
+    return clean_fields(raw, EXPRESS_FIELD_IDS, DEFAULT_EXPRESS_FIELDS)
+
+
+def upgrade_express_fields(fields: List[str], saved_before_order: bool) -> List[str]:
+    """Once, the old default to the new: settings saved by a test build
+    before Express said what each chat is doing (they have no Express
+    order yet, ``saved_before_order``) with exactly the old default kept it
+    because it was the default, not by choice; no release ever had it. Once
+    saved again they have an order, so a later choice of the same columns
+    is kept."""
+    if saved_before_order and fields == _OLD_DEFAULT_EXPRESS_FIELDS:
+        return list(DEFAULT_EXPRESS_FIELDS)
+    return fields
 
 
 def how_long_ago(then_ms: int, now_ms: Optional[int]) -> str:
@@ -424,117 +491,8 @@ SORT_SPOKEN = {SORT_STATUS: "by status", SORT_NEWEST: "newest first",
                SORT_FOLDER: "by folder"}
 
 
-#: Which sessions the list shows (View, Show, #32): (value, menu label). A
-#: group's view is "group:<name>".
-VIEW_ALL = "all"
-VIEW_ACTIVE = "active"
-VIEW_NEEDS_YOU = "needs"
-#: By status (#134), as well as Needs You above.
-VIEW_WORKING = "working"
-VIEW_NEW_REPLY = "new_reply"
-VIEW_IDLE = "idle"
-VIEW_DESKTOP = "desktop"
-VIEW_COWORK = "cowork"
-VIEW_OWN = "own"
-VIEW_TERMINAL = "terminal"
-VIEW_REMOTE = "remote"
-VIEW_UNGROUPED = "ungrouped"
-VIEW_ARCHIVED = "archived"
-VIEW_HIDDEN = "hidden"
-VIEW_CLAUDE = "provider:claude"
-VIEW_CODEX = "provider:codex"
-VIEW_COPILOT = "provider:copilot"
-GROUP_VIEW_PREFIX = "group:"
-VIEWS = [
-    (VIEW_ALL, "&All Sessions"),
-    (VIEW_ACTIVE, "Needs You or &Working"),
-    (VIEW_NEEDS_YOU, "&Needs You"),
-    (VIEW_WORKING, "Wor&king"),
-    (VIEW_NEW_REPLY, "With a New Re&ply"),
-    (VIEW_IDLE, "&Idle"),
-    (VIEW_DESKTOP, "&Desktop App Sessions"),
-    (VIEW_COWORK, "C&owork Sessions"),
-    (VIEW_OWN, "&Chat Place Sessions"),
-    (VIEW_TERMINAL, "&Terminal Sessions"),
-    (VIEW_REMOTE, "&Remote Control Sessions"),
-    (VIEW_UNGROUPED, "&Ungrouped"),
-    (VIEW_CLAUDE, "C&laude Chats"),
-    (VIEW_CODEX, "Code&x Chats"),
-    (VIEW_COPILOT, "&GitHub Copilot Chats"),
-    (VIEW_ARCHIVED, "Archi&ved"),
-    (VIEW_HIDDEN, "&Hidden"),
-]
-#: Said and shown in the list's name: "showing needs you or working".
-VIEW_SPOKEN = {VIEW_CLAUDE: "Claude chats", VIEW_CODEX: "Codex chats",
-               VIEW_COPILOT: "GitHub Copilot chats",
-               VIEW_ALL: "all sessions", VIEW_ACTIVE: "needs you or working",
-               VIEW_NEEDS_YOU: "needs you", VIEW_WORKING: "working sessions",
-               VIEW_NEW_REPLY: "sessions with a new reply", VIEW_IDLE: "idle sessions",
-               VIEW_DESKTOP: "desktop app sessions",
-               VIEW_COWORK: "Cowork sessions",
-               VIEW_OWN: "Chat Place sessions", VIEW_TERMINAL: "terminal sessions",
-               VIEW_REMOTE: "Remote Control sessions",
-               VIEW_UNGROUPED: "ungrouped sessions",
-               VIEW_ARCHIVED: "archived sessions", VIEW_HIDDEN: "hidden sessions"}
-
-
-def group_view(name: str) -> str:
-    return GROUP_VIEW_PREFIX + name
-
-
-def view_spoken(view: str) -> str:
-    if view.startswith(GROUP_VIEW_PREFIX):
-        return f"group {view[len(GROUP_VIEW_PREFIX):]}"
-    return VIEW_SPOKEN.get(view, VIEW_SPOKEN[VIEW_ALL])
-
-
-def in_view(info: SessionInfo, view: str) -> bool:
-    """Whether the list shows ``info`` in ``view``. Archived sessions are only
-    in the Archived view (and in a group they were put in). Hidden sessions
-    are only in the Hidden view."""
-    if view == VIEW_HIDDEN:
-        return info.hidden
-    if info.hidden:
-        return False
-    if view.startswith(GROUP_VIEW_PREFIX):
-        return view[len(GROUP_VIEW_PREFIX):] in info.groups
-    if view == VIEW_ARCHIVED:
-        return info.archived
-    if info.archived:
-        return False
-    if view in (VIEW_CLAUDE, VIEW_CODEX, VIEW_COPILOT):
-        wanted = view.removeprefix("provider:")
-        return (info.provider == wanted or wanted in info.member_providers
-                or wanted == 'codex' and info.provider == 'codex-api')
-    if view == VIEW_ACTIVE:
-        return info.state in (NEEDS_YOU, WORKING)
-    if view == VIEW_NEEDS_YOU:
-        return info.state == NEEDS_YOU
-    if view == VIEW_WORKING:
-        return info.state == WORKING
-    if view == VIEW_NEW_REPLY:
-        return info.unread
-    if view == VIEW_IDLE:
-        if info.state == STATUS_UNAVAILABLE:
-            return False
-        return (info.state == IDLE if info.provider != "claude"
-                else info.state not in (NEEDS_YOU, WORKING))
-    if view == VIEW_DESKTOP:
-        return info.source == DESKTOP or info.kept_from == DESKTOP
-    if view == VIEW_COWORK:
-        return info.cowork
-    if view == VIEW_OWN:
-        return info.is_own or info.kept_from == OWN
-    if view == VIEW_TERMINAL:
-        return info.is_terminal or info.kept_from == TERMINAL
-    if view == VIEW_REMOTE:
-        return info.remote
-    if view == VIEW_UNGROUPED:
-        # In none of your groups or the desktop app's: what still needs
-        # filing. ``groups`` is filled in by the window before this is asked;
-        # with groups.json unreadable, your own groups count as none.
-        return not info.groups
-    return True
+#: Which sessions the list shows is ``session_filter`` (#548), which replaced
+#: the views of View, Show Sessions (#32).
 
 
 def sort_sessions(sessions: Iterable[SessionInfo],
@@ -710,7 +668,8 @@ def load_desktop_sessions(directory: Optional[Path] = None,
                           alive=platform_paths.pid_alive,
                           started=platform_paths.process_start) -> DesktopLoadResult:
     """The desktop app's sessions, Code and Cowork (#91). Archived ones are
-    left out unless ``include_archived`` (the list's Archived view, #32); they
+    left out unless ``include_archived`` (the list has them all, for its
+    filter's Show, #32, #548); they
     come with ``archived`` set. When ``directory`` is given (a test), Cowork
     sessions are read only from ``cowork_directory``."""
     if directory:

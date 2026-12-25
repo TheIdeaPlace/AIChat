@@ -1,6 +1,7 @@
 """Text the UI shows that is worth testing without wx."""
 from __future__ import annotations
 
+import functools
 import re
 import sys
 from typing import List
@@ -14,6 +15,14 @@ def key_name(shortcut: str, platform=None) -> str:
     """Translate app-authored key names, before inserting any chat/user text."""
     if (platform or sys.platform) != "darwin":
         return shortcut
+    # A command's key as the app's text writes it (Windows'), and its own
+    # default key on a Mac, where that one belongs to macOS: Usage and
+    # Spending's (commands.Command.mac_key), as Cmd+Shift+4 takes a
+    # screenshot. Only a whole key is changed, and no command may be given
+    # Cmd+Shift+3, 4 or 5 on a Mac (keymap.refusal), so no other key is ever
+    # said as this one.
+    if shortcut == "Ctrl+Shift+4":
+        return "Cmd+Option+4"
     # A Mac has no access keys: "(Attach Files button, Alt+I)" names the button.
     shortcut = shortcut.replace(", Alt+I)", ")")
     shortcut = shortcut.replace("Alt+F4", "Cmd+Q").replace("Alt+Tab", "Cmd+Tab").replace("Applications key / ", "")
@@ -21,13 +30,31 @@ def key_name(shortcut: str, platform=None) -> str:
                       lambda match: MENU_NAMES[match.group(1)] + " menu (VO+M)", shortcut)
     text = re.sub(r"\bEnter\b", "Return", shortcut.replace("Ctrl+", "Cmd+").replace("Alt+", "Option+"))
     return (text.replace("Win+Shift+S", "Control+Cmd+Shift+4")
-            .replace(" Option+Return on a Mac", ""))
+            .replace(" Option+Return on a Mac", "")
+            .replace(MAC_USAGE_KEY_NOTE, ""))
+
+
+#: Said after Usage and Spending's key where every platform reads the same
+#: text (the published shortcuts pages); dropped on a Mac, which is told the key.
+MAC_USAGE_KEY_NOTE = " (Cmd+Option+4 on a Mac)"
 
 
 #: The first choice of a Codex chat's model or effort, and how Properties
 #: names it: whatever Codex itself is set to use. One name everywhere (#596),
 #: not "Configured Codex model" here and "Configured effort" there.
 CODEX_DEFAULT = "Codex's default"
+
+
+def typed_text(text: str) -> str:
+    """Text typed in a box (``ui.typing_box.TypingBox``), as the app reads it:
+    with a line break wherever Shift+Enter started a new line (#841).
+
+    Shift+Enter in a Windows rich edit box starts the line with U+000B, a
+    vertical tab, not a line break (checked with real keys in the test VM: a
+    TE_RICH2 box gave "a\\vb\\nc" where a plain one gave "a\\nb\\nc"), and it
+    went to the AI, a saved prompt or a setting as that hidden character. One
+    character for one, so a position in the box is the same in its text."""
+    return text.replace("\v", "\n") if text else text
 
 
 #: Your keys for the defaults you changed, by the default's normalized name
@@ -106,6 +133,10 @@ LAYOUT = (
     "are default session-list columns; View, Session List Columns can remove or reorder them."
 )
 
+#: The group of the main window's access keys, which a Mac doesn't have.
+ACCESS_KEYS_GROUP = ("Access keys, from anywhere in the window, the status bar included "
+                     "(Windows and Linux)")
+
 #: Every shortcut, grouped. The Help dialog and the README both list these.
 SHORTCUTS = [
     ("Moving around", [
@@ -113,6 +144,7 @@ SHORTCUTS = [
         ("Ctrl+1", "Go to the session list"),
         ("Ctrl+2", "Go to the messages"),
         ("Ctrl+3", "Go to the reply box (or the note, for a read-only session)"),
+        ("Ctrl+4", "Go to Express, or from Express back to where you were"),
         ("F6, Shift+F6", "Next or previous part of the window: session list, messages, "
                          "reply box (when a session is loaded), status bar, and round again"),
         ("Ctrl+9", "Go to the status bar: what was last said, the loaded session, and "
@@ -121,6 +153,18 @@ SHORTCUTS = [
         ("Escape in the messages or the reply box",
          "Back to the session list, on the same session"),
         ("Backspace in the messages", "Also back to the session list"),
+    ]),
+    # The window's own access keys (#795): window_keys.KEYS. Left out of the
+    # list on a Mac, which has none.
+    (ACCESS_KEYS_GROUP, [
+        ("Alt+L", "Go to the session list, on the chat you have open"),
+        ("Alt+M", "Go to the messages"),
+        ("Alt+Y", "Go to the reply box; in a chat you can't reply to here, it says so"),
+        ("Alt+D, Alt+P", "Send, Stop; you stay where you were"),
+        ("Alt+O, Alt+I", "Commands, Attach Files (Open in Claude in a desktop app chat)"),
+        ("Alt+E", "Continue Here, in a chat you reply to somewhere else"),
+        ("Alt+A", "Show or hide tool activity, as Ctrl+T does; you stay where you were"),
+        ("Alt+N, Alt+R", "New Session, Refresh"),
     ]),
     ("Session list", [
         ("Enter", "Load that session and move to its messages"),
@@ -147,13 +191,17 @@ SHORTCUTS = [
                "every few seconds, without moving rows while you're in it)"),
         ("Alt+V, O", "Sort Sessions: by status, newest first, oldest first, by title or "
                      "by folder; the choice is remembered"),
-        ("Alt+V, H", "Show Sessions: all, needs you or working, needs you, working, with a "
-                     "new reply, idle, desktop app, Cowork, The Chat Place, terminal, Remote "
-                     "Control, ungrouped (in no group), Claude chats, Codex chats, GitHub "
-                     "Copilot chats, archived, hidden, or one of your groups"),
+        ("Ctrl+Shift+V", "Filter Sessions: choose which sessions are listed, by AI, session "
+                         "type, status, new reply, Remote Control, group, and whether "
+                         "archived or hidden ones show; the "
+                         "choice is remembered"),
+        ("Alt+V, H", "Show Sessions: Filter Sessions (F), or Clear Filter (C) to list every "
+                     "session that isn't archived or hidden"),
         ("Alt+V, C", "Session List Columns: choose what each session's line says and in "
                      "what order, such as status first; in the dialog, Enter adds, Delete "
                      "removes, and Alt+Up, Alt+Down, Alt+Home and Alt+End move"),
+        ("Alt+V, U", "Message List Columns: choose what each message's line says (who sent "
+                     "it, the message, its cost, its time) and in what order"),
         ("Ctrl+E", "Export the selected (or loaded) session as Markdown, a web page or "
                    "plain text"),
         ("F2", "Rename the selected session (a desktop app or terminal session's new name "
@@ -169,14 +217,36 @@ SHORTCUTS = [
                      "with it on)"),
         ("Ctrl+G", "Add the selected session to a group (or a new one); Remove from "
                    "Group and Manage Groups are on the Session menu"),
-        ("Delete", "Hide the selected session; View, Show Sessions, Hidden lists hidden "
-                   "sessions, and Session, Bring Back Session returns one"),
+        ("Delete", "Hide the selected session; check Hidden under Show in Filter Sessions to "
+                   "list hidden sessions, and Session, Bring Back Session returns one"),
         ("Shift+Delete", "Delete a Claude or Codex chat started here permanently, conversation and "
                          "all, after you confirm, or The Chat Place's copy of a restored or kept chat "
                          "(other chats can only be hidden); on an agent "
                          "conversation, delete the conversation and keep its chats"),
         ("Ctrl+F", "Show only sessions whose title, folder or what they need contains some "
                    "text; Escape in the list shows them all again"),
+    ]),
+    # Express (#737): off until turned on.
+    ("Express", [
+        ("Alt+V, X", "Express on or off: one row at the top of the session list that lists "
+                     "what each chat the list is showing is doing, for the chats with the "
+                     "newest activity (Settings sets how many)"),
+        ("Alt+V, P", "Sort Express: the same as the session list, or any order the session "
+                     "list has"),
+        ("Ctrl+4", "Go to Express from anywhere in the window; in Express, back to where you were"),
+        ("Enter on the Express row", "Open Express in the messages, on its first chat"),
+        ("Up, Down, Home and End in Express", "Move between the chats, each read with what "
+                                              "it's doing and its newest line"),
+        ("Enter in Express", "Open that chat"),
+        ("Applications key / Shift+F10 in Express", "Open the selected chat's menu"),
+        ("Delete in Express", "Hide the selected chat"),
+        ("Shift+Delete in Express", "Confirm permanent deletion of the selected chat"),
+        ("Shift+Enter in Express", "Read that chat's whole latest reply"),
+        ("R in Express", "Reply to that chat, in a box named for it: Ctrl+Enter sends, Enter "
+                         "starts a new line, and you stay in Express"),
+        ("Ctrl+C in Express", "Copy that chat's latest reply"),
+        ("Alt+Enter in Express", "That chat's Properties"),
+        ("Escape in Express", "Back to the session list, on the Express row"),
     ]),
     ("Messages", [
         ("Enter, or Applications key / Shift+F10 then Read Full Message",
@@ -239,9 +309,6 @@ SHORTCUTS = [
         ("Ctrl+V with a picture or files copied", "Attach the picture (a screenshot from Win+Shift+S, say), "
                                                   "or files copied in File Explorer or the Finder, to a "
                                                   "Claude or Codex message"),
-        ("Ctrl+Shift+M", "Other machines: list your sessions on other computers and send one "
-                         "a message, through Claude in the loaded Chat Place session (it needs "
-                         "Remote Control on)"),
         ("Ctrl+Shift+E", "Send Reply to Another Chat: the selected reply (or the latest one) "
                          "goes to another Chat Place chat, Claude, Codex or Copilot, or a new "
                          "one, labelled with who wrote it; read and change it first, then Enter "
@@ -265,11 +332,14 @@ SHORTCUTS = [
                          "list; Enter on a result loads that session on that message. Pressed "
                          "again while it searches, it stops"),
         ("Ctrl+N", "New Session: start a chat here, from anywhere in the window"),
+        ("Ctrl+Shift+4", "Usage and Spending" + MAC_USAGE_KEY_NOTE + ": every provider's plan limits and API spending in "
+                         "one list, whichever chat is loaded, each with how old it is; "
+                         "Ctrl+C copies a line"),
         ("Ctrl+Shift+A", "Answer: approve or deny a tool, answer the provider's questions, or "
                          "approve its plan (the loaded session first, then another chat "
                          "waiting for an answer). Escape in the dialog answers later. In "
-                         "your own answer, What to Change, or a reason for Deny, Shift+Enter "
-                         "starts a new line"),
+                         "your own answer, a plan's note, or a reason for Deny, Enter "
+                         "starts a new line and Ctrl+Enter sends"),
         ("Ctrl+Shift+Y", "Ask Aside (Claude and Codex chats): a quick question about the selected (or "
                          "loaded) chat, answered without the question or answer being added "
                          "to it; Ctrl+Enter asks, and the answer is read and goes in the "
@@ -280,11 +350,14 @@ SHORTCUTS = [
         ("Ctrl+Shift+P", "Prompts: your saved prompts, to use (Enter puts one in the reply "
                          "box), add, edit, reorder or delete"),
         ("Alt+Enter", "Properties: what can be known about the selected session (or, in the "
-                      "messages, the selected message), one line each; Ctrl+C copies a line. "
+                      "messages, the selected message, and in Express, the chat you're on), one "
+                      "line each; Ctrl+C copies a line. "
                       "Option+Return on a Mac"),
         ("F1", "This list of shortcuts"),
         ("Alt+H, G", "The user guide, read by heading"),
-        ("Ctrl+Comma", "Settings: announcements, speech, notifications and more"),
+        ("Ctrl+Comma", "Settings, in six tabs: Speech, Reading, Chats, Claude, API Credits and "
+                       "Updates. Ctrl+Page Down and Ctrl+Page Up change the tab (also "
+                       "Cmd+Shift+] and Cmd+Shift+[ on a Mac)"),
         ("Ctrl+Shift+R", "Repeat the last announcement"),
         ("Ctrl+Shift+X", "Mute All Sounds: silence every sound at once, or bring them back "
                          "(Tools, Sounds chooses them)"),
@@ -297,6 +370,51 @@ _HEADING = re.compile(r"^#{1,6}\s+", re.M)
 _LINK = re.compile(r"\[([^\]]+)\]\(([^)\s]+)\)")
 _EMPHASIS = re.compile(r"(\*\*|__)(.+?)\1")
 _CODE = re.compile(r"`([^`]+)`")
+#: A Markdown heading line, up to three spaces in, with any closing #s
+#: (which need a space before them, so "C#" keeps its #).
+_HEADING_LINE = re.compile(r"^[ \t]{0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*(\r?)$")
+#: A code fence's opening or closing line: what's between isn't Markdown.
+_FENCE_LINE = re.compile(r"^[ \t]{0,3}(```|~~~)")
+#: What a heading may already end with, so it isn't given a second stop.
+_ENDS_SENTENCE = (".", "?", "!", ":", "…")
+
+
+def headings_as_sentences(text: str) -> str:
+    """Each Markdown heading line as a sentence, without its #s: "## What
+    changed" is "What changed." (#744). Flattened to one line, a heading
+    otherwise runs into the text after it ("What changed The upload test…"),
+    and a screen reader reads the two as one sentence. A heading already
+    ending in a stop, a question mark or a colon is left as it is, and a
+    "# comment" in a code block isn't a heading. Lines keep their places,
+    so what reads by line still does."""
+    def sentence(match: "re.Match[str]") -> str:
+        words, end = match.group(1).rstrip(), match.group(2)
+        # A heading that's all bold: the stop goes inside the marks
+        # ("**What changed.**"), so taking the marks off leaves it. Marks
+        # that only end it (inline code, "*args*", "snake_case_") keep the
+        # stop after them, never inside a code span.
+        plain = words.rstrip("*_`").rstrip()
+        if not plain or plain.endswith(_ENDS_SENTENCE):
+            return words + end
+        marks = words[len(plain):]
+        if marks and "`" not in marks and marks == marks.strip() \
+                and words.startswith(marks) and len(words) > 2 * len(marks):
+            return plain + "." + marks + end
+        return words + "." + end
+
+    lines = text.split("\n")
+    fence = None
+    for i, line in enumerate(lines):
+        opened = _FENCE_LINE.match(line)
+        if fence is not None:
+            if opened and opened.group(1) == fence:
+                fence = None
+            continue
+        if opened:
+            fence = opened.group(1)
+            continue
+        lines[i] = _HEADING_LINE.sub(sentence, line)
+    return "\n".join(lines)
 
 
 def markdown_as_text(text: str) -> str:
@@ -351,6 +469,10 @@ def _tables_as_text(text: str) -> str:
 #: About how long the session list's Last message column is (#146): enough
 #: to hear where a conversation ended, short enough to arrow past.
 LAST_MESSAGE_LIMIT = 150
+#: How much of a chat's latest reply Express keeps (#737): its row shows
+#: ``LAST_MESSAGE_LIMIT`` of it, and a screen reader can read this much of it
+#: on the row; Shift+Enter reads the whole reply from the chat itself.
+REPLY_LIMIT = 1000
 
 
 def choose_access_key(label: str, taken: set) -> str:
@@ -393,7 +515,9 @@ def one_line(text: str, limit: int = LAST_MESSAGE_LIMIT) -> str:
     """Markdown as one plain line of about ``limit`` characters: no marks,
     bullets, quote signs or code fences, all whitespace one space, and a
     long one cut at a word with "…", so a screen reader reads words, not
-    stars and pipes."""
+    stars and pipes. A heading ends with a stop, so it doesn't run into the
+    text after it (#744)."""
+    text = headings_as_sentences(text)
     text = _FENCE.sub("", text)
     text = _TABLE_RULE.sub("", text)
     # A link is its words, and a bare address its site: a screen reader
@@ -402,7 +526,44 @@ def one_line(text: str, limit: int = LAST_MESSAGE_LIMIT) -> str:
     text = _BARE_URL.sub(lambda m: m.group(1), text)
     text = _LINE_MARK.sub("", markdown_as_text(text))
     text = _SINGLE_EMPHASIS.sub(r"\2", text)
-    text = " ".join(text.replace("|", " ").split())
+    return cut_line(text.replace("|", " "), limit)
+
+
+#: What already ends a sentence, so nothing is added after it: a full stop,
+#: a question or exclamation mark (and the full-width ones), an ellipsis, and
+#: a colon, which the next sentence follows well enough ("Pick a file:." is
+#: no better than "Which file?.").
+_SENTENCE_ENDS = ".?!…:。？！"
+#: A quote or bracket closing after one of those: 'He asked "which file?"'.
+_CLOSERS = "\"'”’»)]"
+
+
+def end_sentence(text: str) -> str:
+    """``text`` with a full stop after it, unless it already ends a
+    sentence: "Claude asks: Which file?" rather than "Which file?." (#291),
+    and a text cut short keeps its "…" rather than "….". Every line that puts
+    a sentence after someone else's words joins them with this (Turn Status
+    said "…on every push?. Ctrl+Shift+A answers.", 0.6.7 bld12's acceptance
+    test)."""
+    text = text.rstrip()
+    return text if text.rstrip(_CLOSERS).endswith(tuple(_SENTENCE_ENDS)) else f"{text}."
+
+
+def answer_words(asked: str) -> str:
+    """What a chat is waiting for, then the key that answers it: "Claude
+    asks: Which test? Ctrl+Shift+A answers." One wording for the line under
+    the reply box (which the status bar shows), Turn Status, the "needs you"
+    announcement and its notification, and "Next:" after an answer, for
+    every AI, so none of them puts a full stop after a question mark or
+    after the "…" of a command cut short, or leaves one out."""
+    return f"{end_sentence(asked)} {key_name(your_key('Ctrl+Shift+A'))} answers."
+
+
+def cut_line(text: str, limit: int = LAST_MESSAGE_LIMIT) -> str:
+    """Plain text as one line of about ``limit`` characters: all whitespace
+    one space, and a long one cut at a word with "…". Nothing else changed,
+    so a word like test_upload_order keeps its underscores."""
+    text = " ".join(text.split())
     if len(text) <= limit:
         return text
     cut = text[:limit]
@@ -412,11 +573,56 @@ def one_line(text: str, limit: int = LAST_MESSAGE_LIMIT) -> str:
     return cut.rstrip(" ,.;:-") + "…"
 
 
+def spoken_line(text: str, limit: int = LAST_MESSAGE_LIMIT) -> str:
+    """A message as one line in the words the open chat reads it in
+    (``announce.spoken_markdown``): marks dropped, headings and list items
+    ending sentences, a code block said as what it is ("Code block, Python,
+    3 lines."), then cut to ``limit``. bld02's acceptance test heard Express
+    read "*test_upload_cleanup_order*" with its stars, a code block's code
+    and list items run together, where the chat read the same message as
+    words. A link reads as its words and a bare web address as its site, as
+    the column always has. Where nothing is left to say, the plain line.
+    Remembered (``_spoken_line``): it's asked for every chat on every
+    refresh of the list."""
+    return _spoken_line(text or "", limit)
+
+
+@functools.lru_cache(maxsize=2048)
+def _spoken_line(text: str, limit: int) -> str:
+    from .announce import spoken_markdown  # announce imports this module
+    linked = _BARE_URL.sub(lambda m: m.group(1), _LINK.sub(lambda m: m.group(1), text))
+    spoken = spoken_markdown(linked, describe_code=True).strip()
+    if not spoken:
+        return one_line(text, limit)
+    # The words end sentences with stops. A message that ended on a word
+    # keeps its own ending ("Ready", not "Ready."), and one that ended with
+    # a colon or a question keeps that, not a stop; a heading's stop stays
+    # (its line ends with "#" marks or a word the words end, #744).
+    last = linked.rstrip(" \t\r\n*_`~>")[-1:]
+    if spoken.endswith("."):
+        if last in ":;!?":
+            spoken = spoken[:-1] + last
+        elif last.isalnum() and not _ENDS_IN_HEADING.search(text):
+            spoken = spoken[:-1]
+    return cut_line(spoken, limit)
+
+
+#: A message whose last line is a heading: its stop is its own (#744).
+_ENDS_IN_HEADING = re.compile(r"(?m)^\s{0,3}#{1,6}\s+[^\n]*\s*\Z")
+
+
 def last_message_line(label: str, text: str) -> str:
     """The Last message column (#146): the provider's name or "You: …", or ""
-    when there's nothing to read."""
-    plain = one_line(text)
+    when there's nothing to read. In the chat's own words (``spoken_line``)."""
+    plain = spoken_line(text)
     return f"{label}: {plain}" if plain else ""
+
+
+def reply_line(text: str) -> str:
+    """A chat's latest reply as Express keeps it (#737): one line in the
+    chat's own words, up to ``REPLY_LIMIT``, without a label (the row's
+    Provider column says whose)."""
+    return spoken_line(text, REPLY_LIMIT) if text else ""
 
 
 #: A key named in the shortcuts list's key column: modifiers, then an F key,
@@ -434,6 +640,9 @@ def shortcuts_with_yours(keys=None):
         return SHORTCUTS
     from .keymap import normalize, spoken  # keymap needs this module first
     remapped = keys.remapped()
+    # Each default as this platform has it, by the key the text is written
+    # with: a Mac's own (Cmd+Option+4) is what it was changed from there.
+    own_defaults = {keys.written(c): keys.default(c) for c, _ in keys.items()}
     groups = []
     for group, items in SHORTCUTS:
         rows = []
@@ -449,7 +658,7 @@ def shortcuts_with_yours(keys=None):
                     return match.group(0)
                 if default not in remapped:
                     return match.group(0)
-                was.append(spoken(default, "win32"))
+                was.append(spoken(own_defaults.get(default, default), "win32"))
                 return spoken(remapped[default], "win32") if remapped[default] else "No key"
 
             key = _KEY_IN_TEXT.sub(yours, key)
@@ -463,6 +672,14 @@ def shortcuts_with_yours(keys=None):
     return groups
 
 
+def _shown_groups(keys, platform):
+    """``shortcuts_with_yours``, without the window's access keys on a Mac,
+    which has none (#795). ``platform`` "all" (the published pages) keeps them."""
+    mac = (platform or sys.platform) == "darwin"
+    return [(group, items) for group, items in shortcuts_with_yours(keys)
+            if not (mac and group == ACCESS_KEYS_GROUP)]
+
+
 def shortcuts_html(*, platform=None, keys=None) -> str:
     """The same list as a page body: a heading and a table per group, with
     the keys as row headers, so a screen reader moves by heading (H) and
@@ -472,7 +689,7 @@ def shortcuts_html(*, platform=None, keys=None) -> str:
     parts = ["<h1>Keyboard shortcuts</h1>", f"<p>{html.escape(LAYOUT)}</p>"]
     if platform == "all":
         parts.append(f"<p>{html.escape(SHORTCUTS_PLATFORM_NOTE)}</p>")
-    for number, (group, items) in enumerate(shortcuts_with_yours(keys), start=1):
+    for number, (group, items) in enumerate(_shown_groups(keys, platform), start=1):
         # The table takes its name from the heading above it, so the group
         # is named once, not as a heading and again as a separate label.
         parts.append(f'<h2 id="group{number}">{html.escape(group)}</h2>')
@@ -492,7 +709,7 @@ def shortcuts_text(*, platform=None, keys=None) -> str:
     lines: List[str] = [LAYOUT, ""]
     if platform == "all":
         lines += [SHORTCUTS_PLATFORM_NOTE, ""]
-    for group, items in shortcuts_with_yours(keys):
+    for group, items in _shown_groups(keys, platform):
         lines.append(f"{group}:")
         for key, action in items:
             if platform != "all":

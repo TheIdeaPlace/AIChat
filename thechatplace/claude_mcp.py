@@ -65,6 +65,7 @@ from urllib.parse import urlsplit
 from . import platform_paths
 from .claude_cli import PermissionRequest, _decode, child_environment
 from .session_tools import SERVER_NAME as SESSION_TOOLS_SERVER
+from .ui_text import cut_line
 
 #: What each ``mcp_status`` status means, in words.
 STATUS_WORDS = {
@@ -593,6 +594,14 @@ class McpSession:
         the job and any server it left behind."""
         return self._closed or self._process.poll() is not None
 
+    @property
+    def awaiting_sign_in(self) -> bool:
+        """A server's own sign-in (OAuth) is waiting on this process for the
+        browser to come back, so ending it would lose the sign-in. It's over
+        once ``status`` says the server is connected, or ``MAX_LIFETIME`` is up."""
+        with self._lock:
+            return bool(self._callbacks) and not self.closed
+
     def request(self, subtype: str, timeout: float = REQUEST_WAIT, **fields) -> dict:
         """Send one control request; its answer's body, or McpError with
         Claude Code's reason."""
@@ -1092,9 +1101,8 @@ class ElicitationRequest(PermissionRequest):
     def summary(self) -> str:
         if self.is_url:
             return f"{self.server_label} asks you to open a web page"
-        first = " ".join(self.message.split())
-        if len(first) > 120:
-            first = first[:117].rstrip() + "..."
+        # Cut at a word, with "…", as every other line cut short is.
+        first = cut_line(self.message, 120)
         return f"{self.server_label} asks: {first}" if first \
             else f"{self.server_label} asks you for information"
 
