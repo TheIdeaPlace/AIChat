@@ -332,9 +332,9 @@ class ExpressView:
                 and key not in self.hidden:
             place.deleted = True
 
-    def _express_renamed(self, old: str, new: str):
-        """Claude gave one of the app's own chats another id."""
-        old_key, new_key = f"own:{old}", f"own:{new}"
+    def _express_renamed(self, old_key: str, new_key: str, new: str):
+        """Claude gave one of the app's own chats another id, ``new``. Its key
+        stays the same if it has topics (#780)."""
         place = self._express_place
         if place is not None:
             if place.row == old_key:

@@ -268,6 +268,14 @@ class BackupReader:
             from .titles import TitleStore
             own = OwnSessionStore(self.data_dir/'sessions.json')
             own_by_id = {record.identity: record for record in own.all(provider=None)}
+            # An earlier topic (#780) comes back as a chat of its own, named
+            # for the chat it was in.
+            topic_titles = {
+                ('claude', item['native_id']):
+                    f"{record.title}, topic {number}"
+                    + (f": {item['title']}" if item['title'] else '')
+                for record in own_by_id.values()
+                for number, item in enumerate(record.topics, start=1)}
             titles = TitleStore(self.data_dir/'titles.json')
             if own.load_error or titles.load_error:
                 self.notes.append('Some saved Chat Place names or session metadata could not be read.')
@@ -280,6 +288,8 @@ class BackupReader:
                     session = replace(session, title=record.title,
                                       source_key=record.to_info().key,
                                       created_ms=record.created_ms or session.created_ms)
+                elif session.identity[:2] in topic_titles:
+                    session = replace(session, title=topic_titles[session.identity[:2]])
                 elif session.source_key in titles:
                     session = replace(session, title=titles.get(session.source_key))
                 previous = by_identity.get(session.identity)

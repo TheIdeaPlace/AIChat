@@ -94,7 +94,7 @@ jobs:
   orca:
     name: Orca (Linux)
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Install
@@ -110,10 +110,10 @@ jobs:
       - name: ATK names, with an accessibility bus
         run: tools/linux_a11y_session.sh .venv/bin/python -m pytest -v tests/test_linux.py
       - name: What Orca says
-        # About 10 minutes for some 340 steps (about 1.6 seconds each). Inside
-        # the job's 30, so a run that sticks still shows its log. Orca's
+        # About 14 minutes for some 460 steps (about 1.8 seconds each). Inside
+        # the job's 35, so a run that sticks still shows its log. Orca's
         # debug log and the app's output are kept.
-        run: timeout 14m tools/orca_speech.sh --json orca-speech.json --keep orca-logs
+        run: timeout 17m tools/orca_speech.sh --json orca-speech.json --keep orca-logs
       - name: Every control Orca reaches has a name
         if: always()
         # About 5 minutes for 131 surfaces (it was 10 before #579 sped up

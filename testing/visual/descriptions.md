@@ -1516,3 +1516,23 @@ Retaken at bb421183 with the access key moved from "&Start date" to "Start &date
 A dialog about 871 by 420, titled "Usage and Spending". A label, "Usage and spending:", sits above a list that fills most of the dialog (839 wide). The list has 14 rows, grouped under plain heading rows: "Claude plan" (selected, with its 5-hour and weekly limits), "Claude API credits" (spent today, in the last 7 days, since the total was reset, left of the $20.00 limit, and the starting balance), "Codex plan" (its 5-hour limit, read six hours ago, so longer ago than its window: "Codex 5-hour limit: 40% used when read, may have changed since; resets on March 1 at 9:00 AM. From the last Codex usage read, 6 hours ago.") and "GitHub Copilot" (chat messages and premium requests). Reset dates read month first ("resets on March 1 at 9:00 AM"). The longest row, "Starting balance: About $18.60 left of $50.00, from spending recorded in The Chat Place since December 1. Spending outside The Chat Place isn't counted.", is shown in full, ending about 20 pixels short of the list's right edge. Four buttons sit at the bottom right: "Check Claude now", "Set Starting Balance...", "Refresh" and "Close" (the default). Light is black on white rows (21:1), with the selected row white on blue (4.53:1) and buttons 20.7:1. High Contrast Aquatic is white on near-black (16.3:1), the selected row and Close dark on light aqua (7.9:1 and 11.2:1), and the yellow title bar 10.0:1. No layout problems were flagged.
 
 **What looks off:** Nothing. The earlier run's cut-off Starting balance row (the list was 728 wide) is fixed. The stale Codex row (#976) is the second longest and ends well inside the list.
+
+## main-topics: A chat with two topics, just after New Topic (#780; probe run 2026-12-25 at fb14f22c, light-100 and hc-aquatic-100)
+
+The main window with the usual layout: the session list on the left, the messages and the reply box on the right. The messages list has six rows. The first is "Topic 1: Where is the log kept? Started December 25.", followed by a question and its answer. The fourth is "Topic 2: Can the new mail sound be turned off? Started December 25.", followed by its own question and answer. Topic 2's row is selected, and the text cursor is in the empty reply box. The topic rows use the same font, size and indent as the messages around them. The status bar's left part reads "New topic. Earlier messages stay here for you and aren't sent to Claude." and fits.
+
+Text is black on white (21:1), the selected row white on #0078D4 (4.5:1) and the status bar black on #F0F0F0 (18.4:1). In High Contrast Aquatic, text is white on #202020 (16.3:1) and the selected row is light aqua with near-black text (7.9:1 measured, with smoothed text).
+
+**What looks off:** Nothing is cut off or overlapping. A topic row is told from a message only by its words.
+
+## go-to-topic: Chat, Topics, Go to Topic (#780; probe run 2026-12-25 at fb14f22c, light-100 and hc-aquatic-100)
+
+A small dialog, 453 by 189, titled "Go to Topic". The label "Topics:" is above a list, 407 by 49, with one row for each topic, worded as in the messages list. The topic you're in, Topic 2, is selected, with a thin dotted focus outline. A thin line runs under the list, with OK (the default) and Cancel at the bottom right. The colors match the main window's, and High Contrast Aquatic fills OK with light aqua.
+
+**What looks off:** Nothing is cut off. The list is three rows tall and shows a grayed scroll bar when both topics already fit.
+
+## rename-topic: Chat, Topics, Rename Topic (#780; probe run 2026-12-25 at fb14f22c, light-100 and hc-aquatic-100)
+
+A small dialog, 359 by 153, titled "Rename Topic". One line, "New name for topic 2. Leave it empty to use its first message.", is above a text box, 313 wide, holding "Can the new mail sound be turned off?" with the text cursor at its start. In light colors the box has a blue underline for focus. A thin line, then OK (the default) and Cancel at the bottom right. Text is black on #F0F0F0 (18.4:1) and black on white (21:1); in High Contrast Aquatic both are white on #202020 (16.3:1).
+
+**What looks off:** Nothing.

@@ -250,16 +250,73 @@ FABLE_PLAN_NOTE = ("Fable uses your plan's Fable allowance. If a turn would go p
                    "Claude Code says so, and asks each time you send whether to use them.")
 
 
+class SingleChoiceDialog(wx.Dialog):
+    """wx's own single-choice list as it is on Windows, except that it opens
+    already on its row (#780).
+
+    wx's takes the focus while it's being made, hidden and on its first row,
+    and can only be moved to another row after that. So Windows reported the
+    focus on row 1, then on the right row, and NVDA read both, or the right
+    one twice, in 46 of 99 openings. Here the row is chosen first, and
+    nothing is given the focus until the dialog is shown: ShowModal gives it
+    to the list, its first control, once. ``CreateButtonSizer`` isn't used,
+    since it focuses the OK button as it makes it."""
+
+    def __init__(self, parent, prompt: str, title: str, choices, selection: int = 0):
+        super().__init__(parent, title=title,
+                         style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
+        sizer = wx.BoxSizer(wx.VERTICAL)
+        sizer.Add(self.CreateTextSizer(prompt), wx.SizerFlags().Expand().TripleBorder())
+        self._box = wx.ListBox(self, choices=list(choices), style=wx.LB_ALWAYS_SB)
+        set_accessible_name(self._box, title)
+        self._box.SetSelection(selection if 0 <= selection < len(choices) else 0 if choices
+                               else wx.NOT_FOUND)
+        self._box.Bind(wx.EVT_LISTBOX_DCLICK, lambda event: self.EndModal(wx.ID_OK))
+        sizer.Add(self._box, wx.SizerFlags(1).Expand().TripleBorder(wx.LEFT | wx.RIGHT))
+        buttons = wx.StdDialogButtonSizer()
+        ok = wx.Button(self, wx.ID_OK)
+        buttons.AddButton(ok)
+        buttons.AddButton(wx.Button(self, wx.ID_CANCEL))
+        buttons.Realize()
+        ok.SetDefault()
+        # The line wx's own has above its buttons.
+        sizer.Add(wx.StaticLine(self), wx.SizerFlags().Expand().DoubleBorder(wx.TOP | wx.LEFT | wx.RIGHT))
+        sizer.Add(buttons, wx.SizerFlags().Expand().DoubleBorder())
+        self.SetSizerAndFit(sizer)
+        self.Centre(wx.BOTH)
+
+    def SetSelection(self, index: int) -> None:
+        if 0 <= index < self._box.GetCount():
+            self._box.SetSelection(index)
+
+    def GetSelection(self) -> int:
+        return self._box.GetSelection()
+
+    def GetStringSelection(self) -> str:
+        return self._box.GetStringSelection()
+
+
+#: What ``single_choice_dialog`` makes: wx's own, except on Windows.
+CHOICE_DIALOG = SingleChoiceDialog if wx.Platform == "__WXMSW__" else wx.SingleChoiceDialog
+
+
 def single_choice_dialog(parent, prompt: str, title: str, choices,
-                         list_name: str = "") -> wx.SingleChoiceDialog:
-    """wx's own single-choice list, which screen readers handle well. On
+                         list_name: str = "", selection: int = 0):
+    """A standard single-choice list, opening on row ``selection``. Give the
+    row here, not with SetSelection afterwards: on Windows that's what lets
+    it be read once (``SingleChoiceDialog``). Elsewhere it's wx's own. On
     Linux its list has no name of its own (Windows takes the label before
     it), and Orca reached "a table with no name" (#230, found by the Orca
     audit in tools/ui_probe.py), so there it takes the dialog's title. On
     Windows it's a wx list box like the app's own, so it gets their
     accessible too (#647), which reads its row once; its name stays
     Windows' own, from the label before it."""
-    dialog = wx.SingleChoiceDialog(parent, prompt, title, choices)
+    if CHOICE_DIALOG is SingleChoiceDialog:
+        dialog = SingleChoiceDialog(parent, prompt, title, choices, selection)
+    else:
+        dialog = wx.SingleChoiceDialog(parent, prompt, title, choices)
+        if selection:
+            dialog.SetSelection(selection)
     if gtk_a11y.IS_LINUX or wx.Platform == "__WXMSW__" or list_name:
         for child in dialog.GetChildren():
             if isinstance(child, wx.ListBox):

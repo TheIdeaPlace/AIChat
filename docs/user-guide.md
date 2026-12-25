@@ -506,6 +506,8 @@ lost along the way.
   such as `/compact keep the test results`.
 - **To keep it from filling up:** start a new chat for a new job, and ask a subagent to do very large
   searches and reports.
+- **To ask about something else in the same chat:** Chat, Topics, New Topic (**Ctrl+Shift+M**). What
+  came before stays in the messages for you and isn't sent to Claude. See "Topics".
 
 ### You want better answers, or to use less of your plan
 
@@ -2578,6 +2580,44 @@ need it:
 - **Ctrl+Shift+Enter** in the reply box saves what you've typed as a prompt and sends it. It asks
   for the prompt's name first, starting with the message's first few words. Press Escape there
   and nothing is saved or sent: your message stays in the reply box.
+
+### Topics: many questions in one chat
+
+A chat can hold several **topics**. You see all of them, one after another, but only the current
+one is sent to Claude. Use it for a chat you keep coming back to with separate questions, such as
+one for support mail: the chat keeps its folder, its settings and its history, and an earlier
+question doesn't fill the context or get into the next answer.
+
+Topics work in Claude chats started in The Chat Place, on your subscription or on API credits.
+Codex and Copilot chats don't have them yet.
+
+- **Chat, Topics, New Topic** (Ctrl+Shift+M) starts one. You hear "New topic. Earlier messages stay
+  here for you and aren't sent to Claude." and the focus goes to the reply box. Anything you had
+  typed or attached is still there. The model, effort, permission mode, Chat Options and what you
+  allowed with Allow for This Chat stay as they were.
+- It isn't available while Claude is working in the chat, before the current topic has a message,
+  or while the chat is in an agent conversation. A chat that's only staying online for Remote
+  Control goes offline until you send the new topic's first message.
+- It also works in a chat that has become read-only because Claude Code cleaned up its original.
+  The new topic starts from nothing, so the chat can go on.
+- Each topic starts with a row of its own in the messages, such as "Topic 3: New mail sound.
+  Started November 27." It's named from your first message in it. **Rename Topic** gives the one
+  you're in another name.
+- **Next Topic** (F8) and **Previous Topic** (Shift+F8) move by topic. From a message, Shift+F8 goes
+  to the start of its topic first, then to the topic before. **Go to Topic** lists them,
+  on the one you're in, and Enter goes to the one you choose.
+- A message always goes to the current topic, wherever you are in the messages. The messages'
+  description says which that is, such as "topic 3". You can't add to an earlier topic, but
+  Branch from Here on one of its messages makes a new chat that carries on from there, for as long
+  as Claude Code still has that topic.
+- Claude can look back when you ask it to, for example "like the reply we wrote last week". It
+  searches the chat's earlier topics with The Chat Place's session tools.
+- **Find** (Ctrl+F), Find in All Sessions, Export Session and Properties cover every topic.
+  **Export Topic** saves only the one you're in. Usage and Context, the task list, subagents,
+  putting files back, Continue on API Credits and Continue on Subscription are for the current topic
+  only. What a chat on API credits has spent covers every topic.
+- Deleting the chat permanently deletes every topic. An older version of The Chat Place shows only
+  the current topic, outside the chat's groups. All of it is back when you return to this version.
 
 ### Going back: Retry from Here and Branch from Here
 
