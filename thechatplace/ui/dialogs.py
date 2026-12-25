@@ -257,7 +257,7 @@ class SingleChoiceDialog(wx.Dialog):
     wx's takes the focus while it's being made, hidden and on its first row,
     and can only be moved to another row after that. So Windows reported the
     focus on row 1, then on the right row, and NVDA read both, or the right
-    one twice, in 26 of 70 openings. Here the row is chosen first, and
+    one twice, in 46 of 99 openings. Here the row is chosen first, and
     nothing is given the focus until the dialog is shown: ShowModal gives it
     to the list, its first control, once. ``CreateButtonSizer`` isn't used,
     since it focuses the OK button as it makes it."""
@@ -267,8 +267,9 @@ class SingleChoiceDialog(wx.Dialog):
                          style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
         sizer = wx.BoxSizer(wx.VERTICAL)
         sizer.Add(self.CreateTextSizer(prompt), wx.SizerFlags().Expand().TripleBorder())
-        self._box = wx.ListBox(self, choices=list(choices), style=wx.LB_SINGLE | wx.LB_NEEDED_SB)
-        self.SetSelection(selection)
+        self._box = wx.ListBox(self, choices=list(choices), style=wx.LB_ALWAYS_SB)
+        self._box.SetSelection(selection if 0 <= selection < len(choices) else 0 if choices
+                               else wx.NOT_FOUND)
         self._box.Bind(wx.EVT_LISTBOX_DCLICK, lambda event: self.EndModal(wx.ID_OK))
         sizer.Add(self._box, wx.SizerFlags(1).Expand().TripleBorder(wx.LEFT | wx.RIGHT))
         buttons = wx.StdDialogButtonSizer()
@@ -277,6 +278,8 @@ class SingleChoiceDialog(wx.Dialog):
         buttons.AddButton(wx.Button(self, wx.ID_CANCEL))
         buttons.Realize()
         ok.SetDefault()
+        # The line wx's own has above its buttons.
+        sizer.Add(wx.StaticLine(self), wx.SizerFlags().Expand().DoubleBorder(wx.TOP | wx.LEFT | wx.RIGHT))
         sizer.Add(buttons, wx.SizerFlags().Expand().DoubleBorder())
         self.SetSizerAndFit(sizer)
         self.Centre(wx.BOTH)
