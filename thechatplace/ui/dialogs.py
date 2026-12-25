@@ -639,7 +639,13 @@ class NewSessionDialog(wx.Dialog):
         self._copilot_models = tuple(copilot_models)
         #: provider: (model value, effort value, permission mode's index) to
         #: put back on switching back to it. None: Claude's, from the form.
-        self._saved_choices = {"claude": None, "codex": ("", "", 0 if continue_from else 1),
+        prefs = getattr(parent, "speech", None)
+        read_only = continue_from or getattr(prefs, "codex_read_only", False) is True
+        remember = not continue_from and getattr(prefs, "codex_remember_model", False) is True
+        self._saved_choices = {"claude": None,
+                               "codex": (prefs.codex_last_model if remember else "",
+                                         prefs.codex_last_effort if remember else "",
+                                         0 if read_only else 1),
                                "copilot": ("", "", 0)}
         self._codex_model_error = False
         self._codex_models_loaded = False
@@ -1510,11 +1516,16 @@ class NewSessionDialog(wx.Dialog):
         # Kept by value: a list read again meanwhile may have moved them.
         kept = "codex" if self._control_provider in ('codex', 'codex-api') else self._control_provider
         model = self._model_id()
+        kept_effort = self._effort_value()
         if model is None:
             # A model that's gone stays the one asked for, so coming back
             # still asks for a replacement rather than quietly taking another.
             model = (self._saved_choices.get(kept) or (None,))[0]
-        self._saved_choices[kept] = (model, self._effort_value(), max(self.mode.GetSelection(), 0))
+            # The saved subscription model may still be waiting for its
+            # catalog. Its effort must survive the same wait.
+            if kept == "codex" and model:
+                kept_effort = self._saved_choices[kept][1]
+        self._saved_choices[kept] = (model, kept_effort, max(self.mode.GetSelection(), 0))
         model, effort, mode_index = self._saved_choices[
             "codex" if provider in ('codex', 'codex-api') else provider] or ("", "", None)
         if provider == "copilot":
@@ -2199,9 +2210,10 @@ def _label_key(label: str) -> str:
 
 #: Settings' tabs, in order: (key, title). The key opens Settings on that tab
 #: (``SettingsDialog(page=...)``, the visual probe's surfaces); the title is
-#: the tab's, read by a screen reader as "Reading tab, 2 of 6" or the like.
+#: the tab's, read by a screen reader as "Reading tab, 2 of 7" or the like.
 SETTINGS_PAGES = (("speech", "Speech"), ("reading", "Reading"), ("chats", "Chats"),
-                  ("claude", "Claude"), ("api-credits", "API Credits"), ("updates", "Updates"))
+                  ("claude", "Claude"), ("api-credits", "API Credits"), ("updates", "Updates"),
+                  ("codex", "Codex"))
 
 #: Each tab's label with its access key, as a Windows property sheet's tabs
 #: have (#939): Alt and the letter go to that tab from any tab. Chats is
@@ -2209,7 +2221,7 @@ SETTINGS_PAGES = (("speech", "Speech"), ("reading", "Reading"), ("chats", "Chats
 #: letter, so the letter always means the tab.
 SETTINGS_TAB_LABELS = {"speech": "&Speech", "reading": "&Reading", "chats": "C&hats",
                        "claude": "C&laude", "api-credits": "&API Credits",
-                       "updates": "&Updates"}
+                       "updates": "&Updates", "codex": "Code&x"}
 
 #: The room between the dialog's edge and its tabs, and between the tabs and
 #: OK and Cancel.
@@ -2248,13 +2260,13 @@ def page_switch_step(event, pages: int, platform=None):
 
 class SettingsDialog(wx.Dialog):
     """Tools, Settings (Ctrl+Comma), in tabs, as QuickMail's are: Speech,
-    Reading, Chats, Claude, API Credits and Updates (``SETTINGS_PAGES``).
+    Reading, Chats, Claude, API Credits, Updates and Codex (``SETTINGS_PAGES``).
     Until 0.6.8 they were one long page that scrolled at large text sizes;
     each setting keeps its name, where it's saved and what it does.
 
     Ctrl+Tab and Ctrl+Shift+Tab, or Ctrl+Page Down and Ctrl+Page Up, go to
     the next or previous tab from anywhere in the dialog, as in Lists, and
-    Ctrl+1 to Ctrl+6 straight to one (on a Mac, Cmd+Shift+] and Cmd+Shift+[
+    Ctrl+1 to Ctrl+7 straight to one (on a Mac, Cmd+Shift+] and Cmd+Shift+[
     or Cmd+Page Down and Cmd+Page Up), and so does a tab's own access key
     (``SETTINGS_TAB_LABELS``), except on a Mac. They go into the new tab's
     page, to its first setting; on Windows, from the tab strip itself, they
@@ -2309,6 +2321,7 @@ class SettingsDialog(wx.Dialog):
         self._build_claude(self.pages["claude"], speech)
         self._build_api_credits(self.pages["api-credits"], speech)
         self._build_updates(self.pages["updates"], speech)
+        self._build_codex(self.pages["codex"], speech)
 
         buttons = wx.StdDialogButtonSizer()
         ok = wx.Button(self, wx.ID_OK)
@@ -2570,18 +2583,6 @@ class SettingsDialog(wx.Dialog):
             recent_row.Add(self.clear_recent_btn, 0)
         outer.Add(recent_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
 
-        codex_label = "Include Code&x chats (restart required)"
-        if not platform_paths.find_codex():
-            codex_label += (". Codex isn't installed on this computer; "
-                            "install the Codex app or CLI, then restart.")
-        self.codex_enabled = self._wrapping_check_box(page, codex_label)
-        self._codex_choice = speech.codex_enabled
-        self._codex_changed = False
-        self._initial_codex_effective = speech.includes_codex()
-        self.codex_enabled.SetValue(self._initial_codex_effective)
-        self.codex_enabled.Bind(wx.EVT_CHECKBOX, self._on_codex_choice)
-        outer.Add(self.codex_enabled, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
-
         # Only where Copilot CLI has saved a session or is installed (or the
         # preview is already on, so it can be turned off): elsewhere there is
         # nothing to read (#352).
@@ -2701,6 +2702,32 @@ class SettingsDialog(wx.Dialog):
         self.api_cost = wx.CheckBox(page, label="Gi&ve the cost of each API-credit reply")
         self.api_cost.SetValue(speech.api_say_cost)
         outer.Add(self.api_cost, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+        page.SetSizer(outer)
+
+    def _build_codex(self, page, speech):
+        outer = wx.BoxSizer(wx.VERTICAL)
+        self.codex_enabled = self._wrapping_check_box(page, "Include Codex chats (restart required)")
+        self._codex_choice = speech.codex_enabled
+        self._codex_changed = False
+        self._initial_codex_effective = speech.includes_codex()
+        self.codex_enabled.SetValue(self._initial_codex_effective)
+        self.codex_enabled.Bind(wx.EVT_CHECKBOX, self._on_codex_choice)
+        outer.Add(self.codex_enabled, 0, wx.ALL, 10)
+
+        self.codex_read_only = self._wrapping_check_box(
+            page, "Start new Codex chats read-onl&y")
+        self.codex_read_only.SetValue(speech.codex_read_only)
+        outer.Add(self.codex_read_only, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+        self.codex_remember_model = self._wrapping_check_box(
+            page, "Remember the &model and effort for new Codex chats on my ChatGPT subscription")
+        self.codex_remember_model.SetValue(speech.codex_remember_model)
+        outer.Add(self.codex_remember_model, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+        self.codex_install = None
+        if not platform_paths.find_codex():
+            self.codex_install = wx.StaticText(
+                page, label="Codex isn't installed on this computer. Install the Codex app or CLI, then restart.")
+            self.codex_install.Wrap(self._wrap_width)
+            outer.Add(self.codex_install, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
         page.SetSizer(outer)
 
     def _build_updates(self, page, speech):
@@ -2928,6 +2955,12 @@ class SettingsDialog(wx.Dialog):
                                        self.chrome.GetValue()
                                        if self.chrome.GetValue() != self._initial_chrome
                                        else self._chrome_choice),
+                                   codex_read_only=self.codex_read_only.GetValue(),
+                                   codex_remember_model=self.codex_remember_model.GetValue(),
+                                   codex_last_model=(self._original.codex_last_model
+                                                     if self.codex_remember_model.GetValue() else ""),
+                                   codex_last_effort=(self._original.codex_last_effort
+                                                      if self.codex_remember_model.GetValue() else ""),
                                    codex_enabled=(self.codex_enabled.GetValue() if self._codex_changed
                                        or self.codex_enabled.GetValue() != self._initial_codex_effective
                                        else self._codex_choice),

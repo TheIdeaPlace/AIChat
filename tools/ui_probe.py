@@ -1343,10 +1343,10 @@ def d_sound_gallery(frame, env):
 
 
 def d_settings_codex(frame, env):
-    """Settings' Chats tab, where Include Codex chats is."""
+    """Settings' Codex tab with Codex installed."""
     from thechatplace import platform_paths
     platform_paths.find_codex = lambda: "synthetic-native-codex"
-    return d_settings(frame, env, "chats")
+    return d_settings(frame, env, "codex")
 
 
 def d_settings_copilot(frame, env):
@@ -2516,12 +2516,15 @@ def d_usage_spending(frame, env):
     provider's figures, read synchronously so the picture has them."""
     from thechatplace.providers import usage_figures
     from thechatplace.ui.usage_spending_dialog import UsageSpendingDialog
+    from thechatplace.providers.usage_sources import plan_checks
+    from types import SimpleNamespace
+    checks = SimpleNamespace(plan_check=lambda provider: lambda: "Codex usage report updated.")
     _usage_spending_data(env)
     groups = usage_figures.gather()
 
     def show():
         dialog = UsageSpendingDialog(frame, frame._copy_usage_spending, frame._feedback,
-                                     gather=lambda: groups)
+                                     gather=lambda: groups, plan_checks=plan_checks(checks))
         dialog._loaded(dialog._request, groups)
         return frame._modal(dialog)
     return show
@@ -2987,7 +2990,7 @@ SURFACES = {
     "settings-api-credits": ("dialog", d_settings_api_credits, "Settings, API Credits tab"),
     "settings-updates": ("dialog", d_settings_updates, "Settings, Updates tab"),
     "settings-codex": ("dialog", d_settings_codex,
-                       "Settings, Chats tab, with Codex automatically included"),
+                       "Settings, Codex tab, with Codex automatically included"),
     "sounds": ("dialog", d_sounds, "Tools, Sounds"),
     "sounds-own-scheme": ("dialog", d_sounds_own_scheme, "Tools, Sounds on a scheme of your own"),
     "sound-gallery": ("dialog", d_sound_gallery, "Tools, Sounds, Browse Gallery: two schemes, one added"),

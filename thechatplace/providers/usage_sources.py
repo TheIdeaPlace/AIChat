@@ -245,6 +245,15 @@ class SavedReportSource:
         return report_figures(self.name, lines, at, self.origin)
 
 
+def plan_checks(sessions):
+    """Actions that use an enabled provider's existing connection. Keep
+    these local to its window, separate from the global saved reports."""
+    check = sessions.plan_check("codex")
+    if check is None:
+        return {}
+    return {"codex-plan": (FigureAction("codex-plan.check", "Check Code&x now"), check)}
+
+
 def _codex_lines(report, now, at=None):
     from .codex_usage import usage_lines
     # Its first line says the usage is shared across your chats: the group says whose.

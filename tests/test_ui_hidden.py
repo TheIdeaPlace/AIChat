@@ -2601,7 +2601,7 @@ def test_settings_are_in_tabs_each_setting_on_its_own(frame):
     try:
         assert [dialog.book.GetPageText(i).replace("&", "")
                 for i in range(dialog.book.GetPageCount())] == [
-            "Speech", "Reading", "Chats", "Claude", "API Credits", "Updates"]
+            "Speech", "Reading", "Chats", "Claude", "API Credits", "Updates", "Codex"]
         assert [key for key, _title in SETTINGS_PAGES] == list(dialog.pages)
         if wx.Platform == "__WXMSW__":
             # Each page has its tab's name, so it's said as Settings opens,
@@ -2613,12 +2613,13 @@ def test_settings_are_in_tabs_each_setting_on_its_own(frame):
                        dialog.engine_choice, dialog.rate_choice, dialog.notify_choice],
             "reading": [dialog.formatted, dialog.whole_in_list, dialog.marks_choice],
             "chats": [dialog.express, dialog.express_count, dialog.recent_limit,
-                      dialog.clear_recent_btn, dialog.codex_enabled, dialog.copilot_enabled,
+                      dialog.clear_recent_btn, dialog.copilot_enabled,
                       dialog.agent_auto, dialog.retention, dialog.retention_settings],
             "claude": [dialog.remote_control, dialog.wait_limit, dialog.online_hours,
                        dialog.task_list, dialog.chrome, dialog.suggestions],
             "api-credits": [dialog.api_confirm, dialog.api_cost],
             "updates": [dialog.check_updates, dialog.update_notice],
+            "codex": [dialog.codex_enabled, dialog.codex_read_only, dialog.codex_remember_model],
         }
         for key, controls in on.items():
             for control in controls:
@@ -2635,7 +2636,7 @@ def test_settings_are_in_tabs_each_setting_on_its_own(frame):
 
 def test_settings_keys_change_tab_and_land_on_it(frame):
     """Ctrl+Tab, Ctrl+Shift+Tab and Ctrl+Page Down / Up go round the tabs from
-    anywhere, as in Lists, and Ctrl+1 to Ctrl+6 straight to one; on a Mac,
+    anywhere, as in Lists, and Ctrl+1 to Ctrl+7 straight to one; on a Mac,
     Cmd+Shift+] / [ (Control+Tab is the system's). The focus lands on the
     tab's first control."""
     from thechatplace.ui.dialogs import SettingsDialog
@@ -2652,14 +2653,14 @@ def test_settings_keys_change_tab_and_land_on_it(frame):
         assert dialog.focus_asked is dialog._first_control(dialog.pages["reading"])
         _tab_key(dialog, wx.WXK_TAB, command=True, shift=True)
         _tab_key(dialog, wx.WXK_TAB, command=True, shift=True)  # wraps to the last
-        assert dialog.current_page() == "updates"
+        assert dialog.current_page() == "codex"
         _tab_key(dialog, wx.WXK_PAGEDOWN, control=False, command=True)  # Ctrl+Page Down
         assert dialog.current_page() == "speech"
         _tab_key(dialog, wx.WXK_PAGEUP, control=False, command=True)
-        assert dialog.current_page() == "updates"
+        assert dialog.current_page() == "codex"
         _tab_key(dialog, ord("4"), control=False, command=True)  # Ctrl+4
         assert dialog.current_page() == "claude"
-        _tab_key(dialog, ord("7"), control=False, command=True)  # no seventh tab: typing
+        _tab_key(dialog, ord("8"), control=False, command=True)  # no eighth tab: typing
         _tab_key(dialog, ord("2"), control=False)  # a plain digit is just typing
         assert dialog.current_page() == "claude" and len(landed) == 6
         dialog.platform = "darwin"
@@ -2832,7 +2833,7 @@ def test_settings_tab_letters_go_to_their_tab_from_any_tab(frame, monkeypatch):
         monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: dialog.focus_asked))
         for platform in ("win32", "linux"):
             for letter, key in (("r", "reading"), ("h", "chats"), ("l", "claude"),
-                                ("a", "api-credits"), ("u", "updates"), ("s", "speech")):
+                                ("a", "api-credits"), ("u", "updates"), ("x", "codex"), ("s", "speech")):
                 dialog.focus_asked = None
                 assert not _alt_pressed(dialog, letter, platform), (platform, letter)
                 assert dialog.current_page() == key, (platform, letter)
@@ -2847,7 +2848,7 @@ def test_settings_tab_letters_go_to_their_tab_from_any_tab(frame, monkeypatch):
         assert not _alt_pressed(dialog, "r")
         assert dialog.current_page() == "reading" and dialog.focus_asked is dialog.book
         dialog.show_page(0)
-        for letter in "mketkx":  # settings' letters, on Speech and elsewhere
+        for letter in "mketk":  # settings' letters, on Speech and elsewhere
             assert _alt_pressed(dialog, letter) and _alt_pressed(dialog, letter, "linux")
         assert dialog.current_page() == "speech"
         assert _alt_pressed(dialog, "r", "darwin") and dialog.current_page() == "speech"
@@ -11460,7 +11461,7 @@ def test_settings_sets_how_many_recent_folders_and_clears_them(frame, env, monke
         assert button.GetLabel() == "Cl&ear Recent Folders"
         children = list(dialog.pages["chats"].GetChildren())
         assert children.index(dialog.recent_limit) < children.index(button) < \
-            children.index(dialog.codex_enabled)
+            children.index(dialog.agent_auto)
         # Asked first: No leaves them.
         button.GetEventHandler().ProcessEvent(
             wx.CommandEvent(wx.wxEVT_BUTTON, button.GetId()))
@@ -16364,9 +16365,11 @@ def test_codex_settings_show_effective_state_and_preserve_automatic(frame, monke
         assert dialog.codex_enabled.GetValue() is (installed and choice is not False)
         assert dialog.get_settings().codex_enabled is choice
         label = " ".join(dialog.codex_enabled.GetLabelText().split())
-        assert ("Codex isn't installed on this computer" in label) is (not installed)
+        assert label == "Include Codex chats (restart required)"
+        assert (dialog.codex_install is None) is installed
         if not installed:
-            assert "install the Codex app or CLI, then restart" in label
+            assert "Install the Codex app or CLI, then restart" in " ".join(
+                dialog.codex_install.GetLabelText().split())
         dialog.codex_enabled.SetValue(not dialog.codex_enabled.GetValue())
         assert dialog.get_settings().codex_enabled is (not (installed and choice is not False))
     finally:
@@ -22452,3 +22455,32 @@ def test_unavailable_member_turn_status_still_says_where_you_are(frame, env, mon
     frame.on_turn_status()
     assert env["feedback"][-1].startswith(f"{member.name}'s own chat, in Fix 247.")
     assert "isn't available here now" in env["feedback"][-1]
+
+
+def test_codex_defaults_apply_only_to_new_chats_and_wait_for_the_catalog(frame, env):
+    from thechatplace.ui.dialogs import SettingsDialog, NewSessionDialog
+    from thechatplace.providers.codex_models import CodexModel
+    with SettingsDialog(frame, frame.speech, speech.default_options(), page="codex") as settings:
+        assert settings.current_page() == "codex"
+        settings.codex_read_only.SetValue(True)
+        settings.codex_remember_model.SetValue(True)
+        assert not frame.speech.codex_remember_model
+        frame.speech = settings.get_settings()
+    frame.speech.codex_last_model = "sample"
+    frame.speech.codex_last_effort = "high"
+    kwargs = dict(providers=("codex",), provider="codex")
+    models = (CodexModel("sample", "Sample", ("low", "high"), "low", True),)
+    with NewSessionDialog(frame, str(env["tmp"]), **kwargs) as new:
+        assert new.codex_policy()["sandbox"] == "read-only"
+        new._set_codex_models(models, "")
+        assert (new.values()[-1], new.effort()) == ("sample", "high")
+        new._set_codex_models((), "")
+        assert new.model.GetSelection() == wx.NOT_FOUND
+    with NewSessionDialog(frame, str(env["tmp"]), continue_from="Copy", **kwargs) as copy:
+        copy._set_codex_models(models, "")
+        assert copy.codex_policy()["sandbox"] == "read-only"
+        assert (copy.values()[-1], copy.effort()) == ("", "")
+    with SettingsDialog(frame, frame.speech, speech.default_options()) as settings:
+        settings.codex_remember_model.SetValue(False)
+        assert not settings.get_settings().codex_last_model
+        assert not settings.get_settings().codex_last_effort

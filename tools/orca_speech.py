@@ -222,7 +222,7 @@ STEPS = [
     # reach only the tab showing (test_a_hidden_tabs_letter_changes_nothing).
     Step("settings, another tab's access key does nothing", ["alt+k"], expect=[],
          refuse=["task list", "Claude"]),
-    # Settings is in tabs. Ctrl+Tab (or Ctrl+Page Down, or Ctrl+1 to Ctrl+6)
+    # Settings is in tabs. Ctrl+Tab (or Ctrl+Page Down, or Ctrl+1 to Ctrl+7)
     # from a setting goes into the next tab's page, to its first setting, as a
     # Windows property sheet's does: NVDA says "Reading property page" and the
     # setting, with no other setting, and not the old tab, said first (#939).
@@ -268,6 +268,11 @@ STEPS = [
          expect=["Claude", "Turn on Remote Control"],
          expect_nvda=["Claude property page", "Turn on Remote Control"],
          refuse=["Hours a Remote Control", "Show Express"]),
+    Step("settings, Codex tab", ["ctrl+7"],
+         expect=["Codex", "Include Codex chats"],
+         expect_nvda=["Codex property page", "Include Codex chats"]),
+    Step("settings, Codex file access", ["Tab"], expect=["Start new Codex chats"]),
+    Step("settings, Codex model", ["Tab"], expect=["Remember the model and effort"]),
     Step("settings, Updates tab", ["ctrl+6"],
          expect=["Updates", "Check for updates when The Chat Place starts"],
          expect_nvda=["Updates property page", "Check for updates when The Chat Place starts"],

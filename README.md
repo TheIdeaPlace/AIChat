@@ -1087,7 +1087,7 @@ Copilot chats don't have these yet.
 
 **Codex chats appear automatically** when a native Codex CLI is installed and signed in to
 ChatGPT. That includes the copy bundled with the ChatGPT app on Mac, the Codex app's copy on
-Windows, and the copy Codex's own installer keeps in your `.codex` folder. Settings offers
+Windows, and the copy Codex's own installer keeps in your `.codex` folder. Settings, Codex offers
 **Include Codex chats (restart required)** to turn them off or on explicitly; your choice
 is kept. Without Codex installed, no Codex process starts, and Settings says to install
 the Codex app or CLI, then restart. As for any session, press Enter on a Codex chat to load its history; messages,
@@ -1097,7 +1097,10 @@ them on **Codex's default** to use your Codex settings; a chat on Codex's defaul
 that is at each turn, so it moves with it if it changes. Effort choices follow the selected
 model; choices load in the background and are rechecked before the chat starts. If loading fails,
 Codex's defaults remain available. For which model suits which task, see
-[Choosing a model in Codex](https://github.com/TheIdeaPlace/AIChat/blob/main/docs/codex-model-guide.md). New Codex chats default to editing files in their selected folder with on-request approvals.
+[Choosing a model in Codex](https://github.com/TheIdeaPlace/AIChat/blob/main/docs/codex-model-guide.md). New Codex chats initially allow editing files in their selected folder with on-request approvals.
+Settings, Codex (Ctrl+7) lets you start them read-only instead. It can also remember the model and
+effort chosen in New Session for your next Codex chat on your ChatGPT subscription. Neither
+setting changes Continue Here or existing chats.
 Choose read-only in New Session, or change an idle chat started here with Change
 Permission Mode (Ctrl+Shift+O; Chat, Chat Settings). Existing chats retain their saved permissions.
 Continue Here copies a local Codex chat into a new chat started here. These chats
@@ -1791,6 +1794,10 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
 
 ### Usage, Turn Status and Properties
 
+In Tools, Usage and Spending (Ctrl+Shift+4), **Check Codex now** (Alt+X) reads your ChatGPT
+limits without opening a chat or sending a message. It is available when Codex is enabled.
+
+
 - **Usage and Context** (Ctrl+Shift+U, Tools menu) opens a list to read with the arrow keys: first
   how full the loaded session's context is ("Quiet one: Context 62% full: 124,000 of 200,000
   tokens"), then each of your plan's usage limits on a line of its own. When something isn't known
@@ -2394,18 +2401,20 @@ On a Mac, Ctrl is the Command key, the menus are in the menu bar (VO+M) rather t
 Settings is in the app menu.
 On Linux, Alt opens the menu bar as on Windows, and so does F10, as in other GTK programs.
 
-**Settings** (Ctrl+Comma) is in six tabs: **Speech** (announcements, the speech engine and
+**Settings** (Ctrl+Comma) is in seven tabs: **Speech** (announcements, the speech engine and
 rate, and notifications), **Reading** (full messages as a formatted page, whole messages in the
-list, and how Changed Files marks lines), **Chats** (Express, New Session's recent folders, which
-providers' chats are listed, agent conversations' hand-offs, and history retention), **Claude**
+list, and how Changed Files marks lines), **Chats** (Express, New Session's recent folders, whether
+Copilot chats are listed, agent conversations' hand-offs, and history retention), **Claude**
 (Remote Control and its hours, the chats kept open for Claude's checks, the task list, Claude
 in Chrome and prompt suggestions), **API Credits** (what's said for each send, the question
-before a chat's first one, and each reply's cost) and **Updates**. It opens on Speech, on
+before a chat's first one, and each reply's cost), **Updates** and **Codex**.
+Codex lets you include Codex chats, start new ones read-only and remember your last subscription
+model and effort. It opens on Speech, on
 Announcements. Ctrl+Tab and Ctrl+Shift+Tab, or Ctrl+Page Down and Ctrl+Page Up, go to the next
-or previous tab, and Ctrl+1 to Ctrl+6 straight to one. From a setting, each takes you to the new
+or previous tab, and Ctrl+1 to Ctrl+7 straight to one. From a setting, each takes you to the new
 tab's first setting, as in a Windows property sheet. On Windows, from the tab itself, you stay on
 the tab, and Tab goes on into it. On Windows and Linux each tab has an Alt letter as well (Alt+S
-Speech, Alt+R Reading, Alt+H Chats, Alt+L Claude, Alt+A API Credits, Alt+U Updates), which works
+Speech, Alt+R Reading, Alt+H Chats, Alt+L Claude, Alt+A API Credits, Alt+U Updates, Alt+X Codex), which works
 from any tab as Ctrl+Tab does. A setting's Alt letter works on its own tab, so go to
 the tab first; the same letter can be another setting's on another tab, and one for a setting on
 another tab does nothing. On a Mac, Cmd+Shift+] and Cmd+Shift+[ (or Cmd+Page Down and Cmd+Page Up)

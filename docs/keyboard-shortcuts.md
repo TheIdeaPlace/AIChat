@@ -127,7 +127,7 @@ This guide uses Windows key names. On a Mac, use Command (Cmd) for Ctrl, Option 
 | Alt+Enter | Properties: what can be known about the selected session (or, in the messages, the selected message, and in Express, the chat you're on), one line each; Ctrl+C copies a line. Option+Return on a Mac |
 | F1 | This list of shortcuts |
 | Alt+H, G | The user guide, read by heading |
-| Ctrl+Comma | Settings, in six tabs: Speech, Reading, Chats, Claude, API Credits and Updates. Ctrl+Page Down and Ctrl+Page Up change the tab (also Cmd+Shift+] and Cmd+Shift+[ on a Mac) |
+| Ctrl+Comma | Settings, in seven tabs: Speech, Reading, Chats, Claude, API Credits, Updates and Codex. Ctrl+Page Down and Ctrl+Page Up change the tab (also Cmd+Shift+] and Cmd+Shift+[ on a Mac) |
 | Ctrl+Shift+R | Repeat the last announcement |
 | Ctrl+Shift+X | Mute All Sounds: silence every sound at once, or bring them back (Tools, Sounds chooses them) |
 | Alt+F4 | Quit |

@@ -43,7 +43,7 @@ OpenAI products; GitHub Copilot is a product of GitHub, a Microsoft company.</p>
   new as Ubuntu 24.04, Debian 13 or Fedora 40, with Orca for speech.</li>
 <li>For Codex chats: a native Codex CLI and either a ChatGPT sign-in or an OpenAI API key
   for chats on API credits. Codex chats are listed once Codex is
-  found; Settings, Include Codex chats turns them off or on. Claude Code is not required.</li>
+  found; Settings, Codex, Include Codex chats turns them off or on. Claude Code is not required.</li>
 <li>For GitHub Copilot CLI chats (a preview): the native GitHub Copilot CLI, signed in with
   <code>copilot login</code> to a GitHub account that has Copilot, and <strong>Include GitHub Copilot CLI chats</strong>
   turned on in Settings. On Windows, install it with <code>winget install GitHub.Copilot</code>; on a Mac,
@@ -614,8 +614,9 @@ stays about the loaded chat.</p>
   isn't kept, and doesn't appear in the session list.</li>
 <li><strong>Claude API credits</strong> and <strong>OpenAI API credits:</strong> what The Chat Place has recorded spending
   today, in the last 7 days and since the total was reset, and what's left of your limit.</li>
-<li><strong>Codex plan</strong> and <strong>GitHub Copilot:</strong> the figures from the last time Usage and Context read them
-  in a Codex or Copilot chat, with how long ago that was. A Codex limit read longer ago than it
+<li><strong>Check Codex now</strong> (Alt+X) reads your ChatGPT limits without sending a message or opening
+  a chat. It's available when Codex is enabled. If the check fails, earlier figures stay listed.</li>
+<li><strong>Codex plan</strong> and <strong>GitHub Copilot:</strong> the latest figures read, with how long ago that was. A Codex limit read longer ago than it
   lasts, such as a 5-hour limit read yesterday, gives the figure as it was then and says it may
   have changed since.</li>
 <li><strong>Set Starting Balance</strong> (Alt+B) is for promotional or bought API credit. Choose the provider,
@@ -1853,7 +1854,7 @@ whether the chat was started here:</p>
 <p>Codex chats are listed once The Chat Place finds a native Codex CLI: the Codex app's copy on
 Windows, the copy bundled with the ChatGPT app on a Mac, or the copy Codex's own installer keeps
 in your <code>.codex</code> folder. Existing chats are listed even when Codex isn't signed in; starting
-chats, sending and usage need the sign-in for subscription chats. API-credit chats use their separate OpenAI key. Settings offers
+chats, sending and usage need the sign-in for subscription chats. API-credit chats use their separate OpenAI key. Settings, Codex offers
 <strong>Include Codex chats (restart required)</strong> to turn them off or on, and your choice is kept. If
 Codex isn't found, that option says to install the Codex app or CLI, then restart. Turning the
 option off and restarting hides Codex chats without deleting anything.</p>
@@ -3449,17 +3450,17 @@ the announcement is enough and no notification is shown.</p>
 Each setting applies to every chat, unless it says otherwise below. <strong>OK</strong> saves them and you
 hear "Settings saved."; they count straight away unless it says otherwise. <strong>Cancel</strong> or Escape
 leaves everything as it was, except Clear Recent Folders.</p>
-<p>Settings is in six tabs: Speech, Reading, Chats, Claude, API Credits and Updates. It opens on
+<p>Settings is in seven tabs: Speech, Reading, Chats, Claude, API Credits, Updates and Codex. It opens on
 the Speech tab, on Announcements.</p>
 <ul>
 <li><strong>Ctrl+Tab</strong> and <strong>Ctrl+Shift+Tab</strong> go to the next or previous tab from anywhere in Settings,
-  and so do <strong>Ctrl+Page Down</strong> and <strong>Ctrl+Page Up</strong>. <strong>Ctrl+1</strong> to <strong>Ctrl+6</strong> go straight to one.</li>
+  and so do <strong>Ctrl+Page Down</strong> and <strong>Ctrl+Page Up</strong>. <strong>Ctrl+1</strong> to <strong>Ctrl+7</strong> go straight to one.</li>
 <li>From a setting, each takes you to the new tab's first setting, as in a Windows property sheet.
   On Windows, from the tab itself, you stay on the tab, and Tab goes on into it.</li>
 <li>On a Mac, <strong>Command+Shift+]</strong> and <strong>Command+Shift+[</strong> (or Command+Page Down and Command+Page
   Up) change tab and leave you on its first setting.</li>
 <li>On Windows and Linux, each tab has an Alt key too: <strong>Alt+S</strong> Speech, <strong>Alt+R</strong> Reading,
-  <strong>Alt+H</strong> Chats, <strong>Alt+L</strong> Claude, <strong>Alt+A</strong> API Credits and <strong>Alt+U</strong> Updates. It works from
+  <strong>Alt+H</strong> Chats, <strong>Alt+L</strong> Claude, <strong>Alt+A</strong> API Credits, <strong>Alt+U</strong> Updates and <strong>Alt+X</strong> Codex. It works from
   any tab, as Ctrl+Tab does.</li>
 <li>The Alt key after a setting moves straight to it, on its own tab: go to the tab first. A
   letter can belong to one setting on one tab and another setting on another, and only the tab
@@ -3514,8 +3515,6 @@ the Speech tab, on Announcements.</p>
 <li><strong>Clear Recent Folders</strong> (Alt+E) asks first, with No as the default, and then clears the list
   at once: Cancel in Settings doesn't bring it back. A folder comes back when a chat works in it
   again.</li>
-<li><strong>Include Codex chats (restart required)</strong> (Alt+X): on once Codex is found. Restart The Chat
-  Place for a change to count; you hear that when you press OK.</li>
 <li><strong>Include GitHub Copilot CLI chats (preview; restart required)</strong> (Alt+I): shown only once
   Copilot CLI is installed or has saved a session on your computer. Off at first. Restart for a
   change to count.</li>
@@ -3562,6 +3561,18 @@ the Speech tab, on Announcements.</p>
   checks only when you choose Help, Check for Updates (see "Updates").</li>
 <li><strong>Tell me when an update has been installed, with a link to what's new</strong> (Alt+T). On at first.</li>
 </ul>
+<h3>Settings: Codex tab</h3>
+<ul>
+<li><strong>Include Codex chats (restart required)</strong> is on when Codex is found. Restart The Chat Place
+  after changing this setting. Turning it off keeps the chats and your choices.</li>
+<li><strong>Start new Codex chats read-only</strong> (Alt+Y) starts New Session on Read-only. Off at first,
+  so Codex can edit files in the folder you choose. You can change the choice in New Session.</li>
+<li><strong>Remember the model and effort for new Codex chats on my ChatGPT subscription</strong> (Alt+M)
+  starts New Session with your last choices there. Off at first. Turn it off to forget them.
+  Choosing Codex's default follows Codex when its default changes. If a model is no longer
+  listed, choose another before starting. Chats on API credits keep their own model choices.</li>
+</ul>
+<p>These defaults leave existing chats and Continue Here alone.</p>
 <h2 id="usage-and-context">Usage and context</h2>
 <p><strong>Ctrl+Shift+U</strong> (Tools, Usage and Context) opens a list to read with the arrow keys. Ctrl+C
 copies the selected line, Copy All (Alt+A) copies every line, and Escape closes the list. The
@@ -4056,7 +4067,7 @@ was sent. Remove that key from the environment or settings that set it, then try
 <h3>Codex</h3>
 <p><strong>Codex chats don't appear.</strong> They're listed once The Chat Place finds a native Codex CLI: the
 Codex app's copy, the copy in the ChatGPT app on a Mac, or a Codex CLI you installed. In
-Settings (Ctrl+Comma), check <strong>Include Codex chats (restart required)</strong> (Alt+X, on its Chats tab), save and
+Settings (Ctrl+Comma), check <strong>Include Codex chats (restart required)</strong> (on its Codex tab, Alt+X), save and
 restart. If Codex isn't found, that option says to install the Codex app or CLI, then restart.
 Existing chats are listed even when Codex isn't signed in; only starting chats, sending and
 usage need the sign-in for subscription chats. API-credit chats use their separate OpenAI key.</p>

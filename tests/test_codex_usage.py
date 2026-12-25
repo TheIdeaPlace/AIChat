@@ -115,3 +115,45 @@ def test_warning_read_refuses_other_auth_before_quota_request():
             return {'account': {'type': 'apiKey'}, 'requiresOpenaiAuth': True}
     with pytest.raises(CodexRpcError, match='ChatGPT'):
         read_warnings(Connection())
+
+
+def test_plan_check_uses_only_subscription_account_without_any_chat(tmp_path, monkeypatch):
+    from thechatplace import platform_paths
+    from thechatplace.providers.codex import CodexProvider
+    from thechatplace.providers import usage_sources, usage_figures
+    from thechatplace.session_controller import SessionController
+    monkeypatch.setattr(platform_paths, "app_data_dir", lambda: tmp_path)
+
+    class Account:
+        kind = "chatgpt"
+        report = {"rateLimits": bucket(42)}
+        calls = []
+
+        def request(self, method, params):
+            self.calls.append((method, params))
+            if method == "account/read":
+                return {"account": {"type": self.kind}, "requiresOpenaiAuth": True}
+            assert method == "account/rateLimits/read"
+            return self.report
+
+    account = Account()
+    sessions = SessionController([CodexProvider(account)])
+    assert not usage_sources.plan_checks(SessionController([]))
+    action, check = usage_sources.plan_checks(sessions)["codex-plan"]
+    assert not action.uses_plan_limit
+    assert "updated" in check()
+    assert account.calls == [("account/read", {"refreshToken": True}), ("account/rateLimits/read", {})]
+    saved = usage_figures.load_report("codex")
+    assert saved[1]["rateLimits"] == bucket(42)
+    account.kind = "apiKey"
+    assert "Couldn't" in check()
+    assert len(account.calls) == 3
+    assert usage_figures.load_report("codex") == saved
+    account.kind = "chatgpt"
+    account.report = {"rateLimitsByLimitId": {"bad": "invalid"}}
+    assert "Couldn't" in check()
+    assert usage_figures.load_report("codex") == saved
+    account.report = {"rateLimits": bucket(20)}
+    monkeypatch.setattr(usage_figures, "save_report", lambda *args: False)
+    assert "couldn't be saved" in check()
+    assert usage_figures.load_report("codex") == saved

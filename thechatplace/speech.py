@@ -285,6 +285,10 @@ class SpeechSettings:
     mcp_off_for_new_chats: List[str] = field(default_factory=list)
     #: None follows native CLI discovery; booleans preserve the user choice (#277).
     codex_enabled: Optional[bool] = None
+    codex_read_only: bool = False
+    codex_remember_model: bool = False
+    codex_last_model: str = ""
+    codex_last_effort: str = ""
     #: Local GitHub Copilot CLI history (read-only), opt-in (#352).
     copilot_enabled: bool = False
     new_session_provider: str = "claude"
@@ -399,6 +403,13 @@ class SpeechSettings:
         settings.prompt_suggestions = raw.get("prompt_suggestions") is True
         choice = raw.get("codex_enabled")
         settings.codex_enabled = choice if type(choice) is bool else None
+        settings.codex_read_only = raw.get("codex_read_only") is True
+        settings.codex_remember_model = raw.get("codex_remember_model") is True
+        if settings.codex_remember_model:
+            for name in ("codex_last_model", "codex_last_effort"):
+                value = raw.get(name)
+                if isinstance(value, str) and value.isprintable() and len(value) <= 256:
+                    setattr(settings, name, value)
         settings.copilot_enabled = raw.get("copilot_enabled") is True
         settings.new_session_provider = (raw.get("new_session_provider")
                                          if raw.get("new_session_provider") in ("codex", "copilot")
