@@ -884,9 +884,11 @@ of that, and is gone. The rule now depends on who moves the focus:
   followed that one step. Slow or quick tools, side scrolling, the buttons and Details, and the app's own
   accessible answers made no difference. A "Reading..." row was read, and then the tool twice; landing on the
   second row, once. Windows' own list box, filled the same way, once: not explained. With the focus elsewhere
-  until the rows were in, once. So the dialog opens with the focus in Details, whose text begins
-  "Reading this chat's connected tools...", and the focus comes to the list after its rows
-  (`focus_when_ready`). If you go to the list yourself while it's empty, JAWS may still read it three times.
+  until the rows were in, once. So the dialog opens with the focus on Close, as in the probe, and it comes to
+  the list after its rows (`focus_when_ready`). The Chat Place says "Reading this chat's connected tools..."
+  itself if they take longer than `SAY_LOADING_MS`. Waiting in Details instead, with that as its text, was
+  tried (bld05): with quick tools, Orca read Details late, when its text was the first tool's, and then the
+  tool in the list. If you go to the list yourself while it's empty, JAWS may still read it three times.
 - **A screen reader held up for longer than that** (0.6.9). NVDA had been told of the empty row, asked its
   state, and then did nothing for 5 to 7 seconds; by the time it read the row, the chat's first message was
   there, and it read that and then yours (9 of 35 in bld04; every time on CI with NVDA stopped for 3 seconds

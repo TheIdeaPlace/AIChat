@@ -7819,6 +7819,8 @@ class ConnectedToolsDialog(wx.Dialog):
     """
 
     LOADING = "Reading this chat's connected tools..."
+    #: Tools slower than this after the dialog opens have ``LOADING`` said.
+    SAY_LOADING_MS = 800
 
     def __init__(self, parent, title: str, host, feedback=None):
         super().__init__(parent, title=f"Connected Tools: {title}",
@@ -7829,6 +7831,7 @@ class ConnectedToolsDialog(wx.Dialog):
         self._feedback = feedback or (lambda text: None)
         self.rows = []
         self.loaded = False
+        self._said_loading = False
         self.load_error = ""
         self._line = ""  # the row saying there are none, while there is one
         #: No tools of the user's own, only perhaps The Chat Place's session
@@ -7880,13 +7883,14 @@ class ConnectedToolsDialog(wx.Dialog):
         self.Bind(wx.EVT_CHAR_HOOK, self._on_key)
         self.reload()
         if not self.loaded:
-            # The focus waits in Details, which says the tools are being read,
-            # and comes to the list after them. JAWS read the first tool three
-            # times when it came to a list you were already in (#861, 0.6.9's
-            # bld04). Disabled meanwhile, or Windows gives the list the focus
-            # as the dialog opens.
+            # The focus waits on Close and comes to the list after its rows.
+            # JAWS read the first tool three times when it came to a list you
+            # were already in (#861, 0.6.9's bld04). Not in Details, whose text
+            # is the tool's by the time a screen reader reads it. The list is
+            # disabled meanwhile, or Windows gives it the focus as the dialog
+            # opens.
             self.list.Disable()
-            self.details.SetFocus()
+            self.close_btn.SetFocus()
         wx.CallAfter(self._focus_list)
 
     # -- what it shows ----------------------------------------------------------
@@ -7902,16 +7906,12 @@ class ConnectedToolsDialog(wx.Dialog):
         """As the dialog opens: into the list, once its rows are in."""
         if not self._alive():
             return
-        if not self.loaded and not self.details.HasFocus():
-            self.details.SetFocus()
+        if not self.loaded:
+            if not self.close_btn.HasFocus():
+                self.close_btn.SetFocus()
+            wx.CallLater(self.SAY_LOADING_MS, self._say_loading)
         self.list.Enable()
         self.tools.focus_when_ready()
-
-    def _show_details(self, text: str):
-        """Only a change is written: you may be reading it."""
-        if self.details.GetValue() != text:
-            self.details.ChangeValue(text)
-        self.details.SetInsertionPoint(0)
 
     def _listed(self):
         """A read's rows (or its line) are in the list: the focus after them,
@@ -7922,9 +7922,10 @@ class ConnectedToolsDialog(wx.Dialog):
         self._show_selected()
 
     def _say_loading(self):
-        """The tools are still being read, and your screen reader didn't read
-        that in the list."""
-        if self._alive() and not self.loaded and self.tools.has_focus():
+        """The tools are still being read, and nothing on the screen has said
+        so to a screen reader: The Chat Place says it, once."""
+        if self._alive() and not self.loaded and not self._said_loading and self.IsActive():
+            self._said_loading = True
             self._feedback(self.LOADING)
 
     def _selected(self):
@@ -7948,11 +7949,10 @@ class ConnectedToolsDialog(wx.Dialog):
                 # The row's own text first, as for a tool's row.
                 text = "\n\n".join((self._line,
                                     empty_help(self._provider()), self.host.note()))
-            elif not self.loaded:
-                text = self._reading_text()
             else:
                 text = self.load_error or self.host.note()
-            self._show_details(text)
+            self.details.ChangeValue(text)
+            self.details.SetInsertionPoint(0)
             return
         lines = [server.text()]
         if server.status == "failed" and server.error and not server.off_for_chat:
@@ -7971,10 +7971,8 @@ class ConnectedToolsDialog(wx.Dialog):
         if server.tools and not server.off_for_chat:
             lines += ["", "Tools:"] + [f"  {name}" for name in server.tools]
         lines += ["", self.host.note()]
-        self._show_details("\n".join(lines))
-
-    def _reading_text(self) -> str:
-        return f"{self.LOADING}\n\n{self.host.note()}"
+        self.details.ChangeValue("\n".join(lines))
+        self.details.SetInsertionPoint(0)
 
     def _provider(self) -> str:
         return getattr(self.host, 'provider_name', 'Claude')
@@ -8066,9 +8064,9 @@ class ConnectedToolsDialog(wx.Dialog):
             self._tell(self.busy, back_to=self.refresh_btn)
             return
         self.busy = "Still reading the connected tools. Try again in a moment."
-        self.loaded = False
+        self.loaded = self._said_loading = False
         self.tools.set_busy(self.LOADING)
-        self._show_details(self._reading_text())
+        self.details.ChangeValue(self.host.note())
 
         def done(rows, error):
             if not self._alive():

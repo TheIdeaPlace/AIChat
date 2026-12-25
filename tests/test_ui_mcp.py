@@ -560,25 +560,24 @@ def test_while_its_read_the_list_has_no_row_to_land_on(frame):
         dialog.Destroy()
 
 
-def _opened(frame, host):
+def _opened(frame, host, feedback=None):
     from thechatplace.ui.dialogs import ConnectedToolsDialog
-    dialog = ConnectedToolsDialog(frame, "Chat", host)
+    dialog = ConnectedToolsDialog(frame, "Chat", host, feedback)
     dialog.Show()
     dialog.Raise()
     pump(lambda: False, timeout=0.3)
     return dialog
 
 
-def test_the_focus_waits_in_details_and_comes_to_the_list_after_its_tools(frame):
+def test_the_focus_waits_on_close_and_comes_to_the_list_after_its_tools(frame):
     """JAWS read the first tool three times when it came to a list you were
-    already in (#861): the focus comes after it, from Details, which says the
-    tools are being read."""
+    already in (#861): the focus comes after it. From Close, whose name is
+    the same however late a screen reader reads it: Orca read Details once
+    its text was already the first tool's."""
     host, asked = _slow_host()
     dialog = _opened(frame, host)
     try:
-        assert dialog.details.GetValue().startswith(dialog.LOADING)
-        assert "A note." in dialog.details.GetValue()
-        if not dialog.details.HasFocus():
+        if not dialog.close_btn.HasFocus():
             pytest.skip("the window couldn't take the focus here")
         assert dialog.list.IsEnabled()  # you can go there yourself meanwhile
         came = []
@@ -592,17 +591,36 @@ def test_the_focus_waits_in_details_and_comes_to_the_list_after_its_tools(frame)
         dialog.Destroy()
 
 
+def test_slow_tools_are_said_to_be_read_once_and_quick_ones_arent(frame, monkeypatch):
+    from thechatplace.ui.dialogs import ConnectedToolsDialog
+    monkeypatch.setattr(ConnectedToolsDialog, "IsActive", lambda self: True)
+    for slow in (True, False):
+        host, asked = _slow_host()
+        said = []
+        dialog = _opened(frame, host, said.append)
+        try:
+            if slow:
+                assert not said
+                assert pump(lambda: said)
+                dialog._say_loading()  # as when you go into the empty list
+            asked[0]([McpServer("notes", "connected")], "")
+            pump(lambda: False, timeout=0.8)
+            assert said == ([dialog.LOADING] if slow else [])
+        finally:
+            dialog.Destroy()
+
+
 def test_the_tools_dont_take_the_focus_once_youve_moved(frame):
     host, asked = _slow_host()
     dialog = _opened(frame, host)
     try:
-        dialog.close_btn.SetFocus()
+        dialog.details.SetFocus()
         pump(lambda: False, timeout=0.1)
-        if not dialog.close_btn.HasFocus():
+        if not dialog.details.HasFocus():
             pytest.skip("the window couldn't take the focus here")
         asked[0]([McpServer("notes", "connected")], "")
         pump(lambda: False, timeout=0.3)
-        assert dialog.loaded and dialog.close_btn.HasFocus()
+        assert dialog.loaded and dialog.details.HasFocus()
         assert dialog._selected().name == "notes"
     finally:
         dialog.Destroy()
@@ -612,7 +630,7 @@ def test_tools_that_cant_be_read_have_the_focus_come_to_the_line_saying_so(frame
     host, asked = _slow_host()
     dialog = _opened(frame, host)
     try:
-        if not dialog.details.HasFocus():
+        if not dialog.close_btn.HasFocus():
             pytest.skip("the window couldn't take the focus here")
         asked[0]([], "Claude Code didn't answer.")
         assert pump(lambda: dialog.list.HasFocus())
