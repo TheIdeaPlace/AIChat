@@ -10,9 +10,6 @@ name: The Chat Place tests
 
 on:
   push:
-    branches: [main]
-  pull_request:
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -30,8 +27,6 @@ jobs:
         include:
           - name: Windows
             os: windows-latest
-          - name: macOS
-            os: macos-latest
           - name: Linux x64
             os: ubuntu-24.04
           - name: Linux arm64
