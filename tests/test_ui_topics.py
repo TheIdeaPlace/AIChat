@@ -344,6 +344,15 @@ def test_a_landing_isnt_kept_for_another_chat(frame, env):
     assert frame._topic_landing is None
 
 
+def test_a_topic_with_no_messages_isnt_exported(frame, env, monkeypatch):
+    chat(frame, env)
+    new_topic(frame)
+    monkeypatch.setattr(wx.FileDialog, "ShowModal", lambda self: pytest.fail("nothing to save"))
+    frame.chat_list.SetSelection(frame.chat_list.GetCount() - 1)
+    frame.on_export_topic()
+    assert env["feedback"][-1] == "This topic has no messages to export."
+
+
 def test_exporting_counts_messages_not_dividers(frame, env, monkeypatch, tmp_path):
     folder = chat(frame, env)
     second_topic(frame, env, folder)

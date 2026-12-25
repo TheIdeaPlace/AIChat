@@ -2603,7 +2603,8 @@ Codex and Copilot chats don't have them yet.
 - Each topic starts with a row of its own in the messages, such as "Topic 3: New mail sound.
   Started November 27." It's named from your first message in it. **Rename Topic** gives the one
   you're in another name.
-- **Next Topic** (F8) and **Previous Topic** (Shift+F8) move by topic. **Go to Topic** lists them,
+- **Next Topic** (F8) and **Previous Topic** (Shift+F8) move by topic. From a message, Shift+F8 goes
+  to the start of its topic first, then to the topic before. **Go to Topic** lists them,
   on the one you're in, and Enter goes to the one you choose.
 - A message always goes to the current topic, wherever you are in the messages. The messages'
   description says which that is, such as "topic 3". You can't add to an earlier topic, but

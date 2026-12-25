@@ -216,6 +216,9 @@ class TopicChats:
         index = self._topic_here(rows)
         native_id = rows[index][1].topic
         messages = [m for m in self._visible_messages() if m.topic == native_id]
+        if all(m.kind == TOPIC for m in messages):  # only its own row
+            self._feedback("This topic has no messages to export.")
+            return
         self.on_export((f"{self._open.title}, topic {index + 1}", messages))
 
     def on_rename_topic(self):
