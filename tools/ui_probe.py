@@ -822,7 +822,7 @@ def s_main_kept(frame, env):
     _open(frame, info.title)
 
 
-def s_main_codex(frame, env, *, file_changes=False):
+def s_main_codex(frame, env, *, file_changes=False, open_chat=True):
     """Synthetic prototype only; no installed CLI/account or UI opt-in."""
     import dataclasses
     from thechatplace.providers.claude import ClaudeConversations
@@ -869,10 +869,12 @@ def s_main_codex(frame, env, *, file_changes=False):
     frame._list_timer.Stop()  # keep the injected fixture, never enable live discovery
     frame.sessions = SessionController([ClaudeConversations(), CodexProvider(Connection())])
     _keep_agent_conversations(frame)
-    snapshot = dataclasses.replace(frame._snapshot,
-                                   sessions=[*frame._snapshot.sessions, session_from_thread(thread, False)])
+    info = session_from_thread(thread, False)
+    snapshot = dataclasses.replace(frame._snapshot, sessions=[*frame._snapshot.sessions, info])
     frame._apply_snapshot(snapshot, [], {}, False)
-    _open(frame, "Codex history preview")
+    if open_chat:
+        _open(frame, "Codex history preview")
+    return info
 
 
 def s_main_codex_filter(frame, env):
@@ -892,8 +894,8 @@ def s_main_codex_owned(frame, env):
     from thechatplace.sessions import WORKING
     import fake_env
 
-    s_main_codex(frame, env)
-    info = frame._open
+    # Opening the preview and then the owned chat announces the same load twice.
+    info = s_main_codex(frame, env, open_chat=False)
     record = OwnSession(info.cli_session_id, info.title, info.cwd, provider="codex")
     frame.store.add(record)
     state = CodexChatState(info.cli_session_id, WORKING, "turn", "inProgress",

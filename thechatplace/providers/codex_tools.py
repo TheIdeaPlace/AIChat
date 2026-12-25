@@ -68,7 +68,8 @@ class CodexTool:
             state = 'off for this chat' if self.off_for_chat else self.status
             return f'{self.label}: {state}, Codex app'
         if self.read_only:
-            return f'{self.name}: {self.status}, configured Codex MCP server'
+            status = "" if self.status == "configured" else f"{self.status}, "
+            return f'{self.name}: {status}configured Codex MCP server'
         if self.missing:
             return (f"{self.name}: no longer in Codex's configuration, so this chat can't send. "
                     'Make a copy without it, or add it back to config.toml.')

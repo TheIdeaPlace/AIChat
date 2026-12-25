@@ -95,6 +95,9 @@ reasons for GitHub and everything were checked the same way with Codex 0.163.
 4. Tools, Connected Tools: select a configured HTTP server that's off and press
    Sign In. The question is titled "Sign In to" and the tool's name, and opens on
    the Address box, whose one line is "Opens" with the host, then the whole address.
+   NVDA reads that line. JAWS can say "Contains text" on entering the box. Check the
+   address with Home, then Insert+Up Arrow before opening it. Tab moves to Message
+   and Shift+Tab returns to Address. Ctrl+A and Ctrl+C copy the entire line.
    Decline or Escape leaves the tool off, creates no chat, says "Sign-in page was not
    opened." and puts you back on Sign In. If you finish sign-in, hear the result;
    Reconnect an enabled tool to use it. Repeat from an externally started Codex chat:

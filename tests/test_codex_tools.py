@@ -53,8 +53,8 @@ def test_a_chat_started_elsewhere_lists_the_config_and_never_asks_for_status():
     rows = inventory(connection, INFO, read_only=True)
     assert connection.calls == ["config/read"]
     assert [r.name for r in rows] == ["notes", "search"]
-    assert [r.text() for r in rows] == ["notes: configured, configured Codex MCP server",
-                                        "search: configured, configured Codex MCP server"]
+    assert [r.text() for r in rows] == ["notes: configured Codex MCP server",
+                                        "search: configured Codex MCP server"]
     # Not "off for this chat", which reads as something to turn on.
     assert not any(r.off_for_chat for r in rows)
     assert tools_summary(rows) == "2 connected tools"

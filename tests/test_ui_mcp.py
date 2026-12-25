@@ -388,6 +388,7 @@ def test_an_empty_codex_list_says_why_and_how_to_add_one(frame, env, monkeypatch
     said = []
     dialog = ConnectedToolsDialog(frame, "Chat", host, feedback=said.append)
     try:
+        assert dialog.toggle_btn.GetLabelText() == "Change Tool"
         line = dialog.list.GetString(0)
         assert dialog.list.GetCount() == 1 and dialog.list.GetSelection() == 0
         assert line.startswith("Codex has no connected tools set up yet. The last Claude chat "
@@ -677,7 +678,7 @@ def test_a_codex_chat_from_elsewhere_reads_as_read_only(frame, env):
                                              read_only=True)], "")
     dialog = ConnectedToolsDialog(frame, "Chat", host)
     try:
-        assert dialog.list.GetString(0) == "notes: configured, configured Codex MCP server"
+        assert dialog.list.GetString(0) == "notes: configured Codex MCP server"
         details = dialog.details.GetValue()
         assert "can't be changed here" in details and "off for this chat" not in details
         # No button that can only say "can't" once pressed (#729's acceptance test).

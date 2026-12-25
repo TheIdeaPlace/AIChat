@@ -1125,11 +1125,9 @@ not mark that defect fixed.
 of the 668 by 211 list: The Chat Place session tools, then, selected, "Codex has no connected
 tools set up yet. The last Claude chat you checked has 4 connected tools. Details (Alt+D) says
 how to add one." That row is wider than the list, which cuts it off after "says how to" at
-100% (inside "add" at 175%), with a horizontal scroll bar below. The buttons are as in
-codex-tools, every label whole. Details starts with the row's whole text, on two lines, then a
-blank line, four lines on where Codex's tools come from and what to do after adding one, a blank line
-and the note. The note's last line ("you.") is cut through by the box's bottom edge at 100%, and so is the
-line of it ending "...it's declined for you." at 175%; the box has a vertical scroll bar.
+100% (inside "add" at 175%), with a horizontal scroll bar below. Change Tool sits between Reconnect and Refresh. Details starts
+with the whole selected row. The last visible line of the note, ending in "it's declined
+for you.", sits partly below the edge of the scrolling box at 100%.
 In Light, text is black on white (21:1), the selected row white on #0078D4 (4.53:1) and button text
 black on #FDFDFD (20.65:1), the same at 175%. In High Contrast Aquatic, text and button labels are
 white on #202020 (16.29:1) and the selected row is #263B50 on #8EE3F0 (7.89:1). Its dotted focus
@@ -1257,7 +1255,7 @@ A 680 by 522 dialog titled "trip-planner asks: Visual probe". The probe's form h
 
 ## elicitation-url: A connected tool asks you to open a web page (#468)
 
-A 680 by 380 dialog titled "notes (from the probe-tools plugin) asks: Visual probe". "Address:" heads a read-only box, 648 by 60, with the text cursor in it and two lines: "Opens example.com" and "https://example.com/sign-in?session=probe". "Message:" heads a second read-only box, 648 by 178, with "Open this page to finish signing in." Open in Browser, Decline (the default, outlined in blue) and Answer Later are at the bottom right. Text is black on white (21:1). In High Contrast Aquatic it is white on #202020 (16.3:1), and Decline is filled aqua with #263B50 text (7.9:1).
+A 680 by 380 dialog titled "notes (from the probe-tools plugin) asks: Visual probe". "Address:" heads a read-only box, 648 by 44, with the host and address on one line, "Opens example.com: https://example.com/sign-in?session=probe". "Message:" heads a second read-only box, 648 by 194, with "Open this page to finish signing in." Open in Browser, Decline (the default, outlined in blue) and Answer Later are at the bottom right. Text is black on white (21:1). In High Contrast Aquatic it is white on #202020 (16.3:1), and Decline is filled aqua with #263B50 text (7.9:1).
 
 **What looks off:** The Message box is mostly empty for one line.
 
@@ -1526,7 +1524,9 @@ problems. The independent review opened every picture, changed baseline and diff
 
 **main-codex-queue-edited:** The main window retains the session list on the left,
 messages at upper right and reply box below. The queued row has gone; its returned
-request appears above the previous draft in the reply box, with the caret visible.
+request appears above the previous draft in the 574 by 120 reply box, separated by a
+blank line. The caret is at the start of the request. The Messages heading gives the
+chat name. The selected reply shows formatted text without Markdown heading marks.
 The running status remains visible. The owned-chat picture has the same layout;
 compared with its baseline the menus include Session, Chat and Tools, session text
 mentions subscription and Attach Files has a different mnemonic.
@@ -1593,8 +1593,8 @@ has white on #202020 (16.29:1) for all text and buttons, the selected row #20202
 ## codex-tools-read-only: Connected Tools in a Codex chat started elsewhere (#729)
 
 The 700 by 540 "Connected Tools: Codex review" dialog for a chat started in another Codex client.
-The "Connected tools:" list takes the top half with two rows: "project-notes: configured,
-configured Codex MCP server" (selected) and "everything: configured, configured Codex MCP server".
+The "Connected tools:" list takes the top half with two rows: "project-notes: configured Codex MCP server"
+(selected) and "everything: configured Codex MCP server".
 Under the list, left to right: Sign In, Reconnect and Refresh, with Close at the right. There's no
 Turn Off for This Chat (or Copy with Tool) button: a chat started elsewhere can't change its tools
 here, so the button is hidden and Refresh moves up beside Reconnect (#729's acceptance test).
@@ -1613,11 +1613,9 @@ Measured at commit f934d4f9: list and Details text black on white (21:1), button
 
 A 680 by 380 dialog titled "Sign In to project-notes", the question Sign In asks before it opens a
 server's sign-in page. "Address:" heads a white read-only box, 648 by 44: one line of text over a
-sideways scroll bar, with the focus line under it, "Opens notes.example:
+sideways scroll bar. The line starts with "Opens notes.example:
 https://notes.example/authorize?response_type=code&client_id=probe-client&redirect_uri=http%…"
-running past its right edge. **Since #763 (2026-11-28):** it's a multi-line box holding one line,
-as the one-line grey box (648 by 23) was left out of the Tab order; JAWS now reads the line with
-the box's name. "Message:" heads a second read-only box, 648 by 194: "Open in Browser opens the
+running past its right edge. The screenshot does not show the caret. "Message:" heads a second read-only box, 648 by 194: "Open in Browser opens the
 address above, where you sign in to project-notes. Decline leaves it unopened." At the bottom
 right: Open in Browser and Decline (the default, outlined in blue). There's no Answer Later:
 nothing waits on this answer, and Escape declines.
@@ -1627,3 +1625,10 @@ Aquatic: white on #202020 (16.29:1), and Decline filled aqua #8EE3F0 with #263B5
 
 **What looks off:** Nothing; a long address runs past the box's right edge, and the scroll bar,
 Home and End reach it all.
+
+## openai-unpriced-confirm, API credits warning (#729)
+
+The 600 by 340 window has a 560 by 230 read-only box with two paragraphs on price and
+allowance. Cancel is the default at the lower right, beside Send on API credits. Light uses
+black on white (21:1). Aquatic uses white on #202020 (16.29:1). The light field border is
+#ABADB3 against #F0F0F0 (1.97:1). The inactive button border is #D0D0D0 (1.35:1).

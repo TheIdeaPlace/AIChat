@@ -126,10 +126,9 @@ class CodexConnectedTools:
         return NOTE if self.can_turn_off else NOTE_READ_ONLY
 
     def toggle_label(self, server):
-        if server is not None and server.informational:
-            # The "Apps unavailable" row isn't a tool: "Copy with Tool On"
-            # there named a change it can't make (#729's review). Pressing it
-            # says the row's notice. &O still, as the other labels have it.
+        if server is None or server.informational:
+            # A setup hint or an unavailable app has no tool to copy.
+            # Keep the same access key as the actions on actual tools.
             return 'Change T&ool'
         if not self.can_turn_off:
             # Not shown: the dialog hides and disables it in a chat started

@@ -3312,7 +3312,8 @@ on or off in the chat itself.
   server.
 - **Sign In** (Alt+S) asks first, in **Sign In to** and the tool's name. It opens on the Address
   box, whose one line says where the page is and gives its whole address, for example "Opens
-  mcp.notion.com: https://…". **Open in Browser** (Alt+O) opens it; finish in your browser and
+  mcp.notion.com: https://...". If JAWS says "Contains text", press Home and then
+  Insert+Up Arrow to hear the line. **Open in Browser** (Alt+O) opens the address. Finish in your browser and
   keep Connected Tools open to hear the result. **Decline** (Alt+D) or Escape opens nothing:
   you hear "Sign-in page was not opened." and are back on Sign In. It works with a
   server off and in chats started elsewhere, without making a chat or turning the tool on.
