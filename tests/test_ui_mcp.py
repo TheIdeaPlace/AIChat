@@ -594,17 +594,28 @@ def test_the_focus_waits_on_close_and_comes_to_the_list_after_its_tools(frame):
 def test_slow_tools_are_said_to_be_read_once_and_quick_ones_arent(frame, monkeypatch):
     from thechatplace.ui.dialogs import ConnectedToolsDialog
     monkeypatch.setattr(ConnectedToolsDialog, "IsActive", lambda self: True)
+    # Kept, and run here: on Windows ``pump`` has no loop to run a timer in.
+    later = []
+    monkeypatch.setattr(wx, "CallLater", lambda ms, call, *args: later.append((ms, call)))
+
+    def time_is_up():
+        calls = [call for ms, call in later if ms == ConnectedToolsDialog.SAY_LOADING_MS]
+        later.clear()
+        assert len(calls) == 1
+        calls[0]()
     for slow in (True, False):
         host, asked = _slow_host()
         said = []
         dialog = _opened(frame, host, said.append)
         try:
+            assert not said
             if slow:
-                assert not said
-                assert pump(lambda: said)
+                time_is_up()
+                assert said == [dialog.LOADING]
                 dialog._say_loading()  # as when you go into the empty list
             asked[0]([McpServer("notes", "connected")], "")
-            pump(lambda: False, timeout=0.8)
+            if not slow:
+                time_is_up()
             assert said == ([dialog.LOADING] if slow else [])
         finally:
             dialog.Destroy()
