@@ -493,6 +493,9 @@ about, also ask Claude to commit to git as it goes, as that's a history you can 
   chat as one page, to move through by heading.
 - **Which chat it was in:** **Ctrl+Shift+S** (View, Find in All Sessions) searches the chats the list is
   showing. You can also ask Claude, such as "find the chat where we fixed the upload test".
+- **Something you'll want again:** **Ctrl+D** on a message makes it a favorite, and
+  **Ctrl+Shift+M** (Tools, Favorite Messages) lists your favorites from every chat (see
+  "Favorites").
 
 ### A chat has grown long
 
@@ -914,15 +917,15 @@ any command.
 
 - **File** (Alt+F): new chats and agent conversations, Continue Here, exporting, Backup, and Exit.
 - **Session** (Alt+S): the chat selected in the session list: load it, open it in Claude,
-  Properties, copy its link, rename it, Remote Control, groups, hiding and deleting, and an agent
-  conversation's members and hand-offs.
+  Properties, Favorite, copy its link, rename it, Remote Control, groups, hiding and deleting, and
+  an agent conversation's members and hand-offs.
 - **Chat** (Alt+C): the chat you've loaded, and replying to it: Answer, Ask Aside, stopping a
   turn, Turn Status, commands, attachments, prompts, Steer, sending a reply to another chat,
   Retry and Branch from Here, and Chat Settings.
 - **View** (Alt+V): moving between the parts of the window, what the session list shows and in
   what order, tool activity, Refresh, reading a whole message or chat, Find, and repeating the
   last announcement.
-- **Tools** (Alt+T): Lists, Links, Tasks, Subagents, Changed Files, Usage and Context, Usage and
+- **Tools** (Alt+T): Lists, Links, Tasks, Subagents, Favorite Messages, Changed Files, Usage and Context, Usage and
   Spending, What AI
   Knows About You, Connected Tools, signing in to Claude Code, Codex and Copilot, Sounds, Mute All
   Sounds, Customize Keyboard Shortcuts and Settings.
@@ -1326,6 +1329,47 @@ window, or another app), the list doesn't jump in front of you. You hear how man
 "Press Ctrl+Shift+S to see them", and Ctrl+Shift+S then opens them. They wait for ten minutes,
 until you change the list's filter, or until you start a new search. With no match, you
 hear "No messages contain …" and no list opens.
+
+### Favorites: chats and messages to come back to
+
+Some messages are worth keeping to hand: a short list of commands, say, that you go back to and
+copy from. **Ctrl+D** (Session, Favorite: Alt+S, V) makes what you're on a favorite:
+
+- **On a message** in a chat's messages, that message. You hear "Message added to favorites."
+- **On a chat** in the session list or Express, that chat. Anywhere else, such as the reply box,
+  it's the chat you have open.
+
+Ctrl+D again takes it back. Favorite is also on the menu of a chat and of a message (the
+Applications key or Shift+F10), checked when it's one. Any chat you can open can have favorites,
+from any AI, including read-only ones from desktop apps and terminals.
+
+A favorite message's line starts with "Favorite", so F goes to the next one in the list. A
+favorite chat's line says "favorite" after its title. The line you're on isn't read again when you
+mark it; you hear it there when you come back to it. Favorite chats stay where they are in the
+list. To see only them, check only Favorites under Favorites in Filter Sessions (Ctrl+Shift+V).
+
+**Ctrl+Shift+M** (Tools, Favorite Messages: Alt+T, F) lists your favorite messages from every
+chat, the one you marked last first. Each line gives how the message starts, its chat, who wrote
+it and when. The **Message** box below it (Alt+M) has the whole message, to read by line.
+
+- **Enter** (or Go to Message) opens its chat on that message. An archived or hidden chat opens
+  too, and stays out of the session list.
+- **Ctrl+C** (or Copy Message) copies the whole message as it was written.
+- **Copy Code Block** (Alt+B) copies one of its code blocks, exactly as written. With more than
+  one, you choose which.
+- **Delete** (or Remove from Favorites, Alt+R) takes it out of your favorites. The message stays
+  in its chat.
+
+The same commands are on the list's menu.
+
+**If a chat goes, its favorite messages stay.** The Chat Place keeps a copy of a message when you
+make it a favorite. If you delete the chat, or Claude Code removes its old transcript, the message
+is still in the list to read and copy, and Enter says the chat is gone. The question before a chat
+is deleted says how many favorite messages stay. Removing one whose chat can't be opened asks
+first, since that copy may be the only one.
+
+Favorites are kept on this computer and aren't shared with your others. Back Up Now saves them, and
+Restore from Backup brings them back.
 
 ### Lists: code blocks, links, files, commands, decisions, tasks, subagents and auto approvals
 
@@ -3302,6 +3346,7 @@ order:
 - **Status** (Alt+S): Needs you, Working and Idle.
 - **New reply** (Alt+P): With a new reply, Without a new reply.
 - **Remote Control** (Alt+M): On Remote Control, Not on Remote Control.
+- **Favorites** (Alt+F): Favorites, Not favorites.
 - **Group** (Alt+G): Ungrouped, then each group, yours and the desktop app's.
 - **Show** (Alt+W): Current chats (not archived or hidden), Archived and Hidden.
 
@@ -3357,7 +3402,7 @@ listed.
 what order. Move Status to the top, for example, and each line starts with "needs you", "working"
 or "idle", so you can stop on the one you want before hearing its title.
 
-The parts are called columns: Title, Provider (Claude, Codex or Copilot), Charged to, Cost, Folder,
+The parts are called columns: Title, Favorite, Provider (Claude, Codex or Copilot), Charged to, Cost, Folder,
 Status, New reply, Last activity, Kind (desktop app, Cowork, terminal, The Chat Place and the
 others in "The kinds side by side"), Remote Control, Archived, Hidden and Groups, all read at
 first. Started and Last message are read only once you add them. Charged to says how each of
@@ -3366,8 +3411,8 @@ subscription", "OpenAI API credits" or "Copilot plan". It's the one place a chat
 it's on API credits. It's left out for chats started outside The Chat Place and for agent
 conversations. Cost says what a chat on API credits has spent in all ("$1.42", or "an estimated
 3 cents" for Codex), and is left out when it hasn't spent anything. Older saved choices gain
-Provider once, just after Title (or first if Title is hidden), Charged to once, just after
-Provider, and Cost once, just after Charged to, without changing their other columns. If you
+Favorite and Provider once, just after Title (or first if Title is hidden), Charged to once, just
+after Provider, and Cost once, just after Charged to, without changing their other columns. If you
 remove one afterward, it stays removed. A column with nothing to say for a chat, such as New reply
 when there isn't one, is simply left out of that line.
 
@@ -3410,10 +3455,9 @@ whichever columns you show.
 ### Choosing what each message says
 
 **View, Message List Columns** (Alt+V, U) does the same for the messages list, with the same
-dialog and keys. Its columns are **Who** (You, the provider's name, or a tool), **Message**,
+dialog and keys. Its columns are **Favorite** (on a message you've made one), **Who** (You, the provider's name, or a tool), **Message**,
 **Cost** (what a reply on API credits cost) and **Time** (when it was sent: "3:42 PM" today,
-"Dec 2, 3:42 PM" before). Who, Message and Cost are read at first, which is how each message has
-always read; Time is read once you add it. Remove Who to hear only the messages, or move Cost to
+"Dec 2, 3:42 PM" before). All but Time are read at first; Time is read once you add it. Remove Who to hear only the messages, or move Cost to
 the top to hear each reply's cost first. Message can be moved but not removed. In a Codex chat a
 message's time is when its turn started, the only time Codex gives, so a prompt and its reply
 show the same time. Your choice is remembered, and a subagent's conversation and Find (F3) read
@@ -3455,14 +3499,15 @@ makes a Chat Place group of the same name, which is shown together with the desk
   again, which finishes the job. The Chat Place can only see a Codex chat working here, not in
   the Codex app or a terminal. Copilot chats and chats started elsewhere can
   only be hidden; delete those where they were started. A restored or kept chat can be deleted:
-  that deletes only The Chat Place's copy.
+  that deletes only The Chat Place's copy. Favorite messages from a deleted chat are kept (see
+  "Favorites").
 - **Shift+Delete on an agent conversation's row** deletes the conversation, not its chats: they
   come back to the list with everything said in them. A chat that's in a conversation can't be
   deleted until the conversation is.
 
 The chat's menu (the Applications key or Shift+F10 in the session list) has all of these, and
 the other commands for the selected chat. In Express, the same menu key opens a shorter menu
-with Hide Session (Bring Back Session on a hidden row) and Delete Session Permanently for
+with Favorite, Hide Session (Bring Back Session on a hidden row) and Delete Session Permanently for
 supported chats.
 
 ## Announcements and notifications
@@ -3810,7 +3855,9 @@ same computer or a new one.
 
 Chats come back in the groups they were in on the computer they came from, and ones that were
 hidden there are hidden here. A group with the same name is used, or made; your other groups
-aren't changed.
+aren't changed. Favorite chats are favorites here, and favorite messages come back with the chats
+they're in. Ones whose chat was gone, or couldn't be read, come back too. A chat that was restored
+here before keeps the favorites it has now.
 
 Restored chats are **read-only**. You can read them, find in them (Find in All Sessions too),
 export them and list their changes, but not reply to them or continue them. Each row says
