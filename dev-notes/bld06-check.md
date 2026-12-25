@@ -4,7 +4,7 @@ A short check of what changed since bld04. It changes no code, and merges, relea
 nothing. This file is on the build's branch only.
 
 The build is the unsigned Windows artifact, `thechatplace-windows-0.6.9-bld06-unsigned`, on
-https://github.com/TheIdeaPlace/AIChat/actions/runs/51746031233
+https://github.com/TheIdeaPlace/AIChat/actions/runs/51748782325
 
 Real keys, with JAWS and then NVDA, five tries of each step unless it says otherwise. Write down
 exactly what's said, and keep the raw speech logs.
