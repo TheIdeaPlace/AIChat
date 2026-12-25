@@ -108,11 +108,12 @@ class After(Base):
 
     def __init__(self, *args):
         super().__init__(*args)
+        self.list.Disable()  # or the dialog gives it the focus as it opens
         self.close_btn.SetFocus()
 
         def go():
-            if self.tools.has_focus():
-                self.close_btn.SetFocus()
+            self.close_btn.SetFocus()
+            self.list.Enable()
             self.tools.focus_when_ready()
         self.tools.focus = go
 
