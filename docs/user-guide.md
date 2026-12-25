@@ -2596,8 +2596,10 @@ Codex and Copilot chats don't have them yet.
   typed or attached is still there. The model, effort, permission mode, Chat Options and what you
   allowed with Allow for This Chat stay as they were.
 - It isn't available while Claude is working in the chat, before the current topic has a message,
-  or while the chat is in an agent conversation. If the chat is only staying online for Remote
-  Control, it goes offline first.
+  or while the chat is in an agent conversation. A chat that's only staying online for Remote
+  Control goes offline until you send the new topic's first message.
+- It also works in a chat that has become read-only because Claude Code cleaned up its original.
+  The new topic starts from nothing, so the chat can go on.
 - Each topic starts with a row of its own in the messages, such as "Topic 3: New mail sound.
   Started November 27." It's named from your first message in it. **Rename Topic** gives the one
   you're in another name.
@@ -2605,14 +2607,16 @@ Codex and Copilot chats don't have them yet.
   on the one you're in, and Enter goes to the one you choose.
 - A message always goes to the current topic, wherever you are in the messages. The messages'
   description says which that is, such as "topic 3". You can't add to an earlier topic, but
-  Branch from Here on one of its messages makes a new chat that carries on from there.
+  Branch from Here on one of its messages makes a new chat that carries on from there, for as long
+  as Claude Code still has that topic.
 - Claude can look back when you ask it to, for example "like the reply we wrote last week". It
   searches the chat's earlier topics with The Chat Place's session tools.
 - **Find** (Ctrl+F), Find in All Sessions, Export Session and Properties cover every topic.
-  **Export Topic** saves only the one you're in. Usage and Context, the task list, subagents and
-  putting files back are for the current topic only.
+  **Export Topic** saves only the one you're in. Usage and Context, the task list, subagents,
+  putting files back, Continue on API Credits and Continue on Subscription are for the current topic
+  only. What a chat on API credits has spent covers every topic.
 - Deleting the chat permanently deletes every topic. An older version of The Chat Place shows only
-  the current topic, and the others are back when you return to this version.
+  the current topic, outside the chat's groups. All of it is back when you return to this version.
 
 ### Going back: Retry from Here and Branch from Here
 

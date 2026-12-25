@@ -372,7 +372,7 @@ def search_transcripts(view: View, arguments: dict) -> Result:
         listed.add(match.key)
         if match.key in topics:
             name, part = topics[match.key]
-            item = {"sessionId": part.key, "title": part.title, "cwd": part.cwd,
+            item = {"sessionId": view.current.key, "title": part.title, "cwd": part.cwd,
                     "isCurrentSession": True, "earlierTopic": name}
             path = part.transcript_path()
             if path is not None:

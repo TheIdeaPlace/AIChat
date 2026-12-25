@@ -8,7 +8,6 @@ its own, and the chat keeps its row, name, groups and settings.
 from __future__ import annotations
 
 import dataclasses
-import time
 from typing import List, Optional, Tuple
 
 import wx
@@ -16,14 +15,9 @@ import wx
 from .. import topics
 from ..claude_cli import new_session_id
 from ..list_model import Landing
-from ..sessions import IDLE, WORKING
+from ..sessions import IDLE, KEPT, OWN, WORKING
 from ..transcript import TOPIC, ChatMessage
 from .dialogs import single_choice_dialog
-
-#: How long a chat that's only online for Remote Control is given to go
-#: offline before a new topic starts in it.
-OFFLINE_WAIT_S = 15.0
-OFFLINE_POLL_MS = 100
 
 
 class TopicChats:
@@ -31,8 +25,6 @@ class TopicChats:
 
     #: The row to put the list on once a new topic's divider is in it.
     _topic_landing: Optional[str] = None
-    #: The chat waiting to go offline before its new topic starts.
-    _topic_waiting: Optional[str] = None
 
     # -- New Topic ---------------------------------------------------------------
 
@@ -40,7 +32,10 @@ class TopicChats:
         """Why the loaded chat can't start a topic now, or ""."""
         if info is None:
             return "Load a chat first, then start a new topic in it."
-        if info.provider != "claude" or not info.is_own:
+        # One whose original Claude Code has cleaned up is read-only, but a new
+        # topic never needs it, so the chat goes on.
+        if info.provider != "claude" or not (
+                info.is_own or (info.source == KEPT and info.kept_from == OWN)):
             return "Topics are only for Claude chats started in The Chat Place."
         session_id = info.cli_session_id
         own = self.store.get(session_id)
@@ -71,35 +66,6 @@ class TopicChats:
         if problem:
             self._feedback(problem)
             return
-        session_id = info.cli_session_id
-        if self._topic_waiting is not None:
-            return  # pressed again while the first is on its way
-        if session_id in self._runners:
-            # Only online for Remote Control. Its process has the old topic
-            # open, and a message from claude.ai would go into it, so the new
-            # one waits until that has ended.
-            self._topic_waiting = session_id
-            self._take_offline(session_id)
-            self._topic_once_offline(session_id, time.monotonic() + OFFLINE_WAIT_S)
-            return
-        self._start_topic(info)
-
-    def _topic_once_offline(self, session_id: str, until: float) -> None:
-        if self._gone() or self._closing:
-            return
-        info = self._open
-        if info is None or info.provider != "claude" or info.cli_session_id != session_id:
-            self._topic_waiting = None
-            return  # you went to another chat: nothing changes behind you
-        if session_id in self._runners and time.monotonic() < until:
-            wx.CallLater(OFFLINE_POLL_MS, self._topic_once_offline, session_id, until)
-            return
-        self._topic_waiting = None
-        problem = ("The chat is still going offline from Remote Control. Try again in a moment."
-                   if session_id in self._runners else self._new_topic_problem(info))
-        if problem:
-            self._feedback(problem)
-            return
         self._start_topic(info)
 
     def _start_topic(self, info) -> None:
@@ -107,6 +73,10 @@ class TopicChats:
         self._clear_suggestions(old_id)  # it was about the topic before
         if not self._store_write(self.store.start_topic, old_id, new_id):
             return
+        # One only online for Remote Control goes offline: its process has the
+        # old topic open. It ends by itself, and nothing waits for it, as what
+        # you send next is the new topic's, under an id that process never had.
+        self._take_offline(old_id)
         # What you've typed and attached is for the message you send next.
         for table in (self._drafts, self._attachments, self._windows):
             if old_id in table:
@@ -121,7 +91,8 @@ class TopicChats:
         own = self.store.get(new_id)
         fresh = own.to_info()
         self._open = dataclasses.replace(
-            info, cli_session_id=new_id, topics=fresh.topics, state=IDLE, detail="",
+            info, source=OWN, kept_from="", kept_transcript=None,
+            cli_session_id=new_id, topics=fresh.topics, state=IDLE, detail="",
             desktop_session_id="", last_activity_ms=fresh.last_activity_ms,
             remote=self._remote_shown(own))
         self._snapshot.sessions = [self._open if s.key == info.key else s
@@ -130,6 +101,10 @@ class TopicChats:
         self._chat_tasks, self._task_statuses = [], None
         self._reset_subagents()
         self._reread_topics()
+        if info.source == KEPT:  # its note goes, and the reply box is back
+            self.desktop_reply.Hide()
+            self.own_reply.Show()
+            self.session_view.Layout()
         self._update_heading()
         self._update_messages_label()
         self._show_attachments()
@@ -158,13 +133,9 @@ class TopicChats:
     def _topics_changed_since(self, snap) -> bool:
         """``snap`` was read before a new topic started: it has the chat by the
         topic before, and taking it would send your next message there."""
-        for info in snap.sessions:
-            if info.is_own and info.provider == "claude" \
-                    and self.store.get(info.cli_session_id) is None \
-                    and any(info.cli_session_id in own.native_ids()[:-1]
-                            for own in self.store.all()):
-                return True
-        return False
+        current = {own.list_key: own.cli_session_id for own in self.store.all() if own.topics}
+        return any(current.get(info.key, info.cli_session_id) != info.cli_session_id
+                   for info in snap.sessions)
 
     # -- moving between them -------------------------------------------------------
 
@@ -263,20 +234,53 @@ class TopicChats:
             self, f"New name for topic {index + 1}. Leave it empty to use its first message.",
             "Rename Topic", topics.name_of(topic, messages))
         dialog.SetMaxLength(topics.MAX_TOPIC_TITLE)
+        renamed: List[str] = []
+
+        def rename(text: str) -> None:
+            title = topics.clean_title(text)
+            if self._rename_topic(info, native_id, title):
+                renamed.append(title)
+
+        def chosen(event):
+            # Written while the dialog is up, so the row you come back to is
+            # read once, with its new name (as #920). The dialog takes its own
+            # answer from the box only after this.
+            box = next(c for c in dialog.GetChildren() if isinstance(c, wx.TextCtrl))
+            rename(box.GetValue())
+            event.Skip()
+        dialog.Bind(wx.EVT_BUTTON, chosen, id=wx.ID_OK)
         try:
             if dialog.ShowModal() != wx.ID_OK:
                 return
-            title = topics.clean_title(dialog.GetValue())
+            if not renamed:
+                rename(dialog.GetValue())
         finally:
             dialog.Destroy()
             if returning_to:
                 returning_to.SetFocus()
-        if not self._store_write(self.store.name_topic, info.cli_session_id, native_id, title):
+        if not renamed:
             return
-        own = self.store.get(info.cli_session_id)
-        if own is None or self._open is None or self._open.key != info.key:
-            return
-        self._open.topics = own.to_info().topics
-        self._reread_topics()
+        title = renamed[0]
         self._feedback(f"Topic {index + 1} is now {title}." if title else
                        f"Topic {index + 1} goes by its first message.")
+
+    def _rename_topic(self, info, native_id: str, title: str) -> bool:
+        """Keep a topic's name and write its row. False, once it's said, if it
+        couldn't be kept."""
+        if not self._store_write(self.store.name_topic, info.cli_session_id, native_id, title):
+            return False
+        own = self.store.get(info.cli_session_id)
+        if own is None or self._open is None or self._open.key != info.key:
+            return True
+        self._open.topics = own.to_info().topics
+        numbered = {t.native_id: (n, t) for n, t in enumerate(self._open.topics, start=1)}
+        number, topic = numbered[native_id]
+        key = topics.KEY_PREFIX + native_id
+        self._chat_messages = [
+            dataclasses.replace(
+                topics.divider(number, topic, [m for m in self._chat_messages
+                                               if m.topic == native_id]), turn=message.turn)
+            if message.key == key else message for message in self._chat_messages]
+        self._rebuild_chat_list()
+        self._reread_topics()
+        return True

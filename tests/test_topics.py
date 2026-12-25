@@ -9,9 +9,11 @@ import pytest
 
 from records import assistant_block, lines, text_block, user_text
 
-from thechatplace import export, links, platform_paths, properties, session_tools, topics
+from thechatplace import export, history_keeper, links, platform_paths, properties, session_tools, topics
 from thechatplace.own_store import OwnSession, OwnSessionStore
-from thechatplace.providers.claude import ClaudeConversations, each_topic
+from thechatplace.providers.claude import (ClaudeConversations, each_topic, kept_identity,
+                                           preserve_sessions)
+from thechatplace.spend_ledger import SpendLedger
 from thechatplace.session_tools import View, call_tool
 from thechatplace.sessions import SessionInfo
 from thechatplace.transcript import (ASSISTANT, TOPIC, USER, ChatMessage, Transcript,
@@ -26,7 +28,9 @@ def projects(tmp_path, monkeypatch):
     folder.mkdir()
     monkeypatch.setattr(platform_paths, "projects_dir", lambda: folder)
     monkeypatch.setattr(platform_paths, "app_data_dir", lambda: tmp_path / "appdata")
-    return folder
+    history_keeper.close_all()
+    yield folder
+    history_keeper.close_all()
 
 
 def write(projects, cwd, native_id, *records):
@@ -252,3 +256,58 @@ def test_each_topic_names_every_session(store):
         "one", "two"]
     plain = SessionInfo("own", "own:x", "X", "", "x", "", int(time.time()))
     assert each_topic(plain) == [plain]
+
+
+# -- kept copies ----------------------------------------------------------------
+
+
+def kept_topics(projects, store, tmp_path):
+    """A chat with two topics, both kept while each was its current one."""
+    first = write(projects, str(tmp_path), "one", *exchange("First?", "One.", "m1"))
+    preserve_sessions([store.get("one").to_info()])
+    assert history_keeper.keeper().wait_idle()
+    store.start_topic("one", "two")
+    write(projects, str(tmp_path), "two", *exchange("Second?", "Two.", "m2"))
+    info = store.get("two").to_info()
+    assert [s.key for s in preserve_sessions([info])] == ["own:one"]
+    assert history_keeper.keeper().wait_idle()
+    return info, first
+
+
+def test_an_earlier_topic_is_never_a_row_and_outlives_its_original(projects, store, tmp_path):
+    info, first = kept_topics(projects, store, tmp_path)
+    first.unlink()
+    history_keeper.close_all()  # a restart
+    listed = preserve_sessions([info])
+    assert [s.key for s in listed] == ["own:one"] and listed[0].is_own
+    assert [m.text for m in read(info).messages if m.kind == USER] == ["First?", "Second?"]
+
+
+def test_reading_an_earlier_topic_keeps_its_copy_marked(projects, store, tmp_path):
+    # A release before topics lists every copy whose created_ms is a number.
+    info, _first = kept_topics(projects, store, tmp_path)
+    read(info)
+    assert history_keeper.keeper().wait_idle()
+    marks = {m["cli_session_id"]: (m["key"], m["created_ms"])
+             for _token, m in history_keeper.keeper().records()}
+    assert marks["one"] == ("topic:one", None)
+    assert marks["two"][0] == "own:one" and type(marks["two"][1]) is int
+
+
+def test_a_topic_whose_chat_is_gone_from_the_list_can_still_be_read(projects, store, tmp_path):
+    kept_topics(projects, store, tmp_path)
+    assert "topic:one" in {s.key for s in preserve_sessions([])}
+
+
+def test_a_new_topics_cost_counts_from_nothing(tmp_path):
+    ledger = SpendLedger(tmp_path / "ledger")
+    ledger.set_baseline("one", 5.0)
+    ledger.rename_chat("one", "two", keep_baseline=True)
+    assert ledger.recorded_baseline("two") is None
+    assert ledger.recorded_baseline("one")[0] == 5.0
+
+
+def test_kept_identity_is_the_topics_own(store):
+    store.start_topic("one", "two")
+    assert [kept_identity(part)[1] for part in each_topic(store.get("two").to_info())] == [
+        "one", "two"]

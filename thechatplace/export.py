@@ -16,6 +16,7 @@ from datetime import datetime
 from typing import Iterable, List, Optional, Tuple
 
 from .rendering import html_page, markdown_to_html, shift_html_headings
+from .transcript import TOPIC
 
 MARKDOWN, HTML, TEXT = "md", "html", "txt"
 #: (format, file dialog wildcard part), in the order the dialog offers them.
@@ -260,7 +261,8 @@ def export_many(chats, folder: str, fmt: str, read, *, cancelled=lambda: False,
                 break
             else:
                 raise OSError("too many files with its name")
-            result.written.append((title, path, len(messages)))
+            result.written.append((title, path, sum(
+                1 for m in messages if getattr(m, "kind", "") != TOPIC)))
         except Exception as error:  # noqa: BLE001 - one chat doesn't stop the rest
             result.failed.append((title, str(error) or type(error).__name__))
     else:

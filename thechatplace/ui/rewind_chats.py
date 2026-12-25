@@ -40,6 +40,9 @@ unstarted_line = rewind.unstarted_line
 #: Why Retry from Here can't put files back for a message in an earlier topic.
 EARLIER_TOPIC_FILES = ("Files can be put back only from the chat's current topic. This "
                        "message is in an earlier one.")
+#: Why an earlier topic can't be copied: only The Chat Place's copy is left.
+EARLIER_TOPIC_GONE = ("Claude Code no longer has this topic, or its folder is gone, so a new "
+                      "chat can't carry on from it. You can still read, find and export it.")
 
 
 class RewindChats:
@@ -102,6 +105,17 @@ class RewindChats:
         mode, model, effort = self._own_settings(info)
         new_id = new_session_id()
         source_id = source_id or info.cli_session_id
+        folder = info.cwd
+        if cut and source_id != info.cli_session_id:
+            # An earlier topic (#780): Claude Code finds a session by the folder
+            # it was in, and may have cleaned it up since.
+            topic = next((t for t in info.topics if t.native_id == source_id), None)
+            folder = topic.cwd if topic is not None and topic.cwd else folder
+            if platform_paths.transcript_path(folder, source_id) is None \
+                    or not os.path.isdir(folder):
+                wx.MessageBox(EARLIER_TOPIC_GONE, "The Chat Place",
+                              wx.OK | wx.ICON_INFORMATION, self)
+                return None
         if cut:
             # The same refusals the first turn will meet, said now rather
             # than when you press Send: a desktop app id, a Cowork session.
@@ -124,7 +138,7 @@ class RewindChats:
             else "subscription"
         if not model_allowed(model, billing):
             model = ""
-        own = OwnSession(cli_session_id=new_id, title=title, cwd=info.cwd,
+        own = OwnSession(cli_session_id=new_id, title=title, cwd=folder,
                          permission_mode=mode, started=False, model=model, effort=effort,
                          # With nothing to keep (your first message), it's a
                          # new session in the same folder, not a copy.

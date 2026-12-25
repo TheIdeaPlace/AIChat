@@ -132,7 +132,7 @@ class OwnSession:
     #: Topics (#780): the chat's earlier ones, oldest first, each a native
     #: session that is only read now (``topics.clean``). ``cli_session_id``
     #: is always the current topic's. Claude chats only. Older releases
-    #: ignore these fields and save them back.
+    #: ignore these fields and save them back, and show the current topic.
     topics: List[dict] = field(default_factory=list)
     #: The current topic's name, if you gave it one, and when it began.
     topic_title: str = ""

@@ -232,7 +232,8 @@ _IMPORTED_NOTE = (
     "The Chat Place's copy of it, nothing else.")
 _KEPT_NOTE = (
     "The original Claude transcript is gone. You are reading The Chat Place's kept copy. "
-    "This copy is read-only: it cannot send messages or Continue Here. Back Up Now includes "
+    "This copy is read-only: it cannot send messages or Continue Here. If the chat was started "
+    "in The Chat Place, Chat, Topics, New Topic starts a new conversation in it. Back Up Now includes "
     "it; keep a backup elsewhere to protect it if this computer is lost.")
 #: The same for a Cowork session (#91), which can't be continued here.
 _COWORK_NOTE = (
@@ -2245,6 +2246,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # After the draft: SetValue leaves the caret at the start on Windows,
         # and what you typed next went in front of it (#954's walk).
         self.reply_text.SetInsertionPointEnd()
+        self._topic_landing = None
         self._open_generation += 1
         self._reader = None
         self._chat_messages = []
@@ -2490,6 +2492,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._drop_waiting_relay()
         self._open = None
         self._sync_activity_controls(False)
+        self._topic_landing = None
         self._open_generation += 1
         self._reader = None
         self._chat_messages = []
@@ -4715,7 +4718,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 text = export.render(fmt, title, items, folder=folder)
                 with open(path, "w", encoding="utf-8", newline="\n") as handle:
                     handle.write(text)
-                wx.CallAfter(self._export_done, title, path, len(items), None)
+                wx.CallAfter(self._export_done, title, path,
+                             sum(1 for m in items if m.kind != TOPIC), None)
             except Exception as exc:  # noqa: BLE001 - said, not raised
                 wx.CallAfter(self._export_done, title, path, 0, exc)
 
@@ -7024,11 +7028,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                     "a new chat can't be started in it.")
         return ""
 
-    def _confirm_continue_on_api(self, title: str) -> bool:
+    def _confirm_continue_on_api(self, title: str, topics: bool = False) -> bool:
         """The question before Continue on API Credits, Cancel focused (#658)."""
         dialog = wx.MessageDialog(
             self, f"This makes a new chat, charged to your Claude API key, that carries on "
-            f"from {title}. Its first message sends the whole conversation again, so it costs "
+            f"from {title}. Its first message sends the whole "
+            f"{'current topic' if topics else 'conversation'} again, so it costs "
             "more than later ones. Claude.ai connectors aren't available on API credits.",
             "Continue on API Credits", wx.OK | wx.CANCEL | wx.CANCEL_DEFAULT | wx.ICON_QUESTION)
         dialog.SetOKCancelLabels("&Continue", "Cancel")
@@ -7072,7 +7077,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._feedback(problem)
             return
         source = self.store.get(info.cli_session_id)
-        if not self._confirm_continue_on_api(info.title):
+        if not (self._confirm_continue_on_api(info.title, topics=True) if info.topics
+                else self._confirm_continue_on_api(info.title)):
             self._feedback("No new chat was made.")
             return
         self._continue_charged_to(info, source, "api", "API credits")
@@ -7102,7 +7108,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         plan has run out, so what a plan that hasn't reset would cost is part
         of it: only Fable's turns are stopped before usage credits (#722)."""
         text = (f"This makes a new chat, on your Claude subscription, that carries on from "
-                f"{source.title}. Its first message sends the whole conversation again, so it uses "
+                f"{source.title}. Its first message sends the whole "
+                f"{'current topic' if source.topics else 'conversation'} again, so it uses "
                 "more of your plan's limits than later ones. ")
         if self._still_on_overage(self._limits):
             text += ("Your plan's last report said messages are being charged to usage credits, so "

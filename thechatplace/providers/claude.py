@@ -16,7 +16,7 @@ from ..desktop_groups import load_desktop_groups
 from ..sessions import (IDLE, KEPT, NEEDS_YOU, OWN, STOPPED_DETAIL, TERMINAL, WORKING, SessionInfo,
                         DesktopLoadResult, ran_since_stop,
                         load_desktop_sessions, load_terminal_sessions)
-from ..topics import TopicsReader
+from ..topics import KEY_PREFIX, TopicsReader
 from .base import Snapshot
 
 
@@ -187,7 +187,8 @@ def each_topic(session):
     shows on its row."""
     if not session.topics:
         return [session]
-    return [replace(session, cli_session_id=topic.native_id, cwd=topic.cwd or session.cwd,
+    return [replace(session, key=KEY_PREFIX + topic.native_id,
+                    cli_session_id=topic.native_id, cwd=topic.cwd or session.cwd,
                     topics=(), source=OWN, state=IDLE, kept_transcript=None)
             for topic in session.topics[:-1]] + [session]
 
@@ -226,6 +227,12 @@ def kept_identity(session):
             str(session.claude_home or platform_paths.claude_home()))
 
 
+#: How the kept copy of an earlier topic (#780) differs from a chat's. A
+#: release before topics lists every copy it can't place as a chat of its own,
+#: and passes over one whose created_ms isn't a number.
+EARLIER_TOPIC = {'created_ms': None}
+
+
 def keep_session(session, path=None):
     from ..history_keeper import keeper
     if (session.provider != 'claude' or session.source == KEPT
@@ -236,6 +243,8 @@ def keep_session(session, path=None):
         metadata = {key: getattr(session, key) for key in _KEEP_FIELDS}
         metadata['claude_home'] = str(session.claude_home or platform_paths.claude_home())
         metadata['source'] = session.source
+        if session.key.startswith(KEY_PREFIX):
+            metadata.update(EARLIER_TOPIC)
         keeper().enqueue(kept_identity(session), path, metadata)
 
 
@@ -270,6 +279,9 @@ def preserve_sessions(sessions):
     # the list control refuses repeated keys, and every refresh failed (#954).
     listed_keys = {session.key for session in sessions}
     for session in sessions:
+        for part in each_topic(session)[:-1]:
+            store.relabel(kept_identity(part), {**EARLIER_TOPIC, 'key': part.key})
+    for session in sessions:
         if not platform_paths.is_safe_id(session.cli_session_id):
             result.append(session)
             continue
@@ -291,6 +303,8 @@ def preserve_sessions(sessions):
             if ((native_id, metadata.get('key')) in listed or native_id in topics
                     or metadata.get('key') in listed_keys):
                 continue
+            if str(metadata.get('key')).startswith(KEY_PREFIX):
+                metadata = {**metadata, 'created_ms': 0}  # its chat is gone: it's all there is
             if (not platform_paths.is_safe_id(native_id)
                     or any(not isinstance(metadata.get(key), str) for key in
                            ('key', 'title', 'cwd', 'desktop_session_id', 'cowork_folder'))
