@@ -708,8 +708,9 @@ STEPS = [
     # GTK opens the menu with no item highlighted, so Orca says only that it's a menu.
     Step("Sounds, Scheme Actions menu", ["alt+a"], expect=["menu"]),
     Step("Scheme Actions menu closed, focus where it was", ["Escape"], expect=["Choose File"]),
+    # Its first scheme once: NVDA read it twice in 12 of 25 tries of 0.6.9's bld06.
     Step("Sound Scheme Gallery", ["alt+b"], expect=["Sound Scheme Gallery"],
-         refuse=["unlabeled", "unlabelled"]),
+         refuse=["unlabeled", "unlabelled"], once=["Rain at Night, by"]),
     Step("Gallery closed, back on Browse Gallery", ["Escape"], expect=["Browse Gallery"]),
     # The Sound Tutorial from Sounds (#596), and back on its button.
     Step("Sound Tutorial from Sounds", ["alt+u"], expect=["Sound Tutorial", "Tool ran"],
@@ -1347,6 +1348,9 @@ def serve(root: Path) -> int:
             return
         setattr(target, name, value)
     env = ui_probe.build_world(root, patch, formatted_view=False)
+    # Tools, Sounds, Browse Gallery: made-up schemes, there at once, not the network's.
+    from thechatplace.ui import sounds_dialog
+    sounds_dialog._default_gallery = ui_probe.probe_gallery
     frame = ui_probe.build_frame(env)
     frame.SetSize((1000, 720))
     frame.Show()

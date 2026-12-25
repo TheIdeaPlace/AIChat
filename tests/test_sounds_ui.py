@@ -1779,6 +1779,18 @@ def test_the_gallery_lists_and_says_what_you_have(frame):
         dialog.Destroy()
 
 
+def test_the_gallery_takes_the_focus_to_its_list_only_once_the_dialog_is_up(frame):
+    """Windows gave the list the focus as the dialog opened, and NVDA read the
+    first scheme for that and again when the focus came after the rows."""
+    dialog, _said = _gallery_dialog(frame, se.load_schemes({}), _FakeGallery([_gallery_entry(b"x")]))
+    try:
+        assert dialog.list.IsEnabled() is (wx.Platform == "__WXMAC__")
+        assert pump(lambda: dialog.list.GetCount() == 1)
+        assert dialog.list.IsEnabled() and dialog.list.GetSelection() == 0
+    finally:
+        dialog.Destroy()
+
+
 def test_the_gallery_says_when_it_cant_be_reached(frame):
     from theideaplace_appkit import soundgallery
     dialog, said = _gallery_dialog(frame, se.load_schemes({}), _FakeGallery(problem=soundgallery.Unreachable()))
