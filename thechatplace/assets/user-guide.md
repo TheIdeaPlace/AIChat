@@ -3626,7 +3626,10 @@ the Speech tab, on Announcements.
 
 **Ctrl+Shift+U** (Tools, Usage and Context) opens a list to read with the arrow keys. Ctrl+C
 copies the selected line, Copy All (Alt+A) copies every line, and Escape closes the list. The
-status bar's context button opens it too.
+status bar's context button opens it too. In Express it's for the chat you're on, without opening
+it, and so are **Ctrl+Shift+T** (Turn Status), **Ctrl+Shift+A** (Answer) and **Ctrl+Period**
+(Stop). Commands that need the chat's messages or its reply box, such as Find in Messages, say to
+open it first.
 
 - **In a Claude chat:** how full the chat's context is ("Context 62% full: 124,000 of 200,000
   tokens"), then each of your plan's usage limits on its own line. Once a Fable turn has run, that

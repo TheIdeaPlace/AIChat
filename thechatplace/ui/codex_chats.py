@@ -1073,6 +1073,9 @@ class CodexChats(SoundHost, CodexExtras):
         if record is None:
             return
         name = provider_name(record.provider)
+        # Stopped from Express, with no chat open: said by name.
+        elsewhere = self._open is None and take_back is None
+        stopping = f'Stopping {info.title}.' if elsewhere else 'Stopping.'
         state = self._codex_states.get(info.key)
         # Tied to the turn it's for (#915): only that turn's ending is the
         # Stop you asked for.
@@ -1103,7 +1106,7 @@ class CodexChats(SoundHost, CodexExtras):
                 # gives them back through its state's unsent instead.
                 self._restore_codex_text(info.key, waiting)
             back = (f' {len(waiting)} waiting {"message is" if len(waiting) == 1 else "messages are"} '
-                    'back in the message box, unsent.') if waiting else ''
+                    f'back in {"its" if elsewhere else "the"} message box, unsent.') if waiting else ''
             if reconnected == 'permissions':
                 text = f'Saved {name} permissions rechecked. You can send again. No message was sent.'
             elif reconnected == 'rechecked':
@@ -1114,7 +1117,7 @@ class CodexChats(SoundHost, CodexExtras):
                 # As a Claude chat's Stop says (#915); "<chat>: stopped."
                 # follows when the turn ends. If Codex hasn't confirmed it a
                 # while later, that's said once, with what to do.
-                text = 'Stopping.'
+                text = stopping
                 self._codex_watch_stop(info.key, name)
             elif stopped is not None:
                 # Worded only from what the runtime's record of the turn said
@@ -1125,7 +1128,7 @@ class CodexChats(SoundHost, CodexExtras):
                 # The window's own tie is dropped: its state can lag.
                 self._sound_stop_for_turn(info.key, '')
             else:
-                text = 'Stopping.'
+                text = stopping
             self._feedback(text + back)
             self._update_send_state()
         def recover():

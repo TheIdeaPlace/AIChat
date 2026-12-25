@@ -1779,3 +1779,142 @@ def test_filter_sessions_lands_on_the_first_chat_not_express(frame, monkeypatch)
     frame.on_filter_sessions()
     assert frame._list_keys[0] == EXPRESS_KEY
     assert frame.session_list.GetSelection() == 1
+
+
+# -- commands on the chat you're on, with none open ----------------------------------------
+
+
+def _with_usage(env):
+    """Two chats, each with its own context and cache."""
+    def turn(session, folder, tokens):
+        add_transcript(env, folder, session, [user_text("Hi"), {
+            "type": "assistant", "uuid": session, "timestamp": "2026-10-07T03:00:00Z", "message": {
+                "role": "assistant", "id": f"m-{session}", "model": "claude-opus-5-5",
+                "content": [{"type": "text", "text": "Hello"}],
+                "usage": {"input_tokens": 1000, "cache_read_input_tokens": tokens - 1000,
+                          "output_tokens": 0}}}])
+    turn("cli-a", "C:\\G\\Repo", 171_000)
+    turn("cli-b", "C:\\G\\Repo", 40_000)
+
+
+def _usage_shown(frame, monkeypatch):
+    seen = []
+
+    def modal(dialog):
+        seen.append([dialog.list.GetString(i) for i in range(dialog.list.GetCount())])
+        dialog.Destroy()
+    monkeypatch.setattr(frame, "_modal", modal)
+    return seen
+
+
+def test_usage_in_express_is_the_chat_youre_on(frame, env, monkeypatch):
+    """Ctrl+Shift+U said "no session is loaded" on an Express row (Kelly, Dec
+    25): it's that chat's context and cache, and never another's."""
+    _with_usage(env)
+    turn_on(frame)
+    open_express(frame)
+    seen = _usage_shown(frame, monkeypatch)
+    for title, tokens in (("Quiet one", "171,000"), ("Blocked one", "40,000")):
+        row_of(frame, title)
+        seen.clear()
+        frame.on_usage()
+        assert pump(lambda: seen)
+        assert seen[0][0].startswith(f"{title}: Context: {tokens} tokens used"), seen
+        assert seen[0][1].startswith("Cache: "), seen
+        assert frame._express_open and frame._express_selected().title == title
+
+
+def test_usage_in_express_isnt_shown_once_youre_on_another_chat(frame, env, monkeypatch):
+    _with_usage(env)
+    turn_on(frame)
+    open_express(frame)
+    seen = _usage_shown(frame, monkeypatch)
+    jobs = []
+    monkeypatch.setattr(frame, "_codex_work", lambda action, done: jobs.append((action, done)))
+    row_of(frame, "Quiet one")
+    frame.on_usage()
+    frame.on_usage()  # pressed again while it's read: read once
+    assert len(jobs) == 1
+    row_of(frame, "Blocked one")
+    action, done = jobs.pop()
+    done(action(), False)
+    assert not seen
+    frame.on_usage()  # and the next one isn't held up
+    _action, done = jobs.pop()
+    env["feedback"].clear()
+    done(None, True)
+    assert not seen
+    assert env["feedback"] == ["Couldn't read Blocked one, so its context isn't known."]
+
+
+def test_usage_in_express_for_a_codex_chat_is_that_chats(frame, env, monkeypatch):
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    seen = _usage_shown(frame, monkeypatch)
+    row_of(frame, "Quiet one")
+    here = frame._express_selected()
+    codex = SimpleNamespace(**{**vars(here), "provider": "codex"})
+    monkeypatch.setattr(frame, "_command_chat", lambda: codex)
+    monkeypatch.setattr(frame, "_require_capability", lambda *a: True)
+    monkeypatch.setattr(frame.sessions, "usage_lines", lambda info: [f"{info.title}: 10% full."])
+    frame.on_usage()
+    assert pump(lambda: seen)
+    assert seen[0][0] == "Quiet one: 10% full."
+
+
+def test_turn_status_and_stop_in_express_are_the_chat_youre_on(frame, env):
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    calls = []
+
+    def runner(name):
+        return SimpleNamespace(cancel=lambda: calls.append(name), elapsed=lambda: 61,
+                               last_activity="Running tests", steering=())
+    frame._runners["own-1"] = runner("own-1")
+    frame._queued["own-1"] = ["And then this"]
+    row_of(frame, "Quiet one")
+    frame.on_stop()  # another chat's turn is never the one stopped
+    assert calls == [] and env["feedback"][-1] == "Nothing is running here in Quiet one."
+    row_of(frame, "Hub probe")
+    frame.on_turn_status()
+    assert env["feedback"][-1].startswith("Hub probe: 1 message queued. Claude has been working")
+    frame.on_stop()
+    frame._runners.clear()
+    assert calls == ["own-1"]
+    assert "Stopping Hub probe." in env["feedback"][-1]
+    assert env["feedback"][-1].endswith("Your queued message is back in its message box.")
+    assert frame._drafts["own-1"] == "And then this" and not frame.reply_text.GetValue()
+
+
+def test_answer_in_express_is_the_waiting_chat_youre_on(frame, env):
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    frame._pending["other"] = [SimpleNamespace()]
+    frame._pending["own-1"] = [SimpleNamespace()]
+    row_of(frame, "Hub probe")
+    assert frame._next_waiting_session() == "own-1"
+    frame._pending.clear()
+
+
+def test_commands_that_need_the_chat_open_say_so_by_name(frame, env):
+    """Not "No session loaded", with a chat under you."""
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    row_of(frame, "Quiet one")
+    for handler, what in (
+            (lambda: frame._set_activity(True), "to show its tool activity"),
+            (frame.on_read_whole_chat, "to read it as a web page"),
+            (frame._find_in_messages, "to find text in its messages"),
+            (frame.on_attach_files, "to attach files to it"),
+            (frame.on_insert_command, "to put a command or skill in its reply box"),
+            (lambda: frame._feedback(frame._prompt_refused()), "to put a prompt in its reply box"),
+            (frame.on_send_reply_to, "to send one of its replies to another chat"),
+            (lambda: frame._rewind_source("retry"), "to retry from one of its messages")):
+        env["feedback"].clear()
+        handler()
+        assert env["feedback"] == [f"Open Quiet one first {what}."]
+    assert frame._express_open and not frame.activity_item.IsChecked()

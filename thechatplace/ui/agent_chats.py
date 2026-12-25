@@ -1113,7 +1113,7 @@ class AgentChats:
     def on_agent_hand_off(self):
         """Ctrl+Shift+E in a conversation: hand the waiting reply on, after
         reading and changing it if you like. It restarts a stopped relay."""
-        conversation = self._agent_conversation()
+        conversation = self._agent_conversation(self._command_chat())
         if conversation is None:
             return
         pending = conversation.pending
@@ -1225,6 +1225,8 @@ class AgentChats:
         self._agent_after_change(conversation, touch=False)
         said = (f"Stopping {agents.join_names(stopped)}. The relay is stopped." if stopped
                 else "The relay is stopped. Nothing was running.")
+        if not self._agent_is_open(conversation):
+            said = f"{conversation.title}: {said}"
         if dropped:
             said += " The waiting reply wasn't passed on."
         if taken_back and self._agent_is_open(conversation):
@@ -1232,6 +1234,9 @@ class AgentChats:
             self.reply_text.SetValue("\n\n".join(taken_back)
                                      + ("\n\n" + current if current.strip() else ""))
             said += " A message that hadn't gone yet is back in the reply box."
+        elif taken_back:  # stopped from Express: kept for when it's opened
+            self._restore_codex_text(info.key, taken_back)
+            said += " A message that hadn't gone yet is back in its reply box."
         self._feedback(said)
 
     def _agent_take_back(self, conversation_id, index, texts):
@@ -1435,11 +1440,13 @@ class AgentChats:
 
     # -- usage (Ctrl+Shift+U) ---------------------------------------------------------
 
-    def on_agent_usage(self):
+    def on_agent_usage(self, info=None):
         """Ctrl+Shift+U in a conversation: each member's context, and each
         provider's plan limits, in one list. Read on a worker (a Claude
-        member's transcript, Codex's usage report, Copilot's log)."""
-        conversation = self._agent_conversation()
+        member's transcript, Codex's usage report, Copilot's log). ``info``:
+        the conversation you're on in Express."""
+        info = self._open if info is None else info
+        conversation = self._agent_conversation(info)
         if conversation is None:
             return
         if getattr(self, "_agent_usage_busy", False):
@@ -1498,7 +1505,7 @@ class AgentChats:
 
         def done(lines, error):
             self._agent_usage_busy = False
-            if not self._agent_is_open(conversation):
+            if not self._usage_still_for(info):
                 return  # you've moved on; it's not this chat's usage
             if error or not lines:
                 self._feedback("Couldn't read the conversation's usage.")
