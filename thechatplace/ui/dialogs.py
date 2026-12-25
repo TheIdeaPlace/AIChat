@@ -268,6 +268,7 @@ class SingleChoiceDialog(wx.Dialog):
         sizer = wx.BoxSizer(wx.VERTICAL)
         sizer.Add(self.CreateTextSizer(prompt), wx.SizerFlags().Expand().TripleBorder())
         self._box = wx.ListBox(self, choices=list(choices), style=wx.LB_ALWAYS_SB)
+        set_accessible_name(self._box, title)
         self._box.SetSelection(selection if 0 <= selection < len(choices) else 0 if choices
                                else wx.NOT_FOUND)
         self._box.Bind(wx.EVT_LISTBOX_DCLICK, lambda event: self.EndModal(wx.ID_OK))
