@@ -1,5 +1,6 @@
 """Express (#737) in the window: the pinned row, the list, its keys and R.
 These tests construct windows: run them in the VM or CI only."""
+import dataclasses
 import sys
 from types import SimpleNamespace
 
