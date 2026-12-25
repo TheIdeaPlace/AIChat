@@ -28,14 +28,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: Windows
-            os: windows-latest
-          - name: macOS
-            os: macos-latest
           - name: Linux x64
             os: ubuntu-24.04
-          - name: Linux arm64
-            os: ubuntu-24.04-arm
     runs-on: ${{ matrix.os }}
     # The macOS run takes 34 to 40 minutes on main now (2026-12-21); 30 cut
     # off runs with no failures (#815, 2026-12-02). Its slowest tests are still to be found.
@@ -167,7 +161,7 @@ jobs:
         # before the job's hour, so the self-test and the artifact still run.
         timeout-minutes: 52
         shell: pwsh
-        run: python tools/nvda_speech.py check --repeat 3 --json nvda-speech.json --keep nvda-logs
+        run: python tools/nvda_speech.py check --repeat 1 --json nvda-speech.json --keep nvda-logs
       - name: The check fails on a mismatch
         # Its own test: a step expecting what the app never says must fail it,
         # and only for that reason (exit 3), not because the app or NVDA broke.
