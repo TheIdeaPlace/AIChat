@@ -1301,6 +1301,10 @@ STEPS = [
     Step("the first one", ["Up"], expect=["Topic 1"]),
     Step("Enter goes to it", ["Return"], expect=["Topic 1"]),
 ]
+STEPS = STEPS[:3] + [Step("Sounds", [], trigger="sounds", expect=["Sounds"])] + [
+    step for n in range(40) for step in (
+        Step(f"Gallery {n}", ["alt+b"], expect=["Rain at Night, by"], once=["Rain at Night, by"]),
+        Step(f"Closed {n}", ["Escape"], expect=["Browse Gallery"]))]
 
 #: The question "question" asks (STEPS above).
 QUESTION = {"questions": [{
@@ -1351,6 +1355,9 @@ def serve(root: Path) -> int:
     # Tools, Sounds, Browse Gallery: made-up schemes, there at once, not the network's.
     from thechatplace.ui import sounds_dialog
     sounds_dialog._default_gallery = ui_probe.probe_gallery
+    from thechatplace.ui import sound_gallery_dialog
+    if os.environ.get("GALLERY_WAIT") == "old":
+        sound_gallery_dialog.SoundGalleryDialog.WAIT_ON_RELOAD = False
     frame = ui_probe.build_frame(env)
     frame.SetSize((1000, 720))
     frame.Show()

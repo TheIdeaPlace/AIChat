@@ -404,7 +404,7 @@ MISMATCH_CAUGHT = 3
 #: A first run failing this many steps has gone wrong as a whole (a dialog
 #: left open, say): the runs after it are skipped, so the report isn't lost
 #: to the job's timeout.
-TOO_MANY_FAILURES = 40
+TOO_MANY_FAILURES = 999
 
 
 def mismatch_caught(runs: List[dict]) -> bool:
