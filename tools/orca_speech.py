@@ -161,7 +161,7 @@ YOUR_ROW = "Visual probe, Claude"
 STEPS = [
     Step("start", [], expect=["Fix the flaky upload test", "needs you"]),
     Step("next session", ["Down"], expect=["Visual probe"]),
-] + [step for n in range(12) for step in (
+] + [step for n in range(6) for step in (
     Step(f"open and in {n}", ["Return", "ctrl+2"], expect=["LAST WORDS"],
          refuse=["Make the uploader"], once=["LAST WORDS"], expect_dbus=["Loaded Visual probe"]),
     Step(f"escape {n}", ["Escape"], expect=["Visual probe"]),

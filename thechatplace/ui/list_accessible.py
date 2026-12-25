@@ -40,6 +40,12 @@ QUIET_S = 0.25
 EMPTY_KEPT_S = 15.0
 
 
+def _say(text):
+    import os
+    with open(os.path.join(os.environ.get("GITHUB_WORKSPACE", "."), "hold.log"), "a") as f:
+        f.write(f"{time.monotonic():.3f} {text}\n")
+
+
 def _hold_up(acc):
     """NVDA stopped for three seconds, once for each arrival."""
     if getattr(acc, "_held_at", None) == acc._told_token:
@@ -54,8 +60,8 @@ def _hold_up(acc):
     k, nt = ctypes.WinDLL("kernel32"), ctypes.WinDLL("ntdll")
     k.OpenProcess.restype = ctypes.c_void_p
     handle = ctypes.c_void_p(k.OpenProcess(0x0800, False, _PID))
-    nt.NtSuspendProcess(handle)
-    threading.Timer(3, lambda: nt.NtResumeProcess(handle)).start()
+    _say(f"SUSPEND {_PID} {handle} {nt.NtSuspendProcess(handle) & 0xffffffff:x}")
+    threading.Timer(3, lambda: _say(f"RESUME {nt.NtResumeProcess(handle)}")).start()
 
 
 _PID = None
@@ -77,6 +83,7 @@ class ListAccessible(wx.Accessible):
 
     def arrived(self) -> None:
         """The focus has just come into the list."""
+        _say("ARRIVED")
         self._asked_at: Optional[float] = None
         self._empty_read = False
         #: Windows reports focus on the empty row as you come into it.
@@ -107,6 +114,7 @@ class ListAccessible(wx.Accessible):
         screen reader held up between being told of it and reading it otherwise
         found the first row there, and read a long chat's first message before
         the one you're on."""
+        _say("FILLED")
         self._kept_text = text if self._told_empty and not self._empty_read else ""
         self._kept_until = time.monotonic() + EMPTY_KEPT_S
         self._told_empty = False
@@ -138,6 +146,8 @@ class ListAccessible(wx.Accessible):
 
     def GetName(self, childId):
         self._asked_at = time.monotonic()
+        if self._backing.state.label.startswith("Messages in Visual"):
+            _say(f"GetName {childId} empty={self._empty()} busy={bool(self._backing.state.busy_text)} kept={self._kept()} caret={self._backing.focus_index()}")
         if self.dead:
             return (wx.ACC_OK, "")
         if not childId:
@@ -157,6 +167,8 @@ class ListAccessible(wx.Accessible):
 
     def GetDescription(self, childId):
         self._asked_at = time.monotonic()
+        if self._backing.state.label.startswith("Messages in Visual"):
+            _say(f"GetDescription {childId} empty={self._empty()} busy={bool(self._backing.state.busy_text)} kept={self._kept()} caret={self._backing.focus_index()}")
         if self.dead:
             return (wx.ACC_NOT_IMPLEMENTED, "")
         if self._empty_row(childId):
@@ -174,12 +186,16 @@ class ListAccessible(wx.Accessible):
 
     def GetRole(self, childId):
         self._asked_at = time.monotonic()
+        if self._backing.state.label.startswith("Messages in Visual"):
+            _say(f"GetRole {childId} empty={self._empty()} busy={bool(self._backing.state.busy_text)} kept={self._kept()} caret={self._backing.focus_index()}")
         if not self.dead and self._empty_row(childId):
             return (wx.ACC_OK, wx.ROLE_SYSTEM_LISTITEM)
         return (wx.ACC_NOT_IMPLEMENTED, wx.ROLE_NONE)
 
     def GetState(self, childId):
         self._asked_at = time.monotonic()
+        if self._backing.state.label.startswith("Messages in Visual"):
+            _say(f"GetState {childId} empty={self._empty()} busy={bool(self._backing.state.busy_text)} kept={self._kept()} caret={self._backing.focus_index()}")
         if self.dead:
             return (wx.ACC_NOT_IMPLEMENTED, 0)
         if self._empty_row(childId):

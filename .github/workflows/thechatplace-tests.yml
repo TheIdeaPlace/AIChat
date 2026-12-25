@@ -55,6 +55,7 @@ jobs:
           TCP_FIX: ${{ matrix.n }}
         run: |
           python tools/nvda_speech.py check --keep nvda-logs
+          Get-Content hold.log | Select-Object -First 400
           exit 0
       - name: Keep what NVDA said
         if: always()

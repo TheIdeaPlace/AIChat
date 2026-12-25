@@ -514,6 +514,15 @@ def build_frame(env, empty: bool = False):
         store.add(OwnSession("own-1", "Visual probe", env["folders"]["Scratch"],
                              last_activity_ms=fake_env.now_ms()))
     frame = MainFrame(store=store, check_updates_at_start=False)
+    import itertools, time as _t
+    real, turn = frame.sessions.open_reader, itertools.count()
+
+    def slow(info):
+        # Ready at 0.35 to 1.25 s after Enter: Ctrl+2 comes about 0.3 s after it.
+        if "probe" in str(getattr(info, "title", "")).lower():
+            _t.sleep(0.05 + 0.1 * (next(turn) % 10))
+        return real(info)
+    frame.sessions.open_reader = slow
     if not empty and not fake_env.pump(lambda: frame.session_list.GetCount() == 4, timeout=15):
         raise RuntimeError("the made-up sessions didn't load")
     return frame
