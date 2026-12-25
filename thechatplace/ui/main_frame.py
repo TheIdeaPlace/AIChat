@@ -1885,15 +1885,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             prompt = (f"New name for {info.title}. It shows only in The Chat Place; "
                       f"{keeper} keeps its own name for it. Leave it empty to go "
                       "back to that name.")
-        dialog = wx.TextEntryDialog(self, prompt, "Rename Session", info.title)
-        dialog.SetMaxLength(MAX_TITLE)
-        try:
-            if dialog.ShowModal() != wx.ID_OK:
-                return
-            title = clean_title(dialog.GetValue())
-        finally:
-            dialog.Destroy()
-        self.rename_session(info, title)
+        # _ask_text, so the old name is selected however long the prompt is.
+        title = self._ask_text("Rename Session", prompt, info.title, max_length=MAX_TITLE)
+        if title is not None:
+            self.rename_session(info, title)
 
     def rename_session(self, info: SessionInfo, title: str):
         title = clean_title(title)

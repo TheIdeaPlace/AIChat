@@ -5119,6 +5119,23 @@ def test_a_find_box_opens_with_its_old_word_selected(frame, env, monkeypatch):
     assert seen[-1] == ("Find in All Sessions", "needle", (0, 6))
 
 
+def test_rename_session_opens_with_the_old_name_selected(frame, env, monkeypatch):
+    """F2 is the same dialog as Find: a prompt wider than its box (a desktop
+    app session's always is, and one of the app's own with a long name) lost
+    the selection, so typing added to the old name instead of replacing it."""
+    seen = _find_boxes_as_they_open(monkeypatch)
+    renamed = []
+    monkeypatch.setattr(frame, "rename_session", lambda info, title: renamed.append(title))
+    select(frame, "Quiet one")
+    info = frame._selected_session()
+    long_name = "A support chat with quite a long name " * 3
+    for info in (info, dataclasses.replace(info, title=long_name.strip(), source="own")):
+        monkeypatch.setattr(frame, "_selected_session", lambda info=info: info)
+        frame.on_rename()
+        assert seen[-1] == ("Rename Session", info.title, (0, len(info.title)))
+    assert len(seen) == 2 and not renamed  # Cancel renames nothing
+
+
 def test_a_find_box_is_selected_once_and_never_after_youve_typed(frame, env, monkeypatch):
     """Keys pressed straight after Ctrl+F are in the box before anything
     queued for later could run: selecting then would have the next letter
@@ -8828,6 +8845,9 @@ def test_rename_asks_for_the_name_with_the_old_one_filled_in(frame, env, monkeyp
     class FakeEntry:
         def __init__(self, parent, prompt, title, value):
             asked.append((prompt, title, value))
+
+        def GetChildren(self):
+            return []
 
         def SetMaxLength(self, n):
             self.max = n
@@ -15596,6 +15616,8 @@ def test_external_codex_rename_and_desktop_shortcut_never_claim_claude_ownership
     class Rename:
         def __init__(self, parent, prompt, caption, title):
             prompts.append(prompt)
+        def GetChildren(self):
+            return []
         def SetMaxLength(self, length):
             pass
         def ShowModal(self):
@@ -15951,6 +15973,7 @@ def test_foreign_rename_names_provider_in_dialog_and_feedback(frame, monkeypatch
     prompts = []
     class Entry:
         def __init__(self, parent, prompt, title, value): prompts.append(prompt)
+        def GetChildren(self): return []
         def SetMaxLength(self, size): pass
         def ShowModal(self): return wx.ID_CANCEL
         def Destroy(self): pass
