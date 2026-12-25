@@ -7404,6 +7404,50 @@ def test_each_question_is_a_group_box_its_options_follow(frame):
         dialog.Destroy()
 
 
+def test_a_long_choice_wraps_inside_the_question_dialog(frame):
+    """#203: a choice's description ran past the dialog's edge, where the
+    questions, which only scroll up and down, couldn't show it."""
+    from types import SimpleNamespace
+    from thechatplace.ui.dialogs import QuestionDialog
+    long = ("Keeps the branch, runs every check again on each platform, and waits for the "
+            "last one before it merges, so nothing goes in that hasn't been tested whole. "
+            "It takes the longest, and it's the one to pick when others are using the build")
+    options = [{"label": "Wait for every check", "description": long}, {"label": "Merge & go"}]
+    request = SimpleNamespace(said="", questions=lambda: [
+        {"header": "Merge", "question": "How?", "options": options},
+        {"header": "Checks", "question": "Which?", "multiSelect": True, "options": options}])
+    dialog = QuestionDialog(frame, "Probe", request)
+    try:
+        panel = dialog.questions_panel
+
+        def inside():
+            dialog.Layout()
+            for _kind, controls, _text in dialog._controls:
+                for control in controls:
+                    assert control.GetRect().right <= panel.GetClientSize().width, control.GetLabel()
+                    # Room for all of it: more lines, not a cut one.
+                    rows = control.GetLabel().count("\n") + 1
+                    assert control.GetSize().height >= rows * control.GetCharHeight() * 0.9
+        lines = []
+        for size in (None, (420, 500), (1200, 600)):
+            if size:
+                dialog.SetSize(size)
+            inside()
+            for _kind, (choice, short, *_rest), _text in dialog._controls:
+                assert choice.GetLabel().replace("\n", " ") == f"Wait for every check: {long}"
+                assert short.GetLabelText() == "Merge & go"  # the "&" is shown
+                if size is None:
+                    assert "\n" in choice.GetLabel()
+                    assert choice.GetSize().height > short.GetSize().height * 1.5
+            lines.append(choice.GetLabel().count("\n"))
+        assert lines[1] > lines[0] > lines[2]  # narrower, more lines; wider, fewer
+        # What's sent is the choice's own label, never the wrapped text.
+        dialog._controls[0][1][0].SetValue(True)
+        assert dialog._controls[0][1][0]._hub_label == "Wait for every check"
+    finally:
+        dialog.Destroy()
+
+
 def test_no_choice_starts_chosen_and_send_asks_for_one(frame, monkeypatch):
     """GTK can't leave a group of radio buttons with none chosen: each
     question's first choice came up chosen on Linux, and Send Answers sent it

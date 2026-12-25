@@ -4901,6 +4901,8 @@ class QuestionDialog(wx.Dialog):
         self._one_line_boxes = []  # the secret ones (shift_enter_in_one_line_box)
         self._previews = {}  # option control -> its preview
         self._unanswered = []  # GTK's hidden "none chosen" radio buttons (#429)
+        self._option_texts = []  # (option control, its text on one line) (#203)
+        self._option_glyph = _check_box_glyph(self)
         self.preview_text = None
         outer = wx.BoxSizer(wx.VERTICAL)
         said = str(getattr(request, "said", "") or "") if said is None else str(said or "")
@@ -4951,6 +4953,7 @@ class QuestionDialog(wx.Dialog):
                         control.SetValue(False)
                     control._hub_label = label
                     control._hub_question = number - 1
+                    self._option_texts.append((control, text))
                     preview = option.get("preview")
                     if isinstance(preview, str) and preview.strip():
                         self._previews[control] = preview
@@ -5043,11 +5046,14 @@ class QuestionDialog(wx.Dialog):
         # they scroll. The panel's minimum is the questions' height only
         # while fitting: left in place it would push the buttons out of a
         # dialog too short for it.
+        self.Layout()
+        self._wrap_options()
         panel.SetMinSize((-1, sizer.GetMinSize().height))
         _fit_height(self, max_height=self.GetSize().height)
         panel.SetMinSize((-1, -1))
         self.Layout()
         panel.FitInside()
+        panel.Bind(wx.EVT_SIZE, self._on_questions_size)
         self.SetEscapeId(wx.ID_CANCEL)
         self.declined = False
         send.Bind(wx.EVT_BUTTON, self._on_send)
@@ -5060,6 +5066,47 @@ class QuestionDialog(wx.Dialog):
         self.Bind(wx.EVT_INIT_DIALOG, self._on_init_dialog)
         self.Bind(wx.EVT_CHAR_HOOK, self._on_char_hook)
         self.question_text.Bind(wx.EVT_KILL_FOCUS, self._on_question_focus_lost)
+
+    def _on_questions_size(self, event):
+        event.Skip()
+        if not self.IsBeingDeleted() and self._wrap_options():
+            self.questions_panel.FitInside()
+
+    def _wrap_options(self) -> bool:
+        """Break each choice's text to the questions' width (#203). A choice
+        is a check box or radio button, which can't wrap by itself, and the
+        questions scroll only up and down: the end of a long description was
+        out of reach past the edge. True if any changed. The text stays the
+        control's label, so it's read in full as before."""
+        # Kept free whether or not it's there now: wrapping can bring it.
+        scroll_bar = max(wx.SystemSettings.GetMetric(wx.SYS_VSCROLL_X, self), 0)
+        panel = self.questions_panel
+        # The group box's 6 on each side and its frame, and the choice's 4.
+        glyph = self._option_glyph
+        room = (panel.GetSize().width - scroll_bar - 2 * (6 + 4) - dip_width(self, 12)
+                - 2 * glyph)
+        if room < dip_width(self, 80):
+            return False  # not laid out yet, or too narrow to be any use
+        changed = False
+        for control, text in self._option_texts:
+            # A choice's own "&" is shown, not taken as an access key.
+            wrapped = wx.Control.EscapeMnemonics(_wrapped(panel, text, room))
+            # Only when it differs: a new label is heard as a change of name.
+            if control.GetLabel() != wrapped:
+                control.SetLabel(wrapped)
+                control.InvalidateBestSize()
+                changed = True
+                if (isinstance(control, wx.RadioButton)
+                        and platform_paths.allow_button_lines(control.GetHandle())):
+                    # wx measures a radio button on Windows as one line. One
+                    # glyph more than the text needs, as wx gives a check box:
+                    # Windows breaks a tight line again by itself.
+                    dc = wx.ClientDC(control)
+                    dc.SetFont(control.GetFont())
+                    width, height = dc.GetMultiLineTextExtent(
+                        wx.Control.RemoveMnemonics(wrapped))
+                    control.SetMinSize((width + 2 * glyph, height + 2))
+        return changed
 
     def tab_stops(self) -> list:
         """The dialog's Tab order: the question's text, then each question
