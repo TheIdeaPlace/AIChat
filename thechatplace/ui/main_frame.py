@@ -9234,8 +9234,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         all of it selected, as Windows' own Find boxes do, so typing puts the
         new word in its place. On Windows a new text box with text in it is
         selected already, but loses that when it's resized: the dialog makes
-        its box 300 pixels wide and then as wide as its prompt, and Find
-        Sessions' prompt is the one wider than that. So Find in Messages and
+        its box 300 pixels wide and then as wide as its prompt, and of the
+        Find boxes only Find Sessions' prompt is wider than that (so are most
+        of Rename Session's, and Send and Save as Prompt's). So Find in Messages and
         Find in All Sessions opened selected and Find Sessions didn't: "loop"
         typed there over "radar" made "loopradar" (0.6.7 bld12's acceptance
         test; measured in the test VM, where nothing changed the selection
@@ -11001,18 +11002,14 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         name = self.prompts.unique_name(suggested_name(text))
         opened_on = self._open_key()
         while True:
-            dialog = wx.TextEntryDialog(
-                self, "Save this message as a prompt, then send it. Prompt name:",
-                "Send and Save as Prompt", name)
-            dialog.SetMaxLength(PROMPT_NAME_MAX)
-            try:
-                if dialog.ShowModal() != wx.ID_OK:
-                    self._feedback("Not saved or sent.")
-                    self._back_from_dialog(opened_on, self.reply_text)
-                    return
-                name = dialog.GetValue()
-            finally:
-                dialog.Destroy()
+            asked = self._ask_text("Send and Save as Prompt",
+                                   "Save this message as a prompt, then send it. Prompt name:",
+                                   name, max_length=PROMPT_NAME_MAX)
+            if asked is None:
+                self._feedback("Not saved or sent.")
+                self._back_from_dialog(opened_on, self.reply_text)
+                return
+            name = asked
             if not self._back_from_dialog(opened_on):
                 self._feedback("Another chat opened, so nothing was saved or sent.")
                 return

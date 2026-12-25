@@ -5079,7 +5079,7 @@ def test_what_the_filter_shows_is_the_lists_description_not_its_name(frame, env,
 
 
 def _find_boxes_as_they_open(monkeypatch):
-    """The real Find dialog, never shown: its box's text and selection as
+    """The real text prompt (Find, Rename Session), never shown: its box's text and selection as
     ShowModal is reached, then Cancel."""
     seen = []
 
@@ -5134,6 +5134,17 @@ def test_rename_session_opens_with_the_old_name_selected(frame, env, monkeypatch
         frame.on_rename()
         assert seen[-1] == ("Rename Session", info.title, (0, len(info.title)))
     assert len(seen) == 2 and not renamed  # Cancel renames nothing
+
+
+def test_send_and_save_as_prompt_opens_with_its_suggested_name_selected(frame, env, monkeypatch):
+    """The same loss as Rename Session's: its prompt is wider than its box."""
+    seen = _find_boxes_as_they_open(monkeypatch)
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    frame.reply_text.SetValue("Review the change")
+    frame.on_send_and_save()
+    title, name, selected = seen[-1]
+    assert title == "Send and Save as Prompt" and name and selected == (0, len(name))
 
 
 def test_a_find_box_is_selected_once_and_never_after_youve_typed(frame, env, monkeypatch):
@@ -10022,6 +10033,9 @@ class _FakeNameEntry:
 
     def __init__(self, parent, prompt, title, value=""):
         _FakeNameEntry.offered.append(value)
+
+    def GetChildren(self):
+        return []
 
     def SetMaxLength(self, n):
         _FakeNameEntry.max_length = n
