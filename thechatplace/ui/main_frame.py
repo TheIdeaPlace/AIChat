@@ -5086,8 +5086,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
     @staticmethod
     def _app_is_active() -> bool:
         """Whether you're in The Chat Place: the main window or any of its
-        dialogs (the frame alone says no while a dialog has the focus)."""
-        return wx.GetActiveWindow() is not None
+        dialogs (the frame alone says no while a dialog has the focus). A Mac
+        is asked itself: wx.GetActiveWindow is always None there, so every
+        finished turn sent a notification while you were in the app (#143)."""
+        in_front = mac_a11y.app_is_in_front()
+        return wx.GetActiveWindow() is not None if in_front is None else in_front
 
     def _announce_through_window(self, text: str, interrupt: bool) -> bool:
         """Linux: hand an announcement to Orca as a notification from The
@@ -6735,18 +6738,22 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
     def _clipboard_files(self):
         """Files copied in File Explorer or the Finder, as ``(files, folders)``.
         A copied picture file is a file, not a picture: without this Ctrl+V
-        did nothing with it."""
-        if not wx.TheClipboard.Open():
-            return [], []
-        try:
-            if not wx.TheClipboard.IsSupported(wx.DataFormat(wx.DF_FILENAME)):
+        did nothing with it. A Mac is asked itself: wx crashed on what the
+        Finder copies (#653)."""
+        if mac_a11y.IS_MACOS:
+            names = mac_a11y.pasteboard_files()
+        else:
+            if not wx.TheClipboard.Open():
                 return [], []
-            data = wx.FileDataObject()
-            if not wx.TheClipboard.GetData(data):
-                return [], []
-            names = list(data.GetFilenames())
-        finally:
-            wx.TheClipboard.Close()
+            try:
+                if not wx.TheClipboard.IsSupported(wx.DataFormat(wx.DF_FILENAME)):
+                    return [], []
+                data = wx.FileDataObject()
+                if not wx.TheClipboard.GetData(data):
+                    return [], []
+                names = list(data.GetFilenames())
+            finally:
+                wx.TheClipboard.Close()
         files = [name for name in names if os.path.isfile(name)]
         return files, [name for name in names if os.path.isdir(name)]
 
@@ -10458,9 +10465,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
 
     def _modal_open(self) -> bool:
         """A dialog of ours is open. A native message box isn't among wx's
-        windows, but it is the active window while it's up."""
+        windows, but it is the active window while it's up. A Mac's
+        is asked for itself, as wx never says which window is active there
+        (#143): an update could restart the app under one."""
         if any(isinstance(w, wx.Dialog) and w.IsShown() and w.IsModal()
-               for w in wx.GetTopLevelWindows()):
+               for w in wx.GetTopLevelWindows()) or mac_a11y.native_alert_open():
             return True
         active = _active_top_level()
         return active is not None and active is not self

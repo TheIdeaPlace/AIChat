@@ -567,7 +567,8 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   online for Remote Control (3 at first, up to 20; 0 for none; #749, #118), and how many hours a
   Remote Control chat stays online after each turn (3 at first; #118), on the same row.
   Browse (Alt+B) still opens a folder dialog. **From GitHub** (Alt+G) lists your
-  repositories with `gh repo list` (the GitHub CLI's own sign-in; The Chat Place keeps no token)
+  repositories, your organizations' and those you're a collaborator on, up to 500, the ones
+  pushed to last first (through the GitHub CLI's own sign-in; The Chat Place keeps no token),
   and says how many there are, or in the list why it couldn't get them. Type to filter, or type
   owner/name or a GitHub address for exactly that repository; Enter uses it. A repository
   already in your GitHub folder (checked by its origin) is used as it is; otherwise
