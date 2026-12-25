@@ -1878,7 +1878,7 @@ def test_a_chat_started_elsewhere_says_so_for_turn_status_and_stop(frame, env, m
     open_express(frame)
     row_of(frame, "Quiet one")
     here = frame._express_selected()
-    other = SimpleNamespace(**{**vars(here), "provider": provider, "is_own": False})
+    other = dataclasses.replace(frame._current_info(here.key), provider=provider, source="terminal")
     monkeypatch.setattr(frame, "_command_chat", lambda: other)
     monkeypatch.setattr(frame, "_can_edit", lambda info: False)
     frame.on_turn_status()
