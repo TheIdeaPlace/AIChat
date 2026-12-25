@@ -102,6 +102,10 @@ MENU_BAR: Tuple[Menu, ...] = (
         Command("open_in_claude", "&Open in Claude", "Ctrl+O"),
         # Alt+Enter as in Explorer (#214): the focused session, or message.
         Command("properties", "&Properties...", "Alt+Enter"),
+        # On or off (#312), for the message you're on in the messages list,
+        # as Properties is; anywhere else the session. Ctrl+D is a browser's
+        # bookmark key.
+        Command("favorite", "Fa&vorite", "Ctrl+D", check=True),
         Command("copy_session_link", "Copy Session Lin&k...", "Ctrl+Shift+L"),
         # F2, as in Explorer (#93).
         Command("rename_session", "Re&name Session...", "F2"),
@@ -211,6 +215,8 @@ MENU_BAR: Tuple[Menu, ...] = (
         Command("links", "L&inks...", "Ctrl+L"),  # #190
         Command("tasks", "&Tasks...", "Ctrl+Shift+J"),  # #231
         Command("subagents", "Suba&gents..."),  # #468
+        # The messages you've marked, from every chat (#312).
+        Command("favorite_messages", "&Favorite Messages...", "Ctrl+Shift+M"),
         Command("changed_files", "Change&d Files...", "Ctrl+Shift+D"),
         Command("usage_and_context", "&Usage and Context...", "Ctrl+Shift+U"),
         # Every usage and spending figure for every provider, whichever chat

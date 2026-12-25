@@ -51,7 +51,8 @@ class CodexChats(SoundHost, CodexExtras):
         # thread_delete.rs, 0.163).
         if wx.MessageBox(
                 f'Delete "{info.title}" permanently? Its conversation, and any subagent chats '
-                'it started, are deleted from Codex on this computer and can\'t be brought back.',
+                'it started, are deleted from Codex on this computer and can\'t be brought back.'
+                + self._favorites_kept_note(info),
                 'Delete Session Permanently',
                 wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING, self) != wx.YES:
             return

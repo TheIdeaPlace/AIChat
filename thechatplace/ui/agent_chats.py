@@ -1584,7 +1584,8 @@ class AgentChats:
         names = agents.join_names(m.name for m in conversation.members)
         answer = wx.MessageBox(
             f"Delete the agent conversation {conversation.title}? Its member chats ({names}) "
-            "stay, with everything said in them, and come back to the session list.",
+            "stay, with everything said in them, and come back to the session list."
+            + self._favorites_kept_note(info),
             "Delete Agent Conversation", wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION, self)
         if answer != wx.YES:
             return

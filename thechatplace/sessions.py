@@ -136,6 +136,8 @@ class SessionInfo:
     #: Hidden with Session, Hide Session: listed only when the filter's Show
     #: includes Hidden (#548).
     hidden: bool = False
+    #: One of your favorites (#312), set by the window.
+    favorite: bool = False
     #: A desktop app Cowork session (#91) rather than a Code one.
     cowork: bool = False
     #: The Claude Code home its transcript is under, when it isn't
@@ -303,6 +305,7 @@ class SessionInfo:
                       + ", ".join(self.groups))
         return {
             FIELD_TITLE: self.title or "Untitled session",
+            FIELD_FAVORITE: "favorite" if self.favorite else "",
             FIELD_PROVIDER: self.provider_label or self.provider.capitalize(),
             FIELD_CHARGED: self.charged_to,
             FIELD_COST: self.api_cost if self.api_credits else "",
@@ -328,6 +331,7 @@ class SessionInfo:
 #: of that string, and View, Session List Columns chooses which parts and in
 #: what order. The ids are saved in settings.json; never rename one.
 FIELD_TITLE = "title"
+FIELD_FAVORITE = "favorite"
 FIELD_PROVIDER = "provider"
 FIELD_CHARGED = "charged"
 FIELD_COST = "cost"
@@ -344,6 +348,7 @@ FIELD_GROUPS = "groups"
 FIELD_LAST_MESSAGE = "last_message"
 FIELDS = [
     (FIELD_TITLE, "Title"),
+    (FIELD_FAVORITE, "Favorite"),
     (FIELD_PROVIDER, "Provider (Claude, Codex or Copilot)"),
     (FIELD_CHARGED, "Charged to (subscription, plan or API credits)"),
     (FIELD_COST, "Cost (what a chat on API credits has spent)"),
@@ -370,7 +375,7 @@ OPTIONAL_FIELDS = (FIELD_STARTED, FIELD_LAST_MESSAGE)
 #: users can subsequently remove it like any other column. Charged to
 #: (#658) is the one place a row says it's on API credits, so it's shown
 #: too, and added once to older choices the same way. So is Cost (#692),
-#: just after it.
+#: just after it. Favorite (#312) follows the title, added once as well.
 DEFAULT_FIELDS = [f for f in FIELD_IDS if f not in OPTIONAL_FIELDS]
 
 #: Express's own columns (#737): one row per chat, saying what it's doing.
@@ -381,6 +386,7 @@ DEFAULT_FIELDS = [f for f in FIELD_IDS if f not in OPTIONAL_FIELDS]
 FIELD_LAST_REPLY = "last_reply"
 EXPRESS_FIELDS = [
     (FIELD_TITLE, "Name"),
+    (FIELD_FAVORITE, "Favorite"),
     (FIELD_PROVIDER, "Provider (Claude, Codex or Copilot)"),
     (FIELD_STATUS, "Status (needs you, working or idle)"),
     (FIELD_LAST_MESSAGE, "Newest line (yours or the AI's)"),
@@ -390,8 +396,8 @@ EXPRESS_FIELDS = [
     (FIELD_FOLDER, "Folder"),
 ]
 EXPRESS_FIELD_IDS = [field_id for field_id, _name in EXPRESS_FIELDS]
-DEFAULT_EXPRESS_FIELDS = [FIELD_TITLE, FIELD_PROVIDER, FIELD_STATUS, FIELD_LAST_MESSAGE,
-                          FIELD_ACTIVITY]
+DEFAULT_EXPRESS_FIELDS = [FIELD_TITLE, FIELD_FAVORITE, FIELD_PROVIDER, FIELD_STATUS,
+                          FIELD_LAST_MESSAGE, FIELD_ACTIVITY]
 #: The default before Express said what each chat is doing; a saved copy of
 #: it, from a test build, becomes the new default (``clean_express_fields``).
 _OLD_DEFAULT_EXPRESS_FIELDS = [FIELD_TITLE, FIELD_PROVIDER, FIELD_LAST_REPLY, FIELD_ACTIVITY]

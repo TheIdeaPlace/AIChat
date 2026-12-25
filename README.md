@@ -78,7 +78,8 @@ where you are. On a Mac, use the Go to commands (Cmd+1, Cmd+2, Cmd+3, Cmd+9) ins
   (Alt+T: Desktop app, Cowork, Chat Place, Terminal, plus any other kind a chat has, such as
   agent conversation, imported or kept chat); **Status** (Alt+S: Needs you, Working, Idle);
   **New reply** (Alt+P: With a new reply, Without a new reply); **Remote Control** (Alt+M: On
-  Remote Control, Not on Remote Control); **Group** (Alt+G: Ungrouped, then each group, yours
+  Remote Control, Not on Remote Control); **Favorites** (Alt+F: Favorites, Not favorites);
+  **Group** (Alt+G: Ungrouped, then each group, yours
   and the desktop app's);
   and **Show** (Alt+W: Current chats, meaning not archived or hidden, Archived, Hidden). Then
   come a read-only **Count** box (Alt+C: "Shows 3 of 369 chats.", or "Shows 0 chats: nothing
@@ -108,7 +109,7 @@ where you are. On a Mac, use the Go to commands (Cmd+1, Cmd+2, Cmd+3, Cmd+9) ins
   (a link, a notification, the status bar's needs-you button) widens the filter only as much as
   it takes and says so ("Including archived chats, to show Fix the build.").
   **View, Session List Columns** (Alt+V, C) chooses what each line says and in what order, so
-  it can start with the status rather than the title. The columns are Title, Provider (Claude, Codex or Copilot),
+  it can start with the status rather than the title. The columns are Title, Favorite, Provider (Claude, Codex or Copilot),
   Charged to, Cost, Folder, Status, New reply, Last activity, Kind (desktop app, Cowork, terminal or The Chat Place),
   Remote Control, Archived, Hidden and Groups, all shown at first, and **Started** and **Last message**,
   which aren't shown until you add them. Provider says which AI; Kind says where the session started.
@@ -121,7 +122,8 @@ where you are. On a Mac, use the Go to commands (Cmd+1, Cmd+2, Cmd+3, Cmd+9) ins
   or "an estimated 3 cents" for Codex ("cost unknown for 12,400 tokens" for a model with no known
   price, never $0). It's left out for subscription chats, sessions started elsewhere and chats
   that haven't spent anything; saved choices gain it once, just after Charged to, and removing
-  it is remembered. Other
+  it is remembered. **Favorite** (#312) says "favorite" on the ones you've marked; saved choices
+  gain it once, just after Title. Other
   clients may be identified as an editor, command-line or external session. Saved custom choices
   gain Provider immediately after Title (or first if Title is hidden), without changing their other columns; removing it afterward is remembered. A column with nothing to say for a session is left out of its line. Last
   activity is the last time the session did anything. While a session is working or waiting on
@@ -262,11 +264,10 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   as what it is: "Code block, Python, 14 lines"; marks such as stars,
   underscores, pipes and backticks stay in a tool row's command).
   **View, Message List Columns** (Alt+V, U) chooses what each row says and in what order, as
-  Session List Columns does for sessions. The columns are **Who** (You, the provider's name, or
-  a tool), **Message**, **Cost** (on a chat on API credits, what each reply cost) and **Time**
+  Session List Columns does for sessions. The columns are **Favorite** (on a message you've made one, #312), **Who** (You, the
+  provider's name, or a tool), **Message**, **Cost** (on a chat on API credits, what each reply cost) and **Time**
   (when it was sent: "3:42 PM" today, "Dec 2, 3:42 PM" before; in a Codex chat, when the
-  turn started, as that's the time Codex gives). Who, Message and Cost are shown
-  at first; Time isn't until you add it. Take Who away to hear only the messages, or move Cost
+  turn started, as that's the time Codex gives). All but Time are shown at first; Time isn't until you add it. Take Who away to hear only the messages, or move Cost
   to the top to hear each reply's cost first. Message can be moved but not removed. The choice
   is remembered, and it's used in a subagent's conversation and by Find (F3) too.
   On screen it's cut off at the list's edge, and a
@@ -459,6 +460,24 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   it finishes (to another dialog, another place in the window, or another app), the list waits:
   you hear how many were found and "Press Ctrl+Shift+S to see them" (for ten minutes, until the
   list's filter changes or you start another search). With no match, you hear so and no list opens. It stops at 500 messages.
+- **Favorites** (#312). **Ctrl+D** (Session, Favorite, or a session's or a message's menu) makes the
+  message you're on in the messages, or the session you're on in the session list or Express (the
+  loaded one from anywhere else), a favorite, and Ctrl+D again takes it back. You hear "Message
+  added to favorites." or "Fix the build added to favorites." A favorite message's row starts with
+  "Favorite", and a favorite session's says "favorite" after its title; the row you're on isn't
+  read again when you mark it. Any session that can be opened can have favorites, read-only ones
+  included, from every provider. Favorite sessions don't move in the list: Favorites in Filter
+  Sessions shows only them.
+  **Favorite Messages** (Ctrl+Shift+M, Tools) lists the favorite messages of every session, the one
+  marked last first, each read as how it starts, its session, who wrote it and when, with the whole
+  message in a box below. Enter (or Go to Message) opens its session on that message, without
+  bringing an archived or hidden one back to the list; Ctrl+C copies the message as it was written;
+  Copy Code Block copies one of its code blocks (asking which, when it has several); and Delete
+  removes it. A copy of the message is kept when it's marked, so it's still there to read and copy
+  if its session is deleted or its transcript goes: going to it then says the session is gone, and
+  the question before a session is deleted says how many favorite messages stay. They're kept in
+  `favorites.json` in The Chat Place's own folder, on this computer only; Back Up Now includes
+  them, and Restore from Backup brings them back. Nothing is written to a provider's files.
 
 ### Desktop app, Cowork and terminal sessions
 
@@ -1878,7 +1897,8 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   Claude chat waits while it's working, here or in a terminal; a Codex chat is refused while
   it's working here (The Chat Place can't see the Codex app or a terminal using it).
   Desktop app sessions can only be hidden; delete those in the desktop app. A restored or kept chat
-  can be deleted: that deletes only The Chat Place's copy.
+  can be deleted: that deletes only The Chat Place's copy. Its favorite messages are kept, and the
+  question says how many.
   On a Mac laptop these are Fn+Delete and Fn+Shift+Delete (the forward-delete key).
 - **Groups**, like groups in Claude on the web: **Ctrl+G** (Session, Add to Group) puts the
   selected session in a group, or a new one; Session, Remove from Group takes it out; Session,
@@ -2315,6 +2335,8 @@ kept in `keys.json`. The user guide's "Changing keyboard shortcuts" has the deta
 | Where | Key | What it does |
 |---|---|---|
 | Anywhere | Ctrl+Shift+S | Find in All Sessions: search every listed session's messages, then load one on the message found |
+| Anywhere | Ctrl+D | Favorite: make the message you're on (in the messages) or the selected or loaded session a favorite, or take that back |
+| Anywhere | Ctrl+Shift+M | Favorite Messages: your favorite messages from every session, to go to, copy or remove |
 | Anywhere | Tab, Shift+Tab | Session list, messages, reply box, and back |
 | Anywhere | Ctrl+1, Ctrl+2, Ctrl+3 | Go to the session list, the messages, the reply box |
 | Anywhere | Ctrl+4 | Go to Express; in Express, back to where you were |
@@ -2345,7 +2367,7 @@ kept in `keys.json`. The user guide's "Changing keyboard shortcuts" has the deta
 | Anywhere | Ctrl+Shift+I | Lists: code blocks, links, changed files, commands, decisions, tasks and subagents, for this message or the whole chat |
 | Anywhere | Ctrl+Shift+D | Lists, on Changed Files: each change to read by line |
 | Anywhere | Ctrl+Shift+U | Usage and context: a list of how full the context is, and each plan limit |
-| Anywhere | Ctrl+Shift+V | Filter Sessions: choose which sessions are listed, by AI, session type, status, new reply, Remote Control, group and archived or hidden |
+| Anywhere | Ctrl+Shift+V | Filter Sessions: choose which sessions are listed, by AI, session type, status, new reply, Remote Control, favorites, group and archived or hidden |
 | Anywhere | Alt+V, H | Show Sessions: Filter Sessions (F) and Clear Filter (C), which lists every session that isn't archived or hidden |
 | Anywhere | Alt+V, C | Session List Columns: choose what each session's line says, and in what order |
 | Anywhere | Alt+V, U | Message List Columns: choose what each message's line says (who sent it, the message, its cost, its time), and in what order |

@@ -112,6 +112,7 @@ GOLDEN = [
     ('Session', '&Load Session'),
     ('Session', '&Open in Claude\tCtrl+O'),
     ('Session', '&Properties...\tAlt+Enter'),
+    ('Session', 'Fa&vorite\tCtrl+D'),
     ('Session', 'Copy Session Lin&k...\tCtrl+Shift+L'),
     ('Session', 'Re&name Session...\tF2'),
     ('Session', 'Remote &Control...'),
@@ -178,6 +179,7 @@ GOLDEN = [
     ('Tools', 'L&inks...\tCtrl+L'),
     ('Tools', '&Tasks...\tCtrl+Shift+J'),
     ('Tools', 'Suba&gents...'),
+    ('Tools', '&Favorite Messages...\tCtrl+Shift+M'),
     ('Tools', 'Change&d Files...\tCtrl+Shift+D'),
     ('Tools', '&Usage and Context...\tCtrl+Shift+U'),
     # Cmd+Shift+4 takes a screenshot on a Mac: Cmd+Option+4 there.
