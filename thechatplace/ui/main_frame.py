@@ -3939,22 +3939,41 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         copy = menu.Append(wx.ID_ANY, "&Copy Message\tCtrl+C")
         message = self._selected_message()
         if message is not None and self._selected_queued() is not None and self._open is not None:
-            provider = self._open.provider
+            provider, key, index = self._open.provider, self._open.key, self._selected_queued()
+            codex = provider in ("codex", "codex-api")
+
+            def occurrence():
+                state = self._codex_states.get(key)
+                if (state is not None and self._open and self._open.key == key
+                        and self._selected_queued() == index and index < len(state.queued)):
+                    return state.queued[index]
+                return None
+
+            selected = occurrence() if codex else None
+
+            def run(action):
+                # Dispatch can move an identical later message onto this row
+                # while the menu is open. Check identity here and at the worker.
+                if codex and (selected is None or occurrence() is not selected):
+                    self._feedback("The queued messages changed. Select the message again.")
+                    return
+                action()
+
             manage = provider == "claude" or (
                 provider in ("codex", "codex-api") and self._can_edit(self._open))
             steer = provider == "claude" or (
                 provider in RUNTIME_PROVIDERS and self._can_steer(self._open))
             if manage and steer:
                 now = menu.Append(wx.ID_ANY, "Send &Now\tCtrl+Enter")
-                menu.Bind(wx.EVT_MENU, lambda e: self.send_queued_now(), now)
+                menu.Bind(wx.EVT_MENU, lambda e: run(self.send_queued_now), now)
             if steer:
                 item = menu.Append(wx.ID_ANY, "S&teer\tCtrl+Alt+Enter")
-                menu.Bind(wx.EVT_MENU, lambda e: self.steer_queued(), item)
+                menu.Bind(wx.EVT_MENU, lambda e: run(self.steer_queued), item)
             if manage:
                 edit = menu.Append(wx.ID_ANY, "&Edit Queued Message")
                 remove = menu.Append(wx.ID_ANY, "&Remove Queued Message\tDelete")
-                menu.Bind(wx.EVT_MENU, lambda e: self.edit_queued(), edit)
-                menu.Bind(wx.EVT_MENU, lambda e: self.remove_queued(), remove)
+                menu.Bind(wx.EVT_MENU, lambda e: run(self.edit_queued), edit)
+                menu.Bind(wx.EVT_MENU, lambda e: run(self.remove_queued), remove)
             if manage or steer:
                 menu.AppendSeparator()
         has_code = message is not None and bool(find_code_blocks(message.text))

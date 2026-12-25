@@ -891,8 +891,8 @@ def test_codex_sign_in_off_and_external_tools_shows_real_address_without_copy(fr
     stub = _codex_frame(record)
     stub._feedback = lambda text: None
     calls, addresses = [], []
-    def action(selected, name, verb):
-        calls.append((selected, name, verb))
+    def action(selected, name, verb, *ids):
+        calls.append((selected, name, verb, *ids))
         return {"authorizationUrl": "https://tools.example/authorize?state=probe", "loginId": "probe-login"}
     stub.sessions.connected_tool_action = action
     host = CodexConnectedTools(stub, info)
@@ -915,7 +915,7 @@ def test_codex_sign_in_off_and_external_tools_shows_real_address_without_copy(fr
     monkeypatch.setattr(dialog.refresh_btn, "SetFocus", lambda: focused.append("refresh"))
     try:
         dialog.on_sign_in()
-        assert calls == [(info, "notes", "login")]
+        assert calls == [(info, "notes", "login"), (info, "notes", "cancel_login", "probe-login")]
         assert addresses == ["https://tools.example/authorize?state=probe"]
         # Says what it is and where it goes (#729's acceptance test), with
         # nothing waiting for an answer later: Escape declines.
@@ -1998,7 +1998,11 @@ def test_unavailable_apps_row_never_performs_a_tool_action(frame, env, action):
     dialog = ConnectedToolsDialog(frame, "Chat", host)
     try:
         assert dialog._list_name() == "Connected tools"
-        # Not "Copy with Tool On": the row isn't a tool (#729's review).
+        # With no user tools, the help row is selected on opening (#746).
+        # Exercise the actual Apps unavailable row above it.
+        assert dialog.list.GetSelection() == 1
+        dialog.list.SetSelection(0)
+        dialog._show_selected()
         assert dialog.toggle_btn.GetLabelText() == "Change Tool"
         getattr(dialog, action)()
         assert env["boxes"][-1] == notice.text()

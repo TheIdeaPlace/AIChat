@@ -456,3 +456,20 @@ def test_probe_rejects_external_and_header_injection_redirects():
                 client.close()
     finally:
         server.shutdown(); server.server_close(); worker.join(3)
+
+
+def test_declining_standalone_signin_releases_the_matching_attempt(tmp_path):
+    managers = []
+    def factory(folder):
+        managers.append(Manager())
+        return managers[-1]
+    service = CodexToolLogins(factory=factory)
+    try:
+        for _ in range(10):
+            response = service.start(str(tmp_path), "notes")
+            service.cancel(str(tmp_path), "other", response["loginId"])
+            assert managers[-1].closes == 0
+            service.cancel(str(tmp_path), "notes", response["loginId"])
+            assert managers[-1].closes == 1 and not service._attempts and not service._timers
+    finally:
+        service.close()

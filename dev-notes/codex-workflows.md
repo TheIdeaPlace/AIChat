@@ -13,8 +13,8 @@ refuses while another steer is in flight, so restoration cannot reorder edits.
 
 Edit returns files, native images and skills to removable attachments,
 merging with a draft typed meanwhile. A switched chat gets its own draft, never
-the newly open chat's box. Stop and uncertain-send recovery preserve those parts
-too. Live long inputs retain their full original independently of the bounded
+the newly open chat's box. Stop restores waiting messages with their files. An uncertain
+send returns text with file names and a warning to check history (#928). Live long inputs retain their full original independently of the bounded
 history cache; editing never deletes the only full copy. No transcript changes.
 
 Send Now on a Codex queue row uses native turn/steer, as Steer already does.

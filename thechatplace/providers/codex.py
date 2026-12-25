@@ -841,6 +841,8 @@ class CodexProvider:
             raise ValueError('Connected tools are not available for this provider.')
         if action == 'login':
             return self._tool_logins.start(session.cwd, name)
+        if action == 'cancel_login':
+            return self._tool_logins.cancel(session.cwd, name, login_id)
         if action == 'login_status':
             return self._tool_logins.result(session.cwd, name, login_id)
         if action != 'reconnect':

@@ -221,7 +221,14 @@ class CodexConnectedTools:
         attempt = object()
         self._logins[server.name] = attempt
         def started(result, error):
+            def cancel():
+                login_id = result.get("loginId") if isinstance(result, dict) else None
+                if login_id:
+                    self.frame._codex_work(lambda: self.frame.sessions.connected_tool_action(
+                        info, server.name, "cancel_login", login_id), lambda *_: None)
+
             if self.closed or self._logins.get(server.name) is not attempt:
+                cancel()
                 return
             if error and isinstance(result, str) and result in _NOTHING_TO_SIGN_IN:
                 # Not a failure: there's nothing to sign in to. The row said
@@ -239,17 +246,21 @@ class CodexConnectedTools:
             from ..platform_paths import open_url
             url, login_id = result.get('authorizationUrl'), result.get('loginId')
             if not isinstance(url, str) or not is_web_url(url):
+                cancel()
                 done(None, 'Codex did not return a usable sign-in address.')
                 return
             accepted = self._ask_to_open(server, url)
             if self.closed:
+                cancel()
                 return  # nobody to tell, and no page opened
             if not accepted:
+                cancel()
                 done(SIGN_IN_NOT_OPENED, '', SIGN_IN_UNCHANGED)
                 return
             try:
                 open_url(url)
             except (OSError, ValueError):
+                cancel()
                 done(None, 'Could not open the sign-in page in your browser.')
                 return
             done('Finish signing in in your browser. ' + ('Keep Connected Tools open; the result will be announced.'

@@ -932,6 +932,11 @@ def test_codex_queue_actions_use_the_selected_occurrence_without_stop(frame,env,
         items = {item.GetItemLabelText(): item for item in menu.GetMenuItems() if not item.IsSeparator()}
         assert {"Send Now", "Steer", "Edit Queued Message", "Remove Queued Message"} <= items.keys()
         target = items["Edit Queued Message" if editing else "Remove Queued Message"]
+        key = record.to_info().key
+        frame._codex_states[key] = replace(state, queued=(CodexInput(str(message)),))
+        menu.ProcessEvent(wx.CommandEvent(wx.wxEVT_MENU, target.GetId()))
+        assert not calls and "queued messages changed" in env["feedback"][-1]
+        frame._codex_states[key] = state
         menu.ProcessEvent(wx.CommandEvent(wx.wxEVT_MENU, target.GetId()))
     finally:
         menu.Destroy()

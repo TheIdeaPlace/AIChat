@@ -424,6 +424,17 @@ class CodexToolLogins:
             self._finish(attempt)
             raise
 
+    def cancel(self, cwd, name, login_id):
+        """Release only this unopened sign-in, never a different attempt."""
+        from pathlib import Path
+        if not isinstance(login_id, str) or not login_id:
+            return
+        identity = (str(Path(cwd).resolve()), name, login_id)
+        with self._lock:
+            attempt = next((key for key, row in self._attempts.items() if row[1:4] == identity), None)
+        if attempt is not None:
+            self._finish(attempt)
+
     def result(self, cwd, name, login_id):
         if not isinstance(login_id, str) or not login_id:
             raise CodexRpcError('A completed sign-in start is required to check its result.')

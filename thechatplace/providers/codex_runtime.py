@@ -90,6 +90,9 @@ class CodexChatState:
     #: The model Codex reports this chat on now, for Properties to name when
     #: the chat follows Codex's default (#596, decision 19).
     model: str = ''
+    #: Only the first recovered item could have reached Codex. The
+    #: remaining items were waiting in the queue and never dispatched.
+    uncertain_first: bool = False
 
 
 @dataclass(frozen=True)
@@ -842,9 +845,15 @@ class CodexChatRuntime:
             raise ValueError('Enter a message of at most 32000 characters')
         if len(text) > MAX_MESSAGE_CHARS:
             raise CodexMessageTooLong(len(text))
-        from .codex_input import input_items
+        from .codex_input import CodexInput
         try:
-            input_items(text)
+            # A separate object per occurrence, even for identical text.
+            # Validate files before taking the lock shared by all chats.
+            parts = text.items()[1:] if isinstance(text, CodexInput) else ()
+            occurrence = CodexInput(str(text), parts,
+                                    original=getattr(text, "original_text", None),
+                                    draft=getattr(text, "draft_text", None),
+                                    attachments=getattr(text, "attachment_paths", ()))
         except (ValueError, OSError):
             raise CodexTurnRejected('input_unavailable') from None
         proof, executor = self._context(record)
@@ -868,13 +877,7 @@ class CodexChatRuntime:
                 queue = self._queues.setdefault(native_id, [])
                 if len(queue) >= 20 or sum(map(len, queue)) + len(text) > 128000:
                     raise ValueError('This Codex chat has too many queued messages')
-                # Each queued occurrence has its own identity, even for identical text.
-                # UI actions must never remove a different row after a concurrent dispatch.
-                from .codex_input import CodexInput
-                queue.append(CodexInput(str(text), input_items(text)[1:],
-                                        original=getattr(text, 'original_text', None),
-                    draft=getattr(text, 'draft_text', None),
-                    attachments=getattr(text, 'attachment_paths', ())))
+                queue.append(occurrence)
                 queued = True
             else:
                 self._sending.add(native_id)
@@ -1008,7 +1011,7 @@ class CodexChatRuntime:
                 # An automatic queued dispatch has no send-result UI callback
                 # to recover its text. Return it for deliberate reconciliation,
                 # including uncertain sends, without ever replaying it.
-                self._notify(native_id, unsent=(text,))
+                self._notify(native_id, unsent=(text,), uncertain_first=True)
         self._launch_queued(send_next)
 
     def take_queued(self, record, index, expected):
@@ -1101,7 +1104,7 @@ class CodexChatRuntime:
                     else:
                         queue = self._queues.setdefault(native_id, [])
                         queue.insert(min(index, len(queue)), text)
-            self._notify(native_id, unsent=unsent)
+            self._notify(native_id, unsent=unsent, uncertain_first=bool(unsent and not refused))
             # The turn may have ended while Codex answered: the queue goes on.
             self._advance(proof, executor)
 
@@ -1378,7 +1381,7 @@ class CodexChatRuntime:
                               getattr(state, 'compaction', False), proof.unavailable_mode == 'plan', getattr(state, 'retry', ''), getattr(state, 'reasoning', ()),
                               tools_started=state.tools_started, edits_made=state.edits_made, model=proof.model)
 
-    def _notify(self, native_id, *, unsent=(), notice=''):
+    def _notify(self, native_id, *, unsent=(), notice='', uncertain_first=False):
         if not self._stop.is_set():
             state = self.snapshot(native_id)
             with self._lock:
@@ -1406,6 +1409,8 @@ class CodexChatRuntime:
                     record_failure(error)
             if unsent:
                 state = self.snapshot(native_id, unsent=unsent)
+                if uncertain_first:
+                    state = replace(state, uncertain_first=True)
             if notice:
                 state = replace(state, notice=notice)
             try:

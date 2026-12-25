@@ -1018,7 +1018,7 @@ def test_an_unconfirmed_steer_is_never_queued_to_go_again():
         with pytest.raises(CodexRpcError, match='did not confirm'):
             service.steer(record, service.snapshot(record.cli_session_id).queued[0], index=0)
         assert not service.snapshot(record.cli_session_id).queued
-        assert any(u.unsent == ('Steer me',) for u in updates)
+        assert any(u.uncertain_first and u.unsent == ('Steer me',) for u in updates)
         c.events.append(CodexEvent('turn_completed', record.cli_session_id, 'turn-1',
                                    status='completed'))
         wait(lambda: service.snapshot(record.cli_session_id).outcome == 'completed')
@@ -1069,7 +1069,7 @@ def test_an_unknown_steer_error_is_unconfirmed_and_never_queued_again():
         with pytest.raises(CodexRpcError, match='did not confirm'):
             service.steer(record, service.snapshot(record.cli_session_id).queued[0], index=0)
         assert not service.snapshot(record.cli_session_id).queued
-        assert any(u.unsent == ('Steer me',) for u in updates)
+        assert any(u.uncertain_first and u.unsent == ('Steer me',) for u in updates)
     finally:
         service.close()
 
