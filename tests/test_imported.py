@@ -189,7 +189,7 @@ def test_restore_backup_asks_first_and_imports_everything(tmp_path, monkeypatch)
         favorites.add(message_favorite(info, [said], said))
     dest = tmp_path / "dest"
     dest.mkdir()
-    made = backup.create(dest, collectors=[claude_backup.inventory]).path
+    made = backup.create(dest, collectors=[claude_backup.inventory, backup.tcp_inventory]).path
     manifest = backup.verify(made).manifest
     store = ImportedStore(tmp_path / "imported")
     asked = []
