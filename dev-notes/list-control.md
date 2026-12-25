@@ -878,6 +878,15 @@ of that, and is gone. The rule now depends on who moves the focus:
   (Connected Tools, whose tools can be read at once: the first was read twice, #861). So while a screen
   reader is still asking about the list and hasn't read the empty row, the rows wait a little longer, a
   second at most. NVDA asks the empty row's description only as it reads it, which is what says it has.
+- **JAWS and a row that comes to a list you're already in** (0.6.9). JAWS read Connected Tools' first tool
+  three times (bld03, bld04). A probe of 12 versions of the dialog (Dec 25, JAWS 2027.2610, 3 tries each)
+  showed what does it: selecting the first row while the focus is already in the list. All three readings
+  followed that one step. Slow or quick tools, side scrolling, the buttons and Details, and the app's own
+  accessible answers made no difference. A "Reading..." row was read, and then the tool twice; landing on the
+  second row, once. Windows' own list box, filled the same way, once: not explained. With the focus elsewhere
+  until the rows were in, once. So the dialog opens with the focus in Details, whose text begins
+  "Reading this chat's connected tools...", and the focus comes to the list after its rows
+  (`focus_when_ready`). If you go to the list yourself while it's empty, JAWS may still read it three times.
 - **A screen reader held up for longer than that** (0.6.9). NVDA had been told of the empty row, asked its
   state, and then did nothing for 5 to 7 seconds; by the time it read the row, the chat's first message was
   there, and it read that and then yours (9 of 35 in bld04; every time on CI with NVDA stopped for 3 seconds

@@ -1041,8 +1041,9 @@ Copilot chats don't have these yet.
   project's `.mcp.json` and plugins, the connectors you've added on claude.ai, and, for a chat
   started here, The Chat Place's own session tools. One row each, read in full: "claude.ai Microsoft Learn: connected,
   claude.ai connector, 3 tools", "claude.ai Morningstar: needs sign-in, claude.ai connector",
-  "github: failed: Connection closed, your settings", or "… : off for this chat". The list has no
-  rows and says "Reading this chat's connected tools..." while Claude Code is asked; a tool still connecting
+  "github: failed: Connection closed, your settings", or "… : off for this chat". While Claude
+  Code is asked, the focus is in Details, which says "Reading this chat's connected tools...", and it
+  goes to the list with the tools, unless you've moved; a tool still connecting
   is asked about again for a few seconds. **Details** (Alt+D) says more about the row you're on:
   its tools' names, or why it failed. Asking runs `claude -p` in the chat's folder with no
   message, so nothing is billed, and that process ends at Refresh, when the dialog closes or after 15

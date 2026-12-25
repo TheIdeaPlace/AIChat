@@ -560,6 +560,68 @@ def test_while_its_read_the_list_has_no_row_to_land_on(frame):
         dialog.Destroy()
 
 
+def _opened(frame, host):
+    from thechatplace.ui.dialogs import ConnectedToolsDialog
+    dialog = ConnectedToolsDialog(frame, "Chat", host)
+    dialog.Show()
+    dialog.Raise()
+    pump(lambda: False, timeout=0.3)
+    return dialog
+
+
+def test_the_focus_waits_in_details_and_comes_to_the_list_after_its_tools(frame):
+    """JAWS read the first tool three times when it came to a list you were
+    already in (#861): the focus comes after it, from Details, which says the
+    tools are being read."""
+    host, asked = _slow_host()
+    dialog = _opened(frame, host)
+    try:
+        assert dialog.details.GetValue().startswith(dialog.LOADING)
+        assert "A note." in dialog.details.GetValue()
+        if not dialog.details.HasFocus():
+            pytest.skip("the window couldn't take the focus here")
+        assert dialog.list.IsEnabled()  # you can go there yourself meanwhile
+        came = []
+        dialog.list.Bind(wx.EVT_SET_FOCUS, lambda e: (
+            came.append((dialog.list.GetCount(), dialog.list.GetSelection())), e.Skip()))
+        asked[0]([McpServer("notes", "connected"), McpServer("github", "connected")], "")
+        assert pump(lambda: came)
+        assert came == [(2, 0)] and dialog.list.HasFocus()
+        assert dialog.details.GetValue().startswith("notes")
+    finally:
+        dialog.Destroy()
+
+
+def test_the_tools_dont_take_the_focus_once_youve_moved(frame):
+    host, asked = _slow_host()
+    dialog = _opened(frame, host)
+    try:
+        dialog.close_btn.SetFocus()
+        pump(lambda: False, timeout=0.1)
+        if not dialog.close_btn.HasFocus():
+            pytest.skip("the window couldn't take the focus here")
+        asked[0]([McpServer("notes", "connected")], "")
+        pump(lambda: False, timeout=0.3)
+        assert dialog.loaded and dialog.close_btn.HasFocus()
+        assert dialog._selected().name == "notes"
+    finally:
+        dialog.Destroy()
+
+
+def test_tools_that_cant_be_read_have_the_focus_come_to_the_line_saying_so(frame):
+    host, asked = _slow_host()
+    dialog = _opened(frame, host)
+    try:
+        if not dialog.details.HasFocus():
+            pytest.skip("the window couldn't take the focus here")
+        asked[0]([], "Claude Code didn't answer.")
+        assert pump(lambda: dialog.list.HasFocus())
+        assert dialog.list.GetString(0).startswith("Couldn't read the connected tools.")
+        assert dialog.details.GetValue().startswith("Couldn't read the connected tools.")
+    finally:
+        dialog.Destroy()
+
+
 @msaa
 def test_opening_reads_one_row_once(frame):
     """One focus report on the row it opens on, when the tools come late and
