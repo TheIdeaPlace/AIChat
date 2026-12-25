@@ -34,6 +34,11 @@ STATE_BUSY = getattr(wx, "ACC_STATE_SYSTEM_BUSY", 0x800)
 #: with it. NVDA's longest pause on its way to the row was 0.13 seconds.
 QUIET_S = 0.25
 
+#: How long the empty row still answers as it did, for a screen reader that was
+#: told of it and hasn't read it yet, once the list has rows (``keep_empty_row``).
+#: NVDA took 5.1 to 6.8 seconds in the test VM (0.6.9 bld04).
+EMPTY_KEPT_S = 15.0
+
 
 class ListAccessible(wx.Accessible):
     """The list's accessible. ``backing`` (``list_control._ListBox``) supplies
@@ -53,6 +58,11 @@ class ListAccessible(wx.Accessible):
         """The focus has just come into the list."""
         self._asked_at: Optional[float] = None
         self._empty_read = False
+        #: Windows reports focus on the empty row as you come into it.
+        self._told_empty = self._empty()
+        #: What the empty row still says, and until when (``keep_empty_row``).
+        self._kept_text = ""
+        self._kept_until = 0.0
 
     def unread(self) -> bool:
         """A screen reader is asking about the list and hasn't read its empty
@@ -63,6 +73,26 @@ class ListAccessible(wx.Accessible):
         once it has asked nothing for ``QUIET_S``."""
         return (not self._empty_read and self._asked_at is not None
                 and time.monotonic() - self._asked_at < QUIET_S)
+
+    def was_read(self) -> bool:
+        """A screen reader has read the empty row since the focus came."""
+        return self._empty_read
+
+    def keep_empty_row(self, text: str) -> None:
+        """The list you came into empty is getting rows, and not the first is
+        to be yours. If nothing has read the empty row (``text``) yet, child 1
+        goes on answering as that row until it's read, or you move there. A
+        screen reader held up between being told of it and reading it otherwise
+        found the first row there, and read a long chat's first message before
+        the one you're on."""
+        self._kept_text = text if self._told_empty and not self._empty_read else ""
+        self._kept_until = time.monotonic() + EMPTY_KEPT_S
+        self._told_empty = False
+
+    def _kept(self) -> bool:
+        return bool(self._kept_text and not self._empty_read
+                    and time.monotonic() < self._kept_until and self._alive()
+                    and self._backing.focus_index() != 0)
 
     # -- the list -----------------------------------------------------------------
 
@@ -79,7 +109,7 @@ class ListAccessible(wx.Accessible):
         """Child 1 of an empty list: Windows' list box reports focus on it, and
         says it has focus, though it isn't there (#621, #648). It answers as a
         list item named the list's busy or empty text."""
-        return child == 1 and self._empty()
+        return child == 1 and (self._empty() or self._kept())
 
     def GetName(self, childId):
         self._asked_at = time.monotonic()
@@ -89,7 +119,8 @@ class ListAccessible(wx.Accessible):
             return (wx.ACC_OK, self._backing.state.label)
         if self._empty_row(childId):
             state = self._backing.state
-            return (wx.ACC_OK, state.busy_text or state.empty_text)
+            return (wx.ACC_OK, state.busy_text or state.empty_text if self._empty()
+                    else self._kept_text)
         row = self._backing.row_at(childId - 1)
         if row is not None:
             # The row's text as last given: while a change to the row you're on
@@ -99,9 +130,10 @@ class ListAccessible(wx.Accessible):
 
     def GetDescription(self, childId):
         self._asked_at = time.monotonic()
-        if childId and self._empty_row(childId):
-            self._empty_read = True
         if self.dead:
+            return (wx.ACC_NOT_IMPLEMENTED, "")
+        if self._empty_row(childId):
+            self._empty_read = True
             return (wx.ACC_NOT_IMPLEMENTED, "")
         if not childId:
             # Not the busy text: the empty row says it (``_empty_row``), and

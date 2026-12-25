@@ -22,6 +22,8 @@ Two cases, each with its own rule:
   and hasn't read the empty row, the timer goes round again (``unread``).
   Rows that come after it wait for nothing, nor does a list you were in all
   along, or one you're not in.
+  JAWS says "0 items" there and not the busy text (0.6.9 bld03), so if the
+  timer ends with the empty row never read, ``unheard`` is called.
 """
 from __future__ import annotations
 
@@ -48,16 +50,23 @@ _IDLE_KEYS = {wx.WXK_SHIFT, wx.WXK_CONTROL, wx.WXK_RAW_CONTROL, wx.WXK_ALT, wx.W
 class Arrival:
     """``window``: the list box. ``later(ms, call)``: a delayed call, as
     wx.CallLater (the main window's stops with it). ``unread()``: a screen
-    reader is asking about the list and hasn't read its empty row yet."""
+    reader is asking about the list and hasn't read its empty row yet.
+    ``was_read()``: it has. ``unheard()``: you came into the list and nothing
+    read its busy text."""
 
     def __init__(self, window: wx.Window, later: Callable = wx.CallLater,
-                 unread: Callable[[], bool] = lambda: False):
+                 unread: Callable[[], bool] = lambda: False,
+                 was_read: Callable[[], bool] = lambda: True,
+                 unheard: Callable[[], None] = lambda: None):
         self.window = window
         self._unread = unread
+        self._was_read = was_read
+        self._unheard = unheard
         self._later = later
         #: The rows aren't in yet.
         self.loading = False
-        #: The busy text was read as you arrived in the empty list.
+        #: The busy text was read as you arrived in the empty list, or may
+        #: yet be.
         self.heard = False
         self._pending = False
         self._was: Optional[wx.Window] = None
@@ -170,6 +179,9 @@ class Arrival:
             call, self._held = self._held, None
             if call is not None:
                 call()
+            elif not self._was_read():
+                self.heard = False
+                self._unheard()
         self._later(SETTLE_MS, settled)
 
 

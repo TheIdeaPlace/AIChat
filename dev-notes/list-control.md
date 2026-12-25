@@ -149,7 +149,7 @@ selection event.
 | A row's state changes (checked, sent) | EVENT_OBJECT_STATECHANGE on the row (ATK `state-changed:checked`) | Same | List view with check boxes: state change |
 | The list's description changes | No event while focused (it's read on request); EVENT_OBJECT_DESCRIPTIONCHANGE is allowed, never a name change | Same | |
 | The list's name | Never changes while the list has focus | Changes allowed | |
-| Busy | The list's state is busy (STATE_SYSTEM_BUSY with EVENT_OBJECT_STATECHANGE on the list; ATK `busy`); no rows. Any update ends it. Coming into it, the busy text is read once: Windows reports focus on a row 1 that isn't there, which answers with it, so it isn't the list's description too, and accFocus answers the list (NVDA read it three times over, #876) | The busy text is the list's description | |
+| Busy | The list's state is busy (STATE_SYSTEM_BUSY, answered when asked for and never reported: JAWS read the list and the row again for an EVENT_OBJECT_STATECHANGE on the list you're in, 0.6.9 bld03; ATK `busy`); no rows. Any update ends it, once its rows are in and before one is selected, since JAWS asks from inside the process while they go in. Coming into it, the busy text is read once: Windows reports focus on a row 1 that isn't there, which answers with it, so it isn't the list's description too, and accFocus answers the list (NVDA read it three times over, #876) | The busy text is the list's description | |
 | Menu open over the list | Nothing is written or reported until it closes, then once ("While a menu is open"; changed 2026-12-21, #954). A command acts on the row you were on as its menu started (`command_key`, #826) | n/a | Windows' list box changes rows under an open menu, and a screen reader reads them over it |
 
 What every answer gives (MSAA. UI Automation reads the list box and wx's generic data view through
@@ -823,6 +823,9 @@ command acts on the chat you opened the menu on (`command_key`).
   tick with no menu open.
 - **Accepted:** your own row going under a menu reads the gone chat as the menu ends, then the row you land
   on, as main did. NVDA reads your row twice when it moved (once as the menu ends, once at its new place).
+  JAWS does too (bld04). Kept for 0.6.9: written under the menu, or not reported after it, JAWS goes by
+  your old number and reads another chat. Windows' own list box read once in the same check, but with you on
+  its last row, where the old number is past the end.
 - **Known, filed separately:** after a chat above yours goes with no menu open, the next context menu's
   close reads the old neighbour before correcting itself. Reporting your place before the menu opens was
   considered and not done.
@@ -875,6 +878,12 @@ of that, and is gone. The rule now depends on who moves the focus:
   (Connected Tools, whose tools can be read at once: the first was read twice, #861). So while a screen
   reader is still asking about the list and hasn't read the empty row, the rows wait a little longer, a
   second at most. NVDA asks the empty row's description only as it reads it, which is what says it has.
+- **A screen reader held up for longer than that** (0.6.9). NVDA had been told of the empty row, asked its
+  state, and then did nothing for 5 to 7 seconds; by the time it read the row, the chat's first message was
+  there, and it read that and then yours (9 of 35 in bld04; every time on CI with NVDA stopped for 3 seconds
+  at that point). Waiting longer would keep the messages from everyone. So once the rows are in, child 1 goes
+  on answering as the empty row until it has been read, you move there, or 15 seconds pass
+  (`keep_empty_row`): NVDA says "Loading messages…" and then your message. Not if the first row is yours.
 - **You were in the list all along** (Enter on a chat in Express, Ctrl+4 from its list): nothing arrives, so
   nothing waits; one report, on the row landed on.
 - **On Linux, in the list as its rows come**: GTK reports its cursor on a row's accessible, made only when

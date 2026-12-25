@@ -741,7 +741,7 @@ def test_busy_is_the_lists_state_and_no_row(make):
         lst.set_busy("Reading…")
         heard = rec.take(None)
     assert focus_reports(heard) == [], heard
-    assert ("state", 0) in heard
+    assert heard == [] or all(e != "state" for e, _child in heard)  # JAWS reads it all again
     status, state = acc.GetState(0)
     assert status == wx.ACC_OK and state & 0x800  # busy
     assert acc.GetName(1) == (wx.ACC_OK, "Reading…")  # the row Windows says is there
@@ -749,6 +749,76 @@ def test_busy_is_the_lists_state_and_no_row(make):
     assert "Reading…" not in acc.GetDescription(0)[1]
     status, child, obj = acc.GetFocus()
     assert (status, child) == (wx.ACC_OK, 0) and obj is acc
+
+
+@msaa
+@pytest.mark.parametrize("filled", [("a", "b", "c"), ()])
+def test_a_busy_list_is_loading_until_its_rows_are_in(make, monkeypatch, filled):
+    """JAWS asks from inside this process, as each row goes in: it was told a
+    long chat had no messages, and the list's own state change had it read
+    the list and the row again (0.6.9 bld03)."""
+    lst = make()
+    lst.set_busy("Reading…")
+    lst.window.SetFocus()
+    pump(0.4)
+    acc, asked = lst._backing.acc, []
+
+    def asking(name):
+        real = getattr(lst.window, name)
+
+        def call(*args):
+            asked.append((acc.GetName(1)[1], bool(acc.GetState(0)[1] & 0x800)))
+            real(*args)
+            asked.append((acc.GetName(1)[1], bool(acc.GetState(0)[1] & 0x800)))
+        monkeypatch.setattr(lst.window, name, call)
+    asking("Set")
+    asking("Clear")
+    with recorder(lst) as rec:
+        rec.take(None)
+        lst.update(rows(*filled), Landing.on("c") if filled else Landing())
+        heard = rec.take(None)
+    assert set(asked) == ({("Reading…", True)} if filled else set())
+    assert all(e != "state" for e, _child in heard), heard
+    assert not acc.GetState(0)[1] & 0x800
+    if filled:
+        assert focus_reports(heard) == [3] and acc.GetName(3) == (wx.ACC_OK, "c")
+    else:
+        assert acc.GetName(1)[1] != "Reading…"
+
+
+@msaa
+def test_a_late_reader_finds_the_loading_row_not_the_first_one(make_with_button):
+    """NVDA, held up for seconds after being told of the empty row, read a long
+    chat's first message before the one you're on (0.6.9 bld04)."""
+    lst, button = make_with_button()
+    button.SetFocus()
+    pump(0.1)
+    if not (button.HasFocus() and button.GetTopLevelParent().IsActive()):
+        pytest.skip("the window couldn't take the focus here")
+    acc = lst._backing.acc
+
+    def load(landing):
+        button.SetFocus()
+        lst.set_busy("Reading…")
+        lst.window.SetFocus()
+        pump(0.3)
+        lst.update(rows("a", "b", "c"), Landing.on(landing))
+        assert lst.focused_key == landing
+
+    load("c")
+    assert acc.GetName(3) == (wx.ACC_OK, "c")
+    assert acc.GetName(1) == (wx.ACC_OK, "Reading…")
+    assert acc.GetState(1) == (wx.ACC_OK, wx.ACC_STATE_SYSTEM_FOCUSED)
+    acc.GetDescription(1)  # it's been read: the first row from now on
+    assert acc.GetName(1) == (wx.ACC_OK, "a")
+    load("c")
+    on_row(lst, 0)  # you went there
+    assert acc.GetName(1) == (wx.ACC_OK, "a")
+    load("a")  # the first row is yours
+    assert acc.GetName(1) == (wx.ACC_OK, "a")
+    lst.set_busy("Reading…")  # in it all along: nothing was told of an empty row
+    lst.update(rows("a", "b"), Landing.on("b"))
+    assert acc.GetName(1) == (wx.ACC_OK, "a")
 
 
 @msaa
@@ -870,11 +940,11 @@ def make_with_button(app):
     """A list with a button before it, to arrive from (``focus_on``)."""
     made = []
 
-    def build(policy=None):
+    def build(policy=None, **kwargs):
         frame = wx.Frame(None, size=(400, 300))
         panel = wx.Panel(frame)
         button = wx.Button(panel, label="Elsewhere")
-        lst = AccessibleList(panel, ListState("Chats"), policy or Policy())
+        lst = AccessibleList(panel, ListState("Chats"), policy or Policy(), **kwargs)
         sizer = wx.BoxSizer(wx.VERTICAL)
         sizer.Add(button, 0)
         sizer.Add(lst.window, 1, wx.EXPAND)
@@ -1858,3 +1928,23 @@ def test_a_state_that_changes_often_waits_for_you_to_leave_on_linux(make):
     event.SetEventObject(lst.window)
     lst.window.GetEventHandler().ProcessEvent(event)
     assert gtk_a11y.get_description(lst.window) == "working"
+
+
+@msaa
+@pytest.mark.parametrize("read", [True, False])
+def test_a_busy_text_nothing_read_is_told_to_the_owner(make_with_button, read):
+    """JAWS says "0 items" as you come into a loading list, not why."""
+    told = []
+    lst, button = make_with_button(on_unheard=lambda: told.append(True))
+    button.SetFocus()
+    pump(0.1)
+    if not (button.HasFocus() and button.GetTopLevelParent().IsActive()):
+        pytest.skip("the window couldn't take the focus here")
+    lst.set_busy("Reading…")
+    lst.window.SetFocus()
+    pump(0.05)
+    if read:
+        lst._backing.acc.GetDescription(1)  # as NVDA does as it reads the row
+    pump(1.2)
+    assert told == ([] if read else [True])
+    assert lst.arrival.heard is read

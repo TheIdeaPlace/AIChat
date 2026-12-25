@@ -316,10 +316,10 @@ class _ListBox:
         """A screen reader is on its way to reading the empty row (``arrival``)."""
         return self.acc is not None and self.acc.unread()
 
-    def busy_changed(self) -> None:
-        """The list's busy state changed: one state change on the list itself,
-        never a report on a row."""
-        notify(self.window, wx.ACC_EVENT_OBJECT_STATECHANGE, 0)
+    def was_read(self) -> bool:
+        """A screen reader has read the empty row, or there's none to ask
+        (``arrival`` asks only on Windows)."""
+        return self.acc is None or self.acc.was_read()
 
     def announce_row(self, index: int) -> None:
         """A change to row ``index``'s name, told once, nothing rewritten."""
@@ -335,18 +335,33 @@ class _ListBox:
 
     # -- changes --------------------------------------------------------------------
 
-    def fill(self, rows: Sequence[Row], focus: Optional[int]) -> None:
+    def fill(self, rows: Sequence[Row], focus: Optional[int],
+             ready: Optional[ListState] = None) -> None:
         """Set, then one SetSelection: one focus report, on that row only,
         whatever was there before (measured, #870). No rows: no report on a row
-        that isn't there; the empty or busy text is the list's state."""
+        that isn't there; the empty or busy text is the list's state.
+
+        ``ready``: the list was busy, and this is its state now, taken on once
+        its rows are in and before one is selected. JAWS asks from inside this
+        process, while they're still going in: it was told an 8,000-message
+        chat had no messages (0.6.9 bld03). Until then the list is loading."""
         lb = self.window
-        self._set_rows(rows)
+        if ready is None:
+            self._set_rows(rows)
         if self.acc is not None:
             self.acc.forget_rows([])  # every row re-created
-        if not self.rows:
+        if not rows:
             lb.Clear()
+        else:
+            lb.Set([row.text for row in rows])
+        if ready is not None:
+            if self.acc is not None:
+                self.acc.keep_empty_row(self.state.busy_text if focus and self.has_focus()
+                                        else "")
+            self._set_rows(rows)
+            self.set_state(ready)
+        if not self.rows:
             return
-        lb.Set([row.text for row in self.rows])
         self._select_row(focus if focus is not None else 0)
         self._forget()
 
@@ -520,7 +535,8 @@ class AccessibleList:
     def __init__(self, parent: wx.Window, state: ListState, policy: Policy = Policy(),
                  on_activate: Optional[Callable[[Hashable], None]] = None,
                  on_move: Optional[Callable[[Hashable], None]] = None, style: int = 0,
-                 takes_enter: bool = True, on_ready: Optional[Callable[[], None]] = None):
+                 takes_enter: bool = True, on_ready: Optional[Callable[[], None]] = None,
+                 on_unheard: Callable[[], None] = lambda: None):
         self.policy = policy
         self._on_ready = on_ready
         self._takes_enter = takes_enter and on_activate is not None
@@ -547,7 +563,10 @@ class AccessibleList:
         self._empty_due = False  # ``report_empty`` asked for meanwhile
         self._empty_told = False  # and said, since the list last had rows
         #: The focus on its way here while the list is busy (``arrival``).
-        self.arrival = Arrival(self.window, unread=self._backing.unread)
+        #: ``on_unheard``: you came into the busy list, and nothing read its
+        #: busy text.
+        self.arrival = Arrival(self.window, unread=self._backing.unread,
+                               was_read=self._backing.was_read, unheard=on_unheard)
         self._ready_rows = None  # rows waiting for ``arrival``
         self._place_due = None  # the timer for ``_after_menu``
         self._top.Bind(wx.EVT_CHAR_HOOK, self._key_in_window)
@@ -728,11 +747,9 @@ class AccessibleList:
             self._forget_waiting()
             self.arrival.begin()
             self._empty()
-        if bool(state.busy_text) != was_busy:
-            self._backing.busy_changed()
-            if was_busy:
-                self._ready_rows = None
-                self._land()
+        if was_busy and not state.busy_text:
+            self._ready_rows = None
+            self._land()
 
     def _forget_waiting(self) -> None:
         """What was given for the rows it has, and hasn't been written, is
@@ -792,13 +809,10 @@ class AccessibleList:
 
     def _switch_now(self, state: ListState) -> None:
         self._switch_due = None
-        was_busy = bool(self._backing.state.busy_text)
         self.state = state
         self._backing.set_state(state)
         if state.busy_text:
             self._empty()
-        if bool(state.busy_text) != was_busy:
-            self._backing.busy_changed()
 
     def set_busy(self, text: str) -> None:
         """The rows are on their way ("Loading messages…"): no rows, and the
@@ -893,10 +907,11 @@ class AccessibleList:
         shown = backing.rows
         was_busy = bool(self.state.busy_text)
         if was_busy:
-            # Any update ends busy, with rows or with none (an empty chat).
+            # Any update ends busy, with rows or with none (an empty chat):
+            # told to the list box as its rows go in (``fill``), and reported
+            # to nobody. A state change on the list you're in had JAWS read
+            # the list and your row again (0.6.9 bld03).
             self.state = replace(self.state, busy_text="")
-            backing.set_state(self.state)
-            backing.busy_changed()
         if rows:
             self._empty_told = False
         anew = not shown or was_busy or (fresh and bool(rows))
@@ -937,7 +952,7 @@ class AccessibleList:
         self._applying = True
         try:
             if result.kind == "fill":
-                backing.fill(result.rows, result.focus)
+                backing.fill(result.rows, result.focus, self.state if was_busy else None)
             elif result.kind != "same":
                 backing.apply(result, announce_focused, self.policy.renumber == "report")
             elif landing.how != KEEP:
@@ -951,6 +966,8 @@ class AccessibleList:
             raise
         finally:
             self._applying = False
+            if was_busy and backing.state is not self.state:
+                backing.set_state(self.state)
         if self.selected_key != selected_before and not backing.has_focus():
             backing.tell_selected()
         if told_anyway and focused:
