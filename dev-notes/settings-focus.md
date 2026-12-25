@@ -63,10 +63,11 @@ tab, as Ctrl+Tab does.
 | --- | --- | --- |
 | Speech | S | W (Announce when any), M (own messages), E (Speech engine), T (Speaking rate), N (Windows notifications) |
 | Reading | R | P (formatted page), W (whole message), M (Mark changed lines) |
-| Chats | H (C as GTK's Cancel) | F (Recent folders), E (Clear Recent Folders), X (Codex), I (Copilot), G (agent conversations), Y (History retention) |
+| Chats | H (C as GTK's Cancel) | F (Recent folders), E (Clear Recent Folders), I (Copilot), G (agent conversations), Y (History retention) |
 | Claude | L | T (Turn on Remote Control), K (task list) |
 | API Credits | A | N (say each send), B (Ask before), V (Give the cost) |
 | Updates | U | D (Check for updates), T (Tell me when) |
+| Codex | X | Y (Read-only), M (Remember model and effort) |
 
 Six settings changed letter, because a tab's letter works on every tab: Announce when any (A to
 W), Speaking rate (R to T), Mark changed lines (H to M), Clear Recent Folders (L to E), Turn on

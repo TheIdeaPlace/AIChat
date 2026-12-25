@@ -10572,7 +10572,8 @@ SETTINGS_SAME_TAB_DUPLICATES: dict = {}
 #: answers. Listed so a new one is a choice, not an accident.
 SETTINGS_SHARED_LETTERS = {
     "e": {"speech", "chats"},  # Speech engine; Clear Recent Folders
-    "m": {"speech", "reading"},  # own messages; Mark changed lines
+    "m": {"speech", "reading", "codex"},  # own messages, changed lines, remember model
+    "y": {"chats", "codex"},  # history retention, read-only
     "n": {"speech", "api-credits"},  # Windows notifications; say each send
     "t": {"speech", "claude", "updates"},  # Speaking rate; Remote Control; Tell me
     "w": {"speech", "reading"},  # Announce when any; whole message
@@ -16369,7 +16370,7 @@ def test_codex_settings_show_effective_state_and_preserve_automatic(frame, monke
         assert (dialog.codex_install is None) is installed
         if not installed:
             assert "Install the Codex app or CLI, then restart" in " ".join(
-                dialog.codex_install.GetLabelText().split())
+                dialog.codex_install.GetValue().split())
         dialog.codex_enabled.SetValue(not dialog.codex_enabled.GetValue())
         assert dialog.get_settings().codex_enabled is (not (installed and choice is not False))
     finally:

@@ -138,6 +138,8 @@ def test_plan_check_uses_only_subscription_account_without_any_chat(tmp_path, mo
 
     account = Account()
     sessions = SessionController([CodexProvider(account)])
+    from thechatplace.providers.codex_api import CodexApiProvider
+    assert CodexApiProvider.check_plan is None
     assert not usage_sources.plan_checks(SessionController([]))
     action, check = usage_sources.plan_checks(sessions)["codex-plan"]
     assert not action.uses_plan_limit

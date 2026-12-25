@@ -120,6 +120,19 @@ class UsageSpendingDialog(wx.Dialog):
         # late, as the new text, and then the new selection; tools/nvda_speech.py).
         self.refresh().join(FIRST_READ_WAIT)
         self._apply_if_read()
+        # A check started in an earlier window still announces its result,
+        # but its callback cannot refresh this window.
+        for action in self._actions:
+            if usage_figures.action_running(action.id):
+                wx.CallLater(250, self._watch_prior_check, action.id)
+
+    def _watch_prior_check(self, action_id):
+        if not self or self.IsBeingDeleted():
+            return
+        if usage_figures.action_running(action_id):
+            wx.CallLater(250, self._watch_prior_check, action_id)
+        else:
+            self.refresh()
 
     def _focus_list(self):
         if self:

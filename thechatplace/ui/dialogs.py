@@ -642,7 +642,12 @@ class NewSessionDialog(wx.Dialog):
         prefs = getattr(parent, "speech", None)
         read_only = continue_from or getattr(prefs, "codex_read_only", False) is True
         remember = not continue_from and getattr(prefs, "codex_remember_model", False) is True
+        # A remembered subscription model must never seed a paid send.
+        # Keep the two pickers independent when using remembered choices.
+        self._separate_codex_models = remember
+        self._shown_billing = "subscription"
         self._saved_choices = {"claude": None,
+                               "codex-api": ("", "", 0 if read_only else 1),
                                "codex": (prefs.codex_last_model if remember else "",
                                          prefs.codex_last_effort if remember else "",
                                          0 if read_only else 1),
@@ -1300,7 +1305,13 @@ class NewSessionDialog(wx.Dialog):
         if self._making:
             return
         if self.model.GetSelection() == wx.NOT_FOUND:
-            self._warn("Choose a model before starting. The previous model is no longer in the list.", self.model)
+            if self.provider() == "codex" and self.billing() == "subscription" and not self._codex_models_loaded:
+                reason = "The model list hasn't arrived yet. Wait or choose Codex's default."
+            elif self.provider() == "codex" and self.billing() == "subscription" and self._codex_model_error:
+                reason = "The model list couldn't be read. Refresh in About models or choose Codex's default."
+            else:
+                reason = "Choose a model before starting. The previous model is no longer in the list."
+            self._warn(reason, self.model)
             return
         folder = self.folder.GetValue().strip()
         if not folder or not os.path.isdir(folder):
@@ -1489,7 +1500,9 @@ class NewSessionDialog(wx.Dialog):
         self._on_provider()
         if old == self._model_id():
             self._say_effort_change(effort)
-        if self._model_id() is None and self._model_entries:
+        if (self._model_id() is None and self._model_entries
+                and not (self._separate_codex_models and self.provider() == "codex"
+                         and self.billing() == "subscription")):
             # Not on this route's list (Fable leaving with API credits, a
             # subscription-only Codex model): the first choice instead.
             self.model.SetSelection(0)
@@ -1514,7 +1527,12 @@ class NewSessionDialog(wx.Dialog):
             self._chat_options, self._chat_folders = saved.get(provider, (ChatOptions(), []))
             self._update_chat_options_summary()
         # Kept by value: a list read again meanwhile may have moved them.
-        kept = "codex" if self._control_provider in ('codex', 'codex-api') else self._control_provider
+        def choices_key(name, billing):
+            if name not in ("codex", "codex-api"):
+                return name
+            return "codex-api" if self._separate_codex_models and billing == "api" else "codex"
+
+        kept = choices_key(previous, self._shown_billing)
         model = self._model_id()
         kept_effort = self._effort_value()
         if model is None:
@@ -1526,8 +1544,12 @@ class NewSessionDialog(wx.Dialog):
             if kept == "codex" and model:
                 kept_effort = self._saved_choices[kept][1]
         self._saved_choices[kept] = (model, kept_effort, max(self.mode.GetSelection(), 0))
-        model, effort, mode_index = self._saved_choices[
-            "codex" if provider in ('codex', 'codex-api') else provider] or ("", "", None)
+        self._shown_billing = self.billing()
+        current = choices_key(provider, self._shown_billing)
+        model, effort, mode_index = self._saved_choices[current] or ("", "", None)
+        if previous == provider and current != kept:
+            # File permissions still follow the user's choice across billing.
+            mode_index = self._saved_choices[kept][2]
         if provider == "copilot":
             # The models Copilot last offered; effort is Copilot's own. Shown,
             # not hidden, so the dialog keeps its shape and says so.
@@ -1886,7 +1908,8 @@ class NewSessionDialog(wx.Dialog):
         self._after_list_read(self.provider() in ("codex", "codex-api")
                               and self.billing() == billing, True)
         if (self.provider() in ("codex", "codex-api") and self.billing() == billing
-                and self.IsShown() and self._model_details_dialog is None):
+                and self.IsShown() and self._model_details_dialog is None
+                and (error or self._model_id() is not None)):
             self._feedback("Codex model choices are available." if not error
                            else "Codex's model list couldn't be read. Previous choices remain available.")
 
@@ -1896,6 +1919,9 @@ class NewSessionDialog(wx.Dialog):
         if not active:
             return
         before, effort = self._model_id(), self._effort_value()
+        if (before is None and self.provider() == "codex" and self.billing() == "subscription"
+                and not self._codex_model_error):
+            before, effort, _mode = self._saved_choices["codex"]
         if changed:
             if self.provider() in ("codex", "codex-api"):
                 self._on_provider()  # its note says whether the list loaded
@@ -2724,10 +2750,13 @@ class SettingsDialog(wx.Dialog):
         outer.Add(self.codex_remember_model, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
         self.codex_install = None
         if not platform_paths.find_codex():
-            self.codex_install = wx.StaticText(
-                page, label="Codex isn't installed on this computer. Install the Codex app or CLI, then restart.")
-            self.codex_install.Wrap(self._wrap_width)
-            outer.Add(self.codex_install, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+            outer.Add(wx.StaticText(page, label="Installing Codex:"), 0, wx.LEFT | wx.RIGHT, 10)
+            self.codex_install = wx.TextCtrl(
+                page, value="Codex isn't installed on this computer. Install the Codex app or CLI, then restart.",
+                size=(-1, self.FromDIP(72)), style=wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_RICH2)
+            set_accessible_name(self.codex_install, "Installing Codex")
+            self.codex_install.SetInsertionPoint(0)
+            outer.Add(self.codex_install, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
         page.SetSizer(outer)
 
     def _build_updates(self, page, speech):
