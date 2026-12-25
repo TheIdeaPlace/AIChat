@@ -149,7 +149,7 @@ selection event.
 | A row's state changes (checked, sent) | EVENT_OBJECT_STATECHANGE on the row (ATK `state-changed:checked`) | Same | List view with check boxes: state change |
 | The list's description changes | No event while focused (it's read on request); EVENT_OBJECT_DESCRIPTIONCHANGE is allowed, never a name change | Same | |
 | The list's name | Never changes while the list has focus | Changes allowed | |
-| Busy | The list's state is busy (STATE_SYSTEM_BUSY with EVENT_OBJECT_STATECHANGE on the list; ATK `busy`); its description is the busy text; no rows, and no report on a row. Any update ends it | Same | |
+| Busy | The list's state is busy (STATE_SYSTEM_BUSY with EVENT_OBJECT_STATECHANGE on the list; ATK `busy`); no rows. Any update ends it. Coming into it, the busy text is read once: Windows reports focus on a row 1 that isn't there, which answers with it, so it isn't the list's description too, and accFocus answers the list (NVDA read it three times over, #876) | The busy text is the list's description | |
 | Menu open over the list | Nothing is written or reported until it closes, then once ("While a menu is open"; changed 2026-12-21, #954). A command acts on the row you were on as its menu started (`command_key`, #826) | n/a | Windows' list box changes rows under an open menu, and a screen reader reads them over it |
 
 What every answer gives (MSAA. UI Automation reads the list box and wx's generic data view through
@@ -697,9 +697,41 @@ Added with the session list (#954):
   that's loading" below.
 - **`report_empty()`**: #649's focus report on an emptied list's empty row, through
   `NotifyWinEvent` (#942).
-- The session list's own #869 menu hold is gone: the control waits for menus itself ("While a menu is
-  open", below). The hold is kept only for Express, which still isn't on the control, and goes with
-  it (row 23).
+- The session list's own #869 menu hold is gone: the control waits for menus itself ("Menus", below).
+
+Added with Express and a chat's messages (0.6.9), which are one list box:
+
+- **`switch(state, rows, landing)`**: the list becomes another one in place: a chat's messages,
+  another chat's, Express. Its label and state change before its rows (#824), the rows are written at
+  once, and one report is made, on the row landed on. With `busy_text`, there are no rows until the
+  next `update`. Nothing given for the last list is written after it. After a menu over the list
+  (opening a chat is often a menu's command) it waits with everything else, so the row a screen
+  reader reads as the menu ends is still there.
+- **`update(..., fresh=True)`**: every row written at once, one report on yours: for other columns, tool
+  activity shown or hidden, and Settings' whole messages, where most rows change or come and go.
+- **`on_ready`**: the window's own work once a busy list's rows are in. It brings the focus itself
+  (`arrival.land`), after hiding what you came from.
+- **`Policy(steady_description=True)`**: a chat's state is the description and changes with every turn. On
+  Linux, where ATK tells Orca of each change, it waits while you're in the list, as
+  `a11y.set_list_state` had it.
+- **An update that fails part way** leaves no row anyone's, and the next one writes them all.
+
+How the two lists use it:
+
+- **A message's row key** (`MainFrame._row_keys`) is its own key, numbered where several messages share
+  one (text either side of a tool call). A queued or steered message's own key is its place in the
+  queue, which the next one takes as it goes, so its row is known by its words. A menu opened on a
+  queued message that's sent meanwhile acts on nothing, not on the one that took its place.
+- **What's heard**: a reply growing under you is held until you leave it or its turn ends (#851). Any other
+  change to your row is announced: the finished reply, its first line, what became of a queued or
+  steered message. In Express, a change of status is; a clock tick, or a working chat's next line,
+  isn't. Rows gone from above yours tell nothing (`renumber="silent"`), as in the session list.
+- **A queued message you're on** stays your row as it's sent and as the chat gets it (#822): the landing.
+- **A line in place of messages** ("No messages yet.", why a chat can't be read, "No session loaded.")
+  is a row, there to see and read again, but not one of the chat's: a command on it says no message is
+  selected. "Loading messages..." isn't: it's the busy state.
+- **A row and its name are one text**, also past `ROW_LIMIT`, where both end in "…"; the name used to go on.
+  Enter reads the whole message.
 
 ### Who writes, selects and focuses (#954)
 
@@ -842,22 +874,18 @@ A load over 0.4 seconds is announced, "Loading messages…", once, if you're wai
 in the list and haven't just read it there; never for a chat already read. Opening another chat drops rows
 that were waiting, and its own read starts at once.
 
-It's the list control's busy state: `set_busy`, `focus_when_ready` for the app's moves, `focus` for yours,
-and any `update` ends it. The messages list isn't on the control yet, so the window uses the same `Arrival`
-for it, and that goes when it moves (row 23).
+It's the list control's busy state: `set_busy` or `switch`, `focus_when_ready` for the app's moves, `focus`
+for yours, and any `update` ends it. The main window holds the whole of a chat's read back for `Arrival`,
+not only its rows, as what it says of the chat ("Loaded ...") comes after them.
 
 Rows written while you're elsewhere are unheard there too, focus and selection both; the selection event
 comes with the control.
 
-What the big three will need that isn't there yet, each added with its list and its tests:
+Still not there:
 
-- **One widget, two lists.** Express and a chat's messages are the same `chat_list`, switched by
-  mode. The control needs a way to become another list in place (`switch(state, rows, landing)`):
-  a new label while focus stays in it, as `a11y.set_list_state(new_context=True)` does now.
-- **VoiceOver's row text.** On a Mac, `mac_a11y.set_row_text` gives VoiceOver a held message's
-  text as it is now (#799). The control writes rows quietly there (no hold), so that may not be
-  needed; to be checked when the messages list moves.
-- **A row description on a Mac** (VoiceOver), for sent and queued messages.
+- **A row description on a Mac** (VoiceOver). Nothing needs it: a sent or queued message says so in its
+  text. (`mac_a11y.set_row_text` isn't needed for the messages list either: its rows are never held
+  there, so what's drawn is what's read.)
 - **The caret trick's cost.** A row going above yours rewrites every row below it, to keep
   Windows' caret on yours (R13). Fine for dialogs; to be timed with the messages list's thousands
   of rows, with a test.
@@ -898,7 +926,7 @@ Quiet dialog lists come first, the big three last; the order within each group i
 | 20 | Sounds (`SoundsDialog.events`) and the sound tutorial (`SoundTutorialDialog.events`) | One file and the same event rows; two dialogs, but the same code | |
 | 21 | Sound gallery (`SoundGalleryDialog`) | Static | |
 | 22 | Attachments (`main_frame.attach_list`) | In the main window, but quiet; Delete removes one: your row goes | |
-| 23 | Express and a chat's messages (`main_frame.chat_list`, `express.py`, `message_rows.py`) | One widget for both, so one pull request: `switch` between them; `Policy(menus=True)`; `MessageRows`' held row, the queued tail and sent rows become rows and descriptions; "Loading messages..." becomes `set_busy`; the name becomes the label and the chat's state the description (#372, P2); Express's own order and re-sorts (#853) as `update`s; held rows while working | #803, #858, #807, #854, #856, #857 (Ctrl+4 into Express, Express Columns' OK), #863, #911, #800 (with 24) |
+| 23 | Express and a chat's messages (`main_frame.chat_list`, `express.py`, `message_rows.py`) | One widget for both, so one pull request: `switch` between them; `Policy(menus=True)`; `MessageRows`' held row, the queued tail and sent rows become rows and descriptions; "Loading messages..." becomes `set_busy`; the name becomes the label and the chat's state the description (#372, P2); Express's own order and re-sorts (#853) as `update`s; held rows while working. **Done in 0.6.9** | #803, #858, #807, #854, #856, #857 (Ctrl+4 into Express, Express Columns' OK), #863, #911, #800 (with 24) |
 | 24 | The session list (`main_frame.session_list`), #954 | `Policy(menus=True)` replaces #869's menu hold and #826's capture; clock ticks are quiet changes; `_leave_list` becomes "your row goes"; Clear Filter and a hidden chat brought back as `update`s; Remote Control's change written once | #800 (closed by this, the last), #857 (three reads at start, Ctrl+4 back), #495, #920 |
 | 25 | Remove the old helpers | `set_row_text`, `delete_rows`, `select_row`, `set_rows`, `ListAccessible`, `announce_list_emptied` and the list helpers in `a11y.py` that nothing uses any more | |
 

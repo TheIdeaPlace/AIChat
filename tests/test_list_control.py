@@ -403,7 +403,7 @@ def test_a_context_menu_command_acts_on_the_chat_you_opened_it_on(make, monkeypa
     on_row(lst, 1)
     seen = []
 
-    def popup(_menu):
+    def popup(_menu, _position):
         lst.update(rows("a", "c", "d"))  # "b" goes while the menu is up
         seen.append((lst.focused_key, lst.command_key()))
         return True
@@ -623,7 +623,7 @@ def test_a_context_menu_command_that_moves_a_held_row_writes_it_once(make, monke
     on_row(lst, 2)
     lst.update([Row(k, f"{k}, new" if k == "c" else k) for k in "abcde"])
 
-    def popup(_menu):
+    def popup(_menu, _position):
         lst.update([Row(k, f"{k}, new" if k == "c" else k) for k in "acde"])
         return True
     monkeypatch.setattr(lst.window, "PopupMenu", popup)
@@ -739,8 +739,11 @@ def test_busy_is_the_lists_state_and_no_row(make):
     assert ("state", 0) in heard
     status, state = acc.GetState(0)
     assert status == wx.ACC_OK and state & 0x800  # busy
-    assert acc.GetDescription(0) == (wx.ACC_OK, "Reading…")
     assert acc.GetName(1) == (wx.ACC_OK, "Reading…")  # the row Windows says is there
+    # Said there and nowhere else, or NVDA reads it again as you come in.
+    assert "Reading…" not in acc.GetDescription(0)[1]
+    status, child, obj = acc.GetFocus()
+    assert (status, child) == (wx.ACC_OK, 0) and obj is acc
 
 
 @msaa
@@ -1725,3 +1728,127 @@ def test_a_list_that_starts_loading_under_a_menu_isnt_said_to_be_empty(make, mon
     with recorder(lst) as rec:
         lst.update([])
         assert focus_reports(rec.take(None)) == []
+
+
+# -- becoming another list in place (Express and a chat's messages, #876) ------------
+
+
+def test_switch_is_another_list_with_its_own_rows_and_place(make):
+    moved = []
+    lst = make(on_move=moved.append)
+    lst.update(rows("a", "b", "c"))
+    move_to(lst, 1)
+    moved.clear()
+    lst.switch(ListState("Express", "3 chats"), [Row("b", "another b"), Row("d", "d")])
+    assert lst.state.label == "Express" == lst.window.GetName()
+    assert [r.text for r in lst.shown_rows()] == ["another b", "d"] and lst.focused_key == "b"
+    lst.switch(ListState("Chat", busy_text="Loading…"))
+    assert keys(lst) == [] and lst.arrival.loading and lst.state.busy_text == "Loading…"
+    lst.update(rows("m1", "m2"), landing=Landing.on("m2"))
+    assert lst.focused_key == "m2" and not lst.state.busy_text and not lst.arrival.loading
+    assert moved == ["m2"]
+
+
+@msaa
+def test_switch_reports_only_the_row_landed_on(make):
+    lst = make()
+    lst.update(rows("a", "b", "c"))
+    on_row(lst, 2)
+    with recorder(lst) as rec:
+        rec.take(None)
+        lst.switch(ListState("Express"), rows("x", "y"), Landing.on("y"))
+        heard = rec.take(None)
+    assert focus_reports(heard) == [2] and lst.window.GetAccessible().GetName(0)[1] == "Express"
+
+
+def test_a_switch_waits_for_a_menu_and_drops_what_waited_for_the_last_list(make):
+    """The menu's own command opens a chat: the list a screen reader reads as
+    the menu ends is still the one the menu opened on (#954)."""
+    lst = make(Policy(menus=True))
+    lst.update(rows("a", "b", "c"))
+    on_row(lst, 1)
+    menu_opened(lst)
+    menu_mode(lst, True)
+    lst.target.popup(True, "b")
+    lst.update(rows("a", "b", "c", "late"))   # for the list it is now
+    lst.switch(ListState("Chat", busy_text="Loading…"))
+    assert keys(lst) == ["a", "b", "c"] and lst.window.GetName() == "Chats"
+    assert lst.rows == [] and lst.command_key() == "b"
+    lst.update(rows("m1", "m2"), landing=Landing.on("m2"))
+    lst.set_description("working")
+    assert keys(lst) == ["a", "b", "c"]
+    lst.target.popup(False)
+    menu_mode(lst, False)
+    menu_closed(lst)
+    pump(0.3)
+    lst._tick(None)
+    assert keys(lst) == ["m1", "m2"] and lst.focused_key == "m2"
+    assert lst.window.GetName() == "Chat" and lst.state.description == "working"
+    assert not lst.state.busy_text
+
+
+@msaa
+def test_every_row_written_anew_reports_yours_once(make):
+    """``fresh``: other columns, or tool activity shown."""
+    lst = make()
+    lst.update(rows("a", "b", "c"))
+    on_row(lst, 1)
+    with recorder(lst) as rec:
+        rec.take(None)
+        lst.update([Row(k, k + "!") for k in ("a", "x", "b", "y", "c")], fresh=True)
+        heard = rec.take(None)
+    assert focus_reports(heard) == [3] and lst.focused_key == "b" and lst.held is None
+    assert lst.window.GetString(2) == "b!"
+    lst.update([], fresh=True)
+    assert keys(lst) == [] and lst.window.GetCount() == 0
+
+
+def test_the_window_brings_the_focus_itself_if_it_asked_to(make_with_button):
+    """``on_ready``: called once the rows are in, in place of the focus."""
+    lst, button = make_with_button()
+    ready = []
+    lst._on_ready = lambda: (ready.append(keys(lst)), lst.arrival.land(allowed=False))
+    lst.set_busy("Loading…")
+    button.SetFocus()
+    lst.focus_when_ready()
+    lst.update(rows("a", "b"))
+    pump()
+    assert ready == [["a", "b"]] and not lst.has_focus() and not lst.arrival.loading
+
+
+def test_after_a_failure_part_way_no_row_is_anyones_until_the_next_update(make, monkeypatch):
+    lst = make()
+    lst.update(rows("a", "b", "c"))
+    move_to(lst, 1)
+    delete = lst._backing._delete
+
+    def fails(going):
+        lst.window.Delete(0)
+        raise RuntimeError("half written")
+    monkeypatch.setattr(lst._backing, "_delete", fails)
+    with pytest.raises(RuntimeError):
+        lst.update(rows("a", "c"))
+    assert lst.focused_key is None and lst.selected_key is None and lst.command_key() is None
+    monkeypatch.setattr(lst._backing, "_delete", delete)
+    lst.update(rows("a", "c"))
+    assert keys(lst) == ["a", "c"] == list(lst.window.GetStrings())
+
+
+@atk
+def test_a_state_that_changes_often_waits_for_you_to_leave_on_linux(make):
+    """ATK tells Orca of a new description, which it may say for the list
+    you're in; a chat's state changes with every turn (#870)."""
+    from thechatplace.ui import gtk_a11y
+    lst = make(Policy(steady_description=True))
+    lst.update(rows("a"))
+    on_row(lst, 0)
+    lst.set_description("working")
+    assert not gtk_a11y.get_description(lst.window)
+    lst.switch(ListState("Another chat", "idle"), rows("m1"))   # another list: at once
+    assert gtk_a11y.get_description(lst.window) == "idle"
+    lst.set_description("working")
+    assert gtk_a11y.get_description(lst.window) == "idle"
+    event = wx.FocusEvent(wx.wxEVT_SET_FOCUS, lst.window.GetId())
+    event.SetEventObject(lst.window)
+    lst.window.GetEventHandler().ProcessEvent(event)
+    assert gtk_a11y.get_description(lst.window) == "working"
