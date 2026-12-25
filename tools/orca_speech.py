@@ -614,8 +614,9 @@ STEPS = [
     Step("tool answered later, back in the messages", ["Escape"],
          expect=["Messages in Visual probe"], refuse=["working"]),
     # Tools, Connected Tools (#468).
+    # Its first row once, as it opens (#861).
     Step("Connected Tools", ["alt+t", "c"], expect=["Connected tools"],
-         refuse=["unlabeled", "unlabelled"]),
+         refuse=["unlabeled", "unlabelled"], once=["claude.ai Microsoft Learn: connected"]),
     # Sign In, Reconnect, Turn Off for This Chat, then this one (#626).
     Step("Connected Tools, Turn Off for New Chats", ["Tab", "Tab", "Tab", "Tab"],
          expect=["Turn Off for New Chats"]),
@@ -812,11 +813,12 @@ STEPS = [
     # Connected Tools in a Codex chat started here (#596): Delete in the list
     # makes no copy of the chat, and says which button does.
     Step("Codex Connected Tools", [], trigger="codex-tools",
-         expect=["Connected Tools: Codex review", "project-notes"], refuse=["unlabeled", "unlabelled"]),
+         expect=["Connected Tools: Codex review"], refuse=["unlabeled", "unlabelled"],
+         once=["project-notes"]),
     Step("Delete says which button makes a copy", ["Delete"],
          expect=["a tool changes only in a new copy", "Copy with Tool Off"],
          refuse=["Make a new copy of this chat"]),
-    Step("message closed, back on the tool", ["Return"], expect=["project-notes"]),
+    Step("message closed, back on the tool", ["Return"], once=["project-notes"]),
     Step("Codex Connected Tools closed", ["Escape"], expect=["Fix the flaky upload test"]),
     # In a Codex chat started elsewhere, Delete says tools can't be turned off,
     # and focus goes back to the list, not to Turn Off for This Chat (bld12's
@@ -903,8 +905,7 @@ STEPS = [
          after_trigger=True, expect=["Session list"]),
     Step("Home, the Express row", ["Home"], expect=["Express", "chats"]),
     Step("Enter opens Express", ["Return"], expect=["Messages in Express"],
-         refuse=["No session loaded"],
-         doubles_ok="#938"),
+         refuse=["No session loaded"]),
     Step("Down, the next chat", ["Down"], expect=["active"]),
     # Tab reaches the one-line note in the reply box's place, and comes back.
     Step("Tab, the note on replying", ["Tab"], expect=["About replying", "Press R"],
@@ -928,9 +929,10 @@ STEPS = [
     Step("R, can't be replied to here", ["r"], expect=["Cancel"],
          refuse=["unlabeled", "unlabelled"]),
     Step("Escape closes it, back in Express", ["Escape"], expect=["Express"]),
-    # Express Columns, opened in Express, then from the session list: each way
-    # out goes back to where it was opened (#802). The messages' name is what
-    # says it went to Express instead.
+    # Express Columns, opened in Express, then from the session list, where
+    # it's the session list's own (#820): each way out goes back to where it
+    # was opened (#802). The messages' name is what says it went to Express
+    # instead.
     Step("Express Columns, from Express", ["alt+v", "c"], expect=["Express Columns"],
          refuse=["unlabeled", "unlabelled"]),
     Step("Escape closes it, back in Express", ["Escape"],
@@ -944,23 +946,22 @@ STEPS = [
          keys_nvda=["shift+Tab"] * 4),
     Step("OK, the row without its age", ["Return"],
          expect=["Fix the flaky upload test", "Express columns saved"],
-         refuse=["active", "Last activity"],
-         doubles_ok="#938"),
+         refuse=["active", "Last activity"]),
     Step("Express Columns, to put it back", ["alt+v", "c"], expect=["Express Columns"]),
     Step("Alt+E, Reset to Default", ["alt+e"],
          expect=["Columns reset to the default"]),
     Step("Shift+Tab round to OK again", ["shift+Tab"] * 3, expect=["OK push button"],
          keys_nvda=["shift+Tab"] * 4),
     Step("OK, the row with its age", ["Return"],
-         expect=["Fix the flaky upload test", "active", "Express columns saved"],
-         doubles_ok="#938"),
+         expect=["Fix the flaky upload test", "active", "Express columns saved"]),
     Step("Escape, back on the Express row", ["Escape"], expect=["Express", "chats"]),
-    Step("Express Columns, from the session list", ["alt+v", "c"], expect=["Express Columns"],
-         refuse=["unlabeled", "unlabelled"]),
+    Step("Session List Columns, from the session list", ["alt+v", "c"],
+         expect=["Session List Columns"],
+         refuse=["unlabeled", "unlabelled", "Express Columns"]),
     Step("Escape closes it, back on the Express row", ["Escape"], expect=["Express", "chats"],
          refuse=["Messages in Express"]),
-    Step("Express Columns, from the session list again", ["alt+v", "c"],
-         expect=["Express Columns"]),
+    Step("Session List Columns, from the session list again", ["alt+v", "c"],
+         expect=["Session List Columns"]),
     # The button itself: on GTK, Enter in Shown columns also removes the column.
     # GTK puts OK last, after Cancel, and only OK says "unchanged", so this
     # can't pass on Cancel.
@@ -968,7 +969,7 @@ STEPS = [
          expect=["OK push button"], refuse=["Cancel push button"],
          refuse_nvda=[]),
     Step("OK, back on the Express row", ["Return"],
-         expect=["Express", "chats", "Express columns unchanged"],
+         expect=["Express", "chats", "Session list columns unchanged"],
          refuse=["Messages in Express", "removed", "columns saved"]),
     # Go to Express (#824), there and back from the session list, a message
     # and the reply box. What's typed after each way back is what proves it:
@@ -979,13 +980,11 @@ STEPS = [
     # the next key's row is what shows you're in the right place (#825).
     Step("Down, a chat's row", ["Down"], expect=["A session whose title goes on"]),
     Step("Ctrl+4, Express from the session list", ["ctrl+4"],
-         expect=["Messages in Express", "active"], refuse=["No session loaded"],
-         doubles_ok="#938"),
+         expect=["Messages in Express", "active"], refuse=["No session loaded"]),
     Step("Ctrl+4, back to the session list", ["ctrl+4"],
          expect=["A session whose title goes on"], refuse=["Messages in", "Loading messages"]),
     Step("Up, the Express row above it", ["Up"], expect=["Express", "chats"]),
-    Step("Ctrl+4, Express again", ["ctrl+4"], expect=["Messages in Express"],
-         doubles_ok="#938"),
+    Step("Ctrl+4, Express again", ["ctrl+4"], expect=["Messages in Express"]),
     Step("End, the app's own chat", ["End"], expect=["Visual probe"]),
     # NVDA doesn't read a window's new title, as Orca 46 does; in one list
     # the app's own "Loaded" says the chat opened, and into Express from a
@@ -1069,7 +1068,7 @@ STEPS = [
     Step("a draft typed", ["q", "z"], expect=[], reply_is="qz"),
     Step("Ctrl+4, Express from the reply box", ["ctrl+4"],
          expect=["Messages in Express", "Fix the flaky upload test"],
-         refuse=["No session loaded", "Show tool activity"], doubles_ok="#938"),
+         refuse=["No session loaded", "Show tool activity"]),
     Step("Ctrl+4, back in the reply box", ["ctrl+4"],
          expect=["Your message"], expect_dbus=["Loaded Visual probe"],
          refuse=["Show tool activity", "Loading messages", "Messages in"], reply_is="qz"),
@@ -1084,8 +1083,7 @@ STEPS = [
     # notes".
     Step("Down, another chat's row, a chat open", ["Home", "Down"],
          expect=["A session whose title goes on"]),
-    Step("Ctrl+4, Express, a chat open", ["ctrl+4"], expect=["Messages in Express"],
-         doubles_ok="#938"),
+    Step("Ctrl+4, Express, a chat open", ["ctrl+4"], expect=["Messages in Express"]),
     Step("Ctrl+4, back to that row, a chat open", ["ctrl+4"],
          expect=["A session whose title goes on"], expect_dbus=["Loaded Visual probe"],
          refuse=["Chat Place session", "Messages in", "Loading messages"],
@@ -1101,7 +1099,7 @@ STEPS = [
     Step("Escape, the session list, the turn over", ["Escape"],
          expect=["Session list", "Visual probe", "idle"], once=["Visual probe"]),
     Step("Express, to manage the idle chats", ["ctrl+4"], trigger="real-boxes",
-         after_trigger=True, expect=["Fix the flaky upload test"], doubles_ok="#938"),
+         after_trigger=True, expect=["Fix the flaky upload test"]),
     Step("Down to the idle Chat Place chat", ["Down"], expect=["Visual probe"]),
     Step("Applications key on an Express chat", ["Menu"], expect=["menu"]),
     # NVDA too, since Express is on the one list control (#876): it said only

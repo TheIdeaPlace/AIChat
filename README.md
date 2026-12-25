@@ -250,8 +250,8 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
 - **Columns.** View, Session List Columns (Alt+V, C) while Express is open chooses Express's own
   columns, with the same dialog: Name, Provider, Status (needs you, working or idle), Newest line,
   Last activity, Last reply (the AI's latest, never your own message), Kind and Folder. Name,
-  Provider, Status, Newest line and Last activity are shown at first. OK and Cancel take you back
-  to where you opened it, the session list or Express.
+  Provider, Status, Newest line and Last activity are shown at first. In the session list, the
+  same command opens the session list's own columns, with Express open or not (#820).
 - The Express row isn't a chat: Rename, Hide, groups, Delete and the rest say no session is
   selected on it.
 
@@ -797,7 +797,9 @@ question, cost setting and API-credit labels also apply to Codex:
   Credits** (Alt+C, E): after asking (Cancel is the default), it makes a new chat that carries
   on from it, named as Continue Here names a copy ("Notes (continued)"), and leaves the first as
   it was. That new chat's first message sends the whole conversation again, so it costs more
-  than later ones. Retry from Here and Branch from Here in a chat on API credits make chats on
+  than later ones. **Chat, Continue on Subscription** (Alt+C, U) is the way back, for a Claude
+  chat on API credits: a new chat on your subscription that carries on from it, made the same way
+  (#707). Retry from Here and Branch from Here in a chat on API credits make chats on
   API credits too. Agent conversations stay on the subscription for now: a chat on API credits
   can't join one, from New Agent Conversation or Send Reply to Another Chat.
 - **What's different.** Fable is offered in New Session and Change Model for chats on API
@@ -1039,8 +1041,8 @@ Copilot chats don't have these yet.
   project's `.mcp.json` and plugins, the connectors you've added on claude.ai, and, for a chat
   started here, The Chat Place's own session tools. One row each, read in full: "claude.ai Microsoft Learn: connected,
   claude.ai connector, 3 tools", "claude.ai Morningstar: needs sign-in, claude.ai connector",
-  "github: failed: Connection closed, your settings", or "… : off for this chat". It says
-  "Reading this chat's connected tools..." while Claude Code is asked; a tool still connecting
+  "github: failed: Connection closed, your settings", or "… : off for this chat". The list has no
+  rows and says "Reading this chat's connected tools..." while Claude Code is asked; a tool still connecting
   is asked about again for a few seconds. **Details** (Alt+D) says more about the row you're on:
   its tools' names, or why it failed. Asking runs `claude -p` in the chat's folder with no
   message, so nothing is billed, and that process ends at Refresh, when the dialog closes or after 15
@@ -1076,7 +1078,9 @@ Copilot chats don't have these yet.
   from the next one, and **Turn On for This Chat** brings it back. It's kept with the chat and
   given to each turn as `--settings` with `deniedMcpServers`, which Claude Code applies to that
   turn's process only: other chats, the desktop app and Claude Code's own settings are left
-  alone. Only chats started here can do this; the session tools can't be turned off.
+  alone. Only chats started here can do this; the session tools can't be turned off. While
+  another tool's own sign-in is waiting in your browser, turning one on would end that sign-in, so
+  the tool stays off and a message says so (#813).
 - When a turn starts with a tool that needs sign-in or failed, it's said once each time The Chat
   Place runs ("Claude can't use claude.ai Morningstar: it needs sign-in. To sign in, or stop
   hearing this, use Tools, Connected Tools."), on the status bar and spoken at the Full level
@@ -1648,7 +1652,7 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
     waiting.
   - **Automatic**, once turned on in Settings: replies go across by themselves, up to a turn
     limit (6 exchanges unless you choose another, here or with Session, Agent Conversation
-    Hand-offs). Approving what an agent asks doesn't stop it; it pauses, with the last reply
+    Hand-offs, one dialog for how replies go across and the limit). Approving what an agent asks doesn't stop it; it pauses, with the last reply
     waiting for Ctrl+Shift+E, when you refused something or a request went unanswered. It
     stops when a turn fails, and you hear why; your next message goes back to that agent.
     Sending a message, or handing a reply on, starts it again with a fresh count.

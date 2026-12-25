@@ -142,6 +142,7 @@ GOLDEN = [
     ('Chat', 'Retr&y from Here...\tCtrl+Shift+Z', 'Retr&y from Here...'),
     ('Chat', 'Branch &from Here'),
     ('Chat', 'Continu&e on API Credits...'),  # #658
+    ('Chat', 'Continue on S&ubscription...'),  # #707
     ('Chat', '---'),
     ('Chat', 'Chat Setti&ngs'),
     ('Chat > Chat Settings', 'Change &Model...'),

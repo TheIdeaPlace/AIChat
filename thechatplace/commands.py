@@ -151,6 +151,8 @@ MENU_BAR: Tuple[Menu, ...] = (
         # A new chat that carries on from this one, charged to the API key
         # (#658): how a chat is charged is fixed, so this is the way across.
         Command("continue_on_api_credits", "Continu&e on API Credits..."),
+        # And the way back, once the plan's limit has reset (#707).
+        Command("continue_on_subscription", "Continue on S&ubscription..."),
         SEPARATOR,
         # The loaded chat's own settings, together (#596). Their keys are
         # still window-wide with the submenu shut, as any menu item's are.

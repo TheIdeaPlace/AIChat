@@ -863,7 +863,11 @@ of that, and is gone. The rule now depends on who moves the focus:
 - **You move in yourself** (Tab, Ctrl+2, Alt+M): you're in an empty list whose state is "Loading
   messages…". Rows that arrive just then wait for a timer started as your focus arrived (`SETTLE_MS`).
   Windows delivers a timer only when no other message waits, so its firing says the arrival was dealt with,
-  and the first row can't be read for it. Rows that come later wait for nothing.
+  and the first row can't be read for it. Rows that come later wait for nothing. In a dialog that has just
+  opened, NVDA reads the dialog first and the row after that timer, about 0.25 seconds after the focus came
+  (Connected Tools, whose tools can be read at once: the first was read twice, #861). So while a screen
+  reader is still asking about the list and hasn't read the empty row, the rows wait a little longer, a
+  second at most. NVDA asks the empty row's description only as it reads it, which is what says it has.
 - **You were in the list all along** (Enter on a chat in Express, Ctrl+4 from its list): nothing arrives, so
   nothing waits; one report, on the row landed on.
 - **On Linux, in the list as its rows come**: GTK reports its cursor on a row's accessible, made only when
@@ -905,7 +909,7 @@ Quiet dialog lists come first, the big three last; the order within each group i
 | # | List (where) | What it needs | Settles |
 |---|---|---|---|
 | 1 | Find in All Sessions' results (`FindResultsDialog`) | The module itself; static rows by index; Enter by key; the summary moves from the name to the description | #797 (its "Results. summary" name) |
-| 2 | Connected Tools (`ConnectedToolsDialog`, Claude and Codex) | `set_busy` for "Reading this chat's connected tools...", which today is a row read and then replaced; the none-set-up line (#746) and a failed read as inert rows; rows keyed by tool name (`unique_keys`); Reconnect and Turn Off as row updates, announced when you caused them in the list | #861, #775 |
+| 2 | Connected Tools (`ConnectedToolsDialog`, Claude and Codex) | `set_busy` for "Reading this chat's connected tools...", which today is a row read and then replaced; the none-set-up line (#746) and a failed read as inert rows; rows keyed by tool name (`unique_keys`); Reconnect and Turn Off as row updates, announced when you caused them in the list (not Turn Off for New Chats, which says so itself). **Done in 0.6.9** | #861 (#775 is only with #729's hidden button) |
 | 3 | Ask Aside history (`AskAsideDialog.history`) | "None yet" placeholder row becomes the empty text; the list grows by appending | Its placeholder row, read as a row (R7) |
 | 4 | Lists (`ListsDialog`: each `ListsPage` and the Kinds list) | One dialog, so one pull request; live from the open chat (`fill(keep=...)` becomes `update`); close-back writes nothing (#828) | #828, the Kinds double read (0.6.7 bld04) |
 | 5 | A subagent's conversation (`SubagentChatDialog`) | Live; Ctrl+T's whole rewrite becomes one `update`; its status leaves the name for the description (#797); its context menu through `popup_menu` with `Policy(menus=True)` | #797 (its name) |

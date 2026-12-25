@@ -203,6 +203,8 @@ def test_the_commands_are_where_the_guide_says():
     assert commands.menu_path("continue_on_api_credits") == "Chat, Continue on API Credits"
     assert commands.access_key(commands.command("api_keys").label) == "p"
     assert commands.access_key(commands.command("continue_on_api_credits").label) == "e"
+    assert commands.menu_path("continue_on_subscription") == "Chat, Continue on Subscription"
+    assert commands.access_key(commands.command("continue_on_subscription").label) == "u"
 
 
 def test_an_asides_answer_says_its_cost_as_a_cost():

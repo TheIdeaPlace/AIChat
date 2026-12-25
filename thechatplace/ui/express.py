@@ -1076,7 +1076,8 @@ class ExpressView:
     def on_express_columns(self):
         """View, Session List Columns while Express is open: Express's own
         columns, with the same dialog. OK and Cancel go back to where it was
-        opened from, the session list as much as Express (#802)."""
+        opened from (#802). From the session list, its own columns open
+        instead (#820)."""
         # Now, before the dialog has the focus. A menu doesn't take it from
         # the control you were on.
         came_from = wx.Window.FindFocus()

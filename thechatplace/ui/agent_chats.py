@@ -26,7 +26,7 @@ from ..claude_cli import (EFFORT_LABELS, describe_elapsed, is_pinned_model, mode
 from ..own_store import OwnSession
 from ..sessions import NEEDS_YOU, RUNTIME_PROVIDERS, WORKING, end_sentence
 from ..ui_text import CODEX_DEFAULT, codex_effort_label, key_name, your_key
-from .dialogs import AgentConversationDialog, RelayDialog
+from .dialogs import AgentConversationDialog, HandOffsDialog, RelayDialog
 
 
 #: The first of Codex's account usage lines (codex_usage.usage_lines).
@@ -1376,6 +1376,20 @@ class AgentChats:
             return
         self.open_session(info)
 
+    def _ask_hand_offs(self, conversation):
+        """How ``conversation``'s hand-offs go and its turn limit, asked in
+        one dialog (#909): (choice, limit), as ``HandOffsDialog``'s, or None."""
+        current = ("approve" if conversation.mode != MODE_AUTO
+                   else "each" if conversation.announce_each else "stops")
+        dialog = HandOffsDialog(self, conversation.title, current, conversation.turn_limit,
+                                self.speech.agent_auto_mode)
+        try:
+            if dialog.ShowModal() != wx.ID_OK:
+                return None
+            return dialog.choice, dialog.turn_limit
+        finally:
+            dialog.Destroy()
+
     def on_agent_mode(self):
         """Session, Agent Conversation Hand-offs: approve each, or automatic up
         to a limit (automatic only once Settings allows it)."""
@@ -1386,34 +1400,17 @@ class AgentChats:
         if conversation is None:
             self._feedback("Load an agent conversation first.")
             return
-        choices = [f"Approve each hand-off ({key_name(your_key('Ctrl+Shift+E'))} passes each reply on)"]
-        if self.speech.agent_auto_mode:
-            choices += ["Automatic, saying every reply",
-                        "Automatic, saying only when it stops or needs you"]
-        else:
-            choices.append("Automatic is off in Settings (Agent conversations, on the "
-                           "Chats tab); choose to open Settings there")
-        current = (0 if conversation.mode != MODE_AUTO
-                   else 1 if conversation.announce_each or not self.speech.agent_auto_mode else 2)
-        index = self._choose(f"Hand-offs: {conversation.title}", "How replies go across:",
-                             choices, selection=current)
-        if index is None:
+        chosen = self._ask_hand_offs(conversation)
+        if chosen is None:
             return
-        if index == 1 and not self.speech.agent_auto_mode:
+        choice, limit = chosen
+        if choice == "settings":
             self.on_settings(focus="agent_auto")  # on Agent conversations itself
             return
-        mode = MODE_AUTO if index in (1, 2) else MODE_APPROVE
-        announce_each = index != 2
-        limit = conversation.turn_limit
-        if mode == MODE_AUTO:
-            limits = [str(n) for n in range(1, agents.MAX_TURN_LIMIT + 1)]
-            chosen = self._choose(f"Turn limit: {conversation.title}",
-                                  "Stop after how many exchanges? (Each reply passed from one "
-                                  "agent to the next is one exchange.)", limits,
-                                  selection=conversation.turn_limit - 1)
-            if chosen is None:
-                return
-            limit = chosen + 1
+        mode = MODE_APPROVE if choice == "approve" else MODE_AUTO
+        announce_each = choice != "stops"
+        if mode == MODE_APPROVE:
+            limit = conversation.turn_limit
         cid = conversation.conversation_id
 
         def apply():

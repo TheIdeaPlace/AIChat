@@ -598,7 +598,10 @@ your Claude subscription.
 2. In **New Session** (Ctrl+N) choose **API credits** under **Charge to**. Fable is offered for
    these chats. To carry on a chat you already have, use **Chat, Continue on API Credits**: it
    makes a new chat that picks up from the old one, whose first message costs more because the
-   whole conversation goes again.
+   whole conversation goes again. **Chat, Continue on Subscription** is the way back once your
+   plan has room again: another new chat, on your subscription, that picks up from the one on
+   API credits. The first chat always stays as it was. If your plan hasn't reset and usage
+   credits are on in your Claude account, they pay for it, and the question before it says so.
 
 You always know when a message is on API credits: the chat's row says "Claude API credits" in
 its Charged to column, the window's title says "API credits", each message you send is said to have gone on API credits once Claude Code has
@@ -3188,7 +3191,9 @@ long as the dialog is open; a tool turned off for the chat isn't started.
 - **Turn Off for This Chat** (Alt+O), or Delete in the list, keeps the tool out of this chat's
   turns from the next one; the row then says "off for this chat", and the button becomes
   **Turn On for This Chat**. Other chats, the desktop app and Claude Code's own settings are left alone.
-  Only chats started here can do this; The Chat Place's session tools can't be turned off.
+  Only chats started here can do this; The Chat Place's session tools can't be turned off. While
+  another tool's sign-in is still waiting for your browser, a tool can't be turned on, as that
+  would lose the sign-in; a message says so.
 - **Turn Off for New Chats** (Alt+N), in a Claude chat, is for a tool you don't plan to use. Every
   new chat from then on has it off, and The Chat Place stops telling you Claude can't use it.
   Chats you already have, and Retry and Branch copies of them, keep their own setting. The row says "off for new chats", and the

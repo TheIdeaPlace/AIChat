@@ -702,6 +702,14 @@ def d_agent_hand_off(frame, env):
     return frame.on_send_reply_to
 
 
+def d_agent_hand_offs_mode(frame, env):
+    """Session, Agent Conversation Hand-offs (#909): automatic, so the turn
+    limit counts."""
+    s_main_agents(frame, env)
+    from thechatplace.ui.dialogs import HandOffsDialog
+    return lambda: frame._modal(HandOffsDialog(frame, "Uploader fix", "stops", 6, True))
+
+
 def d_agent_members_own(frame, env):
     import fake_env
     conversation = _agents_world(frame, env)
@@ -2908,6 +2916,8 @@ def d_rename(frame, env):
 #: name -> (kind, function, what it shows). Order is the order photographed:
 #: main-window states first, then dialogs.
 SURFACES = {
+    "agent-hand-offs-mode": ("dialog", d_agent_hand_offs_mode,
+                             "Agent Conversation Hand-offs: how replies go across, and the turn limit"),
     "agent-members-own": ("dialog", d_agent_members_own, "Members from a member's own chat"),
     "agent-model": ("dialog", d_agent_model, "Choose an agent's model"),
     "agent-effort": ("dialog", d_agent_effort, "Choose an agent's effort"),
@@ -3325,6 +3335,7 @@ DIALOG_CLASSES = {
     "rewind": "RewindDialog",
     "rewind-files": "RewindDialog",
     "rewind-files-only": "RewindDialog",
+    "agent-hand-offs-mode": "HandOffsDialog",
     "agent-new": "AgentConversationDialog",
     "agent-new-three": "AgentConversationDialog",
     "agent-new-copilot": "AgentConversationDialog",

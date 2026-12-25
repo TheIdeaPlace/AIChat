@@ -20,7 +20,8 @@ from thechatplace.claude_cli import TurnEvent  # noqa: E402
 from thechatplace.express import EXPRESS_KEY  # noqa: E402
 from thechatplace.own_store import OwnSession  # noqa: E402
 from thechatplace.ui import main_frame  # noqa: E402
-from thechatplace.ui.arrival import SETTLE_MS  # noqa: E402
+from thechatplace.ui.arrival import SETTLE_AGAIN_MS, SETTLE_MOST_MS, SETTLE_MS  # noqa: E402
+from thechatplace.ui.list_accessible import QUIET_S  # noqa: E402
 
 #: Text either side of a tool call is one reply's, so both have its key.
 CHAT = [user_text("Probe it"),
@@ -262,6 +263,7 @@ def test_going_into_a_chat_still_loading_reads_as_loading_then_its_message(shown
     frame.focus_messages()
     acc = frame.chat_list._hub_accessible
     assert acc.GetName(1) == (wx.ACC_OK, "Loading messages…")
+    acc.GetDescription(1)  # as NVDA asks when it reads the row
     assert shown.rec.take(("focus",)) == [("focus", 0), ("focus", 1)]
     gate.set()
     assert pump(lambda: frame._chat_arrival.ready) and frame.chat_list.GetCount() == 0
@@ -270,6 +272,46 @@ def test_going_into_a_chat_still_loading_reads_as_loading_then_its_message(shown
     settled[1]()
     assert frame._chat_loaded and frame.chat_list.GetCount() > 1
     assert shown.rec.take(("focus",)) == [("focus", frame.chat_list.GetCount())]
+
+
+@msaa
+@pytest.mark.parametrize("reader, waits", [
+    ("reads it at the second look", SETTLE_MS + SETTLE_AGAIN_MS),
+    ("asks nothing", SETTLE_MS),
+    ("asked, and stopped", SETTLE_MS),
+    ("never stops asking", SETTLE_MOST_MS)])
+def test_messages_wait_for_a_screen_reader_on_its_way_to_the_loading_list(
+        shown, frame, slow, monkeypatch, reader, waits):
+    """NVDA reads what's round the list first, a dialog that has just opened
+    say (Connected Tools, #861), and asks the empty row's name on the way, so
+    only its description says the row has been read."""
+    hold, gate = slow
+    later = []
+    monkeypatch.setattr(frame.chat_rows.arrival, "_later",
+                        lambda ms, call: later.append((ms, call)))
+    shown.on(frame.session_list)
+    frame.unload_session()
+    hold()
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    frame.focus_messages()
+    gate.set()
+    assert pump(lambda: frame._chat_arrival.ready)
+    acc = frame.chat_list._hub_accessible
+    waited = 0
+    while later:
+        assert frame.chat_list.GetCount() == 0
+        ms, call = later.pop(0)
+        waited += ms
+        if reader != "asks nothing":
+            assert acc.GetName(1) == (wx.ACC_OK, "Loading messages…")
+        if reader == "reads it at the second look" and waited > SETTLE_MS:
+            acc.GetDescription(1)
+        if reader == "asked, and stopped":
+            acc._asked_at -= QUIET_S
+        call()
+    assert waited == waits
+    assert frame._chat_loaded and frame.chat_list.GetCount() > 1
 
 
 @msaa
