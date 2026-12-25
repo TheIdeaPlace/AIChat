@@ -1,4 +1,4 @@
-"""Tools, Favorite Messages (Ctrl+Shift+M, #312): the messages you've marked,
+"""Tools, Favorite Messages (Ctrl+B, #312): the messages you've marked,
 from every chat, in one list.
 
 Enter goes to the message in its chat. Copy Message copies it as it was

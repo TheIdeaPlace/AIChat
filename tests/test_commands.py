@@ -179,7 +179,7 @@ GOLDEN = [
     ('Tools', 'L&inks...\tCtrl+L'),
     ('Tools', '&Tasks...\tCtrl+Shift+J'),
     ('Tools', 'Suba&gents...'),
-    ('Tools', '&Favorite Messages...\tCtrl+Shift+M'),
+    ('Tools', '&Favorite Messages...\tCtrl+B'),
     ('Tools', 'Change&d Files...\tCtrl+Shift+D'),
     ('Tools', '&Usage and Context...\tCtrl+Shift+U'),
     # Cmd+Shift+4 takes a screenshot on a Mac: Cmd+Option+4 there.

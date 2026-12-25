@@ -335,7 +335,7 @@ SHORTCUTS = [
         ("Ctrl+Shift+S", "Find in All Sessions: search the messages of every session in the "
                          "list; Enter on a result loads that session on that message. Pressed "
                          "again while it searches, it stops"),
-        ("Ctrl+Shift+M", "Favorite Messages: every message you've made a favorite, from every chat; "
+        ("Ctrl+B", "Favorite Messages: every message you've made a favorite, from every chat; "
                          "Enter goes to it in its chat, Ctrl+C copies it, Delete takes it out"),
         ("Ctrl+N", "New Session: start a chat here, from anywhere in the window"),
         ("Ctrl+Shift+4", "Usage and Spending" + MAC_USAGE_KEY_NOTE + ": every provider's plan limits and API spending in "

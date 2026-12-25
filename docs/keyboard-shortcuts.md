@@ -121,7 +121,7 @@ This guide uses Windows key names. On a Mac, use Command (Cmd) for Ctrl, Option 
 | Keys | What it does |
 | --- | --- |
 | Ctrl+Shift+S | Find in All Sessions: search the messages of every session in the list; Enter on a result loads that session on that message. Pressed again while it searches, it stops |
-| Ctrl+Shift+M | Favorite Messages: every message you've made a favorite, from every chat; Enter goes to it in its chat, Ctrl+C copies it, Delete takes it out |
+| Ctrl+B | Favorite Messages: every message you've made a favorite, from every chat; Enter goes to it in its chat, Ctrl+C copies it, Delete takes it out |
 | Ctrl+N | New Session: start a chat here, from anywhere in the window |
 | Ctrl+Shift+4 | Usage and Spending (Cmd+Option+4 on a Mac): every provider's plan limits and API spending in one list, whichever chat is loaded, each with how old it is; Ctrl+C copies a line |
 | Ctrl+Shift+A | Answer: approve or deny a tool, answer the provider's questions, or approve its plan (the loaded session first, then another chat waiting for an answer). Escape in the dialog answers later. In your own answer, a plan's note, or a reason for Deny, Enter starts a new line and Ctrl+Enter sends |

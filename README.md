@@ -468,7 +468,7 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   read again when you mark it. Any session that can be opened can have favorites, read-only ones
   included, from every provider. Favorite sessions don't move in the list: Favorites in Filter
   Sessions shows only them.
-  **Favorite Messages** (Ctrl+Shift+M, Tools) lists the favorite messages of every session, the one
+  **Favorite Messages** (Ctrl+B, Tools) lists the favorite messages of every session, the one
   marked last first, each read as how it starts, its session, who wrote it and when, with the whole
   message in a box below. Enter (or Go to Message) opens its session on that message, without
   bringing an archived or hidden one back to the list; Ctrl+C copies the message as it was written;
@@ -2336,7 +2336,7 @@ kept in `keys.json`. The user guide's "Changing keyboard shortcuts" has the deta
 |---|---|---|
 | Anywhere | Ctrl+Shift+S | Find in All Sessions: search every listed session's messages, then load one on the message found |
 | Anywhere | Ctrl+D | Favorite: make the message you're on (in the messages) or the selected or loaded session a favorite, or take that back |
-| Anywhere | Ctrl+Shift+M | Favorite Messages: your favorite messages from every session, to go to, copy or remove |
+| Anywhere | Ctrl+B | Favorite Messages: your favorite messages from every session, to go to, copy or remove |
 | Anywhere | Tab, Shift+Tab | Session list, messages, reply box, and back |
 | Anywhere | Ctrl+1, Ctrl+2, Ctrl+3 | Go to the session list, the messages, the reply box |
 | Anywhere | Ctrl+4 | Go to Express; in Express, back to where you were |

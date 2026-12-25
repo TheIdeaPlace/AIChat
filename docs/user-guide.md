@@ -494,7 +494,7 @@ about, also ask Claude to commit to git as it goes, as that's a history you can 
 - **Which chat it was in:** **Ctrl+Shift+S** (View, Find in All Sessions) searches the chats the list is
   showing. You can also ask Claude, such as "find the chat where we fixed the upload test".
 - **Something you'll want again:** **Ctrl+D** on a message makes it a favorite, and
-  **Ctrl+Shift+M** (Tools, Favorite Messages) lists your favorites from every chat (see
+  **Ctrl+B** (Tools, Favorite Messages) lists your favorites from every chat (see
   "Favorites").
 
 ### A chat has grown long
@@ -1348,7 +1348,7 @@ favorite chat's line says "favorite" after its title. The line you're on isn't r
 mark it; you hear it there when you come back to it. Favorite chats stay where they are in the
 list. To see only them, check only Favorites under Favorites in Filter Sessions (Ctrl+Shift+V).
 
-**Ctrl+Shift+M** (Tools, Favorite Messages: Alt+T, F) lists your favorite messages from every
+**Ctrl+B** (Tools, Favorite Messages: Alt+T, F) lists your favorite messages from every
 chat, the one you marked last first. Each line gives how the message starts, its chat, who wrote
 it and when. The **Message** box below it (Alt+M) has the whole message, to read by line.
 

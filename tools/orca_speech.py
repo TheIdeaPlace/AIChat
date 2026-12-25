@@ -354,7 +354,7 @@ STEPS = [
     Step("on the favorite, which says so", ["Up"],
          expect=["Favorite", "Make the uploader flush before it signals"],
          once=["Make the uploader flush before it signals"]),
-    Step("Favorite Messages", ["ctrl+shift+m"],
+    Step("Favorite Messages", ["ctrl+b"],
          expect=["Favorite Messages", "Make the uploader flush before it signals",
                  "Visual probe, You"],
          refuse=["unlabeled", "unlabelled"], once=["Visual probe, You"]),

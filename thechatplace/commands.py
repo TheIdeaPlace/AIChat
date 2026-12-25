@@ -216,7 +216,7 @@ MENU_BAR: Tuple[Menu, ...] = (
         Command("tasks", "&Tasks...", "Ctrl+Shift+J"),  # #231
         Command("subagents", "Suba&gents..."),  # #468
         # The messages you've marked, from every chat (#312).
-        Command("favorite_messages", "&Favorite Messages...", "Ctrl+Shift+M"),
+        Command("favorite_messages", "&Favorite Messages...", "Ctrl+B"),
         Command("changed_files", "Change&d Files...", "Ctrl+Shift+D"),
         Command("usage_and_context", "&Usage and Context...", "Ctrl+Shift+U"),
         # Every usage and spending figure for every provider, whichever chat

@@ -251,7 +251,7 @@ class FavoritesHost:
         return True
 
     def on_favorite_messages(self, _event=None) -> None:
-        """Tools, Favorite Messages (Ctrl+Shift+M): every message you've
+        """Tools, Favorite Messages (Ctrl+B): every message you've
         marked, from every chat. Enter goes to it in its chat."""
         returning_to = wx.Window.FindFocus()
         # Said from the dialog, which VoiceOver needs while it's in front.
