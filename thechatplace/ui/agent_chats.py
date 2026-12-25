@@ -175,10 +175,10 @@ class AgentChats:
 
     # -- sounds ---------------------------------------------------------------------------
 
-    @staticmethod
-    def _agent_sound_key(provider, native_id) -> str:
+    def _agent_sound_key(self, provider, native_id) -> str:
         """A member chat's key for sounds, so Other sounds play for applies to it."""
-        return f"own:{native_id}" if provider == "claude" else f"{provider}:{native_id}"
+        return (self._own_key(native_id) if provider == "claude"
+                else f"{provider}:{native_id}")
 
     def _agent_owe_reply_sound(self, provider, native_id) -> bool:
         """A member's turn that the conversation started ended with a reply. Whether that's

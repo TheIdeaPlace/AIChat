@@ -154,6 +154,15 @@ MENU_BAR: Tuple[Menu, ...] = (
         # And the way back, once the plan's limit has reset (#707).
         Command("continue_on_subscription", "Continue on S&ubscription..."),
         SEPARATOR,
+        # One long-lived chat, only its current topic sent (#780).
+        Menu("T&opics", (
+            Command("new_topic", "&New Topic", "Ctrl+Shift+M"),
+            Command("next_topic", "Ne&xt Topic", "F8"),
+            Command("previous_topic", "&Previous Topic", "Shift+F8"),
+            Command("go_to_topic", "&Go to Topic..."),
+            Command("rename_topic", "&Rename Topic..."),
+            Command("export_topic", "&Export Topic..."),
+        )),
         # The loaded chat's own settings, together (#596). Their keys are
         # still window-wide with the submenu shut, as any menu item's are.
         Menu("Chat Setti&ngs", (

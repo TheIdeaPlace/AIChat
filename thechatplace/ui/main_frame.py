@@ -109,7 +109,7 @@ from ..message_columns import (DEFAULT_MESSAGE_FIELDS, MESSAGE_FIELDS, REQUIRED_
                                clean_message_fields)
 from ..transcript import latest_relocation
 from ..transcript import (ASSISTANT, COMPACTION, COMMAND_ERROR, COMMAND_OUTPUT, ERROR,
-                          PEER, PERMISSION_NOTICE, PLAN, QUESTION, QUEUED, STEERING, TAIL_KINDS, TOOL, USER,
+                          PEER, PERMISSION_NOTICE, PLAN, QUESTION, QUEUED, STEERING, TAIL_KINDS, TOOL, TOPIC, USER,
                           ChatMessage,
                           clean_command_output)
 from ..updater import (AVAILABLE, FAILED, CheckResult, UpdateService, installed_notice,
@@ -127,6 +127,7 @@ from .statusbar import StatusParts
 from .codex_chats import CodexChats
 from .relay_chats import RelayChats
 from .rewind_chats import RewindChats
+from .topic_chats import TopicChats
 from . import rewind_chats
 from .. import rewind
 from .session_tools_host import SessionToolsHost
@@ -231,7 +232,8 @@ _IMPORTED_NOTE = (
     "The Chat Place's copy of it, nothing else.")
 _KEPT_NOTE = (
     "The original Claude transcript is gone. You are reading The Chat Place's kept copy. "
-    "This copy is read-only: it cannot send messages or Continue Here. Back Up Now includes "
+    "This copy is read-only: it cannot send messages or Continue Here. If the chat was started "
+    "in The Chat Place, Chat, Topics, New Topic starts a new conversation in it. Back Up Now includes "
     "it; keep a backup elsewhere to protect it if this computer is lost.")
 #: The same for a Cowork session (#91), which can't be continued here.
 _COWORK_NOTE = (
@@ -323,7 +325,7 @@ def runner_online_only(runner) -> bool:
 
 
 class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHost, SubagentsHost,
-                LiveTurns, ClaudeExtras, SoundHost, ExpressView, wx.Frame):
+                LiveTurns, ClaudeExtras, SoundHost, ExpressView, TopicChats, wx.Frame):
     def __init__(self, store: Optional[OwnSessionStore] = None,
                  updates: Optional[UpdateService] = None,
                  check_updates_at_start: bool = True,
@@ -882,6 +884,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             "continue_here": self.on_continue_here,
             "retry_from_here": lambda e: self.on_rewind_to_here(),
             "branch_from_here": lambda e: self.on_branch_from_here(),
+            "new_topic": lambda e: self.on_new_topic(),
+            "next_topic": lambda e: self.on_next_topic(),
+            "previous_topic": lambda e: self.on_previous_topic(),
+            "go_to_topic": lambda e: self.on_go_to_topic(),
+            "rename_topic": lambda e: self.on_rename_topic(),
+            "export_topic": lambda e: self.on_export_topic(),
             "continue_on_api_credits": lambda e: self.on_continue_on_api_credits(),
             "continue_on_subscription": lambda e: self.on_continue_on_subscription(),
             "api_keys": lambda e: self.on_api_keys(),
@@ -1552,6 +1560,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._snapshot_busy = False
         if self._gone():
             return
+        if self._topics_changed_since(snap):
+            # Never taken, however often: it has the chat by its last topic (#780).
+            self._failed_owed |= set(snap.newly_failed_providers)
+            self.refresh_sessions(force=force, resort=resort)
+            return
         stale = running is not None and running != set(self._runners)
         if stale and not self._snapshot_reread:
             # A turn of ours ended (or began) while this was read: the read
@@ -1586,6 +1599,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 own = self.store.get(info.cli_session_id, provider=info.provider)
                 if own is not None:
                     info.title = own.title
+                    if own.topics:
+                        info.topics = own.to_info().topics  # a rename, too (#780)
                     # On Remote Control (#96): in that view, and its row says so.
                     info.remote = info.provider == "claude" and self._remote_shown(own)
         ended = [info for info in ended if info.key not in self.hidden]
@@ -1975,8 +1990,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # Desktop sessions are read-only, and this deletes files: an own
         # session whose id is one the desktop app knows (a fork that kept its
         # source's id, say) would take the desktop app's transcript with it.
-        if (info.cli_session_id in self._snapshot.desktop_cli_ids
-                or info.cli_session_id.startswith("local_")):
+        # Its earlier topics (#780) are deleted with it, so each is checked.
+        natives = [t.native_id for t in info.topics] or [info.cli_session_id]
+        if any(native in self._snapshot.desktop_cli_ids or native.startswith("local_")
+               for native in natives):
             self._feedback(f"{info.title} shares its id with a desktop app session, so "
                            "its files aren't deleted here. It can be hidden.")
             return
@@ -1995,12 +2012,17 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                            "finish first.")
             return
         answer = wx.MessageBox(
-            f"Delete \"{info.title}\" permanently? Its conversation (Claude Code's "
-            "transcript) is deleted from this computer and can't be brought back.",
+            f"Delete \"{info.title}\" permanently? "
+            + (f"All {len(info.topics)} of its topics (Claude Code's transcripts) are "
+               if info.topics else "Its conversation (Claude Code's transcript) is ")
+            + "deleted from this computer and can't be brought back.",
             "Delete Session Permanently", wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING, self)
         if answer != wx.YES:
             return
-        path = platform_paths.transcript_path(info.cwd, info.cli_session_id)
+        from ..providers.claude import each_topic, kept_identity
+        parts = each_topic(info)
+        paths = [platform_paths.transcript_path(part.cwd, part.cli_session_id)
+                 for part in parts]
         # Out of The Chat Place first: if that can't be saved, nothing is lost.
         if not self._store_write(self.store.remove, info.cli_session_id):
             return
@@ -2010,18 +2032,20 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             # a background read has open.
             self.unload_session()
         failed = None
-        try:
-            _delete_transcript(path)
-        except OSError as exc:
-            failed = exc
+        path = None
+        for each in paths:
+            try:
+                _delete_transcript(each)
+            except OSError as exc:
+                failed, path = exc, each
         # Its kept copy too, separately: a copy that can't be removed yet
         # (being read) mustn't stop the transcript going (#451 review).
-        try:
-            from ..history_keeper import keeper
-            from ..providers.claude import kept_identity
-            keeper().forget(kept_identity(info))
-        except (OSError, ValueError):
-            pass
+        from ..history_keeper import keeper
+        for part in parts:
+            try:
+                keeper().forget(kept_identity(part))
+            except (OSError, ValueError):
+                pass
         # A deleted session left in a group or the hidden list is harmless.
         try:
             self.groups.forget(info.key)
@@ -2065,8 +2089,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return
         try:
             from ..history_keeper import keeper
-            from ..providers.claude import kept_identity
-            keeper().forget(kept_identity(info))
+            from ..providers.claude import each_topic, kept_identity
+            for part in each_topic(info):
+                keeper().forget(kept_identity(part))
         except (OSError, ValueError) as exc:
             self._feedback(f"Couldn't delete {info.title}: {exc}")
             return
@@ -2238,6 +2263,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # After the draft: SetValue leaves the caret at the start on Windows,
         # and what you typed next went in front of it (#954's walk).
         self.reply_text.SetInsertionPointEnd()
+        self._topic_landing = None
         self._open_generation += 1
         self._reader = None
         self._chat_messages = []
@@ -2483,6 +2509,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._drop_waiting_relay()
         self._open = None
         self._sync_activity_controls(False)
+        self._topic_landing = None
         self._open_generation += 1
         self._reader = None
         self._chat_messages = []
@@ -3021,15 +3048,17 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._reply_box_instead()
         return True, False
 
-    def _rename_spend(self, old_id: str, new_id: str) -> None:
+    def _rename_spend(self, old_id: str, new_id: str, new_topic: bool = False) -> None:
         """The ledger's record of a chat follows its new id (#663): a line
         in the ledger only for a chat on API credits (or one it already
         names), so a subscription chat never makes one; its cost baseline
-        moves either way."""
+        moves either way, but for a new topic (#780), whose session starts
+        from nothing."""
         from ..spend_ledger import default_ledger
         api = self._api_own(new_id) is not None or self._api_own(old_id) is not None
         try:
-            default_ledger().rename_chat(old_id, new_id, api_chat=api)
+            default_ledger().rename_chat(old_id, new_id, api_chat=api,
+                                         keep_baseline=new_topic)
         except Exception:  # noqa: BLE001 - the total still counts it; only Usage's list is off
             pass
 
@@ -3151,6 +3180,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             kind = f", on {model_label(own.model)}" if own is not None else ""
             if own is not None and own.billing == "api":
                 kind += ", API credits"  # #658: heard on arriving in the messages
+            if info.topics:
+                kind += f", topic {len(info.topics)}"  # where a message goes (#780)
         elif info.provider in RUNTIME_PROVIDERS and self._can_edit(info):
             kind = f", on {provider_name(info.provider)}"
             if self._is_api_chat(info):
@@ -3176,12 +3207,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             # A member answered in the open agent conversation: it's working
             # again only if nothing else in it waits on you (agents.rows).
             conversation = self._agent_conversation(info)
-            if conversation is None or key not in {m.key for m in conversation.members}:
+            if conversation is None or key not in {
+                    self._agent_sound_key(*m.identity) for m in conversation.members}:
                 return
             if conversation.pending is not None and not conversation.pending.finished:
                 return  # a hand-off waits for you
             for member in conversation.members:
-                if member.key == key:
+                if self._agent_sound_key(*member.identity) == key:
                     continue
                 state = self._codex_states.get(member.key)
                 if (member.provider == "claude" and self._pending.get(member.native_id)
@@ -3304,6 +3336,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if not self._gone() and generation == self._open_generation:
             self._reader = reader
         self._apply_chat(generation, *result, words=words)
+        if self._topic_landing is not None and not self._gone():
+            self._land_on_new_topic()  # #780
         if not self._gone() and len(result) > 3 and result[3] is None:
             self._refresh_subagents(generation, reader)  # #468
         if (not self._gone() and generation == self._open_generation and self._open is not None
@@ -3490,12 +3524,14 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 self._select_match(target, loaded=True)
                 return
             note = f" Couldn't read {unreadable} lines." if unreadable else ""
-            count = sum(1 for m in self._visible_messages() if m.kind not in TAIL_KINDS)
+            count = sum(1 for m in self._visible_messages()
+                        if m.kind not in TAIL_KINDS and m.kind != TOPIC)
+            within = f" in {len(self._open.topics)} topics" if self._open.topics else ""
             if self._announce_load:
                 self._announce_load = False
                 where = self._agent_own_chat_sentence(self._open)
                 self._feedback((where + " " if where else "") + f"Loaded {self._open.title}, {count} "
-                               f"message{'s' if count != 1 else ''}.{note}")
+                               f"message{'s' if count != 1 else ''}{within}.{note}")
             return
         fresh_compactions = [m for m in messages if m.key not in before_keys and m.kind == COMPACTION]
         for message in fresh_compactions:
@@ -4634,16 +4670,21 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         except ValueError:
             return None, None
 
-    def on_export(self):
+    def on_export(self, topic=None):
         """File, Export Session (Ctrl+E): save the conversation as
         Markdown, a web page or plain text. Reading a long transcript and
         rendering it happen in the background, so the window never stops
-        answering the screen reader."""
-        info = self._selected_session()
+        answering the screen reader. ``topic``: one topic of the loaded chat
+        instead (#780), as (its title, its messages)."""
+        info = self._open if topic is not None else self._selected_session()
         if info is None:
             self._feedback("No session selected.")
             return
-        messages, transcript = self._export_source(info)
+        title = info.title
+        if topic is not None:
+            (title, messages), transcript = topic, None
+        else:
+            messages, transcript = self._export_source(info)
         if not messages and transcript is None:
             note = (f"{info.title} has no messages to export. Try loading the chat again."
                     if info.provider in LISTED_PROVIDERS else
@@ -4652,8 +4693,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return
         documents = os.path.join(os.path.expanduser("~"), "Documents")
         dialog = wx.FileDialog(
-            self, f"Export {info.title}", defaultDir=documents if os.path.isdir(documents) else "",
-            defaultFile=export.default_filename(info.title),
+            self, f"Export {title}", defaultDir=documents if os.path.isdir(documents) else "",
+            defaultFile=export.default_filename(title),
             wildcard="|".join(part for _fmt, part in export.FORMATS),
             style=wx.FD_SAVE | wx.FD_OVERWRITE_PROMPT)
         try:
@@ -4676,12 +4717,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                     f"{os.path.basename(path)} already exists. Replace it?", "Export Session",
                     wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION, self) != wx.YES:
                 return
-        self._feedback(f"Exporting {info.title}.")
+        self._feedback(f"Exporting {title}.")
         # As the screen shows it for the loaded session (even if saving the
         # setting failed); as kept, for any other.
         show_activity = (self._show_activity if self._open is not None
                          and info.key == self._open.key else info.key in self.tool_activity)
-        title, folder = info.title, info.cwd
+        folder = info.cwd
 
         def work():
             try:
@@ -4696,7 +4737,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 text = export.render(fmt, title, items, folder=folder)
                 with open(path, "w", encoding="utf-8", newline="\n") as handle:
                     handle.write(text)
-                wx.CallAfter(self._export_done, title, path, len(items), None)
+                wx.CallAfter(self._export_done, title, path,
+                             sum(1 for m in items if m.kind != TOPIC), None)
             except Exception as exc:  # noqa: BLE001 - said, not raised
                 wx.CallAfter(self._export_done, title, path, 0, exc)
 
@@ -5580,9 +5622,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         return announce.then(scheduled_waits.waiting_words(self._held_waits(runner), now),
                              scheduled_waits.online_words(self._online_until(runner), now))
 
-    @staticmethod
-    def _own_key(session_id: str) -> str:
-        return f"own:{session_id}"
+    def _own_key(self, session_id: str) -> str:
+        """The list's key for the Claude chat whose current session this is."""
+        own = self.store.get(session_id)
+        return own.list_key if own is not None else f"own:{session_id}"
 
     def _remote_control_on(self, own) -> bool:
         """This session's Remote Control: its own choice, or the default.
@@ -7048,11 +7091,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                     "a new chat can't be started in it.")
         return ""
 
-    def _confirm_continue_on_api(self, title: str) -> bool:
+    def _confirm_continue_on_api(self, title: str, topics: bool = False) -> bool:
         """The question before Continue on API Credits, Cancel focused (#658)."""
         dialog = wx.MessageDialog(
             self, f"This makes a new chat, charged to your Claude API key, that carries on "
-            f"from {title}. Its first message sends the whole conversation again, so it costs "
+            f"from {title}. Its first message sends the whole "
+            f"{'current topic' if topics else 'conversation'} again, so it costs "
             "more than later ones. Claude.ai connectors aren't available on API credits.",
             "Continue on API Credits", wx.OK | wx.CANCEL | wx.CANCEL_DEFAULT | wx.ICON_QUESTION)
         dialog.SetOKCancelLabels("&Continue", "Cancel")
@@ -7096,7 +7140,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._feedback(problem)
             return
         source = self.store.get(info.cli_session_id)
-        if not self._confirm_continue_on_api(info.title):
+        if not (self._confirm_continue_on_api(info.title, topics=True) if info.topics
+                else self._confirm_continue_on_api(info.title)):
             self._feedback("No new chat was made.")
             return
         self._continue_charged_to(info, source, "api", "API credits")
@@ -7126,7 +7171,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         plan has run out, so what a plan that hasn't reset would cost is part
         of it: only Fable's turns are stopped before usage credits (#722)."""
         text = (f"This makes a new chat, on your Claude subscription, that carries on from "
-                f"{source.title}. Its first message sends the whole conversation again, so it uses "
+                f"{source.title}. Its first message sends the whole "
+                f"{'current topic' if source.topics else 'conversation'} again, so it uses "
                 "more of your plan's limits than later ones. ")
         if self._still_on_overage(self._limits):
             text += ("Your plan's last report said messages are being charged to usage credits, so "
@@ -7608,19 +7654,17 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             reported = event.session_id
             if reported and reported != session_id and session_id in self._runners:
                 # Claude chose a different id than the one we asked for.
+                old_key = self._own_key(session_id)
                 self._store_write(self.store.rename_id, session_id, reported)
-                try:
-                    self.groups.rename_key(f"own:{session_id}", f"own:{reported}")
-                except OSError:
-                    pass  # its groups lose it; nothing else does
-                try:
-                    self.hidden.rename_key(f"own:{session_id}", f"own:{reported}")
-                except OSError:
-                    pass  # it shows again; nothing else is lost
-                try:
-                    self.tool_activity.rename_key(f"own:{session_id}", f"own:{reported}")
-                except OSError:
-                    pass  # its tool activity is hidden next time; nothing else is lost
+                new_key = self._own_key(reported)
+                # The same key for a chat with topics (#780). A failure costs it
+                # its groups, its hiding or its tool activity, nothing else.
+                for keyed in (self.groups, self.hidden, self.tool_activity):
+                    try:
+                        if new_key != old_key:
+                            keyed.rename_key(old_key, new_key)
+                    except OSError:
+                        pass
                 self._agent_rename_member("claude", session_id, reported)
                 # This turn's session tools still name the old id (#165).
                 self._session_tools_renamed = {**self._session_tools_renamed,
@@ -7648,11 +7692,14 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 if ("claude", session_id) in self._aside_histories:
                     self._aside_histories[("claude", reported)] = self._aside_histories.pop(
                         ("claude", session_id))
-                self._express_renamed(session_id, reported)  # (#824)
+                self._express_renamed(old_key, new_key, reported)  # (#824)
                 if (self._open is not None and self._open.provider == "claude"
                         and self._open.cli_session_id == session_id):
                     self._open.cli_session_id = reported
-                    self._open.key = f"own:{reported}"
+                    self._open.key = new_key
+                    renamed = self.store.get(reported)
+                    if renamed is not None:
+                        self._open.topics = renamed.to_info().topics
                     # The old reader points at the old id's transcript.
                     self._reader = None
                     self._open_generation += 1
@@ -9182,7 +9229,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._find_in_messages()
 
     def _ask_text(self, title: str, prompt: str, value: str,
-                  on_ok: Optional[Callable[[str], None]] = None) -> Optional[str]:
+                  on_ok: Optional[Callable[[str], None]] = None,
+                  max_length: int = 0) -> Optional[str]:
         """The text typed, or None for Cancel. ``on_ok(text)``, if given, runs
         on OK while the dialog is still up, so what it changes behind is right
         when focus comes back there (Find Sessions, #548).
@@ -9201,6 +9249,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         and nothing is done later that could select what you've typed."""
         dialog = wx.TextEntryDialog(self, prompt, title, value)
         box = next((c for c in dialog.GetChildren() if isinstance(c, wx.TextCtrl)), None)
+        if max_length:
+            dialog.SetMaxLength(max_length)
         if value and box is not None:
             box.SelectAll()
         if on_ok is not None:
@@ -9426,7 +9476,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             own_chat = self._agent_own_chat_sentence(self._open)  # as any load says (#885)
             where = (own_chat + " " if own_chat else "") + where
         if row is None or row >= len(self._chat_row_keys):
-            count = sum(1 for m in visible if m.kind not in TAIL_KINDS)
+            count = sum(1 for m in visible if m.kind not in TAIL_KINDS and m.kind != TOPIC)
             self._feedback(f"{where}{count} message{('s' if count != 1 else '')}. The message found isn't in the list now; if it was a tool call, {key_name(your_key('Ctrl+T'))} shows them.")
             return False
         key = self._chat_row_keys[row]

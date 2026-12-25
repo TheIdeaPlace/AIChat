@@ -97,6 +97,9 @@ CARRIED = "carried"
 #: text (most are signed and empty). Activity: hidden unless Show Tool
 #: Activity is on, never spoken live, never a reply.
 THINKING = "thinking"
+#: The row a topic starts with, in a chat with several (#780, ``topics``).
+#: The Chat Place's own, never in a transcript, and not a message.
+TOPIC = "topic"
 MAX_COMMAND_OUTPUT = 16_384
 
 LABELS = {
@@ -122,6 +125,7 @@ LABELS = {
     RELAY: "Relay",
     CARRIED: "Earlier conversation",
     THINKING: "Claude, thinking",
+    TOPIC: "Topic",
 }
 
 #: Kinds hidden unless "show tool activity" is on.
@@ -166,6 +170,9 @@ class ChatMessage:
     #: process: which ones won't run (#749), said after the reply, before
     #: its cost. From The Chat Place's own store, never the transcript.
     note: str = ""
+    #: In a chat with topics (#780): the native id of the one it's in, ""
+    #: in any other chat. Branch from Here copies from that session.
+    topic: str = ""
 
     @property
     def whole_without_cost(self) -> str:

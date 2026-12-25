@@ -120,6 +120,33 @@ class HistoryKeeper:
         if self._worker is not None and self._worker is not threading.current_thread():
             self._worker.join(timeout=10)
 
+    def relabel(self, identity, changes):
+        """Change what's recorded about a kept copy, not the copy: an earlier
+        topic's (#780) is no longer a chat's. Left for the next pass while a
+        copy is being made."""
+        token = self.token(identity)
+        with self._condition:
+            record = self._records.get(token)
+            if record is None or all(record['metadata'].get(k) == v for k, v in changes.items()):
+                return
+        if not self._copy_lock.acquire(blocking=False):
+            return
+        try:
+            with self._condition:
+                record = self._records.get(token)
+                if record is None:
+                    return
+                record = {**record, 'metadata': {**record['metadata'], **changes}}
+            atomic_write_json(self.path(token).parent/'record.json', record)
+            with self._condition:
+                if token in self._records:
+                    self._records[token] = record
+        except OSError:
+            pass  # tried again at the next pass
+        finally:
+            self._copy_lock.release()
+        self._delete_doomed()  # deleted while this was written
+
     def forget(self, identity):
         """An explicit permanent deletion must not resurrect a kept copy."""
         token = self.token(identity)
