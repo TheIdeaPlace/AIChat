@@ -23,6 +23,7 @@ from .. import agents, announce, sound_events
 from ..agents import AGENTS, MODE_APPROVE, MODE_AUTO, AgentConversation, Member, Pending
 from ..claude_cli import (EFFORT_LABELS, describe_elapsed, is_pinned_model, model_label,
                           model_spoken, new_session_id)
+from ..provider_storage import why as save_problem
 from ..own_store import OwnSession
 from ..sessions import NEEDS_YOU, RUNTIME_PROVIDERS, WORKING, end_sentence
 from ..ui_text import CODEX_DEFAULT, codex_effort_label, key_name, your_key
@@ -312,7 +313,7 @@ class AgentChats:
             self.agents.put(conversation)
             return True
         except Exception as exc:  # noqa: BLE001
-            self._feedback(f"Couldn't save the agent conversation: {exc}")
+            self._feedback(f"Couldn't save the agent conversation: {save_problem(exc)}")
             return False
 
     def _agent_note(self, conversation, text):
@@ -1584,7 +1585,7 @@ class AgentChats:
             self.agents.put(conversation)
         except Exception as exc:  # noqa: BLE001
             conversation.title = old
-            return f"Couldn't save the agent conversation: {exc}"
+            return f"Couldn't save the agent conversation: {save_problem(exc)}"
         if self._agent_is_open(conversation):
             self._refresh_chat()
             self._update_send_state()
@@ -1622,7 +1623,7 @@ class AgentChats:
         try:
             self.agents.remove(conversation.conversation_id)
         except Exception as exc:  # noqa: BLE001
-            self._feedback(f"Couldn't delete the agent conversation: {exc}")
+            self._feedback(f"Couldn't delete the agent conversation: {save_problem(exc)}")
             return
         # Its row out and its members' in, in order, in one update; then the
         # focus: the row that takes its place is read, once, never another.

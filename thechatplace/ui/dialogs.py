@@ -24,6 +24,7 @@ from ..sessions import (DEFAULT_FIELDS, FIELDS, clean_fields, field_short_name,
 from ..speech import (ANNOUNCE_LABELS, ANNOUNCE_LEVELS, API_NOTICE_LABELS, API_NOTICES,
                       EXPRESS_COUNT_MAX, EXPRESS_COUNT_MIN,
                       NOTIFY_LABELS, NOTIFY_LEVELS, RATE_PRESET_LABELS, SpeechSettings)
+from ..provider_storage import why as save_problem
 from ..prompts import MAX_NAME as PROMPT_NAME_MAX
 from ..ui_text import (CODEX_DEFAULT, choose_access_key, codex_effort_label, key_name, your_key,
                        mark_access_key,
@@ -6782,7 +6783,7 @@ class PromptsDialog(wx.Dialog):
                 # problem; only "needs some text" is the text's.
                 focus_name = "text" not in str(exc)
             except OSError as exc:
-                wx.MessageBox(f"Couldn't save your prompts: {exc}\n\nWhat you typed is "
+                wx.MessageBox(f"Couldn't save your prompts: {save_problem(exc)}\n\nWhat you typed is "
                               "still there, to try again or copy.", title,
                               wx.OK | wx.ICON_WARNING, self)
                 focus_name = False
@@ -6815,7 +6816,7 @@ class PromptsDialog(wx.Dialog):
             try:
                 self.store.delete(index)
             except (ValueError, OSError) as exc:
-                wx.MessageBox(f"Couldn't delete the prompt: {exc}", self.GetTitle(),
+                wx.MessageBox(f"Couldn't delete the prompt: {save_problem(exc)}", self.GetTitle(),
                               wx.OK | wx.ICON_WARNING, self)
             else:
                 # The next one takes its place (the one before, if it was last).
@@ -6830,7 +6831,7 @@ class PromptsDialog(wx.Dialog):
         try:
             moved = self.store.move(index, step)
         except (ValueError, OSError) as exc:
-            wx.MessageBox(f"Couldn't move the prompt: {exc}", self.GetTitle(),
+            wx.MessageBox(f"Couldn't move the prompt: {save_problem(exc)}", self.GetTitle(),
                           wx.OK | wx.ICON_WARNING, self)
             self.list.SetFocus()
             return

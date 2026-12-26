@@ -83,6 +83,7 @@ from ..hub import (Snapshot, collect, fill_last_message, finished_turns,
                    forget_last_messages)
 from .. import lists, subagents, tasklist
 from ..session_controller import SessionController
+from ..provider_storage import why as save_problem
 from ..providers.base import ConversationReader
 from ..providers.claude import ClaudeConversations
 from ..providers.imported import IMPORTED, ImportedChats
@@ -1372,7 +1373,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             method(*args, **kwargs)
             return ""
         except (OSError, ValueError) as exc:
-            return f"Couldn't save The Chat Place's session list: {exc}"
+            return f"Couldn't save The Chat Place's session list: {save_problem(exc)}"
 
     def _on_speech_problem(self, reason: str):
         """Say why the screen reader didn't speak. The speaker calls this once
@@ -1871,7 +1872,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         try:
             self.hidden.hide(info.key)
         except OSError as exc:
-            wx.MessageBox(f"Couldn't save your hidden sessions: {exc}", APP_NAME,
+            wx.MessageBox(f"Couldn't save your hidden sessions: {save_problem(exc)}", APP_NAME,
                           wx.OK | wx.ICON_WARNING, self)
             return
         self._leave_list(info)
@@ -1890,7 +1891,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         try:
             self.hidden.show(info.key)
         except OSError as exc:
-            wx.MessageBox(f"Couldn't save your hidden sessions: {exc}", APP_NAME,
+            wx.MessageBox(f"Couldn't save your hidden sessions: {save_problem(exc)}", APP_NAME,
                           wx.OK | wx.ICON_WARNING, self)
             return
         self._feedback(f"{info.title} is back in the list.")
@@ -1974,7 +1975,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             try:
                 self.titles.set(info.key, title)
             except OSError as exc:
-                problem = f"Couldn't save your session names: {exc}"
+                problem = f"Couldn't save your session names: {save_problem(exc)}"
                 return lambda: wx.MessageBox(problem, APP_NAME, wx.OK | wx.ICON_WARNING, self)
             if not title:
                 said = f"{old} goes back to {keeper} name."
@@ -9819,7 +9820,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         try:
             self.groups.remove(names[index], info.key)
         except OSError as exc:
-            wx.MessageBox(f"Couldn't save your groups: {exc}", APP_NAME,
+            wx.MessageBox(f"Couldn't save your groups: {save_problem(exc)}", APP_NAME,
                           wx.OK | wx.ICON_WARNING, self)
             return
         still = self._snapshot.desktop_groups.by_session.get(info.key)
@@ -10501,7 +10502,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         try:
             self.speech.save()
         except OSError as exc:
-            wx.MessageBox(f"Couldn't save settings: {exc}", APP_NAME,
+            wx.MessageBox(f"Couldn't save settings: {save_problem(exc)}", APP_NAME,
                           wx.OK | wx.ICON_WARNING, self)
         self._feedback("Settings saved." + (
             " Restart The Chat Place to change which chats are listed."
@@ -11206,7 +11207,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         opened_on = self._open_key()
         while True:
             asked = self._ask_text("Send and Save as Prompt",
-                                   "Save this message as a prompt, then send it. Prompt name:",
+                                   "This saves your message as a prompt, then sends it.\n"
+                                   "Prompt name:",
                                    name, max_length=PROMPT_NAME_MAX)
             if asked is None:
                 self._feedback("Not saved or sent.")
@@ -11234,7 +11236,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 wx.MessageBox(str(exc), "Send and Save as Prompt",
                               wx.OK | wx.ICON_WARNING, self)
             except OSError as exc:
-                wx.MessageBox(f"Couldn't save your prompts: {exc}\n\nThe message wasn't "
+                wx.MessageBox(f"Couldn't save your prompts: {save_problem(exc)}\n\nThe message wasn't "
                               "sent either; it's still in the reply box.",
                               "Send and Save as Prompt", wx.OK | wx.ICON_WARNING, self)
                 self.reply_text.SetFocus()

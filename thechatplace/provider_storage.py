@@ -79,6 +79,13 @@ class PartitionedFile:
                 os.unlink(tmp)
 
 
+def why(exc) -> str:
+    """Why a save failed, in the system's words alone ("Access is denied").
+    str(exc) adds an error number and the paths of the temporary file and the
+    real one, all of it read out."""
+    return getattr(exc, "strerror", None) or str(exc)
+
+
 def atomic_write_json(path, payload):
     """Public atomic writer for provider companion stores."""
     PartitionedFile._write(path, payload)

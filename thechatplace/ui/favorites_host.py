@@ -13,6 +13,7 @@ from .. import favorites
 from ..agents import AGENTS, provider_name
 from ..favorites import FavoriteMessage, FavoritesStore
 from ..express import EXPRESS_KEY
+from ..provider_storage import why as save_problem
 from ..providers.claude import each_topic
 from ..providers.imported import IMPORTED
 from ..search import Match
@@ -139,7 +140,7 @@ class FavoritesHost:
             else:
                 self._toggle_favorite_chat()
         except OSError as exc:
-            wx.MessageBox(f"Couldn't save your favorites: {exc}", "The Chat Place",
+            wx.MessageBox(f"Couldn't save your favorites: {save_problem(exc)}", "The Chat Place",
                           wx.OK | wx.ICON_WARNING, self)
         finally:
             # wx turned the check over as the item was chosen; the store decides.
@@ -306,7 +307,7 @@ class FavoritesHost:
         try:
             self.favorites.remove(favorite.id)
         except OSError as exc:
-            wx.MessageBox(f"Couldn't save your favorites: {exc}", "The Chat Place",
+            wx.MessageBox(f"Couldn't save your favorites: {save_problem(exc)}", "The Chat Place",
                           wx.OK | wx.ICON_WARNING, self._open_modal() or self)
             return False
         self._favorite_rows_changed()

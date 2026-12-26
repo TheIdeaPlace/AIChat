@@ -8832,6 +8832,14 @@ def test_rename_boxes_are_named_by_their_label_alone(frame, env, monkeypatch):
     label, said = seen[-1]
     assert label == "New name for Quiet one:"
     assert "Leave it empty to go back to that name." in said
+    # The same dialog, for a prompt's name (bld09's acceptance test).
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    frame.reply_text.SetValue("Review the change")
+    frame.on_send_and_save()
+    label, said = seen[-1]
+    assert label == "Prompt name:"
+    assert "This saves your message as a prompt, then sends it." in said
 
 
 def test_renaming_a_terminal_session_names_claude_codes_name(frame, env, monkeypatch):

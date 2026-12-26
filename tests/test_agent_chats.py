@@ -497,6 +497,16 @@ def test_a_new_claude_chats_id_change_is_followed(tmp_path):
     assert w.saved.pending.text == 'Built it.'
 
 
+def test_a_rename_that_cant_be_saved_says_why_without_file_paths(tmp_path, monkeypatch):
+    w = Window(tmp_path, mode=MODE_AUTO, auto_setting=True)
+
+    def refused(conversation):
+        raise PermissionError(13, 'Access is denied', 'C:\\data\\agents-x1.tmp')
+    monkeypatch.setattr(w.agents, 'put', refused)
+    assert w._agent_rename(w._open, 'New name') == (
+        "Couldn't save the agent conversation: Access is denied")
+
+
 def test_rename_and_properties(tmp_path):
     w = Window(tmp_path, mode=MODE_AUTO, auto_setting=True)
     assert w._agent_rename(w._open, '  Fix   248 ') == ''
