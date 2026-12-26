@@ -5100,7 +5100,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 if error:
                     self._feedback(f'Could not read {name} usage. Check {name} sign-in and try again.')
                 else:
-                    self._modal(UsageDialog(self, lines, self._copy_usage))
+                    self._modal(UsageDialog(self, usage.for_chat(info.title, lines),
+                                            self._copy_usage))
             self._codex_work(lambda: self.sessions.usage_lines(info), done)
             return
         if info is None or self._open is not None:
@@ -6171,6 +6172,19 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                   "compact the conversation when it's full; /compact does it now.",
                   about=info.cli_session_id)  # the chat's own news (#663)
 
+    def _not_run_here(self, info: Optional[SessionInfo], so: str) -> bool:
+        """Whether ``info`` is a Codex or Copilot chat whose turns The Chat
+        Place doesn't run, having said so and what follows from it (``so``)."""
+        if (info is None or info.provider not in RUNTIME_PROVIDERS or info.source == "kept"
+                or self._can_edit(info)):
+            return False
+        if info.is_own:
+            self._feedback(f"{info.title}: {provider_name(info.provider)} isn't available here "
+                           "now, so this chat is read-only.")
+        else:
+            self._feedback(f"{info.title} was started outside The Chat Place, so {so}.")
+        return True
+
     def on_turn_status(self, _event=None):
         """How long the running turn has taken, and what it is doing: the open
         chat's, or in Express, that of the chat you're on."""
@@ -6196,6 +6210,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             if tasks_read and (working or tasklist.is_current(tasks_read, self._chat_turns)):
                 text += ' ' + tasklist.progress(tasks_read, working)
             feedback(f"{info.title}: {text}")
+            return
+        if self._not_run_here(info, "it can't be followed here"):
             return
         if info is not None and info.provider != "claude" and not self._require_capability("send", info):
             return
@@ -6243,8 +6259,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             working = info.state == WORKING
             if working or tasklist.is_current(tasks_read, self._chat_turns):
                 loaded = f" {info.title}: {tasklist.progress(tasks_read, working)}"
+        # In Express nothing else says which chat you asked about.
+        here = (f"Nothing is running here in {info.title}."
+                if info is not None and self._open is None else "")
         if not self._runners:
-            feedback(f"No turns are running.{loaded}")
+            feedback(f"{here or 'No turns are running.'}{loaded}")
             return
         parts, kept, online = [], [], []
         for session_id, other in self._runners.items():
@@ -6261,7 +6280,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 kept.append(f"{name}, {detail}" if detail else name)
             else:
                 parts.append(f"{name}, {describe_elapsed(other.elapsed())}")
-        said = []
+        said = [here] if here else []
         if parts:
             said.append("Working: " + "; ".join(parts) + ".")
         if kept:
@@ -9001,6 +9020,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return
         if info is not None and info.provider in RUNTIME_PROVIDERS and self._can_edit(info):
             self._stop_codex_owned(info)
+            return
+        if self._not_run_here(info, "it can't be stopped here"):
             return
         if info is not None and info.provider != "claude" and not self._require_capability("send", info):
             return

@@ -1,5 +1,6 @@
 """Express (#737) in the window: the pinned row, the list, its keys and R.
 These tests construct windows: run them in the VM or CI only."""
+import dataclasses
 import sys
 from types import SimpleNamespace
 
@@ -1857,10 +1858,35 @@ def test_usage_in_express_for_a_codex_chat_is_that_chats(frame, env, monkeypatch
     codex = SimpleNamespace(**{**vars(here), "provider": "codex"})
     monkeypatch.setattr(frame, "_command_chat", lambda: codex)
     monkeypatch.setattr(frame, "_require_capability", lambda *a: True)
-    monkeypatch.setattr(frame.sessions, "usage_lines", lambda info: [f"{info.title}: 10% full."])
+    monkeypatch.setattr(frame.sessions, "usage_lines", lambda info: ["Context 10% full.", "Plan"])
     frame.on_usage()
     assert pump(lambda: seen)
-    assert seen[0][0] == "Quiet one: 10% full."
+    assert seen[0] == ["Quiet one: Context 10% full.", "Plan"]
+
+
+def test_usage_on_openai_credits_opens_with_the_chat_not_the_account():
+    from thechatplace.usage import for_chat
+    assert for_chat("Mine", ["Credits: $1.", "This chat: $0.10.", "Held $0."]) == [
+        "Mine: $0.10.", "Credits: $1.", "Held $0."]
+
+
+@pytest.mark.parametrize("provider", ["codex", "copilot"])
+def test_a_chat_started_elsewhere_says_so_for_turn_status_and_stop(frame, env, monkeypatch, provider):
+    """It said the action isn't available for Codex chats yet, which it is
+    for those started here (0.6.9's bld06)."""
+    replies(env)
+    turn_on(frame)
+    open_express(frame)
+    row_of(frame, "Quiet one")
+    here = frame._express_selected()
+    other = dataclasses.replace(frame._current_info(here.key), provider=provider, source="terminal")
+    monkeypatch.setattr(frame, "_command_chat", lambda: other)
+    monkeypatch.setattr(frame, "_can_edit", lambda info: False)
+    frame.on_turn_status()
+    frame.on_stop()
+    assert env["feedback"][-2:] == [
+        "Quiet one was started outside The Chat Place, so it can't be followed here.",
+        "Quiet one was started outside The Chat Place, so it can't be stopped here."]
 
 
 def test_turn_status_and_stop_in_express_are_the_chat_youre_on(frame, env):
@@ -1877,6 +1903,9 @@ def test_turn_status_and_stop_in_express_are_the_chat_youre_on(frame, env):
     row_of(frame, "Quiet one")
     frame.on_stop()  # another chat's turn is never the one stopped
     assert calls == [] and env["feedback"][-1] == "Nothing is running here in Quiet one."
+    frame.on_turn_status()  # it's named, and then what is running
+    assert env["feedback"][-1] == ("Nothing is running here in Quiet one. "
+                                   "Working: Hub probe, 1 minute 1 second.")
     row_of(frame, "Hub probe")
     frame.on_turn_status()
     assert env["feedback"][-1].startswith("Hub probe: 1 message queued. Claude has been working")

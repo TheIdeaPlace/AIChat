@@ -1370,23 +1370,28 @@ class _ProbeGallery:
         return self.entries
 
 
-def d_sound_gallery(frame, env):
-    """Tools, Sounds, Browse Gallery (#250): two made-up schemes, the second already added."""
+def probe_gallery():
+    """The made-up gallery: two schemes."""
     from theideaplace_appkit import soundgallery
-    from thechatplace import sound_events
-    from thechatplace.ui.sound_gallery_dialog import SoundGalleryDialog
     entries = [soundgallery.Entry("rain-at-night", "Rain at Night", "Synthetic Author", "CC0-1.0",
                                   "Soft, low sounds for working late, with a quiet tap for tools.",
                                   "rain-at-night-" + "a" * 16 + ".tcpsounds", 1000, "a" * 64, 12),
                soundgallery.Entry("bright-bells", "Bright Bells", "Another Author", "CC-BY-4.0",
                                   "Clear bells.", "bright-bells-" + "b" * 16 + ".tcpsounds",
                                   1000, "b" * 64, 15)]
+    return _ProbeGallery(entries)
+
+
+def d_sound_gallery(frame, env):
+    """Tools, Sounds, Browse Gallery (#250): two made-up schemes, the second already added."""
+    from thechatplace import sound_events
+    from thechatplace.ui.sound_gallery_dialog import SoundGalleryDialog
     added = sound_events.Scheme("user-" + "b" * 32, "Bright Bells", False,
                                 source={"gallery": "bright-bells", "sha256": "b" * 64})
 
     def show():
         dialog = SoundGalleryDialog(frame, sound_events.load_schemes({}) + [added],
-                                    lambda: _ProbeGallery(entries), frame._say)
+                                    probe_gallery, frame._say)
         try:
             dialog.ShowModal()
         finally:

@@ -25,6 +25,8 @@ class SoundGalleryDialog(wx.Dialog):
     """Ends with OK once a scheme has been downloaded and checked: ``result`` is the entry and
     its bytes. ``make_gallery`` gives the gallery; ``say`` speaks."""
 
+    WAIT_ON_RELOAD = wx.Platform != "__WXMAC__"
+
     def __init__(self, parent, schemes: List[sound_events.Scheme],
                  make_gallery: Callable[[], shared.Gallery], say: Callable[..., None]):
         super().__init__(parent, title="Sound Scheme Gallery", size=dialog_size(parent, 560, 440),
@@ -68,8 +70,15 @@ class SoundGalleryDialog(wx.Dialog):
         self.Bind(wx.EVT_WINDOW_DESTROY, self._on_destroy)
         self._downloading = False
         self._show()
+        # The focus waits on Reload and comes to the list after its rows. The
+        # list is disabled meanwhile, or Windows gives it the focus as the
+        # dialog opens: with a gallery that answers at once, NVDA then read
+        # the first scheme twice (0.6.9's bld06). Not on a Mac, where Reload
+        # may not take the focus.
+        if self.WAIT_ON_RELOAD:
+            self.list.Disable()
         self.reload.SetFocus()
-        wx.CallAfter(lambda: self and self.load())
+        wx.CallAfter(self._opened)
 
     def _on_destroy(self, event):
         if event.GetEventObject() is self:
@@ -77,6 +86,16 @@ class SoundGalleryDialog(wx.Dialog):
         event.Skip()
 
     # -- loading -------------------------------------------------------------------
+
+    def _opened(self) -> None:
+        """The dialog is up: the list can take the focus, and is read."""
+        if not self or self.IsBeingDeleted():
+            return
+        if self.WAIT_ON_RELOAD:
+            if not self.reload.HasFocus():
+                self.reload.SetFocus()
+            self.list.Enable()
+        self.load()
 
     def _run(self, work: Callable[[], object], done: Callable[[object, Optional[BaseException]], None]) -> None:
         """``work`` on a thread, then ``done(result, problem)`` back here, unless the dialog has

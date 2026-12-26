@@ -14969,6 +14969,9 @@ def test_codex_commands_never_reach_claude_with_colliding_id(frame, monkeypatch,
         # Codex supports this read-only command now, but this fixture hasn't
         # loaded a chat. It still must not reach the colliding Claude runner.
         assert calls == ["The messages are still loading."]
+    elif handler in ('on_stop', 'on_turn_status'):
+        # Codex chats have both, but not one Codex can't run now.
+        assert calls == [f"{owned.title}: Codex isn't available here now, so this chat is read-only."]
     else:
         assert len(calls) == 1 and "isn't available for Codex" in calls[0]
     assert frame.store.get(owned.cli_session_id).title == owned.title
