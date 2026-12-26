@@ -492,6 +492,9 @@ def test_a_prompt_named_as_another_chat_opens_is_neither_saved_nor_sent(
         def __init__(self, *args, **kwargs):
             pass
 
+        def GetChildren(self):
+            return []
+
         def SetMaxLength(self, _length):
             pass
 
@@ -522,6 +525,9 @@ def test_cancelling_a_dialog_in_a_read_only_chat_never_focuses_a_hidden_box(fram
     class Name:
         def __init__(self, *args, **kwargs):
             pass
+
+        def GetChildren(self):
+            return []
 
         def SetMaxLength(self, _length):
             pass

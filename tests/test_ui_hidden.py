@@ -5080,7 +5080,7 @@ def test_what_the_filter_shows_is_the_lists_description_not_its_name(frame, env,
 
 
 def _find_boxes_as_they_open(monkeypatch):
-    """The real Find dialog, never shown: its box's text and selection as
+    """The real text prompt (Find, Rename Session), never shown: its box's text and selection as
     ShowModal is reached, then Cancel."""
     seen = []
 
@@ -5118,6 +5118,34 @@ def test_a_find_box_opens_with_its_old_word_selected(frame, env, monkeypatch):
     frame._find_all_text = "needle"
     frame.on_find_all()
     assert seen[-1] == ("Find in All Sessions", "needle", (0, 6))
+
+
+def test_rename_session_opens_with_the_old_name_selected(frame, env, monkeypatch):
+    """F2 is the same dialog as Find: a prompt wider than its box (a desktop
+    app session's always is, and one of the app's own with a long name) lost
+    the selection, so typing added to the old name instead of replacing it."""
+    seen = _find_boxes_as_they_open(monkeypatch)
+    renamed = []
+    monkeypatch.setattr(frame, "_rename", lambda info, title, in_list: renamed.append(title))
+    select(frame, "Quiet one")
+    info = frame._selected_session()
+    long_name = "A support chat with quite a long name " * 3
+    for info in (info, dataclasses.replace(info, title=long_name.strip(), source="own")):
+        monkeypatch.setattr(frame, "_selected_session", lambda info=info: info)
+        frame.on_rename()
+        assert seen[-1] == ("Rename Session", info.title, (0, len(info.title)))
+    assert len(seen) == 2 and not renamed  # Cancel renames nothing
+
+
+def test_send_and_save_as_prompt_opens_with_its_suggested_name_selected(frame, env, monkeypatch):
+    """The same loss as Rename Session's: its prompt is wider than its box."""
+    seen = _find_boxes_as_they_open(monkeypatch)
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    frame.reply_text.SetValue("Review the change")
+    frame.on_send_and_save()
+    title, name, selected = seen[-1]
+    assert title == "Send and Save as Prompt" and name and selected == (0, len(name))
 
 
 def test_a_find_box_is_selected_once_and_never_after_youve_typed(frame, env, monkeypatch):
@@ -8745,10 +8773,65 @@ def test_rename_a_desktop_session_only_here(frame, env):
     select(frame, "Calm one")
     frame.rename_session(frame._selected_session(), "")
     assert env["feedback"][-1] == "Calm one goes back to the desktop app's name."
+    # At once, as a rename is, not when the files are next read (#1003).
+    assert any(r.startswith("Quiet one") for r in frame.session_list.GetStrings())
+    assert not any(r.startswith("Calm one") for r in frame.session_list.GetStrings())
     settle(frame)
     frame.refresh_sessions(force=True)
     settle(frame)
     assert any(r.startswith("Quiet one") for r in frame.session_list.GetStrings())
+
+
+def test_a_name_goes_back_without_reading_the_sessions_again(frame, env, monkeypatch):
+    """Named once and just now, named twice, and named before the app read
+    the sessions: each knows the name to go back to (#1003)."""
+    def names():
+        return [r.split(",")[0] for r in frame.session_list.GetStrings()]
+    read = []
+    real = frame.refresh_sessions
+    monkeypatch.setattr(frame, "refresh_sessions", lambda *a, **k: read.append(1))
+    for given in (["Calm one"], ["Calm one", "Calmer one"]):
+        for name in given:
+            frame.rename_session(next(s for s in frame._snapshot.sessions
+                                      if s.key == "local_a"), name)
+            assert name in names()
+        select(frame, given[-1])
+        frame.rename_session(frame._selected_session(), "")
+        assert "Quiet one" in names() and given[-1] not in names() and not read
+    select(frame, "Quiet one")
+    frame.rename_session(frame._selected_session(), "Calm one")
+    real(force=True)
+    settle(frame)
+    select(frame, "Calm one")
+    frame.on_open_session()
+    assert pump(lambda: frame._open is not None)
+    frame.rename_session(frame._open, "")
+    assert "Quiet one" in names() and not read
+    assert frame._open.title == "Quiet one" and frame.GetTitle().startswith("Quiet one")
+    # Nothing left to clear.
+    frame.rename_session(frame._open, "")
+    assert env["feedback"][-1] == "Quiet one already has the desktop app's name."
+
+
+@msaa
+def test_rename_boxes_are_named_by_their_label_alone(frame, env, monkeypatch):
+    """Windows names a box from the text just before it. With the explanation
+    in that text, JAWS said all of it twice (#1003, bld08's acceptance test)."""
+    seen = []
+
+    class Entry(wx.TextEntryDialog):
+        def ShowModal(self):
+            texts = [c for c in self.GetChildren() if isinstance(c, wx.StaticText)]
+            box = next(c for c in self.GetChildren() if isinstance(c, wx.TextCtrl))
+            before = box.GetPrevSibling()
+            seen.append((before.GetLabel(), " ".join(c.GetLabel() for c in texts)))
+            return wx.ID_CANCEL
+    monkeypatch.setattr(wx, "TextEntryDialog", Entry)
+    select(frame, "Quiet one")
+    frame.on_rename()
+    label, said = seen[-1]
+    assert label == "New name for Quiet one:"
+    assert "Leave it empty to go back to that name." in said
 
 
 def test_renaming_a_terminal_session_names_claude_codes_name(frame, env, monkeypatch):
@@ -8830,8 +8913,14 @@ def test_rename_asks_for_the_name_with_the_old_one_filled_in(frame, env, monkeyp
         def __init__(self, parent, prompt, title, value):
             asked.append((prompt, title, value))
 
+        def GetChildren(self):
+            return []
+
         def SetMaxLength(self, n):
             self.max = n
+
+        def Bind(self, *_args, **_kwargs):
+            pass  # its OK isn't pressed: the name is taken once it has closed
 
         def ShowModal(self):
             return wx.ID_OK
@@ -8850,6 +8939,138 @@ def test_rename_asks_for_the_name_with_the_old_one_filled_in(frame, env, monkeyp
     assert title == "Rename Session" and value == "Quiet one"
     assert "only in The Chat Place" in prompt
     assert frame.titles.get("local_a") == "Calm one"
+
+
+def _rename_box(monkeypatch, text, while_up):
+    """The real Rename Session box, never shown, answered with ``text``.
+    ``while_up()`` is asked once OK has been handled, before the box closes."""
+    seen = []
+
+    class Entry(wx.TextEntryDialog):
+        def __init__(self, *a, **k):
+            super().__init__(*a, **k)
+            # Bound first, so it runs last: the click stops before wx's own
+            # handler would end a modal loop that isn't running (GTK asserts).
+            self.Bind(wx.EVT_BUTTON, lambda event: None, id=wx.ID_OK)
+
+        def ShowModal(self):
+            next(c for c in self.GetChildren() if isinstance(c, wx.TextCtrl)).ChangeValue(text)
+            click = wx.CommandEvent(wx.wxEVT_BUTTON, wx.ID_OK)
+            click.SetEventObject(self.FindWindow(wx.ID_OK))
+            self.GetEventHandler().ProcessEvent(click)
+            seen.append(while_up())
+            return wx.ID_OK
+
+        def GetValue(self):
+            return text  # wx's OK handler, which would copy the box, was stopped
+    monkeypatch.setattr(wx, "TextEntryDialog", Entry)
+    return seen
+
+
+def _agent_talk(frame):
+    """An agent conversation in the list."""
+    from thechatplace import agents
+    frame.agents.add(agents.new_conversation("Agent talk", [
+        agents.Member("claude", "m-1", "Claude"), agents.Member("codex", "m-2", "Codex")]))
+    frame.refresh_sessions(force=True)
+    settle(frame)
+
+
+@pytest.mark.parametrize("name, old, new, said", [
+    ("Quiet one", "Quiet one", "Calm one", "Renamed Quiet one to Calm one."),
+    ("Hub probe", "Hub probe", "Calm one", "Renamed Hub probe to Calm one."),
+    ("Agent talk", "Agent talk", "Calm one", "Renamed Agent talk to Calm one."),
+    ("Quiet one", "Calm one", "", "Calm one goes back to the desktop app's name.")])
+def test_the_row_is_renamed_before_the_box_closes(frame, env, monkeypatch, name, old, new, said):
+    """So the row you come back to is read once, not the old name and then
+    the new one (#1003). What it did is said once, after the box closes."""
+    if name == "Agent talk":
+        _agent_talk(frame)
+    if old != name:
+        select(frame, name)
+        frame.rename_session(frame._selected_session(), old)
+    select(frame, old)
+    before = len(env["feedback"])
+    seen = _rename_box(monkeypatch, new, lambda: (
+        [r.split(",")[0] for r in frame.session_list.GetStrings()], len(env["feedback"])))
+    frame.on_rename()
+    rows, told = seen[0]
+    assert (new or name) in rows and old not in rows
+    assert told == before and env["feedback"][before:] == [said]
+
+
+@pytest.mark.parametrize("name, store, method", [
+    ("Quiet one", "titles", "set"), ("Hub probe", "store", "save"),
+    ("Agent talk", "agents", "save")])
+def test_a_name_that_cant_be_saved_is_told_once_the_box_has_closed(
+        frame, env, monkeypatch, name, store, method):
+    """Said while the box was closing, the row read next could cut it off.
+    Nothing says it was renamed, and the row keeps its name (#1003)."""
+    if name == "Agent talk":
+        _agent_talk(frame)
+
+    def fail(*_args, **_kwargs):
+        raise OSError("disk full")
+    monkeypatch.setattr(getattr(frame, store), method, fail)
+    select(frame, name)
+
+    def told():
+        return [t for t in env["boxes"] + env["spoken"] + env["feedback"] if "disk full" in str(t)]
+    seen = _rename_box(monkeypatch, "Calm one", told)
+    frame.on_rename()
+    assert seen == [[]] and told()
+    assert not any(str(t).startswith("Renamed") for t in env["feedback"])
+
+    def rows():
+        return [r.split(",")[0] for r in frame.session_list.GetStrings()]
+    assert name in rows() and "Calm one" not in rows()
+    frame.refresh_sessions(force=True)  # nor at the next read
+    settle(frame)
+    assert name in rows() and "Calm one" not in rows()
+
+
+def test_renaming_in_a_list_sorted_by_title_keeps_your_place(frame, env, monkeypatch):
+    """The focus is in the box as the row changes, not in the list, so the
+    list has to be told you were in it (#1003)."""
+    frame.on_sort("title")
+    settle(frame)
+    select(frame, "Blocked one")
+    at = frame.session_list.GetSelection()
+    focus = [frame.session_list]
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: focus[0]))
+
+    def rows():
+        return [r.split(",")[0] for r in frame.session_list.GetStrings()]
+    seen = _rename_box(monkeypatch, "Zebra", rows)
+    real = wx.TextEntryDialog.ShowModal
+
+    def show(dialog):
+        focus[0] = None  # it's in the box now
+        try:
+            return real(dialog)
+        finally:
+            focus[0] = frame.session_list
+    monkeypatch.setattr(wx.TextEntryDialog, "ShowModal", show)
+    frame.on_rename()
+    assert seen[0].index("Zebra") == at == frame.session_list.GetSelection()
+
+
+def test_a_name_the_desktop_app_changed_while_the_box_was_up_comes_back(frame, env, monkeypatch):
+    select(frame, "Quiet one")
+    info = dataclasses.replace(frame._selected_session())
+    next(s for s in frame._snapshot.sessions if s.key == info.key).title = "Fix tests"
+    frame.rename_session(info, "Calm one")
+    frame.rename_session(info, "")
+    assert any(r.startswith("Fix tests") for r in frame.session_list.GetStrings())
+
+
+def test_an_agent_conversations_rename_box_promises_no_other_name(frame, env, monkeypatch):
+    _agent_talk(frame)
+    select(frame, "Agent talk")
+    asked = []
+    monkeypatch.setattr(frame, "_ask_text", lambda _title, prompt, *a, **k: asked.append(prompt))
+    frame.on_rename()
+    assert asked == ["New name for Agent talk:"]
 
 
 def test_f2_is_rename_on_the_session_menu(frame):
@@ -10003,6 +10224,9 @@ class _FakeNameEntry:
 
     def __init__(self, parent, prompt, title, value=""):
         _FakeNameEntry.offered.append(value)
+
+    def GetChildren(self):
+        return []
 
     def SetMaxLength(self, n):
         _FakeNameEntry.max_length = n
@@ -15597,7 +15821,12 @@ def test_external_codex_rename_and_desktop_shortcut_never_claim_claude_ownership
     class Rename:
         def __init__(self, parent, prompt, caption, title):
             prompts.append(prompt)
+        def GetChildren(self):
+            return []
         def SetMaxLength(self, length):
+            pass
+
+        def Bind(self, *_args, **_kwargs):
             pass
         def ShowModal(self):
             return wx.ID_CANCEL
@@ -15869,7 +16098,7 @@ def test_codex_permission_command_saves_then_confirms_or_restores_old_grant(fram
     frame.sessions = SessionController([ClaudeConversations(), CodexProvider(connection, runtime=service)])
     info = record.to_info()
     monkeypatch.setattr(frame, '_selected_session', lambda: info)
-    monkeypatch.setattr(frame, '_change_setting', lambda *args: ('workspace-write', 'on-request'))
+    monkeypatch.setattr(frame, '_change_setting', lambda *args, **_kwargs: ('workspace-write', 'on-request'))
     monkeypatch.setattr(frame, 'refresh_sessions', lambda *args, **kwargs: None)
     if failed_save:
         monkeypatch.setattr(frame.store, 'save', lambda: (_ for _ in ()).throw(OSError('synthetic failed save')))
@@ -15952,7 +16181,9 @@ def test_foreign_rename_names_provider_in_dialog_and_feedback(frame, monkeypatch
     prompts = []
     class Entry:
         def __init__(self, parent, prompt, title, value): prompts.append(prompt)
+        def GetChildren(self): return []
         def SetMaxLength(self, size): pass
+        def Bind(self, *_args, **_kwargs): pass
         def ShowModal(self): return wx.ID_CANCEL
         def Destroy(self): pass
     monkeypatch.setattr(main_frame.wx, "TextEntryDialog", Entry)
