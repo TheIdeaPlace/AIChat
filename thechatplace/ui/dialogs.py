@@ -28,7 +28,7 @@ from ..prompts import MAX_NAME as PROMPT_NAME_MAX
 from ..ui_text import (CODEX_DEFAULT, choose_access_key, codex_effort_label, key_name, your_key,
                        mark_access_key,
                        shortcuts_text)
-from . import gtk_a11y, mac_a11y, paste
+from . import clipboard, gtk_a11y, mac_a11y, paste
 from ..list_model import Landing, ListState, Row, unique_keys
 from .list_control import AccessibleList
 from .sizes import SCREEN_MARGIN, dialog_size, dip, dip_width, screen_area
@@ -204,6 +204,90 @@ class ContinueHereQuestionDialog(wx.Dialog):
     def _focus_cancel(self):
         if self:
             self.cancel.SetFocus()
+
+
+class YesNoDialog(wx.Dialog):
+    """Every Yes or No question The Chat Place asks (#774). ``ask_yes_no``
+    shows it; nothing makes one of its own (tests/test_yes_no.py). Ends with
+    wx.ID_YES, or wx.ID_NO for No, Escape or closing it.
+
+    The app's own dialog, as ContinueHereQuestionDialog is: a native box's
+    Yes/No has no answer for Escape on Windows and a Mac, so Escape did
+    nothing. The question is the dialog's text, which JAWS and NVDA read as it
+    opens, and the default button's help on a Mac and its description on
+    Linux, where only the focused control is read. As in Windows' own box, Y
+    and N answer without Alt, and Ctrl+C copies the question."""
+
+    def __init__(self, parent, text: str, title: str, default_yes: bool = False,
+                 warning: bool = False):
+        super().__init__(parent, title=title, size=dialog_size(parent, 480, 160),
+                         style=wx.DEFAULT_DIALOG_STYLE)
+        self._copied = f"{title}\n\n{text}"
+        self._warning = warning
+        margin = dip_width(self, 12)
+        self.question = WrappingText(self, text)
+        # The default is made first, so it's the first control: showing the
+        # dialog gives it the focus, once. Given the focus here, while the
+        # dialog is hidden, it could be read twice (#959). With two buttons,
+        # which is first changes nothing for Tab.
+        first, second = ((wx.ID_YES, wx.ID_NO) if default_yes else (wx.ID_NO, wx.ID_YES))
+        made = {code: wx.Button(self, code, "&Yes" if code == wx.ID_YES else "&No")
+                for code in (first, second)}
+        self.yes, self.no, self.default = made[wx.ID_YES], made[wx.ID_NO], made[first]
+        row = wx.BoxSizer(wx.HORIZONTAL)
+        row.Add(self.yes, 0, wx.RIGHT, dip_width(self, 8))
+        row.Add(self.no, 0)
+        sizer = wx.BoxSizer(wx.VERTICAL)
+        sizer.Add(self.question, 0, wx.EXPAND | wx.ALL, margin)
+        sizer.Add(row, 0, wx.ALIGN_RIGHT | wx.LEFT | wx.RIGHT | wx.BOTTOM, margin)
+        self.SetSizer(sizer)
+        _fit_width(self)
+        _fit_height(self)
+        self.default.SetDefault()
+        self.SetEscapeId(wx.ID_NO)
+        mac_a11y.set_help(self.default, text)
+        gtk_a11y.set_description(self.default, text)
+        for button in made.values():
+            button.Bind(wx.EVT_BUTTON, lambda e, code=button.GetId(): _end_modal(self, code))
+        self.Bind(wx.EVT_CLOSE, lambda e: _end_modal(self, wx.ID_NO))
+        self.Bind(wx.EVT_CHAR_HOOK, self._on_key)
+        over = wx.GetTopLevelParent(parent) if parent is not None else None
+        if over is not None and over.IsShownOnScreen() and not over.IsIconized():
+            self.CentreOnParent()
+        else:
+            self.CentreOnScreen()  # over a hidden or minimized window it would be off the screen
+        wx.CallAfter(self._up)
+
+    def _up(self):
+        if not self:
+            return
+        focus = wx.Window.FindFocus()
+        if focus is None or focus.GetTopLevelParent() is not self:
+            self.default.SetFocus()  # where showing it didn't
+        if self._warning:
+            platform_paths.warning_sound()
+
+    def _on_key(self, event):
+        key, mods = event.GetKeyCode(), event.GetModifiers()
+        if mods == wx.MOD_NONE and key in (ord("Y"), ord("N")):
+            _end_modal(self, wx.ID_YES if key == ord("Y") else wx.ID_NO)
+        elif mods == wx.MOD_CMD and key == ord("C"):
+            clipboard.copy_text(self._copied)
+        else:
+            event.Skip()
+
+
+def ask_yes_no(text: str, title: str, parent, default_yes: bool = False,
+               warning: bool = False) -> bool:
+    """Ask a Yes or No question; True for Yes. Escape and closing it are No.
+    ``default_yes``: Enter says Yes, rather than No. ``warning``: what Yes
+    does can't be undone, or is worth a second thought; Windows plays its
+    warning sound, as for its own box."""
+    dialog = YesNoDialog(parent, text, title, default_yes, warning)
+    try:
+        return dialog.ShowModal() == wx.ID_YES
+    finally:
+        dialog.Destroy()
 
 
 class ShortcutsDialog(wx.Dialog):
@@ -2893,9 +2977,8 @@ class SettingsDialog(wx.Dialog):
                           "History Retention", wx.OK | wx.ICON_ERROR, self)
 
     def _on_clear_recent(self, clear_recent):
-        if wx.MessageBox("Clear all of New Session's recent folders? Each comes back when a "
-                         "session works in it again.", "Clear Recent Folders",
-                         wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION, self) == wx.YES:
+        if ask_yes_no("Clear all of New Session's recent folders? Each comes back when a "
+                      "session works in it again.", "Clear Recent Folders", self):
             clear_recent()
 
     def _selected_option(self):
@@ -4345,8 +4428,7 @@ class ChatPermissionsDialog(wx.Dialog):
         return False
 
     def _confirm(self, text: str) -> bool:
-        return wx.MessageBox(text, self.GetTitle(),
-                             wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION, self) == wx.YES
+        return ask_yes_no(text, self.GetTitle(), self)
 
     def on_remove(self):
         if self._still_busy() or self._nothing_to_remove():
@@ -5176,9 +5258,8 @@ class ManageGroupsDialog(wx.Dialog):
         if name is None:
             wx.MessageBox("There's no group to delete.", self.GetTitle(),
                           wx.OK | wx.ICON_INFORMATION, self)
-        elif wx.MessageBox(f"Delete the group {name}? Its sessions stay; only the group "
-                           "goes.", self.GetTitle(),
-                           wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION, self) == wx.YES:
+        elif ask_yes_no(f"Delete the group {name}? Its sessions stay; only the group "
+                        "goes.", self.GetTitle(), self):
             self._try(lambda: self.groups.delete(name))
             self._fill()
         self.list.SetFocus()
@@ -6727,8 +6808,7 @@ class PromptsDialog(wx.Dialog):
             return
         index = self._selected()
         name = self.store.get(index).name
-        if wx.MessageBox(f"Delete the prompt {name}?", self.GetTitle(),
-                         wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION, self) == wx.YES:
+        if ask_yes_no(f"Delete the prompt {name}?", self.GetTitle(), self):
             try:
                 self.store.delete(index)
             except (ValueError, OSError) as exc:
@@ -7460,9 +7540,7 @@ class BackupScheduleDialog(wx.Dialog):
                 self.folder.SetFocus()
                 return
             warning = self._backup.schedule_folder_warning(folder)
-            if warning and wx.MessageBox(warning, "Backup Schedule",
-                                         wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING,
-                                         self) != wx.YES:
+            if warning and not ask_yes_no(warning, "Backup Schedule", self, warning=True):
                 self.folder.SetFocus()
                 return
             # Encrypting with no passphrase kept yet: ask for one now.

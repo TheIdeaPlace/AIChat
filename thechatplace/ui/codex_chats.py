@@ -23,7 +23,7 @@ from .. import codex_long_messages, reply_costs
 from ..codex_diagnostics import record_failure, safe_reason
 from ..ui_text import answer_words, cut_line, key_name, with_stop_key, your_key
 from .dialogs import (COPILOT_AUTO, COPILOT_AUTO_LABEL, COPILOT_SESSION_MODES,
-                      CodexPermissionDialog, QuestionDialog, codex_permission_prompt,
+                      CodexPermissionDialog, QuestionDialog, ask_yes_no, codex_permission_prompt,
                       copilot_auto_warning, copilot_mode_name)
 from .permission_hosts import CODEX_MODES
 from .codex_extras import CodexExtras
@@ -49,11 +49,10 @@ class CodexChats(SoundHost, CodexExtras):
         # Worded as Claude's is (on_delete_permanently). Codex deletes the
         # subagent chats a chat started along with it (codex-rs
         # thread_delete.rs, 0.163).
-        if wx.MessageBox(
+        if not ask_yes_no(
                 f'Delete "{info.title}" permanently? Its conversation, and any subagent chats '
                 'it started, are deleted from Codex on this computer and can\'t be brought back.',
-                'Delete Session Permanently',
-                wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING, self) != wx.YES:
+                'Delete Session Permanently', self, warning=True):
             return
         deleting.add(info.key)
 
@@ -489,9 +488,8 @@ class CodexChats(SoundHost, CodexExtras):
             if folder_too_broad(folder):
                 self._feedback(TOO_BROAD)
                 return False
-            answer = wx.MessageBox(copilot_auto_warning(folder), 'Auto',
-                                   wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING, self)
-            if answer != wx.YES:
+            answer = ask_yes_no(copilot_auto_warning(folder), 'Auto', self, warning=True)
+            if not answer:
                 self._feedback(f'{info.title} still asks before Copilot acts.')
                 return False
         elif chosen != COPILOT_AUTO and auto_now:

@@ -161,7 +161,7 @@ from .dialogs import (ALLOW, ALLOW_SESSION, ID_PLAIN_TEXT, PLAN_HOLD, AboutYouDi
                       PropertiesDialog, SettingsDialog, ShortcutsDialog, UpdateInstalledDialog, UsageDialog,
                       formatted_view_available, FORMATTED_BROKEN_TEXT, show_formatted_page, press_focused_button_on_a_mac,
                       remove_whole_chat_page,
-                      single_choice_dialog)
+                      ask_yes_no, single_choice_dialog)
 
 APP_NAME = "The Chat Place"
 #: Said for Approve, Don't Start (#738), and how _apply_answer knows that
@@ -2042,13 +2042,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._feedback(f"{info.title} is working outside The Chat Place. Let it "
                            "finish first.")
             return
-        answer = wx.MessageBox(
+        answer = ask_yes_no(
             f"Delete \"{info.title}\" permanently? "
             + (f"All {len(info.topics)} of its topics (Claude Code's transcripts) are "
                if info.topics else "Its conversation (Claude Code's transcript) is ")
             + "deleted from this computer and can't be brought back.",
-            "Delete Session Permanently", wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING, self)
-        if answer != wx.YES:
+            "Delete Session Permanently", self, warning=True)
+        if not answer:
             return
         from ..providers.claude import each_topic, kept_identity
         parts = each_topic(info)
@@ -2113,10 +2113,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         """Delete a kept chat (#438): Claude Code already removed its
         transcript, so this deletes The Chat Place's copy and, for one of its
         own, its record. Never a transcript: there isn't one."""
-        if wx.MessageBox(f"Delete {info.title}? Claude Code has already removed its original; "
-                         "this deletes The Chat Place's kept copy, and it leaves the list. It "
-                         "can't be brought back.", "Delete Session Permanently",
-                         wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING, self) != wx.YES:
+        if not ask_yes_no(f"Delete {info.title}? Claude Code has already removed its original; "
+                          "this deletes The Chat Place's kept copy, and it leaves the list. It "
+                          "can't be brought back.", "Delete Session Permanently", self, warning=True):
             return
         try:
             from ..history_keeper import keeper
@@ -2143,10 +2142,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
     def _delete_imported(self, info: SessionInfo):
         """Remove The Chat Place's copy of a restored chat (#436). Nothing
         else is touched; restoring the backup again brings it back."""
-        if wx.MessageBox(f"Delete {info.title}, restored from a backup? Only The Chat Place's "
-                         "copy is deleted. Restoring the backup again brings it back.",
-                         "Delete Session Permanently",
-                         wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION, self) != wx.YES:
+        if not ask_yes_no(f"Delete {info.title}, restored from a backup? Only The Chat Place's "
+                          "copy is deleted. Restoring the backup again brings it back.",
+                          "Delete Session Permanently", self):
             return
         try:
             removed = self._imported.remove(info)
@@ -4744,9 +4742,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         else:
             path += "." + fmt
             # The dialog asked about overwriting the name as typed, not this one.
-            if os.path.exists(path) and wx.MessageBox(
-                    f"{os.path.basename(path)} already exists. Replace it?", "Export Session",
-                    wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION, self) != wx.YES:
+            if os.path.exists(path) and not ask_yes_no(
+                    f"{os.path.basename(path)} already exists. Replace it?", "Export Session", self):
                 return
         self._feedback(f"Exporting {title}.")
         # As the screen shows it for the loaded session (even if saving the
@@ -4785,10 +4782,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             if job.get("listing"):
                 self._feedback("Still finding the chats to export.")
                 return
-            answer = wx.MessageBox("Chats are being exported. Stop?", "Export Chats",
-                                   wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION, self)
+            answer = ask_yes_no("Chats are being exported. Stop?", "Export Chats", self)
             # It may have finished while the question was open.
-            if answer == wx.YES and self._export_many_job is job:
+            if answer and self._export_many_job is job:
                 job["cancel"] = True
                 self._feedback("Stopping the export.")
             return
@@ -9874,10 +9870,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             percent = f", {done * 100 // total}% done" if total else ""
             kind = ("A restore" if running.get("restore") else
                     "A scheduled backup" if running.get("scheduled") else "A backup")
-            answer = wx.MessageBox(f"{kind} is running{percent}. Stop it?", "Back Up Now",
-                                   wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION, self)
+            answer = ask_yes_no(f"{kind} is running{percent}. Stop it?", "Back Up Now", self)
             # It may have finished while the question was open.
-            if answer == wx.YES and self._backup_job is running:
+            if answer and self._backup_job is running:
                 running["cancel"] = True
                 self._feedback("Stopping the restore." if running.get("restore")
                                else "Stopping the backup.")
@@ -10458,9 +10453,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             # A chat kept open for Claude's checks can wait for days (#749):
             # it doesn't hold the update back, but you're told it ends.
             question += "\n\n" + scheduled_waits.quit_words(scheduled, "install it now")
-        answer = wx.MessageBox(question, "Update The Chat Place",
-                               wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION, self)
-        if answer != wx.YES:
+        answer = ask_yes_no(question, "Update The Chat Place", self)
+        if not answer:
             self._feedback(f"Not now. Help, {item} installs it later.")
             return
         # The chats waiting for checks that the question named (#749).
@@ -10759,11 +10753,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._say(later, force=True)
             return
         if self._unsent_text():
-            answer = wx.MessageBox(
+            answer = ask_yes_no(
                 f"The Chat Place {result.version} is downloaded. Restart now to install it? "
                 "Text you haven't sent in a reply box will be lost.",
-                "Update The Chat Place", wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION, self)
-            if answer != wx.YES or self._update_blocked_by_turns():
+                "Update The Chat Place", self)
+            if not answer or self._update_blocked_by_turns():
                 self._say(later, force=True)
                 return
         self._say(f"Installing The Chat Place {result.version} and restarting.", force=True)
@@ -11255,11 +11249,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if status.settings_problem:
             wx.MessageBox(text, "Codex Sign-in", wx.OK | wx.ICON_WARNING, self)
             return
-        answer = wx.MessageBox(
+        answer = ask_yes_no(
             f"{text}\n\nSign in now? A window opens, and your browser shows ChatGPT's sign-in "
             "page. When you've finished, The Chat Place checks again and says so.",
-            "Codex Sign-in", wx.YES_NO | wx.YES_DEFAULT | wx.ICON_QUESTION, self)
-        if answer != wx.YES:
+            "Codex Sign-in", self, default_yes=True)
+        if not answer:
             return
         command = codex_signin.login_command()
         try:
@@ -11314,12 +11308,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if status.signed_in:
             wx.MessageBox(text, title, wx.OK | wx.ICON_INFORMATION, self)
             return
-        answer = wx.MessageBox(
+        answer = ask_yes_no(
             f"{text}\n\nSign in now? A window opens with Copilot's sign-in steps, which may give "
             "you a code to enter on GitHub's sign-in page. When you've finished, The Chat Place "
             "checks again and says so.",
-            title, wx.YES_NO | wx.YES_DEFAULT | wx.ICON_QUESTION, self)
-        if answer != wx.YES:
+            title, self, default_yes=True)
+        if not answer:
             return
         command = copilot_signin.login_command()
         try:
@@ -11389,11 +11383,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if status.signed_in and status.subscription:
             wx.MessageBox(text, "Claude Code Sign-in", wx.OK | wx.ICON_INFORMATION, self)
             return
-        answer = wx.MessageBox(
+        answer = ask_yes_no(
             f"{text}\n\nSign in now? A window opens, and your browser shows Claude's sign-in "
             "page. When you've finished, The Chat Place checks again and says so.",
-            "Claude Code Sign-in", wx.YES_NO | wx.YES_DEFAULT | wx.ICON_QUESTION, self)
-        if answer != wx.YES:
+            "Claude Code Sign-in", self, default_yes=True)
+        if not answer:
             return
         command = signin.login_command()
         try:
@@ -11418,11 +11412,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
     def _offer_install(self, text: str):
         """Claude Code isn't there, or isn't one The Chat Place can use:
         offer to run its native installer in a window of its own."""
-        answer = wx.MessageBox(
+        answer = ask_yes_no(
             f"{text}\n\nInstall Claude Code now? A window opens and runs its native installer "
             "from claude.ai. When it's finished, The Chat Place checks the sign-in again.",
-            "Claude Code Sign-in", wx.YES_NO | wx.YES_DEFAULT | wx.ICON_QUESTION, self)
-        if answer != wx.YES:
+            "Claude Code Sign-in", self, default_yes=True)
+        if not answer:
             return
         try:
             process = platform_paths.start_claude_install(env=child_environment())
@@ -11981,25 +11975,23 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 # chat that is still getting ready, held only in memory.
                 question = (f"{waiting[0].upper()}{waiting[1:]} is waiting for that chat to be "
                             "ready. Quit anyway? It will not be sent.")
-            answer = wx.MessageBox(question, f"Quit {APP_NAME}",
-                                   wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION, self)
-            if answer != wx.YES:
+            answer = ask_yes_no(question, f"Quit {APP_NAME}", self)
+            if not answer:
                 event.Veto()
                 return
         # Closing cancels one still queued and can cut a running one short, so
         # the folder could be left half restored with nothing said (#468).
-        if self._rewinding_files and event.CanVeto() and wx.MessageBox(
+        if self._rewinding_files and event.CanVeto() and not ask_yes_no(
                 "Retry from Here is still putting files back. Quit anyway? It may not finish, "
                 "so some files may go back and others not; check them before carrying on.",
-                f"Quit {APP_NAME}", wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION, self) != wx.YES:
+                f"Quit {APP_NAME}", self):
             event.Veto()
             return
         export_job = getattr(self, "_export_many_job", None)
         if export_job is not None and not export_job.get("listing"):
-            if event.CanVeto() and wx.MessageBox(
+            if event.CanVeto() and not ask_yes_no(
                     "Chats are being exported. Quit anyway? Files already written stay.",
-                    f"Quit {APP_NAME}", wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION,
-                    self) != wx.YES:
+                    f"Quit {APP_NAME}", self):
                 event.Veto()
                 return
             export_job["cancel"] = True   # stopped before the next chat (#462 review)
@@ -12007,12 +11999,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if job is not None:
             kind = ("A restore" if job.get("restore") else
                     "A scheduled backup" if job.get("scheduled") else "A backup")
-            if event.CanVeto() and wx.MessageBox(
+            if event.CanVeto() and not ask_yes_no(
                     f"{kind} is running. Quit anyway? It will be stopped"
                     + ("; chats already restored stay." if job.get("restore")
                        else ", and nothing saved."),
-                    f"Quit {APP_NAME}", wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION,
-                    self) != wx.YES:
+                    f"Quit {APP_NAME}", self):
                 event.Veto()
                 return
             # Stopped between chunks, which removes the unfinished archive;

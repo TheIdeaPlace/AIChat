@@ -21,7 +21,7 @@ from .. import commands as command_list
 from ..keymap import KeyMap, customizable, normalize, spoken
 from . import gtk_a11y, mac_a11y
 from .a11y import set_accessible_name, set_list_items_accessible
-from .dialogs import _fit_width, press_focused_button_on_a_mac
+from .dialogs import _fit_width, ask_yes_no, press_focused_button_on_a_mac
 from .sizes import dialog_size, dip
 
 #: Keys by wx code, other than letters, digits, marks and F keys.
@@ -397,8 +397,7 @@ class KeyboardShortcutsDialog(wx.Dialog):
             self.list.SetFocus()
             return
         count = f"{len(changed)} command{'s' if len(changed) != 1 else ''}"
-        if wx.MessageBox(f"Put back the default keys for {count} you changed?", self.GetTitle(),
-                         wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION, self) != wx.YES:
+        if not ask_yes_no(f"Put back the default keys for {count} you changed?", self.GetTitle(), self):
             self.list.SetFocus()
             return
         self.keys.reset_all()

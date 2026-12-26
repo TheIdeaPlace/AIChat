@@ -1239,11 +1239,11 @@ STEPS = [
          expect=["Agent: asks before running commands", "(now)"],
          doubles_ok="#938"),
     Step("Auto", ["Down", "Down"], expect=["Auto: reads, and changes files"]),
-    # The warning is a Yes/No message box, No the default.
+    # The warning is a Yes or No question (YesNoDialog), No the default.
     Step("the Auto warning", ["Return"],
-         expect=["In Auto, Copilot reads in", "Turn on Auto for this chat"]),
-    # Return takes the default, No: the chat still asks.
-    Step("No, the default, so it still asks", ["Return"],
+         expect=["In Auto, Copilot reads in"], once=["Turn on Auto for this chat"]),
+    # Escape is No (#774): the chat still asks.
+    Step("Escape is No, so it still asks", ["Escape"],
          expect=[f"Messages in {COPILOT_TITLE}"],
          expect_dbus=["still asks before Copilot acts"], refuse=["Auto. It reads"]),
     # Answer opens on the Request box; Tab goes to Allow for This Chat, whose
@@ -1261,7 +1261,7 @@ STEPS = [
     Step("the command just kept", ["Down"], expect=["Exactly this command: npm test"]),
     # Past Remove and Remove All, Restart Copilot, whose name says what it does.
     Step("Tab to Restart Copilot", ["Tab", "Tab", "Tab"], expect=["Restart Copilot"]),
-    # Another chat is running something: a Yes/No message box, No the default.
+    # Another chat is running something: a Yes or No question, No the default.
     Step("Restart Copilot warns first", ["space"],
          expect=["1 other Copilot chat is running", "Restart it anyway"]),
     # Return takes the default, No: nothing's said to have stopped, and the

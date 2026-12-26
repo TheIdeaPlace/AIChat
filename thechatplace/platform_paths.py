@@ -2011,6 +2011,14 @@ def unwatch_menu_mode(callback) -> None:
         # still be delivered, and must not call into freed memory.
 
 
+def warning_sound() -> None:
+    """The sound Windows plays with its own warning boxes, from your sound
+    scheme in Windows. Nothing elsewhere, as for theirs."""
+    if sys.platform == "win32":
+        import ctypes
+        ctypes.windll.user32.MessageBeep(0x30)  # MB_ICONWARNING
+
+
 def window_enabled(hwnd: int) -> bool:
     """Whether Windows has ``hwnd`` enabled. Windows' own dialogs (the file
     picker) disable their owner without wx knowing, so wx's IsEnabled can say
