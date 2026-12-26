@@ -1937,8 +1937,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             if self.store.get(info.cli_session_id, provider=info.provider) is None:
                 # Its first turn is just reporting its id; there's nothing to rename yet.
                 return say(f"Couldn't rename {old} just now. Try again in a moment.")
-            problem = self._store_problem(self.store.update, info.cli_session_id,
-                                          provider=info.provider, title=title)
+            problem = self._store_problem(self.store.rename, info.cli_session_id, title,
+                                          provider=info.provider)
             if problem:
                 return lambda: self._say(problem)
         else:

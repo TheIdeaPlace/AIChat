@@ -201,7 +201,7 @@ def test_a_topic_name_that_cant_be_kept_is_told_once_the_box_has_closed(frame, e
 
     def fail(*_args, **_kwargs):
         raise OSError("disk full")
-    monkeypatch.setattr(frame.store, "name_topic", fail)
+    monkeypatch.setattr(frame.store, "save", fail)
 
     def told():
         return [t for t in env["spoken"] if "disk full" in str(t)]
@@ -209,6 +209,8 @@ def test_a_topic_name_that_cant_be_kept_is_told_once_the_box_has_closed(frame, e
     type_a_name(monkeypatch, "Sounds", after=lambda: seen.append(told()))
     frame.on_rename_topic()
     assert seen == [[]] and len(told()) == 1
+    own = frame.store.get(frame._open.cli_session_id)
+    assert "Sounds" not in [own.topic_title] + [t["title"] for t in own.topics]
 
 
 def test_branch_from_an_earlier_topic_copies_that_session(frame, env, fake_runner):
