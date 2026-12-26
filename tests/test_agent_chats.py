@@ -79,6 +79,17 @@ class Window(AgentChats):
     def _favorites_to_members(self, info, conversation):
         pass
 
+    def _own_key(self, session_id):
+        own = self.store.get(session_id)
+        return own.list_key if own is not None else f"own:{session_id}"
+
+    # MainFrame's, for the open conversation
+    def _command_chat(self):
+        return self._open
+
+    def _usage_still_for(self, info):
+        return self._open is not None and self._open.key == info.key
+
     # sounds (SoundHost's, recorded)
     def _sound(self, event_id, key=None, own=True, on_its_own=False):
         self.sounds.append((event_id, key))
@@ -488,7 +499,7 @@ def test_a_new_claude_chats_id_change_is_followed(tmp_path):
 
 def test_rename_and_properties(tmp_path):
     w = Window(tmp_path, mode=MODE_AUTO, auto_setting=True)
-    assert w._agent_rename(w._open, '  Fix   248 ')
+    assert w._agent_rename(w._open, '  Fix   248 ') == ''
     assert w.saved.title == 'Fix 248'
     lines = w._agent_properties(w._open)
     assert lines[:4] == ['Title: Fix 248', 'Kind: agent conversation', 'Hand-offs: automatic',

@@ -791,6 +791,50 @@ def s_main_own_steering(frame, env):
     frame._update_send_state()
 
 
+def add_topics_chat(frame, env):
+    """An own chat with one exchange in it, loaded: Support desk (#780)."""
+    import fake_env
+    from records import assistant_block, text_block, user_text
+    from thechatplace.own_store import OwnSession
+    folder = env["folders"]["Scratch"]
+    frame.store.add(OwnSession("own-topics", "Support desk", folder, started=True,
+                               last_activity_ms=fake_env.now_ms()))
+    fake_env.add_transcript(env, folder, "own-topics", [
+        user_text("Where is the log kept?"),
+        assistant_block(text_block("In the app's own folder. Help, Report a Bug opens it."),
+                        "topic-m1")])
+    frame.refresh_sessions(force=True)
+    if not fake_env.pump(lambda: any("Support desk" in frame.session_list.GetString(i)
+                                     for i in range(frame.session_list.GetCount())),
+                         timeout=10):
+        raise RuntimeError("Support desk isn't in the session list")
+    _open(frame, "Support desk")
+
+
+def s_main_topics(frame, env):
+    """A chat with two topics, each under a row of its own (#780)."""
+    import fake_env
+    from records import assistant_block, text_block, user_text
+    add_topics_chat(frame, env)
+    frame.on_new_topic()
+    fake_env.add_transcript(env, env["folders"]["Scratch"], frame._open.cli_session_id, [
+        user_text("Can the new mail sound be turned off?"),
+        assistant_block(text_block("Yes. It's in Settings, on the Sounds tab."), "topic-m2")])
+    if not fake_env.pump(lambda: frame._refresh_chat() or frame.chat_list.GetCount() == 6,
+                         timeout=10):
+        raise RuntimeError("the second topic didn't load")
+
+
+def d_go_to_topic(frame, env):
+    s_main_topics(frame, env)
+    return frame.on_go_to_topic
+
+
+def d_rename_topic(frame, env):
+    s_main_topics(frame, env)
+    return frame.on_rename_topic
+
+
 def s_main_attachments(frame, env):
     _open(frame, "Visual probe")
     folder = Path(env["folders"]["Scratch"])
@@ -1326,23 +1370,28 @@ class _ProbeGallery:
         return self.entries
 
 
-def d_sound_gallery(frame, env):
-    """Tools, Sounds, Browse Gallery (#250): two made-up schemes, the second already added."""
+def probe_gallery():
+    """The made-up gallery: two schemes."""
     from theideaplace_appkit import soundgallery
-    from thechatplace import sound_events
-    from thechatplace.ui.sound_gallery_dialog import SoundGalleryDialog
     entries = [soundgallery.Entry("rain-at-night", "Rain at Night", "Synthetic Author", "CC0-1.0",
                                   "Soft, low sounds for working late, with a quiet tap for tools.",
                                   "rain-at-night-" + "a" * 16 + ".tcpsounds", 1000, "a" * 64, 12),
                soundgallery.Entry("bright-bells", "Bright Bells", "Another Author", "CC-BY-4.0",
                                   "Clear bells.", "bright-bells-" + "b" * 16 + ".tcpsounds",
                                   1000, "b" * 64, 15)]
+    return _ProbeGallery(entries)
+
+
+def d_sound_gallery(frame, env):
+    """Tools, Sounds, Browse Gallery (#250): two made-up schemes, the second already added."""
+    from thechatplace import sound_events
+    from thechatplace.ui.sound_gallery_dialog import SoundGalleryDialog
     added = sound_events.Scheme("user-" + "b" * 32, "Bright Bells", False,
                                 source={"gallery": "bright-bells", "sha256": "b" * 64})
 
     def show():
         dialog = SoundGalleryDialog(frame, sound_events.load_schemes({}) + [added],
-                                    lambda: _ProbeGallery(entries), frame._say)
+                                    probe_gallery, frame._say)
         try:
             dialog.ShowModal()
         finally:
@@ -1773,8 +1822,9 @@ def d_codex_mode(frame, env, plan=False):
     dialog = single_choice_dialog(frame, codex_permission_prompt(frame, title, folder, access),
         'Change Permission Mode', [label + (' (now)' if value == now else '')
                                    + (' (file access now)' if plan and value == grant else '')
-                                   for value, label in choices])
-    dialog.SetSelection([value for value, _label in choices].index(now))
+                                   for value, label in choices],
+        list_name='Permission mode',
+        selection=[value for value, _label in choices].index(now))
     return lambda: frame._modal(dialog)
 
 
@@ -1795,8 +1845,8 @@ def d_copilot_change_mode(frame, env):
     labels = [f"{label} (now)" if value == COPILOT_AUTO else label
               for value, label in offered]
     dialog = single_choice_dialog(frame, f"Mode for {title}:",
-                                  "Change Permission Mode", labels)
-    dialog.SetSelection(len(labels) - 1)
+                                  "Change Permission Mode", labels,
+                                  selection=len(labels) - 1)
     return lambda: frame._modal(dialog)
 
 
@@ -2594,7 +2644,6 @@ def d_stop_background_task(frame, env):
     dialog = single_choice_dialog(frame, "Background work in Visual probe. Stop which?",
                                   "Stop Background Task",
                                   [live_turn.background_choice(e, 190.0) for e in entries])
-    dialog.SetSelection(0)
     return lambda: frame._modal(dialog)
 
 
@@ -2936,6 +2985,12 @@ def d_rename(frame, env):
     return frame.on_rename
 
 
+def d_rename_other(frame, env):
+    """Another app's session (#1003): what an empty name does, then the label."""
+    _select(frame, "Fix the flaky upload test")
+    return frame.on_rename
+
+
 #: name -> (kind, function, what it shows). Order is the order photographed:
 #: main-window states first, then dialogs.
 SURFACES = {
@@ -2953,6 +3008,7 @@ SURFACES = {
     "main-compacted": ("window", s_main_compacted,
                        "Compaction and command output remain visible with tool activity off."),
     "main-start": ("window", s_main_start, "Main window as it opens: session list, no session loaded"),
+    "main-topics": ("window", s_main_topics, "A chat with two topics, each under a row of its own"),
     "main-own": ("window", s_main_own, "An own session loaded: messages and the reply box"),
     "main-api-chat": ("window", s_main_api_chat,
                       "A chat on API credits loaded: its row, heading and title say so, and "
@@ -3187,6 +3243,8 @@ SURFACES = {
     'openai-usage': ('dialog', d_openai_usage, 'OpenAI Usage with estimated maximum and unknown spending'),
     "relay": ("dialog", d_relay, "Send Reply to Another Chat: a Codex reply going to a Claude chat"),
     "express-reply": ("dialog", d_express_reply, "Express's reply box (R), named for its chat"),
+    "go-to-topic": ("dialog", d_go_to_topic, "Go to Topic: a chat's topics in a list"),
+    "rename-topic": ("dialog", d_rename_topic, "Rename Topic: a new name for one"),
     "rewind": ("dialog", d_rewind, "Retry from Here on your first message: Conversation only chosen"),
     "rewind-files": ("dialog", d_rewind_files,
                      "Retry from Here with Conversation and files chosen: the warning in What Happens"),
@@ -3203,6 +3261,7 @@ SURFACES = {
     "agent-hand-off": ("dialog", d_agent_hand_off, "An agent conversation's hand-off "
                                                    "(Ctrl+Shift+E): a reply going to the other agent"),
     "rename": ("dialog", d_rename, "Rename Session (wx's own text entry dialog)"),
+    "rename-other": ("dialog", d_rename_other, "Rename Session on a Claude desktop app session"),
     "main-empty": ("window", s_main_start, "Main window with no sessions at all (a first run)"),
 }
 
@@ -3371,6 +3430,9 @@ DIALOG_CLASSES = {
     "agent-new-auto-review": "AgentConversationDialog",
     "agent-hand-off": "RelayDialog",
     "rename": "TextEntryDialog",
+    "rename-other": "TextEntryDialog",
+    "go-to-topic": "SingleChoiceDialog",
+    "rename-topic": "TextEntryDialog",
 }
 
 #: What a formatted-page surface shows instead where there's no web view

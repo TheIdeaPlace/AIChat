@@ -12,6 +12,7 @@ from thechatplace.favorites import (FavoriteChat, FavoritesStore, find_all, from
                                     message_favorite)
 from thechatplace.message_columns import DEFAULT_MESSAGE_FIELDS, join_row
 from thechatplace.sessions import DEFAULT_EXPRESS_FIELDS, DEFAULT_FIELDS, SessionInfo
+from thechatplace.topics import Topic
 from thechatplace.transcript import ASSISTANT, RELAY, USER, ChatMessage
 
 CODE = "Handy commands:\n\n```bash\ngit status\n\tgit log -1\n```\n\nand\n\n```python\nprint('hi')\n```"
@@ -170,7 +171,7 @@ def test_a_new_id_for_a_chat_takes_its_favorites_with_it(store):
     m = message("x", "1")
     store.set_chat(chat(), True)
     store.add(message_favorite(chat(), [m], m))
-    store.rename_key("own:a", "own:b", "b")
+    store.rename_id("own:a", "own:b", "a", "b")
     assert store.chats() == [FavoriteChat("own:b", "claude", "b")]
     assert store.in_chat(chat("own:b", "b")) and not store.in_chat(chat())
 
@@ -220,6 +221,83 @@ def test_deleting_a_chat_keeps_its_messages(store):
     (3, " Its 3 favorite messages stay in Tools, Favorite Messages.")])
 def test_what_the_delete_question_adds(count, note):
     assert favorites.kept_note(count) == note
+
+
+# -- a chat with topics (#780) ---------------------------------------------
+
+
+def with_topics(*ids, key="own:a"):
+    """The chat ``key``, on the last of its topics ``ids``."""
+    return replace(chat(key, ids[-1]), topics=tuple(Topic(native) for native in ids))
+
+
+def test_favorites_stay_with_a_chat_that_starts_a_topic(store):
+    one = message("one", "1")
+    store.set_chat(chat("terminal:a"), True)  # marked before it was The Chat Place's own
+    store.add(message_favorite(chat("terminal:a"), [one], one))
+    now = with_topics("a", "b")
+    assert store.has_chat(now) and len(store.in_chat(now)) == 1
+    assert not store.has_chat(with_topics("c", "d", key="own:c"))
+    store.set_chat(now, False)
+    assert store.chats() == []
+
+
+def test_a_favorite_knows_its_topic(store):
+    one, two = message("one", "1", topic="a"), message("two", "2", topic="b")
+    now = with_topics("a", "b")
+    for each in (one, two):
+        store.add(message_favorite(now, [one, two], each))
+    first, second = sorted(again(store).messages(), key=lambda m: m.text)
+    assert (first.topic, first.native_id, first.session_id) == ("a", "b", "a")
+    # The chat is gone, and its first topic is a chat of its own: only what
+    # was said in it is there.
+    alone = chat("topic:a", "a")
+    assert [m.text for m in store.in_chat(alone)] == ["one"]
+    # Claude gave the current topic another id: the first keeps its own.
+    store.rename_id("own:a", "own:a", "b", "b2")
+    first, second = sorted(again(store).messages(), key=lambda m: m.text)
+    assert (first.topic, first.native_id) == ("a", "b2")
+    assert (second.topic, second.native_id) == ("b2", "b2")
+
+
+def test_a_renamed_id_leaves_what_was_marked_in_an_earlier_topic(store):
+    """Marked before the chat had a second topic, so only its id says where."""
+    one = message("one", "1")
+    store.set_chat(chat(), True)
+    store.add(message_favorite(chat(), [one], one))
+    store.rename_id("own:a", "own:a", "b", "b2")
+    assert store.messages()[0].session_id == "a" and store.chats()[0].native_id == "a"
+
+
+def test_a_conversations_favorite_is_the_conversations_whatever_its_topic(store):
+    """An agent conversation can hold a chat with topics. The topic's session
+    is that chat's, never the conversation's own id."""
+    one = message("one", "0:1", topic="a")
+    talk = chat("agents:t", "t", provider="agents")
+    store.add(message_favorite(talk, [one], one))
+    assert store.messages()[0].session_id == "t" and len(store.in_chat(talk)) == 1
+    store.conversation_deleted(talk, [("claude", "b"), ("codex", "c")])
+    [kept] = store.in_chat(with_topics("a", "b"))
+    assert kept.message_key == "1" and kept.session_id == "a"
+
+
+def test_each_topics_favorites_are_restored_with_it(tmp_path, store):
+    """A backup's topics come back as a chat each; the chat's key there is its
+    current topic's."""
+    theirs = FavoritesStore(tmp_path / "theirs.json")
+    before, one, two = message("before", "0"), message("one", "1", topic="a"), message(
+        "two", "2", topic="b")
+    theirs.add(message_favorite(chat(), [before], before))  # when it had one topic
+    now = with_topics("a", "b")
+    theirs.set_chat(now, True)
+    for each in (one, two):
+        theirs.add(message_favorite(now, [one, two], each))
+    store.restore(*from_backup(
+        theirs, [backed_up("terminal:a", "a"), backed_up("own:a", "b")],
+        {"terminal:a": "imported:1", "own:a": "imported:2"}, [], {}))
+    assert {m.text: m.chat_key for m in store.messages()} == {
+        "before": "imported:1", "one": "imported:1", "two": "imported:2"}
+    assert [c.chat_key for c in store.chats()] == ["imported:2"]
 
 
 # -- its line in the list ----------------------------------------------------

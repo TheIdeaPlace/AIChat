@@ -176,6 +176,17 @@ def usage_lines(context: Optional[Tuple[str, int, int]], info: Optional[dict],
     return [first] + limit_lines(info, now)
 
 
+def for_chat(title: str, lines: List[str]) -> List[str]:
+    """A Codex or Copilot chat's usage ``lines``, opening as a Claude chat's
+    do: with its title and what's its own. On API credits the account's line
+    came first."""
+    own = "This chat: "
+    first = next((i for i, line in enumerate(lines) if line.startswith(own)), 0)
+    if not lines:
+        return []
+    return ([f"{title}: {lines[first].removeprefix(own)}"] + lines[:first] + lines[first + 1:])
+
+
 def _share(part: int, whole: int) -> str:
     """``part`` of ``whole`` as a percentage, never rounded to none or all."""
     percent = 100 * part / whole

@@ -250,16 +250,73 @@ FABLE_PLAN_NOTE = ("Fable uses your plan's Fable allowance. If a turn would go p
                    "Claude Code says so, and asks each time you send whether to use them.")
 
 
+class SingleChoiceDialog(wx.Dialog):
+    """wx's own single-choice list as it is on Windows, except that it opens
+    already on its row (#780).
+
+    wx's takes the focus while it's being made, hidden and on its first row,
+    and can only be moved to another row after that. So Windows reported the
+    focus on row 1, then on the right row, and NVDA read both, or the right
+    one twice, in 46 of 99 openings. Here the row is chosen first, and
+    nothing is given the focus until the dialog is shown: ShowModal gives it
+    to the list, its first control, once. ``CreateButtonSizer`` isn't used,
+    since it focuses the OK button as it makes it."""
+
+    def __init__(self, parent, prompt: str, title: str, choices, selection: int = 0):
+        super().__init__(parent, title=title,
+                         style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
+        sizer = wx.BoxSizer(wx.VERTICAL)
+        sizer.Add(self.CreateTextSizer(prompt), wx.SizerFlags().Expand().TripleBorder())
+        self._box = wx.ListBox(self, choices=list(choices), style=wx.LB_ALWAYS_SB)
+        set_accessible_name(self._box, title)
+        self._box.SetSelection(selection if 0 <= selection < len(choices) else 0 if choices
+                               else wx.NOT_FOUND)
+        self._box.Bind(wx.EVT_LISTBOX_DCLICK, lambda event: self.EndModal(wx.ID_OK))
+        sizer.Add(self._box, wx.SizerFlags(1).Expand().TripleBorder(wx.LEFT | wx.RIGHT))
+        buttons = wx.StdDialogButtonSizer()
+        ok = wx.Button(self, wx.ID_OK)
+        buttons.AddButton(ok)
+        buttons.AddButton(wx.Button(self, wx.ID_CANCEL))
+        buttons.Realize()
+        ok.SetDefault()
+        # The line wx's own has above its buttons.
+        sizer.Add(wx.StaticLine(self), wx.SizerFlags().Expand().DoubleBorder(wx.TOP | wx.LEFT | wx.RIGHT))
+        sizer.Add(buttons, wx.SizerFlags().Expand().DoubleBorder())
+        self.SetSizerAndFit(sizer)
+        self.Centre(wx.BOTH)
+
+    def SetSelection(self, index: int) -> None:
+        if 0 <= index < self._box.GetCount():
+            self._box.SetSelection(index)
+
+    def GetSelection(self) -> int:
+        return self._box.GetSelection()
+
+    def GetStringSelection(self) -> str:
+        return self._box.GetStringSelection()
+
+
+#: What ``single_choice_dialog`` makes: wx's own, except on Windows.
+CHOICE_DIALOG = SingleChoiceDialog if wx.Platform == "__WXMSW__" else wx.SingleChoiceDialog
+
+
 def single_choice_dialog(parent, prompt: str, title: str, choices,
-                         list_name: str = "") -> wx.SingleChoiceDialog:
-    """wx's own single-choice list, which screen readers handle well. On
+                         list_name: str = "", selection: int = 0):
+    """A standard single-choice list, opening on row ``selection``. Give the
+    row here, not with SetSelection afterwards: on Windows that's what lets
+    it be read once (``SingleChoiceDialog``). Elsewhere it's wx's own. On
     Linux its list has no name of its own (Windows takes the label before
     it), and Orca reached "a table with no name" (#230, found by the Orca
     audit in tools/ui_probe.py), so there it takes the dialog's title. On
     Windows it's a wx list box like the app's own, so it gets their
     accessible too (#647), which reads its row once; its name stays
     Windows' own, from the label before it."""
-    dialog = wx.SingleChoiceDialog(parent, prompt, title, choices)
+    if CHOICE_DIALOG is SingleChoiceDialog:
+        dialog = SingleChoiceDialog(parent, prompt, title, choices, selection)
+    else:
+        dialog = wx.SingleChoiceDialog(parent, prompt, title, choices)
+        if selection:
+            dialog.SetSelection(selection)
     if gtk_a11y.IS_LINUX or wx.Platform == "__WXMSW__" or list_name:
         for child in dialog.GetChildren():
             if isinstance(child, wx.ListBox):
@@ -7819,6 +7876,12 @@ class ConnectedToolsDialog(wx.Dialog):
     """
 
     LOADING = "Reading this chat's connected tools..."
+    #: Not on a Mac, where a button takes the focus only with Full Keyboard
+    #: Access on: it was somewhere else, such as Details, and staying there
+    #: didn't count as moving there. The list has it at once, as before.
+    WAIT_ON_CLOSE = wx.Platform != "__WXMAC__"
+    #: Tools slower than this after the dialog opens have ``LOADING`` said.
+    SAY_LOADING_MS = 800
 
     def __init__(self, parent, title: str, host, feedback=None):
         super().__init__(parent, title=f"Connected Tools: {title}",
@@ -7829,6 +7892,7 @@ class ConnectedToolsDialog(wx.Dialog):
         self._feedback = feedback or (lambda text: None)
         self.rows = []
         self.loaded = False
+        self._said_loading = False
         self.load_error = ""
         self._line = ""  # the row saying there are none, while there is one
         #: No tools of the user's own, only perhaps The Chat Place's session
@@ -7879,9 +7943,18 @@ class ConnectedToolsDialog(wx.Dialog):
         self.list.Bind(wx.EVT_KEY_DOWN, self._on_list_key)
         self.Bind(wx.EVT_CHAR_HOOK, self._on_key)
         self.reload()
-        # Into the list as the dialog opens, though it's still being read: its
-        # state says so, and its rows come after, one of them read, once (#861).
-        wx.CallAfter(lambda: self and self.tools.focus())
+        #: The focus is waiting on Close for the rows (``_focus_list``).
+        self._on_close = self.WAIT_ON_CLOSE and not self.loaded
+        if self._on_close:
+            # The focus waits on Close and comes to the list after its rows.
+            # JAWS read the first tool three times when it came to a list you
+            # were already in (#861, 0.6.9's bld04). Not in Details, whose text
+            # is the tool's by the time a screen reader reads it. The list is
+            # disabled meanwhile, or Windows gives it the focus as the dialog
+            # opens.
+            self.list.Disable()
+            self.close_btn.SetFocus()
+        wx.CallAfter(self._focus_list)
 
     # -- what it shows ----------------------------------------------------------
 
@@ -7892,6 +7965,20 @@ class ConnectedToolsDialog(wx.Dialog):
     #: couldn't be read.
     _LINE = ("line",)
 
+    def _focus_list(self):
+        """As the dialog opens: into the list, once its rows are in."""
+        if not self._alive():
+            return
+        if not self._on_close:
+            self.tools.focus()
+            return
+        if not self.loaded:
+            if not self.close_btn.HasFocus():
+                self.close_btn.SetFocus()
+            wx.CallLater(self.SAY_LOADING_MS, self._say_loading)
+        self.list.Enable()
+        self.tools.focus_when_ready()
+
     def _listed(self):
         """A read's rows (or its line) are in the list: the focus after them,
         if it was on its way, and what waited for them."""
@@ -7901,9 +7988,10 @@ class ConnectedToolsDialog(wx.Dialog):
         self._show_selected()
 
     def _say_loading(self):
-        """The tools are still being read, and your screen reader didn't read
-        that in the list."""
-        if self._alive() and not self.loaded and self.tools.has_focus():
+        """The tools are still being read, and nothing on the screen has said
+        so to a screen reader: The Chat Place says it, once."""
+        if self._alive() and not self.loaded and not self._said_loading and self.IsActive():
+            self._said_loading = True
             self._feedback(self.LOADING)
 
     def _selected(self):
@@ -8042,7 +8130,7 @@ class ConnectedToolsDialog(wx.Dialog):
             self._tell(self.busy, back_to=self.refresh_btn)
             return
         self.busy = "Still reading the connected tools. Try again in a moment."
-        self.loaded = False
+        self.loaded = self._said_loading = False
         self.tools.set_busy(self.LOADING)
         self.details.ChangeValue(self.host.note())
 

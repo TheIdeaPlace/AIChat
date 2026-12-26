@@ -19,7 +19,7 @@ from .codeblocks import find_code_blocks
 from .export import message_moment
 from .message_links import find_links
 from .sessions import STATUS_UNAVAILABLE, WORKING, NEEDS_YOU, SessionInfo, how_long_ago, state_with_detail
-from .transcript import (ASSISTANT, PERMISSION_NOTICE, QUEUED, STEERING, TAIL_KINDS, THINKING,
+from .transcript import (ASSISTANT, PERMISSION_NOTICE, QUEUED, STEERING, TAIL_KINDS, THINKING, TOPIC,
                          TOOL, USER, ChatMessage, Transcript)
 from . import tasklist, usage
 from .ui_text import CODEX_DEFAULT, codex_effort_label
@@ -62,7 +62,8 @@ def session_kind(info: SessionInfo) -> str:
 
 def _conversation(transcript: Transcript) -> List[ChatMessage]:
     """The messages the list shows with Show Tool Activity off."""
-    return [m for m in transcript.messages if not m.is_activity and m.kind not in TAIL_KINDS]
+    return [m for m in transcript.messages
+            if not m.is_activity and m.kind not in TAIL_KINDS and m.kind != TOPIC]
 
 
 def saved_rule_lines(count=None, error='', *, pending=False):
@@ -175,6 +176,8 @@ def session_properties(info: SessionInfo, transcript: Optional[Transcript] = Non
         lines.append(f"Permission mode: {mode_label(mode)}")
     if transcript is not None:
         conversation = _conversation(transcript)
+        if info.topics:  # #780: what follows counts them all
+            lines.append(f"Topics: {len(info.topics):,}")
         lines.append(f"Messages: {len(conversation):,}")
         lines.append(f"Your messages: {sum(1 for m in conversation if m.kind == USER):,}")
         lines.append(f"{name}'s replies: "

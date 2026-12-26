@@ -676,7 +676,8 @@ STEPS = [
     # Tools, Connected Tools (#468).
     # Its first row once, as it opens (#861).
     Step("Connected Tools", ["alt+t", "c"], expect=["Connected tools"],
-         refuse=["unlabeled", "unlabelled"], once=["claude.ai Microsoft Learn: connected"]),
+         refuse=["unlabeled", "unlabelled", "Details"],
+         once=["claude.ai Microsoft Learn: connected"]),
     # Sign In, Reconnect, Turn Off for This Chat, then this one (#626).
     Step("Connected Tools, Turn Off for New Chats", ["Tab", "Tab", "Tab", "Tab"],
          expect=["Turn Off for New Chats"]),
@@ -764,8 +765,9 @@ STEPS = [
     # GTK opens the menu with no item highlighted, so Orca says only that it's a menu.
     Step("Sounds, Scheme Actions menu", ["alt+a"], expect=["menu"]),
     Step("Scheme Actions menu closed, focus where it was", ["Escape"], expect=["Choose File"]),
+    # Its first scheme once: NVDA read it twice in 12 of 25 tries of 0.6.9's bld06.
     Step("Sound Scheme Gallery", ["alt+b"], expect=["Sound Scheme Gallery"],
-         refuse=["unlabeled", "unlabelled"]),
+         refuse=["unlabeled", "unlabelled"], once=["Rain at Night, by"]),
     Step("Gallery closed, back on Browse Gallery", ["Escape"], expect=["Browse Gallery"]),
     # The Sound Tutorial from Sounds (#596), and back on its button.
     Step("Sound Tutorial from Sounds", ["alt+u"], expect=["Sound Tutorial", "Tool ran"],
@@ -1341,6 +1343,36 @@ STEPS = [
          expect=["Members: Uploader fix", "The whole conversation: Uploader fix"]),
     Step("Enter returns to the whole conversation", ["Return"],
          expect=["Messages in Uploader fix"]),
+    # Topics (#780), in a chat of their own. A new one puts you in the reply
+    # box, and typing there proves it; the topic keys then go by the rows.
+    Step("a chat for topics", [], trigger="topics", expect=["In the app's own folder"],
+         expect_dbus=["Loaded Support desk"]),
+    Step("New Topic", ["ctrl+shift+m"], expect=["Your message"],
+         expect_dbus=["New topic. Earlier messages stay here for you"]),
+    Step("typing goes in the reply box", ["h", "i"], reply_is="hi"),
+    Step("Previous Topic", ["shift+F8"], expect=["Topic 1", "Where is the log"]),
+    Step("Next Topic", ["F8"], expect=["Topic 2"]),
+    Step("no topic after it", ["F8"], expect_dbus=["No next topic"]),
+    Step("Go to Topic", ["alt+c", "o", "g"], expect=["Go to Topic", "Topic 2"],
+         refuse=["unlabeled", "unlabelled"]),
+    Step("the first one", ["Up"], expect=["Topic 1"]),
+    Step("Enter goes to it", ["Return"], expect=["Topic 1"]),
+    # A favorite in an earlier topic (#312): the row a topic starts with can't
+    # be one, a message under it can, and Enter in Favorite Messages goes back
+    # to it from the current topic.
+    Step("Ctrl+D on a topic's row", ["ctrl+d"], refuse=["added"],
+         expect_dbus=["This is where a topic starts, not a message"]),
+    Step("a message in the first topic", ["Down"], expect=["Where is the log kept?"]),
+    Step("Ctrl+D, it's a favorite", ["ctrl+d"], refuse=["Where is the log"],
+         expect_dbus=["Message added to favorites"]),
+    Step("on to the current topic", ["F8"], expect=["Topic 2"]),
+    Step("Favorite Messages, the one in the first topic", ["ctrl+b"],
+         expect=["Favorite Messages", "Where is the log kept? Support desk, You"]),
+    Step("Enter goes back to it in its topic", ["Return"],
+         expect=["Favorite", "Where is the log kept?"], expect_dbus=["Message 2 of 4."],
+         once=["Where is the log kept?"]),
+    Step("Ctrl+D takes it back in its topic", ["ctrl+d"], refuse=["added"],
+         expect_dbus=["Message removed from favorites"]),
 ]
 
 #: The question "question" asks (STEPS above).
@@ -1389,6 +1421,9 @@ def serve(root: Path) -> int:
             return
         setattr(target, name, value)
     env = ui_probe.build_world(root, patch, formatted_view=False)
+    # Tools, Sounds, Browse Gallery: made-up schemes, there at once, not the network's.
+    from thechatplace.ui import sounds_dialog
+    sounds_dialog._default_gallery = ui_probe.probe_gallery
     frame = ui_probe.build_frame(env)
     frame.SetSize((1000, 720))
     frame.Show()
@@ -1444,6 +1479,13 @@ def real_message_boxes(real: bool) -> None:
 
 #: The plan "plan" has Claude send (STEPS above).
 PLAN = "Add a note for Linux to the README.\n\n1. Write it.\n2. Run the tests."
+
+
+def _open_topics_chat(frame, env) -> None:
+    """A chat with one exchange, ready for its second topic (#780)."""
+    import ui_probe
+    ui_probe.add_topics_chat(frame, env)
+    frame.chat_list.SetFocus()
 
 
 def ask_plan(frame) -> None:
@@ -1913,6 +1955,7 @@ TRIGGERS = {
     "filter-clear": lambda frame, env: filter_needs(frame, False),
     "agent-members-own": lambda frame, env: _codex_dialog("d_agent_members_own", frame, env),
     "suggestion": lambda frame, env: suggestion(frame),
+    "topics": lambda frame, env: _open_topics_chat(frame, env),
     "suggestion-done": lambda frame, env: suggestion_done(frame),
     'local-file-links': lambda frame, env: _codex_dialog('d_local_file_links', frame, env),
     'openai-unpriced-confirm': lambda frame, env: _codex_dialog('d_openai_unpriced', frame, env),

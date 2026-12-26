@@ -560,6 +560,105 @@ def test_while_its_read_the_list_has_no_row_to_land_on(frame):
         dialog.Destroy()
 
 
+#: A Mac's buttons take the focus only with Full Keyboard Access on, so the
+#: focus doesn't wait on one there.
+not_on_a_mac = pytest.mark.skipif(sys.platform == "darwin",
+                                  reason="the focus doesn't wait on Close on a Mac")
+
+
+def _opened(frame, host, feedback=None):
+    from thechatplace.ui.dialogs import ConnectedToolsDialog
+    dialog = ConnectedToolsDialog(frame, "Chat", host, feedback)
+    dialog.Show()
+    dialog.Raise()
+    pump(lambda: False, timeout=0.3)
+    return dialog
+
+
+@not_on_a_mac
+def test_the_focus_waits_on_close_and_comes_to_the_list_after_its_tools(frame):
+    """JAWS read the first tool three times when it came to a list you were
+    already in (#861): the focus comes after it. From Close, whose name is
+    the same however late a screen reader reads it: Orca read Details once
+    its text was already the first tool's."""
+    host, asked = _slow_host()
+    dialog = _opened(frame, host)
+    try:
+        if not dialog.close_btn.HasFocus():
+            pytest.skip("the window couldn't take the focus here")
+        assert dialog.list.IsEnabled()  # you can go there yourself meanwhile
+        came = []
+        dialog.list.Bind(wx.EVT_SET_FOCUS, lambda e: (
+            came.append((dialog.list.GetCount(), dialog.list.GetSelection())), e.Skip()))
+        asked[0]([McpServer("notes", "connected"), McpServer("github", "connected")], "")
+        assert pump(lambda: came)
+        assert came == [(2, 0)] and dialog.list.HasFocus()
+        assert dialog.details.GetValue().startswith("notes")
+    finally:
+        dialog.Destroy()
+
+
+@not_on_a_mac
+def test_slow_tools_are_said_to_be_read_once_and_quick_ones_arent(frame, monkeypatch):
+    from thechatplace.ui.dialogs import ConnectedToolsDialog
+    monkeypatch.setattr(ConnectedToolsDialog, "IsActive", lambda self: True)
+    # Kept, and run here: on Windows ``pump`` has no loop to run a timer in.
+    later = []
+    monkeypatch.setattr(wx, "CallLater", lambda ms, call, *args: later.append((ms, call)))
+
+    def time_is_up():
+        calls = [call for ms, call in later if ms == ConnectedToolsDialog.SAY_LOADING_MS]
+        later.clear()
+        assert len(calls) == 1
+        calls[0]()
+    for slow in (True, False):
+        host, asked = _slow_host()
+        said = []
+        dialog = _opened(frame, host, said.append)
+        try:
+            assert not said
+            if slow:
+                time_is_up()
+                assert said == [dialog.LOADING]
+                dialog._say_loading()  # as when you go into the empty list
+            asked[0]([McpServer("notes", "connected")], "")
+            if not slow:
+                time_is_up()
+            assert said == ([dialog.LOADING] if slow else [])
+        finally:
+            dialog.Destroy()
+
+
+def test_the_tools_dont_take_the_focus_once_youve_moved(frame):
+    host, asked = _slow_host()
+    dialog = _opened(frame, host)
+    try:
+        dialog.details.SetFocus()
+        pump(lambda: False, timeout=0.1)
+        if not dialog.details.HasFocus():
+            pytest.skip("the window couldn't take the focus here")
+        asked[0]([McpServer("notes", "connected")], "")
+        pump(lambda: False, timeout=0.3)
+        assert dialog.loaded and dialog.details.HasFocus()
+        assert dialog._selected().name == "notes"
+    finally:
+        dialog.Destroy()
+
+
+def test_tools_that_cant_be_read_have_the_focus_come_to_the_line_saying_so(frame):
+    host, asked = _slow_host()
+    dialog = _opened(frame, host)
+    try:
+        if not (dialog.close_btn if dialog.WAIT_ON_CLOSE else dialog.list).HasFocus():
+            pytest.skip("the window couldn't take the focus here")
+        asked[0]([], "Claude Code didn't answer.")
+        assert pump(lambda: dialog.list.HasFocus())
+        assert dialog.list.GetString(0).startswith("Couldn't read the connected tools.")
+        assert dialog.details.GetValue().startswith("Couldn't read the connected tools.")
+    finally:
+        dialog.Destroy()
+
+
 @msaa
 def test_opening_reads_one_row_once(frame):
     """One focus report on the row it opens on, when the tools come late and

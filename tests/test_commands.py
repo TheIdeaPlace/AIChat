@@ -145,6 +145,13 @@ GOLDEN = [
     ('Chat', 'Continu&e on API Credits...'),  # #658
     ('Chat', 'Continue on S&ubscription...'),  # #707
     ('Chat', '---'),
+    ('Chat', 'T&opics'),  # #780
+    ('Chat > Topics', '&New Topic\tCtrl+Shift+M'),
+    ('Chat > Topics', 'Ne&xt Topic\tF8'),
+    ('Chat > Topics', '&Previous Topic\tShift+F8'),
+    ('Chat > Topics', '&Go to Topic...'),
+    ('Chat > Topics', '&Rename Topic...'),
+    ('Chat > Topics', '&Export Topic...'),
     ('Chat', 'Chat Setti&ngs'),
     ('Chat > Chat Settings', 'Change &Model...'),
     ('Chat > Chat Settings', 'Change &Effort...'),

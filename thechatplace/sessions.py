@@ -178,8 +178,15 @@ class SessionInfo:
     #: in with each snapshot by ``reply_costs.fill_api_costs``.
     api_cost: str = ""
 
+    #: Its topics (#780), oldest first with the current one last, as
+    #: ``topics.Topic``; () for a chat that has only had one.
+    topics: tuple = ()
+
     #: Only set by the Claude adapter after the original has disappeared.
     kept_transcript: Optional[Path] = None
+    #: Its name where it came from, while ``title`` is one you gave it here
+    #: (#93); "" when it has only the one. Clearing yours brings this back.
+    original_title: str = ""
     #: For a kept row (#438): where the chat came from before Claude Code
     #: removed its transcript (desktop, own, terminal), so its views keep it.
     kept_from: str = ""

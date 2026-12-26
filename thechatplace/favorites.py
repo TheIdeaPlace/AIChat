@@ -69,6 +69,9 @@ class FavoriteMessage:
     detail: str = ""
     timestamp: str = ""
     added_ms: int = 0
+    #: In a chat with topics (#780): the native session of the one it's in, ""
+    #: in any other chat. ``native_id`` is the topic that was current then.
+    topic: str = ""
     #: Its chat was deleted here. False says nothing: a chat can go without
     #: The Chat Place having done it.
     chat_deleted: bool = False
@@ -77,6 +80,11 @@ class FavoriteMessage:
     def whole(self) -> str:
         """The message as it was written: what Copy Message copies."""
         return f"{self.text}\n\n{self.detail}" if self.detail else self.text
+
+    @property
+    def session_id(self) -> str:
+        """The provider's own id of the session it was said in."""
+        return self.topic if self.topic and self.provider == "claude" else self.native_id
 
     @property
     def origin(self) -> Tuple[str, str, str, int, str]:
@@ -106,7 +114,7 @@ def message_favorite(info: SessionInfo, messages: Sequence[ChatMessage],
         id=uuid.uuid4().hex, chat_key=info.key, provider=provider, native_id=native_id,
         title=info.title, message_key=message.key, part=part, kind=message.kind,
         who=message.label, text=message.text, detail=message.detail,
-        timestamp=message.timestamp, added_ms=int(time.time() * 1000))
+        timestamp=message.timestamp, added_ms=int(time.time() * 1000), topic=message.topic)
 
 
 def _by_key(messages: Sequence[ChatMessage]) -> Dict[str, List[int]]:
@@ -258,13 +266,17 @@ class FavoritesStore:
 
     # -- keeping up with the chats -------------------------------------------
 
-    def rename_key(self, old: str, new: str, native_id: str) -> None:
-        """A chat's key changed: Claude gave a new chat another id."""
+    def rename_id(self, old_key: str, new_key: str, old_id: str, new_id: str) -> None:
+        """Claude gave a new chat, or a chat's new topic (#780), another id
+        than it was asked for. With topics its key is the same, and only what
+        was in this one has the new id."""
+        def renamed(favorite, **more):
+            return replace(favorite, chat_key=new_key, native_id=(
+                new_id if favorite.native_id == old_id else favorite.native_id), **more)
         self._change(
-            chats=[replace(c, chat_key=new, native_id=native_id) if c.chat_key == old else c
-                   for c in self._chats],
-            messages=[replace(m, chat_key=new, native_id=native_id) if m.chat_key == old else m
-                      for m in self._messages])
+            chats=[renamed(c) if c.chat_key == old_key else c for c in self._chats],
+            messages=[renamed(m, topic=new_id if m.topic == old_id else m.topic)
+                      if m.chat_key == old_key else m for m in self._messages])
 
     def chat_deleted(self, info: SessionInfo) -> None:
         """The chat ``info`` was deleted: it's no favorite any more, and its
@@ -347,11 +359,15 @@ def as_in_member(favorite: FavoriteMessage, members: Sequence[Tuple[str, str]]
 def is_in(favorite: Union[FavoriteMessage, FavoriteChat], info: SessionInfo) -> bool:
     """Whether ``favorite`` is a message of the chat ``info``, or is it. A restored
     chat goes only by its key: its own id is another computer's, which two
-    restored chats can share (#436)."""
+    restored chats can share (#436). A chat with topics (#780) is any of its
+    topics' sessions."""
     if favorite.chat_key == info.key:
         return True
-    return (info.provider != "imported" and bool(favorite.native_id)
-            and (favorite.provider, favorite.native_id) == info.identity)
+    provider, native_id = info.identity
+    if info.provider == "imported" or favorite.provider != provider:
+        return False
+    theirs = favorite.session_id if isinstance(favorite, FavoriteMessage) else favorite.native_id
+    return bool(theirs) and (theirs == native_id or any(t.native_id == theirs for t in info.topics))
 
 
 def _from_json(kind, entry):
@@ -392,6 +408,11 @@ def from_backup(store: FavoritesStore, sessions, added: Dict[str, str], failed: 
     def chat_of(favorite):
         return by_key.get(favorite.chat_key) or by_id.get((favorite.provider, favorite.native_id))
 
+    def chat_with(message):
+        # By its session first: each topic (#780) is restored as a chat of its
+        # own, and the key they share is the current one's.
+        return by_id.get((message.provider, message.session_id)) or chat_of(message)
+
     chats = [FavoriteChat(added[chat.source_key], "imported") for chat in map(chat_of, store.chats())
              if chat is not None and chat.source_key in added]
     messages = []
@@ -399,7 +420,7 @@ def from_backup(store: FavoritesStore, sessions, added: Dict[str, str], failed: 
         there = favorite
         if favorite.chat_key in conversations:
             there = as_in_member(favorite, conversations[favorite.chat_key]) or favorite
-        chat = chat_of(there)
+        chat = chat_with(there)
         if chat is None or chat.source_key in failed:
             messages.append((favorite, favorite))
         elif chat.source_key in added:

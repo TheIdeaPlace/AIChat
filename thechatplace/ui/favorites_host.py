@@ -13,10 +13,11 @@ from .. import favorites
 from ..agents import AGENTS, provider_name
 from ..favorites import FavoriteMessage, FavoritesStore
 from ..express import EXPRESS_KEY
+from ..providers.claude import each_topic
 from ..providers.imported import IMPORTED
 from ..search import Match
 from ..sessions import SessionInfo, end_sentence
-from ..transcript import TAIL_KINDS, ChatMessage
+from ..transcript import TAIL_KINDS, TOPIC, ChatMessage
 from . import gtk_a11y
 from .favorites_dialog import FavoriteMessagesDialog, FavoriteRow
 
@@ -70,10 +71,19 @@ class FavoritesHost:
         if self._open.provider == AGENTS:
             conversation = self._agent_conversation(self._open)
             for favorite in self.favorites.messages() if conversation is not None else ():
-                index = conversation.member_index(favorite.provider, favorite.native_id)
+                index = conversation.member_index(*self._favorite_identity(favorite))
                 if index is not None:
                     ours.append(_as_in_conversation(favorite, index))
         return favorites.find_all(self._chat_messages, ours)
+
+    def _favorite_identity(self, favorite: FavoriteMessage) -> Tuple[str, str]:
+        """Its chat as an agent conversation knows it: by its current topic
+        (#780), which may not be the one the favorite is in."""
+        if favorite.provider == "claude":
+            for own in self.store.all():
+                if own.topics and favorite.session_id in own.native_ids():
+                    return favorite.provider, own.cli_session_id
+        return favorite.provider, favorite.native_id
 
     def _find_favorite_rows(self) -> None:
         """Which of the open chat's messages are favorites, before its rows are
@@ -135,6 +145,9 @@ class FavoritesHost:
         message = self._selected_message()
         if message is None or self._open is None:
             self._feedback("No message selected.")
+            return
+        if message.kind == TOPIC:
+            self._feedback("This is where a topic starts, not a message, so it can't be a favorite.")
             return
         if message.kind in TAIL_KINDS or not any(m is message for m in self._chat_messages):
             self._feedback("This isn't one of the chat's messages yet, so it can't be a favorite.")
@@ -214,9 +227,10 @@ class FavoritesHost:
             (s for s in self._snapshot.sessions if favorites.is_in(favorite, s)), None)
         if info is not None:
             return info, favorite
-        conversation = self.agents.containing(favorite.provider, favorite.native_id)
+        identity = self._favorite_identity(favorite)
+        conversation = self.agents.containing(*identity)
         if conversation is not None:
-            index = conversation.member_index(favorite.provider, favorite.native_id)
+            index = conversation.member_index(*identity)
             info = self._current_info(conversation.key)
             if info is not None:
                 return info, _as_in_conversation(favorite, index)
@@ -241,12 +255,22 @@ class FavoritesHost:
                 return (f"{title} can't be opened: no {provider_name(favorite.provider)} chats "
                         "are listed just now. The message is kept here to read and copy.")
             return f"{title} is gone. The message is kept here to read and copy."
-        if (info.provider == "claude" and info.transcript_path() is None
+        if (info.provider == "claude" and not self._favorite_still_there(info, favorite)
                 and not (self._open is not None and self._open.key == info.key)):
             # Claude Code deletes old transcripts, and the row can outlive one.
             return (f"The messages of {info.title} are gone from this computer. This one is "
                     "kept here to read and copy.")
         return ""
+
+    def _favorite_still_there(self, info: SessionInfo, favorite: FavoriteMessage) -> bool:
+        """The chat ``info`` has messages to go to: those of the favorite's own
+        topic, in a chat with several (#780). Its current one may not have any
+        yet, and an earlier one can be read from its kept copy."""
+        if not info.topics:
+            return info.transcript_path() is not None
+        parts = [replace(part) for part in each_topic(info)]  # looking marks a kept one
+        return any(self.sessions.has_history(part) for part in
+                   [p for p in parts if p.cli_session_id == favorite.session_id] or parts)
 
     def _favorite_rows(self) -> List[FavoriteRow]:
         rows = []

@@ -12,6 +12,7 @@ from test_ui_express import (focus, open_express, replies, row_of,  # noqa: E402
                              turn_on)
 from test_ui_hidden import (_agent_conversation, env, fake_runner, frame,  # noqa: E402,F401
                             in_messages, row_name, select, settle)
+import test_ui_topics as topics  # noqa: E402
 from fake_env import add_desktop, add_transcript, pump  # noqa: E402
 from thechatplace.favorites import FavoriteChat, FavoritesStore  # noqa: E402
 from thechatplace.ui_text import key_name  # noqa: E402
@@ -41,6 +42,14 @@ def mark(frame, monkeypatch, row):
 def in_sessions(frame, monkeypatch):
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.session_list))
     monkeypatch.setattr(frame, "IsActive", lambda: True)
+
+
+REAL_FOCUS = wx.Window.FindFocus
+
+
+def let_go(monkeypatch):
+    """The focus is where it is again, after ``mark`` or ``in_sessions``."""
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(REAL_FOCUS))
 
 
 def favorites_dialog(frame, monkeypatch, act=lambda dialog: None):
@@ -591,3 +600,106 @@ def test_a_restored_backup_adds_its_favorites(frame, env, monkeypatch):
     assert outcome.favorites_added == 1
     assert frame.favorites.has_chat(frame._open)
     assert [f.text for f in FavoritesStore().messages()] == [CODE]
+
+
+# -- topics (#780) ---------------------------------------------------------------
+
+
+def test_a_favorite_in_an_earlier_topic(frame, env, monkeypatch):
+    """Marked, kept through a new topic, listed, gone to from another chat,
+    and still there once its topic is an earlier one."""
+    folder = topics.chat(frame, env)
+    mark(frame, monkeypatch, 1)
+    assert row_name(frame, 1) == "Favorite. Claude: First answer"
+    let_go(monkeypatch)
+    topics.second_topic(frame, env, folder)
+    # A row for each topic now, so it's one further down.
+    assert row_name(frame, 2) == "Favorite. Claude: First answer"
+    assert [i for i in range(6) if row_name(frame, i).startswith("Favorite")] == [2]
+    mark(frame, monkeypatch, 5)
+    assert row_name(frame, 5) == "Favorite. Claude: Second answer"
+    first, second = sorted(FavoritesStore().messages(), key=lambda m: m.text)
+    assert first.session_id == "own-t" and second.session_id == frame._open.cli_session_id
+    let_go(monkeypatch)
+    topics.open_other(frame, "Quiet one")
+    assert pump(lambda: frame._open.title == "Quiet one" and frame._chat_loaded)
+
+    def act(dialog):
+        dialog.list.SetSelection(1)
+        dialog.go()
+    seen = favorites_dialog(frame, monkeypatch, act)
+    assert [row.split(",")[0] for row in seen["rows"]] == ["Second answer. Support",
+                                                           "First answer. Support"]
+    assert pump(lambda: frame._open.title == "Support" and frame._chat_loaded)
+    assert frame.chat_list.GetSelection() == 2
+    assert env["feedback"][-1] == "Message 3 of 6."
+
+
+def test_the_row_a_topic_starts_with_is_no_favorite(frame, env, monkeypatch):
+    folder = topics.chat(frame, env)
+    topics.second_topic(frame, env, folder)
+    mark(frame, monkeypatch, 3)
+    assert env["feedback"][-1] == ("This is where a topic starts, not a message, so it can't be a "
+                                   "favorite.")
+    assert FavoritesStore().messages() == []
+
+
+def test_a_chat_stays_a_favorite_through_a_new_topic(frame, env, monkeypatch):
+    folder = topics.chat(frame, env)
+    in_sessions(frame, monkeypatch)
+    frame.on_favorite()
+    assert env["feedback"][-1] == "Support added to favorites."
+    let_go(monkeypatch)
+    topics.second_topic(frame, env, folder)
+    row = next(r.text for r in frame.session_rows.rows if r.text.startswith("Support"))
+    assert row.startswith("Support, favorite")
+
+
+def test_a_favorite_can_be_gone_to_while_the_new_topic_is_empty(frame, env, monkeypatch):
+    """The current topic has no transcript before its first message: the
+    chat's messages aren't gone for that."""
+    topics.chat(frame, env)
+    mark(frame, monkeypatch, 1)
+    let_go(monkeypatch)
+    topics.new_topic(frame)
+    topics.open_other(frame, "Quiet one")
+    assert pump(lambda: frame._open.title == "Quiet one" and frame._chat_loaded)
+    [favorite] = frame.favorites.messages()
+    assert frame._favorite_problem(favorite) == ""
+    favorites_dialog(frame, monkeypatch, go)
+    assert pump(lambda: frame._open.title == "Support" and frame._chat_loaded)
+    assert row_name(frame, frame.chat_list.GetSelection()) == "Favorite. Claude: First answer"
+
+
+def test_claude_choosing_another_id_keeps_the_topics_favorites(frame, env, monkeypatch):
+    folder = topics.chat(frame, env)
+    mark(frame, monkeypatch, 1)
+    let_go(monkeypatch)
+    current = topics.second_topic(frame, env, folder)
+    mark(frame, monkeypatch, 5)
+    frame.favorites.rename_id("own:own-t", "own:own-t", current, "other")
+    assert {m.text: m.session_id for m in FavoritesStore().messages()} == {
+        "First answer": "own-t", "Second answer": "other"}
+
+
+def test_exporting_a_topic_with_a_favorite_in_it(frame, env, monkeypatch):
+    folder = topics.chat(frame, env)
+    mark(frame, monkeypatch, 1)
+    let_go(monkeypatch)
+    topics.second_topic(frame, env, folder)
+    exported = []
+    monkeypatch.setattr(frame, "on_export", exported.append)
+    frame.chat_list.SetSelection(2)
+    frame.on_export_topic()
+    [(title, messages)] = exported
+    assert title == "Support, topic 1"
+    assert [m.text for m in messages[1:]] == ["First question", "First answer"]
+
+
+def test_a_renamed_chat_has_its_new_name_in_the_list_of_favorites(frame, env, monkeypatch):
+    load(frame, env)
+    mark(frame, monkeypatch, 1)
+    let_go(monkeypatch)
+    frame.rename_session(frame._open, "Commands")
+    seen = favorites_dialog(frame, monkeypatch)
+    assert "Commands, Claude" in seen["rows"][0]
