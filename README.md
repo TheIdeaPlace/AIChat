@@ -250,9 +250,9 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   goes while you're elsewhere, you hear the row you're on as you come back to Express, and until
   then commands say no session is selected. Enter on the Express row starts at the first chat.
 - **Columns.** View, Session List Columns (Alt+V, C) while Express is open chooses Express's own
-  columns, with the same dialog: Name, Provider, Status (needs you, working or idle), Newest line,
+  columns, with the same dialog: Name, Favorite, Provider, Status (needs you, working or idle), Newest line,
   Last activity, Last reply (the AI's latest, never your own message), Kind and Folder. Name,
-  Provider, Status, Newest line and Last activity are shown at first. In the session list, the
+  Favorite, Provider, Status, Newest line and Last activity are shown at first. In the session list, the
   same command opens the session list's own columns, with Express open or not (#820).
 - The Express row isn't a chat: Rename, Hide, groups, Delete and the rest say no session is
   selected on it.
@@ -474,7 +474,8 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   bringing an archived or hidden one back to the list; Ctrl+C copies the message as it was written;
   Copy Code Block copies one of its code blocks (asking which, when it has several); and Delete
   removes it. A copy of the message is kept when it's marked, so it's still there to read and copy
-  if its session is deleted or its transcript goes: going to it then says the session is gone, and
+  if its session is deleted: going to it then says the session is gone. When Claude Code has removed
+  the transcript, going to it opens The Chat Place's kept copy, if there is one, and
   the question before a session is deleted says how many favorite messages stay. They're kept in
   `favorites.json` in The Chat Place's own folder, on this computer only; Back Up Now includes
   them, and Restore from Backup brings them back. Nothing is written to a provider's files.

@@ -3681,7 +3681,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if self._land_on_load is not None:
             return self._land_on_load[1:]
         if self._select_on_load is not None and self._select_on_load.key == self._open.key:
-            return self._select_on_load.index, self._select_on_load.message_key, ""
+            found = self._select_on_load
+            return found.index, found.message_key, found.favorite.text if found.favorite else ""
         message = self._chat_shown.get(self.chat_rows.selected_key)
         if message is None:
             return None
@@ -9583,6 +9584,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 self._say_favorite_place(
                     f"{where}Your favorite message isn't in this chat any more. "
                     f"{FAVORITES_WHERE} still has it.")
+                return False
+            if match.favorite is not None:
+                self._say_favorite_place(
+                    f"{where}Your favorite message is hidden, as it's tool activity. "
+                    f"{key_name(your_key('Ctrl+T'))} shows it.")
                 return False
             self._feedback(f"{where}{count} message{('s' if count != 1 else '')}. The message found isn't in the list now; if it was a tool call, {key_name(your_key('Ctrl+T'))} shows them.")
             return False

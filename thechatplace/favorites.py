@@ -89,7 +89,7 @@ class FavoriteMessage:
     @property
     def origin(self) -> Tuple[str, str, str, int, str]:
         """The message it is, whatever the favorite's own id."""
-        return self.provider, self.native_id, self.message_key, self.part, self.text
+        return self.provider, self.session_id, self.message_key, self.part, self.text
 
     def code_blocks(self) -> List[CodeBlock]:
         return find_code_blocks(self.text)
@@ -410,8 +410,11 @@ def from_backup(store: FavoritesStore, sessions, added: Dict[str, str], failed: 
 
     def chat_with(message):
         # By its session first: each topic (#780) is restored as a chat of its
-        # own, and the key they share is the current one's.
-        return by_id.get((message.provider, message.session_id)) or chat_of(message)
+        # own, and the key they share is the current one's, which doesn't have
+        # what was said in another.
+        found = by_id.get((message.provider, message.session_id))
+        return found if found is not None or message.session_id != message.native_id \
+            else chat_of(message)
 
     chats = [FavoriteChat(added[chat.source_key], "imported") for chat in map(chat_of, store.chats())
              if chat is not None and chat.source_key in added]

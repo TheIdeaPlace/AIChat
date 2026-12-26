@@ -258,6 +258,9 @@ class FavoritesHost:
         if (info.provider == "claude" and not self._favorite_still_there(info, favorite)
                 and not (self._open is not None and self._open.key == info.key)):
             # Claude Code deletes old transcripts, and the row can outlive one.
+            if info.topics:
+                return ("The topic this message was in is gone from this computer. The message is "
+                        "kept here to read and copy.")
             return (f"The messages of {info.title} are gone from this computer. This one is "
                     "kept here to read and copy.")
         return ""

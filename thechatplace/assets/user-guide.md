@@ -1365,9 +1365,10 @@ it and when. The **Message** box below it (Alt+M) has the whole message, to read
 The same commands are on the list's menu.
 
 **If a chat goes, its favorite messages stay.** The Chat Place keeps a copy of a message when you
-make it a favorite. If you delete the chat, or Claude Code removes its old transcript, the message
-is still in the list to read and copy, and Enter says the chat is gone. The question before a chat
-is deleted says how many favorite messages stay. Removing one whose chat can't be opened asks
+make it a favorite. If you delete the chat, the message is still in the list to read and copy, and
+Enter says the chat is gone. When Claude Code removes an old chat's transcript, Enter still opens
+The Chat Place's kept copy of the chat (see "Chats Claude has deleted"), if there is one. The
+question before a chat is deleted says how many favorite messages stay. Removing one whose chat can't be opened asks
 first, since that copy may be the only one.
 
 Favorites are kept on this computer and aren't shared with your others. Back Up Now saves them, and

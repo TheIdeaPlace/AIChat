@@ -7,14 +7,14 @@ import pytest
 
 wx = pytest.importorskip("wx")
 
-from records import assistant_block, text_block, user_text  # noqa: E402
+from records import assistant_block, text_block, tool_use_block, user_text  # noqa: E402
 from test_ui_express import (focus, open_express, replies, row_of,  # noqa: E402,F401
                              turn_on)
 from test_ui_hidden import (_agent_conversation, env, fake_runner, frame,  # noqa: E402,F401
                             in_messages, row_name, select, settle)
 import test_ui_topics as topics  # noqa: E402
 from fake_env import add_desktop, add_transcript, pump  # noqa: E402
-from thechatplace.favorites import FavoriteChat, FavoritesStore  # noqa: E402
+from thechatplace.favorites import FavoriteChat, FavoritesStore, message_favorite  # noqa: E402
 from thechatplace.ui_text import key_name  # noqa: E402
 from thechatplace.transcript import ASSISTANT, ChatMessage  # noqa: E402
 
@@ -703,3 +703,29 @@ def test_a_renamed_chat_has_its_new_name_in_the_list_of_favorites(frame, env, mo
     frame.rename_session(frame._open, "Commands")
     seen = favorites_dialog(frame, monkeypatch)
     assert "Commands, Claude" in seen["rows"][0]
+
+
+def test_a_favorite_whose_topic_is_gone_says_which(frame, env, monkeypatch):
+    folder = topics.chat(frame, env)
+    mark(frame, monkeypatch, 1)
+    let_go(monkeypatch)
+    topics.second_topic(frame, env, folder)
+    topics.open_other(frame, "Quiet one")
+    assert pump(lambda: frame._open.title == "Quiet one" and frame._chat_loaded)
+    [favorite] = frame.favorites.messages()
+    monkeypatch.setattr(frame.sessions, "has_history", lambda part: part.cli_session_id != "own-t")
+    assert frame._favorite_problem(favorite).startswith("The topic this message was in is gone")
+
+
+def test_a_favorite_hidden_with_tool_activity_says_what_shows_it(frame, env, monkeypatch):
+    add_transcript(env, "C:\\G\\Repo", "cli-a", [
+        user_text("Look"), assistant_block(tool_use_block("Bash", {"command": "ls"}, "t1"), "m1"),
+        user_text("Thanks")])
+    select(frame, "Quiet one")
+    frame.on_open_session()
+    assert pump(lambda: frame._chat_loaded and frame.chat_list.GetCount() == 2)
+    tool = next(m for m in frame._chat_messages if m.is_activity)
+    frame.favorites.add(message_favorite(frame._open, frame._chat_messages, tool))
+    favorites_dialog(frame, monkeypatch, go)
+    assert env["feedback"][-1] == ("Your favorite message is hidden, as it's tool activity. "
+                                   f"{key_name('Ctrl+T')} shows it.")

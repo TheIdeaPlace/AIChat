@@ -300,6 +300,24 @@ def test_each_topics_favorites_are_restored_with_it(tmp_path, store):
     assert [c.chat_key for c in store.chats()] == ["imported:2"]
 
 
+def test_a_favorite_whose_topic_isnt_in_the_backup_comes_back_on_its_own(tmp_path, store):
+    theirs = FavoritesStore(tmp_path / "theirs.json")
+    one = message("one", "1", topic="a")
+    theirs.add(message_favorite(with_topics("a", "b"), [one], one))
+    for added in ({"own:a": "imported:2"}, {}):  # the current topic, restored or not
+        [(was, now)] = from_backup(theirs, [backed_up("own:a", "b")], added, [], {})[1]
+        assert now == was
+
+
+def test_one_marked_again_after_a_new_topic_isnt_restored_twice(tmp_path, store):
+    theirs = FavoritesStore(tmp_path / "theirs.json")
+    one = message("one", "1")
+    theirs.add(message_favorite(chat(), [one], one))
+    now = replace(one, topic="a")
+    store.add(message_favorite(with_topics("a", "b"), [now], now))
+    assert store.restore(*from_backup(theirs, [], {}, [], {})) == 0
+
+
 # -- its line in the list ----------------------------------------------------
 
 
