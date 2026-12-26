@@ -123,8 +123,8 @@ This guide uses Windows key names. On a Mac, use Command (Cmd) for Ctrl, Option 
 | Ctrl+Shift+S | Find in All Sessions: search the messages of every session in the list; Enter on a result loads that session on that message. Pressed again while it searches, it stops |
 | Ctrl+B | Favorite Messages: every message you've made a favorite, from every chat; Enter goes to it in its chat, Ctrl+C copies it, Delete takes it out |
 | Ctrl+N | New Session: start a chat here, from anywhere in the window |
-| Ctrl+Shift+M | New Topic, in a Claude chat started here: its earlier messages stay in the list for you but aren't sent to Claude any more |
-| F8, Shift+F8 | Next or previous topic in the loaded chat. Chat, Topics (Alt+C, O) also has Go to Topic, Rename Topic and Export Topic |
+| Ctrl+Shift+M | New Topic, in a Claude chat started here: name it, then send its first message, which starts it. Earlier messages stay in the list for you but aren't sent to Claude any more |
+| F8, Shift+F8 | Next or previous topic in the loaded chat. On a topic's title, Tab goes to the reply box for that topic, and Shift+Delete deletes the topic. Chat, Topics (Alt+C, O) also has Go to Topic, Reply in This Topic, Rename Topic, Export Topic and Delete Topic |
 | Ctrl+Shift+4 | Usage and Spending (Cmd+Option+4 on a Mac): every provider's plan limits and API spending in one list, whichever chat is loaded, each with how old it is; Ctrl+C copies a line |
 | Ctrl+Shift+A | Answer: approve or deny a tool, answer the provider's questions, or approve its plan (the loaded session first, then another chat waiting for an answer). Escape in the dialog answers later. In your own answer, a plan's note, or a reason for Deny, Enter starts a new line and Ctrl+Enter sends |
 | Ctrl+Shift+Y | Ask Aside (Claude and Codex chats): a quick question about the selected (or loaded) chat, answered without the question or answer being added to it; Ctrl+Enter asks, and the answer is read and goes in the Answer box |

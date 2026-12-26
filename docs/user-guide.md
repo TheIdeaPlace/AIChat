@@ -1219,7 +1219,7 @@ To mute every sound for a while, use **Mute All Sounds** (Ctrl+Shift+X), below.
 
 ### What you'll hear
 
-Every event has a sound of its own, and events that belong together sound alike: work going on is a soft tick, your messages leap up an octave (and drop one when you take one back), answers rise, something wrong falls or wavers, and a chat needing you repeats one note fast and then leaps up.
+Every event has a sound of its own, and events that belong together sound alike: work going on is a soft tick, your messages leap up an octave (and drop one when you take one back), answers rise, something wrong falls or wavers, and a chat needing you repeats one note fast and then leaps up. Arrowing through a chat's topics, you hear one short, soft sound at most for a key.
 
 | Event | Sound |
 | --- | --- |
@@ -1248,6 +1248,9 @@ Every event has a sound of its own, and events that belong together sound alike:
 | Message from another session | Knock: two knocks, then a lower note answering, when another Claude Code session sends a message into this chat (shown as "From another session") |
 | Prompt suggested | Taps: two light high taps, when Claude's suggested next prompt is put in your message box (see "Suggested messages") |
 | Reached the end of a list | Edge: one soft, short note, when Up or Home on the first row of the session list or the messages list, or Down or End on the last, has nowhere to go. The same sound as QuickMail's |
+| Moved into another topic | Open: one low note opening into a bright chord, when you arrow onto the title of a different topic from the one you were in (see "Topics: many questions in one chat") |
+| Top of a topic | Ceiling: the end of a list's note, then up, resting high, when you arrow up onto the title of the topic you're in |
+| Bottom of a topic | Floor: the end of a list's note, then down, resting low, when you arrow onto a topic's last message |
 
 When a lot happens at once, some sounds are left out so it never turns into noise. A tick is skipped if another sound is playing, and there's at most one every fifth of a second. The same sound doesn't repeat within a second. **Needs you** and **Turn failed** go first.
 
@@ -2628,39 +2631,62 @@ need it:
 
 ### Topics: many questions in one chat
 
-A chat can hold several **topics**. You see all of them, one after another, but only the current
-one is sent to Claude. Use it for a chat you keep coming back to with separate questions, such as
+A chat can hold several **topics**. You see all of them, one after another, but only the one you're
+writing in is sent to Claude. Use it for a chat you keep coming back to with separate questions, such as
 one for support mail: the chat keeps its folder, its settings and its history, and an earlier
 question doesn't fill the context or get into the next answer.
 
 Topics work in Claude chats started in The Chat Place, on your subscription or on API credits.
 Codex and Copilot chats don't have them yet.
 
-- **Chat, Topics, New Topic** (Ctrl+Shift+M) starts one. You hear "New topic. Earlier messages stay
-  here for you and aren't sent to Claude." and the focus goes to the reply box. Anything you had
-  typed or attached is still there. The model, effort, permission mode, Chat Options and what you
-  allowed with Allow for This Chat stay as they were.
+- **Chat, Topics, New Topic** (Ctrl+Shift+M) asks for the topic's name, with "Topic 2" (or the next
+  number) offered: type over it, or press Enter to have the topic named from your first message.
+  Escape changes nothing. Then you're in the reply box, which is called "Your message to new topic
+  2: Billing", and your next message starts the topic. Until you send it, the topic isn't in the
+  chat. Anything you had typed or attached is still there. The model, effort, permission mode, Chat
+  Options and what you allowed with Allow for This Chat stay as they were.
+- Changed your mind? Press Escape in the empty reply box, and you hear "Topic 2 wasn't started." If
+  you've written something, it's kept, still for that topic, for when you come back to the chat.
 - It isn't available while Claude is working in the chat, before the current topic has a message,
   or while the chat is in an agent conversation. A chat that's only staying online for Remote
-  Control goes offline until you send the new topic's first message.
+  Control goes offline when you send to another topic.
 - It also works in a chat that has become read-only because Claude Code cleaned up its original.
   The new topic starts from nothing, so the chat can go on.
-- Each topic starts with a row of its own in the messages, such as "Topic 3: New mail sound.
-  Started November 27." It's named from your first message in it. **Rename Topic** gives the one
-  you're in another name.
+- Each topic starts with a row of its own in the messages, its title, such as "Topic 3: New mail
+  sound. Started November 27." **Rename Topic** gives the one you're in another name. A topic keeps
+  its number, whatever happens to the others.
+- **To send to an earlier topic**, go to its title and press Tab, as you'd go from a chat in the
+  session list to its reply box. The reply box says which topic it's for: "Your message to topic 1:
+  Where is the log?" Going to the reply box any other way from a title does the same (Ctrl+3, F6,
+  Alt+Y, a click), and **Reply in This Topic**, in the Topics menu, works from any message in the
+  topic. Claude gets that topic's messages and yours, and none of the other topics'.
+- Once you send, that topic moves to the end of the messages, with its number, as a chat moves in
+  the session list when something happens in it. So the newest message is always the last one.
+- From a message, Tab goes to the reply box and changes nothing about where your message goes: the
+  current topic, the last one in the list, or the one you chose until you send, choose another or
+  leave the chat. The messages' description says which, such as "topic 3" or "your message goes to
+  topic 1".
+- Claude Code deletes old transcripts after a while. When it no longer has a topic, you can still
+  read it here, but nothing more can be sent to it, and you hear so when you press Tab on its title.
+  In a new topic, Claude can look it up if you ask.
 - **Next Topic** (F8) and **Previous Topic** (Shift+F8) move by topic. From a message, Shift+F8 goes
   to the start of its topic first, then to the topic before. **Go to Topic** lists them,
-  on the one you're in, and Enter goes to the one you choose.
-- A message always goes to the current topic, wherever you are in the messages. The messages'
-  description says which that is, such as "topic 3". You can't add to an earlier topic, but
-  Branch from Here on one of its messages makes a new chat that carries on from there, for as long
-  as Claude Code still has that topic.
+  on the one you're in, and Enter goes to the title of the one you choose.
+- With sounds on, arrowing through the messages plays a sound as you move into another topic, reach
+  the top of the one you're in, or land on its last message.
+- **Delete Topic** (Shift+Delete on its title, or in the Topics menu) deletes the one you're in, for
+  good, after a question that names it. The other topics and the chat stay, with what the chat has
+  spent, and favorites from it stay in Favorite Messages. If it was the current one, your next
+  message goes to the last topic that's left. A chat's only topic can't be deleted: delete the chat.
 - Claude can look back when you ask it to, for example "like the reply we wrote last week". It
-  searches the chat's earlier topics with The Chat Place's session tools.
+  searches the chat's other topics with The Chat Place's session tools.
+- **Usage and Context** (Ctrl+Shift+U) names the topic it's about: the one you're in, from the
+  messages, or the one your message goes to. Each topic has a context of its own. A new one doesn't
+  start at nothing, as Claude Code sends its own instructions and tools with every chat.
 - **Find** (Ctrl+F), Find in All Sessions, Export Session and Properties cover every topic.
-  **Export Topic** saves only the one you're in. Usage and Context, the task list, subagents,
-  putting files back, Continue on API Credits and Continue on Subscription are for the current topic
-  only. What a chat on API credits has spent covers every topic.
+  **Export Topic** saves only the one you're in. The task list, subagents, putting files back,
+  Continue on API Credits and Continue on Subscription are for the current topic only. What a chat
+  on API credits has spent covers every topic.
 - A message in any topic can be a favorite (Ctrl+D). It stays one when you start a new topic, and
   Enter in Favorite Messages goes to it in the topic it's in. The row a topic starts with isn't a
   message, so it can't be a favorite.

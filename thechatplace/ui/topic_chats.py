@@ -633,7 +633,8 @@ class TopicChats:
             return aim.number, aim.title, None, None
         topic = next(t for t in every if t.native_id == native)
         read = transcript if transcript is not None else self._transcript_of(info)
-        messages = [m for m in read.messages if m.topic == native] if read is not None else []
+        # With only one topic so far, its messages name none.
+        messages = [m for m in read.messages if m.topic in (native, "")] if read is not None else []
         if native != own.cli_session_id or read is None:
             # The chat's transcript has the current topic's figures.
             part = getattr(self._reader, "part", None) if is_open else None
