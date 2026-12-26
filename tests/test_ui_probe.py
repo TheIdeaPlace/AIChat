@@ -28,7 +28,8 @@ def test_every_dialog_is_photographed_or_says_why_not():
     classes = {cls.__name__ for module in (api_keys_dialog, dialogs, filter_dialog, keys_dialog,
                                    sound_gallery_dialog,
                                    sounds_dialog, subagent_chat, usage_spending_dialog)
-               for _name, cls in inspect.getmembers(module, inspect.isclass)
+               for _name, found in inspect.getmembers(module, inspect.isclass)
+               for cls in [getattr(found, "real", found)]  # not the tests' YesNoDialog
                if issubclass(cls, wx.Dialog) and cls.__module__ == module.__name__}
     covered = set(ui_probe.DIALOG_CLASSES.values()) | set(ui_probe.NOT_PHOTOGRAPHED)
     assert classes - covered == set(), "add a surface to tools/ui_probe.py for these dialogs"
