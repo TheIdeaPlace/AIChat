@@ -15,6 +15,7 @@ from test_ui_hidden import (_agent_conversation, env, fake_runner, frame,  # noq
 import test_ui_topics as topics  # noqa: E402
 from fake_env import add_desktop, add_transcript, pump  # noqa: E402
 from thechatplace.favorites import FavoriteChat, FavoritesStore, message_favorite  # noqa: E402
+from thechatplace.ui.favorites_host import TOPIC_GONE  # noqa: E402
 from thechatplace.ui_text import key_name  # noqa: E402
 from thechatplace.transcript import ASSISTANT, ChatMessage  # noqa: E402
 
@@ -713,8 +714,22 @@ def test_a_favorite_whose_topic_is_gone_says_which(frame, env, monkeypatch):
     topics.open_other(frame, "Quiet one")
     assert pump(lambda: frame._open.title == "Quiet one" and frame._chat_loaded)
     [favorite] = frame.favorites.messages()
-    monkeypatch.setattr(frame.sessions, "has_history", lambda part: part.cli_session_id != "own-t")
-    assert frame._favorite_problem(favorite).startswith("The topic this message was in is gone")
+    with monkeypatch.context() as patch:
+        patch.setattr(frame.sessions, "has_history", lambda part: part.cli_session_id != "own-t")
+        assert frame._favorite_problem(favorite) == TOPIC_GONE
+    assert frame._favorite_problem(favorite) == ""
+
+
+def test_a_favorite_whose_topic_the_chat_no_longer_has(frame, env, monkeypatch):
+    """With the chat open too: Remove then asks first, as for any that's the only copy."""
+    folder = topics.chat(frame, env)
+    mark(frame, monkeypatch, 1)
+    let_go(monkeypatch)
+    topics.second_topic(frame, env, folder)
+    [favorite] = frame.favorites.messages()
+    assert frame._favorite_problem(favorite) == ""
+    gone = dataclasses.replace(favorite, topic="another")
+    assert frame._favorite_problem(gone) == TOPIC_GONE
 
 
 def test_a_favorite_hidden_with_tool_activity_says_what_shows_it(frame, env, monkeypatch):
