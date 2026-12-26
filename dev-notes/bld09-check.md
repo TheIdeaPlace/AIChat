@@ -3,10 +3,10 @@
 What changed since bld08. The check changes no code, and merges, releases and posts nothing.
 
 The build is unsigned: `thechatplace-windows-0.6.9-bld09-unsigned` on
-https://github.com/TheIdeaPlace/AIChat/actions/runs/51909565575
-Help, About should say 0.6.9, build bld09, commit 645c6294 on build/069-bld09.
+https://github.com/TheIdeaPlace/AIChat/actions/runs/51911282890
+Help, About should say 0.6.9, build bld09, commit 51db7fc7 on build/069-bld09.
 
-It is bld08 with: the gallery and Express fixes (#1005), and the names and renaming fixes (#1003 at af45ca17).
+It is bld08 with: the gallery and Express fixes (#1005), and the names and renaming fixes (#1003 at 5d389415).
 
 ## Its check, real keys, JAWS and NVDA, raw speech kept
 Five tries each unless it says otherwise.
