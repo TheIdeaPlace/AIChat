@@ -857,6 +857,12 @@ A small dialog, 506 by 197 in the picture, titled "Reply to Fix the flaky upload
 
 **What looks off:** Nothing.
 
+## yes-no: A Yes or No question, Delete Session Permanently (#774)
+
+A small dialog, 466 by 122 in the picture, titled "Delete Session Permanently". Two lines ask 'Delete "Visual probe" permanently? Its conversation (Claude Code's transcript) is deleted from this computer and can't be brought back.' "Yes" and "No" are at the bottom right. No has the focus and is the default, outlined in blue. All the text shows whole, black on light gray. Every Yes or No question in the app is this dialog with other words. Seen in light at 100% on a GitHub Windows machine at commit 59e97a77; not yet in High Contrast.
+
+**What looks off:** Nothing.
+
 ## express-reply: Express, R: the reply box for one chat (#737)
 
 A 546 by 313 dialog titled "Reply to Visual probe (Claude)". The same words label a multi-line text box, with its caret at the start and a scroll bar, filling most of the dialog. Under the box, on a line of its own at the left, "Ctrl+Enter sends. Enter starts a new line." in the standard label font (#834; the box is 24 pixels shorter to make room). Send (default, S underlined) and Cancel are at the bottom right. Seen in light-100 and hc-aquatic-100 at commit 3483f7ee; in High Contrast Aquatic the box and buttons are white-outlined on near-black. Measured contrast of the line under the box: #000000 on #F0F0F0 18.4:1 in light, #FFFFFF on #202020 16.3:1 in High Contrast Aquatic.

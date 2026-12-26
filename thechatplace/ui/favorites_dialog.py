@@ -76,7 +76,8 @@ class FavoriteMessagesDialog(wx.Dialog):
         self.message = _read_only_text(self, "", "Message", min_height=150)
         sizer.Add(self.message, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
         # Wraps rather than running past the edge at a large text size.
-        buttons = wx.WrapSizer(wx.HORIZONTAL)
+        # Close keeps its own width: the sizer's default stretches the last one.
+        buttons = wx.WrapSizer(wx.HORIZONTAL, wx.REMOVE_LEADING_SPACES)
         self.go_btn = wx.Button(self, label="&Go to Message")
         self.go_btn.SetDefault()
         self.copy_btn = wx.Button(self, label="&Copy Message")
