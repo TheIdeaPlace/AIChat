@@ -9,22 +9,28 @@ chat that's gone too.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Callable, List, Optional, Sequence
+from typing import Callable, Hashable, List, Optional, Sequence
 
 import wx
 
 from .. import announce
 from ..favorites import FavoriteMessage
-from ..list_model import ListState, Row
+from ..list_model import Landing, ListState, Row
 from ..ui_text import key_name, your_key
 from .a11y import set_voiceover_menu
-from .dialogs import _end_modal, _read_only_text, press_focused_button_on_a_mac
+from .dialogs import (_end_modal_on_top, _read_only_text, press_focused_button_on_a_mac,
+                      running_loop)
 from .list_control import AccessibleList
 from .sizes import dialog_size
 
 
+#: The key of the list's one row when there are no favorites.
+NONE_ROW: Hashable = ("no favorites",)
+
+
 def empty_text() -> str:
-    """What the list reads with none in it. (Your own key for Favorite, or
+    """The list's one row with none in it: a row, as JAWS says only "0 items"
+    of an empty list and not its text. (Your own key for Favorite, or
     where it is in the menus if you took its key away.)"""
     return ("No favorite messages yet. On a message in a chat, "
             f"{key_name(your_key('Ctrl+D'))} adds it.")
@@ -39,26 +45,28 @@ class FavoriteRow:
 
 class FavoriteMessagesDialog(wx.Dialog):
     """``problem(favorite)``: why its chat can't be gone to, or "".
-    ``copy(text)``: whether it was copied. ``remove(favorite)``: whether it's
+    ``go(favorite, done)``: opens its chat on it, behind the dialog, and calls
+    ``done`` once its messages are there. ``copy(text)``: whether it was copied. ``remove(favorite)``: whether it's
     a favorite no longer. ``choose(title, prompt, choices)``: which one, or
     None. ``say(text)`` speaks. After Go to Message, ``chosen`` is the
-    favorite to go to."""
+    favorite gone to."""
 
     def __init__(self, parent, rows: Sequence[FavoriteRow], *,
-                 problem: Callable[[FavoriteMessage], str], copy: Callable[[str], bool],
+                 problem: Callable[[FavoriteMessage], str],
+                 go: Callable[[FavoriteMessage, Callable[[], None]], None], copy: Callable[[str], bool],
                  remove: Callable[[FavoriteMessage], bool],
                  choose: Callable[[str, str, List[str]], Optional[int]],
                  say: Callable[[str], None]):
         super().__init__(parent, title="Favorite Messages", size=dialog_size(parent, 820, 560),
                          style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
         self._rows = {r.favorite.id: r for r in rows}
-        self._problem, self._copy, self._remove = problem, copy, remove
+        self._problem, self._go, self._copy, self._remove = problem, go, copy, remove
         self._choose, self._say = choose, say
         self.chosen: Optional[FavoriteMessage] = None
         sizer = wx.BoxSizer(wx.VERTICAL)
         sizer.Add(wx.StaticText(self, label="&Favorite messages:"), 0, wx.LEFT | wx.TOP, 8)
         self.favorites = AccessibleList(
-            self, ListState("Favorite messages", description=self._count(), empty_text=empty_text()),
+            self, ListState("Favorite messages", description=self._count()),
             on_activate=lambda key: self.go(),
             on_move=lambda key: self._show())
         #: The list box itself.
@@ -94,13 +102,14 @@ class FavoriteMessagesDialog(wx.Dialog):
     # -- what it shows -------------------------------------------------------
 
     def _count(self) -> str:
-        """The list's description. "" with none: its empty text says so."""
+        """The list's description. "" with none: its one row says so."""
         if not self._rows:
             return ""
         return f"{announce.counted(len(self._rows), 'message')}, the last one marked first"
 
     def _write(self):
-        self.favorites.update([Row(key, r.text) for key, r in self._rows.items()])
+        self.favorites.update([Row(key, r.text) for key, r in self._rows.items()]
+                              or [Row(NONE_ROW, empty_text())])
 
     def _row(self) -> Optional[FavoriteRow]:
         return self._rows.get(self.favorites.focused_key)
@@ -117,7 +126,12 @@ class FavoriteMessagesDialog(wx.Dialog):
     # -- what can be done ----------------------------------------------------
 
     def go(self):
-        """Close, and go to it in its chat; or say why not, and stay."""
+        """Go to it in its chat, or say why not, and stay. The dialog closes
+        once the chat is there behind it: closed first, the focus went back
+        to the chat you came from, and JAWS read that one's message (#312).
+        Escape closes it sooner, into the chat as it loads."""
+        if self.chosen is not None:
+            return  # on its way
         row = self._row()
         if row is None:
             self._say("No favorite message selected.")
@@ -127,7 +141,8 @@ class FavoriteMessagesDialog(wx.Dialog):
             self._say(problem)
             return
         self.chosen = row.favorite
-        _end_modal(self, wx.ID_OK)
+        loop = running_loop()
+        self._go(row.favorite, lambda: _end_modal_on_top(self, wx.ID_OK, loop))
 
     def copy(self):
         row = self._row()
@@ -171,13 +186,14 @@ class FavoriteMessagesDialog(wx.Dialog):
         # From the button, the focus goes to the list: the row in its place is
         # read, and with the last one gone the button is about to be
         # unavailable.
-        in_list = self.favorites.has_focus()
-        self.favorites.remove(row.favorite.id, focus=True)
+        left = len(self._rows)
+        if left:
+            self.favorites.remove(row.favorite.id, focus=True)
+        else:
+            self.favorites.update([Row(NONE_ROW, empty_text())], Landing.on(NONE_ROW))
+            self.favorites.focus()
         self.favorites.set_description(self._count())
         self._show()
-        if in_list:
-            self.favorites.report_empty()
-        left = len(self._rows)
         self._say(f"Removed from favorites. {left} left." if left else
                   "Removed from favorites. None left.")
 

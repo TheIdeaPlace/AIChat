@@ -5,16 +5,17 @@ in its chat. What's kept is ``thechatplace.favorites``'.
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import Dict, Hashable, List, Optional, Set, Tuple
+from typing import Callable, Dict, Hashable, List, Optional, Set, Tuple
 
 import wx
 
 from .. import favorites
 from ..agents import AGENTS, provider_name
 from ..favorites import FavoriteMessage, FavoritesStore
+from ..express import EXPRESS_KEY
 from ..providers.imported import IMPORTED
 from ..search import Match
-from ..sessions import SessionInfo
+from ..sessions import SessionInfo, end_sentence
 from ..transcript import TAIL_KINDS, ChatMessage
 from .favorites_dialog import FavoriteMessagesDialog, FavoriteRow
 
@@ -41,6 +42,11 @@ class FavoritesHost:
     _favorite_said: Optional[Tuple[Hashable, str]] = None
     #: The chat being marked, while its rows are written: the same.
     _favorite_quiet: Optional[str] = None
+    #: Favorite Messages is open, and what to say once it has closed.
+    _favorites_up = False
+    _favorite_place = ""
+    #: Called once the chat being opened has its messages in the list.
+    _when_arrived: Optional[Callable[[], None]] = None
 
     # -- what rows say --------------------------------------------------------
 
@@ -154,6 +160,7 @@ class FavoritesHost:
             self._feedback("No session selected.")
             return
         on = not self.favorites.has_chat(info)
+        listed = any(key != EXPRESS_KEY for key in self._list_keys)
         self.favorites.set_chat(info, on)
         self._favorite_quiet = info.key
         try:
@@ -162,8 +169,11 @@ class FavoritesHost:
             self._favorite_quiet = None
         if not on:
             self._announce_if_list_emptied()  # listing only favorites, and that was the last
-        self._feedback(f"{info.title} added to favorites." if on
-                       else f"{info.title} removed from favorites.")
+        text = f"{info.title} {'added to' if on else 'removed from'} favorites."
+        if listed and self._list_keys == [EXPRESS_KEY]:
+            # Express's row is left, and says nothing of why it's alone.
+            text += " " + end_sentence(self.session_rows.state.empty_text)
+        self._feedback(text)
 
     # -- a chat that goes, or changes its key ---------------------------------
 
@@ -256,19 +266,51 @@ class FavoritesHost:
         returning_to = wx.Window.FindFocus()
         # Said from the dialog, which VoiceOver needs while it's in front.
         dialog = FavoriteMessagesDialog(
-            self, self._favorite_rows(), problem=self._favorite_problem, copy=self._copy_text,
-            remove=self._remove_favorite, choose=self._choose,
+            self, self._favorite_rows(), problem=self._favorite_problem, go=self._go_from_favorites,
+            copy=self._copy_text, remove=self._remove_favorite, choose=self._choose,
             say=lambda text: self._feedback(text, window=dialog))
+        self._favorites_up, self._favorite_place = True, ""
         try:
             dialog.ShowModal()
             chosen = dialog.chosen
         finally:
+            self._favorites_up, self._when_arrived = False, None
             dialog.Destroy()
         if chosen is None:
             if returning_to and wx.Window.FindFocus() is not returning_to:
                 returning_to.SetFocus()
             return
-        self._go_to_favorite(chosen)
+        if self._messages_on_return and self._here():
+            # Windows has done this as the window became active again.
+            self._messages_on_return = False
+            self._to_messages()
+        place, self._favorite_place = self._favorite_place, ""
+        if place:
+            self._feedback(place)
+
+    def _go_from_favorites(self, favorite: FavoriteMessage, done: Callable[[], None]) -> None:
+        """Enter in Favorite Messages: its chat opens on it behind the dialog,
+        and ``done`` closes it. The focus then goes to the messages, whatever
+        had it before, and never by way of the chat you came from."""
+        self._messages_on_return = True
+        self._when_arrived = done
+        self._go_to_favorite(favorite)
+        if not self._chat_arrival.loading:
+            self._chat_has_arrived()  # it was open already, or can't be
+
+    def _chat_has_arrived(self) -> None:
+        """The chat being opened has its messages in the list."""
+        done, self._when_arrived = self._when_arrived, None
+        if done is not None:
+            wx.CallAfter(done)  # after what follows the rows: where you are in it
+
+    def _say_favorite_place(self, text: str) -> None:
+        """Where the message gone to is. The message itself is read as the
+        focus lands on it, so it isn't said as well (#312)."""
+        if self._favorites_up:
+            self._favorite_place = text  # said once the dialog has closed, and it's been read
+        else:
+            self._feedback(text)
 
     def _go_to_favorite(self, favorite: FavoriteMessage) -> None:
         """Its chat, on the message, as from Find in All Sessions. An archived

@@ -1054,6 +1054,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         #: The reply box you left the window from is another chat's now
         #: (_leave_reply_box).
         self._leave_on_return = False
+        #: Favorite Messages has taken you to a message, and is closing (#312).
+        self._messages_on_return = False
         self.Bind(wx.EVT_CHILD_FOCUS, self._on_child_focus)
         # The end-of-list sound plays once per press, not on a held key's
         # repeats (#714): letting go of a key lets it play again.
@@ -2385,7 +2387,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         return True
 
     def _to_messages(self):
-        self._leave_on_return = False
+        self._leave_on_return = self._messages_on_return = False
         self.chat_rows.focus()
         self._last_focus = self.chat_list
 
@@ -2411,10 +2413,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
 
     def _back_to_messages(self) -> bool:
         """The window is active again: if what the focus would go back to has
-        gone, or is another chat's reply box now, to the messages instead.
+        gone, or is another chat's reply box now, or Favorite Messages has just
+        taken you to a message (#312), to the messages instead.
         True if it went."""
-        held = self._leave_on_return and self._focus_in(self.own_reply)
-        self._leave_on_return = False
+        held = self._messages_on_return or (
+            self._leave_on_return and self._focus_in(self.own_reply))
+        self._leave_on_return = self._messages_on_return = False
         if not self._chat_arrival.loading:
             held = held or any(self._focus_in(panel) for panel in self._hide_on_arrival)
         if held:
@@ -2450,6 +2454,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if held and not waits:
             self._to_messages()  # it's going, whatever you pressed there
         self._hide_left_panels()
+        self._chat_has_arrived()  # Favorite Messages waits for it (#312)
 
     @staticmethod
     def _read_only_note(info: SessionInfo) -> str:
@@ -2477,7 +2482,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if self._chat_arrival.end():
             self._reader_busy = False
         self._hide_on_arrival.clear()  # hidden, or shown, by what comes next
-        self._leave_on_return = False
+        self._leave_on_return = self._messages_on_return = False
         self._drop_waiting_relay()
         self._open = None
         self._sync_activity_controls(False)
@@ -9395,17 +9400,25 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if row is None or row >= len(self._chat_row_keys):
             count = sum(1 for m in visible if m.kind not in TAIL_KINDS)
             if match.favorite is not None and index < 0:
-                self._feedback(f"{where}Your favorite message isn't in this chat any more. "
-                               f"{FAVORITES_WHERE} still has it.")
+                self._say_favorite_place(
+                    f"{where}Your favorite message isn't in this chat any more. "
+                    f"{FAVORITES_WHERE} still has it.")
                 return False
             self._feedback(f"{where}{count} message{('s' if count != 1 else '')}. The message found isn't in the list now; if it was a tool call, {key_name(your_key('Ctrl+T'))} shows them.")
             return False
         key = self._chat_row_keys[row]
-        if not loaded:
+        if not loaded and match.favorite is None:
             self.chat_rows.focus_on(key)
         elif self.chat_rows.selected_key != key:
             # Just loaded, the focus has come if it was to (_chat_arrived).
+            # (Favorite Messages, open over the window, brings it as it closes.)
             self.chat_rows.update(self.chat_rows.rows, Landing.on(key))
+        if match.favorite is not None:
+            # Only where it is: the focus reads the message, and its chat's
+            # name is the window's and the list's (#312).
+            self._say_favorite_place((own_chat + " " if loaded and own_chat else "")
+                                     + f"Message {row + 1} of {len(self._chat_row_keys)}.")
+            return True
         self._feedback(f"{where}Message {row + 1} of {len(self._chat_row_keys)}: "
                        f"{self._message_rows.short_line(visible[row])}")
         return True

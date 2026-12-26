@@ -52,14 +52,11 @@ def favorites_dialog(frame, monkeypatch, act=lambda dialog: None):
     def show(self):
         seen["rows"] = list(self.list.GetStrings())
         seen["about"] = self.favorites.state.description
-        seen["empty"] = self.favorites.state.empty_text
         seen["message"] = self.message.GetValue()
         act(self)
         seen["after"] = list(self.list.GetStrings())
         return wx.ID_OK if self.chosen else wx.ID_CANCEL
     monkeypatch.setattr(module.FavoriteMessagesDialog, "ShowModal", show)
-    # Closing one that was never shown modally.
-    monkeypatch.setattr(module, "_end_modal", lambda dialog, code: None)
     frame.on_favorite_messages()
     return seen
 
@@ -198,7 +195,7 @@ def test_deleting_a_conversation_leaves_its_favorite_with_the_chat(frame, env, m
     assert "Builder" in seen["rows"][0] and "chat gone" not in seen["rows"][0]
     assert pump(lambda: frame._open is not None and frame._chat_loaded)
     assert frame._open.title == "Builder"
-    assert "Favorite. Claude: Built it." in env["feedback"][-1]
+    assert row_name(frame, frame.chat_list.GetSelection()) == "Favorite. Claude: Built it."
 
 
 @pytest.mark.parametrize("key", [wx.WXK_DELETE, wx.WXK_NUMPAD_DELETE, wx.WXK_BACK])
@@ -257,7 +254,7 @@ def test_the_filter_shows_only_favorites_and_says_when_the_last_goes(frame, env,
                         lambda: sf.DEFAULT.with_cleared(sf.FAVORITE, {"no"}))
     frame._refresh_list_in_place()
     assert [s.split(",")[0] for s in frame.session_list.GetStrings()] == ["Quiet one"]
-    emptied = []
+    emptied = []  # (Express is off)
     report = frame.session_rows.report_empty
     monkeypatch.setattr(frame.session_rows, "report_empty",
                         lambda: emptied.append(list(frame._list_keys)) or report())
@@ -266,17 +263,46 @@ def test_the_filter_shows_only_favorites_and_says_when_the_last_goes(frame, env,
     assert env["feedback"][-1] == "Quiet one removed from favorites."
 
 
+def test_with_express_on_the_last_favorite_taken_off_says_why_none_are_listed(
+        frame, env, monkeypatch):
+    """Express's row is left, and "Express, no chats" was all that was said."""
+    from thechatplace import session_filter as sf
+    turn_on(frame)
+    in_sessions(frame, monkeypatch)
+    for title in ("Quiet one", "Blocked one"):
+        select(frame, title)
+        frame.on_favorite()
+    monkeypatch.setattr(frame, "_current_filter",
+                        lambda: sf.DEFAULT.with_cleared(sf.FAVORITE, {"no"}))
+    frame._refresh_list_in_place()
+    assert frame.session_list.GetCount() == 3
+    select(frame, "Quiet one")
+    frame.on_favorite()
+    assert env["feedback"][-1] == "Quiet one removed from favorites."
+    select(frame, "Blocked one")
+    frame.on_favorite()
+    assert env["feedback"][-1].startswith(
+        "Blocked one removed from favorites. No chats match favorites. Filter Sessions (")
+    assert env["feedback"][-1].endswith("archived and hidden.")
+
+
 # -- the list of favorite messages ---------------------------------------------
 
 
 def test_the_list_with_none_says_how_to_add_one(frame, env, monkeypatch):
     def act(dialog):
-        assert not dialog.go_btn.IsEnabled() and not dialog.remove_btn.IsEnabled()
+        assert not any(b.IsEnabled() for b in (dialog.go_btn, dialog.copy_btn, dialog.code_btn,
+                                               dialog.remove_btn))
+        dialog.go()
+        dialog.remove()
+        assert dialog.chosen is None
         dialog._on_menu()
     seen = favorites_dialog(frame, monkeypatch, act)
-    assert seen["rows"] == [] and seen["about"] == ""
-    assert seen["empty"] == key_name("No favorite messages yet. On a message in a chat, Ctrl+D adds "
-                                     "it.")
+    # A row, so it's read as the dialog opens: JAWS said only "0 items" of an
+    # empty list (favorites02).
+    assert seen["rows"] == [key_name("No favorite messages yet. On a message in a chat, Ctrl+D "
+                                     "adds it.")]
+    assert seen["about"] == "" and seen["message"] == ""
     assert env["feedback"][-1] == "No favorite messages."
 
 
@@ -300,7 +326,46 @@ def test_enter_goes_to_the_message_in_another_chat(frame, env, monkeypatch):
     favorites_dialog(frame, monkeypatch, go)
     assert pump(lambda: frame._open.title == "Quiet one" and frame._chat_loaded)
     assert frame.chat_list.GetSelection() == 1
-    assert env["feedback"][-1].startswith("Loaded Quiet one. Message 2 of 3: Favorite. Claude: Two")
+    # Only where it is: the message is read as the focus lands on it.
+    assert env["feedback"][-1] == "Message 2 of 3."
+
+
+def test_the_chat_is_there_before_the_dialog_closes(frame, env, monkeypatch):
+    """Closed first, the focus went back to the messages of the chat you came
+    from, and JAWS read its message (favorites02)."""
+    load(frame, env)
+    mark(frame, monkeypatch, 1)
+    add_transcript(env, "C:\\G\\Scratch", "own-1", [
+        user_text("Another chat"), assistant_block(text_block("Its answer"), "m1")])
+    select(frame, "Hub probe")
+    frame.on_open_session()
+    assert pump(lambda: frame._open.title == "Hub probe" and frame._chat_loaded)
+    seen = []
+
+    def act(dialog):
+        said = len(env["feedback"])
+        dialog.go()
+        # At once: nothing of the chat you came from is left to go back to.
+        assert frame._open.title == "Quiet one" and frame.chat_list.GetCount() == 0
+        dialog.go()  # Enter again, while it's on its way: nothing more
+        assert pump(lambda: dialog.GetReturnCode() == wx.ID_OK)  # it has closed itself
+        seen.append((frame.chat_list.GetSelection(), frame.chat_list.GetCount()))
+        assert not any("Message 2 of 3" in text for text in env["feedback"][said:])
+    favorites_dialog(frame, monkeypatch, act)
+    assert seen == [(1, 3)]
+    assert env["feedback"][-1] == "Message 2 of 3."
+    assert not frame._messages_on_return and frame._when_arrived is None
+
+
+def test_escape_while_the_chat_loads_leaves_you_in_it_as_it_loads(frame, env, monkeypatch):
+    load(frame, env)
+    mark(frame, monkeypatch, 1)
+    frame.unload_session()
+    favorites_dialog(frame, monkeypatch, go)  # closed before the chat is read
+    assert frame._open.title == "Quiet one" and not frame._favorites_up
+    assert pump(lambda: frame._chat_loaded)
+    assert frame.chat_list.GetSelection() == 1
+    assert env["feedback"][-1] == "Message 2 of 3."
 
 
 def test_enter_goes_to_it_in_the_open_chat_though_others_came_before(frame, env, monkeypatch):
@@ -309,7 +374,7 @@ def test_enter_goes_to_it_in_the_open_chat_though_others_came_before(frame, env,
     frame.chat_rows.focus_on(frame._chat_row_keys[2])
     favorites_dialog(frame, monkeypatch, go)
     assert frame.chat_list.GetSelection() == 1
-    assert env["feedback"][-1].startswith("Message 2 of 3: Favorite. Claude: Two ways")
+    assert env["feedback"][-1] == "Message 2 of 3."
 
 
 def test_a_message_far_up_a_long_chat(frame, env, monkeypatch):
@@ -325,7 +390,7 @@ def test_a_message_far_up_a_long_chat(frame, env, monkeypatch):
     favorites_dialog(frame, monkeypatch, go)
     assert pump(lambda: frame._open is not None and frame._chat_loaded)
     assert frame.chat_list.GetSelection() == 0
-    assert "Message 1 of 1201: Favorite. You: The one to keep" in env["feedback"][-1]
+    assert env["feedback"][-1] == "Message 1 of 1201."
 
 
 def test_copy_and_copy_a_code_block_are_exact(frame, env, monkeypatch):
@@ -371,7 +436,8 @@ def test_remove_from_the_list(frame, env, monkeypatch):
         assert env["feedback"][-1] == "Removed from favorites. None left."
         assert not dialog.go_btn.IsEnabled()
     seen = favorites_dialog(frame, monkeypatch, act)
-    assert len(seen["rows"]) == 2 and seen["after"] == []
+    assert len(seen["rows"]) == 2
+    assert len(seen["after"]) == 1 and seen["after"][0].startswith("No favorite messages yet.")
     assert not env["boxes"]  # nothing's lost: the chat still has them
     assert not any(row_name(frame, i).startswith("Favorite") for i in range(3))
 
