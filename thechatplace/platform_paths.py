@@ -38,11 +38,19 @@ import re
 import secrets
 import stat
 import sys
+import tempfile
 from pathlib import Path
 from typing import Iterable, List, Optional
 
 # Finding and running claude and codex, shared with Image Description Toolkit (#910).
 from theideaplace_appkit import cli_agents, codex_app_server
+
+# On Windows, tempfile takes "you may not write here" for a name in use and
+# tries another, up to 2,147,483,647 times. Every save makes its file with
+# tempfile, so in a folder that can't be written to, renaming a session never
+# came back and the window hung. After this many, the save fails and says why.
+if sys.platform == "win32":
+    tempfile.TMP_MAX = min(tempfile.TMP_MAX, 100)
 
 APP_DIR_NAME = "TheChatPlace"
 
