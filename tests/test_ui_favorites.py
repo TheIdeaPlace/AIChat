@@ -610,14 +610,14 @@ def test_a_favorite_in_an_earlier_topic(frame, env, monkeypatch):
     and still there once its topic is an earlier one."""
     folder = topics.chat(frame, env)
     mark(frame, monkeypatch, 1)
-    assert row_name(frame, 1) == "Favorite. Claude: First answer"
+    assert row_name(frame, 1) == "Favorite. Claude: First answer."
     let_go(monkeypatch)
     topics.second_topic(frame, env, folder)
     # A row for each topic now, so it's one further down.
-    assert row_name(frame, 2) == "Favorite. Claude: First answer"
+    assert row_name(frame, 2) == "Favorite. Claude: First answer."
     assert [i for i in range(6) if row_name(frame, i).startswith("Favorite")] == [2]
     mark(frame, monkeypatch, 5)
-    assert row_name(frame, 5) == "Favorite. Claude: Second answer"
+    assert row_name(frame, 5) == "Favorite. Claude: Second answer."
     first, second = sorted(FavoritesStore().messages(), key=lambda m: m.text)
     assert first.session_id == "own-t" and second.session_id == frame._open.cli_session_id
     let_go(monkeypatch)
@@ -668,7 +668,7 @@ def test_a_favorite_can_be_gone_to_while_the_new_topic_is_empty(frame, env, monk
     assert frame._favorite_problem(favorite) == ""
     favorites_dialog(frame, monkeypatch, go)
     assert pump(lambda: frame._open.title == "Support" and frame._chat_loaded)
-    assert row_name(frame, frame.chat_list.GetSelection()) == "Favorite. Claude: First answer"
+    assert row_name(frame, frame.chat_list.GetSelection()) == "Favorite. Claude: First answer."
 
 
 def test_claude_choosing_another_id_keeps_the_topics_favorites(frame, env, monkeypatch):
