@@ -9000,8 +9000,8 @@ def test_the_row_is_renamed_before_the_box_closes(frame, env, monkeypatch, name,
 
 
 @pytest.mark.parametrize("name, store, method", [
-    ("Quiet one", "titles", "set"), ("Hub probe", "store", "update"),
-    ("Agent talk", "agents", "put")])
+    ("Quiet one", "titles", "set"), ("Hub probe", "store", "save"),
+    ("Agent talk", "agents", "save")])
 def test_a_name_that_cant_be_saved_is_told_once_the_box_has_closed(
         frame, env, monkeypatch, name, store, method):
     """Said while the box was closing, the row read next could cut it off.
@@ -9020,8 +9020,13 @@ def test_a_name_that_cant_be_saved_is_told_once_the_box_has_closed(
     frame.on_rename()
     assert seen == [[]] and told()
     assert not any(str(t).startswith("Renamed") for t in env["feedback"])
-    rows = [r.split(",")[0] for r in frame.session_list.GetStrings()]
-    assert name in rows and "Calm one" not in rows
+
+    def rows():
+        return [r.split(",")[0] for r in frame.session_list.GetStrings()]
+    assert name in rows() and "Calm one" not in rows()
+    frame.refresh_sessions(force=True)  # nor at the next read
+    settle(frame)
+    assert name in rows() and "Calm one" not in rows()
 
 
 def test_renaming_in_a_list_sorted_by_title_keeps_your_place(frame, env, monkeypatch):

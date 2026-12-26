@@ -743,12 +743,29 @@ class OwnSessionStore:
             return False
         title = clean_title(title)
         if native_id == session.cli_session_id:
-            self.update(cli_session_id, topic_title=title)
+            self._update_name(cli_session_id, topic_title=title)
         else:
-            self.update(cli_session_id, topics=[
+            self._update_name(cli_session_id, topics=[
                 {**item, "title": title} if item["native_id"] == native_id else item
                 for item in session.topics])
         return True
+
+    def rename(self, cli_session_id: str, title: str, *, provider: str = "claude") -> None:
+        """The chat's own name, or an OSError with its old one still in place."""
+        self._update_name(cli_session_id, provider=provider, title=title)
+
+    def _update_name(self, cli_session_id: str, *, provider: str = "claude", **changes) -> None:
+        """``update``, put back if it can't be saved: you're told it wasn't,
+        so the name mustn't turn up at the next read (#1003). Only for names:
+        what a turn reports (its session id) is worth keeping unsaved."""
+        session = self.get(cli_session_id, provider)
+        before = {name: getattr(session, name) for name in changes} if session else {}
+        try:
+            self.update(cli_session_id, provider=provider, **changes)
+        except OSError:
+            for name, value in before.items():
+                setattr(session, name, value)
+            raise
 
     def update(self, cli_session_id: str, *, provider: str = "claude", **changes) -> None:
         session = self.get(cli_session_id, provider)
