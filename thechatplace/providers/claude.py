@@ -364,6 +364,8 @@ class KeptClaudeReader:
 def _mark_kept(session, path):
     if session.is_own and session.state in (WORKING, NEEDS_YOU):
         return
+    if session.source != KEPT:
+        session.kept_from = session.source
     session.source = KEPT
     session.state, session.detail = IDLE, 'original transcript is gone'
     session.kept_transcript = path

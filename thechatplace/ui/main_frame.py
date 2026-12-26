@@ -2257,7 +2257,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._name_reply_box(self._is_api_chat(self._open))
 
     def _save_draft(self):
-        if self._open is not None and self._open.is_own and self._open.provider == "claude":
+        # A chat gone read-only can still hold what you wrote before (#780).
+        if self._open is not None and self._open.provider == "claude" and (
+                self._open.is_own or self._open.kept_from == OWN and self.reply_text.GetValue()):
             text = self.reply_text.GetValue()
             suggestion = self._suggestions.get(self._open.cli_session_id)
             if suggestion is not None and text != suggestion:
@@ -5068,7 +5070,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self.stop_btn.Enable(own)
         if info is not None and info.source == "kept" and (
                 self.own_reply.IsShown() or self.desktop_note.GetValue() != _KEPT_NOTE):
-            focused_reply = wx.Window.FindFocus() is self.reply_text
+            focused_reply = self._focus_in(self.own_reply)
             self.own_reply.Hide()
             self.desktop_reply.Show()
             self.desktop_note.SetValue(_KEPT_NOTE)
@@ -7476,7 +7478,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if (self._send_claude(info, message, attached) if aim is None else
                 self._send_to_aim(info, aim, message, attached)):  # #780
             self.reply_text.SetValue("")
-            self._drafts.pop(session_id, None)
+            for sent_to in (session_id, self._open.cli_session_id):  # another topic's now (#780)
+                self._drafts.pop(sent_to, None)
         # Stay in the reply box; new messages arrive at the end of the list.
         to_reply()
 
@@ -8098,7 +8101,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             # Text to give back, oldest first: a first message that never
             # reached Claude, then anything queued behind it.
             unsent = []
-            if (event.kind == "failed" and runner is not None and not runner.cancelled
+            if (event.kind == "failed" and runner is not None
+                    and (not runner.cancelled or self._unstarted_topic(session_id))
                     and (not runner.session_started
                          or getattr(runner, "stopped_before_answer", False))):
                 typed = getattr(runner, "typed", runner.prompt)
@@ -8606,6 +8610,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             # now, but the line after the reply is there next time.
             self._keep_lost_waits(session_id, event)
             self._agent_stopped_by_quit("claude", session_id)
+            if self._unstarted_topic(session_id):  # nothing was ever said in it (#780)
+                self.store.delete_topic(session_id, session_id)
         except (OSError, ValueError):
             pass
 

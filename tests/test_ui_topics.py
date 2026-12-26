@@ -350,6 +350,38 @@ def test_a_topic_that_never_started_leaves_where_youve_aimed_since(frame, env, f
                          "topic.") in env["feedback"])
 
 
+def test_stop_before_a_topic_starts_gives_the_message_back(frame, env, fake_runner, monkeypatch):
+    chat(frame, env)
+    start(frame, monkeypatch, "Billing")
+    send(frame, "Second question")
+    current = frame._open.cli_session_id
+    frame.on_stop()
+    assert fake_runner.instances[-1].cancelled
+    frame._on_turn_event({"id": current}, "Support", TurnEvent("failed", text="Stopped."))
+    assert pump(lambda: nothing_changed(frame))
+    assert frame.reply_text.GetValue() == "Second question"
+    assert name_box(frame) == "Your message to new topic 2: Billing"
+
+
+def test_quitting_before_a_topic_starts_leaves_none(frame, env, fake_runner, monkeypatch):
+    chat(frame, env)
+    start(frame, monkeypatch, "Billing")
+    send(frame, "Second question")
+    frame._save_turn_end_while_closing(frame._open.cli_session_id,
+                                       TurnEvent("failed", text="Stopped."))
+    own = frame.store.get("own-t")
+    assert own is not None and own.topics == []
+
+
+def test_a_sent_message_isnt_a_draft(frame, env, fake_runner, monkeypatch):
+    chat(frame, env)
+    start(frame, monkeypatch, "Billing")
+    frame.reply_text.SetValue("Second question")
+    frame._save_draft()
+    frame.on_send()
+    assert not any(frame._drafts.values())
+
+
 def test_a_list_read_during_a_refused_send_never_takes_the_chat(frame, env, fake_runner,
                                                                 monkeypatch):
     """The refusal's box is up while the list is read, with the topic in it
@@ -832,6 +864,20 @@ def test_a_topic_name_that_cant_be_kept_is_told_once_the_box_has_closed(frame, e
     assert "Sounds" not in [own.topic_title] + [t["title"] for t in own.topics]
 
 
+def test_a_topic_that_went_while_you_named_it_says_so(frame, env, monkeypatch):
+    folder = chat(frame, env)
+    current = second_topic(frame, env, folder)
+    frame.chat_list.SetSelection(0)
+    type_a_name(monkeypatch, "Sounds")
+    real = frame.store.name_topic
+    monkeypatch.setattr(frame.store, "name_topic", lambda now, native, title: (
+        frame.store.delete_topic(now, native), real(now, native, title))[1])
+    frame.on_rename_topic()
+    assert "Topic 1 is now Sounds." not in env["feedback"]
+    assert any("it wasn't renamed" in str(said) for said in env["spoken"])
+    assert frame.store.get(current).topics == []
+
+
 def test_branch_from_an_earlier_topic_copies_that_session(frame, env, fake_runner):
     folder = chat(frame, env)
     second_topic(frame, env, folder)
@@ -986,6 +1032,31 @@ def test_the_reply_box_stays_while_it_holds_text_a_kept_topic_cant_take(frame, e
     assert name_box(frame) == "Your message to new topic 3: Third"
     frame._on_chat_timer()
     assert frame.own_reply.IsShown() and frame.reply_text.GetValue() == "Third question"
+
+
+def test_a_topic_deleted_from_a_cleaned_up_chat_stays_deleted(frame, env, fake_runner, monkeypatch,
+                                                              answers):
+    """With the box aimed at a new topic, the title came back, empty."""
+    folder = cleaned_up(frame, env)
+    current = second_topic(frame, env, folder)
+    keeper = history_keeper.keeper()
+    frame.refresh_sessions(force=True)
+    settle(frame)
+    assert pump(lambda: keeper.wait_idle() and len(keeper.records()) == 2)
+    platform_paths.transcript_path(str(folder), current).unlink()
+    frame.store.update(current, last_activity_ms=now_ms() + 1)
+    frame.refresh_sessions(force=True)
+    settle(frame)
+    start(frame, monkeypatch, "Third")
+    frame.chat_list.SetSelection(0)
+    in_messages(frame, monkeypatch)
+    frame.on_delete_topic()
+    assert "Delete topic 1" in answers[0]
+    settle(frame)
+    frame._refresh_chat()
+    settle(frame)
+    assert [m.text for m in frame._visible_messages() if m.kind == USER] == ["Second question"]
+    assert TOPIC not in rows(frame)
 
 
 def test_a_cleaned_up_chat_is_read_only_again_if_you_leave_its_new_topic(frame, env, monkeypatch):

@@ -99,6 +99,10 @@ class TopicChats:
         listed = self._current_info(key)
         if listed is not None and listed.source == KEPT:
             self._open = self._as_aimed(listed)  # _update_send_state shows its reply box, or not
+            draft = self._drafts.get(self._open.cli_session_id, "")
+            if self._open.is_own and draft and not self.reply_text.GetValue():
+                self.reply_text.SetValue(draft)  # from when it could last be written in
+                self.reply_text.SetInsertionPointEnd()
         # A suggestion was about the current topic: it's in the box only while
         # that's where the box sends (#474).
         native = self._open.cli_session_id
@@ -386,14 +390,18 @@ class TopicChats:
         self._update_heading()
         self.refresh_sessions()
 
+    def _unstarted_topic(self, session_id: str) -> bool:
+        """A topic whose first message hasn't reached Claude, in a chat with others."""
+        own = self.store.get(session_id)
+        return own is not None and bool(own.topics) and not self._session_exists(own)
+
     def _undo_unstarted_topic(self, session_id: str) -> None:
         """A new topic's first message never reached Claude, so the chat has no
         such topic: it's one your message will start again, if you have it
         back."""
-        own = self.store.get(session_id)
-        if (own is None or not own.topics or session_id in self._runners
-                or self._session_exists(own)):
+        if session_id in self._runners or not self._unstarted_topic(session_id):
             return
+        own = self.store.get(session_id)
         info = self._open if (self._open is not None
                               and self._open.cli_session_id == session_id) else None
         aim, key = Aim(own.topic_number, own.topic_title), own.list_key
@@ -407,13 +415,14 @@ class TopicChats:
             self.refresh_sessions()
             return
         self._change_topic(info, session_id, back_to)
-        self._topic_changed(back_to)
         since = self._aim  # where you've aimed the box while it was starting
-        if since is not None:
-            self._set_aim(None if since.native_id == back_to else since)
-        elif self.reply_text.GetValue().strip() or self._attachments.get(back_to):
-            self._set_aim(aim)
-        else:
+        kept = bool(self.reply_text.GetValue().strip() or self._attachments.get(back_to))
+        now = (None if since.native_id == back_to else since) if since is not None else (
+            aim if kept else None)
+        # Before the chat is read: whether it's read-only hangs on this.
+        self._set_aim(now)
+        self._topic_changed(back_to)
+        if since is None and not kept:
             self._feedback(self._not_started_text(aim))
 
     def _reread_topics(self) -> None:
@@ -538,7 +547,11 @@ class TopicChats:
             self._chat_tasks, self._task_statuses = [], None
             self._reset_subagents()
         else:
-            self._open.topics = self.store.get(current).to_info().topics
+            left = self.store.get(current).to_info().topics
+            # The listed one too: a read-only chat being written in is a copy of it.
+            for each in (self._open, self._current_info(info.key)):
+                if each is not None:
+                    each.topics = left
         # Nothing reads it any more: Windows won't delete a file that's open.
         self._reader = None
         self._open_generation += 1
@@ -548,7 +561,9 @@ class TopicChats:
                       self._compaction_notices, self._said_problems, self._context_usage):
             table.pop(native, None)
         self._aside_histories.pop(("claude", native), None)
-        self._remove_topic_rows(native, every)
+        # What you wrote for it goes to the current topic now, so be on that one.
+        written_for = aim is not None and aim.native_id == native
+        self._remove_topic_rows(native, every, self._open.cli_session_id if written_for else "")
         if aim is not None and aim.new:
             self._set_aim(dataclasses.replace(aim, number=topics.next_number(
                 self.store.get(self._open.cli_session_id))))
@@ -585,12 +600,12 @@ class TopicChats:
             pass  # being read just now; it's never listed again
         return failed
 
-    def _remove_topic_rows(self, native: str, every: Tuple[Topic, ...]) -> None:
+    def _remove_topic_rows(self, native: str, every: Tuple[Topic, ...], land: str = "") -> None:
         """A deleted topic's rows leave the list, and you're on the row of the
-        topic after it, or of the one before if it was the last."""
+        topic after it, or of the one before if it was the last; or of ``land``."""
         places = [t.native_id for t in every]
         gone = places.index(native)
-        next_to = (places[gone + 1:] or places[gone - 1:gone])[0]
+        next_to = land or (places[gone + 1:] or places[gone - 1:gone])[0]
         left = [m for m in self._chat_messages if m.topic != native]
         if not self._open.topics:  # one left, without a name: no rows of its own
             left = [m for m in left if m.kind != TOPIC]
@@ -832,11 +847,16 @@ class TopicChats:
     def _rename_topic(self, info, native_id: str, title: str) -> str:
         """Keep a topic's name and write its row. "", or why it couldn't be
         kept, to be said once the box has closed."""
-        problem = self._store_problem(self.store.name_topic, info.cli_session_id, native_id, title)
-        if problem:
-            return problem
-        own = self.store.get(info.cli_session_id)
-        if own is None or self._open is None or self._open.key != info.key:
+        is_open = self._open is not None and self._open.key == info.key
+        # As it is now: its current topic can change while the box is up.
+        current = self._open.cli_session_id if is_open else info.cli_session_id
+        named: List[bool] = []
+        problem = self._store_problem(lambda: named.append(
+            self.store.name_topic(current, native_id, title)))
+        if problem or not named[0]:
+            return problem or "That topic is no longer in the chat, so it wasn't renamed."
+        own = self.store.get(current)
+        if own is None or not is_open:
             return ""
         self._open.topics = own.to_info().topics
         key = topics.KEY_PREFIX + native_id
