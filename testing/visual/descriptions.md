@@ -1535,13 +1535,13 @@ Text is black on white (21:1) and the selected row white on #0078D4 (4.5:1). In 
 
 As main-topics, with topic 1 renamed "Where the log is kept, and how to send it to support". Its row is selected, and says the whole name. The text cursor is in the empty reply box, whose label reads "Your message to topic 1: Where the log is kept, and how…". Send, Stop, Commands and Attach Files are under it, where they always are.
 
-**What looks off:** Nothing. The label has room for its longest name.
+**What looks off:** Nothing. The label has room for its longest name. In High Contrast (2026-12-26) the text is white on dark grey, the selected row dark on light blue, and nothing is cut off.
 
 ## new-topic: Chat, Topics, New Topic (#780; probe run 2026-12-26 at eb5d149 on GitHub's Windows, light-100)
 
 A small dialog, 332 by 146, titled "New Topic". "Topic name:" is above a text box holding "Topic 2", all of it selected, white on blue, with a blue underline for focus. A thin line, then OK (the default) and Cancel at the bottom right.
 
-**What looks off:** Nothing.
+**What looks off:** Nothing. In High Contrast (2026-12-26) the selected name is dark on light blue, and both buttons have a border.
 
 ## go-to-topic: Chat, Topics, Go to Topic (#780; probe run 2026-12-25 at fb14f22c, light-100 and hc-aquatic-100)
 
