@@ -302,6 +302,38 @@ def test_a_line_starting_like_a_command_is_spoken_not_run(tmp_path):
     assert heard.read_text(encoding="utf-8") == "First line.\n !-!CANCEL all\nLast !-! line.\n"
 
 
+def fgets_pieces(data: bytes, size: int = 16384):
+    """What ``spd-say -e`` reads each time: ``fgets(line, 16384, stdin)``
+    (MAX_LINELEN in speech-dispatcher's say.c), a line or 16383 bytes of it."""
+    for line in data.splitlines(keepends=True):
+        while line:
+            yield line[:size - 1]
+            line = line[size - 1:]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="runs the bash script")
+def test_no_piece_spd_say_reads_of_a_long_line_starts_like_a_command(tmp_path):
+    """A piece starting with !-! in the middle of a long line was still run
+    as a command: the escape only sees the start of each line (#418)."""
+    import subprocess
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    heard = tmp_path / "heard.txt"
+    fake = bin_dir / "spd-say"
+    fake.write_text(f'#!/bin/sh\ncat > "{heard}"\n', encoding="utf-8")
+    fake.chmod(0o755)
+    reply = "word " * 3276 + "abc!-!CANCEL all" + " more" * 4000
+    assert any(piece.startswith(b"!-!") for piece in fgets_pieces(reply.encode()))
+    text = tmp_path / "say.txt"
+    text.write_text(speech._speechd_lines(reply), encoding="utf-8")
+    script = speech._script_dir() / "speak-engine-linux.sh"
+    env = dict(os.environ, PATH=f"{bin_dir}{os.pathsep}/usr/bin{os.pathsep}/bin")
+    subprocess.run(["bash", str(script), "--path", str(text)], env=env, check=True, timeout=10)
+    pieces = list(fgets_pieces(heard.read_bytes()))
+    assert not any(piece.startswith(b"!-!") for piece in pieces)
+    assert all(piece.endswith(b"\n") for piece in pieces[:-1])  # each line read whole
+
+
 # -- what Orca reads for a message row (#11) -----------------------------------------------
 
 def test_a_rows_description_is_the_rest_of_its_message():

@@ -1970,7 +1970,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if self._open is not None and self._open.key == info.key:
             self._open.title = title
             self._update_heading()
-        self._refresh_list_in_place(keep_order=in_list)
+        self._refresh_list_in_place(keep_order=in_list, keep=info.key if in_list else "")
         return say(said or (f"Renamed {old} to {title}." if title != old
                            else f"{title} keeps its name."))
 
@@ -9713,13 +9713,18 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._check_filter_groups(before=before, renamed=renamed)
         self._refresh_list_in_place()
 
-    def _refresh_list_in_place(self, rewrite: bool = False, keep_order: Optional[bool] = None):
+    def _refresh_list_in_place(self, rewrite: bool = False, keep_order: Optional[bool] = None,
+                               keep: str = ""):
         """The rows and the view again, from the sessions already read: their
         groups (or the columns, ``rewrite``) changed, not the sessions.
-        ``keep_order`` None: if you're in the list."""
+        ``keep_order`` None: if you're in the list. ``keep``: a chat whose row
+        stays though the view leaves it out now, as a read keeps the one
+        you're on: renamed, it may no longer match the find (#1004)."""
         if keep_order is None:
             keep_order = wx.Window.FindFocus() is self.session_list
         shown = self._in_current_view(list(self._snapshot.sessions))
+        if keep and keep not in {s.key for s in shown}:
+            shown += [s for s in self._snapshot.sessions if s.key == keep]
         self._update_session_list(shown,
                                   keep_order=keep_order,
                                   rewrite=rewrite)

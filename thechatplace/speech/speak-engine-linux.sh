@@ -62,7 +62,9 @@ if command -v spd-say >/dev/null 2>&1; then
     # Orca wasn't running.
     # -e (read stdin) sends a line starting with !-! to speech-dispatcher as
     # a command, not text: a reply could otherwise silence or change every
-    # voice, Orca's too. A space in front makes it text again.
+    # voice, Orca's too. A space in front makes it text again. spd-say reads
+    # a line longer than 16383 bytes in pieces, and checks each piece, so
+    # speech.py splits long lines first (#418).
     sed 's/^!-!/ !-!/' "$path" | spd-say "${args[@]}" && exit 0
 fi
 

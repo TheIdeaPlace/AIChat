@@ -9055,6 +9055,38 @@ def test_renaming_in_a_list_sorted_by_title_keeps_your_place(frame, env, monkeyp
     assert seen[0].index("Zebra") == at == frame.session_list.GetSelection()
 
 
+def test_renaming_while_a_find_is_on_keeps_your_row_until_you_leave(frame, env, monkeypatch):
+    """Its new name doesn't match what you looked for. The row went at once
+    and you came back to another chat's (#1004)."""
+    frame._set_session_search("one")
+    assert len(frame.session_list.GetStrings()) > 1  # another to land on
+    select(frame, "Quiet one")
+    key = frame._selected_session().key
+    focus = [frame.session_list]
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: focus[0]))
+    _rename_box(monkeypatch, "Calm chat", lambda: None)
+    frame.on_rename()
+    assert frame._selected_session().key == key
+    assert frame.session_list.GetStringSelection().startswith("Calm chat")
+    assert env["feedback"][-1] == "Renamed Quiet one to Calm chat."
+    frame.refresh_sessions(force=False)
+    settle(frame)
+    assert frame._selected_session().key == key  # a read keeps it too
+    focus[0] = None  # you've left the list
+    frame.refresh_sessions(force=False)
+    settle(frame)
+    assert not any(r.startswith("Calm chat") for r in frame.session_list.GetStrings())
+
+
+def test_renaming_from_outside_the_list_puts_the_find_right_at_once(frame, env, monkeypatch):
+    frame._set_session_search("quiet")
+    select(frame, "Quiet one")
+    info = frame._selected_session()
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: None))
+    frame.rename_session(info, "Calm chat")
+    assert not any(r.startswith("Calm chat") for r in frame.session_list.GetStrings())
+
+
 def test_a_name_the_desktop_app_changed_while_the_box_was_up_comes_back(frame, env, monkeypatch):
     select(frame, "Quiet one")
     info = dataclasses.replace(frame._selected_session())
