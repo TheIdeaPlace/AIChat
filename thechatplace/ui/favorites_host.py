@@ -31,6 +31,10 @@ _ALWAYS_LISTED = frozenset({IMPORTED, AGENTS})
 #: you're not in the messages yet, and doesn't read the row twice.
 ORCA_HEARS_MS = 250
 
+#: Why a favorite can't be gone to when its chat is there without its topic.
+TOPIC_GONE = ("The topic this message was in is gone from this computer. The message is kept here "
+              "to read and copy.")
+
 
 def _as_in_conversation(favorite: FavoriteMessage, member: int) -> FavoriteMessage:
     """``favorite`` as an agent conversation has it (``agents.combine``): the
@@ -255,25 +259,28 @@ class FavoritesHost:
                 return (f"{title} can't be opened: no {provider_name(favorite.provider)} chats "
                         "are listed just now. The message is kept here to read and copy.")
             return f"{title} is gone. The message is kept here to read and copy."
-        if self._favorite_topic_deleted(info, favorite):
-            return ("The topic this message was in has been deleted. The message is kept here to "
-                    "read and copy.")
+        if self._favorite_topic_gone(info, favorite):
+            return TOPIC_GONE
         if (info.provider == "claude" and not self._favorite_still_there(info, favorite)
                 and not (self._open is not None and self._open.key == info.key)):
             # Claude Code deletes old transcripts, and the row can outlive one.
             if info.topics:
-                return ("The topic this message was in is gone from this computer. The message is "
-                        "kept here to read and copy.")
+                return TOPIC_GONE
             return (f"The messages of {info.title} are gone from this computer. This one is "
                     "kept here to read and copy.")
         return ""
 
-    def _favorite_topic_deleted(self, info: SessionInfo, favorite: FavoriteMessage) -> bool:
-        """Its chat ``info`` is still here, without the topic it was in (#780)."""
-        own = (self.store.get(info.cli_session_id)
-               if info.provider == "claude" and favorite.provider == "claude" else None)
-        return (own is not None and bool(own.topic_key)
-                and favorite.session_id not in own.native_ids())
+    def _favorite_topic_gone(self, info: SessionInfo, favorite: FavoriteMessage) -> bool:
+        """The chat ``info`` is there, but not the topic (#780) the favorite
+        was in: its copy may be the only one, even with the chat open."""
+        if info.provider != "claude":
+            return False
+        own = self.store.get(info.cli_session_id)
+        # Marked before the chat had a second topic, a favorite names none; the
+        # chat can be back to one, without the topic it was in.
+        if not (info.topics or favorite.topic or own is not None and own.topic_key):
+            return False
+        return favorite.session_id not in {info.cli_session_id, *(t.native_id for t in info.topics)}
 
     def _favorite_still_there(self, info: SessionInfo, favorite: FavoriteMessage) -> bool:
         """The chat ``info`` has messages to go to: those of the favorite's own
@@ -292,7 +299,7 @@ class FavoritesHost:
             gone = info is None and not self._favorite_unlisted(favorite)
             rows.append(FavoriteRow(favorite, favorite.row(
                 title=info.title if info is not None else "", gone=gone,
-                topic_gone=info is not None and self._favorite_topic_deleted(info, favorite))))
+                topic_gone=info is not None and self._favorite_topic_gone(info, favorite))))
         return rows
 
     def _remove_favorite(self, favorite: FavoriteMessage) -> bool:

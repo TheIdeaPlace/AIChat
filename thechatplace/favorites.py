@@ -98,11 +98,11 @@ class FavoriteMessage:
             topic_gone: bool = False) -> str:
         """Its line in the list: how it starts, its chat, who said it and when.
         ``title``: the chat's name now; ``gone``: it can't be gone to;
-        ``topic_gone``: nor can it, as only its topic (#780) was deleted."""
+        ``topic_gone``: nor can it, as only its topic (#780) is gone."""
         start = first_spoken_line(self.text, 120) or "(empty)"
         when = describe_moment(self.timestamp, now)
         parts = [title or self.title or "Untitled session", self.who, when,
-                 "chat gone" if gone else "topic deleted" if topic_gone else ""]
+                 "chat gone" if gone else "topic gone" if topic_gone else ""]
         return f"{end_sentence(start)} {', '.join(p for p in parts if p)}"
 
 
