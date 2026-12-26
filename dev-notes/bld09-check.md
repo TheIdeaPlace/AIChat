@@ -21,7 +21,8 @@ Five tries each unless it says otherwise.
 5. F2 on a desktop app session: the box is named "New name for" and its name, said once, with the old name selected. Typing replaces it.
 6. F2 there, clear the box, Enter: its own name is back at once, the row read once. JAWS 15 tries.
    Then an ordinary rename of a desktop session, a Chat Place chat and an agent conversation: the new row once, never the old one, then "Renamed ... to ...". JAWS 15 tries of each kind. Renaming with the list sorted by title too.
-   F2 on a topic (Rename Topic): the box is named "New name for topic 2:".
+   Chat, Topics, Rename Topic (Alt+C, O, R; F2 renames the session): the box is named "New name for topic 2:".
+   A new name that can't be saved: told after the box closes, the row keeps its old name, and the new one doesn't turn up later.
 7. Still right: Go to Topic, New Topic, Rename Topic; a Chat Place session renamed; Express arrived at, and after a menu; an 8,000-message chat with JAWS and a 6,000-message one with NVDA.
 
 Known, not faults of the build: JAWS reads a row twice after Ctrl+Period in Express, and a plain Windows list does too.
