@@ -717,6 +717,24 @@ def test_a_favorite_whose_topic_is_gone_says_which(frame, env, monkeypatch):
     assert frame._favorite_problem(favorite).startswith("The topic this message was in is gone")
 
 
+def test_a_favorite_whose_topic_you_deleted_says_so(frame, env, monkeypatch):
+    folder = topics.chat(frame, env)
+    mark(frame, monkeypatch, 1)
+    let_go(monkeypatch)
+    topics.second_topic(frame, env, folder)
+    asked = []
+    monkeypatch.setattr(wx, "MessageBox", lambda text, *a, **k: asked.append(text) or wx.YES)
+    frame.chat_list.SetSelection(0)
+    frame.on_delete_topic()
+    assert "Its favorite message stays in Tools, Favorite Messages." in asked[0]
+    [favorite] = frame.favorites.messages()
+    assert frame._favorite_problem(favorite) == (
+        "The topic this message was in has been deleted. The message is kept here to read and "
+        "copy.")
+    [row] = frame._favorite_rows()
+    assert row.text.endswith("topic deleted")
+
+
 def test_a_favorite_hidden_with_tool_activity_says_what_shows_it(frame, env, monkeypatch):
     add_transcript(env, "C:\\G\\Repo", "cli-a", [
         user_text("Look"), assistant_block(tool_use_block("Bash", {"command": "ls"}, "t1"), "m1"),
