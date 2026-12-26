@@ -1626,8 +1626,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 own = self.store.get(info.cli_session_id, provider=info.provider)
                 if own is not None:
                     info.title = own.title
-                    if own.topics:
-                        info.topics = own.to_info().topics  # a rename, too (#780)
+                    if own.topics or info.topics:  # one deleted or renamed since (#780)
+                        info.topics = own.to_info().topics
                     # On Remote Control (#96): in that view, and its row says so.
                     info.remote = info.provider == "claude" and self._remote_shown(own)
         ended = [info for info in ended if info.key not in self.hidden]

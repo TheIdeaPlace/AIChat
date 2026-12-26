@@ -390,6 +390,9 @@ def test_a_link_made_in_an_earlier_topic_finds_the_chat(store):
     assert link.endswith("one")
     assert links.find_session([info], "ONE") is info
     assert links.find_session([info], "two") is info
+    store.delete_topic("two", "one")  # its first topic, which a link you made names
+    info = store.get("two").to_info()
+    assert links.find_session([info], "one") is info
 
 
 def test_the_ai_can_search_this_chats_earlier_topics(projects, store, tmp_path):
