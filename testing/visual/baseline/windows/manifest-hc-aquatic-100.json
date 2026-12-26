@@ -2506,8 +2506,8 @@
    "title": "Rename Topic",
    "class": "TextEntryDialog",
    "size": [
-    359,
-    153
+    346,
+    169
    ],
    "capture": "PrintWindow",
    "problems": [],

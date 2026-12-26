@@ -1531,8 +1531,8 @@ A small dialog, 453 by 189, titled "Go to Topic". The label "Topics:" is above a
 
 **What looks off:** Nothing is cut off. The list is three rows tall and shows a grayed scroll bar when both topics already fit.
 
-## rename-topic: Chat, Topics, Rename Topic (#780; probe run 2026-12-25 at fb14f22c, light-100 and hc-aquatic-100)
+## rename-topic: Chat, Topics, Rename Topic (#780, #1003; probe run 2026-12-26 at 34cf12e0, light-100 and hc-aquatic-100)
 
-A small dialog, 359 by 153, titled "Rename Topic". One line, "New name for topic 2. Leave it empty to use its first message.", is above a text box, 313 wide, holding "Can the new mail sound be turned off?" with the text cursor at its start. In light colors the box has a blue underline for focus. A thin line, then OK (the default) and Cancel at the bottom right. Text is black on #F0F0F0 (18.4:1) and black on white (21:1); in High Contrast Aquatic both are white on #202020 (16.3:1).
+A small dialog, 346 by 169, titled "Rename Topic". Two lines, "Leave it empty to use its first message." and under it "New name for topic 2:", are above a text box, 300 wide, holding "Can the new mail sound be turned off?", all of it selected. In light colors the box has a blue underline for focus. A thin line, then OK (the default) and Cancel at the bottom right. The label is black on #F0F0F0 (18.4:1) and the selected text white on #0078D4 (4.5:1); in High Contrast Aquatic they are white on #202020 (16.3:1) and dark blue on light aqua (7.9:1).
 
 **What looks off:** Nothing.
