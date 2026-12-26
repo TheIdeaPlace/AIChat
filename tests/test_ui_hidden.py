@@ -9974,7 +9974,7 @@ def test_session_list_columns_reorder_the_rows_at_once_and_are_remembered(frame,
     monkeypatch.setattr(main_frame, "SessionColumnsDialog", Chooses)
     frame.on_session_columns()
     assert seen["sample"].title == "Blocked one"  # the preview shows the selected session
-    assert seen["fields"][:5] == ["title", "provider", "charged", "cost", "folder"]
+    assert seen["fields"][:5] == ["title", "favorite", "provider", "charged", "cost"]
     assert frame.session_list.GetStringSelection() == "needs you: Pick a name, Blocked one"
     assert sorted(frame.session_list.GetStrings()) == [
         "idle, Hub probe", "idle, Quiet one", "needs you: Pick a name, Blocked one"]
@@ -10116,26 +10116,26 @@ def test_columns_dialog_moves_says_where_and_stays_on_the_column(frame, monkeypa
         assert list(dialog.available.GetStrings()) == [
             "Started (when the session began)", "Last message"]
         assert dialog.preview.GetValue().startswith("Blocked one, Claude, ")
-        dialog.shown.SetSelection(5)  # Status
+        dialog.shown.SetSelection(6)  # Status
         dialog.move_to_end(top=True)
-        assert said[-1] == "Status moved to top, 1 of 13."
-        assert dialog.fields()[:4] == ["status", "title", "provider", "charged"]
+        assert said[-1] == "Status moved to top, 1 of 14."
+        assert dialog.fields()[:4] == ["status", "title", "favorite", "provider"]
         assert dialog.shown.GetSelection() == 0 and focused[-1] == "shown"
         assert dialog.preview.GetValue().startswith("needs you: Pick a name, Blocked one")
         dialog.move(-1)
         assert said[-1] == "Status is already at the top."
         dialog.move(1)
-        assert said[-1] == "Status moved down, 2 of 13." and dialog.shown.GetSelection() == 1
+        assert said[-1] == "Status moved down, 2 of 14." and dialog.shown.GetSelection() == 1
         dialog.move_to_end(top=False)
-        assert said[-1] == "Status moved to bottom, 13 of 13."
-        assert dialog.fields()[-1] == "status" and dialog.shown.GetSelection() == 12
+        assert said[-1] == "Status moved to bottom, 14 of 14."
+        assert dialog.fields()[-1] == "status" and dialog.shown.GetSelection() == 13
         dialog.move(1)
         assert said[-1] == "Status is already at the bottom."
         # The keys do the same, in the Shown list only.
         _key(dialog, monkeypatch, dialog.shown, wx.WXK_HOME, alt=True)
-        assert said[-1] == "Status moved to top, 1 of 13."
+        assert said[-1] == "Status moved to top, 1 of 14."
         _key(dialog, monkeypatch, dialog.shown, wx.WXK_DOWN, alt=True)
-        assert said[-1] == "Status moved down, 2 of 13."
+        assert said[-1] == "Status moved down, 2 of 14."
         _key(dialog, monkeypatch, dialog.shown, wx.WXK_UP, alt=True)
         _key(dialog, monkeypatch, dialog.shown, wx.WXK_END, alt=True)
         assert dialog.fields()[-1] == "status"
@@ -10149,7 +10149,7 @@ def test_columns_dialog_moves_says_where_and_stays_on_the_column(frame, monkeypa
 def test_columns_dialog_add_remove_and_reset(frame, monkeypatch):
     dialog, said, focused = _columns_dialog(frame, ["title", "status"])
     try:
-        assert dialog.available.GetString(0) == "Provider (Claude, Codex or Copilot)"
+        assert dialog.available.GetString(0) == "Favorite"
         dialog.shown.SetSelection(0)
         _key(dialog, monkeypatch, dialog.shown, wx.WXK_DELETE)
         assert said[-1] == "Title removed. 1 column shown."
@@ -10164,27 +10164,27 @@ def test_columns_dialog_add_remove_and_reset(frame, monkeypatch):
         assert dialog.fields() == ["status", "title"]
         assert focused[-1] == "available"  # stays, to add more
         assert dialog.shown.GetSelection() == 1  # on what it added
-        assert dialog.available.GetString(0) == "Provider (Claude, Codex or Copilot)"
+        assert dialog.available.GetString(0) == "Favorite"
         dialog.reset()
-        assert said[-1] == "Columns reset to the default: 13 shown, title first."
-        assert dialog.fields()[0] == "title" and len(dialog.fields()) == 13
+        assert said[-1] == "Columns reset to the default: 14 shown, title first."
+        assert dialog.fields()[0] == "title" and len(dialog.fields()) == 14
         assert list(dialog.available.GetStrings()) == [
             "Started (when the session began)", "Last message"]
         dialog.shown.SetSelection(dialog.fields().index("provider"))
         dialog.remove()
-        assert said[-1] == "Provider removed. 12 columns shown."
+        assert said[-1] == "Provider removed. 13 columns shown."
         dialog.available.SetSelection(0)
         dialog.add()
-        assert said[-1] == "Provider added, 13 of 13."
+        assert said[-1] == "Provider added, 14 of 14."
         dialog.available.SetSelection(0)
         dialog.add()
-        assert said[-1] == "Started added, 14 of 14."
+        assert said[-1] == "Started added, 15 of 15."
         # Adding the last one left moves you to Shown, on it.
         dialog.available.SetSelection(0)
         focused.clear()
         dialog.add()
-        assert said[-1] == "Last message added, 15 of 15."
-        assert focused[-1] == "shown" and dialog.shown.GetSelection() == 14
+        assert said[-1] == "Last message added, 16 of 16."
+        assert focused[-1] == "shown" and dialog.shown.GetSelection() == 15
         assert list(dialog.available.GetStrings()) == ["Every column is shown."]
         dialog.add()
         assert said[-1] == "Every column is shown already."
@@ -10220,8 +10220,8 @@ def test_columns_preview_has_a_sample_when_nothing_is_selected(frame, env, monke
             pass
     monkeypatch.setattr(main_frame, "SessionColumnsDialog", Looks)
     frame.on_session_columns()
-    assert seen["line"].startswith("Example session, Claude, Claude subscription, Example, needs you: Choose a version "
-                                   "number, new reply, active 2 minutes ago")
+    assert seen["line"].startswith("Example session, favorite, Claude, Claude subscription, Example, needs you: "
+                                   "Choose a version number, new reply, active 2 minutes ago")
 
 
 # -- saved prompts (#131) -------------------------------------------------------------
@@ -22386,7 +22386,8 @@ def test_message_list_columns_take_who_off_every_row(frame, env, monkeypatch):
     _choose_message_columns(frame, monkeypatch, ["message"], seen)
     assert frame.chat_rows.held is None
     assert seen["title"] == "Message List Columns"
-    assert seen["shown"] == ["Who (you, the AI, a tool)", "Message",
+    assert seen["shown"] == ["Favorite (whether you've marked it)",
+                             "Who (you, the AI, a tool)", "Message",
                              "Cost (what a reply on API credits cost)"]
     assert seen["available"] == ["Time (when it was sent)"]
     assert seen["preview"] == "Claude: All 12 passed."  # the selected message, as it reads now
@@ -22424,7 +22425,7 @@ def test_message_list_columns_unchanged_says_so(frame, env, monkeypatch):
 def test_message_list_columns_with_no_chat_preview_a_made_up_reply(frame, env, monkeypatch):
     seen = {}
     _choose_message_columns(frame, monkeypatch, ["cost", "message"], seen)
-    assert seen["preview"] == "Claude: Done. The tests pass. Cost: 19 cents"
+    assert seen["preview"] == "Favorite. Claude: Done. The tests pass. Cost: 19 cents"
     assert frame.speech.message_fields == ["cost", "message"]
 
 
@@ -22437,14 +22438,14 @@ def test_the_message_column_cant_be_removed(frame, env):
                                   columns=MESSAGE_FIELDS, defaults=DEFAULT_MESSAGE_FIELDS,
                                   clean=clean_message_fields, required=REQUIRED_MESSAGE_FIELDS)
     try:
-        dialog.shown.SetSelection(1)
+        dialog.shown.SetSelection(2)
         dialog.remove()
         assert dialog.fields() == DEFAULT_MESSAGE_FIELDS
         assert said[-1] == "Message is always shown; move it to change where it's read."
-        dialog.shown.SetSelection(0)
+        dialog.shown.SetSelection(1)
         dialog.remove()
-        assert dialog.fields() == ["message", "cost"]
-        assert said[-1] == "Who removed. 2 columns shown."
+        assert dialog.fields() == ["favorite", "message", "cost"]
+        assert said[-1] == "Who removed. 3 columns shown."
     finally:
         dialog.Destroy()
 

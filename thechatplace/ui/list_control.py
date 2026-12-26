@@ -353,7 +353,16 @@ class _ListBox:
         if not rows:
             lb.Clear()
         else:
-            lb.Set([row.text for row in rows])
+            # Not painted, nor its scroll bar worked out, for each row as it
+            # goes in: 8,000 took 1.9 seconds and take 0.02 (#312). With a
+            # screen reader hearing of each row, 4.2 seconds and 0.7 (NVDA).
+            if IS_WINDOWS:
+                lb.Freeze()
+            try:
+                lb.Set([row.text for row in rows])
+            finally:
+                if IS_WINDOWS:
+                    lb.Thaw()
         if ready is not None:
             if self.acc is not None:
                 self.acc.keep_empty_row(self.state.busy_text if focus and self.has_focus()

@@ -269,6 +269,9 @@ class SpeechSettings:
     charged_column_added: bool = True
     #: One-time Cost upgrade (#692), kept the same way.
     cost_column_added: bool = True
+    #: Favorite (#312) has been added to saved columns, the session list's,
+    #: Express's and the messages list's.
+    favorite_column_added: bool = True
     #: "The Chat Place Update Installed" after an update (#141); Settings
     #: turns it off.
     update_installed_notice: bool = True
@@ -500,8 +503,18 @@ class SpeechSettings:
         from .sessions import clean_express_fields, upgrade_express_fields
         settings.express_fields = upgrade_express_fields(
             clean_express_fields(raw.get("express_fields")), "express_order" not in raw)
-        from .message_columns import clean_message_fields
+        from .message_columns import MESSAGE_FIELD_FAVORITE, clean_message_fields
         settings.message_fields = clean_message_fields(raw.get("message_fields"))
+        # Favorite (#312) once, after the title or first on a message, so a
+        # favorite says it is; removing it later is remembered.
+        if raw.get("favorite_column_added") is not True:
+            from .sessions import FIELD_FAVORITE
+            for columns in (settings.session_fields, settings.express_fields):
+                if FIELD_FAVORITE not in columns:
+                    columns.insert(columns.index(FIELD_TITLE) + 1 if FIELD_TITLE in columns else 0,
+                                   FIELD_FAVORITE)
+            if MESSAGE_FIELD_FAVORITE not in settings.message_fields:
+                settings.message_fields.insert(0, MESSAGE_FIELD_FAVORITE)
         from .express import clean_order
         settings.express_order = clean_order(raw.get("express_order"))
         return settings

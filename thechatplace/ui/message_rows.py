@@ -21,8 +21,8 @@ from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 import wx
 
 from .. import announce
-from ..message_columns import (DEFAULT_MESSAGE_FIELDS, MESSAGE_FIELD_COST, MESSAGE_FIELD_SPEAKER,
-                               MESSAGE_FIELD_TEXT, MESSAGE_FIELD_TIME, join_row, spoken_time)
+from ..message_columns import (DEFAULT_MESSAGE_FIELDS, MESSAGE_FIELD_COST, MESSAGE_FIELD_FAVORITE,
+                               MESSAGE_FIELD_SPEAKER, MESSAGE_FIELD_TEXT, MESSAGE_FIELD_TIME, join_row, spoken_time)
 from ..transcript import TOOL, ChatMessage
 from .a11y import set_row_text
 
@@ -43,9 +43,10 @@ def _key(message: ChatMessage) -> tuple:
 
 
 def row_text(message: ChatMessage, text: str, fields: Sequence[str],
-             said_time: Callable[[str], str] = spoken_time) -> str:
+             said_time: Callable[[str], str] = spoken_time, favorite: bool = False) -> str:
     """A row with ``text`` as its message and the other ``fields`` around it.
-    The time is worked out only when it's shown, by ``said_time``."""
+    The time is worked out only when it's shown, by ``said_time``. ``favorite``:
+    it's one of your favorites (#312)."""
     if message.note:
         # A reply's note (#749), such as which of Claude's checks won't run,
         # is said after its words and before its cost, wherever the columns
@@ -53,7 +54,8 @@ def row_text(message: ChatMessage, text: str, fields: Sequence[str],
         text = text.rstrip()
         text = f"{text}{'' if text.endswith(('.', '!', '?', '…', ':')) else '.'} {message.note}"
     parts = {MESSAGE_FIELD_SPEAKER: message.label, MESSAGE_FIELD_TEXT: text,
-             MESSAGE_FIELD_COST: message.cost}
+             MESSAGE_FIELD_COST: message.cost,
+             MESSAGE_FIELD_FAVORITE: "Favorite" if favorite else ""}
     if MESSAGE_FIELD_TIME in fields:
         parts[MESSAGE_FIELD_TIME] = said_time(message.timestamp)
     return join_row(parts, fields)
@@ -96,11 +98,14 @@ def shown_text(text: str) -> str:
 
 class MessageWords:
     """What each message's row says. ``whole()`` is Settings' "read the whole
-    message" as it is now; ``fields()`` View, Message List Columns' parts."""
+    message" as it is now; ``fields()`` View, Message List Columns' parts;
+    ``favorite(message)`` whether it's one of your favorites (#312)."""
 
     def __init__(self, whole: Callable[[], bool],
-                 fields: Callable[[], Sequence[str]] = lambda: DEFAULT_MESSAGE_FIELDS):
+                 fields: Callable[[], Sequence[str]] = lambda: DEFAULT_MESSAGE_FIELDS,
+                 favorite: Callable[[ChatMessage], bool] = lambda message: False):
         self._whole = whole
+        self._favorite = favorite
         #: View, Message List Columns as it is now: which parts a row reads.
         self._fields = fields
         #: Every message's words, so a long chat isn't worked out again with
@@ -128,14 +133,16 @@ class MessageWords:
         """The whole message as one line of words, with the columns chosen
         around it (who said it, its cost, its time)."""
         prepare_words([message], self.known)
-        return row_text(message, self.known[_key(message)][0], self._fields(), self._said_time)
+        return row_text(message, self.known[_key(message)][0], self._fields(), self._said_time,
+                        self._favorite(message))
 
     def words_with(self, message: ChatMessage, fields: Sequence[str]) -> str:
         """The row as the columns ``fields`` would make it, whole or first
         line as Settings reads it: View, Message List Columns' preview."""
         prepare_words([message], self.known)
         return row_text(message, self.known[_key(message)][0 if self._whole() else 1], fields,
-                        self._said_time)
+                        self._said_time,
+                        self._favorite(message))
 
     def short_line(self, message: ChatMessage) -> str:
         """The message's first line in words, with the chosen columns around
@@ -143,7 +150,8 @@ class MessageWords:
         (#816), as the row says it with Settings reading first lines: a
         heading's "##" was said."""
         prepare_words([message], self.known)
-        return row_text(message, self.known[_key(message)][1], self._fields(), self._said_time)
+        return row_text(message, self.known[_key(message)][1], self._fields(), self._said_time,
+                        self._favorite(message))
 
     def row(self, message: ChatMessage) -> str:
         """A message's row: the same words as its name, or, with Settings
@@ -151,7 +159,8 @@ class MessageWords:
         if self._whole():
             return shown_text(self.words(message))
         prepare_words([message], self.known)
-        return row_text(message, self.known[_key(message)][1], self._fields(), self._said_time)
+        return row_text(message, self.known[_key(message)][1], self._fields(), self._said_time,
+                        self._favorite(message))
 
     def lines(self, shown: Sequence[ChatMessage], every: Sequence[ChatMessage]) -> List[str]:
         """The row of each message in ``shown``. Words of messages that are in

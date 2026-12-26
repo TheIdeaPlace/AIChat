@@ -3,7 +3,7 @@
 The filter replaced View, Show Sessions, a menu of 17 views of which only one
 could be chosen, whose "All Sessions" left archived and hidden chats out
 without saying so (#542). Now each category (which AI, what type of session,
-its status, its group, and whether it's archived or hidden) is a list of
+its status, its group, whether it's a favorite, and whether it's archived or hidden) is a list of
 items you tick. A chat is shown when it matches at least one ticked item in
 every category: "Claude or Codex, needing you" can be asked, "Claude needing
 you and Codex idle" can't, by design.
@@ -39,9 +39,10 @@ AI = "ai"
 TYPE = "type"
 STATUS = "status"
 #: Things a chat has or hasn't, on top of its type and status: each its own
-#: list of two, so it combines like any other (#548 review).
+#: list of two, so it combines like any other (#548 review). Favorites: #312.
 NEW_REPLY = "new_reply"
 REMOTE = "remote"
+FAVORITE = "favorite"
 GROUP = "group"
 SHOW = "show"
 
@@ -70,6 +71,8 @@ NEW_REPLIES = (("with", "With a new reply", "with a new reply"),
                ("without", "Without a new reply", "without a new reply"))
 REMOTES = (("on", "On Remote Control", "on Remote Control"),
            ("off", "Not on Remote Control", "not on Remote Control"))
+FAVORITES = (("yes", "Favorites", "favorites"),
+             ("no", "Not favorites", "chats that aren't favorites"))
 
 UNGROUPED = "ungrouped"
 #: A group's item id is this and its name in lower case, so a group can be
@@ -98,7 +101,7 @@ class Item:
 @dataclass
 class Context:
     """What the items are built from: every chat the app has (each told
-    whether it's hidden and its groups, as the window does before filtering)
+    whether it's hidden, whether it's a favorite and its groups, as the window does before filtering)
     and every group's name."""
     sessions: Sequence[SessionInfo] = ()
     groups: Sequence[str] = ()
@@ -185,6 +188,10 @@ def _remote_values(info: SessionInfo) -> FrozenSet[str]:
     return frozenset({"on" if info.remote else "off"})
 
 
+def _favorite_values(info: SessionInfo) -> FrozenSet[str]:
+    return frozenset({"yes" if info.favorite else "no"})
+
+
 def _pair_items(pairs):
     return lambda _context: [Item(i, name, spoken) for i, name, spoken in pairs]
 
@@ -226,6 +233,8 @@ CATEGORIES: Tuple[Category, ...] = (
              _new_reply_values),
     Category(REMOTE, "Re&mote Control:", "Remote Control", "chat", _pair_items(REMOTES),
              _remote_values),
+    Category(FAVORITE, "&Favorites:", "Favorites", "chat", _pair_items(FAVORITES),
+             _favorite_values),
     Category(GROUP, "&Group:", "Group", "group", _group_items, _group_values),
     Category(SHOW, "Sho&w:", "Show", "kind of chat", _show_items, _show_values),
 )
