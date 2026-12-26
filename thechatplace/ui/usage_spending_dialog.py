@@ -52,7 +52,8 @@ class UsageSpendingDialog(wx.Dialog):
                  gather: Optional[Callable] = None, run_action: Optional[Callable] = None,
                  actions: Optional[list] = None, balance_sources: Optional[list] = None,
                  confirm: Optional[Callable[[str, str], bool]] = None,
-                 edit_balance: Optional[Callable] = None):
+                 edit_balance: Optional[Callable] = None,
+                 plan_checks: Optional[dict] = None):
         super().__init__(parent, title=TITLE, size=dialog_size(parent, 760, 420),
                          style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
         self._copy, self._say = copy, say
@@ -63,6 +64,8 @@ class UsageSpendingDialog(wx.Dialog):
         self._balance_sources = (balance_sources if balance_sources is not None
                                  else usage_figures.balance_sources())
         self._actions = list(actions if actions is not None else usage_figures.all_actions())
+        self._plan_checks = plan_checks or {}
+        self._actions.extend(action for action, _check in self._plan_checks.values())
         self._lines = [READING]
         self._groups = []
         #: Which read is the latest, so an older one finishing late is dropped.
@@ -117,6 +120,14 @@ class UsageSpendingDialog(wx.Dialog):
         # late, as the new text, and then the new selection; tools/nvda_speech.py).
         self.refresh().join(FIRST_READ_WAIT)
         self._apply_if_read()
+        # A check started in an earlier window still announces its result.
+        # Also refresh this window when its worker finishes on the UI thread.
+        for action in self._actions:
+            usage_figures.when_running_action_finishes(action.id, self._prior_check_finished)
+
+    def _prior_check_finished(self):
+        if self and not self.IsBeingDeleted():
+            self.refresh()
 
     def _focus_list(self):
         if self:
@@ -164,7 +175,8 @@ class UsageSpendingDialog(wx.Dialog):
             for group in self._groups:
                 lines.append(group.name)
                 busy = [a for a in group.actions if usage_figures.action_running(a.id)]
-                if busy:
+                check = self._plan_checks.get(group.source_id)
+                if busy or (check and usage_figures.action_running(check[0].id)):
                     lines.append(f"{group.name}: checking now.")
                     continue
                 lines += usage_figures.rows([group])[1:]
@@ -235,6 +247,9 @@ class UsageSpendingDialog(wx.Dialog):
             return False
         self._show()
         run, say = self._run_action, self._say
+        check = next((fn for item, fn in self._plan_checks.values() if item == action), None)
+        if check:
+            self._say(f"Running {title}.")
 
         def done(said):
             # Said through the window's feedback, which outlives this dialog:
@@ -246,7 +261,7 @@ class UsageSpendingDialog(wx.Dialog):
 
         def work():
             try:
-                said = run(action.id)
+                said = check() if check else run(action.id)
             except Exception:  # noqa: BLE001 - said, never a crash
                 said = f"{title} didn't work."
             wx.CallAfter(done, said)

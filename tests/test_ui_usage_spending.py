@@ -529,3 +529,33 @@ def test_each_claude_turns_report_is_kept_for_after_a_restart(frame, env):
     assert uf.load_report(usage_sources.CLAUDE_FABLE_REPORT) is None
     frame._note_limits("own-1", info, model="fable")
     assert uf.load_report(usage_sources.CLAUDE_FABLE_REPORT)[1] == info
+
+
+def test_codex_plan_check_without_a_chat_refreshes_the_list(frame, opened, monkeypatch):
+    def check():
+        assert threading.current_thread() is not threading.main_thread()
+        assert uf.save_report("codex", {"rateLimits": {"primary": {"usedPercent": 27}}})
+        return "Updated."
+
+    monkeypatch.setattr(frame.sessions, "plan_check", lambda provider: check if provider == "codex" else None)
+    frame.on_usage_and_spending()
+    dialog = opened[0]
+    loaded(dialog)
+    action = next(a for a in dialog._actions if a.id == "codex-plan.check")
+    assert dialog.on_action(action)
+    assert not dialog.on_action(action)
+    assert pump(lambda: any("27% used" in line for line in dialog.lines))
+
+
+def test_reopened_usage_window_picks_up_a_check_from_the_previous_one(frame, opened, monkeypatch):
+    monkeypatch.setattr(frame.sessions, "plan_check", lambda provider: lambda: "Updated.")
+    assert uf.save_report("codex", {"rateLimits": {"primary": {"usedPercent": 10}}})
+    assert uf.start_action("codex-plan.check")
+    try:
+        frame.on_usage_and_spending()
+        dialog = opened[0]
+        assert any("checking now" in row for row in loaded(dialog))
+        assert uf.save_report("codex", {"rateLimits": {"primary": {"usedPercent": 43}}})
+    finally:
+        uf.finish_action("codex-plan.check")
+    assert pump(lambda: any("43% used" in row for row in dialog.lines))

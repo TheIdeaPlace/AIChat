@@ -1,0 +1,192 @@
+{
+ "title": "Settings",
+ "class": "SettingsDialog",
+ "size": [
+  680,
+  394
+ ],
+ "client": [
+  664,
+  355
+ ],
+ "dpi": [
+  96,
+  96
+ ],
+ "content_scale": 1.0,
+ "controls": [
+  {
+   "class": "Notebook",
+   "name": "notebook",
+   "label": "",
+   "rect": [
+    8,
+    8,
+    648,
+    308
+   ],
+   "best": [
+    646,
+    44
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "ScrolledWindow",
+   "name": "panel",
+   "label": "Codex",
+   "rect": [
+    12,
+    32,
+    640,
+    280
+   ],
+   "best": [
+    477,
+    16
+   ],
+   "depth": 1,
+   "parent": 0,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "CheckBox",
+   "name": "check",
+   "label": "Include Codex chats (restart required)",
+   "rect": [
+    22,
+    42,
+    219,
+    15
+   ],
+   "best": [
+    219,
+    15
+   ],
+   "depth": 2,
+   "parent": 1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "CheckBox",
+   "name": "check",
+   "label": "Start new Codex chats read-onl&y",
+   "rect": [
+    22,
+    67,
+    192,
+    15
+   ],
+   "best": [
+    192,
+    15
+   ],
+   "depth": 2,
+   "parent": 1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "CheckBox",
+   "name": "check",
+   "label": "Remember the &model and effort for new Codex chats on my ChatGPT subscription",
+   "rect": [
+    22,
+    92,
+    457,
+    15
+   ],
+   "best": [
+    457,
+    15
+   ],
+   "depth": 2,
+   "parent": 1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "StaticText",
+   "name": "staticText",
+   "label": "Installing Codex:",
+   "rect": [
+    22,
+    117,
+    88,
+    16
+   ],
+   "best": [
+    88,
+    16
+   ],
+   "depth": 2,
+   "parent": 1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "TextCtrl",
+   "name": "Installing Codex",
+   "label": "Codex isn't installed on this computer. Install the Codex app or CLI, then restart.",
+   "rect": [
+    24,
+    135,
+    620,
+    72
+   ],
+   "best": [
+    127,
+    158
+   ],
+   "depth": 2,
+   "parent": 1,
+   "enabled": true,
+   "problems": [],
+   "value": "Codex isn't installed on this computer. Install the Codex app or CLI, then restart."
+  },
+  {
+   "class": "Button",
+   "name": "button",
+   "label": "OK",
+   "rect": [
+    494,
+    324,
+    75,
+    23
+   ],
+   "best": [
+    75,
+    23
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "Button",
+   "name": "button",
+   "label": "Cancel",
+   "rect": [
+    577,
+    324,
+    75,
+    23
+   ],
+   "best": [
+    75,
+    23
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  }
+ ],
+ "capture": "PrintWindow"
+}

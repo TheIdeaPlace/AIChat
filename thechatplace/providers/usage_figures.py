@@ -202,6 +202,15 @@ def all_actions(now: Optional[float] = None) -> List[FigureAction]:
 #: still running after its window closed keeps a new window from starting
 #: another (which would use the plan's limit twice).
 _RUNNING: set = set()
+_ON_FINISH: dict = {}
+
+
+def when_running_action_finishes(action_id: str, callback) -> None:
+    """Notify an open window once if this check is already in progress."""
+    from weakref import WeakMethod
+    with _LOCK:
+        if action_id in _RUNNING:
+            _ON_FINISH.setdefault(action_id, []).append(WeakMethod(callback))
 
 
 def start_action(action_id: str) -> bool:
@@ -216,6 +225,11 @@ def start_action(action_id: str) -> bool:
 def finish_action(action_id: str) -> None:
     with _LOCK:
         _RUNNING.discard(action_id)
+        waiting = _ON_FINISH.pop(action_id, ())
+    for reference in waiting:
+        callback = reference()
+        if callback is not None:
+            callback()
 
 
 def action_running(action_id: str) -> bool:

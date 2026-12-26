@@ -44,7 +44,7 @@ to Settings' focus, tabs or page names.
 6d. **Two settings with one letter** (none in Settings today; the probe relabels Announce when any
    to share M, `dup_launch.py` in the walk's scratch folder): Alt+M moves to one, then the other,
    then back, and neither check box changes.
-7. **Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+Page Down, Ctrl+Page Up, and Ctrl+1 to Ctrl+6** from a
+7. **Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+Page Down, Ctrl+Page Up, and Ctrl+1 to Ctrl+7** from a
    setting (or OK or Cancel) go to the new tab's first setting, as in Internet Options. NVDA:
    "Reading property page, Reading messages grouping, Open full messages… check box checked".
    JAWS: "Reading messages Open full messages… check box checked". No other setting, and not the
@@ -102,9 +102,26 @@ its code didn't change.
   Page" and the page's text in Internet Options, but no page name in Settings, only the setting.
 - **Ctrl+Tab from the tab strip.** Both stay on the strip and say the new tab ("Security Tab",
   "Reading Tab selected").
-- **Ctrl+1 to Ctrl+6** are Settings' own; Internet Options has none.
+- **Ctrl+1 to Ctrl+7** are Settings' own; Internet Options has none.
 - **Tabs' access keys.** Internet Options' tabs have none, so there's nothing native to compare.
   Settings' tabs report theirs through the Windows tab control itself, and NVDA says it after the
   tab ("Reading tab selected Alt+r"), as it does a setting's.
 - **Labels that wrap** (Remote Control's check box on Claude) are read with their line breaks, as
   before the tabs.
+
+## Codex defaults and usage
+
+With each screen reader, press Ctrl+Comma, then Ctrl+7. Listen for Codex and Include Codex chats.
+Tab to Start new Codex chats read-only, then Remember the model and effort. Shift+Tab returns
+to read-only. Alt+X goes to the tab from any page. Check each setting and cancel to verify the
+changes are discarded. Repeat with OK and reopen to verify both choices were kept. Ctrl+6 still
+goes to Updates. In New Session, choose Codex. Check that Read-only is selected. Choose a model
+and effort, type a distinctive draft and verify it in the message box. Start a disposable chat
+without sending a paid message. Open New Session again. While Codex is fetching models,
+listen for the saved model followed by "remembered" and the saved effort. Start should accept
+that selection even if the list fails to load. With a successful refresh the live name replaces
+the temporary label. If you chose Codex's default during the wait, it stays selected. Switch
+to API credits if available and verify the subscription choice has not selected a paid model.
+Cancel. Press Ctrl+Shift+4, Alt+X with Codex enabled. With a signed-in account, listen for the
+updated report and read the Codex limits. Signed out, expect a sign-in hint and any earlier
+figures kept with their age. No new chat should appear.

@@ -1388,3 +1388,41 @@ def test_the_cost_column_says_what_a_chat_on_api_credits_has_spent(frame):
                             for r in rows()))
     mine = next(r for r in rows() if r.startswith("Mine"))
     assert "$" not in mine and "cent" not in mine
+
+
+@pytest.mark.parametrize("before_catalog", [True, False])
+def test_remembered_codex_model_never_selects_a_paid_model(frame, folder, before_catalog):
+    from thechatplace.ui.dialogs import NewSessionDialog
+    from thechatplace.providers.codex_models import CodexModel
+    frame.speech.codex_remember_model = True
+    frame.speech.codex_last_model = "gpt-5.5"
+    frame.speech.codex_last_effort = "high"
+    models = (CodexModel("gpt-5.5", "Sample", ("low", "high"), "low", True),)
+    with NewSessionDialog(frame, folder, providers=("codex",), provider="codex", openai_key=True) as dialog:
+        if not before_catalog:
+            dialog._set_codex_models(models, "")
+        dialog.charge.SetSelection(1)
+        dialog._on_charge()
+        assert dialog.model.GetSelection() == 0
+        assert dialog.values()[-1] != "gpt-5.5"
+        if before_catalog:
+            dialog._set_codex_models(models, "")
+        dialog.charge.SetSelection(0)
+        dialog._on_charge()
+        assert dialog.values()[-1] == "gpt-5.5" and dialog.effort() == "high"
+
+
+def test_codex_file_access_survives_billing_and_provider_changes(frame, folder):
+    from thechatplace.ui.dialogs import NewSessionDialog
+    frame.speech.codex_remember_model = True
+    with NewSessionDialog(frame, folder, providers=("claude", "codex"),
+                          provider="codex", openai_key=True) as dialog:
+        dialog.charge.SetSelection(1)
+        dialog._on_charge()
+        dialog.mode.SetSelection(0)  # Read-only, chosen while on API credits.
+        dialog.provider_choice.SetSelection(0)
+        dialog._on_provider()
+        dialog.provider_choice.SetSelection(1)
+        dialog._on_provider()
+        assert dialog.billing() == "subscription"
+        assert dialog.mode.GetSelection() == 0

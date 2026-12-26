@@ -1343,10 +1343,16 @@ def d_sound_gallery(frame, env):
 
 
 def d_settings_codex(frame, env):
-    """Settings' Chats tab, where Include Codex chats is."""
+    """Settings' Codex tab with Codex installed."""
     from thechatplace import platform_paths
     platform_paths.find_codex = lambda: "synthetic-native-codex"
-    return d_settings(frame, env, "chats")
+    return d_settings(frame, env, "codex")
+
+
+def d_settings_codex_missing(frame, env):
+    from thechatplace import platform_paths
+    platform_paths.find_codex = lambda: None
+    return d_settings(frame, env, "codex")
 
 
 def d_settings_copilot(frame, env):
@@ -1373,6 +1379,16 @@ def d_settings_speech_problem(frame, env):
 
 def d_new_session(frame, env):
     return frame.on_new_session
+
+
+def d_new_session_codex_remembered(frame, env):
+    from thechatplace.ui.dialogs import NewSessionDialog
+    frame.speech.codex_remember_model = True
+    frame.speech.codex_last_model = "gpt-5.5"
+    frame.speech.codex_last_effort = "high"
+    return lambda: frame._modal(NewSessionDialog(
+        frame, str(env["folders"]["Scratch"]), providers=("claude", "codex"),
+        provider="codex", load_models=lambda done: None))
 
 
 def _claude_probe_catalog():
@@ -2516,12 +2532,15 @@ def d_usage_spending(frame, env):
     provider's figures, read synchronously so the picture has them."""
     from thechatplace.providers import usage_figures
     from thechatplace.ui.usage_spending_dialog import UsageSpendingDialog
+    from thechatplace.providers.usage_sources import plan_checks
+    from types import SimpleNamespace
+    checks = SimpleNamespace(plan_check=lambda provider: lambda: "Codex usage report updated.")
     _usage_spending_data(env)
     groups = usage_figures.gather()
 
     def show():
         dialog = UsageSpendingDialog(frame, frame._copy_usage_spending, frame._feedback,
-                                     gather=lambda: groups)
+                                     gather=lambda: groups, plan_checks=plan_checks(checks))
         dialog._loaded(dialog._request, groups)
         return frame._modal(dialog)
     return show
@@ -2986,8 +3005,9 @@ SURFACES = {
     "settings-claude": ("dialog", d_settings_claude, "Settings, Claude tab"),
     "settings-api-credits": ("dialog", d_settings_api_credits, "Settings, API Credits tab"),
     "settings-updates": ("dialog", d_settings_updates, "Settings, Updates tab"),
+    "settings-codex-missing": ("dialog", d_settings_codex_missing, "Settings, installing Codex"),
     "settings-codex": ("dialog", d_settings_codex,
-                       "Settings, Chats tab, with Codex automatically included"),
+                       "Settings, Codex tab, with Codex automatically included"),
     "sounds": ("dialog", d_sounds, "Tools, Sounds"),
     "sounds-own-scheme": ("dialog", d_sounds_own_scheme, "Tools, Sounds on a scheme of your own"),
     "sound-gallery": ("dialog", d_sound_gallery, "Tools, Sounds, Browse Gallery: two schemes, one added"),
@@ -3008,6 +3028,8 @@ SURFACES = {
     "new-session-claude-versions": ("dialog", d_new_session_claude_versions,
                                     "New Session with Claude Code's model list read: versions, "
                                     "a pinned Haiku 4.5 and its Effort (#843)"),
+    "new-session-codex-remembered": ("dialog", d_new_session_codex_remembered,
+                                     "New Session with remembered Codex model and effort while the list loads"),
     'new-session-openai': ('dialog', d_new_session_openai, 'Codex New Session charged to OpenAI API credits'),
     'new-session-unpriced': ('dialog', d_new_session_unpriced, 'New Session offers a model with price unknown'),
     'openai-unpriced-confirm': ('dialog', d_openai_unpriced, 'Mandatory price-unknown warning, Cancel default'),
@@ -3203,6 +3225,7 @@ DIALOG_CLASSES = {
     "settings-api-credits": "SettingsDialog",
     "settings-updates": "SettingsDialog",
     "settings-codex": "SettingsDialog",
+    "settings-codex-missing": "SettingsDialog",
     "sounds": "SoundsDialog",
     "sounds-own-scheme": "SoundsDialog",
     "sound-gallery": "SoundGalleryDialog",
@@ -3214,6 +3237,7 @@ DIALOG_CLASSES = {
     "new-session-api-credits": "NewSessionDialog",
     "new-session-fable-plan": "NewSessionDialog",
     "new-session-claude-versions": "NewSessionDialog",
+    "new-session-codex-remembered": "NewSessionDialog",
     'new-session-openai': 'NewSessionDialog',
     'new-session-unpriced': 'NewSessionDialog',
     'openai-unpriced-confirm': 'UnpricedApiDialog',
