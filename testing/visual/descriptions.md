@@ -875,6 +875,12 @@ This is a small 346 by 153 dialog. The line "New name for Visual probe:" sits ab
 
 **What looks off:** It is the only dialog with a divider line above its buttons, and its text box is inset 17 pixels, while other dialogs use 10. These are minor differences from the app's own dialogs.
 
+## rename-other: Rename Session on a Claude desktop app session (#1003; probe run 2026-12-26, light-100 and hc-aquatic-100)
+
+The same dialog as rename, 683 by 169 to fit its longer text. Two lines are above the box: "It shows only in The Chat Place; the Claude desktop app keeps its own name for it. Leave it empty to go back to that name." and, under it, "New name for Fix the flaky upload test:". The box is as wide as the longer line and holds "Fix the flaky upload test", all of it selected. A thin line, then OK (the default) and Cancel at the bottom right. The colors are as in rename-topic.
+
+**What looks off:** Nothing.
+
 ## main-empty: Main window with no sessions at all (a first run)
 
 This picture has the same layout as main-start. The session list on the left is completely empty white, apart from a thin dotted focus rectangle across its top row. The messages list on the right says "No sessions yet. Start one with File, New Session (Ctrl+N), in a supported desktop app or in a terminal." (selected in blue; it said "the Claude desktop app" before #255), on one line that fits the list. The status bar shows two parts: "0 sessions: 0 need you, 0 working." and "No session loaded". It has no needs-you button, and its left part is wider (572).

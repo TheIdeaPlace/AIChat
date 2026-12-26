@@ -5126,7 +5126,7 @@ def test_rename_session_opens_with_the_old_name_selected(frame, env, monkeypatch
     the selection, so typing added to the old name instead of replacing it."""
     seen = _find_boxes_as_they_open(monkeypatch)
     renamed = []
-    monkeypatch.setattr(frame, "rename_session", lambda info, title: renamed.append(title))
+    monkeypatch.setattr(frame, "_rename", lambda info, title, in_list: renamed.append(title))
     select(frame, "Quiet one")
     info = frame._selected_session()
     long_name = "A support chat with quite a long name " * 3
@@ -8942,31 +8942,50 @@ def test_rename_asks_for_the_name_with_the_old_one_filled_in(frame, env, monkeyp
 
 
 def _rename_box(monkeypatch, text, while_up):
-    """The real Rename Session box, answered with ``text``; ``while_up()`` is
-    asked for once OK has been pressed and before the box has closed."""
+    """The real Rename Session box, never shown, answered with ``text``.
+    ``while_up()`` is asked once OK has been handled, before the box closes."""
     seen = []
 
     class Entry(wx.TextEntryDialog):
+        def __init__(self, *a, **k):
+            super().__init__(*a, **k)
+            # Bound first, so it runs last: the click stops before wx's own
+            # handler would end a modal loop that isn't running (GTK asserts).
+            self.Bind(wx.EVT_BUTTON, lambda event: None, id=wx.ID_OK)
+
         def ShowModal(self):
             next(c for c in self.GetChildren() if isinstance(c, wx.TextCtrl)).ChangeValue(text)
-            ok = wx.CommandEvent(wx.wxEVT_BUTTON, wx.ID_OK)
-            ok.SetEventObject(self)
-            self.EndModal = lambda _code: None
-            self.ProcessEvent(ok)
+            click = wx.CommandEvent(wx.wxEVT_BUTTON, wx.ID_OK)
+            click.SetEventObject(self.FindWindow(wx.ID_OK))
+            self.GetEventHandler().ProcessEvent(click)
             seen.append(while_up())
-            self.SetValue(text)
             return wx.ID_OK
+
+        def GetValue(self):
+            return text  # wx's OK handler, which would copy the box, was stopped
     monkeypatch.setattr(wx, "TextEntryDialog", Entry)
     return seen
+
+
+def _agent_talk(frame):
+    """An agent conversation in the list."""
+    from thechatplace import agents
+    frame.agents.add(agents.new_conversation("Agent talk", [
+        agents.Member("claude", "m-1", "Claude"), agents.Member("codex", "m-2", "Codex")]))
+    frame.refresh_sessions(force=True)
+    settle(frame)
 
 
 @pytest.mark.parametrize("name, old, new, said", [
     ("Quiet one", "Quiet one", "Calm one", "Renamed Quiet one to Calm one."),
     ("Hub probe", "Hub probe", "Calm one", "Renamed Hub probe to Calm one."),
+    ("Agent talk", "Agent talk", "Calm one", "Renamed Agent talk to Calm one."),
     ("Quiet one", "Calm one", "", "Calm one goes back to the desktop app's name.")])
 def test_the_row_is_renamed_before_the_box_closes(frame, env, monkeypatch, name, old, new, said):
     """So the row you come back to is read once, not the old name and then
     the new one (#1003). What it did is said once, after the box closes."""
+    if name == "Agent talk":
+        _agent_talk(frame)
     if old != name:
         select(frame, name)
         frame.rename_session(frame._selected_session(), old)
@@ -8980,14 +8999,73 @@ def test_the_row_is_renamed_before_the_box_closes(frame, env, monkeypatch, name,
     assert told == before and env["feedback"][before:] == [said]
 
 
-def test_a_name_that_cant_be_saved_is_told_once_the_box_has_closed(frame, env, monkeypatch):
-    def fail(key, title):
+@pytest.mark.parametrize("name, store, method", [
+    ("Quiet one", "titles", "set"), ("Hub probe", "store", "update"),
+    ("Agent talk", "agents", "put")])
+def test_a_name_that_cant_be_saved_is_told_once_the_box_has_closed(
+        frame, env, monkeypatch, name, store, method):
+    """Said while the box was closing, the row read next could cut it off.
+    Nothing says it was renamed, and the row keeps its name (#1003)."""
+    if name == "Agent talk":
+        _agent_talk(frame)
+
+    def fail(*_args, **_kwargs):
         raise OSError("disk full")
-    monkeypatch.setattr(frame.titles, "set", fail)
-    select(frame, "Quiet one")
-    seen = _rename_box(monkeypatch, "Calm one", lambda: len(env["boxes"]))
+    monkeypatch.setattr(getattr(frame, store), method, fail)
+    select(frame, name)
+
+    def told():
+        return [t for t in env["boxes"] + env["spoken"] + env["feedback"] if "disk full" in str(t)]
+    seen = _rename_box(monkeypatch, "Calm one", told)
     frame.on_rename()
-    assert seen == [0] and len(env["boxes"]) == 1 and "disk full" in env["boxes"][0]
+    assert seen == [[]] and told()
+    assert not any(str(t).startswith("Renamed") for t in env["feedback"])
+    rows = [r.split(",")[0] for r in frame.session_list.GetStrings()]
+    assert name in rows and "Calm one" not in rows
+
+
+def test_renaming_in_a_list_sorted_by_title_keeps_your_place(frame, env, monkeypatch):
+    """The focus is in the box as the row changes, not in the list, so the
+    list has to be told you were in it (#1003)."""
+    frame.on_sort("title")
+    settle(frame)
+    select(frame, "Blocked one")
+    at = frame.session_list.GetSelection()
+    focus = [frame.session_list]
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: focus[0]))
+
+    def rows():
+        return [r.split(",")[0] for r in frame.session_list.GetStrings()]
+    seen = _rename_box(monkeypatch, "Zebra", rows)
+    real = wx.TextEntryDialog.ShowModal
+
+    def show(dialog):
+        focus[0] = None  # it's in the box now
+        try:
+            return real(dialog)
+        finally:
+            focus[0] = frame.session_list
+    monkeypatch.setattr(wx.TextEntryDialog, "ShowModal", show)
+    frame.on_rename()
+    assert seen[0].index("Zebra") == at == frame.session_list.GetSelection()
+
+
+def test_a_name_the_desktop_app_changed_while_the_box_was_up_comes_back(frame, env, monkeypatch):
+    select(frame, "Quiet one")
+    info = dataclasses.replace(frame._selected_session())
+    next(s for s in frame._snapshot.sessions if s.key == info.key).title = "Fix tests"
+    frame.rename_session(info, "Calm one")
+    frame.rename_session(info, "")
+    assert any(r.startswith("Fix tests") for r in frame.session_list.GetStrings())
+
+
+def test_an_agent_conversations_rename_box_promises_no_other_name(frame, env, monkeypatch):
+    _agent_talk(frame)
+    select(frame, "Agent talk")
+    asked = []
+    monkeypatch.setattr(frame, "_ask_text", lambda _title, prompt, *a, **k: asked.append(prompt))
+    frame.on_rename()
+    assert asked == ["New name for Agent talk:"]
 
 
 def test_f2_is_rename_on_the_session_menu(frame):

@@ -234,13 +234,14 @@ class TopicChats:
         messages = [m for m in self._chat_messages if m.topic == native_id]
         returning_to = wx.Window.FindFocus()
         renamed: List[str] = []
+        problems: List[str] = []
 
         def rename(text: str) -> None:
             # Written while the dialog is up, so the row you come back to is
             # read once, with its new name (as #920).
             title = topics.clean_title(text)
-            if self._rename_topic(info, native_id, title):
-                renamed.append(title)
+            problem = self._rename_topic(info, native_id, title)
+            (problems if problem else renamed).append(problem or title)
         try:
             self._ask_text(
                 "Rename Topic",
@@ -251,20 +252,23 @@ class TopicChats:
         finally:
             if returning_to:
                 returning_to.SetFocus()
+        if problems:
+            self._say(problems[0])
         if not renamed:
             return
         title = renamed[0]
         self._feedback(f"Topic {index + 1} is now {title}." if title else
                        f"Topic {index + 1} goes by its first message.")
 
-    def _rename_topic(self, info, native_id: str, title: str) -> bool:
-        """Keep a topic's name and write its row. False, once it's said, if it
-        couldn't be kept."""
-        if not self._store_write(self.store.name_topic, info.cli_session_id, native_id, title):
-            return False
+    def _rename_topic(self, info, native_id: str, title: str) -> str:
+        """Keep a topic's name and write its row. "", or why it couldn't be
+        kept, to be said once the box has closed."""
+        problem = self._store_problem(self.store.name_topic, info.cli_session_id, native_id, title)
+        if problem:
+            return problem
         own = self.store.get(info.cli_session_id)
         if own is None or self._open is None or self._open.key != info.key:
-            return True
+            return ""
         self._open.topics = own.to_info().topics
         numbered = {t.native_id: (n, t) for n, t in enumerate(self._open.topics, start=1)}
         number, topic = numbered[native_id]
@@ -276,4 +280,4 @@ class TopicChats:
             if message.key == key else message for message in self._chat_messages]
         self._rebuild_chat_list()
         self._reread_topics()
-        return True
+        return ""

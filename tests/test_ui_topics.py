@@ -195,6 +195,22 @@ def test_renaming_a_topic_changes_its_row(frame, env, monkeypatch):
     assert frame.store.get(current).topics[0]["title"] == "Sounds"
 
 
+def test_a_topic_name_that_cant_be_kept_is_told_once_the_box_has_closed(frame, env, monkeypatch):
+    folder = chat(frame, env)
+    second_topic(frame, env, folder)
+
+    def fail(*_args, **_kwargs):
+        raise OSError("disk full")
+    monkeypatch.setattr(frame.store, "name_topic", fail)
+
+    def told():
+        return [t for t in env["spoken"] if "disk full" in str(t)]
+    seen = []
+    type_a_name(monkeypatch, "Sounds", after=lambda: seen.append(told()))
+    frame.on_rename_topic()
+    assert seen == [[]] and len(told()) == 1
+
+
 def test_branch_from_an_earlier_topic_copies_that_session(frame, env, fake_runner):
     folder = chat(frame, env)
     second_topic(frame, env, folder)

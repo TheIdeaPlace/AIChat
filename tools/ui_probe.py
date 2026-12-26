@@ -2957,6 +2957,12 @@ def d_rename(frame, env):
     return frame.on_rename
 
 
+def d_rename_other(frame, env):
+    """Another app's session (#1003): what an empty name does, then the label."""
+    _select(frame, "Fix the flaky upload test")
+    return frame.on_rename
+
+
 #: name -> (kind, function, what it shows). Order is the order photographed:
 #: main-window states first, then dialogs.
 SURFACES = {
@@ -3223,6 +3229,7 @@ SURFACES = {
     "agent-hand-off": ("dialog", d_agent_hand_off, "An agent conversation's hand-off "
                                                    "(Ctrl+Shift+E): a reply going to the other agent"),
     "rename": ("dialog", d_rename, "Rename Session (wx's own text entry dialog)"),
+    "rename-other": ("dialog", d_rename_other, "Rename Session on a Claude desktop app session"),
     "main-empty": ("window", s_main_start, "Main window with no sessions at all (a first run)"),
 }
 
@@ -3389,6 +3396,7 @@ DIALOG_CLASSES = {
     "agent-new-auto-review": "AgentConversationDialog",
     "agent-hand-off": "RelayDialog",
     "rename": "TextEntryDialog",
+    "rename-other": "TextEntryDialog",
     "go-to-topic": "SingleChoiceDialog",
     "rename-topic": "TextEntryDialog",
 }

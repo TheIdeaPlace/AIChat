@@ -1573,13 +1573,24 @@ class AgentChats:
             then()
         self._codex_work(read, done)
 
-    def _agent_rename(self, info, title):
+    def _agent_rename(self, info, title) -> str:
+        """"" once it has its new name, or why it hasn't, for the caller to
+        say: Rename Session's box is still up as this runs (#1003)."""
         conversation = self._agent_conversation(info)
         if conversation is None:
-            return False
-        conversation.title = agents.clean_title(title) or conversation.title
-        self._agent_after_change(conversation, touch=False)
-        return True
+            return "This agent conversation is gone."
+        old = conversation.title
+        conversation.title = agents.clean_title(title) or old
+        try:
+            self.agents.put(conversation)
+        except Exception as exc:  # noqa: BLE001
+            conversation.title = old
+            return f"Couldn't save the agent conversation: {exc}"
+        if self._agent_is_open(conversation):
+            self._refresh_chat()
+            self._update_send_state()
+        self.refresh_sessions()
+        return ""
 
     def _agent_delete(self, info):
         """Delete the conversation record. Its member chats stay, with their

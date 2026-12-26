@@ -1340,12 +1340,20 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         """Call a store method that writes; report a failed write instead of
         letting it escape an event handler (which would leave the UI half
         updated)."""
+        problem = self._store_problem(method, *args, **kwargs)
+        if problem:
+            self._say(problem)
+        return not problem
+
+    @staticmethod
+    def _store_problem(method, *args, **kwargs) -> str:
+        """As ``_store_write``, but why it failed is returned ("" if it
+        didn't), to be said later: once a box that's still up has closed."""
         try:
             method(*args, **kwargs)
-            return True
+            return ""
         except (OSError, ValueError) as exc:
-            self._say(f"Couldn't save The Chat Place's session list: {exc}")
-            return False
+            return f"Couldn't save The Chat Place's session list: {exc}"
 
     def _on_speech_problem(self, reason: str):
         """Say why the screen reader didn't speak. The speaker calls this once
@@ -1877,7 +1885,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if info is None:
             self._feedback("No session selected.")
             return
-        if info.is_own:
+        if info.is_own or info.provider == AGENTS:
             prompt = f"New name for {info.title}:"
         else:
             keeper = ("the backup" if info.provider == IMPORTED else
@@ -1915,24 +1923,24 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         def say(text):
             return lambda: self._feedback(text)
 
-        def nothing():
-            """It has been said already, or there's nothing to say."""
         title = clean_title(title)
         old, original, said = info.title, "", ""
         if info.provider == AGENTS:
             if not title:
                 return say("An agent conversation needs a name; it wasn't changed.")
-            return (say(f"Renamed {old} to {title}.") if self._agent_rename(info, title)
-                    else nothing)
-        if info.is_own:
+            problem = self._agent_rename(info, title)
+            if problem:
+                return say(problem)
+        elif info.is_own:
             if not title:
                 return say("A Chat Place session needs a name; it wasn't changed.")
             if self.store.get(info.cli_session_id, provider=info.provider) is None:
                 # Its first turn is just reporting its id; there's nothing to rename yet.
                 return say(f"Couldn't rename {old} just now. Try again in a moment.")
-            if not self._store_write(self.store.update, info.cli_session_id,
-                                     provider=info.provider, title=title):
-                return nothing
+            problem = self._store_problem(self.store.update, info.cli_session_id,
+                                          provider=info.provider, title=title)
+            if problem:
+                return lambda: self._say(problem)
         else:
             keeper = ("the backup's" if info.provider == IMPORTED else
                       f"{info.provider.capitalize()}'s" if info.provider != "claude" else
@@ -1940,8 +1948,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             if not title and info.key not in self.titles:
                 return say(f"{old} already has {keeper} name.")
             had_yours = info.key in self.titles
-            original = next((s.original_title for s in self._snapshot.sessions
-                             if s.key == info.key), "") or info.original_title
+            # As last read: the box may have been open while it changed.
+            now = next((s for s in self._snapshot.sessions if s.key == info.key), info)
+            original = now.original_title if had_yours else now.title
             try:
                 self.titles.set(info.key, title)
             except OSError as exc:
@@ -1956,8 +1965,6 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 # Now, as any rename is: left to the next read, the row
                 # changed under you and was read twice (#1003).
                 title, original = original, ""
-            elif not had_yours:
-                original = old
         for each in [s for s in self._snapshot.sessions if s.key == info.key] + [info]:
             each.title, each.original_title = title, original
         if self._open is not None and self._open.key == info.key:
@@ -9290,8 +9297,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 else:
                     dialog.TransferDataFromWindow()
                     typed = dialog.GetValue()
-                on_ok(" ".join(typed.split()))
+                # First, so an error in on_ok can't keep the box open.
                 event.Skip()
+                on_ok(" ".join(typed.split()))
             dialog.Bind(wx.EVT_BUTTON, ok, id=wx.ID_OK)
         try:
             if dialog.ShowModal() != wx.ID_OK:
