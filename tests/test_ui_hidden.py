@@ -8773,10 +8773,65 @@ def test_rename_a_desktop_session_only_here(frame, env):
     select(frame, "Calm one")
     frame.rename_session(frame._selected_session(), "")
     assert env["feedback"][-1] == "Calm one goes back to the desktop app's name."
+    # At once, as a rename is, not when the files are next read (#1003).
+    assert any(r.startswith("Quiet one") for r in frame.session_list.GetStrings())
+    assert not any(r.startswith("Calm one") for r in frame.session_list.GetStrings())
     settle(frame)
     frame.refresh_sessions(force=True)
     settle(frame)
     assert any(r.startswith("Quiet one") for r in frame.session_list.GetStrings())
+
+
+def test_a_name_goes_back_without_reading_the_sessions_again(frame, env, monkeypatch):
+    """Named once and just now, named twice, and named before the app read
+    the sessions: each knows the name to go back to (#1003)."""
+    def names():
+        return [r.split(",")[0] for r in frame.session_list.GetStrings()]
+    read = []
+    real = frame.refresh_sessions
+    monkeypatch.setattr(frame, "refresh_sessions", lambda *a, **k: read.append(1))
+    for given in (["Calm one"], ["Calm one", "Calmer one"]):
+        for name in given:
+            frame.rename_session(next(s for s in frame._snapshot.sessions
+                                      if s.key == "local_a"), name)
+            assert name in names()
+        select(frame, given[-1])
+        frame.rename_session(frame._selected_session(), "")
+        assert "Quiet one" in names() and given[-1] not in names() and not read
+    select(frame, "Quiet one")
+    frame.rename_session(frame._selected_session(), "Calm one")
+    real(force=True)
+    settle(frame)
+    select(frame, "Calm one")
+    frame.on_open_session()
+    assert pump(lambda: frame._open is not None)
+    frame.rename_session(frame._open, "")
+    assert "Quiet one" in names() and not read
+    assert frame._open.title == "Quiet one" and frame.GetTitle().startswith("Quiet one")
+    # Nothing left to clear.
+    frame.rename_session(frame._open, "")
+    assert env["feedback"][-1] == "Quiet one already has the desktop app's name."
+
+
+@msaa
+def test_rename_boxes_are_named_by_their_label_alone(frame, env, monkeypatch):
+    """Windows names a box from the text just before it. With the explanation
+    in that text, JAWS said all of it twice (#1003, bld08's acceptance test)."""
+    seen = []
+
+    class Entry(wx.TextEntryDialog):
+        def ShowModal(self):
+            texts = [c for c in self.GetChildren() if isinstance(c, wx.StaticText)]
+            box = next(c for c in self.GetChildren() if isinstance(c, wx.TextCtrl))
+            before = box.GetPrevSibling()
+            seen.append((before.GetLabel(), " ".join(c.GetLabel() for c in texts)))
+            return wx.ID_CANCEL
+    monkeypatch.setattr(wx, "TextEntryDialog", Entry)
+    select(frame, "Quiet one")
+    frame.on_rename()
+    label, said = seen[-1]
+    assert label == "New name for Quiet one:"
+    assert "Leave it empty to go back to that name." in said
 
 
 def test_renaming_a_terminal_session_names_claude_codes_name(frame, env, monkeypatch):
@@ -15905,7 +15960,7 @@ def test_codex_permission_command_saves_then_confirms_or_restores_old_grant(fram
     frame.sessions = SessionController([ClaudeConversations(), CodexProvider(connection, runtime=service)])
     info = record.to_info()
     monkeypatch.setattr(frame, '_selected_session', lambda: info)
-    monkeypatch.setattr(frame, '_change_setting', lambda *args: ('workspace-write', 'on-request'))
+    monkeypatch.setattr(frame, '_change_setting', lambda *args, **_kwargs: ('workspace-write', 'on-request'))
     monkeypatch.setattr(frame, 'refresh_sessions', lambda *args, **kwargs: None)
     if failed_save:
         monkeypatch.setattr(frame.store, 'save', lambda: (_ for _ in ()).throw(OSError('synthetic failed save')))

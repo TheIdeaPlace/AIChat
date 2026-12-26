@@ -244,7 +244,8 @@ class TopicChats:
         try:
             self._ask_text(
                 "Rename Topic",
-                f"New name for topic {index + 1}. Leave it empty to use its first message.",
+                # The label last, on its own line: it's what the box is named from.
+                f"Leave it empty to use its first message.\nNew name for topic {index + 1}:",
                 topics.name_of(topic, messages), on_ok=rename,
                 max_length=topics.MAX_TOPIC_TITLE)
         finally:

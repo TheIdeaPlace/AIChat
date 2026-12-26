@@ -1592,6 +1592,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         for info in snap.sessions:
             info.hidden = info.key in self.hidden
             if not info.is_own and info.key in self.titles:
+                info.original_title = info.original_title or info.title
                 info.title = self.titles.get(info.key)  # your name for it (#93)
             elif info.is_own:
                 # From the store as it is now: a read that began before a
@@ -1882,9 +1883,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             keeper = ("the backup" if info.provider == IMPORTED else
                       info.provider.capitalize() if info.provider != "claude" else
                       "Claude Code" if info.is_terminal else "the Claude desktop app")
-            prompt = (f"New name for {info.title}. It shows only in The Chat Place; "
-                      f"{keeper} keeps its own name for it. Leave it empty to go "
-                      "back to that name.")
+            # The label is on the last line, the one before the box: Windows
+            # names the box from it, and from nothing else (#1003). All on one
+            # line, the explanation was the box's name too, and said twice.
+            prompt = (f"It shows only in The Chat Place; {keeper} keeps its own name "
+                      f"for it. Leave it empty to go back to that name.\n"
+                      f"New name for {info.title}:")
         # _ask_text, so the old name is selected however long the prompt is.
         title = self._ask_text("Rename Session", prompt, info.title, max_length=MAX_TITLE)
         if title is not None:
@@ -1892,7 +1896,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
 
     def rename_session(self, info: SessionInfo, title: str):
         title = clean_title(title)
-        old = info.title
+        old, original, said = info.title, "", ""
         if info.provider == AGENTS:
             if not title:
                 self._feedback("An agent conversation needs a name; it wasn't changed.")
@@ -1918,6 +1922,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             if not title and info.key not in self.titles:
                 self._feedback(f"{old} already has {keeper} name.")
                 return
+            had_yours = info.key in self.titles
+            original = next((s.original_title for s in self._snapshot.sessions
+                             if s.key == info.key), "") or info.original_title
             try:
                 self.titles.set(info.key, title)
             except OSError as exc:
@@ -1925,18 +1932,25 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                               wx.OK | wx.ICON_WARNING, self)
                 return
             if not title:
-                # Back to its own name, which the next read brings.
-                self._feedback(f"{old} goes back to {keeper} name.")
-                self.refresh_sessions(force=False)
-                return
+                said = f"{old} goes back to {keeper} name."
+                if not original:
+                    # Not known here: the next read brings it.
+                    self._feedback(said)
+                    self.refresh_sessions(force=False)
+                    return
+                # Now, as any rename is: left to the next read, the row
+                # changed under you and was read twice (#1003).
+                title, original = original, ""
+            elif not had_yours:
+                original = old
         for each in [s for s in self._snapshot.sessions if s.key == info.key] + [info]:
-            each.title = title
+            each.title, each.original_title = title, original
         if self._open is not None and self._open.key == info.key:
             self._open.title = title
             self._update_heading()
         self._refresh_list_in_place()
-        self._feedback(f"Renamed {old} to {title}." if title != old
-                       else f"{title} keeps its name.")
+        self._feedback(said or (f"Renamed {old} to {title}." if title != old
+                                else f"{title} keeps its name."))
 
     def on_delete_permanently(self):
         """Session, Delete Session Permanently (Shift+Delete): one of The Chat
@@ -5813,19 +5827,22 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return None
         return info, own
 
-    def _change_setting(self, title: str, prompt: str, choices, now: str, now_label: str = ""):
+    def _change_setting(self, title: str, prompt: str, choices, now: str, now_label: str = "",
+                        list_name: str = ""):
         """The value chosen from ``choices`` ((value, label) pairs), with the
         current one marked "(now)" and selected; None if cancelled or
         unchanged. ``prompt`` is the list's label alone ("Model for X:"):
         when the current value isn't one of the choices, so nothing can be
         marked, ``now_label`` is added to it ("Model for X, now Copilot's
-        own:"), as that's the one place left to say it (bld13)."""
+        own:"), as that's the one place left to say it (bld13). ``list_name``:
+        the list's own name, for a prompt that explains instead (Codex's)."""
         values = [value for value, _label in choices]
         if now not in values and now_label and prompt.endswith(":"):
             prompt = f"{prompt[:-1]}, now {now_label}:"
         labels = [f"{label} (now)" if value == now else label for value, label in choices]
         index = self._choose(title, prompt, labels,
-                             selection=values.index(now) if now in values else None)
+                             selection=values.index(now) if now in values else None,
+                             list_name=list_name)
         if index is None or values[index] == now:
             return None
         return values[index]

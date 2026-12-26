@@ -8,6 +8,7 @@ from test_ui_hidden import (env, fake_runner, frame, messages_state,  # noqa: F4
                             select, settle)
 import fake_env  # noqa: E402
 from fake_env import add_transcript, now_ms, pump  # noqa: E402
+from markers import msaa  # noqa: E402
 from records import assistant_block, text_block, user_text  # noqa: E402
 from thechatplace.claude_cli import TurnEvent  # noqa: E402
 from thechatplace import history_keeper, platform_paths  # noqa: E402
@@ -367,3 +368,20 @@ def test_exporting_counts_messages_not_dividers(frame, env, monkeypatch, tmp_pat
                             for f in env["feedback"]))
     text = out.read_text(encoding="utf-8")
     assert "First answer" in text and "Second answer" not in text
+
+
+@msaa
+def test_rename_topics_box_is_named_by_its_label_alone(frame, env, monkeypatch):
+    """As Rename Session's (#1003): not by what an empty name does as well."""
+    folder = chat(frame, env)
+    second_topic(frame, env, folder)
+    seen = []
+
+    class Entry(wx.TextEntryDialog):
+        def ShowModal(self):
+            box = next(c for c in self.GetChildren() if isinstance(c, wx.TextCtrl))
+            seen.append(box.GetPrevSibling().GetLabel())
+            return wx.ID_CANCEL
+    monkeypatch.setattr(wx, "TextEntryDialog", Entry)
+    frame.on_rename_topic()
+    assert seen == ["New name for topic 2:"]

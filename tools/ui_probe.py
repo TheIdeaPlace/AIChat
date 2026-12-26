@@ -1818,6 +1818,7 @@ def d_codex_mode(frame, env, plan=False):
         'Change Permission Mode', [label + (' (now)' if value == now else '')
                                    + (' (file access now)' if plan and value == grant else '')
                                    for value, label in choices],
+        list_name='Permission mode',
         selection=[value for value, _label in choices].index(now))
     return lambda: frame._modal(dialog)
 

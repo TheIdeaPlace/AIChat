@@ -774,7 +774,8 @@ class LiveWindow(Window):
         self.flush()
         done(result, error)
 
-    def _change_setting(self, title, prompt, choices, now, now_label=''):
+    def _change_setting(self, title, prompt, choices, now, now_label='', list_name=''):
+        self.list_name = list_name
         return self.selected
 
     def _store_write(self, method, *args, **kwargs):
@@ -1081,7 +1082,7 @@ def test_permission_change_feedback_keeps_the_safe_refusal(monkeypatch):
     w = Window()
     w._codex_policy_pending = set()
     w.sessions = SimpleNamespace(can_create=lambda provider: True)
-    w._change_setting = lambda *args: ('workspace-write', 'on-request')
+    w._change_setting = lambda *args, **kwargs: ('workspace-write', 'on-request')
     monkeypatch.setattr(codex_chats, 'codex_permission_prompt', lambda *args: 'Synthetic prompt')
     w._change_codex_permissions(w._open)
     reason = 'Project rules were refused. Rules folder: /synthetic/.codex/rules'
@@ -1177,9 +1178,9 @@ def test_permission_change_tells_chat_permissions_when_it_is_finished(monkeypatc
     finished = []
     w.sessions = SimpleNamespace(can_create=lambda provider: True)
     monkeypatch.setattr(codex_chats, 'codex_permission_prompt', lambda *args: 'Synthetic prompt')
-    w._change_setting = lambda *args: None
+    w._change_setting = lambda *args, **kwargs: None
     w._change_codex_permissions(w._open, after=lambda: finished.append('cancelled'))
-    w._change_setting = lambda *args: ('workspace-write', 'on-request')
+    w._change_setting = lambda *args, **kwargs: ('workspace-write', 'on-request')
     w._change_codex_permissions(w._open, after=lambda: finished.append('refused'))
     w.work[0][1]('Refused', True)
     assert finished == ['cancelled', 'refused']
@@ -1193,7 +1194,7 @@ def test_permission_change_after_runs_once_when_saved_and_when_already_pending(m
     finished = []
     w.sessions = SimpleNamespace(can_create=lambda provider: True, owned_action=lambda *a: None)
     monkeypatch.setattr(codex_chats, 'codex_permission_prompt', lambda *args: 'Synthetic prompt')
-    w._change_setting = lambda *args: ('workspace-write', 'on-request')
+    w._change_setting = lambda *args, **kwargs: ('workspace-write', 'on-request')
     w._change_codex_permissions(w._open, after=lambda: finished.append('saved'))
     change = SimpleNamespace(record=lambda: replace(w.record, provider_options={
         'sandbox': 'workspace-write', 'approval_policy': 'on-request'}))
