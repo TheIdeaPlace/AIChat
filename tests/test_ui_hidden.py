@@ -8919,6 +8919,9 @@ def test_rename_asks_for_the_name_with_the_old_one_filled_in(frame, env, monkeyp
         def SetMaxLength(self, n):
             self.max = n
 
+        def Bind(self, *_args, **_kwargs):
+            pass  # its OK isn't pressed: the name is taken once it has closed
+
         def ShowModal(self):
             return wx.ID_OK
 
@@ -8936,6 +8939,55 @@ def test_rename_asks_for_the_name_with_the_old_one_filled_in(frame, env, monkeyp
     assert title == "Rename Session" and value == "Quiet one"
     assert "only in The Chat Place" in prompt
     assert frame.titles.get("local_a") == "Calm one"
+
+
+def _rename_box(monkeypatch, text, while_up):
+    """The real Rename Session box, answered with ``text``; ``while_up()`` is
+    asked for once OK has been pressed and before the box has closed."""
+    seen = []
+
+    class Entry(wx.TextEntryDialog):
+        def ShowModal(self):
+            next(c for c in self.GetChildren() if isinstance(c, wx.TextCtrl)).ChangeValue(text)
+            ok = wx.CommandEvent(wx.wxEVT_BUTTON, wx.ID_OK)
+            ok.SetEventObject(self)
+            self.EndModal = lambda _code: None
+            self.ProcessEvent(ok)
+            seen.append(while_up())
+            self.SetValue(text)
+            return wx.ID_OK
+    monkeypatch.setattr(wx, "TextEntryDialog", Entry)
+    return seen
+
+
+@pytest.mark.parametrize("name, old, new, said", [
+    ("Quiet one", "Quiet one", "Calm one", "Renamed Quiet one to Calm one."),
+    ("Hub probe", "Hub probe", "Calm one", "Renamed Hub probe to Calm one."),
+    ("Quiet one", "Calm one", "", "Calm one goes back to the desktop app's name.")])
+def test_the_row_is_renamed_before_the_box_closes(frame, env, monkeypatch, name, old, new, said):
+    """So the row you come back to is read once, not the old name and then
+    the new one (#1003). What it did is said once, after the box closes."""
+    if old != name:
+        select(frame, name)
+        frame.rename_session(frame._selected_session(), old)
+    select(frame, old)
+    before = len(env["feedback"])
+    seen = _rename_box(monkeypatch, new, lambda: (
+        [r.split(",")[0] for r in frame.session_list.GetStrings()], len(env["feedback"])))
+    frame.on_rename()
+    rows, told = seen[0]
+    assert (new or name) in rows and old not in rows
+    assert told == before and env["feedback"][before:] == [said]
+
+
+def test_a_name_that_cant_be_saved_is_told_once_the_box_has_closed(frame, env, monkeypatch):
+    def fail(key, title):
+        raise OSError("disk full")
+    monkeypatch.setattr(frame.titles, "set", fail)
+    select(frame, "Quiet one")
+    seen = _rename_box(monkeypatch, "Calm one", lambda: len(env["boxes"]))
+    frame.on_rename()
+    assert seen == [0] and len(env["boxes"]) == 1 and "disk full" in env["boxes"][0]
 
 
 def test_f2_is_rename_on_the_session_menu(frame):
@@ -15690,6 +15742,9 @@ def test_external_codex_rename_and_desktop_shortcut_never_claim_claude_ownership
             return []
         def SetMaxLength(self, length):
             pass
+
+        def Bind(self, *_args, **_kwargs):
+            pass
         def ShowModal(self):
             return wx.ID_CANCEL
         def Destroy(self):
@@ -16045,6 +16100,7 @@ def test_foreign_rename_names_provider_in_dialog_and_feedback(frame, monkeypatch
         def __init__(self, parent, prompt, title, value): prompts.append(prompt)
         def GetChildren(self): return []
         def SetMaxLength(self, size): pass
+        def Bind(self, *_args, **_kwargs): pass
         def ShowModal(self): return wx.ID_CANCEL
         def Destroy(self): pass
     monkeypatch.setattr(main_frame.wx, "TextEntryDialog", Entry)

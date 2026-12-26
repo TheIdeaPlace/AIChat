@@ -1890,54 +1890,69 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                       f"for it. Leave it empty to go back to that name.\n"
                       f"New name for {info.title}:")
         # _ask_text, so the old name is selected however long the prompt is.
-        title = self._ask_text("Rename Session", prompt, info.title, max_length=MAX_TITLE)
+        # Renamed on OK while the dialog is up, so the row you come back to has
+        # its new name already and is read once (as #920). Changed after, the
+        # old name was read and then the new one, in some openings (#1003).
+        in_list = wx.Window.FindFocus() is self.session_list
+        tell = []
+
+        def rename(text):
+            if not tell:
+                tell.append(self._rename(info, text, in_list))
+        title = self._ask_text("Rename Session", prompt, info.title, on_ok=rename,
+                               max_length=MAX_TITLE)
         if title is not None:
-            self.rename_session(info, title)
+            rename(title)
+            tell[0]()
 
     def rename_session(self, info: SessionInfo, title: str):
+        self._rename(info, title, wx.Window.FindFocus() is self.session_list)()
+
+    def _rename(self, info: SessionInfo, title: str, in_list: bool) -> Callable[[], None]:
+        """Rename it now, and return what tells you, for once the dialog has
+        closed. ``in_list``: you were in the session list, so its order stays;
+        while the dialog is up, the focus is there instead."""
+        def say(text):
+            return lambda: self._feedback(text)
+
+        def nothing():
+            """It has been said already, or there's nothing to say."""
         title = clean_title(title)
         old, original, said = info.title, "", ""
         if info.provider == AGENTS:
             if not title:
-                self._feedback("An agent conversation needs a name; it wasn't changed.")
-                return
-            if self._agent_rename(info, title):
-                self._feedback(f"Renamed {old} to {title}.")
-            return
+                return say("An agent conversation needs a name; it wasn't changed.")
+            return (say(f"Renamed {old} to {title}.") if self._agent_rename(info, title)
+                    else nothing)
         if info.is_own:
             if not title:
-                self._feedback("A Chat Place session needs a name; it wasn't changed.")
-                return
+                return say("A Chat Place session needs a name; it wasn't changed.")
             if self.store.get(info.cli_session_id, provider=info.provider) is None:
                 # Its first turn is just reporting its id; there's nothing to rename yet.
-                self._feedback(f"Couldn't rename {old} just now. Try again in a moment.")
-                return
+                return say(f"Couldn't rename {old} just now. Try again in a moment.")
             if not self._store_write(self.store.update, info.cli_session_id,
                                      provider=info.provider, title=title):
-                return
+                return nothing
         else:
             keeper = ("the backup's" if info.provider == IMPORTED else
                       f"{info.provider.capitalize()}'s" if info.provider != "claude" else
                       "Claude Code's" if info.is_terminal else "the desktop app's")
             if not title and info.key not in self.titles:
-                self._feedback(f"{old} already has {keeper} name.")
-                return
+                return say(f"{old} already has {keeper} name.")
             had_yours = info.key in self.titles
             original = next((s.original_title for s in self._snapshot.sessions
                              if s.key == info.key), "") or info.original_title
             try:
                 self.titles.set(info.key, title)
             except OSError as exc:
-                wx.MessageBox(f"Couldn't save your session names: {exc}", APP_NAME,
-                              wx.OK | wx.ICON_WARNING, self)
-                return
+                problem = f"Couldn't save your session names: {exc}"
+                return lambda: wx.MessageBox(problem, APP_NAME, wx.OK | wx.ICON_WARNING, self)
             if not title:
                 said = f"{old} goes back to {keeper} name."
                 if not original:
                     # Not known here: the next read brings it.
-                    self._feedback(said)
                     self.refresh_sessions(force=False)
-                    return
+                    return say(said)
                 # Now, as any rename is: left to the next read, the row
                 # changed under you and was read twice (#1003).
                 title, original = original, ""
@@ -1948,9 +1963,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if self._open is not None and self._open.key == info.key:
             self._open.title = title
             self._update_heading()
-        self._refresh_list_in_place()
-        self._feedback(said or (f"Renamed {old} to {title}." if title != old
-                                else f"{title} keeps its name."))
+        self._refresh_list_in_place(keep_order=in_list)
+        return say(said or (f"Renamed {old} to {title}." if title != old
+                           else f"{title} keeps its name."))
 
     def on_delete_permanently(self):
         """Session, Delete Session Permanently (Shift+Delete): one of The Chat
