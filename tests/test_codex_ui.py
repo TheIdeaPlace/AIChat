@@ -28,6 +28,7 @@ class Window(CodexChats):
         self._chat_tasks = []
         self._task_statuses = None
         self._reader = object()
+        self._attachment_key = lambda info: info.key
         self.reply_text = Text('New draft')
         self._codex_states = {}
         self._codex_drafts = {}
@@ -356,7 +357,7 @@ def test_closing_and_deleting_a_chat_remove_its_files():
     assert not path.exists() and not w._long_message_files
     assert codex_long_messages.expand(sent[0][2]) == 'x' * 40000
     codex_long_messages.forget_chat('owned')
-    assert codex_long_messages.expand(sent[0][2]) == sent[0][2]
+    assert codex_long_messages.expand(str(sent[0][2])) == sent[0][2]
 
 
 def test_saved_message_reads_back_as_written_and_as_yours():
@@ -1538,6 +1539,125 @@ def test_continue_selection_defaults_legacy_billing_and_honors_explicit_route(mo
     assert calls[0][0][2] == 'My message'
 
 
+def _queue_edit_window(text):
+    w=Window()
+    w._attachments={}
+    w._selected_queued=lambda: 0
+    w._show_attachments=lambda: None
+    w.reply_text.SetFocus=lambda: None
+    w._codex_states[w._open.key]=CodexChatState('owned','working','turn','inProgress',queued=(text,))
+    w.sessions.owned_action=lambda action, record, index, expected: expected
+    return w
+
+
+def test_edit_queue_restores_images_skills_and_preserves_a_new_draft(tmp_path):
+    from thechatplace.providers.codex_input import build_input, input_items
+    image=tmp_path/'sample.png';image.write_bytes(b'\x89PNG\r\n\x1a\n'+b'0'*64)
+    skill=tmp_path/'SKILL.md';skill.write_text('Synthetic skill')
+    original=build_input('Review this',[str(image)],skills=[('review',str(skill))])
+    w=_queue_edit_window(original)
+    w._take_codex_queued(w._open,editing=True);_run(w,0)
+    assert w.reply_text.GetValue() == 'Review this\n\nNew draft'
+    resent=w._codex_message(w._open,w.reply_text.GetValue())
+    assert input_items(resent)[1:]==input_items(original)[1:]
+    assert str(resent).count('Attached image:')==1
+    assert 'after any others still queued' in w.said[-1]
+
+
+def test_edit_queue_after_switching_chats_restores_only_its_own_draft():
+    w=_queue_edit_window('Queued request')
+    info=w._open
+    w._take_codex_queued(info,editing=True)
+    w._open=None
+    _run(w,0)
+    assert w.reply_text.GetValue()=='New draft'
+    assert w._codex_drafts[info.key]=='Queued request'
+    assert 'draft for My chat' in w.said[-1]
+
+
+def test_edit_long_queue_keeps_original_after_history_cache_eviction():
+    from thechatplace import codex_long_messages
+    w=Window()
+    original='Full original: '+ 'x'*40000
+    prompt,path=w._codex_sendable(w.record,original)
+    for i in range(22): codex_long_messages.remember(str(i),'other','other')
+    assert codex_long_messages.original(str(prompt)) is None
+    w._attachments={};w._selected_queued=lambda:0;w._show_attachments=lambda:None
+    w.reply_text.SetFocus=lambda:None
+    w._codex_states[w._open.key]=CodexChatState('owned','working','turn','inProgress',queued=(prompt,))
+    w.sessions.owned_action=lambda *a: prompt
+    w._take_codex_queued(w._open,editing=True);_run(w,0)
+    assert w.reply_text.GetValue()==original+'\n\nNew draft'
+    from pathlib import Path
+    assert not Path(path).exists()
+
+
+def test_unsent_queued_steer_recovers_native_images_and_skills(tmp_path):
+    from thechatplace.providers.codex_input import build_input,input_items
+    image=tmp_path/'sample.png';image.write_bytes(b'\x89PNG\r\n\x1a\n'+b'0'*64)
+    skill=tmp_path/'SKILL.md';skill.write_text('Synthetic skill')
+    original=build_input('Review this',[str(image)],skills=[('review',str(skill))])
+    w=Window()
+    w._on_owned_update('codex',CodexChatState('owned','idle','turn','interrupted',unsent=(original,)))
+    resent=w._codex_message(w._open,w.reply_text.GetValue())
+    assert input_items(resent)[1:]==input_items(original)[1:]
+
+
+def test_failed_long_send_recovers_native_images_and_skills(tmp_path):
+    from thechatplace.providers.codex_input import build_input,input_items
+    image=tmp_path/'sample.png';image.write_bytes(b'\x89PNG\r\n\x1a\n'+b'0'*64)
+    skill=tmp_path/'SKILL.md';skill.write_text('Synthetic skill')
+    original=build_input('x'*40000,[str(image)],skills=[('review',str(skill))],allow_long=True)
+    w = Window()
+    _refusing_codex(w)
+    w._send_codex_owned(w.record, original)
+    assert w._attachments[w._open.key]==[str(image.resolve()), str(skill.resolve())]
+    assert w._codex_skills[w._open.key]=={'review':str(skill.resolve())}
+    assert w.reply_text.GetValue().startswith('x'*40000)
+
+
+def test_edit_queue_removing_restored_image_and_skill_removes_native_parts(tmp_path):
+    from thechatplace.providers.codex_input import build_input, input_items
+    image = tmp_path / 'sample.png'; image.write_bytes(b'\x89PNG\r\n\x1a\n' + b'0' * 64)
+    skill = tmp_path / 'SKILL.md'; skill.write_text('Synthetic skill')
+    file = tmp_path / 'notes.txt'; file.write_text('Synthetic file')
+    original = build_input('Review this', [str(image), str(file)], skills=[('review', str(skill))])
+    w = _queue_edit_window(original)
+    w._take_codex_queued(w._open, editing=True); _run(w, 0)
+    assert w.reply_text.GetValue() == 'Review this\n\nNew draft'
+    assert set(w._attachments[w._open.key]) == {str(image.resolve()), str(skill.resolve()), str(file.resolve())}
+    w._attachments[w._open.key] = []
+    resent = w._codex_message(w._open, w.reply_text.GetValue())
+    assert input_items(resent) == [{'type': 'text', 'text': 'Review this\n\nNew draft'}]
+
+
+def test_edit_queue_keeps_authored_attachment_like_lines_and_skill_tokens(tmp_path):
+    from thechatplace.providers.codex_input import build_input
+    skill = tmp_path / 'SKILL.md'; skill.write_text('Synthetic skill')
+    authored = '$review Check this\n\nAttached image: example literal text'
+    original = build_input(authored, skills=[('review', str(skill))])
+    w = _queue_edit_window(original)
+    w._take_codex_queued(w._open, editing=True); _run(w, 0)
+    assert w.reply_text.GetValue() == authored + '\n\nNew draft'
+
+
+def test_long_input_recovery_keeps_only_draft_text_and_restores_removable_parts(tmp_path):
+    from thechatplace.providers.codex_input import build_input, prepend_context
+    from thechatplace import codex_long_messages
+    image = tmp_path / 'sample.png'; image.write_bytes(b'\x89PNG\r\n\x1a\n' + b'0' * 64)
+    skill = tmp_path / 'SKILL.md'; skill.write_text('Synthetic skill')
+    draft = 'Full draft ' + 'x' * 40000
+    text = prepend_context(build_input(draft, [str(image)], skills=[('review', str(skill))], allow_long=True), 'Context\n')
+    w = Window()
+    prompt, path = w._codex_sendable(w.record, text)
+    try:
+        w._restore_codex_text(w._open.key, (prompt,))
+        assert w.reply_text.GetValue() == 'Context\n' + draft + '\n\nNew draft'
+        assert w._attachments[w._open.key] == [str(image.resolve()), str(skill.resolve())]
+    finally:
+        codex_long_messages.delete_files((path,))
+
+
 def _refusing_codex(w):
     """Codex refuses the turn before anything goes: a certain refusal."""
     from thechatplace.providers.codex_rpc import CodexTurnRejected
@@ -1812,3 +1932,68 @@ def test_only_the_skills_a_message_names_take_room_from_its_files(monkeypatch):
     w._codex_skills = {w._open.key: {"old": "/skills/old/SKILL.md", "other": "/skills/o/SKILL.md"}}
     note = w._give_back_refused(w._open.key, "Look", ['/workspace/a.png', '/workspace/b.png'], "Look")
     assert w._attachments[w._open.key] == ['/workspace/a.png', '/workspace/b.png'] and not note
+
+
+def test_uncertain_queued_steer_names_images_without_reattaching_them(tmp_path):
+    from thechatplace.providers.codex_input import build_input
+    image = tmp_path / "sample.png"
+    image.write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 64)
+    original = build_input("Review this", [str(image)])
+    w = Window()
+    w._on_owned_update("codex", CodexChatState("owned", "idle", "turn", "interrupted",
+                       unsent=(original,), uncertain_first=True))
+    assert "sample.png" in w.reply_text.GetValue()
+    assert not getattr(w, "_attachments", {}).get(w._open.key)
+
+
+def test_stop_limits_files_restored_from_several_queued_messages(tmp_path):
+    from thechatplace.attachments import MAX_ATTACHMENTS
+    from thechatplace.providers.codex_input import build_input
+    files = [tmp_path / f"file-{i}.txt" for i in range(MAX_ATTACHMENTS + 1)]
+    for path in files:
+        path.write_text("Example")
+    w = Window()
+    note = w._restore_codex_text(w._open.key, [build_input("Read", [str(p)]) for p in files])
+    assert len(w._attachments[w._open.key]) == MAX_ATTACHMENTS
+    assert files[-1].name in note
+
+
+@pytest.mark.parametrize("size", [10, 40000])
+def test_uncertain_queue_recovers_skill_once_but_no_image(tmp_path, size):
+    from thechatplace.providers.codex_input import build_input
+    skill = tmp_path / "SKILL.md"
+    skill.write_text("example")
+    image = tmp_path / "sample.png"
+    image.write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 64)
+    draft = "x" * size + "\n\n$review"
+    original = build_input(draft, [str(image)], skills=[("review", str(skill))], allow_long=True)
+    w = Window()
+    w._on_owned_update("codex", CodexChatState("owned", "idle", "turn", "interrupted",
+                       unsent=(original,), uncertain_first=True))
+    assert w.reply_text.GetValue() == draft + "\n\nAttached image: " + str(image.resolve()) + "\n\nNew draft"
+    assert w._attachments[w._open.key] == [str(skill.resolve())]
+    assert w._codex_skills[w._open.key] == {"review": str(skill.resolve())}
+
+
+def test_refused_retry_with_a_visible_skill_counts_it_once(tmp_path, monkeypatch):
+    from thechatplace import attachments
+    from thechatplace.providers.codex_input import build_input
+    monkeypatch.setattr(attachments, "MAX_ATTACHMENTS", 2)
+    skill = tmp_path / "SKILL.md"
+    skill.write_text("example")
+    text = build_input("Check", skills=[("review", str(skill))])
+    w = Window()
+    w._attachments = {}
+    paths = ["example.txt", str(skill.resolve())]
+    assert not w._give_back_refused(w._open.key, "Check", paths, text)
+    assert w._attachments[w._open.key] == paths
+
+
+def test_background_recovery_does_not_reselect_the_open_chats_attachments():
+    w = Window()
+    w._attachments = {}
+    shows = []
+    w._show_attachments = lambda: shows.append(True)
+    w._give_back_attachments("codex:other", ["other.txt"])
+    assert not shows
+    assert w._attachments["codex:other"] == ["other.txt"]

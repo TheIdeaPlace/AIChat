@@ -99,15 +99,15 @@
   {
    "class": "Button",
    "name": "button",
-   "label": "Copy with Tool &Off",
+   "label": "Change T&ool",
    "rect": [
     172,
     243,
-    122,
+    89,
     23
    ],
    "best": [
-    122,
+    89,
     23
    ],
    "depth": 0,
@@ -120,7 +120,7 @@
    "name": "button",
    "label": "Re&fresh",
    "rect": [
-    300,
+    267,
     243,
     75,
     23

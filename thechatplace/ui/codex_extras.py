@@ -576,6 +576,8 @@ class CodexExtras:
         if paths is None:
             paths = self._attachments.get(self._attachment_key(info), [])
         selected = [(name, path) for name, path in skills.items()
-                    if re.search(r'(?<!\w)\$' + re.escape(name) + r'(?![\w-])', text)]
+                    if path in paths or re.search(r'(?<!\w)\$' + re.escape(name) + r'(?![\w-])', text)]
         # Over the limit, it's handed over in a file (#625, _codex_sendable).
-        return build_input(text, paths, skills=selected, allow_long=True)
+        skill_paths = {path for name, path in selected}
+        return build_input(text, [path for path in paths if path not in skill_paths],
+                           skills=selected, allow_long=True)

@@ -945,8 +945,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             "usage_and_context": lambda e: self.on_usage(),
             "usage_and_spending": lambda e: self.on_usage_and_spending(),
             "changed_files": lambda e: self.on_changes(),
-            "repeat_last_announcement": lambda e: self._say(self._last_announcement, force=True,
-                                                            resay=False),
+            "repeat_last_announcement": lambda e: self.on_repeat_last_announcement(),
             "what_ai_knows": lambda e: self.on_about_you(),
             "connected_tools": lambda e: self.on_connected_tools(),
             "user_guide": self.on_user_guide,
@@ -1288,6 +1287,20 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if force or self.speech.enabled:
             self._speak_announcement(text, interrupt=interrupt, window=window, about=about,
                                      resay=resay)
+
+    #: What Repeat Last Announcement says before anything has been announced:
+    #: a key that does nothing and says nothing sounds broken (#729).
+    NOTHING_TO_REPEAT = "No announcement to repeat yet."
+
+    def on_repeat_last_announcement(self):
+        """Ctrl+Shift+R: say the last announcement again, or that there's
+        none yet. That answer isn't itself an announcement, so it's never
+        what the next Ctrl+Shift+R repeats."""
+        if self._last_announcement:
+            self._say(self._last_announcement, force=True, resay=False)
+            return
+        self._status(self.NOTHING_TO_REPEAT)
+        self._speak_announcement(self.NOTHING_TO_REPEAT, interrupt=True)
 
     def _speak_announcement(self, text: str, interrupt: bool, window: Optional[wx.Window] = None,
                             keep: bool = False, about: str = "", again: str = "",
@@ -3925,23 +3938,44 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         read = menu.Append(wx.ID_ANY, "Read &Full Message\tEnter")
         copy = menu.Append(wx.ID_ANY, "&Copy Message\tCtrl+C")
         message = self._selected_message()
-        if (message is not None and self._selected_queued() is not None
-                and self._open is not None and self._open.provider in RUNTIME_PROVIDERS
-                and self._can_steer(self._open)):
-            steer = menu.Append(wx.ID_ANY, "S&teer\tCtrl+Alt+Enter")
-            menu.Bind(wx.EVT_MENU, lambda e: self.steer_queued(), steer)
-            menu.AppendSeparator()
-        if (message is not None and self._selected_queued() is not None
-                and self._open is not None and self._open.provider == "claude"):
-            now = menu.Append(wx.ID_ANY, "Send &Now\tCtrl+Enter")
-            steer = menu.Append(wx.ID_ANY, "S&teer\tCtrl+Alt+Enter")
-            menu.Bind(wx.EVT_MENU, lambda e: self.steer_queued(), steer)
-            edit = menu.Append(wx.ID_ANY, "&Edit Queued Message")
-            remove = menu.Append(wx.ID_ANY, "&Remove Queued Message\tDelete")
-            menu.Bind(wx.EVT_MENU, lambda e: self.send_queued_now(), now)
-            menu.Bind(wx.EVT_MENU, lambda e: self.edit_queued(), edit)
-            menu.Bind(wx.EVT_MENU, lambda e: self.remove_queued(), remove)
-            menu.AppendSeparator()
+        if message is not None and self._selected_queued() is not None and self._open is not None:
+            provider, key, index = self._open.provider, self._open.key, self._selected_queued()
+            codex = provider in ("codex", "codex-api")
+
+            def occurrence():
+                state = self._codex_states.get(key)
+                if (state is not None and self._open and self._open.key == key
+                        and self._selected_queued() == index and index < len(state.queued)):
+                    return state.queued[index]
+                return None
+
+            selected = occurrence() if codex else None
+
+            def run(action):
+                # Dispatch can move an identical later message onto this row
+                # while the menu is open. Check identity here and at the worker.
+                if codex and (selected is None or occurrence() is not selected):
+                    self._feedback("The queued messages changed. Select the message again.")
+                    return
+                action()
+
+            manage = provider == "claude" or (
+                provider in ("codex", "codex-api") and self._can_edit(self._open))
+            steer = provider == "claude" or (
+                provider in RUNTIME_PROVIDERS and self._can_steer(self._open))
+            if manage and steer:
+                now = menu.Append(wx.ID_ANY, "Send &Now\tCtrl+Enter")
+                menu.Bind(wx.EVT_MENU, lambda e: run(self.send_queued_now), now)
+            if steer:
+                item = menu.Append(wx.ID_ANY, "S&teer\tCtrl+Alt+Enter")
+                menu.Bind(wx.EVT_MENU, lambda e: run(self.steer_queued), item)
+            if manage:
+                edit = menu.Append(wx.ID_ANY, "&Edit Queued Message")
+                remove = menu.Append(wx.ID_ANY, "&Remove Queued Message\tDelete")
+                menu.Bind(wx.EVT_MENU, lambda e: run(self.edit_queued), edit)
+                menu.Bind(wx.EVT_MENU, lambda e: run(self.remove_queued), remove)
+            if manage or steer:
+                menu.AppendSeparator()
         has_code = message is not None and bool(find_code_blocks(message.text))
         blocks = menu.Append(wx.ID_ANY, "Code &Blocks...\tCtrl+Shift+B")
         copy_code = menu.Append(wx.ID_ANY, "Copy &Last Code Block\tCtrl+Shift+C")
@@ -6697,6 +6731,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if not (0 <= index < len(paths)):
             return
         gone = paths.pop(index)
+        if self._open.provider in ("codex", "codex-api"):
+            # Removing a restored skill must unbind its native input even
+            # when the text of the draft still mentions it by name.
+            skills = getattr(self, "_codex_skills", {}).get(self._open.key, {})
+            for name, path in list(skills.items()):
+                if path == gone:
+                    del skills[name]
         if not paths:
             self.reply_text.SetFocus()  # before the list hides, never after
         self._show_attachments()
@@ -8472,6 +8513,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
     def remove_queued(self):
         """Remove the selected queued message (Delete, or the context menu)."""
         info = self._open
+        if info is not None and info.provider in ('codex', 'codex-api') and self._can_edit(info):
+            self._take_codex_queued(info, editing=False)
+            return
         if info is not None and info.provider in RUNTIME_PROVIDERS and self._can_edit(info):
             self._feedback(f"Stop this {provider_name(info.provider)} turn to return its queued "
                            "messages for editing.")
@@ -8662,6 +8706,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         and takes it straight away, in the same turn, as the desktop app's
         Send Now does."""
         info = self._open
+        if info is not None and info.provider in ('codex', 'codex-api') and self._can_edit(info):
+            self.steer_queued()  # Codex accepts input at its next step, without interruption (#526).
+            return
         if info is not None and info.provider in RUNTIME_PROVIDERS and self._can_edit(info):
             self._feedback(f"{provider_name(info.provider)} sends queued messages after its reply. "
                            "Stop returns them for editing.")
@@ -8706,6 +8753,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         """Take the selected queued message back into the reply box, to
         change it and send it again."""
         info = self._open
+        if info is not None and info.provider in ('codex', 'codex-api') and self._can_edit(info):
+            self._take_codex_queued(info, editing=True)
+            return
         if info is not None and info.provider in RUNTIME_PROVIDERS and self._can_edit(info):
             self._feedback(f"Stop this {provider_name(info.provider)} turn to return its queued "
                            "messages for editing.")

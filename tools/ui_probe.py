@@ -823,6 +823,11 @@ def s_main_kept(frame, env):
 
 
 def s_main_codex(frame, env, *, file_changes=False):
+    _add_codex_preview(frame, env, file_changes=file_changes)
+    _open(frame, "Codex history preview")
+
+
+def _add_codex_preview(frame, env, *, file_changes=False):
     """Synthetic prototype only; no installed CLI/account or UI opt-in."""
     import dataclasses
     from thechatplace.providers.claude import ClaudeConversations
@@ -869,10 +874,10 @@ def s_main_codex(frame, env, *, file_changes=False):
     frame._list_timer.Stop()  # keep the injected fixture, never enable live discovery
     frame.sessions = SessionController([ClaudeConversations(), CodexProvider(Connection())])
     _keep_agent_conversations(frame)
-    snapshot = dataclasses.replace(frame._snapshot,
-                                   sessions=[*frame._snapshot.sessions, session_from_thread(thread, False)])
+    info = session_from_thread(thread, False)
+    snapshot = dataclasses.replace(frame._snapshot, sessions=[*frame._snapshot.sessions, info])
     frame._apply_snapshot(snapshot, [], {}, False)
-    _open(frame, "Codex history preview")
+    return info
 
 
 def s_main_codex_filter(frame, env):
@@ -892,8 +897,8 @@ def s_main_codex_owned(frame, env):
     from thechatplace.sessions import WORKING
     import fake_env
 
-    s_main_codex(frame, env)
-    info = frame._open
+    # Opening the preview and then the owned chat announces the same load twice.
+    info = _add_codex_preview(frame, env)
     record = OwnSession(info.cli_session_id, info.title, info.cwd, provider="codex")
     frame.store.add(record)
     state = CodexChatState(info.cli_session_id, WORKING, "turn", "inProgress",
@@ -2008,6 +2013,120 @@ def d_codex_tools(frame, env):
     return lambda: frame._modal(ConnectedToolsDialog(frame, 'Codex review', host))
 
 
+def d_codex_tools_apps_unavailable(frame, env):
+    """Codex couldn't list apps (#729): the "Apps unavailable" row after the
+    configured servers, selected, so its neutral button and its words in
+    Details show."""
+    from thechatplace.providers.codex_tools import CodexTool, apps_unavailable
+    from thechatplace.ui.dialogs import ConnectedToolsDialog
+    from thechatplace.ui.codex_tools_host import CodexConnectedTools
+    s_main_codex_owned(frame, env)
+    host = CodexConnectedTools(frame, frame._open)
+    rows = [CodexTool('project-notes', 'connected', ('find_notes',), False),
+            CodexTool('reference-search', 'off', (), True),
+            apps_unavailable('Codex timed out while listing apps.')]
+    host.load = lambda done: done(rows, '')
+
+    def opener():
+        dialog = ConnectedToolsDialog(frame, 'Codex review', host)
+        dialog._fill(rows, select=len(rows) - 1)
+        return frame._modal(dialog)
+    return opener
+
+
+def d_codex_tools_more_apps(frame, env):
+    """The ChatGPT catalog as one row (#729's end-to-end test): the servers,
+    the apps the account can use, then "More ChatGPT apps", selected, so its
+    neutral button and its words in Details show."""
+    from thechatplace.providers.codex_tools import CodexTool, more_apps
+    from thechatplace.ui.dialogs import ConnectedToolsDialog
+    from thechatplace.ui.codex_tools_host import CodexConnectedTools
+    s_main_codex_owned(frame, env)
+    host = CodexConnectedTools(frame, frame._open)
+    rows = [CodexTool('project-notes', 'connected', ('find_notes',), False),
+            CodexTool('reference-search', 'off', (), True),
+            CodexTool('app:docs', 'available', app_id='docs', display_name='Project documents'),
+            CodexTool('app:maps', 'available', app_id='maps', display_name='Trail maps'),
+            more_apps(5022)]
+    host.load = lambda done: done(rows, '')
+
+    def opener():
+        dialog = ConnectedToolsDialog(frame, 'Codex review', host)
+        dialog._fill(rows, select=len(rows) - 1)
+        return frame._modal(dialog)
+    return opener
+
+
+def d_codex_tools_read_only(frame, env):
+    """A Codex chat started elsewhere (#729's acceptance test): the servers
+    set up for its folder, with no Turn Off for This Chat, since its tools
+    can't change here."""
+    from types import SimpleNamespace
+    from thechatplace.providers.codex_tools import CodexTool
+    from thechatplace.ui.dialogs import ConnectedToolsDialog
+    from thechatplace.ui.codex_tools_host import CodexConnectedTools
+    s_main_codex_owned(frame, env)
+    info = SimpleNamespace(cli_session_id='probe-elsewhere', is_own=False, title='Codex review',
+                           key=None)
+    host = CodexConnectedTools(frame, info)
+    host.load = lambda done: done([
+        CodexTool('project-notes', 'configured', off_for_chat=False, read_only=True),
+        CodexTool('everything', 'configured', off_for_chat=False, read_only=True,
+                  auth='unsupported')], '')
+    return lambda: frame._modal(ConnectedToolsDialog(frame, 'Codex review', host))
+
+
+def d_codex_tools_sign_in(frame, env):
+    """Connected Tools' Sign In asks before opening a server's sign-in page
+    (#598), titled for what it is, with where it goes and the whole address on
+    the Address box's one line, and no Answer Later (#729's acceptance
+    test). The dialog the host itself builds."""
+    from thechatplace.providers.codex_tools import CodexTool
+    from thechatplace.ui.codex_tools_host import sign_in_dialog
+    s_main_codex_owned(frame, env)
+    server = CodexTool('project-notes', 'needs-auth', (), False)
+    url = ('https://notes.example/authorize?response_type=code&client_id=probe-client'
+           '&redirect_uri=http%3A%2F%2F127.0.0.1%3A49152%2Fcallback&state=probe')
+    return lambda: frame._modal(sign_in_dialog(frame, server, url, feedback=frame._feedback))
+
+
+def s_main_codex_queue_edited(frame, env):
+    from dataclasses import replace
+    from thechatplace.providers.codex_input import CodexInput
+    import wx
+    import fake_env
+    s_main_codex_owned(frame, env)
+    info = frame._open
+    state = frame._codex_states[info.key]
+    queued = CodexInput('Run the unit tests next.')
+    state = replace(state, queued=(queued,))
+    frame._codex_states[info.key] = state
+    runtime = frame.sessions._providers['codex'].runtime
+    def take(record, index, expected):
+        assert index == 0 and expected is queued
+        runtime.snapshot = lambda native: replace(state, queued=())
+        wx.CallAfter(frame._on_owned_update, 'codex', replace(state, queued=()))
+        return expected
+    runtime.take_queued = take
+    frame._rebuild_chat_list()
+    frame.chat_list.SetSelection(len(frame._visible_messages()) - 1)
+    frame.edit_queued()
+    fake_env.pump(lambda: frame.reply_text.GetValue().startswith('Run the unit tests next.'), timeout=10)
+
+
+def d_codex_tool_approval(frame, env):
+    from thechatplace.providers.codex_requests import decode_request, ELICITATION
+    from thechatplace.ui.dialogs import ElicitationDialog
+    request = decode_request('probe-tool-approval', ELICITATION, {
+        'threadId':'probe', 'turnId':'turn', 'serverName':'project-notes', 'mode':'form',
+        'message':'Allow project-notes to run tool "update_note"?',
+        'requestedSchema':{'type':'object','properties':{}},
+        '_meta':{'codex_approval_kind':'mcp_tool_call',
+                 'tool_params':{'note':'build checklist','text':'Run the tests before publishing.'}}})
+    return lambda: frame._modal(ElicitationDialog(frame, 'Codex review', request.elicitation(),
+                                                 feedback=frame._feedback))
+
+
 def d_codex_tools_empty(frame, env):
     """Connected Tools in a Codex chat with no servers or apps set up (#746):
     only The Chat Place's session tools, then the line saying why, with
@@ -3058,6 +3177,18 @@ SURFACES = {
     "ask-aside": ("dialog", d_ask_aside, "Ask Aside: questions about a chat, one answered"),
     "codex-aside": ("dialog", d_codex_aside, "Codex Ask Aside using the shared question history"),
     "codex-tools": ("dialog", d_codex_tools, "Codex MCP selection through explicitly authorised copies"),
+    "codex-tools-apps-unavailable": ("dialog", d_codex_tools_apps_unavailable,
+                                     "Codex Connected Tools when Codex couldn't list apps"),
+    "codex-tools-more-apps": ("dialog", d_codex_tools_more_apps,
+                              "Codex Connected Tools with the ChatGPT apps not set up as one row"),
+    "codex-tools-read-only": ("dialog", d_codex_tools_read_only,
+                              "Codex Connected Tools in a chat started elsewhere"),
+    "codex-tools-sign-in": ("dialog", d_codex_tools_sign_in,
+                            "Connected Tools' Sign In asks before opening a sign-in page"),
+    "codex-tool-approval": ("dialog", d_codex_tool_approval, "Codex tool-call consent with exact arguments and a one-time answer"),
+    "main-codex-queue-edited": ("window", s_main_codex_queue_edited, "A queued Codex message returned to its draft without stopping the turn"),
+
+
     "codex-tools-empty": ("dialog", d_codex_tools_empty,
                           "Codex Connected Tools with none set up: why, and how to add one"),
     "codex-commands": ("dialog", d_codex_commands, "Codex commands and explicit skills"),
@@ -3251,6 +3382,13 @@ DIALOG_CLASSES = {
     "ask-aside": "AskAsideDialog",
     "codex-aside": "AskAsideDialog",
     "codex-tools": "ConnectedToolsDialog",
+    "codex-tools-apps-unavailable": "ConnectedToolsDialog",
+    "codex-tools-more-apps": "ConnectedToolsDialog",
+    "codex-tools-read-only": "ConnectedToolsDialog",
+    "codex-tools-sign-in": "ElicitationDialog",
+    "codex-tool-approval": "ElicitationDialog",
+
+
     "codex-tools-empty": "ConnectedToolsDialog",
     "codex-commands": "CommandPickerDialog",
     "codex-collaboration": "SingleChoiceDialog",

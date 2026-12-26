@@ -862,6 +862,25 @@ def test_tool_activity_is_each_sessions_own_and_remembered(frame, env):
     assert env["feedback"][-1] == "Tool activity hidden in Quiet one."
 
 
+def test_repeat_last_announcement_says_when_theres_nothing_to_repeat_yet(frame, env):
+    """Ctrl+Shift+R said nothing at all before the first announcement, which
+    sounds like a broken key (#729's acceptance test)."""
+    from thechatplace.ui.main_frame import MainFrame
+    frame._last_announcement = ""
+    from thechatplace.speech import ANNOUNCE_SILENT
+    frame.speech.announce = ANNOUNCE_SILENT  # Repeat is asked for, so it speaks even so
+    repeat = frame._command_handlers()["repeat_last_announcement"]
+    repeat(None)
+    assert env["spoken"][-1] == MainFrame.NOTHING_TO_REPEAT == "No announcement to repeat yet."
+    assert frame._status_latest == "No announcement to repeat yet."
+    # It isn't an announcement itself, so it's never what's repeated later.
+    assert frame._last_announcement == ""
+    frame._say("Loaded Hub probe.")
+    repeat(None)
+    assert env["spoken"][-1] == "Loaded Hub probe."
+    assert env["no_resay"][-1] == "Loaded Hub probe."
+
+
 def test_tool_activity_with_no_session_loaded_says_so(frame, env):
     frame._set_activity(True)
     assert not frame._show_activity and not frame.activity_item.IsChecked()
