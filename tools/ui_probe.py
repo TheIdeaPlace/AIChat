@@ -825,6 +825,16 @@ def s_main_topics(frame, env):
         raise RuntimeError("the second topic didn't load")
 
 
+def s_main_topics_favorite(frame, env):
+    s_main_topics(frame, env)
+    from thechatplace.favorites import message_favorite
+    for i in (1, 5):
+        frame.favorites.add(message_favorite(frame._open, frame._chat_messages, frame._chat_messages[i]))
+    frame.favorites.set_chat(frame._open, True)
+    frame._refresh_list_in_place()
+    frame._rebuild_chat_list()
+
+
 def d_go_to_topic(frame, env):
     s_main_topics(frame, env)
     return frame.on_go_to_topic
@@ -3008,6 +3018,7 @@ SURFACES = {
     "main-compacted": ("window", s_main_compacted,
                        "Compaction and command output remain visible with tool activity off."),
     "main-start": ("window", s_main_start, "Main window as it opens: session list, no session loaded"),
+    "main-topics-favorite": ("window", s_main_topics_favorite, "temporary"),
     "main-topics": ("window", s_main_topics, "A chat with two topics, each under a row of its own"),
     "main-own": ("window", s_main_own, "An own session loaded: messages and the reply box"),
     "main-api-chat": ("window", s_main_api_chat,

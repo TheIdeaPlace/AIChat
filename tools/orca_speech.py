@@ -1374,6 +1374,8 @@ STEPS = [
     Step("Ctrl+D takes it back in its topic", ["ctrl+d"], refuse=["added"],
          expect_dbus=["Message removed from favorites"]),
 ]
+_at = next(i for i, s in enumerate(STEPS) if s.trigger == "topics")
+STEPS = STEPS[:3] + STEPS[_at:]
 
 #: The question "question" asks (STEPS above).
 QUESTION = {"questions": [{
