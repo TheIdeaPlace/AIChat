@@ -1,7 +1,7 @@
 """Topics (#780) against the real Claude Code: a new topic doesn't know what
 the one before it was told, going on in it does, and both are read as one chat.
 
-Skipped unless TCP_LIVE_TOPICS=1. Three short turns on Haiku, on the signed-in
+Skipped unless TCP_LIVE_TOPICS=1. Four short turns on Haiku, on the signed-in
 subscription. No window. The transcripts it makes are deleted after."""
 import os
 import shutil
@@ -49,11 +49,20 @@ def test_a_new_topic_starts_clean_and_carries_on(tmp_path):
         said = turn(build_resume_command(claude, second, "manual", {second}, set(), "haiku"),
                     cwd, "What was the very first thing I asked you here? One short sentence.")
         assert "code word" in said.lower()
-        reader = ClaudeConversations().open_reader(store.get(second).to_info())
+        # Back to the first (#780): it knows its own words, and not the second's.
+        store.update(second, started=True)
+        store.return_to_topic(second, first)
+        own = store.get(first)
+        said = turn(build_resume_command(claude, first, own.permission_mode, {first, second},
+                                         set(), "haiku", options=own.chat_options()), cwd,
+                    "Reply with the code word I gave you, then how many questions I have asked "
+                    "you before this one: none, one or two.")
+        assert "marmalade" in said.lower() and "two" not in said.lower()
+        reader = ClaudeConversations().open_reader(store.get(first).to_info())
         reader.refresh()
         messages = reader.transcript.messages
-        assert [m.topic for m in messages if m.kind == TOPIC] == [first, second]
-        assert [m.topic for m in messages if m.kind == USER] == [first, second, second]
+        assert [m.topic for m in messages if m.kind == TOPIC] == [second, first]
+        assert [m.topic for m in messages if m.kind == USER] == [second, second, first, first]
     finally:
         for folder in folders:
             shutil.rmtree(folder, ignore_errors=True)  # this test's own project folder
