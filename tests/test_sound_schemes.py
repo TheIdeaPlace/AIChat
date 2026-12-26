@@ -350,9 +350,9 @@ def test_labels(data):
     assert se.row_label(se.PEER, glass) == "Message from another session: Your file, m.wav (missing)"
     put(data, "glass", "m.wav")
     assert se.row_label(se.PEER, glass) == "Message from another session: Your file, m.wav"
-    assert se.count_label(glass) == "24 of 25 events have a sound"
-    assert se.count_label(se.Scheme(USER, "Mine", False)) == "0 of 25 events have a sound"
-    assert se.count_label(wood) == "25 of 25 events have a sound"
+    assert se.count_label(glass) == "27 of 28 events have a sound"
+    assert se.count_label(se.Scheme(USER, "Mine", False)) == "0 of 28 events have a sound"
+    assert se.count_label(wood) == "28 of 28 events have a sound"
 
 
 def test_what_the_sound_choice_offers(data):
@@ -360,9 +360,9 @@ def test_what_the_sound_choice_offers(data):
     put(data, USER, "n.wav")
     built_in = se.offered(se.built_in_scheme("softbell"))
     assert built_in[0] == "none" and built_in[1] == "builtin:tool" and built_in[-1] == "custom:m.wav"
-    assert len(built_in) == 1 + 25 + 1
+    assert len(built_in) == 1 + 28 + 1
     own = se.offered(se.Scheme(USER, "Mine", False))
-    assert "builtin:softbell/reply" in own and len(own) == 1 + 3 * 25 + 1
+    assert "builtin:softbell/reply" in own and len(own) == 1 + 3 * 28 + 1
     assert own[-1] == "custom:n.wav"
 
 
@@ -697,7 +697,7 @@ def _entry(sid="rain", sha="d" * 64, events=8, description="Soft."):
 
 def test_gallery_rows_say_what_you_have():
     entry = _entry()
-    assert sound_gallery.row_label(entry, []) == "Rain, by Someone. 8 of 25 events have a sound."
+    assert sound_gallery.row_label(entry, []) == "Rain, by Someone. 8 of 28 events have a sound."
     mine = se.Scheme(USER, "Rain", False, source={"gallery": "rain", "sha256": "d" * 64})
     assert sound_gallery.state(entry, [mine]) == sound_gallery.ADDED
     assert sound_gallery.row_label(entry, [mine]).endswith(" Added.")

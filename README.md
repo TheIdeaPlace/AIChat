@@ -900,40 +900,63 @@ question, cost setting and API-credit labels also apply to Codex:
 
 ### Topics: many questions in one chat
 
-A chat can hold several **topics**. You see all of them, one after another, but only the current
-one is sent to Claude. Use it for a chat you keep coming back to with separate questions, such as
+A chat can hold several **topics**. You see all of them, one after another, but only the one you're
+writing in is sent to Claude. Use it for a chat you keep coming back to with separate questions, such as
 one for support mail: the chat keeps its folder, its settings and its history, and an earlier
 question doesn't fill the context or get into the next answer.
 
 Topics work in Claude chats started in The Chat Place, on your subscription or on API credits.
 Codex and Copilot chats don't have them yet.
 
-- **Chat, Topics, New Topic** (Ctrl+Shift+M) starts one. You hear "New topic. Earlier messages stay
-  here for you and aren't sent to Claude." and the focus goes to the reply box. Anything you had
-  typed or attached is still there. The model, effort, permission mode, Chat Options and what you
-  allowed with Allow for This Chat stay as they were.
+- **Chat, Topics, New Topic** (Ctrl+Shift+M) asks for the topic's name, with "Topic 2" (or the next
+  number) offered: type over it, or press Enter to have the topic named from your first message.
+  Escape changes nothing. Then you're in the reply box, which is called "Your message to new topic
+  2: Billing", and your next message starts the topic. Until you send it, the topic isn't in the
+  chat. Anything you had typed or attached is still there. The model, effort, permission mode, Chat
+  Options and what you allowed with Allow for This Chat stay as they were.
+- Changed your mind? Press Escape in the empty reply box, and you hear "Topic 2 wasn't started." If
+  you've written something, it's kept, still for that topic, for when you come back to the chat.
 - It isn't available while Claude is working in the chat, before the current topic has a message,
   or while the chat is in an agent conversation. A chat that's only staying online for Remote
-  Control goes offline until you send the new topic's first message.
+  Control goes offline when you send to another topic.
 - It also works in a chat that has become read-only because Claude Code cleaned up its original.
   The new topic starts from nothing, so the chat can go on.
-- Each topic starts with a row of its own in the messages, such as "Topic 3: New mail sound.
-  Started November 27." It's named from your first message in it. **Rename Topic** gives the one
-  you're in another name.
+- Each topic starts with a row of its own in the messages, its title, such as "Topic 3: New mail
+  sound. Started November 27." **Rename Topic** gives the one you're in another name. A topic keeps
+  its number, whatever happens to the others.
+- **To send to an earlier topic**, go to its title and press Tab, as you'd go from a chat in the
+  session list to its reply box. The reply box says which topic it's for: "Your message to topic 1:
+  Where is the log?" Going to the reply box any other way from a title does the same (Ctrl+3, F6,
+  Alt+Y, a click), and **Reply in This Topic**, in the Topics menu, works from any message in the
+  topic. Claude gets that topic's messages and yours, and none of the other topics'.
+- Once you send, that topic moves to the end of the messages, with its number, as a chat moves in
+  the session list when something happens in it. So the newest message is always the last one.
+- From a message, Tab goes to the reply box and changes nothing about where your message goes: the
+  current topic, the last one in the list, or the one you chose until you send, choose another or
+  leave the chat. The messages' description says which, such as "topic 3" or "your message goes to
+  topic 1".
+- Claude Code deletes old transcripts after a while. When it no longer has a topic, you can still
+  read it here, but nothing more can be sent to it, and you hear so when you press Tab on its title.
+  In a new topic, Claude can look it up if you ask.
 - **Next Topic** (F8) and **Previous Topic** (Shift+F8) move by topic. From a message, Shift+F8 goes
   to the start of its topic first, then to the topic before. **Go to Topic** lists them,
-  on the one you're in, and Enter goes to the one you choose.
-- A message always goes to the current topic, wherever you are in the messages. The messages'
-  description says which that is, such as "topic 3". You can't add to an earlier topic, but
-  Branch from Here on one of its messages makes a new chat that carries on from there, for as long
-  as Claude Code still has that topic.
+  on the one you're in, and Enter goes to the title of the one you choose.
+- With sounds on, arrowing through the messages plays a sound as you move into another topic, reach
+  the top of the one you're in, or land on its last message.
+- **Delete Topic** (Shift+Delete on its title, or in the Topics menu) deletes the one you're in, for
+  good, after a question that names it. The other topics and the chat stay, with what the chat has
+  spent, and favorites from it stay in Favorite Messages. If it was the current one, your next
+  message goes to the last topic that's left. A chat's only topic can't be deleted: delete the chat.
 - Claude can look back when you ask it to, for example "like the reply we wrote last week". It
-  searches the chat's earlier topics with The Chat Place's session tools.
-- **Find** (Ctrl+F), Find in All Sessions, Export Session and Properties cover every topic. A
-  message in any of them can be a favorite (Ctrl+D), and stays one.
-  **Export Topic** saves only the one you're in. Usage and Context, the task list, subagents,
-  putting files back, Continue on API Credits and Continue on Subscription are for the current topic
-  only. What a chat on API credits has spent covers every topic.
+  searches the chat's other topics with The Chat Place's session tools.
+- **Usage and Context** (Ctrl+Shift+U) names the topic it's about: the one you're in, from the
+  messages, or the one your message goes to. Each topic has a context of its own. A new one doesn't
+  start at nothing, as Claude Code sends its own instructions and tools with every chat.
+- **Find** (Ctrl+F), Find in All Sessions, Export Session and Properties cover every topic.
+  **Export Topic** saves only the one you're in. The task list, subagents, putting files back,
+  Continue on API Credits and Continue on Subscription are for the current topic only. What a chat
+  on API credits has spent covers every topic.
+- A message in any topic can be a favorite (Ctrl+D), and stays one.
 - Deleting the chat permanently deletes every topic. An older version of The Chat Place shows only
   the current topic, outside the chat's groups. All of it is back when you return to this version.
 
@@ -2426,9 +2449,11 @@ kept in `keys.json`. The user guide's "Changing keyboard shortcuts" has the deta
 | Anywhere | Alt+C, N | Chat Settings: Change Model (M), Change Effort (E), Change Permission Mode (P), Chat Permissions (C) and Chat Options (O) |
 | Messages | Ctrl+Shift+Z | Retry from Here: a new chat from just before your selected message, with it ready to change; Files only puts files back instead (Put Files Back) |
 | Messages | Alt+C, F | Branch from Here: a new chat whose history ends with the selected message |
-| Anywhere | Ctrl+Shift+M | New Topic: the loaded Claude chat's earlier messages stay in the list but aren't sent any more |
+| Anywhere | Ctrl+Shift+M | New Topic: name it, then send its first message, which starts it. The loaded Claude chat's earlier messages stay in the list but aren't sent any more |
 | Anywhere | F8, Shift+F8 | Next or previous topic in the loaded chat |
-| Anywhere | Alt+C, O | Topics: New, Next, Previous, Go to Topic (G), Rename Topic (R) and Export Topic (E) |
+| Messages, on a topic's title | Tab | The reply box, for that topic |
+| Messages, on a topic's title | Shift+Delete | Delete Topic, after a question |
+| Anywhere | Alt+C, O | Topics: New, Next, Previous, Go to Topic (G), Reply in This Topic (I), Rename Topic (R), Export Topic (E) and Delete Topic (D) |
 | Session list | F5 | Refresh the list now and put it in order |
 | Session list | Delete | Hide the selected session (check Hidden under Show in Filter Sessions to list it; Session, Bring Back Session returns it) |
 | Session list | Shift+Delete | Delete a Claude or Codex chat started here permanently, conversation and all, after you confirm, or The Chat Place's copy of a restored or kept chat; on an agent conversation, delete the conversation and keep its chats |

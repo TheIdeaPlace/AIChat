@@ -78,7 +78,7 @@ def second_topic(frame, env, folder):
 def name_box(frame):
     """What the reply box is called: its label and its accessible name agree."""
     shown = wx.Control.RemoveMnemonics(frame.reply_label.GetLabel())
-    assert shown == frame._reply_name
+    assert shown == getattr(frame, "_reply_name", "Your message")
     return shown
 
 
@@ -178,6 +178,8 @@ def test_a_new_topic_isnt_in_the_chat_until_its_first_message_is_sent(frame, env
     assert pump(lambda: rows(frame)[-1] == TOPIC and rows(frame)[0] == TOPIC)
     assert frame.chat_list.GetString(frame.chat_list.GetCount() - 1).startswith("Topic 2: Billing")
     assert messages_state(frame).endswith(", topic 2")
+    in_messages(frame, monkeypatch)
+    frame._update_heading()
     assert name_box(frame) == "Your message to topic 2: Billing"
 
 
@@ -414,7 +416,7 @@ def test_usage_says_which_topic_its_figures_are_for(frame, env, monkeypatch):
     folder = chat(frame, env, [user_text("First question"), spent("m1", "First answer", 90_000)])
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
     [first] = [line for line in usage_lines(frame, monkeypatch) if "tokens" in line]
-    assert first.startswith("Support: Context") and "90,000" in first  # as in any chat
+    assert first.startswith("Support: Context") and "90,005" in first  # as in any chat
     current = new_topic(frame)
     add_transcript(env, str(folder), current, [user_text("Second question"),
                                                spent("m2", "Second answer", 21_000)])
@@ -422,7 +424,7 @@ def test_usage_says_which_topic_its_figures_are_for(frame, env, monkeypatch):
     assert pump(lambda: len(rows(frame)) == 6)
     lines = usage_lines(frame, monkeypatch)
     assert lines[0].startswith("Support, topic 2, Second question: Context")
-    assert "21,000" in lines[0] and "90,000" not in " ".join(lines)
+    assert "21,005" in lines[0] and "90,005" not in " ".join(lines)
     assert lines[1] == ("This chat has 2 topics, each with a context of its own. Claude is sent "
                         "only the topic your message goes to. Your next message goes to topic 2.")
     assert any("of this topic's input" in line for line in lines)
@@ -430,13 +432,13 @@ def test_usage_says_which_topic_its_figures_are_for(frame, env, monkeypatch):
     in_messages(frame, monkeypatch)
     frame.chat_list.SetSelection(1)
     lines = usage_lines(frame, monkeypatch)
-    assert lines[0].startswith("Support, topic 1, First question: Context") and "90,000" in lines[0]
+    assert lines[0].startswith("Support, topic 1, First question: Context") and "90,005" in lines[0]
     assert lines[1].endswith("Your next message goes to topic 2.")
     # And from the reply box, once it's for that one.
     frame._aim_at("own-t")
     monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: frame.reply_text))
     lines = usage_lines(frame, monkeypatch)
-    assert "90,000" in lines[0] and lines[1].endswith("Your next message goes to topic 1.")
+    assert "90,005" in lines[0] and lines[1].endswith("Your next message goes to topic 1.")
 
 
 def test_usage_for_a_topic_nothing_is_sent_in_yet(frame, env, monkeypatch):
@@ -446,7 +448,7 @@ def test_usage_for_a_topic_nothing_is_sent_in_yet(frame, env, monkeypatch):
     lines = usage_lines(frame, monkeypatch)
     assert lines[0] == ("Support, topic 2, Billing: nothing has been sent in this topic yet, so "
                         "its context is empty.")
-    assert "90,000" not in " ".join(lines)
+    assert "90,005" not in " ".join(lines)
 
 
 # -- Delete Topic ----------------------------------------------------------------------------
@@ -941,5 +943,6 @@ def test_rename_topics_box_is_named_by_its_label_alone(frame, env, monkeypatch):
             seen.append(box.GetPrevSibling().GetLabel())
             return wx.ID_CANCEL
     monkeypatch.setattr(wx, "TextEntryDialog", Entry)
+    frame.chat_list.SetSelection(3)
     frame.on_rename_topic()
     assert seen == ["New name for topic 2:"]

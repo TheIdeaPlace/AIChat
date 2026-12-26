@@ -811,18 +811,48 @@ def add_topics_chat(frame, env):
     _open(frame, "Support desk")
 
 
+def _second_topic(frame, name=""):
+    """The loaded chat on a second topic, as its first message leaves it."""
+    from thechatplace.claude_cli import new_session_id
+    old, current = frame._open.cli_session_id, new_session_id()
+    frame.store.start_topic(old, current, name)
+    frame.store.update(current, started=True)
+    frame._change_topic(frame._open, old, current)
+    frame._topic_changed(current)
+
+
 def s_main_topics(frame, env):
     """A chat with two topics, each under a row of its own (#780)."""
     import fake_env
     from records import assistant_block, text_block, user_text
     add_topics_chat(frame, env)
-    frame.on_new_topic()
+    _second_topic(frame)
     fake_env.add_transcript(env, env["folders"]["Scratch"], frame._open.cli_session_id, [
         user_text("Can the new mail sound be turned off?"),
         assistant_block(text_block("Yes. It's in Settings, on the Sounds tab."), "topic-m2")])
     if not fake_env.pump(lambda: frame._refresh_chat() or frame.chat_list.GetCount() == 6,
                          timeout=10):
         raise RuntimeError("the second topic didn't load")
+
+
+def s_main_topic_reply(frame, env):
+    """The reply box for an earlier topic with a long name, on its title."""
+    import fake_env
+    s_main_topics(frame, env)
+    frame.store.name_topic(frame._open.cli_session_id, "own-topics",
+                           "Where the log is kept, and how to send it to support")
+    frame._open.topics = frame.store.get(frame._open.cli_session_id).to_info().topics
+    frame._reread_topics()
+    if not fake_env.pump(lambda: "how to send" in frame.chat_list.GetString(0), timeout=10):
+        raise RuntimeError("the first topic has no new name")
+    frame.chat_list.SetSelection(0)
+    frame.chat_list.SetFocus()
+    frame.on_reply_in_topic()
+
+
+def d_new_topic(frame, env):
+    add_topics_chat(frame, env)
+    return frame.on_new_topic
 
 
 def d_go_to_topic(frame, env):
@@ -3009,6 +3039,8 @@ SURFACES = {
                        "Compaction and command output remain visible with tool activity off."),
     "main-start": ("window", s_main_start, "Main window as it opens: session list, no session loaded"),
     "main-topics": ("window", s_main_topics, "A chat with two topics, each under a row of its own"),
+    "main-topic-reply": ("window", s_main_topic_reply,
+                         "The reply box named for an earlier topic with a long name"),
     "main-own": ("window", s_main_own, "An own session loaded: messages and the reply box"),
     "main-api-chat": ("window", s_main_api_chat,
                       "A chat on API credits loaded: its row, heading and title say so, and "
@@ -3243,6 +3275,7 @@ SURFACES = {
     'openai-usage': ('dialog', d_openai_usage, 'OpenAI Usage with estimated maximum and unknown spending'),
     "relay": ("dialog", d_relay, "Send Reply to Another Chat: a Codex reply going to a Claude chat"),
     "express-reply": ("dialog", d_express_reply, "Express's reply box (R), named for its chat"),
+    "new-topic": ("dialog", d_new_topic, "New Topic: its name, with the next number offered"),
     "go-to-topic": ("dialog", d_go_to_topic, "Go to Topic: a chat's topics in a list"),
     "rename-topic": ("dialog", d_rename_topic, "Rename Topic: a new name for one"),
     "rewind": ("dialog", d_rewind, "Retry from Here on your first message: Conversation only chosen"),
@@ -3433,6 +3466,7 @@ DIALOG_CLASSES = {
     "rename-other": "TextEntryDialog",
     "go-to-topic": "SingleChoiceDialog",
     "rename-topic": "TextEntryDialog",
+    "new-topic": "TextEntryDialog",
 }
 
 #: What a formatted-page surface shows instead where there's no web view
