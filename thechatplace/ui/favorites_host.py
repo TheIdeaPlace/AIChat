@@ -313,7 +313,10 @@ class FavoritesHost:
         done, self._when_arrived = self._when_arrived, None
         if done is not None:
             # After what follows the rows: where you are in it.
-            wx.CallLater(ORCA_HEARS_MS, done) if gtk_a11y.IS_LINUX else wx.CallAfter(done)
+            if gtk_a11y.IS_LINUX:
+                self._later(ORCA_HEARS_MS, done)
+            else:
+                wx.CallAfter(done)
 
     def _say_favorite_place(self, text: str) -> None:
         """Where the message gone to is. The message itself is read as the
