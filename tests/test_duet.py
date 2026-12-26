@@ -14,10 +14,6 @@ from test_claude_cli import FAKE_CLAUDE
 TARGET = "session_01TestTestTestTest"
 
 
-def ask(tool=duet.SEND_TOOL, **tool_input):
-    return cli.PermissionRequest("req-1", tool, input=tool_input)
-
-
 @pytest.mark.parametrize("value", ["", "session_", "--help", "session_01Test Test",
                                    "session_01TestTest\n", "https://claude.ai/code/session_1"])
 def test_only_a_session_id_is_an_address(value):
@@ -28,13 +24,12 @@ def test_only_a_session_id_is_an_address(value):
         duet.prompt(value)
 
 
-def test_your_words_replace_whatever_claude_wrote_and_go_where_you_said():
+def test_your_words_go_as_typed_and_where_you_said():
     relay = duet.Relay(TARGET)
     words = 'Line one\n"quoted" & <b>two</b>'
     prompt = relay.queue(words)
     assert TARGET in prompt and "Line one" not in prompt  # Claude never gets them
-    answer = relay.answer(ask(to="session_01SomewhereElse", message="something else",
-                              extra="x"))
+    answer = relay.answer(duet.SEND_TOOL)
     assert answer["behavior"] == "allow"
     assert answer["updatedInput"] == {"to": TARGET, "message": f"{duet.LABEL}\n\n{words}",
                                       "summary": "Message from The Chat Place"}
@@ -44,17 +39,17 @@ def test_your_words_replace_whatever_claude_wrote_and_go_where_you_said():
 def test_one_message_is_one_call():
     relay = duet.Relay(TARGET)
     relay.queue("Hello")
-    assert relay.answer(ask())["behavior"] == "allow"
+    assert relay.answer(duet.SEND_TOOL)["behavior"] == "allow"
     # Again, or an answer Claude thinks up to what Duet sent: refused.
-    assert relay.answer(ask(to=TARGET, message="Hi!"))["behavior"] == "deny"
+    assert relay.answer(duet.SEND_TOOL)["behavior"] == "deny"
     assert relay.sent == 1
 
 
 def test_any_other_tool_is_refused_and_leaves_the_message_waiting():
     relay = duet.Relay(TARGET)
     relay.queue("Hello")
-    assert relay.answer(ask("Bash", command="dir"))["behavior"] == "deny"
-    assert relay.answer(ask())["behavior"] == "allow"
+    assert relay.answer("Bash")["behavior"] == "deny"
+    assert relay.answer(duet.SEND_TOOL)["behavior"] == "allow"
 
 
 def test_a_message_that_did_not_go_is_not_sent_later():
@@ -63,7 +58,7 @@ def test_a_message_that_did_not_go_is_not_sent_later():
     with pytest.raises(RuntimeError):
         relay.queue("Hello again")
     assert relay.drop() == "Hello"
-    assert relay.answer(ask())["behavior"] == "deny"
+    assert relay.answer(duet.SEND_TOOL)["behavior"] == "deny"
     with pytest.raises(ValueError):
         relay.queue("  ")
 
@@ -81,7 +76,7 @@ def test_the_words_reach_claude_code_through_the_runner(tmp_path):
 
     def on_event(event):
         if event.kind == "permission":
-            runner.respond(event.request.request_id, relay.answer(event.request))
+            runner.respond(event.request.request_id, relay.answer(event.request.tool_name))
         if event.kind in ("finished", "failed"):
             done.set()
     runner = cli.TurnRunner(

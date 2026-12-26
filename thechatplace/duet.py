@@ -1,4 +1,5 @@
-"""Talking to Claude Duet from a Claude chat here (#878), without importing wx.
+"""Talking to Claude Duet from a Claude chat here (#878). Standard library only,
+so tools/duet_probe.py runs without the app's packages.
 
 Duet has no public interface for other apps. What Anthropic documents is one
 Claude Code session messaging another of the same person's
@@ -24,8 +25,6 @@ import json
 import re
 import threading
 from typing import List, Optional
-
-from .claude_cli import PermissionRequest, allow_response
 
 SEND_TOOL = "SendMessage"
 
@@ -105,15 +104,15 @@ class Relay:
             words, self._words = self._words, None
         return words
 
-    def answer(self, request: PermissionRequest) -> dict:
-        """The response to a permission request."""
-        if request.tool_name == SEND_TOOL:
+    def answer(self, tool_name: str) -> dict:
+        """The response to a permission request for ``tool_name``."""
+        if tool_name == SEND_TOOL:
             with self._lock:
                 words, self._words = self._words, None
                 if words is not None:
                     self.sent += 1
             if words is not None:
-                return allow_response(request, updated_input={
+                return {"behavior": "allow", "updatedInput": {
                     "to": self.target, "summary": "Message from The Chat Place",
-                    "message": message_text(words)})
+                    "message": message_text(words)}}
         return {"behavior": "deny", "message": REFUSED}

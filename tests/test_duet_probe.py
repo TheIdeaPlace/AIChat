@@ -1,0 +1,90 @@
+"""tools/duet_probe.py (#878) against a made-up claude, so the one real run
+isn't spent on a mistake in it."""
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+
+import duet_probe  # noqa: E402
+
+TARGET = "session_01TestTestTestTest"
+
+FAKE = r'''
+import json, re, sys
+MODE = sys.argv[1]
+def out(**k): sys.stdout.write(json.dumps(k) + "\n"); sys.stdout.flush()
+for raw in iter(sys.stdin.readline, ""):
+    m = json.loads(raw)
+    open(sys.argv[2], "a", encoding="utf-8").write(raw)
+    if m["type"] == "control_request":
+        sub, answer = m["request"]["subtype"], {"request_id": m["request_id"], "subtype": "success"}
+        if sub == "initialize":
+            account = {"subscriptionType": "max", "apiProvider": "firstParty"}
+            if MODE == "key": account["apiKeySource"] = "ANTHROPIC_API_KEY"
+            answer["response"] = {"account": account}
+        elif MODE == "offline":
+            answer.update(subtype="error", error="not available")
+        out(type="control_response", response=answer)
+    elif m["type"] == "user":
+        out(type="system", subtype="init", apiKeySource="none")
+        if MODE == "unasked":
+            out(type="result", result="SENT"); continue
+        out(type="control_request", request_id="r1", request={"subtype": "can_use_tool",
+            "tool_name": "SendMessage", "input": {"message": "The Chat Place fills this in."}})
+    elif m["type"] == "control_response":
+        text = m["response"]["response"]["updatedInput"]["message"]
+        out(type="result", result="SENT")
+        if MODE != "silent":
+            out(type="user", message={"role": "user", "content": "x"}, origin={"kind": "peer",
+                "name": "Duet", "from": "bridge:x", "body": re.search(r"heron-\w+", text).group()})
+'''
+
+
+@pytest.fixture
+def probe(tmp_path):
+    fake, log, said = tmp_path / "fake.py", tmp_path / "log", []
+    fake.write_text(FAKE, encoding="utf-8")
+
+    def go(mode, wait=5.0, check=False):
+        code = duet_probe.run([sys.executable, str(fake), mode, str(log)], TARGET, wait, check,
+                              say=lambda text, **_: said.append(text))
+        sent = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+        return code, said, [m["type"] for m in sent]
+    return go
+
+
+def test_an_answer_with_the_word_passes(probe):
+    code, said, sent = probe("answers")
+    assert code == 0 and said[-1].endswith("RESULT: Duet's answer came back")
+    assert sent == ["control_request", "control_request", "user", "control_response"]
+
+
+def test_the_check_sends_nothing(probe):
+    code, said, sent = probe("answers", check=True)
+    assert code == 0 and "nothing was sent" in said[-1] and sent == ["control_request"]
+
+
+@pytest.mark.parametrize("mode,words", [("key", "an API key"), ("offline", "Remote Control is off")])
+def test_nothing_is_sent_when_it_could_not_work(probe, mode, words):
+    code, said, sent = probe(mode)
+    assert code == 1 and "nothing sent" in said[-1] and words in said[-1]
+    assert "user" not in sent
+
+
+@pytest.mark.parametrize("mode,words", [("silent", "no answer from Duet in time"),
+                                        ("unasked", "never asked")])
+def test_other_endings_say_which(probe, mode, words):
+    code, said, _sent = probe(mode, wait=0.5)
+    assert code == 1 and words in said[-1]
+
+
+def test_the_environment_keeps_nothing_of_the_session_it_runs_in(monkeypatch):
+    for name in ("ANTHROPIC_API_KEY", "CLAUDECODE", "CLAUDE_CODE_SESSION_ID"):
+        monkeypatch.setenv(name, "x")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", "c")
+    env = duet_probe.environment()
+    assert not {"ANTHROPIC_API_KEY", "CLAUDECODE", "CLAUDE_CODE_SESSION_ID"} & set(env)
+    assert env["CLAUDE_CONFIG_DIR"] == "c"

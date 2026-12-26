@@ -35,6 +35,11 @@ Claude Code ask first, and The Chat Place's answer puts the user's words and the
 the Agent SDK's "approve with changes" allows. Claude is asked to send a placeholder and never
 gets the words. Each message is one call allowed; everything else is refused.
 
-`tests/test_live_duet.py` tries the whole round trip with a real Claude Code. **Not run yet.** It
-settles whether Claude Code asks before `SendMessage`, whether the words go through unchanged, and
-whether Duet's answer comes back.
+`tools/duet_probe.py` tries the whole round trip with a real Claude Code. **Not run yet.** It needs
+only Python, and `--check` stops before anything is sent. It settles whether Claude Code asks
+before `SendMessage`, whether the words go through unchanged, and whether Duet's answer comes back.
+
+## Still to settle
+
+Duet's main chat doesn't keep one session id: it changed between Dec 25 and 26. So a Duet chat
+here can't save an address once and for all; it would have to look Duet up each time.
