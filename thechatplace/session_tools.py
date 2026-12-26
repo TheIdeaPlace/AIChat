@@ -328,14 +328,13 @@ def archive_session(view: View, arguments: dict,
 
 
 def _earlier_topics(view: View) -> List[Tuple[str, SessionInfo]]:
-    """The chat this turn is in, as one session for each topic before its
-    current one (#780), newest first, with what each is called."""
+    """The chat this turn is in, as one session for each topic but its current
+    one (#780), the latest first, with what each is called."""
     if view.current is None or not view.current.topics:
         return []
     from .providers.claude import each_topic
-    named = [(f"topic {number}" + (f": {topic.title}" if topic.title else ""), part)
-             for number, (topic, part) in enumerate(
-                 zip(view.current.topics, each_topic(view.current)), start=1)]
+    named = [(f"topic {topic.number}" + (f": {topic.title}" if topic.title else ""), part)
+             for topic, part in zip(view.current.topics, each_topic(view.current))]
     return named[-2::-1]
 
 

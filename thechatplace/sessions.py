@@ -178,8 +178,9 @@ class SessionInfo:
     #: in with each snapshot by ``reply_costs.fill_api_costs``.
     api_cost: str = ""
 
-    #: Its topics (#780), oldest first with the current one last, as
-    #: ``topics.Topic``; () for a chat that has only had one.
+    #: Its topics (#780), as ``topics.Topic``, in the order they were last
+    #: current, so the current one is last; () for a chat with only one, unless
+    #: that one has a name you gave it.
     topics: tuple = ()
 
     #: Only set by the Claude adapter after the original has disappeared.

@@ -266,16 +266,17 @@ class BackupReader:
             found.extend(self._codex_sessions())
             from .own_store import OwnSessionStore
             from .titles import TitleStore
+            from .topics import every as every_topic
             own = OwnSessionStore(self.data_dir/'sessions.json')
             own_by_id = {record.identity: record for record in own.all(provider=None)}
             # An earlier topic (#780) comes back as a chat of its own, named
             # for the chat it was in.
             topic_titles = {
-                ('claude', item['native_id']):
-                    f"{record.title}, topic {number}"
-                    + (f": {item['title']}" if item['title'] else '')
-                for record in own_by_id.values()
-                for number, item in enumerate(record.topics, start=1)}
+                ('claude', topic.native_id):
+                    f"{record.title}, topic {topic.number}"
+                    + (f": {topic.title}" if topic.title else '')
+                for record in own_by_id.values() if record.topics
+                for topic in every_topic(record)[:-1]}
             titles = TitleStore(self.data_dir/'titles.json')
             if own.load_error or titles.load_error:
                 self.notes.append('Some saved Chat Place names or session metadata could not be read.')

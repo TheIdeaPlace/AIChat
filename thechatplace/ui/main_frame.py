@@ -570,6 +570,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._command_speech = {}
         self._show_activity = False
         self._drafts: Dict[str, str] = {}  # unsent reply text, per session
+        self._aims = {}  # the topic it's for, if not the current one (#780), per chat
         # Sent during a turn, in order; they go together when it ends (#50).
         self._queued: Dict[str, List[str]] = {}
         #: Queued messages just sent from the row you were on (#822): the
@@ -895,8 +896,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             "next_topic": lambda e: self.on_next_topic(),
             "previous_topic": lambda e: self.on_previous_topic(),
             "go_to_topic": lambda e: self.on_go_to_topic(),
+            "reply_in_topic": lambda e: self.on_reply_in_topic(),
             "rename_topic": lambda e: self.on_rename_topic(),
             "export_topic": lambda e: self.on_export_topic(),
+            "delete_topic": lambda e: self.on_delete_topic(),
             "continue_on_api_credits": lambda e: self.on_continue_on_api_credits(),
             "continue_on_subscription": lambda e: self.on_continue_on_subscription(),
             "api_keys": lambda e: self.on_api_keys(),
@@ -1151,6 +1154,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         #: Said this run that Claude Code isn't offering them (#709).
         self._told_suggestions_not_offered = False
         self.reply_text.Bind(wx.EVT_TEXT_PASTE, self._on_reply_paste)
+        self.reply_text.Bind(wx.EVT_LEFT_DOWN, self._on_reply_click)
 
         self.desktop_reply = wx.Panel(root)
         dsizer = wx.BoxSizer(wx.VERTICAL)
@@ -1280,6 +1284,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return
         if self._open is not None and tokens and window:
             text = f"Context {round(100 * usage.context_share(tokens, window))}% full"
+            if self._open.topics:  # each has its own (#780); this is the current one's
+                text += f", topic {self._open.topics[-1].number}"
         self.status_parts.set("context", text)
 
     def _update_status_needs_you(self):
@@ -1700,7 +1706,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if self._open is not None:
             current = self._current_info(self._open.key)
             if current is not None:
-                self._open = current
+                self._open = self._as_aimed(current)  # #780
                 self._update_heading()
         if first or force:
             flt = self._current_filter()
@@ -2058,7 +2064,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         answer = wx.MessageBox(
             f"Delete \"{info.title}\" permanently? "
             + (f"All {len(info.topics)} of its topics (Claude Code's transcripts) are "
-               if info.topics else "Its conversation (Claude Code's transcript) is ")
+               if len(info.topics) > 1 else "Its conversation (Claude Code's transcript) is ")
             + "deleted from this computer and can't be brought back."
             + self._favorites_kept_note(info),
             "Delete Session Permanently", wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING, self)
@@ -2105,6 +2111,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self.tool_activity.discard(info.key)
         except OSError:
             pass  # a key nothing has any more; harmless
+        self._aims.pop(info.key, None)  # #780
         # Nothing of it may linger: an unsent draft would hold back updates
         # (_unsent_text) for a reply box that no longer exists.
         for per_session in (self._attachments, self._drafts, self._queued,
@@ -2247,7 +2254,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
 
     def _on_child_focus(self, event: wx.ChildFocusEvent):
         event.Skip()
-        self._last_focus = event.GetWindow()
+        left, self._last_focus = self._last_focus, event.GetWindow()
+        if left is self.reply_text and self._last_focus is not left and self._open is not None:
+            self._name_reply_box(self._is_api_chat(self._open))
 
     def _save_draft(self):
         if self._open is not None and self._open.is_own and self._open.provider == "claude":
@@ -2298,6 +2307,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._express_close(hide_note=land is None)  # a chat takes Express's place (#737)
         self._land_on_load = None  # for the chat it was set for, opened once
         self._forget_no_reply_box_key()  # another chat: a new press either way
+        if self._open is None or self._open.key != info.key:
+            self._settle_aim()  # #780
+        info = self._as_aimed(info)
         self._save_draft()
         self._drop_waiting_relay(going_to=info)
         self._clear_activity()  # another session's tool calls aren't news here
@@ -2551,6 +2563,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         ``show_nothing`` False the window is left as it is, for Express to
         take the chat's place in it at once (``open_express``)."""
         self._chat_timer.Stop()
+        if self._open is not None:
+            self._settle_aim()  # #780
         self._clear_activity()
         self._message_rows.clear()
         self._select_on_load = self._land_on_load = None
@@ -2614,6 +2628,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self.chat_rows.focus()
 
     def focus_reply(self):
+        self._aim_from_row()  # from a topic's row, to that topic (#780)
         if self._open is None and self._express_open:
             self.express_note.SetFocus()  # "Press R to reply to the chat you're on." (#737)
         elif self._open is None:
@@ -2640,13 +2655,25 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 and self._api_own(info.key if info.provider == 'codex-api' else info.cli_session_id) is not None)
 
     def _name_reply_box(self, api: bool) -> None:
-        """The reply box's name says API credits in such a chat (#658):
-        heard on tabbing in, alongside the title and the send announcement."""
-        name = "Your message, API credits" if api else "Your message"
-        if getattr(self, "_reply_name", "Your message") != name:
-            self._reply_name = name
-            self.reply_label.SetLabel("&" + name)  # the same words (#980)
-            set_accessible_name(self.reply_text, name)
+        """The reply box's name says which topic your message goes to, in a
+        chat with several (#780), and API credits in such a chat (#658):
+        heard on tabbing in, alongside the title and the send announcement.
+
+        While you're in the box, words that only say the same topic better
+        wait until you leave it (``_on_child_focus``): a new topic that's
+        started, or one named from its first message. A name that changes
+        under you is read again."""
+        topic = self._reply_topic()
+        named_for = (self._open_key(), topic[0] if topic is not None else 0, api)
+        name = f"Your message{self._reply_words()}{', API credits' if api else ''}"
+        if getattr(self, "_reply_name", "Your message") == name or (
+                named_for == self._reply_named_for
+                and wx.Window.FindFocus() is self.reply_text):
+            return
+        self._reply_name, self._reply_named_for = name, named_for
+        # The same words (#980), an "&" in a topic's name shown as written.
+        self.reply_label.SetLabel("&" + wx.Control.EscapeMnemonics(name))
+        set_accessible_name(self.reply_text, name)
 
     @staticmethod
     def _has_api_key(provider='claude') -> bool:
@@ -3232,8 +3259,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             kind = f", on {model_label(own.model)}" if own is not None else ""
             if own is not None and own.billing == "api":
                 kind += ", API credits"  # #658: heard on arriving in the messages
-            if info.topics:
-                kind += f", topic {len(info.topics)}"  # where a message goes (#780)
+            kind += self._reply_state()  # which topic a message goes to (#780)
         elif info.provider in RUNTIME_PROVIDERS and self._can_edit(info):
             kind = f", on {provider_name(info.provider)}"
             if self._is_api_chat(info):
@@ -3566,6 +3592,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._rebuild_chat_list(focus_newest=first_load,
                                 land_row=self._landing_row() if first_load else None)
         self._chat_loaded = True
+        self._name_reply_box(self._is_api_chat(self._open))  # a topic's name is read with it
         self._favorites_keep_up()  # #312
         self._settle_sent_queued()
         if self._changes_due and not first_load:
@@ -3580,7 +3607,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             note = f" Couldn't read {unreadable} lines." if unreadable else ""
             count = sum(1 for m in self._visible_messages()
                         if m.kind not in TAIL_KINDS and m.kind != TOPIC)
-            within = f" in {len(self._open.topics)} topics" if self._open.topics else ""
+            within = f" in {len(self._open.topics)} topics" if len(self._open.topics) > 1 else ""
             if self._announce_load:
                 self._announce_load = False
                 where = self._agent_own_chat_sentence(self._open)
@@ -3746,14 +3773,16 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         return unique_keys([key_of(m) for m in visible])
 
     def _rebuild_chat_list(self, focus_newest: bool = False, rewrite: bool = False,
-                           land_row: Optional[int] = None):
+                           land_row: Optional[int] = None,
+                           land_on: Optional[ChatMessage] = None):
         """Bring the list up to date without moving the reader.
 
         The list control (#876) writes only what changed, and keeps you on
         your message. ``rewrite``: every row reads differently, or many come
         or go (tool activity, columns), so they're all written at once, with
         your place found. ``focus_newest``: the chat's first rows, landing on
-        its newest message, or on row ``land_row``.
+        its newest message, or on row ``land_row``. ``land_on``: the message to
+        be on, where the one you were on has been deleted.
         """
         if self._express_open:
             return  # the list is Express's (#737); no chat is loaded
@@ -3783,7 +3812,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         landing, announce = Landing(), set()
         fresh = (rewrite or focus_newest or not old_keys
                  or body[:len(old_body)] != old_body)
-        if fresh:
+        if land_on is not None and here not in self._chat_shown:
+            row = next((i for i, m in enumerate(visible) if m is land_on), None)
+            landing = Landing.on(keys[row]) if row is not None else landing
+        elif fresh:
             if focus_newest or not old_keys:
                 newest = next((i for i in range(len(visible) - 1, -1, -1)
                                if visible[i].kind not in TAIL_KINDS), len(visible) - 1)
@@ -4057,9 +4089,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         """The messages list's context menu. Its handlers are bound on the
         menu itself, so nothing accumulates on the frame."""
         menu = wx.Menu()
+        message = self._selected_message()
+        if message is not None and message.kind == TOPIC:
+            self._add_topic_items(menu)  # #780
         read = menu.Append(wx.ID_ANY, "Read &Full Message\tEnter")
         copy = menu.Append(wx.ID_ANY, "&Copy Message\tCtrl+C")
-        message = self._selected_message()
         if (message is not None and self._selected_queued() is not None
                 and self._open is not None and self._open.provider in RUNTIME_PROVIDERS
                 and self._can_steer(self._open)):
@@ -5092,13 +5126,15 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                                       self._reported_window(info, transcript.model))
         return tokens, window
 
-    def _cache_line(self, info: Optional[SessionInfo], transcript=None) -> List[str]:
+    def _cache_line(self, info: Optional[SessionInfo], transcript=None,
+                    whose: str = "this chat") -> List[str]:
         """Usage's line on a Claude chat's cache, from its transcript as read:
-        ``transcript``, or the open chat's."""
+        ``transcript``, or the open chat's. ``whose``: a topic's, in a chat
+        with several."""
         read = transcript if transcript is not None else self._transcript_of(info)
         if read is None or info.provider != "claude":
             return []
-        return usage.cache_line(read.cache_read, read.cache_written, read.uncached_input)
+        return usage.cache_line(read.cache_read, read.cache_written, read.uncached_input, whose)
 
     def _reported_window(self, info: SessionInfo, model: str) -> int:
         """The context window Claude Code reported for this session (one of
@@ -5173,7 +5209,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         """Usage and Context for ``info``, from ``transcript`` if it isn't the
         open chat."""
         context = None
-        if info is not None:
+        found = self._usage_topic(info, transcript) if info is not None else None
+        if info is not None and found is None:
             context = (info.title, *self._context(info, transcript))
         # The weekly Fable limit stays listed after other models' turns (#722).
         limits = usage.with_fable_window(self._limits, self._fable_limits)
@@ -5181,10 +5218,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # What fills it, after the context line (#468), then how much of the
         # chat's input came from the cache (#978).
         lines[1:1] = self._context_breakdown(info) + self._cache_line(info, transcript)
+        if found is not None:  # which topic it's about, and that topic's own (#780)
+            lines = self._topic_usage_lines(info, found) + usage.limit_lines(limits)
         if self._is_api_chat(info):
             # Right after the context, before the plan's limits (#658);
             # then the whole API credits section, which is this chat's.
-            lines.insert(1, usage.PLAN_LIMITS_NOT_FOR_API)
+            lines.insert(1 if found is None else 2, usage.PLAN_LIMITS_NOT_FOR_API)
             lines += self._api_usage_lines(info)
         else:
             # On the subscription, the plan's limits stay last, where End
@@ -5208,8 +5247,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return []
         if summary:
             return [usage.api_credit_summary(totals)]
-        names = {own.cli_session_id: own.title for own in self.store.all()
-                 if own.provider == "claude"}
+        # What a chat with topics has spent is every topic's, deleted ones too.
+        names = {own.cli_session_id: own.title + (", all its topics" if own.topic_key else "")
+                 for own in self.store.all() if own.provider == "claude"}
         return usage.api_credit_lines(totals, names)
 
     def _copy_usage(self, text: str, one_line: bool):
@@ -5369,7 +5409,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if part is not None and not (part and part.IsShown()
                                      and self.status_parts.contains(part)):
             part = self._status_focus = None  # gone or hidden since
-        if self._enabled() and self._back_to_messages():
+        if self._enabled() and (self._back_to_reply() or self._back_to_messages()):
             if not windows:  # wx's own would put it back where it was (as below)
                 event.Skip()
         elif part is not None and self._enabled():
@@ -6208,7 +6248,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return
         self._warned.add(key)
         self._sound(sound_events.LIMIT)
-        self._say(f"{info.title}: {usage.context_text(tokens, window)} Claude Code will "
+        which = f", topic {info.topics[-1].number}" if info.topics else ""
+        self._say(f"{info.title}{which}: {usage.context_text(tokens, window)} Claude Code will "
                   "compact the conversation when it's full; /compact does it now.",
                   about=info.cli_session_id)  # the chat's own news (#663)
 
@@ -6836,8 +6877,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         sound plays then (#474). The focus stays where it is."""
         session_id = self._open_claude_id()
         text = self._suggestions.get(session_id)
-        if not text or self.reply_text.GetValue().strip():
-            return False
+        if not text or self.reply_text.GetValue().strip() or self._aim is not None:
+            return False  # it's about the current topic, not one you've gone back to (#780)
         # ChangeValue: no text event, so it isn't taken for your typing.
         self.reply_text.ChangeValue(text)
         # As the box holds it: a Windows rich edit box can change its line
@@ -7420,7 +7461,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._feedback("Type a message first.")
             to_reply()
             return
-        if self._send_claude(info, message, attached):
+        aim = self._aim
+        if (self._send_claude(info, message, attached) if aim is None else
+                self._send_to_aim(info, aim, message, attached)):  # #780
             self.reply_text.SetValue("")
             self._drafts.pop(session_id, None)
         # Stay in the reply box; new messages arrive at the end of the list.
@@ -8266,6 +8309,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             if unsent and not self._agent_take_unsent("claude", session_id,
                                                       "\n\n".join(unsent)):
                 self._give_back(session_id, "\n\n".join(unsent), is_open)
+            if (event.kind == "failed" and runner is not None
+                    and not getattr(runner, "session_started", True)):
+                wx.CallAfter(self._undo_unstarted_topic, session_id)  # #780
             self._update_send_state()
             failed_turn = event.kind == "failed" or event.is_error
             try:
@@ -8883,7 +8929,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return
         session_id = info.cli_session_id
         runner = self._runners.get(session_id)
-        if runner is None:
+        if runner is None or self._aim is not None:  # another topic's (#780): Send says
             self.on_send()
             return
         if runner.cancelled:
@@ -9046,6 +9092,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         stays at the end, where Kelly was typing."""
         if is_open:
             typed = self._typed_text()
+            if self._aim is not None and not typed.strip():
+                self._set_aim(None)  # it was for the current topic (#780)
             self.reply_text.SetValue(f"{message}\n\n{typed.lstrip()}" if typed.strip()
                                      else message)
             self.reply_text.SetInsertionPointEnd()
@@ -11571,6 +11619,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         count, row = focus.GetCount(), focus.GetSelection()
         if count == 0 or row == wx.NOT_FOUND or row != (0 if end == "top" else count - 1):
             self._list_end_held = None
+            if focus is self.chat_list and row != wx.NOT_FOUND:
+                self._topic_cue(key, row)  # it moves: into another topic, say (#780)
             return
         if self._list_end_held == (focus, key):
             return  # the same key, still held
@@ -11733,12 +11783,19 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return
         if key == wx.WXK_ESCAPE and in_session:
             self.focus_sessions()
+            self._settle_aim(say=True)  # a new topic you wrote nothing in (#780)
             return
         if key == wx.WXK_ESCAPE and focus is self.session_list and self._session_search:
             self._set_session_search("")
             return
         if key == wx.WXK_BACK and not ctrl and focus is self.chat_list:
             self.focus_sessions()
+            self._settle_aim(say=True)
+            return
+        if (key == wx.WXK_TAB and focus is self.chat_list and not ctrl
+                and not event.AltDown() and not event.ShiftDown()):
+            self._aim_from_row()  # from a topic's row to its reply box (#780)
+            event.Skip()
             return
         if (key == wx.WXK_DELETE and focus is self.session_list
                 and not ctrl and not event.AltDown()):
@@ -11746,6 +11803,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 self.on_delete_permanently()  # as Shift+Delete is in Explorer
             else:
                 self.on_hide()
+            return
+        if (key == wx.WXK_DELETE and focus is self.chat_list and event.ShiftDown()
+                and not ctrl and not event.AltDown() and self._on_topic_row()):
+            self.on_delete_topic()  # as Shift+Delete is on a session's row
             return
         if key == wx.WXK_DELETE and focus is self.chat_list \
                 and self._selected_queued() is not None:
@@ -11913,6 +11974,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             elif control is self.chat_list:
                 self.focus_messages()
             else:
+                if control is self.reply_text:
+                    self._aim_from_row()  # as Tab does (#780)
                 control.SetFocus()
         elif entry.kind == window_keys.TOGGLE:
             self._run_command("show_tool_activity")

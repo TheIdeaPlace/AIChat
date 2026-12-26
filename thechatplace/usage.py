@@ -197,13 +197,13 @@ def _share(part: int, whole: int) -> str:
     return f"{round(percent)}%"
 
 
-def cache_line(read: int, written: int, uncached: int) -> List[str]:
-    """How much of a chat's input so far came from the provider's cache, was
+def cache_line(read: int, written: int, uncached: int, whose: str = "this chat") -> List[str]:
+    """How much of a chat's input (or one topic's, #780) so far came from the provider's cache, was
     written to it or neither (#978), as one line; none before any input."""
     whole = read + written + uncached
     if whole <= 0:
         return []
-    said = (f"Cache: {_share(read, whole) if read else 'none'} of this chat's input was read "
+    said = (f"Cache: {_share(read, whole) if read else 'none'} of {whose}'s input was read "
             "from the cache")
     if written:
         said += f", {_share(written, whole)} written to it"

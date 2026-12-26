@@ -176,7 +176,9 @@ def session_properties(info: SessionInfo, transcript: Optional[Transcript] = Non
         lines.append(f"Permission mode: {mode_label(mode)}")
     if transcript is not None:
         conversation = _conversation(transcript)
-        if info.topics:  # #780: what follows counts them all
+        # Each topic (#780) has a context of its own, and this is the current one's.
+        whose = f" of topic {info.topics[-1].number}" if info.topics else ""
+        if info.topics:  # what follows counts them all
             lines.append(f"Topics: {len(info.topics):,}")
         lines.append(f"Messages: {len(conversation):,}")
         lines.append(f"Your messages: {sum(1 for m in conversation if m.kind == USER):,}")
@@ -203,12 +205,14 @@ def session_properties(info: SessionInfo, transcript: Optional[Transcript] = Non
                       if info.provider == "claude" else 0)
             if window:
                 share = round(usage.context_share(tokens, window) * 100)
-                lines.append(f"Context: {share}% full, {tokens:,} of {window:,} tokens")
+                lines.append(f"Context{whose}: {share}% full, {tokens:,} of {window:,} tokens")
             else:
-                lines.append(f"Context: {tokens:,} tokens used (the window's size isn't "
+                lines.append(f"Context{whose}: {tokens:,} tokens used (the window's size isn't "
                              "known yet)")
         if transcript.compactions:
-            lines.append(f"Times compacted: {transcript.compactions:,}")
+            lines.append(f"Times compacted: {transcript.compactions:,}" if not whose else
+                         f"Times topic {info.topics[-1].number} was compacted: "
+                         f"{transcript.compactions:,}")
         if transcript.unreadable_lines:
             lines.append(f"Unreadable transcript lines: {transcript.unreadable_lines:,}")
     lines.append(f"Groups: {', '.join(info.groups) if info.groups else 'none'}")

@@ -164,8 +164,10 @@ MENU_BAR: Tuple[Menu, ...] = (
             Command("next_topic", "Ne&xt Topic", "F8"),
             Command("previous_topic", "&Previous Topic", "Shift+F8"),
             Command("go_to_topic", "&Go to Topic..."),
+            Command("reply_in_topic", "Reply &in This Topic"),
             Command("rename_topic", "&Rename Topic..."),
             Command("export_topic", "&Export Topic..."),
+            Command("delete_topic", "&Delete Topic..."),
         )),
         # The loaded chat's own settings, together (#596). Their keys are
         # still window-wide with the submenu shut, as any menu item's are.

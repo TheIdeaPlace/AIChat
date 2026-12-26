@@ -272,7 +272,7 @@ def preserve_sessions(sessions):
     # moves with the desktop app's data (#542): the chat listed from its new
     # home is the same chat as a record saved from the old one.
     listed = {(session.cli_session_id, session.key) for session in sessions}
-    # An earlier topic's kept copy (#780) is read in its chat, never a row.
+    # Another topic's kept copy (#780) is read in its chat, never a row.
     topics = {topic.native_id for session in sessions for topic in session.topics}
     # A kept record of a chat that's listed under another native id (a desktop
     # chat whose cliSessionId changed) would be a second row with its key:

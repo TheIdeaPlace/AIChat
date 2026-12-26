@@ -45,8 +45,10 @@ def test_built_in_files_are_playable_and_short(pack, name):
 
 def test_what_must_be_heard_is_urgent_and_what_says_something_is_going_on_is_ambient():
     assert se.BY_ID[se.NEEDS_YOU].priority == URGENT and se.BY_ID[se.FAILED].priority == URGENT
-    # And the end of a list, which plays at once or not at all (#714).
-    assert {e.id for e in se.EVENTS if e.priority == AMBIENT} == {se.TOOL, se.PULSE, se.LIST_END}
+    # And the end of a list (#714), and where you are among topics (#780), which play at once or
+    # not at all.
+    assert {e.id for e in se.EVENTS if e.priority == AMBIENT} == {
+        se.TOOL, se.PULSE, se.LIST_END, se.TOPIC_NEW, se.TOPIC_TOP, se.TOPIC_BOTTOM}
 
 
 def test_a_sound_means_one_thing_by_default():

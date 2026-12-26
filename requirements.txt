@@ -18,7 +18,7 @@ wxPython>=4.2; sys_platform == "linux"
 # us even if a tag is moved; an archive, so no builder needs git. Moving this pin is a safety
 # change (see CLAUDE.md): test_appkit_cli_agents.py's full-list test must pass, and app-kit's
 # diff gets a review.
-theideaplace-appkit @ https://github.com/TheIdeaPlace/app-kit/archive/36351a1350082812f9dcb3d0a950390538e75e07.zip#subdirectory=python
+theideaplace-appkit @ https://github.com/TheIdeaPlace/app-kit/archive/beafc6309817a448bf1a35b6029218bf2125980d.zip#subdirectory=python
 # Full messages as formatted pages (rendering.py, issue #190).
 markdown==3.11.4
 # Automatic updates (installed copies only; a source run ignores it).

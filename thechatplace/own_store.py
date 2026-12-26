@@ -129,14 +129,20 @@ class OwnSession:
     #: means the row no longer says how it stands, so "stopped" isn't shown
     #: then. Older releases ignore it.
     stopped_ms: int = 0
-    #: Topics (#780): the chat's earlier ones, oldest first, each a native
-    #: session that is only read now (``topics.clean``). ``cli_session_id``
-    #: is always the current topic's. Claude chats only. Older releases
-    #: ignore these fields and save them back, and show the current topic.
+    #: Topics (#780): the chat's others, in the order they were last current,
+    #: each a native session that's only read until you send to it again
+    #: (``topics.clean``). ``cli_session_id`` is always the current topic's.
+    #: Claude chats only. Older releases ignore these fields and save them
+    #: back, and show the current topic.
     topics: List[dict] = field(default_factory=list)
-    #: The current topic's name, if you gave it one, and when it began.
+    #: The current topic's name, if you gave it one, when it began, and its
+    #: number (0: ``topics.every`` works it out).
     topic_title: str = ""
     topic_started_ms: int = 0
+    topic_number: int = 0
+    #: The native session ``list_key`` is named for, once the chat has had
+    #: another topic: its first one, which you can go back to or delete.
+    topic_key: str = ""
 
     @property
     def identity(self) -> tuple[str, str]:
@@ -150,13 +156,15 @@ class OwnSession:
     @property
     def list_key(self) -> str:
         """The chat's key in the lists, groups and hidden sessions. Named for
-        its first native session, so a new topic (#780) never changes it."""
-        first = self.topics[0]["native_id"] if self.topics else self.cli_session_id
+        its first native session, so no topic (#780) coming, going or being
+        gone back to ever changes it."""
+        first = self.topic_key or (
+            self.topics[0]["native_id"] if self.topics else self.cli_session_id)
         return f"own:{first}" if self.provider == "claude" else f"{self.provider}:{first}"
 
     def native_ids(self) -> List[str]:
-        """Every native session that is this chat's: its earlier topics'
-        (#780), then the current one."""
+        """Every native session that is this chat's: its other topics'
+        (#780), then the current one's."""
         return [item["native_id"] for item in self.topics] + [self.cli_session_id]
 
     def to_info(self) -> SessionInfo:
@@ -314,6 +322,10 @@ def _session_from_dict(item: dict) -> Optional[OwnSession]:
             from .topics import clean as clean_topics
             values[name] = [t for t in clean_topics(item[name]) if t["native_id"] != cli_id]
             continue
+        if name == "topic_key":
+            key = item[name]
+            values[name] = key if platform_paths.is_safe_id(key) else ""
+            continue
         if name == "topic_title":
             from .topics import clean_title as clean_topic_title
             values[name] = clean_topic_title(item[name])
@@ -398,6 +410,7 @@ def _session_from_dict(item: dict) -> Optional[OwnSession]:
         values["permission_mode"] = "auto"
         values["reply_notes"] = {}  # Claude's waits only (#749)
         values["topics"], values["topic_title"], values["topic_started_ms"] = [], "", 0
+        values["topic_number"], values["topic_key"] = 0, ""
     if values["billing"] != "api":
         values["reply_costs"] = {}  # only chats on API credits have them (#692)
     return OwnSession(**values)
@@ -694,54 +707,135 @@ class OwnSessionStore:
             self._extras[session.identity] = extras
         self.save()
 
-    def start_topic(self, old_id: str, new_id: str) -> None:
+    def start_topic(self, old_id: str, new_id: str, title: str = "") -> None:
         """A Claude chat goes on in a new native session, and the one it had
         becomes its latest earlier topic (#780). What belongs to the chat
         stays (its name, folder, model, Chat Options, permissions); what
         belongs to that session doesn't. If it can't be saved, nothing
         changes."""
-        session = self.get(old_id)
-        if session is None:
-            raise ValueError("That chat is no longer in The Chat Place's list.")
+        from .topics import clean_title, next_number
+        session = self._with_topics(old_id)
         if not platform_paths.is_safe_id(new_id) or self.contains(new_id) \
                 or new_id in session.native_ids():
             raise ValueError("Not a new session id.")
-        now = int(time.time() * 1000)
-        earlier = {"native_id": old_id, "cwd": session.cwd, "title": session.topic_title,
-                   "started_ms": session.topic_started_ms or session.created_ms}
-        started = replace(
-            session, cli_session_id=new_id, topics=[*session.topics, earlier], topic_title="",
-            topic_started_ms=now, last_activity_ms=now, started=False, state=IDLE, detail="",
-            stopped_ms=0,
+        self._replace(session, self._on_topic(
+            session, new_id, topics=[*session.topics, self._as_earlier(session)],
+            topic_title=clean_title(title), topic_started_ms=int(time.time() * 1000),
+            topic_number=next_number(session), started=False))
+
+    def return_to_topic(self, current_id: str, native_id: str) -> None:
+        """An earlier topic is the current one again, and the one it was
+        becomes the latest of the others (#780). If it can't be saved, nothing
+        changes."""
+        session = self._with_topics(current_id)
+        item = next((t for t in session.topics if t["native_id"] == native_id), None)
+        if item is None:
+            raise ValueError("That topic is no longer in the chat.")
+        others = [t for t in session.topics if t is not item]
+        self._replace(session, self._as_current(
+            session, item, [*others, self._as_earlier(session)]))
+
+    def delete_topic(self, current_id: str, native_id: str) -> str:
+        """A topic leaves the chat's record; its transcript is left alone. The
+        id of the topic that's current now: the last one that was, if it was
+        the current one that went. ValueError for a chat's only topic."""
+        session = self._with_topics(current_id)
+        if native_id not in session.native_ids():
+            raise ValueError("That topic is no longer in the chat.")
+        if not session.topics:
+            raise ValueError("That is the chat's only topic.")
+        if native_id == current_id:
+            changed = self._as_current(session, session.topics[-1], session.topics[:-1])
+        else:
+            changed = replace(session, topics=[t for t in session.topics
+                                               if t["native_id"] != native_id])
+        self._replace(session, changed)
+        return changed.cli_session_id
+
+    def undo_topic(self, current_id: str, before: OwnSession) -> None:
+        """A chat's record as it was (``before``): its message for another
+        topic didn't go."""
+        session = self.get(current_id)
+        if session is None or session.list_key != before.list_key:
+            raise ValueError("That chat is no longer in The Chat Place's list.")
+        self._replace(session, before)
+
+    def _with_topics(self, current_id: str) -> OwnSession:
+        """The chat whose current topic this is, as a copy that says the
+        numbers and the key that were only worked out until now."""
+        from .topics import every
+        session = self.get(current_id)
+        if session is None:
+            raise ValueError("That chat is no longer in The Chat Place's list.")
+        numbers = {topic.native_id: topic.number for topic in every(session)}
+        return replace(session, topic_key=session.list_key.partition(":")[2],
+                       topic_number=numbers[current_id],
+                       topics=[{**item, "number": numbers[item["native_id"]]}
+                               for item in session.topics])
+
+    @staticmethod
+    def _as_earlier(session: OwnSession) -> dict:
+        return {"native_id": session.cli_session_id, "cwd": session.cwd,
+                "title": session.topic_title, "number": session.topic_number,
+                "started_ms": session.topic_started_ms or session.created_ms}
+
+    def _as_current(self, session: OwnSession, item: dict, topics: List[dict]) -> OwnSession:
+        # Its options may have changed while another topic was current, and
+        # Claude Code would keep the prompt it recorded for it, so that's made
+        # afresh (chat_options.py).
+        return self._on_topic(session, item["native_id"], topics=topics,
+                              cwd=item["cwd"] or session.cwd, topic_title=item["title"],
+                              topic_started_ms=item["started_ms"], topic_number=item["number"],
+                              started=True, prompt_fresh=True)
+
+    @staticmethod
+    def _on_topic(session: OwnSession, native_id: str, **changes) -> OwnSession:
+        """``session`` with another native session as its current one: nothing
+        that belonged to the last one is kept."""
+        return replace(session, **{
+            "last_activity_ms": int(time.time() * 1000), "state": IDLE, "detail": "",
+            "stopped_ms": 0,
             # Copying the source again would bring its history back.
-            fork_source="", fork_at="", api_context="",
+            "fork_source": "", "fork_at": "", "api_context": "",
             # Claude Code records a new system prompt for a new session.
-            prompt_fresh=False, prompt_note="",
+            "prompt_fresh": False, "prompt_note": "",
             # claude.ai's copy, and the desktop app's, are of the old one.
-            bridge_session_id="", remote_url="", desktop_session_id="")
-        extras = self._extras.get(session.identity)
+            "bridge_session_id": "", "remote_url": "", "desktop_session_id": "",
+            **changes, "cli_session_id": native_id})
+
+    def _replace(self, session: OwnSession, changed: OwnSession) -> None:
+        """``changed`` in the place of the chat ``session`` is, or was copied
+        from, and saved; if it can't be, nothing changes."""
+        old, new = session.identity, changed.identity
+        if new != old and new in self._sessions:
+            raise ValueError("Session identity already exists.")
+        extras = self._extras.get(old)
         # Rebuilt in order, so the chat keeps its place in the file.
         before = self._sessions
-        self._sessions = {(started if s is session else s).identity:
-                          (started if s is session else s) for s in before.values()}
+        self._sessions = {(new if key == old else key): (changed if key == old else each)
+                          for key, each in before.items()}
         if extras:
-            self._extras[started.identity] = extras
+            self._extras[new] = extras
         try:
             self.save()
         except Exception:
             self._sessions = before
-            self._extras.pop(started.identity, None)
+            if new != old:
+                self._extras.pop(new, None)
             raise
-        self._extras.pop(session.identity, None)
+        if new != old:
+            self._extras.pop(old, None)
 
     def name_topic(self, cli_session_id: str, native_id: str, title: str) -> bool:
-        """Name one of a chat's topics (#780); "" goes back to its first
-        message. False if the chat has no such topic."""
-        from .topics import clean_title
+        """Name one of a chat's topics (#780); "", or the name New Topic
+        offered, goes by its first message. False if the chat has no such
+        topic."""
+        from .topics import every, given_title
         session = self.get(cli_session_id)
         if session is None or native_id not in session.native_ids():
             return False
-        title = clean_title(title)
+        title = given_title(title, next(topic.number for topic in every(session)
+                                        if topic.native_id == native_id))
         if native_id == session.cli_session_id:
             self._update_name(cli_session_id, topic_title=title)
         else:

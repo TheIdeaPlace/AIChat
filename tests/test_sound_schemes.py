@@ -48,7 +48,7 @@ def test_one_sound_one_meaning():
     both apps, Reached the end of a list (#714), which Kelly chose to share."""
     from theideaplace_appkit import soundschemes
     sounds = [e.sound for e in se.EVENTS]
-    assert len(sounds) == len(set(sounds)) == 25
+    assert len(sounds) == len(set(sounds)) == 28
     assert len(set(se.BUILT_IN.values())) == len(se.BUILT_IN)
     quickmail = set(soundschemes.catalog("quickmail").built_in_sounds)
     assert quickmail & set(sounds) == {"edge"}

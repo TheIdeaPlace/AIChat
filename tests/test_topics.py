@@ -113,7 +113,141 @@ def test_bad_entries_on_disk_are_dropped():
     assert topics.clean("nonsense") == []
     kept = topics.clean([None, {"native_id": "../x"}, {"native_id": "ok", "started_ms": "soon"},
                          {"native_id": "ok"}])
-    assert kept == [{"native_id": "ok", "cwd": "", "title": "", "started_ms": 0}]
+    assert kept == [{"native_id": "ok", "cwd": "", "title": "", "started_ms": 0, "number": 0}]
+
+
+# -- numbers, names and going back ---------------------------------------------
+
+
+def numbers(store, native):
+    return [(t.native_id, t.number) for t in store.get(native).to_info().topics]
+
+
+def three(store):
+    """Support with topics 1, 2 and 3, on the third."""
+    store.start_topic("one", "two", "Billing")
+    store.start_topic("two", "three")
+    return store
+
+
+def test_going_back_to_a_topic_makes_it_the_last_and_changes_no_number(store):
+    three(store)
+    store.update("three", bridge_session_id="b", remote_url="u")
+    store.return_to_topic("three", "one")
+    own = store.get("one")
+    assert numbers(store, "one") == [("two", 2), ("three", 3), ("one", 1)]
+    assert own.started is True and own.prompt_fresh is True  # resumed, with its options now
+    assert (own.bridge_session_id, own.remote_url) == ("", "")  # the other topic's
+    assert own.to_info().key == "own:one"
+    store.start_topic("one", "four")  # the next number, not one that's taken
+    assert numbers(store, "four")[-1] == ("four", 4)
+
+
+def test_a_topic_remembers_its_own_folder(store, tmp_path):
+    store.start_topic("one", "two")
+    store.update("two", cwd=str(tmp_path / "worktree"))
+    store.return_to_topic("two", "one")
+    assert store.get("one").cwd == str(tmp_path)
+    store.return_to_topic("one", "two")
+    assert store.get("two").cwd == str(tmp_path / "worktree")
+
+
+@pytest.mark.parametrize("gone,left,current", [
+    ("one", [("two", 2), ("three", 3)], "three"),
+    ("two", [("one", 1), ("three", 3)], "three"),
+    ("three", [("one", 1), ("two", 2)], "two")])
+def test_deleting_a_topic_keeps_the_chat_its_key_and_the_other_numbers(store, tmp_path, gone,
+                                                                       left, current):
+    three(store)
+    assert store.delete_topic("three", gone) == current
+    again = OwnSessionStore(tmp_path / "own.json")
+    assert numbers(again, current) == left
+    assert again.get(current).to_info().key == "own:one"
+    assert again.get(current).title == "Support"
+
+
+def test_down_to_one_topic_its_a_chat_without_topics_again(store, tmp_path):
+    store.start_topic("one", "two")
+    store.delete_topic("two", "one")
+    own = OwnSessionStore(tmp_path / "own.json").get("two")
+    assert own.to_info().topics == () and own.to_info().key == "own:one"
+    with pytest.raises(ValueError):
+        store.delete_topic("two", "two")
+    # A name you gave it still shows, in a row of its own.
+    store.start_topic("two", "three", "Billing")
+    store.delete_topic("three", "two")
+    assert [(t.number, t.title) for t in store.get("three").to_info().topics] == [(3, "Billing")]
+
+
+def test_a_message_that_didnt_go_leaves_the_record_as_it_was(store):
+    three(store)
+    before = store.get("three")
+    for change in (lambda: store.start_topic("three", "four", "New"),
+                   lambda: store.return_to_topic("three", "one")):
+        change()
+        current = store.all()[0].cli_session_id
+        store.undo_topic(current, before)
+        assert store.get("three") == before and store.all() == [before]
+
+
+def test_a_failed_save_changes_nothing_when_going_back_or_deleting(store, monkeypatch):
+    three(store)
+    before = store.get("three")
+
+    def refuse(*_a, **_k):
+        raise OSError("disk full")
+    monkeypatch.setattr(store, "save", refuse)
+    for change in (lambda: store.return_to_topic("three", "one"),
+                   lambda: store.delete_topic("three", "one"),
+                   lambda: store.delete_topic("three", "three")):
+        with pytest.raises(OSError):
+            change()
+        assert store.all() == [before]
+
+
+def test_the_name_new_topic_offers_isnt_kept_as_a_name(store):
+    assert topics.suggested_name(2) == "Topic 2"
+    assert topics.given_title(" topic 2 ", 2) == "" and topics.given_title("Topic 2", 3) == "Topic 2"
+    store.start_topic("one", "two", topics.given_title("Topic 2", 2))
+    assert store.get("two").topic_title == ""
+    store.name_topic("two", "one", "Topic 1")
+    assert store.get("two").topics[0]["title"] == ""
+
+
+def test_topics_saved_before_they_had_numbers_get_them_in_order(tmp_path):
+    """bld09's file: no "number", topic_number or topic_key."""
+    path = tmp_path / "own.json"
+    store = OwnSessionStore(path)
+    store.add(OwnSession("three", "Support", str(tmp_path), started=True, topics=[
+        {"native_id": "one", "cwd": "", "title": "", "started_ms": 1, "number": 0},
+        {"native_id": "two", "cwd": "", "title": "Billing", "started_ms": 2, "number": 0}]))
+    data = json.loads(path.read_text(encoding="utf-8"))
+    [item] = data["sessions"]
+    del item["topic_number"], item["topic_key"]
+    for earlier in item["topics"]:
+        del earlier["number"]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    store = OwnSessionStore(path)
+    assert numbers(store, "three") == [("one", 1), ("two", 2), ("three", 3)]
+    assert store.get("three").to_info().key == "own:one"
+    store.delete_topic("three", "one")
+    assert numbers(store, "three") == [("two", 2), ("three", 3)]
+    assert store.get("three").to_info().key == "own:one"
+
+
+def test_two_topics_never_have_one_number():
+    own = OwnSession("c", "X", "", topic_number=2, topics=[
+        {"native_id": "a", "cwd": "", "title": "", "started_ms": 0, "number": 2},
+        {"native_id": "b", "cwd": "", "title": "", "started_ms": 0, "number": 0}])
+    assert sorted(t.number for t in topics.every(own)) == [1, 2, 3]
+
+
+def test_a_long_name_is_cut_at_a_word():
+    assert topics.spoken_name(2, "Billing") == "topic 2: Billing"
+    assert topics.spoken_name(2, "") == "topic 2"
+    said = topics.spoken_name(2, "Why does the invoice for November say twice", 20)
+    assert said == "topic 2: Why does the…"
+    assert topics.spoken_name(2, "x" * 40, 20) == "topic 2: " + "x" * 20 + "…"
 
 
 # -- its divider rows ---------------------------------------------------------
@@ -122,14 +256,15 @@ def test_bad_entries_on_disk_are_dropped():
 def test_a_divider_says_its_number_name_and_date():
     now = datetime(2026, 12, 25)
     asked = [ChatMessage(USER, "New mail sound\nmore")]
-    row = topics.divider(3, topics.Topic("t", started_ms=NOVEMBER), asked, now)
+    row = topics.divider(topics.Topic("t", started_ms=NOVEMBER, number=3), asked, now)
     assert (row.kind, row.label, row.text) == (
         TOPIC, "Topic 3", "New mail sound. Started November 27.")
-    named = topics.divider(3, topics.Topic("t", title="Sounds?", started_ms=NOVEMBER), asked, now)
+    named = topics.divider(topics.Topic("t", title="Sounds?", started_ms=NOVEMBER, number=3),
+                           asked, now)
     assert named.text == "Sounds? Started November 27."
     assert named.key == row.key  # a rename doesn't make it another row
     assert topics.started_text(NOVEMBER, datetime(2027, 1, 2)) == "Started November 27, 2026."
-    assert topics.divider(2, topics.Topic("t"), []).text == "New topic."
+    assert topics.divider(topics.Topic("t", number=2), []).text == "New topic."
 
 
 # -- the joined history --------------------------------------------------------
@@ -186,6 +321,21 @@ def test_context_is_the_current_topics_alone():
                                       refresh=lambda: False))
     reader.refresh()
     assert reader.transcript.context_tokens == 5
+    # And each topic's own can be asked for (Usage and Context).
+    assert reader.part("one").context_tokens == 90_000
+    assert reader.part("two").context_tokens == 5 and reader.part("three") is None
+
+
+def test_a_topic_gone_back_to_is_read_last(projects, store, tmp_path):
+    write(projects, str(tmp_path), "one", *exchange("First?", "One.", "m1"))
+    write(projects, str(tmp_path), "two", *exchange("Second?", "Two.", "m2"))
+    store.start_topic("one", "two")
+    store.return_to_topic("two", "one")
+    write(projects, str(tmp_path), "one", *exchange("First?", "One.", "m1"),
+          *exchange("More?", "Yes.", "m3"))
+    messages = read(store.get("one").to_info()).messages
+    assert [m.text for m in messages if m.kind == USER] == ["Second?", "First?", "More?"]
+    assert [m.label for m in messages if m.kind == TOPIC] == ["Topic 2", "Topic 1"]
 
 
 def test_a_chat_without_topics_reads_as_it_did(projects, store, tmp_path):
@@ -223,6 +373,14 @@ def test_properties_counts_messages_not_dividers(projects, store, tmp_path):
     info, history = joined(projects, store, tmp_path)
     said = properties.session_properties(info, history)
     assert "Topics: 2" in said and "Messages: 4" in said
+
+
+def test_properties_says_whose_context_it_is(store):
+    store.start_topic("one", "two")
+    history = Transcript(context_tokens=5_000, compactions=1)
+    said = properties.session_properties(store.get("two").to_info(), history)
+    assert any(line.startswith("Context of topic 2: 5,000 tokens used") for line in said)
+    assert "Times topic 2 was compacted: 1" in said
 
 
 def test_a_link_made_in_an_earlier_topic_finds_the_chat(store):
@@ -305,6 +463,18 @@ def test_a_new_topics_cost_counts_from_nothing(tmp_path):
     ledger.rename_chat("one", "two", keep_baseline=True)
     assert ledger.recorded_baseline("two") is None
     assert ledger.recorded_baseline("one")[0] == 5.0
+
+
+def test_a_topic_gone_back_to_has_its_copy_kept_as_the_chats(projects, store, tmp_path):
+    kept_topics(projects, store, tmp_path)
+    store.return_to_topic("two", "one")
+    info = store.get("one").to_info()
+    assert [s.key for s in preserve_sessions([info])] == ["own:one"]
+    assert history_keeper.keeper().wait_idle()
+    marks = {m["cli_session_id"]: (m["key"], m["created_ms"])
+             for _token, m in history_keeper.keeper().records()}
+    assert marks["two"] == ("topic:two", None)
+    assert marks["one"][0] == "own:one" and type(marks["one"][1]) is int
 
 
 def test_kept_identity_is_the_topics_own(store):

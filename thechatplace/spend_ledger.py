@@ -685,9 +685,10 @@ class SpendLedger:
         for any chat. Let go if it can't be written: the spending still
         counts in the total.
 
-        ``keep_baseline``: ``new_id`` is a new topic (#780), a session whose
-        own cost starts from nothing, so the old one's baseline stays with
-        it; moved, the new topic's first replies would count as free."""
+        ``keep_baseline``: ``new_id`` is another topic (#780), a session with
+        a cost of its own (a new one's starts from nothing), so the old one's
+        baseline stays with it; moved, the topic's next replies would count as
+        free."""
         if not old_id or not new_id or old_id == new_id:
             return
         from .provider_storage import atomic_write_json
@@ -958,9 +959,14 @@ class SpendLedger:
                 reservations.pop(rid, None)
             return
         if kind == "rename":
-            old, new = record["from"], chat_of(record["to"])
+            old, new = record["from"], record["to"]
             if old == new:
                 return
+            if chat_of(new) == old:
+                # Back to a name it had: a chat you've gone back to an earlier
+                # topic in (#780). That's what it's called again.
+                renamed.pop(new, None)
+            new = chat_of(new)
             renamed[old] = new
             for book in (totals.by_chat, totals.chat_all_time):
                 if old in book:

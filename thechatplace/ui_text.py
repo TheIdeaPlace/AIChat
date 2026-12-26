@@ -338,10 +338,13 @@ SHORTCUTS = [
         ("Ctrl+B", "Favorite Messages: every message you've made a favorite, from every chat; "
                          "Enter goes to it in its chat, Ctrl+C copies it, Delete takes it out"),
         ("Ctrl+N", "New Session: start a chat here, from anywhere in the window"),
-        ("Ctrl+Shift+M", "New Topic, in a Claude chat started here: its earlier messages stay "
-                         "in the list for you but aren't sent to Claude any more"),
-        ("F8, Shift+F8", "Next or previous topic in the loaded chat. Chat, Topics (Alt+C, O) "
-                         "also has Go to Topic, Rename Topic and Export Topic"),
+        ("Ctrl+Shift+M", "New Topic, in a Claude chat started here: name it, then send its "
+                         "first message, which starts it. Earlier messages stay in the list for "
+                         "you but aren't sent to Claude any more"),
+        ("F8, Shift+F8", "Next or previous topic in the loaded chat. On a topic's title, Tab "
+                         "goes to the reply box for that topic, and Shift+Delete deletes the "
+                         "topic. Chat, Topics (Alt+C, O) also has Go to Topic, Reply in This "
+                         "Topic, Rename Topic, Export Topic and Delete Topic"),
         ("Ctrl+Shift+4", "Usage and Spending" + MAC_USAGE_KEY_NOTE + ": every provider's plan limits and API spending in "
                          "one list, whichever chat is loaded, each with how old it is; "
                          "Ctrl+C copies a line"),
