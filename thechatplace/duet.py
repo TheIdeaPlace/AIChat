@@ -1,0 +1,119 @@
+"""Talking to Claude Duet from a Claude chat here (#878), without importing wx.
+
+Duet has no public interface for other apps. What Anthropic documents is one
+Claude Code session messaging another of the same person's
+(code.claude.com/docs/en/cross-session-messaging), and a Duet chat takes those:
+tried on 2026-12-26 with Claude Code 2.1.354, from a chat of The Chat Place's
+to a Duet task. So a chat kept online by Remote Control carries the words:
+Claude calls SendMessage, and what Duet sends back arrives as any message from
+another session does (dev-notes/peer-messages.md).
+
+Claude has to make the call, so it could change the words. It never gets them:
+it's asked to send a placeholder, Claude Code asks The Chat Place before the
+message leaves this computer (``isolatePeerMachines``), and the answer puts
+your words and the address in ("approve with changes",
+code.claude.com/docs/en/agent-sdk/user-input). One message sent is one call
+allowed; anything else the chat asks for is refused.
+
+Duet is told the message came from another session, not from you, so it can
+never approve anything there. Nothing here changes that or works round it.
+"""
+from __future__ import annotations
+
+import json
+import re
+import threading
+from typing import List, Optional
+
+from .claude_cli import PermissionRequest, allow_response
+
+SEND_TOOL = "SendMessage"
+
+#: What Claude is asked to send. If Duet ever receives this, the words weren't
+#: put in.
+PLACEHOLDER = "The Chat Place fills this in."
+
+#: A Claude session's id as Anthropic writes it. An empty or wrong one must
+#: never reach a command or a tool.
+_SESSION_ID = re.compile(r"(?:session|cse)_[A-Za-z0-9]{8,64}")
+
+#: The first line Duet reads: whose words they are, as far as this app can
+#: say, and how an answer gets back.
+LABEL = ("Typed in The Chat Place by the person using it, for you. "
+         "To answer, send a message back to this session.")
+
+REFUSED = "This chat only carries messages to and from Claude Duet."
+
+
+def is_session_id(value: str) -> bool:
+    return bool(_SESSION_ID.fullmatch(value or ""))
+
+
+def settings() -> str:
+    """The chat's own ``--settings``: ask before a message leaves this
+    computer, and take what other sessions send. For this chat alone, never
+    written to the user's settings."""
+    return json.dumps({"isolatePeerMachines": True, "crossSessionInbound": "accept"})
+
+
+def command_args() -> List[str]:
+    return ["--settings", settings()]
+
+
+def message_text(words: str) -> str:
+    return f"{LABEL}\n\n{words.strip()}"
+
+
+def prompt(target: str) -> str:
+    """What the carrying chat's Claude is asked to do. Your words aren't in it."""
+    if not is_session_id(target):
+        raise ValueError("That isn't a Claude session's id.")
+    return (f"Use the {SEND_TOOL} tool once, with to set to {target} and message set to "
+            f'"{PLACEHOLDER}" The Chat Place puts the real message in before it goes, so '
+            "don't write one, and don't send it again. Then reply with only the word SENT, or "
+            "with the tool's error if it fails. Later, when a message from another session "
+            "arrives, use no tools and reply with only the word RECEIVED.")
+
+
+class Relay:
+    """Answers the carrying chat's permission requests: your words go in place
+    of the placeholder, once for each message."""
+
+    def __init__(self, target: str) -> None:
+        if not is_session_id(target):
+            raise ValueError("That isn't a Claude session's id.")
+        self.target = target
+        self._lock = threading.Lock()
+        self._words: Optional[str] = None
+        #: How many messages Claude Code was let send.
+        self.sent = 0
+
+    def queue(self, words: str) -> str:
+        """Your next message; returns the prompt that has it sent."""
+        if not words.strip():
+            raise ValueError("There's no message to send.")
+        with self._lock:
+            if self._words is not None:
+                raise RuntimeError("The message before this one hasn't gone yet.")
+            self._words = words
+        return prompt(self.target)
+
+    def drop(self) -> Optional[str]:
+        """Take back a message that hasn't gone, as when its turn ends without
+        sending it, so a later turn can't send it."""
+        with self._lock:
+            words, self._words = self._words, None
+        return words
+
+    def answer(self, request: PermissionRequest) -> dict:
+        """The response to a permission request."""
+        if request.tool_name == SEND_TOOL:
+            with self._lock:
+                words, self._words = self._words, None
+                if words is not None:
+                    self.sent += 1
+            if words is not None:
+                return allow_response(request, updated_input={
+                    "to": self.target, "summary": "Message from The Chat Place",
+                    "message": message_text(words)})
+        return {"behavior": "deny", "message": REFUSED}

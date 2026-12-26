@@ -6,7 +6,8 @@ records what it got, and writes stream-json to stdout as raw UTF-8 (with a raw
 U+2028 inside one string, as JSON writers leave it). FAKE_CLAUDE_MODE=hang
 starts a grandchild process and waits, so a test can check that cancelling
 kills the whole tree. FAKE_CLAUDE_MODE=ask sends a permission request and
-waits for the answer, which goes in the result. FAKE_CLAUDE_MODE=elicit
+waits for the answer, which goes in the result (FAKE_CLAUDE_ASK_TOOL is the
+tool it asks for, Bash if not set). FAKE_CLAUDE_MODE=elicit
 (a form) and elicit-url (a page to open) send an MCP server's elicitation
 request the same way (#468). After the result it waits for stdin to close,
 as the real CLI does. With ``--rewind-files`` it answers as Claude Code
@@ -570,7 +571,8 @@ if mode == "cron":
     sys.exit(0)
 if mode == "ask":
     out(type="control_request", request_id="req-1",
-        request={"subtype": "can_use_tool", "tool_name": "Bash",
+        request={"subtype": "can_use_tool",
+                 "tool_name": os.environ.get("FAKE_CLAUDE_ASK_TOOL", "Bash"),
                  "input": {"command": "git push"}, "tool_use_id": "t1"})
     answer = json.loads(sys.stdin.buffer.readline().decode("utf-8"))
     log(answer=answer)

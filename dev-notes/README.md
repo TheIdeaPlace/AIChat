@@ -20,6 +20,7 @@ shipped.
 | [codex-auto-review.md](codex-auto-review.md): per-chat reviewer verification, independent review fixes and validation limits | #358, #374 |
 | [steering.md](steering.md): what `claude -p` does with a message mid-turn, how `--replay-user-messages` tells the cases apart, and Codex's `turn/steer` | #238, #239 |
 | [peer-messages.md](peer-messages.md): the shapes a message from another Claude session takes in the transcript and on `claude -p`'s output, what was seen with Claude Code 2.1.333, and what hasn't been captured | #123, #891, #906 |
+| [duet.md](duet.md): ways to talk to Claude Duet from a chat here, which were tried and what they answered, and how the carrying chat keeps your words as you typed them | #878 |
 | [sound-design.md](sound-design.md): the rules for The Chat Place's sounds, the families, and every event's sound and notes | #250 |
 | [speech-routing.md](speech-routing.md): how The Chat Place chooses what speaks, why NVDA users hear a Windows voice, and the options for fixing it | #98 |
 | [main-window-access-keys.md](main-window-access-keys.md): every Alt key in the main window in each state, the rules for labels, check boxes, buttons and hidden targets, the status bar, and the plan | #795, #830, #812 |
