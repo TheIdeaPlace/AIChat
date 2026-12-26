@@ -1690,6 +1690,16 @@ def d_express_continue(frame, env):
                                                            question))
 
 
+def d_yes_no(frame, env):
+    """The dialog every Yes or No question is asked with (#774), with the
+    longest kind: deleting a chat for good."""
+    from thechatplace.ui import dialogs
+    real = getattr(dialogs.YesNoDialog, "real", dialogs.YesNoDialog)
+    return lambda: frame._modal(real(
+        frame, 'Delete "Visual probe" permanently? Its conversation (Claude Code\'s transcript) is '
+        "deleted from this computer and can't be brought back.", "Delete Session Permanently"))
+
+
 def d_codex_new(frame, env):
     from thechatplace.ui.dialogs import NewSessionDialog
     return lambda: frame._modal(NewSessionDialog(frame, env["folders"]["Scratch"],
@@ -3134,6 +3144,7 @@ SURFACES = {
     'openai-unpriced-confirm': ('dialog', d_openai_unpriced, 'Mandatory price-unknown warning, Cancel default'),
     "express-continue": ("dialog", d_express_continue,
                          "Express's R on a chat that can't be replied to: Continue Here or Cancel"),
+    "yes-no": ("dialog", d_yes_no, "A Yes or No question: Delete Session Permanently, No default"),
     "usage-credits": ("dialog", d_usage_credits,
                       "Use usage credits? when a Fable turn would be charged to usage credits, "
                       "Cancel default (#722)"),
@@ -3347,6 +3358,7 @@ DIALOG_CLASSES = {
     'new-session-unpriced': 'NewSessionDialog',
     'openai-unpriced-confirm': 'UnpricedApiDialog',
     "express-continue": "ContinueHereQuestionDialog",
+    "yes-no": "YesNoDialog",
     "usage-credits": "UsageCreditsDialog",
     "new-session-worktree": "NewSessionDialog",
     "new-session-branch-in-use": "NewSessionDialog",

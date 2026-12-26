@@ -26,7 +26,7 @@ from ..claude_cli import (EFFORT_LABELS, describe_elapsed, is_pinned_model, mode
 from ..own_store import OwnSession
 from ..sessions import NEEDS_YOU, RUNTIME_PROVIDERS, WORKING, end_sentence
 from ..ui_text import CODEX_DEFAULT, codex_effort_label, key_name, your_key
-from .dialogs import AgentConversationDialog, HandOffsDialog, RelayDialog
+from .dialogs import AgentConversationDialog, HandOffsDialog, RelayDialog, ask_yes_no
 
 
 #: The first of Codex's account usage lines (codex_usage.usage_lines).
@@ -1560,11 +1560,10 @@ class AgentChats:
                     self._feedback("Automatic hand-offs weren't turned on: a provider is near a "
                                    "usage limit. Choose them again to be asked.")
                     return
-                answer = wx.MessageBox(
+                answer = ask_yes_no(
                     "\n".join(warnings) + "\n\nAutomatic hand-offs use each agent's subscription "
-                    "for every exchange. Turn them on anyway?", "Automatic Hand-offs",
-                    wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION, self)
-                if answer != wx.YES:
+                    "for every exchange. Turn them on anyway?", "Automatic Hand-offs", self)
+                if not answer:
                     if declined is not None:
                         declined()
                     else:
@@ -1600,12 +1599,11 @@ class AgentChats:
             return
         refocus = not self._express_command_target()
         names = agents.join_names(m.name for m in conversation.members)
-        answer = wx.MessageBox(
+        answer = ask_yes_no(
             f"Delete the agent conversation {conversation.title}? Its member chats ({names}) "
             "stay, with everything said in them, and come back to the session list."
-            + self._favorites_kept_note(info),
-            "Delete Agent Conversation", wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION, self)
-        if answer != wx.YES:
+            + self._favorites_kept_note(info), "Delete Agent Conversation", self)
+        if not answer:
             return
         for member in conversation.members:
             for table in (self._agent_awaiting, self._agent_last_reply, self._agent_last_sent,

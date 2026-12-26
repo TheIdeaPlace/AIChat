@@ -5,7 +5,7 @@ from .. import rewind
 from ..providers.codex_features import turn_anchor, goal_lines, terminal_stopped_text, CodexFeatureError
 from ..providers.codex_input import build_input
 from ..transcript import USER, ASSISTANT
-from .dialogs import CommandPickerDialog, LinesDialog, RewindDialog, AskAsideDialog
+from .dialogs import CommandPickerDialog, LinesDialog, RewindDialog, AskAsideDialog, ask_yes_no
 
 
 #: Ctrl+/ reads these aloud, so they're in a user's words: no "native" (#596).
@@ -401,9 +401,9 @@ class CodexExtras:
                     return
             finally:
                 dialog.Destroy()
-        elif wx.MessageBox('A new Codex chat will start with the whole turn containing this message, '
-                'and this chat is kept. ' + copy_note(own=kept) + ' Branch here?',
-                'Branch from Here', wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION, self) != wx.YES:
+        elif not ask_yes_no('A new Codex chat will start with the whole turn containing this message, '
+                            'and this chat is kept. ' + copy_note(own=kept) + ' Branch here?',
+                            'Branch from Here', self):
             return
 
         def created(record, error):
@@ -554,10 +554,9 @@ class CodexExtras:
         # question names its task.
         command = ' '.join(names[index].split())
         command = command if len(command) <= 200 else command[:199] + '…'
-        if wx.MessageBox(f'Stop {command}? The turn and other '
-                'background tasks carry on.',
-                'Stop Background Task', wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION,
-                self._codex_parent(mark)) != wx.YES:
+        if not ask_yes_no(f'Stop {command}? The turn and other '
+                          'background tasks carry on.',
+                          'Stop Background Task', self._codex_parent(mark)):
             return
         self._feedback('Stopping the background task.')
         self._codex_work(lambda: self.sessions.owned_action('feature', record,

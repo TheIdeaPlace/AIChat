@@ -18,7 +18,7 @@ from ..favorites import FavoriteMessage
 from ..list_model import Landing, ListState, Row
 from ..ui_text import key_name, your_key
 from .a11y import set_voiceover_menu
-from .dialogs import (_end_modal_on_top, _read_only_text, press_focused_button_on_a_mac,
+from .dialogs import (_end_modal_on_top, _read_only_text, ask_yes_no, press_focused_button_on_a_mac,
                       running_loop)
 from .list_control import AccessibleList
 from .sizes import dialog_size
@@ -175,10 +175,9 @@ class FavoriteMessagesDialog(wx.Dialog):
             self._say("No favorite message selected.")
             return
         problem = self._problem(row.favorite)  # its transcript can be gone though it's listed
-        if problem and wx.MessageBox(
+        if problem and not ask_yes_no(
                 f"{problem} Once removed, this copy can't be brought back. "
-                "Remove it from your favorites?", "Remove from Favorites",
-                wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING, self) != wx.YES:
+                "Remove it from your favorites?", "Remove from Favorites", self, warning=True):
             return
         if not self._remove(row.favorite):
             return

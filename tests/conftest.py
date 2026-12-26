@@ -336,6 +336,15 @@ def _formatted_view_not_given_up():
 
 
 @pytest.fixture(autouse=True)
+def _questions_answered_as_message_boxes(monkeypatch):
+    """A Yes or No question goes where the test's ``wx.MessageBox`` does (#774).
+    Only once wx is loaded: windowless test files never import it."""
+    if sys.modules.get("wx") is not None:
+        import yes_no_stand_in
+        yes_no_stand_in.install(monkeypatch.setattr)
+
+
+@pytest.fixture(autouse=True)
 def _fresh_last_messages(monkeypatch):
     """Each test starts with nothing remembered for the Last message column
     (#146): no cached transcript ends, no sessions known to have none."""

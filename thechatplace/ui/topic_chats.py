@@ -15,14 +15,14 @@ from typing import Dict, List, Optional, Tuple
 
 import wx
 
-from .. import platform_paths, sound_events, topics, usage
+from .. import hub, platform_paths, sound_events, topics, usage
 from ..claude_cli import new_session_id
 from ..favorites import kept_note
 from ..list_model import Landing
 from ..sessions import IDLE, KEPT, OWN, WORKING, SessionInfo
 from ..topics import Aim, Topic, spoken_name
 from ..transcript import TAIL_KINDS, TOPIC, ChatMessage
-from .dialogs import single_choice_dialog
+from .dialogs import ask_yes_no, single_choice_dialog
 
 
 class TopicChats:
@@ -35,6 +35,9 @@ class TopicChats:
     _aims: Dict[str, Aim]
     #: What the reply box is named for now: (chat, topic number, API credits).
     _reply_named_for: Tuple = ()
+    #: The messages list's row as the reply box was aimed, until you move from
+    #: it: a topic's title you haven't gone to yourself doesn't change the aim.
+    _aimed_on: Optional[str] = None
     #: New Topic is closing, and the focus goes to the reply box.
     _reply_on_return = False
 
@@ -92,13 +95,10 @@ class TopicChats:
             self._aims.pop(key, None)
         else:
             self._aims[key] = aim
+        self._aimed_on = self.chat_rows.selected_key
         listed = self._current_info(key)
         if listed is not None and listed.source == KEPT:
-            self._open = self._as_aimed(listed)
-            if self._open.is_own:  # its note goes, and the reply box is back
-                self.desktop_reply.Hide()
-                self.own_reply.Show()
-                self.session_view.Layout()
+            self._open = self._as_aimed(listed)  # _update_send_state shows its reply box, or not
         # A suggestion was about the current topic: it's in the box only while
         # that's where the box sends (#474).
         native = self._open.cli_session_id
@@ -120,9 +120,13 @@ class TopicChats:
         if topic is None:
             return
         was = self._aim
-        aim = None if native_id == own.cli_session_id else Aim(
-            topic.number, self._topic_name(topic), native_id)
-        if aim is not None and platform_paths.transcript_path(
+        current = native_id == own.cli_session_id
+        aim = None if current else Aim(topic.number, self._topic_name(topic), native_id)
+        if was is not None and current and self._is_kept_now():
+            # Nothing can be sent to this one, and the box would go, with what's in it.
+            wx.CallAfter(self._feedback, self._topic_gone_text(topic))
+            return
+        if not current and platform_paths.transcript_path(
                 topic.cwd or own.cwd, native_id) is None:
             wx.CallAfter(self._feedback, self._topic_gone_text(topic))
             return
@@ -132,10 +136,15 @@ class TopicChats:
         if was is not None and was.new:
             wx.CallAfter(self._feedback, self._not_started_text(was))
 
+    def _is_kept_now(self) -> bool:
+        """The open chat is read-only but for where your message is going."""
+        listed = self._current_info(self._open.key)
+        return listed is not None and listed.source == KEPT
+
     def _topic_gone_text(self, topic: Topic) -> str:
         found = self._reply_topic()
         where = f" Your message goes to topic {found[0]}." if (
-            found is not None and self._can_edit(self._open)) else ""
+            found is not None and found[0] != topic.number and self._can_edit(self._open)) else ""
         return (f"Claude Code no longer has topic {topic.number}, so nothing more can be sent to "
                 f"it. You can still read it here, and in a new topic Claude can look it up if you "
                 f"ask.{where}")
@@ -146,9 +155,17 @@ class TopicChats:
 
     def _aim_from_row(self) -> None:
         """You're on your way to the reply box. From a topic's own row, as from
-        a session's, it's that topic's; from a message, it stays as it was."""
-        if wx.Window.FindFocus() is self.chat_list and self._on_topic_row():
+        a session's, it's that topic's; from a message, it stays as it was. So
+        it does from a row you haven't moved to since the box was aimed: The
+        Chat Place may have put you there, on a topic it had just added."""
+        if (wx.Window.FindFocus() is self.chat_list and self._on_topic_row()
+                and not (self._aim is not None
+                         and self._aimed_on == self.chat_rows.selected_key)):
             self._aim_at(self._selected_message().topic)
+
+    def _on_moved_in_messages(self, event: wx.CommandEvent) -> None:
+        self._aimed_on = None
+        event.Skip()
 
     def _on_topic_row(self) -> bool:
         """You're on a topic's own row, in the open chat's messages."""
@@ -273,7 +290,7 @@ class TopicChats:
             self._feedback(self._topics_problem(info, "choose a topic") or "No session loaded.")
             return
         self._aim_at(self._native_here(own))
-        self.focus_reply()
+        self._focus_reply_box()
 
     def _native_here(self, own) -> str:
         """The topic you're in, by its session: the one whose messages you're
@@ -298,7 +315,8 @@ class TopicChats:
             (t for t in info.topics if t.native_id == aim.native_id
              and platform_paths.transcript_path(t.cwd or info.cwd, t.native_id) is None), None)
         if gone is not None:
-            self._set_aim(None)
+            if not self._is_kept_now():  # else the box would go, with your message in it
+                self._set_aim(None)
             self._feedback("Not sent. " + self._topic_gone_text(gone))
             return False
         before, listed = self.store.get(old_id), self._current_info(info.key)
@@ -385,12 +403,15 @@ class TopicChats:
         if info is None:
             self._carry_topic(session_id, back_to)
             if self._drafts.get(back_to, "").strip() or self._attachments.get(back_to):
-                self._aims[key] = aim
+                self._aims.setdefault(key, aim)
             self.refresh_sessions()
             return
         self._change_topic(info, session_id, back_to)
         self._topic_changed(back_to)
-        if self.reply_text.GetValue().strip() or self._attachments.get(back_to):
+        since = self._aim  # where you've aimed the box while it was starting
+        if since is not None:
+            self._set_aim(None if since.native_id == back_to else since)
+        elif self.reply_text.GetValue().strip() or self._attachments.get(back_to):
             self._set_aim(aim)
         else:
             self._feedback(self._not_started_text(aim))
@@ -411,12 +432,12 @@ class TopicChats:
         self._topic_landing = None
         if not self.chat_rows.has_focus():
             self.chat_rows.update(self.chat_rows.rows, Landing.on(key))
+            self._aimed_on = self.chat_rows.selected_key
 
     def _topics_changed_since(self, snap) -> bool:
         """``snap`` was read before a chat's topic changed: it has the chat by
         the topic before, and taking it would send your next message there."""
-        current = {own.list_key: own.cli_session_id for own in self.store.all()
-                   if own.topics or own.topic_key}
+        current = {own.list_key: own.cli_session_id for own in self.store.all()}
         return any(current.get(info.key, info.cli_session_id) != info.cli_session_id
                    for info in snap.sessions)
 
@@ -431,8 +452,11 @@ class TopicChats:
             return "Still putting the files back. Try again in a moment."
         if native != own.cli_session_id:
             # Another topic at work doesn't stop this one going.
-            return (self._running_refusal(native, "Claude is still working in that topic.")
-                    if native in self._runners else "")
+            if native in self._runners:
+                return self._running_refusal(native, "Claude is still working in that topic.")
+            live = hub.load_live_status().get(native)
+            return (f"Topic {topic.number} is working outside The Chat Place. Let it finish first."
+                    if live is not None and live.status == "busy" else "")
         if native in self._runners:
             return self._running_refusal(
                 native, f"Claude is still working in topic {topic.number}. Let it finish, or stop "
@@ -451,6 +475,9 @@ class TopicChats:
             self._feedback("This is the chat's only topic. Delete Session Permanently, in the "
                            "Session menu, deletes the chat.")
             return
+        if not self._chat_loaded or self._reader is None:
+            self._feedback("The messages are still loading.")  # the question says how many go
+            return
         native = self._native_here(own)
         every = topics.every(own)
         topic = next(t for t in every if t.native_id == native)
@@ -462,21 +489,40 @@ class TopicChats:
         said = f"topic {topic.number}" + (f", {name}," if name else "")
         count = sum(1 for m in self._chat_messages if m.topic == native
                     and m.kind not in (*TAIL_KINDS, TOPIC) and not m.is_activity)
-        was_current, after = native == own.cli_session_id, every[-2]
         what = ("It has no messages." if not count else
                 f"Its {'message is' if count == 1 else f'{count:,} messages are'} deleted from "
                 "this computer, with Claude Code's transcript, and can't be brought back.")
         kept = kept_note(sum(
             1 for favorite in self.favorites.in_chat(info) if favorite.session_id == native))
-        goes_to = (f" Your next message in this chat then goes to "
-                   f"{spoken_name(after.number, self._topic_name(after))}."
-                   if was_current and self._aim is None else "")
-        if wx.MessageBox(f"Delete {said} from {info.title}? {what}{kept}{goes_to}", "Delete Topic",
-                         wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING, self) != wx.YES:
+        if not ask_yes_no(f"Delete {said} from {info.title}? {what}{kept}"
+                          f"{self._after_deleting(own, topic, every)}", "Delete Topic", self,
+                          warning=True):
             return
         if self._open is None or self._open.key != info.key:
             return  # another chat opened while it was asked
-        self._delete_topic(self._open, topic, after if was_current else None, every)
+        now = self._topics_own(self._open)
+        if now is None or now.cli_session_id != own.cli_session_id \
+                or now.native_ids() != own.native_ids() \
+                or self._delete_topic_problem(self._open, now, topic):
+            self._feedback("The chat changed while you were asked, so nothing was deleted. Try "
+                           "again.")
+            return
+        self._delete_topic(self._open, topic, every[-2] if native == own.cli_session_id else None,
+                           every)
+
+    def _after_deleting(self, own, topic: Topic, every: Tuple[Topic, ...]) -> str:
+        """Where your next message goes once ``topic`` is deleted, for the
+        question, when that changes; "" when it doesn't."""
+        aim, current = self._aim, topic.native_id == own.cli_session_id
+        if not (current and aim is None or aim is not None and aim.native_id == topic.native_id):
+            return ""
+        next_one = every[-2] if current else every[-1]
+        name = spoken_name(next_one.number, self._topic_name(next_one))
+        if platform_paths.transcript_path(next_one.cwd or own.cwd, next_one.native_id) is None:
+            return (f" Claude Code no longer has {name}, the last one left, so you can then read "
+                    "this chat, and write in it once you start a new topic.")
+        return (f" What you've written then goes to {name}." if self.reply_text.GetValue().strip()
+                else f" Your next message in this chat then goes to {name}.")
 
     def _delete_topic(self, info: SessionInfo, topic: Topic, after: Optional[Topic],
                       every: Tuple[Topic, ...]) -> None:
@@ -600,8 +646,12 @@ class TopicChats:
         which topic they're about (#780)."""
         number, name, part, transcript = found
         title = f"{info.title}, topic {number}" + (f", {name}" if name else "")
-        if part is None or transcript is None:
+        if part is None:
             first = [f"{title}: nothing has been sent in this topic yet, so its context is empty."]
+        elif transcript is None:
+            first = [f"{title}: its messages are still being read. Open this again in a moment."
+                     if self._open is not None and self._reader is None else
+                     f"{title}: {usage.context_text(0, 0)}"]
         else:
             first = [f"{title}: {usage.context_text(*self._context(part, transcript))}"]
             first += (self._context_breakdown(part)
@@ -612,7 +662,9 @@ class TopicChats:
         which = f" Your next message goes to topic {goes_to[0]}." if goes_to is not None else ""
         about = (f"This chat has {count} topics, each with a context of its own. Claude is sent "
                  f"only the topic your message goes to.{which}" if count > 1 else
-                 f"The topic before this one has a context of its own, which isn't sent.{which}")
+                 f"The chat's other topic has a context of its own, which isn't sent.{which}"
+                 if part is None else
+                 f"A new topic is waiting for its first message. It has a context of its own.{which}")
         return [first[0], about, *first[1:]]
 
     # -- its sounds ----------------------------------------------------------------------
@@ -675,7 +727,7 @@ class TopicChats:
         if after is None:
             self._feedback("No next topic.")
             return
-        self.chat_rows.focus_on(self._chat_row_keys[after])
+        self._go_to_row(self._chat_row_keys[after])
 
     def on_previous_topic(self):
         """Chat, Topics, Previous Topic (Shift+F8): the start of the one
@@ -688,7 +740,12 @@ class TopicChats:
         if before is None:
             self._feedback("No previous topic.")
             return
-        self.chat_rows.focus_on(self._chat_row_keys[before])
+        self._go_to_row(self._chat_row_keys[before])
+
+    def _go_to_row(self, key) -> None:
+        """You've gone to a topic's title, so Tab is for that topic."""
+        self._aimed_on = None
+        self.chat_rows.focus_on(key)
 
     def _topic_here(self, rows) -> int:
         """Which of ``rows`` you're in; the current topic if you're on none."""
@@ -716,7 +773,7 @@ class TopicChats:
         # By key: the chat may have been read again while the list was open.
         key = rows[chosen][1].key
         if key in self._chat_row_keys:
-            self.chat_rows.focus_on(key)
+            self._go_to_row(key)
 
     def on_export_topic(self):
         """Chat, Topics, Export Topic: the one you're in, as Export Session

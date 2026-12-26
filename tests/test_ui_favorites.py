@@ -747,7 +747,7 @@ def test_a_favorite_whose_topic_you_deleted_says_so(frame, env, monkeypatch):
         "The topic this message was in is gone from this computer. The message is kept here to "
         "read and copy.")
     [row] = frame._favorite_rows()
-    assert row.line.endswith("topic gone")
+    assert row.text.endswith("topic gone")
 
 
 def test_a_favorite_hidden_with_tool_activity_says_what_shows_it(frame, env, monkeypatch):

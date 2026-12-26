@@ -313,6 +313,62 @@ def test_every_way_to_the_reply_box_from_a_topics_row(frame, env, monkeypatch):
     assert frame._aim.native_id == "own-t"
 
 
+def test_a_title_you_were_put_on_doesnt_change_where_your_message_goes(frame, env, monkeypatch):
+    """A topic just sent to is where the list is when you next go there. A new
+    one named meanwhile stays the one you're writing for, there and back."""
+    folder = chat(frame, env)
+    second_topic(frame, env, folder)
+    frame.chat_list.SetSelection(3)
+    start(frame, monkeypatch, "Third")
+    frame.reply_text.SetValue("Third question")
+    press(frame, monkeypatch, wx.WXK_TAB)
+    assert name_box(frame) == "Your message to new topic 3: Third"
+    # Gone to by you, away and back, it's chosen.
+    moved = wx.CommandEvent(wx.wxEVT_LISTBOX, frame.chat_list.GetId())
+    moved.SetEventObject(frame.chat_list)
+    frame._on_moved_in_messages(moved)
+    press(frame, monkeypatch, wx.WXK_TAB)
+    assert name_box(frame) == "Your message to topic 2: Second question"
+    assert pump(lambda: env["feedback"][-1] == "Topic 3 wasn't started.")
+    assert frame.reply_text.GetValue() == "Third question"
+
+
+def test_a_topic_that_never_started_leaves_where_youve_aimed_since(frame, env, fake_runner,
+                                                                   monkeypatch):
+    folder = chat(frame, env)
+    second_topic(frame, env, folder)
+    start(frame, monkeypatch, "Third")
+    send(frame, "Third question")
+    current = frame._open.cli_session_id
+    frame._aim_at("own-t")
+    frame.reply_text.SetValue("For the first")
+    frame._on_turn_event({"id": current}, "Support", TurnEvent("failed", text="No network."))
+    assert pump(lambda: frame._open.cli_session_id != current)
+    assert frame._aim.native_id == "own-t"
+    assert frame.reply_text.GetValue() == "Third question\n\nFor the first"
+    assert pump(lambda: ("Your message box also has what you wrote for topic 1, and sends to that "
+                         "topic.") in env["feedback"])
+
+
+def test_a_list_read_during_a_refused_send_never_takes_the_chat(frame, env, fake_runner,
+                                                                monkeypatch):
+    """The refusal's box is up while the list is read, with the topic in it
+    that's undone once the box closes."""
+    chat(frame, env)
+    start(frame, monkeypatch, "Billing")
+    read = []
+
+    def refused(*_a, **_k):
+        read.append(topics_record(frame).to_info())
+        return wx.OK
+    monkeypatch.setattr(type(frame), "_send_now", lambda self, *a, **k: "No Claude Code.")
+    monkeypatch.setattr(wx, "MessageBox", refused)
+    send(frame, "Second question")
+    stale = frame._snapshot
+    stale.sessions = [read[0] if s.key == read[0].key else s for s in stale.sessions]
+    assert read[0].cli_session_id != "own-t" and frame._topics_changed_since(stale)
+
+
 def test_an_earlier_topic_waits_while_claude_works_in_this_one(frame, env, fake_runner,
                                                                monkeypatch):
     folder = chat(frame, env)
@@ -441,6 +497,14 @@ def test_usage_says_which_topic_its_figures_are_for(frame, env, monkeypatch):
     assert "90,005" in lines[0] and lines[1].endswith("Your next message goes to topic 1.")
 
 
+def test_usage_while_a_topic_is_still_being_read(frame, env, monkeypatch):
+    folder = chat(frame, env)
+    second_topic(frame, env, folder)
+    frame._reader = None  # as after a rename, or a message to another topic
+    lines = usage_lines(frame, monkeypatch)
+    assert lines[0].endswith("its messages are still being read. Open this again in a moment.")
+
+
 def test_usage_for_a_topic_nothing_is_sent_in_yet(frame, env, monkeypatch):
     chat(frame, env, [user_text("First question"), spent("m1", "First answer", 90_000)])
     start(frame, monkeypatch, "Billing")
@@ -449,6 +513,11 @@ def test_usage_for_a_topic_nothing_is_sent_in_yet(frame, env, monkeypatch):
     assert lines[0] == ("Support, topic 2, Billing: nothing has been sent in this topic yet, so "
                         "its context is empty.")
     assert "90,005" not in " ".join(lines)
+    in_messages(frame, monkeypatch)  # among the first topic's messages
+    lines = usage_lines(frame, monkeypatch)
+    assert lines[0].startswith("Support, topic 1, First question: Context") and "90,005" in lines[0]
+    assert lines[1] == ("A new topic is waiting for its first message. It has a context of its "
+                        "own. Your next message goes to topic 2.")
 
 
 # -- Delete Topic ----------------------------------------------------------------------------
@@ -494,8 +563,7 @@ def test_deleting_the_current_topic_goes_on_in_the_one_before(frame, env, fake_r
     in_messages(frame, monkeypatch)
     frame.on_delete_topic()
     assert answers[0].startswith("Delete topic 2, Second question, from Support?")
-    assert answers[0].endswith("Your next message in this chat then goes to topic 1: First "
-                               "question.")
+    assert answers[0].endswith("What you've written then goes to topic 1: First question.")
     assert platform_paths.transcript_path(str(folder), current) is None
     assert frame._open.cli_session_id == "own-t" and rows(frame) == [USER, "assistant"]
     assert frame.reply_text.GetValue() == "Half a thought"
@@ -532,6 +600,40 @@ def test_no_to_the_question_deletes_nothing(frame, env, monkeypatch, answers):
     frame.on_delete_topic()
     assert topics_record(frame) == before and len(rows(frame)) == 6
     assert platform_paths.transcript_path(str(folder), "own-t").exists()
+
+
+def test_a_chat_still_loading_isnt_asked_about(frame, env, answers):
+    """Its messages aren't there to count, and it said there were none."""
+    folder = chat(frame, env)
+    second_topic(frame, env, folder)
+    frame._chat_loaded = False
+    frame.on_delete_topic()
+    assert answers == [] and env["feedback"][-1] == "The messages are still loading."
+
+
+def test_the_chat_changing_behind_the_question_deletes_nothing(frame, env, monkeypatch, answers):
+    folder = chat(frame, env)
+    current = second_topic(frame, env, folder)
+    frame.chat_list.SetSelection(0)
+    in_messages(frame, monkeypatch)
+    monkeypatch.setattr(wx, "MessageBox", lambda *a, **k: (
+        frame.store.return_to_topic(current, "own-t"), wx.YES)[1])
+    before = frame.store.get(current)
+    frame.on_delete_topic()
+    assert before is not None and len(topics.every(frame.store.get("own-t"))) == 2
+    assert platform_paths.transcript_path(str(folder), "own-t").exists()
+
+
+def test_deleting_the_topic_youre_writing_to_says_where_it_goes(frame, env, monkeypatch, answers):
+    folder = chat(frame, env)
+    second_topic(frame, env, folder)
+    frame._aim_at("own-t")
+    frame.reply_text.SetValue("More about the first")
+    frame.chat_list.SetSelection(1)
+    in_messages(frame, monkeypatch)
+    frame.on_delete_topic()
+    assert answers[0].endswith("What you've written then goes to topic 2: Second question.")
+    assert frame._aims == {} and frame.reply_text.GetValue() == "More about the first"
 
 
 def test_a_chats_only_topic_isnt_deleted(frame, env, answers):
@@ -841,6 +943,49 @@ def test_a_cleaned_up_chat_goes_on_in_a_new_topic(frame, env, fake_runner, monke
     assert can_write() and frame._open.cli_session_id != "own-t"
     assert pump(lambda: rows(frame).count(TOPIC) == 2)
     assert "First question" in [m.text for m in frame._visible_messages()]
+
+
+def test_a_cleaned_up_chat_keeps_what_you_wrote_for_its_new_topic(frame, env, fake_runner,
+                                                                  monkeypatch):
+    """Left and come back to: reading its kept copy made it read-only again."""
+    cleaned_up(frame, env)
+    start(frame, monkeypatch, "Billing")
+    frame.reply_text.SetValue("Second question")
+    open_other(frame, "Quiet one")
+    assert pump(lambda: frame._chat_loaded)
+    open_other(frame, "Support")
+    assert pump(lambda: frame._chat_loaded)
+    for _tick in range(2):
+        frame._on_chat_timer()
+        settle(frame)
+    assert frame.own_reply.IsShown() and not frame.desktop_reply.IsShown()
+    assert frame.reply_text.GetValue() == "Second question"
+    frame.on_send()
+    assert fake_runner.instances[-1].prompt == "Second question"
+
+
+def test_the_reply_box_stays_while_it_holds_text_a_kept_topic_cant_take(frame, env, fake_runner,
+                                                                       monkeypatch):
+    folder = cleaned_up(frame, env)
+    current = second_topic(frame, env, folder)
+    keeper = history_keeper.keeper()
+    frame.refresh_sessions(force=True)
+    settle(frame)
+    assert pump(lambda: keeper.wait_idle() and len(keeper.records()) == 2)
+    platform_paths.transcript_path(str(folder), current).unlink()
+    frame.store.update(current, last_activity_ms=now_ms() + 1)
+    frame.refresh_sessions(force=True)
+    settle(frame)
+    assert frame._open.source == KEPT
+    start(frame, monkeypatch, "Third")
+    frame.reply_text.SetValue("Third question")
+    frame._aimed_on = None
+    frame.chat_list.SetSelection(3)
+    press(frame, monkeypatch, wx.WXK_TAB)  # from the current topic's title
+    assert pump(lambda: "Claude Code no longer has topic 2" in env["feedback"][-1])
+    assert name_box(frame) == "Your message to new topic 3: Third"
+    frame._on_chat_timer()
+    assert frame.own_reply.IsShown() and frame.reply_text.GetValue() == "Third question"
 
 
 def test_a_cleaned_up_chat_is_read_only_again_if_you_leave_its_new_topic(frame, env, monkeypatch):

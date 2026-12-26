@@ -30,7 +30,8 @@ import wx
 
 from .. import billing, claude_cli, platform_paths, spend_ledger, openai_billing
 from .a11y import set_accessible_name
-from .dialogs import _fit_width, _read_only_text, press_focused_button_on_a_mac
+from .dialogs import (_fit_width, _read_only_text, ask_yes_no,
+                      press_focused_button_on_a_mac)
 from .sizes import dialog_size, dip
 
 TITLE = "API Keys"
@@ -337,8 +338,7 @@ class ApiKeysDialog(wx.Dialog):
 
     def _ask(self, question: str) -> bool:
         """Yes or No, No the default."""
-        return wx.MessageBox(question, TITLE, wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION,
-                             self) == wx.YES
+        return ask_yes_no(question, TITLE, self)
 
     # -- the key ------------------------------------------------------------------
 

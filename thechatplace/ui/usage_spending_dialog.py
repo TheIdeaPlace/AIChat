@@ -21,19 +21,13 @@ import wx
 
 from ..providers import usage_figures
 from .a11y import set_accessible_name, set_rows, tie_label, unheard, widest_row
-from .dialogs import _end_modal
+from .dialogs import _end_modal, ask_yes_no
 from .sizes import dialog_size
 
 READING = "Reading usage and spending."
 TITLE = "Usage and Spending"
 #: How long the window waits for the first read before opening with READING.
 FIRST_READ_WAIT = 0.5
-
-
-def _ask_yes_no(parent, text: str, title: str) -> bool:
-    with wx.MessageDialog(parent, text, title, wx.YES_NO | wx.NO_DEFAULT
-                          | wx.ICON_QUESTION) as dialog:
-        return dialog.ShowModal() == wx.ID_YES
 
 
 def _tell(parent, text: str, title: str) -> None:
@@ -58,7 +52,7 @@ class UsageSpendingDialog(wx.Dialog):
         self._copy, self._say = copy, say
         self._gather = gather or (lambda: usage_figures.gather())
         self._run_action = run_action or usage_figures.run_action
-        self._confirm = confirm or (lambda text, title: _ask_yes_no(self, text, title))
+        self._confirm = confirm or (lambda text, title: ask_yes_no(text, title, self))
         self._edit_balance = edit_balance or self._balance_dialog
         self._balance_sources = (balance_sources if balance_sources is not None
                                  else usage_figures.balance_sources())
