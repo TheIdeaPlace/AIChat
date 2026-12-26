@@ -359,12 +359,12 @@ def test_the_column_is_there_but_off_by_default(tmp_path):
     path = tmp_path / "settings.json"
     saved = ["status", "title", "folder", "activity"]
     path.write_text(json.dumps({"session_fields": saved}), encoding="utf-8")
-    assert SpeechSettings.load(path).session_fields == ["status", "title", "provider", "charged",
-                                                        "cost", "folder", "activity"]
+    assert SpeechSettings.load(path).session_fields == ["status", "title", "favorite", "provider",
+                                                        "charged", "cost", "folder", "activity"]
     # Chosen, it's kept where it was put.
     path.write_text(json.dumps({"session_fields": ["title", "last_message", "status"]}),
                     encoding="utf-8")
-    assert SpeechSettings.load(path).session_fields == ["title", "provider", "charged",
+    assert SpeechSettings.load(path).session_fields == ["title", "favorite", "provider", "charged",
                                                         "cost", "last_message", "status"]
 
 

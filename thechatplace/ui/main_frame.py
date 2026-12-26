@@ -92,6 +92,7 @@ from ..search import Target, search_sessions
 from ..groups import GroupStore
 from ..prompts import (MAX_NAME as PROMPT_NAME_MAX, PromptStore, clean_text as clean_prompt_text,
                        suggested_name)
+from ..favorites import WHERE as FAVORITES_WHERE, FavoritesStore
 from ..hidden import HiddenStore, ToolActivityStore
 from ..links import claude_link
 from ..titles import MAX_TITLE, TitleStore, clean_title
@@ -133,6 +134,7 @@ from .. import rewind
 from .session_tools_host import SessionToolsHost
 from .agent_chats import AgentChats
 from .express import ExpressView
+from .favorites_host import FavoritesHost
 from ..express import EXPRESS_KEY, ORDER_LIST as EXPRESS_ORDER_LIST, heading as express_heading
 from .subagent_host import SubagentsHost
 from .keys_dialog import KeyboardShortcutsDialog, event_key
@@ -325,7 +327,8 @@ def runner_online_only(runner) -> bool:
 
 
 class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHost, SubagentsHost,
-                LiveTurns, ClaudeExtras, SoundHost, ExpressView, TopicChats, wx.Frame):
+                 LiveTurns, ClaudeExtras, SoundHost, ExpressView, FavoritesHost, TopicChats,
+                 wx.Frame):
     def __init__(self, store: Optional[OwnSessionStore] = None,
                  updates: Optional[UpdateService] = None,
                  check_updates_at_start: bool = True,
@@ -338,6 +341,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self.prompts = PromptStore()  # saved prompts (#131)
         self.keymap = KeyMap()  # your keyboard shortcuts (#635), before the menus
         self.hidden = HiddenStore()
+        self.favorites = FavoritesStore()  # chats and messages (#312)
         # The sessions Show Tool Activity is on for: it's each session's own (#162).
         self.tool_activity = ToolActivityStore()
         # How many connected tools each provider's chat had when Connected
@@ -720,6 +724,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if self.hidden.load_error:
             wx.CallAfter(wx.MessageBox, self.hidden.load_error, APP_NAME,
                          wx.OK | wx.ICON_WARNING, self)
+        if self.favorites.load_error:
+            wx.CallAfter(wx.MessageBox, self.favorites.load_error, APP_NAME,
+                         wx.OK | wx.ICON_WARNING, self)
         if self.tool_activity.load_error:
             wx.CallAfter(wx.MessageBox, self.tool_activity.load_error, APP_NAME,
                          wx.OK | wx.ICON_WARNING, self)
@@ -947,6 +954,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             "subagents": lambda e: self.on_subagents(),
             "find_in_all_sessions": lambda e: self.on_find_all(),
             "properties": lambda e: self.on_properties(),
+            "favorite": self.on_favorite,
+            "favorite_messages": self.on_favorite_messages,
             "show_tool_activity": self.on_toggle_activity_menu,
             "mute_all_sounds": self.on_toggle_mute_sounds,
             "customize_keyboard_shortcuts": lambda e: self.on_customize_keys(),
@@ -1039,7 +1048,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # Each row is the message in words, its text and its name alike (#11,
         # #799): whole, or its first line if Settings says so.
         self._message_rows = MessageWords(lambda: self.speech.full_messages_in_list,
-                                          lambda: self.speech.message_fields)
+                                          lambda: self.speech.message_fields,
+                                          self._is_favorite_message)
         vsizer.Add(self.chat_list, 2, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
         self.chat_list.Bind(wx.EVT_CONTEXT_MENU, self._on_message_menu)
         set_voiceover_menu(self.chat_list, self._on_message_menu)
@@ -1054,6 +1064,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         #: The reply box you left the window from is another chat's now
         #: (_leave_reply_box).
         self._leave_on_return = False
+        #: Favorite Messages has taken you to a message, and is closing (#312).
+        self._messages_on_return = False
         self.Bind(wx.EVT_CHILD_FOCUS, self._on_child_focus)
         # The end-of-list sound plays once per press, not on a held key's
         # repeats (#714): letting go of a key lets it play again.
@@ -1814,7 +1826,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 # ending brings the new last message with it.
                 written[key] = before
                 continue
-            if key == here:
+            if key == here and key != self._favorite_quiet:
+                # Not for being marked a favorite (#312): that's been said.
                 announce.add(key)
             written[key] = now_basis
         self._row_basis = written
@@ -2046,7 +2059,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             f"Delete \"{info.title}\" permanently? "
             + (f"All {len(info.topics)} of its topics (Claude Code's transcripts) are "
                if info.topics else "Its conversation (Claude Code's transcript) is ")
-            + "deleted from this computer and can't be brought back.",
+            + "deleted from this computer and can't be brought back."
+            + self._favorites_kept_note(info),
             "Delete Session Permanently", wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING, self)
         if answer != wx.YES:
             return
@@ -2115,7 +2129,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         own, its record. Never a transcript: there isn't one."""
         if wx.MessageBox(f"Delete {info.title}? Claude Code has already removed its original; "
                          "this deletes The Chat Place's kept copy, and it leaves the list. It "
-                         "can't be brought back.", "Delete Session Permanently",
+                         "can't be brought back." + self._favorites_kept_note(info),
+                         "Delete Session Permanently",
                          wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING, self) != wx.YES:
             return
         try:
@@ -2144,7 +2159,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         """Remove The Chat Place's copy of a restored chat (#436). Nothing
         else is touched; restoring the backup again brings it back."""
         if wx.MessageBox(f"Delete {info.title}, restored from a backup? Only The Chat Place's "
-                         "copy is deleted. Restoring the backup again brings it back.",
+                         "copy is deleted. Restoring the backup again brings it back."
+                         + self._favorites_kept_note(info),
                          "Delete Session Permanently",
                          wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION, self) != wx.YES:
             return
@@ -2177,6 +2193,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         is gone, so a screen reader reads the neighbour, not the departed one.
         ``deleted``: gone for good, not hidden."""
         self._express_left(info.key)  # Go to Express won't go back to it (#824)
+        if deleted:
+            self._favorites_chat_deleted(info)  # its messages are kept (#312)
         if self._open is not None and self._open.key == info.key:
             self.unload_session()
             refocus = True
@@ -2444,7 +2462,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         return True
 
     def _to_messages(self):
-        self._leave_on_return = False
+        self._leave_on_return = self._messages_on_return = False
         self.chat_rows.focus()
         self._last_focus = self.chat_list
 
@@ -2470,10 +2488,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
 
     def _back_to_messages(self) -> bool:
         """The window is active again: if what the focus would go back to has
-        gone, or is another chat's reply box now, to the messages instead.
+        gone, or is another chat's reply box now, or Favorite Messages has just
+        taken you to a message (#312), to the messages instead.
         True if it went."""
-        held = self._leave_on_return and self._focus_in(self.own_reply)
-        self._leave_on_return = False
+        held = self._messages_on_return or (
+            self._leave_on_return and self._focus_in(self.own_reply))
+        self._leave_on_return = self._messages_on_return = False
         if not self._chat_arrival.loading:
             held = held or any(self._focus_in(panel) for panel in self._hide_on_arrival)
         if held:
@@ -2509,6 +2529,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if held and not waits:
             self._to_messages()  # it's going, whatever you pressed there
         self._hide_left_panels()
+        self._chat_has_arrived()  # Favorite Messages waits for it (#312)
 
     @staticmethod
     def _read_only_note(info: SessionInfo) -> str:
@@ -2536,7 +2557,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if self._chat_arrival.end():
             self._reader_busy = False
         self._hide_on_arrival.clear()  # hidden, or shown, by what comes next
-        self._leave_on_return = False
+        self._leave_on_return = self._messages_on_return = False
         self._drop_waiting_relay()
         self._open = None
         self._sync_activity_controls(False)
@@ -3524,6 +3545,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             # A read that found nothing new still counts: a steer whose turn
             # ended is settled by it (#410).
             self._history_reads += 1
+            self._favorites_keep_up()  # its turn may have ended since
             self._settle_sent_queued()
             if self._drop_steers_in_history():
                 self._rebuild_chat_list()
@@ -3544,6 +3566,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._rebuild_chat_list(focus_newest=first_load,
                                 land_row=self._landing_row() if first_load else None)
         self._chat_loaded = True
+        self._favorites_keep_up()  # #312
         self._settle_sent_queued()
         if self._changes_due and not first_load:
             wx.CallAfter(self._say_changes, generation)  # after the reply
@@ -3658,7 +3681,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if self._land_on_load is not None:
             return self._land_on_load[1:]
         if self._select_on_load is not None and self._select_on_load.key == self._open.key:
-            return self._select_on_load.index, self._select_on_load.message_key, ""
+            found = self._select_on_load
+            return found.index, found.message_key, found.favorite.text if found.favorite else ""
         message = self._chat_shown.get(self.chat_rows.selected_key)
         if message is None:
             return None
@@ -3686,7 +3710,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         found = self._select_on_load
         if found is not None and self._open is not None and found.key == self._open.key:
             # Find in All Sessions' message (#109): on it from the first.
-            return self._row_of_message(found.index, found.message_key)
+            return self._row_of_message(*self._match_place(found))
         if landing is None or self._open is None or landing[0] != self._open.key:
             return None
         _chat, index, key, text = landing
@@ -3736,6 +3760,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if self._chat_arrival.loading and not self._chat_loaded and not focus_newest:
             return  # empty until the chat is read, which writes every row (#954)
         visible = self._visible_messages()
+        self._find_favorite_rows()  # #312
         lines = self._message_rows.lines(visible, self._chat_messages)
         if not visible:
             self._show_note("No messages yet.")
@@ -3771,8 +3796,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             # A reply growing under you is held as it was until you leave it
             # (#851), once its first line is written and while more can come.
             # Any other change to your row is heard: the reply as it finished,
-            # or what became of a message you steered or queued.
-            if not (self._chat_still_writing() and not in_tail(self._chat_shown[here])
+            # or what became of a message you steered or queued. Not that you
+            # made it a favorite, or took that back, which was said (#312).
+            if (here, lines[keys.index(here)]) != self._favorite_said and not (
+                    self._chat_still_writing() and not in_tail(self._chat_shown[here])
                     and old_first_lines.get(here) == self._chat_first_lines[here]):
                 announce.add(here)
         elif here in was_shown:
@@ -3837,7 +3864,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         it writes it too: the list control's doing.)"""
         if (self.chat_rows.held is not None and self._chat_row_keys
                 and not self._chat_still_writing()):
-            self._rebuild_chat_list()
+            # Held only for being marked a favorite, which was said (#312): it
+            # stays so until you leave it.
+            held = self.chat_rows.held
+            said = self._favorite_said
+            if (said is None or said[0] != held or held not in self._chat_shown
+                    or said[1] != self._message_rows.row(self._chat_shown[held])):
+                self._rebuild_chat_list()
 
     def _chat_command_key(self) -> Optional[Hashable]:
         """The row a command in the messages list or Express means: as the
@@ -4072,6 +4105,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                                and message.kind in rewind_chats.BRANCHABLE
                                and anchored)
             menu.Bind(wx.EVT_MENU, lambda e: self.on_branch_from_here(), branch_item)
+        favorite = menu.AppendCheckItem(wx.ID_ANY, self._keyed("Fa&vorite", "favorite"))  # #312
+        favorite.Check(self._favorite_of(message) is not None)
+        favorite.Enable(message is not None and message.kind not in TAIL_KINDS)
+        menu.Bind(wx.EVT_MENU, self.on_favorite, favorite)
         # Properties stays last, as on the session list's menu.
         props = menu.Append(wx.ID_ANY, self._keyed("&Properties...", "properties"))
         read.Enable(message is not None)
@@ -4583,6 +4620,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         add("Remove from Gro&up...", self.on_remove_from_group,
             bool(self.groups.groups_of(info.key)))
         add(self._keyed("&Export Session...", "export_session"), self.on_export)
+        favorite = menu.AppendCheckItem(wx.ID_ANY, self._keyed("Fa&vorite", "favorite"))  # #312
+        favorite.Check(self.favorites.has_chat(info))
+        actions[favorite.GetId()] = self.on_favorite
         menu.AppendSeparator()
         if info.key in self.hidden:
             add("&Bring Back Session", self.on_unhide)
@@ -7718,6 +7758,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                             keyed.rename_key(old_key, new_key)
                     except OSError:
                         pass
+                try:
+                    self.favorites.rename_id(old_key, new_key, session_id, reported)
+                except OSError:
+                    pass  # its favorites lose it; nothing else does
                 self._agent_rename_member("claude", session_id, reported)
                 # This turn's session tools still name the old id (#165).
                 self._session_tools_renamed = {**self._session_tools_renamed,
@@ -9133,11 +9177,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._status("The filter had no group left to show, so it shows every group again.")
 
     def _mark_rows(self, sessions: List[SessionInfo]) -> None:
-        """Tell each session whether it's hidden and which groups it's in,
+        """Tell each session whether it's hidden or a favorite and which groups it's in,
         for its row and for the filter."""
         desktop = self._snapshot.desktop_groups.by_session
         for info in sessions:
             info.hidden = info.key in self.hidden
+            info.favorite = self.favorites.has_chat(info)
             groups = list(self.groups.groups_of(info.key))
             if info.key in desktop:
                 theirs = desktop[info.key]
@@ -9527,21 +9572,39 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         """Select the message a result found, and say which it is (and, just
         loaded, which session)."""
         visible = self._visible_messages()
-        row = self._row_of_message(match.index, match.message_key)
+        index, message_key = self._match_place(match)
+        row = self._row_of_message(index, message_key)
         where = f"Loaded {match.title}. " if loaded else ""
         if loaded:
             own_chat = self._agent_own_chat_sentence(self._open)  # as any load says (#885)
             where = (own_chat + " " if own_chat else "") + where
         if row is None or row >= len(self._chat_row_keys):
             count = sum(1 for m in visible if m.kind not in TAIL_KINDS and m.kind != TOPIC)
+            if match.favorite is not None and index < 0:
+                self._say_favorite_place(
+                    f"{where}Your favorite message isn't in this chat any more. "
+                    f"{FAVORITES_WHERE} still has it.")
+                return False
+            if match.favorite is not None:
+                self._say_favorite_place(
+                    f"{where}Your favorite message is hidden, as it's tool activity. "
+                    f"{key_name(your_key('Ctrl+T'))} shows it.")
+                return False
             self._feedback(f"{where}{count} message{('s' if count != 1 else '')}. The message found isn't in the list now; if it was a tool call, {key_name(your_key('Ctrl+T'))} shows them.")
             return False
         key = self._chat_row_keys[row]
-        if not loaded:
+        if not loaded and match.favorite is None:
             self.chat_rows.focus_on(key)
         elif self.chat_rows.selected_key != key:
             # Just loaded, the focus has come if it was to (_chat_arrived).
+            # (Favorite Messages, open over the window, brings it as it closes.)
             self.chat_rows.update(self.chat_rows.rows, Landing.on(key))
+        if match.favorite is not None:
+            # Only where it is: the focus reads the message, and its chat's
+            # name is the window's and the list's (#312).
+            self._say_favorite_place((own_chat + " " if loaded and own_chat else "")
+                                     + f"Message {row + 1} of {len(self._chat_row_keys)}.")
+            return True
         self._feedback(f"{where}Message {row + 1} of {len(self._chat_row_keys)}: "
                        f"{self._message_rows.short_line(visible[row])}")
         return True
@@ -10314,7 +10377,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                                else wx.ICON_INFORMATION), self)
 
     def _apply_restored_metadata(self, outcome):
-        """The restored chats' groups and hidden state from the backup (#450):
+        """The restored chats' groups, hidden state and favorites from the backup (#450, #312):
         a group of the same name is used, or made; this computer's own groups
         and hidden chats are otherwise untouched."""
         for key, names in (getattr(outcome, "groups", None) or {}).items():
@@ -10333,6 +10396,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             hidden.append(key)
         if isinstance(getattr(outcome, "hidden", None), list):
             outcome.hidden[:] = hidden   # the summary says only what was hidden
+        try:
+            outcome.favorites_added = self.favorites.restore(  # #312
+                getattr(outcome, "favorite_chats", None) or [],
+                getattr(outcome, "favorite_messages", None) or [])
+        except OSError:
+            pass  # favorites off (damaged file) or not saved: none were added
 
     def on_settings(self, _event=None, page=None, focus=None):
         """Tools, Settings. ``page`` opens it on that tab (``SETTINGS_PAGES``),
@@ -10479,6 +10548,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
 
     def _on_menu_open_close(self, event, is_open: bool):
         event.Skip()
+        if is_open and not self._popups_open:
+            self._sync_favorite_item()  # checked for what you're on (#312)
         if gtk_a11y.IS_LINUX:
             # GTK sends an open and a close for each menu, submenus too, and
             # a submenu's close could come while its menu is still open. A
@@ -12176,5 +12247,5 @@ def _sample_session() -> SessionInfo:
                        cwd="Projects/Example", cli_session_id="", state=NEEDS_YOU,
                        detail="Choose a version number", unread=True,
                        last_activity_ms=int(time.time() * 1000) - 120_000, remote=True,
-                       groups=("Work",),
+                       groups=("Work",), favorite=True,
                        last_message="Claude: Which version number should this release be?")

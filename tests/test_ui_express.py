@@ -211,7 +211,7 @@ def test_express_menu_commands_and_access_keys(frame, monkeypatch, source, provi
         frame.hidden.hide(info.key)
     handlers = {"Open Chat": "express_open_chat", "Read Latest Reply": "express_read_reply",
                 "Reply...": "express_reply", "Copy Latest Reply": "_express_copy",
-                "Properties...": "on_properties"}
+                "Properties...": "on_properties", "Favorite": "on_favorite"}
     if hidden:
         handlers["Bring Back Session"] = "on_unhide"
     else:

@@ -1602,7 +1602,8 @@ class AgentChats:
         names = agents.join_names(m.name for m in conversation.members)
         answer = wx.MessageBox(
             f"Delete the agent conversation {conversation.title}? Its member chats ({names}) "
-            "stay, with everything said in them, and come back to the session list.",
+            "stay, with everything said in them, and come back to the session list."
+            + self._favorites_kept_note(info),
             "Delete Agent Conversation", wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION, self)
         if answer != wx.YES:
             return
@@ -1628,6 +1629,7 @@ class AgentChats:
         # Its row out and its members' in, in order, in one update; then the
         # focus: the row that takes its place is read, once, never another.
         self._agent_members_back(info)
+        self._favorites_to_members(info, conversation)  # #312
         self._leave_list(info, refocus=refocus, deleted=True)
         self.refresh_sessions(force=False, resort=True)
         self._feedback(f"Deleted {conversation.title}. Its member chats are back in the list.")

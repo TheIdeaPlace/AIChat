@@ -110,10 +110,10 @@ jobs:
       - name: ATK names, with an accessibility bus
         run: tools/linux_a11y_session.sh .venv/bin/python -m pytest -v tests/test_linux.py
       - name: What Orca says
-        # About 14 minutes for some 460 steps (about 1.8 seconds each). Inside
+        # About 14 minutes for some 460 steps (about 2 seconds each). Inside
         # the job's 35, so a run that sticks still shows its log. Orca's
         # debug log and the app's output are kept.
-        run: timeout 17m tools/orca_speech.sh --json orca-speech.json --keep orca-logs
+        run: timeout 18m tools/orca_speech.sh --json orca-speech.json --keep orca-logs
       - name: Every control Orca reaches has a name
         if: always()
         # About 5 minutes for 131 surfaces (it was 10 before #579 sped up
@@ -163,9 +163,9 @@ jobs:
           New-ItemProperty -Force $key -Name DumpFolder -PropertyType ExpandString -Value "$env:GITHUB_WORKSPACE\nvda-logs\dumps" | Out-Null
           New-ItemProperty -Force $key -Name DumpType -PropertyType DWord -Value 1 | Out-Null
       - name: What NVDA says
-        # Three passes take about 31 minutes; the step stops a hung run well
+        # Three passes take about 43 minutes; the step stops a hung run well
         # before the job's hour, so the self-test and the artifact still run.
-        timeout-minutes: 48
+        timeout-minutes: 52
         shell: pwsh
         run: python tools/nvda_speech.py check --repeat 3 --json nvda-speech.json --keep nvda-logs
       - name: The check fails on a mismatch

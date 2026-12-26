@@ -576,7 +576,7 @@ class ExpressView:
             r, working_steady if r.state == WORKING else steady_fields, now) for r in rows}
         # Compared with how it was last given: held or not, you've heard that.
         announce = {selected} if self._express_steady.get(selected) != steady.get(
-            selected) else set()
+            selected) and selected != self._favorite_quiet else set()
         # The line saying there are none goes, or comes, with every row.
         fresh = bool(keys) != bool(self._express_keys)
         self._express_keys = keys
@@ -629,6 +629,9 @@ class ExpressView:
         add("Read &Latest Reply\tShift+Enter", self.express_read_reply)
         add("&Reply...\tR", self.express_reply)
         add("&Copy Latest Reply\tCtrl+C", self._express_copy)
+        favorite = menu.AppendCheckItem(wx.ID_ANY, self._keyed("Fa&vorite", "favorite"))  # #312
+        favorite.Check(self.favorites.has_chat(info))
+        actions[favorite.GetId()] = self.on_favorite
         menu.AppendSeparator()
         if info.key in self.hidden:
             add("&Bring Back Session", self.on_unhide)

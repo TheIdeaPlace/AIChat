@@ -2334,6 +2334,29 @@ def d_find_all(frame, env):
     return lambda: frame._open_find_results(results)
 
 
+def d_favorite_messages(frame, env):
+    """Tools, Favorite Messages (#312): a long message, a list of commands to
+    copy from, and one whose chat has been deleted."""
+    import dataclasses
+    from thechatplace.favorites import message_favorite
+    from thechatplace.transcript import ASSISTANT, ChatMessage
+    _open(frame, "Visual probe")
+    stamp = "2026-10-06T07:00:00Z"
+    commands = ChatMessage(
+        ASSISTANT, "The commands you use most:\n\n```bash\ngit status\ngit log -1\n```\n\nAnd to "
+        "clean up:\n\n```powershell\nRemove-Item build -Recurse\n```", stamp, "commands")
+    for message in (commands, frame._chat_messages[-1]):
+        frame.favorites.add(message_favorite(frame._open, frame._chat_messages, message))
+    frame.favorites.add(dataclasses.replace(
+        message_favorite(frame._open, [commands], commands), id="gone", chat_key="own:gone",
+        native_id="gone", title="Release checklist", chat_deleted=True))
+    return frame.on_favorite_messages
+
+
+def d_favorite_messages_empty(frame, env):
+    return frame.on_favorite_messages
+
+
 def d_changes(frame, env):
     _open(frame, "Visual probe")
     return frame.on_changes
@@ -3162,6 +3185,10 @@ SURFACES = {
     "local-file-reading": ("dialog", d_local_file_reading,
                            "Formatted reading: local document and missing file links"),
     "find-all": ("dialog", d_find_all, "View, Find in All Sessions: the results"),
+    "favorite-messages": ("dialog", d_favorite_messages,
+                          "Tools, Favorite Messages: messages from two chats, one deleted"),
+    "favorite-messages-empty": ("dialog", d_favorite_messages_empty,
+                                "Tools, Favorite Messages with none"),
     "changes": ("dialog", d_changes, "Tools, Lists: Changed Files"),
     "lists-codex-files": ("dialog", d_lists_codex_files, "Codex Changed Files: updates, additions, deletions and renames"),
     "lists-codex-deleted-file": ("dialog", d_lists_codex_deleted_file, "Codex Changed Files: a deleted file's old line range"),
@@ -3346,6 +3373,8 @@ DIALOG_CLASSES = {
     "local-file-code": "ListsDialog",
     "local-file-reading": "FormattedMessageDialog",
     "find-all": "FindResultsDialog",
+    "favorite-messages": "FavoriteMessagesDialog",
+    "favorite-messages-empty": "FavoriteMessagesDialog",
     "changes": "ListsDialog",
     "lists-codex-files": "ListsDialog",
     "lists-codex-deleted-file": "ListsDialog",

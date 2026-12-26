@@ -192,7 +192,7 @@ SHORTCUTS = [
         ("Alt+V, O", "Sort Sessions: by status, newest first, oldest first, by title or "
                      "by folder; the choice is remembered"),
         ("Ctrl+Shift+V", "Filter Sessions: choose which sessions are listed, by AI, session "
-                         "type, status, new reply, Remote Control, group, and whether "
+                         "type, status, new reply, Remote Control, favorites, group, and whether "
                          "archived or hidden ones show; the "
                          "choice is remembered"),
         ("Alt+V, H", "Show Sessions: Filter Sessions (F), or Clear Filter (C) to list every "
@@ -223,6 +223,8 @@ SHORTCUTS = [
                          "all, after you confirm, or The Chat Place's copy of a restored or kept chat "
                          "(other chats can only be hidden); on an agent "
                          "conversation, delete the conversation and keep its chats"),
+        ("Ctrl+D", "Favorite: make the selected (or loaded) session a favorite, or take that "
+                   "back; Filter Sessions can list only favorites"),
         ("Ctrl+F", "Show only sessions whose title, folder or what they need contains some "
                    "text; Escape in the list shows them all again"),
     ]),
@@ -246,6 +248,7 @@ SHORTCUTS = [
                          "starts a new line, and you stay in Express"),
         ("Ctrl+C in Express", "Copy that chat's latest reply"),
         ("Alt+Enter in Express", "That chat's Properties"),
+        ("Ctrl+D in Express", "Make that chat a favorite, or take that back"),
         ("Escape in Express", "Back to the session list, on the Express row"),
     ]),
     ("Messages", [
@@ -254,6 +257,7 @@ SHORTCUTS = [
          "code block); Alt+P reads it as plain text instead; Escape comes back to it"),
         ("Ctrl+C", "Copy the whole message"),
         ("Ctrl+Shift+C", "Copy the message's last code block"),
+        ("Ctrl+D on a message", "Favorite: make the message a favorite, or take that back"),
         ("Ctrl+Enter on a queued message", "Send it now (Claude chats): Claude stops what it's doing and "
                                            "answers it"),
         ("Ctrl+Alt+Enter on a queued message", "Steer it: into the running turn now, without "
@@ -331,6 +335,8 @@ SHORTCUTS = [
         ("Ctrl+Shift+S", "Find in All Sessions: search the messages of every session in the "
                          "list; Enter on a result loads that session on that message. Pressed "
                          "again while it searches, it stops"),
+        ("Ctrl+B", "Favorite Messages: every message you've made a favorite, from every chat; "
+                         "Enter goes to it in its chat, Ctrl+C copies it, Delete takes it out"),
         ("Ctrl+N", "New Session: start a chat here, from anywhere in the window"),
         ("Ctrl+Shift+M", "New Topic, in a Claude chat started here: its earlier messages stay "
                          "in the list for you but aren't sent to Claude any more"),

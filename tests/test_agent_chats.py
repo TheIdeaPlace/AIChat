@@ -72,6 +72,13 @@ class Window(AgentChats):
     def _modal_open(self):
         return False
 
+    # favorites (FavoritesHost's, #312): none
+    def _favorites_kept_note(self, info):
+        return ''
+
+    def _favorites_to_members(self, info, conversation):
+        pass
+
     def _own_key(self, session_id):
         own = self.store.get(session_id)
         return own.list_key if own is not None else f"own:{session_id}"
