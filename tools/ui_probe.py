@@ -822,7 +822,12 @@ def s_main_kept(frame, env):
     _open(frame, info.title)
 
 
-def s_main_codex(frame, env, *, file_changes=False, open_chat=True):
+def s_main_codex(frame, env, *, file_changes=False):
+    _add_codex_preview(frame, env, file_changes=file_changes)
+    _open(frame, "Codex history preview")
+
+
+def _add_codex_preview(frame, env, *, file_changes=False):
     """Synthetic prototype only; no installed CLI/account or UI opt-in."""
     import dataclasses
     from thechatplace.providers.claude import ClaudeConversations
@@ -872,8 +877,6 @@ def s_main_codex(frame, env, *, file_changes=False, open_chat=True):
     info = session_from_thread(thread, False)
     snapshot = dataclasses.replace(frame._snapshot, sessions=[*frame._snapshot.sessions, info])
     frame._apply_snapshot(snapshot, [], {}, False)
-    if open_chat:
-        _open(frame, "Codex history preview")
     return info
 
 
@@ -895,7 +898,7 @@ def s_main_codex_owned(frame, env):
     import fake_env
 
     # Opening the preview and then the owned chat announces the same load twice.
-    info = s_main_codex(frame, env, open_chat=False)
+    info = _add_codex_preview(frame, env)
     record = OwnSession(info.cli_session_id, info.title, info.cwd, provider="codex")
     frame.store.add(record)
     state = CodexChatState(info.cli_session_id, WORKING, "turn", "inProgress",
