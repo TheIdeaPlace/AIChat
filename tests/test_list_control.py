@@ -787,6 +787,41 @@ def test_a_busy_list_is_loading_until_its_rows_are_in(make, monkeypatch, filled)
 
 
 @msaa
+def test_a_late_reader_finds_the_loading_row_not_the_first_one(make_with_button):
+    """NVDA, held up for seconds after being told of the empty row, read a long
+    chat's first message before the one you're on (0.6.9 bld04)."""
+    lst, button = make_with_button()
+    button.SetFocus()
+    pump(0.1)
+    if not (button.HasFocus() and button.GetTopLevelParent().IsActive()):
+        pytest.skip("the window couldn't take the focus here")
+    acc = lst._backing.acc
+
+    def load(landing):
+        button.SetFocus()
+        lst.set_busy("Reading…")
+        lst.window.SetFocus()
+        pump(0.3)
+        lst.update(rows("a", "b", "c"), Landing.on(landing))
+        assert lst.focused_key == landing
+
+    load("c")
+    assert acc.GetName(3) == (wx.ACC_OK, "c")
+    assert acc.GetName(1) == (wx.ACC_OK, "Reading…")
+    assert acc.GetState(1) == (wx.ACC_OK, wx.ACC_STATE_SYSTEM_FOCUSED)
+    acc.GetDescription(1)  # it's been read: the first row from now on
+    assert acc.GetName(1) == (wx.ACC_OK, "a")
+    load("c")
+    on_row(lst, 0)  # you went there
+    assert acc.GetName(1) == (wx.ACC_OK, "a")
+    load("a")  # the first row is yours
+    assert acc.GetName(1) == (wx.ACC_OK, "a")
+    lst.set_busy("Reading…")  # in it all along: nothing was told of an empty row
+    lst.update(rows("a", "b"), Landing.on("b"))
+    assert acc.GetName(1) == (wx.ACC_OK, "a")
+
+
+@msaa
 def test_a_gone_list_answers_without_asking_its_window(make):
     """A screen reader can hold a row after the dialog closed: it answers as
     gone, and nothing raises."""

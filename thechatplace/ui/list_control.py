@@ -355,6 +355,9 @@ class _ListBox:
         else:
             lb.Set([row.text for row in rows])
         if ready is not None:
+            if self.acc is not None:
+                self.acc.keep_empty_row(self.state.busy_text if focus and self.has_focus()
+                                        else "")
             self._set_rows(rows)
             self.set_state(ready)
         if not self.rows:
