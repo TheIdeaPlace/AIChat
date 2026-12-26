@@ -600,7 +600,7 @@ class CodexChats(SoundHost, CodexExtras):
                  for value, label in choices]
         selected = self._change_setting('Change Permission Mode',
             codex_permission_prompt(self, info.title, record.cwd, plan_access),
-            shown, current)
+            shown, current, list_name='Permission mode')
         if selected is None:
             after()
             return

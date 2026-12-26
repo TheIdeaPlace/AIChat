@@ -182,6 +182,9 @@ class SessionInfo:
 
     #: Only set by the Claude adapter after the original has disappeared.
     kept_transcript: Optional[Path] = None
+    #: Its name where it came from, while ``title`` is one you gave it here
+    #: (#93); "" when it has only the one. Clearing yours brings this back.
+    original_title: str = ""
     #: For a kept row (#438): where the chat came from before Claude Code
     #: removed its transcript (desktop, own, terminal), so its views keep it.
     kept_from: str = ""

@@ -1340,12 +1340,20 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         """Call a store method that writes; report a failed write instead of
         letting it escape an event handler (which would leave the UI half
         updated)."""
+        problem = self._store_problem(method, *args, **kwargs)
+        if problem:
+            self._say(problem)
+        return not problem
+
+    @staticmethod
+    def _store_problem(method, *args, **kwargs) -> str:
+        """As ``_store_write``, but why it failed is returned ("" if it
+        didn't), to be said later: once a box that's still up has closed."""
         try:
             method(*args, **kwargs)
-            return True
+            return ""
         except (OSError, ValueError) as exc:
-            self._say(f"Couldn't save The Chat Place's session list: {exc}")
-            return False
+            return f"Couldn't save The Chat Place's session list: {exc}"
 
     def _on_speech_problem(self, reason: str):
         """Say why the screen reader didn't speak. The speaker calls this once
@@ -1592,6 +1600,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         for info in snap.sessions:
             info.hidden = info.key in self.hidden
             if not info.is_own and info.key in self.titles:
+                info.original_title = info.original_title or info.title
                 info.title = self.titles.get(info.key)  # your name for it (#93)
             elif info.is_own:
                 # From the store as it is now: a read that began before a
@@ -1876,67 +1885,94 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if info is None:
             self._feedback("No session selected.")
             return
-        if info.is_own:
+        if info.is_own or info.provider == AGENTS:
             prompt = f"New name for {info.title}:"
         else:
             keeper = ("the backup" if info.provider == IMPORTED else
                       info.provider.capitalize() if info.provider != "claude" else
                       "Claude Code" if info.is_terminal else "the Claude desktop app")
-            prompt = (f"New name for {info.title}. It shows only in The Chat Place; "
-                      f"{keeper} keeps its own name for it. Leave it empty to go "
-                      "back to that name.")
+            # The label is on the last line, the one before the box: Windows
+            # names the box from it, and from nothing else (#1003). All on one
+            # line, the explanation was the box's name too, and said twice.
+            prompt = (f"It shows only in The Chat Place; {keeper} keeps its own name "
+                      f"for it. Leave it empty to go back to that name.\n"
+                      f"New name for {info.title}:")
         # _ask_text, so the old name is selected however long the prompt is.
-        title = self._ask_text("Rename Session", prompt, info.title, max_length=MAX_TITLE)
+        # Renamed on OK while the dialog is up, so the row you come back to has
+        # its new name already and is read once (as #920). Changed after, the
+        # old name was read and then the new one, in some openings (#1003).
+        in_list = wx.Window.FindFocus() is self.session_list
+        tell = []
+
+        def rename(text):
+            if not tell:
+                tell.append(self._rename(info, text, in_list))
+        title = self._ask_text("Rename Session", prompt, info.title, on_ok=rename,
+                               max_length=MAX_TITLE)
         if title is not None:
-            self.rename_session(info, title)
+            rename(title)
+            tell[0]()
 
     def rename_session(self, info: SessionInfo, title: str):
+        self._rename(info, title, wx.Window.FindFocus() is self.session_list)()
+
+    def _rename(self, info: SessionInfo, title: str, in_list: bool) -> Callable[[], None]:
+        """Rename it now, and return what tells you, for once the dialog has
+        closed. ``in_list``: you were in the session list, so its order stays;
+        while the dialog is up, the focus is there instead."""
+        def say(text):
+            return lambda: self._feedback(text)
+
         title = clean_title(title)
-        old = info.title
+        old, original, said = info.title, "", ""
         if info.provider == AGENTS:
             if not title:
-                self._feedback("An agent conversation needs a name; it wasn't changed.")
-                return
-            if self._agent_rename(info, title):
-                self._feedback(f"Renamed {old} to {title}.")
-            return
-        if info.is_own:
+                return say("An agent conversation needs a name; it wasn't changed.")
+            problem = self._agent_rename(info, title)
+            if problem:
+                return say(problem)
+        elif info.is_own:
             if not title:
-                self._feedback("A Chat Place session needs a name; it wasn't changed.")
-                return
+                return say("A Chat Place session needs a name; it wasn't changed.")
             if self.store.get(info.cli_session_id, provider=info.provider) is None:
                 # Its first turn is just reporting its id; there's nothing to rename yet.
-                self._feedback(f"Couldn't rename {old} just now. Try again in a moment.")
-                return
-            if not self._store_write(self.store.update, info.cli_session_id,
-                                     provider=info.provider, title=title):
-                return
+                return say(f"Couldn't rename {old} just now. Try again in a moment.")
+            problem = self._store_problem(self.store.update, info.cli_session_id,
+                                          provider=info.provider, title=title)
+            if problem:
+                return lambda: self._say(problem)
         else:
             keeper = ("the backup's" if info.provider == IMPORTED else
                       f"{info.provider.capitalize()}'s" if info.provider != "claude" else
                       "Claude Code's" if info.is_terminal else "the desktop app's")
             if not title and info.key not in self.titles:
-                self._feedback(f"{old} already has {keeper} name.")
-                return
+                return say(f"{old} already has {keeper} name.")
+            had_yours = info.key in self.titles
+            # As last read: the box may have been open while it changed.
+            now = next((s for s in self._snapshot.sessions if s.key == info.key), info)
+            original = now.original_title if had_yours else now.title
             try:
                 self.titles.set(info.key, title)
             except OSError as exc:
-                wx.MessageBox(f"Couldn't save your session names: {exc}", APP_NAME,
-                              wx.OK | wx.ICON_WARNING, self)
-                return
+                problem = f"Couldn't save your session names: {exc}"
+                return lambda: wx.MessageBox(problem, APP_NAME, wx.OK | wx.ICON_WARNING, self)
             if not title:
-                # Back to its own name, which the next read brings.
-                self._feedback(f"{old} goes back to {keeper} name.")
-                self.refresh_sessions(force=False)
-                return
+                said = f"{old} goes back to {keeper} name."
+                if not original:
+                    # Not known here: the next read brings it.
+                    self.refresh_sessions(force=False)
+                    return say(said)
+                # Now, as any rename is: left to the next read, the row
+                # changed under you and was read twice (#1003).
+                title, original = original, ""
         for each in [s for s in self._snapshot.sessions if s.key == info.key] + [info]:
-            each.title = title
+            each.title, each.original_title = title, original
         if self._open is not None and self._open.key == info.key:
             self._open.title = title
             self._update_heading()
-        self._refresh_list_in_place()
-        self._feedback(f"Renamed {old} to {title}." if title != old
-                       else f"{title} keeps its name.")
+        self._refresh_list_in_place(keep_order=in_list)
+        return say(said or (f"Renamed {old} to {title}." if title != old
+                           else f"{title} keeps its name."))
 
     def on_delete_permanently(self):
         """Session, Delete Session Permanently (Shift+Delete): one of The Chat
@@ -5814,19 +5850,22 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return None
         return info, own
 
-    def _change_setting(self, title: str, prompt: str, choices, now: str, now_label: str = ""):
+    def _change_setting(self, title: str, prompt: str, choices, now: str, now_label: str = "",
+                        list_name: str = ""):
         """The value chosen from ``choices`` ((value, label) pairs), with the
         current one marked "(now)" and selected; None if cancelled or
         unchanged. ``prompt`` is the list's label alone ("Model for X:"):
         when the current value isn't one of the choices, so nothing can be
         marked, ``now_label`` is added to it ("Model for X, now Copilot's
-        own:"), as that's the one place left to say it (bld13)."""
+        own:"), as that's the one place left to say it (bld13). ``list_name``:
+        the list's own name, for a prompt that explains instead (Codex's)."""
         values = [value for value, _label in choices]
         if now not in values and now_label and prompt.endswith(":"):
             prompt = f"{prompt[:-1]}, now {now_label}:"
         labels = [f"{label} (now)" if value == now else label for value, label in choices]
         index = self._choose(title, prompt, labels,
-                             selection=values.index(now) if now in values else None)
+                             selection=values.index(now) if now in values else None,
+                             list_name=list_name)
         if index is None or values[index] == now:
             return None
         return values[index]
@@ -9279,8 +9318,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 else:
                     dialog.TransferDataFromWindow()
                     typed = dialog.GetValue()
-                on_ok(" ".join(typed.split()))
+                # First, so an error in on_ok can't keep the box open.
                 event.Skip()
+                on_ok(" ".join(typed.split()))
             dialog.Bind(wx.EVT_BUTTON, ok, id=wx.ID_OK)
         try:
             if dialog.ShowModal() != wx.ID_OK:

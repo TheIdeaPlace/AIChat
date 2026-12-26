@@ -2506,12 +2506,26 @@
    "title": "Rename Topic",
    "class": "TextEntryDialog",
    "size": [
-    359,
-    153
+    346,
+    169
    ],
    "capture": "PrintWindow",
    "problems": [],
    "about": "Rename Topic: a new name for one"
+  },
+  "rename-other": {
+   "kind": "dialog",
+   "png": "rename-other-hc-aquatic-100.png",
+   "json": "rename-other-hc-aquatic-100.json",
+   "title": "Rename Session",
+   "class": "TextEntryDialog",
+   "size": [
+    683,
+    169
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Rename Session on a Claude desktop app session"
   }
  },
  "seconds": 280.2,

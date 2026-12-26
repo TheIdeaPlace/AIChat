@@ -8,6 +8,7 @@ from test_ui_hidden import (env, fake_runner, frame, messages_state,  # noqa: F4
                             select, settle)
 import fake_env  # noqa: E402
 from fake_env import add_transcript, now_ms, pump  # noqa: E402
+from markers import msaa  # noqa: E402
 from records import assistant_block, text_block, user_text  # noqa: E402
 from thechatplace.claude_cli import TurnEvent  # noqa: E402
 from thechatplace import history_keeper, platform_paths  # noqa: E402
@@ -194,6 +195,22 @@ def test_renaming_a_topic_changes_its_row(frame, env, monkeypatch):
     assert frame.store.get(current).topics[0]["title"] == "Sounds"
 
 
+def test_a_topic_name_that_cant_be_kept_is_told_once_the_box_has_closed(frame, env, monkeypatch):
+    folder = chat(frame, env)
+    second_topic(frame, env, folder)
+
+    def fail(*_args, **_kwargs):
+        raise OSError("disk full")
+    monkeypatch.setattr(frame.store, "name_topic", fail)
+
+    def told():
+        return [t for t in env["spoken"] if "disk full" in str(t)]
+    seen = []
+    type_a_name(monkeypatch, "Sounds", after=lambda: seen.append(told()))
+    frame.on_rename_topic()
+    assert seen == [[]] and len(told()) == 1
+
+
 def test_branch_from_an_earlier_topic_copies_that_session(frame, env, fake_runner):
     folder = chat(frame, env)
     second_topic(frame, env, folder)
@@ -367,3 +384,20 @@ def test_exporting_counts_messages_not_dividers(frame, env, monkeypatch, tmp_pat
                             for f in env["feedback"]))
     text = out.read_text(encoding="utf-8")
     assert "First answer" in text and "Second answer" not in text
+
+
+@msaa
+def test_rename_topics_box_is_named_by_its_label_alone(frame, env, monkeypatch):
+    """As Rename Session's (#1003): not by what an empty name does as well."""
+    folder = chat(frame, env)
+    second_topic(frame, env, folder)
+    seen = []
+
+    class Entry(wx.TextEntryDialog):
+        def ShowModal(self):
+            box = next(c for c in self.GetChildren() if isinstance(c, wx.TextCtrl))
+            seen.append(box.GetPrevSibling().GetLabel())
+            return wx.ID_CANCEL
+    monkeypatch.setattr(wx, "TextEntryDialog", Entry)
+    frame.on_rename_topic()
+    assert seen == ["New name for topic 2:"]

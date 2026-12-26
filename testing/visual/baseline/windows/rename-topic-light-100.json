@@ -2,12 +2,12 @@
  "title": "Rename Topic",
  "class": "TextEntryDialog",
  "size": [
-  359,
-  153
+  346,
+  169
  ],
  "client": [
-  343,
-  114
+  330,
+  130
  ],
  "dpi": [
   96,
@@ -18,15 +18,34 @@
   {
    "class": "StaticText",
    "name": "staticText",
-   "label": "New name for topic 2. Leave it empty to use its first message.",
+   "label": "Leave it empty to use its first message.",
    "rect": [
     10,
     10,
-    323,
+    203,
     16
    ],
    "best": [
-    323,
+    203,
+    16
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "StaticText",
+   "name": "staticText",
+   "label": "New name for topic 2:",
+   "rect": [
+    10,
+    26,
+    118,
+    16
+   ],
+   "best": [
+    118,
     16
    ],
    "depth": 0,
@@ -40,8 +59,8 @@
    "label": "Can the new mail sound be turned off?",
    "rect": [
     17,
-    38,
-    313,
+    54,
+    300,
     23
    ],
    "best": [
@@ -59,8 +78,8 @@
    "name": "button",
    "label": "OK",
    "rect": [
-    171,
-    81,
+    158,
+    97,
     75,
     23
    ],
@@ -78,8 +97,8 @@
    "name": "button",
    "label": "Cancel",
    "rect": [
-    254,
-    81,
+    241,
+    97,
     75,
     23
    ],
@@ -98,8 +117,8 @@
    "label": "",
    "rect": [
     11,
-    70,
-    323,
+    86,
+    310,
     2
    ],
    "best": [

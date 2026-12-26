@@ -1,0 +1,135 @@
+{
+ "title": "Rename Session",
+ "class": "TextEntryDialog",
+ "size": [
+  683,
+  169
+ ],
+ "client": [
+  667,
+  130
+ ],
+ "dpi": [
+  96,
+  96
+ ],
+ "content_scale": 1.0,
+ "controls": [
+  {
+   "class": "StaticText",
+   "name": "staticText",
+   "label": "It shows only in The Chat Place; the Claude desktop app keeps its own name for it. Leave it empty to go back to that name.",
+   "rect": [
+    10,
+    10,
+    647,
+    16
+   ],
+   "best": [
+    647,
+    16
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "StaticText",
+   "name": "staticText",
+   "label": "New name for Fix the flaky upload test:",
+   "rect": [
+    10,
+    26,
+    206,
+    16
+   ],
+   "best": [
+    206,
+    16
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "TextCtrl",
+   "name": "text",
+   "label": "Fix the flaky upload test",
+   "rect": [
+    17,
+    54,
+    637,
+    23
+   ],
+   "best": [
+    300,
+    23
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": [],
+   "value": "Fix the flaky upload test"
+  },
+  {
+   "class": "Button",
+   "name": "button",
+   "label": "OK",
+   "rect": [
+    495,
+    97,
+    75,
+    23
+   ],
+   "best": [
+    75,
+    23
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "Button",
+   "name": "button",
+   "label": "Cancel",
+   "rect": [
+    578,
+    97,
+    75,
+    23
+   ],
+   "best": [
+    75,
+    23
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  },
+  {
+   "class": "StaticLine",
+   "name": "staticLine",
+   "label": "",
+   "rect": [
+    11,
+    86,
+    647,
+    2
+   ],
+   "best": [
+    -1,
+    2
+   ],
+   "depth": 0,
+   "parent": -1,
+   "enabled": true,
+   "problems": []
+  }
+ ],
+ "capture": "PrintWindow"
+}
