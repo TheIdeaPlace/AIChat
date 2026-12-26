@@ -226,10 +226,10 @@ class YesNoDialog(wx.Dialog):
         self._warning = warning
         margin = dip_width(self, 12)
         self.question = WrappingText(self, text)
-        # The default is made first, so it's the first control: showing the
-        # dialog gives it the focus, once. Given the focus here, while the
-        # dialog is hidden, it could be read twice (#959). With two buttons,
-        # which is first changes nothing for Tab.
+        # The default is made first, so it's the first control: on Windows,
+        # showing the dialog gives it the focus, once. Given the focus here,
+        # while the dialog is hidden, it could be read twice (#959). With two
+        # buttons, which is first changes nothing for Tab.
         first, second = ((wx.ID_YES, wx.ID_NO) if default_yes else (wx.ID_NO, wx.ID_YES))
         made = {code: wx.Button(self, code, "&Yes" if code == wx.ID_YES else "&No")
                 for code in (first, second)}
@@ -256,14 +256,17 @@ class YesNoDialog(wx.Dialog):
             self.CentreOnParent()
         else:
             self.CentreOnScreen()  # over a hidden or minimized window it would be off the screen
+        if wx.Platform != "__WXMSW__":
+            # GTK goes by where the buttons are, not which was made first: it
+            # gave Yes the focus, and Return deleted a chat (CI's Orca job).
+            self.default.SetFocus()
         wx.CallAfter(self._up)
 
     def _up(self):
         if not self:
             return
-        focus = wx.Window.FindFocus()
-        if focus is None or focus.GetTopLevelParent() is not self:
-            self.default.SetFocus()  # where showing it didn't
+        if wx.Window.FindFocus() is not self.default:
+            self.default.SetFocus()  # never left on the other answer
         if self._warning:
             platform_paths.warning_sound()
 
