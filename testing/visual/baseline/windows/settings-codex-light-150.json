@@ -3,11 +3,11 @@
  "class": "SettingsDialog",
  "size": [
   1020,
-  584
+  549
  ],
  "client": [
   998,
-  528
+  493
  ],
  "dpi": [
   144,
@@ -23,7 +23,7 @@
     8,
     8,
     982,
-    468
+    433
    ],
    "best": [
     969,
@@ -37,15 +37,15 @@
   {
    "class": "ScrolledWindow",
    "name": "panel",
-   "label": "Chats",
+   "label": "Codex",
    "rect": [
     12,
     42,
     974,
-    430
+    395
    ],
    "best": [
-    715,
+    709,
     25
    ],
    "depth": 1,
@@ -56,124 +56,10 @@
   {
    "class": "CheckBox",
    "name": "check",
-   "label": "Show Express at the top of the session list",
+   "label": "Include Codex chats (restart required)",
    "rect": [
     22,
-    56,
-    369,
-    25
-   ],
-   "best": [
-    369,
-    25
-   ],
-   "depth": 2,
-   "parent": 1,
-   "enabled": true,
-   "problems": []
-  },
-  {
-   "class": "StaticText",
-   "name": "staticText",
-   "label": "Chats Express shows at most:",
-   "rect": [
-    407,
-    55,
-    234,
-    26
-   ],
-   "best": [
-    234,
-    26
-   ],
-   "depth": 2,
-   "parent": 1,
-   "enabled": true,
-   "problems": []
-  },
-  {
-   "class": "SpinCtrl",
-   "name": "Chats Express shows at most",
-   "label": "",
-   "rect": [
-    651,
-    54,
-    68,
-    33
-   ],
-   "best": [
-    68,
-    33
-   ],
-   "depth": 2,
-   "parent": 1,
-   "enabled": true,
-   "problems": []
-  },
-  {
-   "class": "StaticText",
-   "name": "staticText",
-   "label": "Recent &folders New Session offers:",
-   "rect": [
-    22,
-    100,
-    274,
-    26
-   ],
-   "best": [
-    274,
-    26
-   ],
-   "depth": 2,
-   "parent": 1,
-   "enabled": true,
-   "problems": []
-  },
-  {
-   "class": "SpinCtrl",
-   "name": "Recent folders New Session offers",
-   "label": "",
-   "rect": [
-    306,
-    97,
-    78,
-    33
-   ],
-   "best": [
-    78,
-    33
-   ],
-   "depth": 2,
-   "parent": 1,
-   "enabled": true,
-   "problems": []
-  },
-  {
-   "class": "Button",
-   "name": "button",
-   "label": "C&lear Recent Folders",
-   "rect": [
-    390,
-    95,
-    193,
-    36
-   ],
-   "best": [
-    193,
-    36
-   ],
-   "depth": 2,
-   "parent": 1,
-   "enabled": true,
-   "problems": []
-  },
-  {
-   "class": "CheckBox",
-   "name": "check",
-   "label": "Include Code&x chats (restart required)",
-   "rect": [
-    22,
-    141,
+    52,
     330,
     25
    ],
@@ -189,15 +75,15 @@
   {
    "class": "CheckBox",
    "name": "check",
-   "label": "Let a&gent conversations hand replies across automatically",
+   "label": "Start new Codex chats read-onl&y",
    "rect": [
     22,
-    176,
-    489,
+    87,
+    292,
     25
    ],
    "best": [
-    489,
+    292,
     25
    ],
    "depth": 2,
@@ -206,57 +92,18 @@
    "problems": []
   },
   {
-   "class": "StaticText",
-   "name": "staticText",
-   "label": "Histor&y retention and kept copies:",
+   "class": "CheckBox",
+   "name": "check",
+   "label": "Remember the &model and effort for new Codex chats on my ChatGPT subscription",
    "rect": [
     22,
-    221,
-    269,
-    26
+    122,
+    689,
+    25
    ],
    "best": [
-    269,
-    26
-   ],
-   "depth": 2,
-   "parent": 1,
-   "enabled": true,
-   "problems": []
-  },
-  {
-   "class": "TextCtrl",
-   "name": "History retention and kept copies",
-   "label": "Claude Code: cleanupPeriodDays is 30 days in readable global settings (default 30). Folder settings or administrator policy can override this. Recent Claude versions exempt desktop-host transcripts by default.\r\nCodex: no documented automatic age limit for saved threads. Prompt history limits are separate.\r\nCopilot CLI: no documented automatic age limit for saved sessions.\r\nThe Chat Place keeps copies of Claude transcripts it sees, including terminal chats. After the original disappears, the copy is read-only. Copies have no automatic expiry and are unencrypted. Back Up Now includes them; a copy on this disk still needs a backup.\r\nKept Claude chats: 2. Copy or catalog problems: 0. New copies may still be running in the background.",
-   "rect": [
-    24,
-    249,
-    954,
-    165
-   ],
-   "best": [
-    191,
-    258
-   ],
-   "depth": 2,
-   "parent": 1,
-   "enabled": true,
-   "problems": [],
-   "value": "Claude Code: cleanupPeriodDays is 30 days in readable global settings (default 30). Folder settings or administrator policy can override this. Recent Claude versions exempt desktop-host transcripts by default.\nCodex: no documented automatic age limit for saved threads. Prompt history limits are separate.\nCopilot CLI: no documented automatic age limit for saved sessions.\nThe Chat Place keeps copies"
-  },
-  {
-   "class": "Button",
-   "name": "button",
-   "label": "Open Claude's retention settings",
-   "rect": [
-    22,
-    422,
-    291,
-    36
-   ],
-   "best": [
-    291,
-    36
+    689,
+    25
    ],
    "depth": 2,
    "parent": 1,
@@ -269,7 +116,7 @@
    "label": "OK",
    "rect": [
     747,
-    484,
+    449,
     114,
     36
    ],
@@ -288,7 +135,7 @@
    "label": "Cancel",
    "rect": [
     871,
-    484,
+    449,
     114,
     36
    ],

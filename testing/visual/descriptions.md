@@ -389,9 +389,19 @@ The same dialog, opened by Tools, Sounds' Sound Tutorial button, on the Wood sch
 
 The seventh tab has three checkboxes at the upper left. Include Codex chats is checked and has the focus rectangle. Start new Codex chats read-only and Remember the model and effort for new Codex chats on my ChatGPT subscription are unchecked. The rest of the page is clear. Text is black on #F9F9F9 (19.95:1) and the focus dots are #060606 (19.25:1). In Aquatic the text is white on #202020 (16.29:1) with a #DFDFDF outline (12.23:1). The native light tab frames and inactive button borders remain faint (1.20:1 and 1.35:1).
 
+At 150% the window is 1020 by 549. The longest checkbox, Remember the model and effort, fits on one line in 689 by 25 pixels. The three labels and the focus rectangle are fully visible. OK and Cancel are 114 by 36 at the lower right.
+
 ## settings-codex-missing, Codex unavailable
 
 The first box is unchecked. A labeled, read-only field 72 pixels high shows the installation instructions. The page keeps the same size. The field has a faint grey Windows border (#ABADB3 on #F9F9F9, 2.13:1). In Aquatic the border is white.
+
+At 150% the installation message fits on one line in the 954 by 108 field. It ends well before the scroll bar.
+
+## new-session-codex-remembered, waiting for the model list
+
+The New Session form has Codex selected at the top. Below Title, Model shows “gpt-5.5 (remembered)”. About models sits below it, then Effort shows “High”. The permissions text and first message fill the lower part of the window. Start and Cancel are at the lower right.
+
+At 150% the window is 1020 by 968. The two choices are 639 by 33 and both values fit. The long test folder extends beyond its field. About permissions shows five complete lines and part of a sixth, with a vertical scroll bar. At 100% all of the permissions text is visible. Light uses black on white (21:1) and faint native field borders (#ABADB3 on #F0F0F0, 1.97:1). Aquatic uses white on #202020 (16.29:1).
 
 ## settings-copilot: Settings once Copilot CLI has a session
 
@@ -1514,5 +1524,7 @@ Retaken at bb421183 with the access key moved from "&Start date" to "Start &date
 ## usage-spending: Usage and Spending (#970, #976; #996, light-100 and hc-aquatic-100)
 
 A dialog about 871 by 420, titled "Usage and Spending". A label, "Usage and spending:", sits above a list that fills most of the dialog (839 wide). The list has 14 rows, grouped under plain heading rows: "Claude plan" (selected, with its 5-hour and weekly limits), "Claude API credits" (spent today, in the last 7 days, since the total was reset, left of the $20.00 limit, and the starting balance), "Codex plan" (its 5-hour limit, read six hours ago, so longer ago than its window: "Codex 5-hour limit: 40% used when read, may have changed since; resets on March 1 at 9:00 AM. From the last Codex usage read, 6 hours ago.") and "GitHub Copilot" (chat messages and premium requests). Reset dates read month first ("resets on March 1 at 9:00 AM"). The longest row, "Starting balance: About $18.60 left of $50.00, from spending recorded in The Chat Place since December 1. Spending outside The Chat Place isn't counted.", is shown in full, ending about 20 pixels short of the list's right edge. Five buttons sit at the bottom right. They are "Check Claude now", "Check Codex now", "Set Starting Balance...", "Refresh" and "Close" (the default). Light is black on white rows (21:1), with the selected row white on blue (4.53:1) and buttons 20.7:1. High Contrast Aquatic is white on near-black (16.3:1), the selected row and Close dark on light aqua (7.9:1 and 11.2:1), and an inactive grey title bar in the new capture. No layout problems were flagged.
+
+At 150% the window is 1301 by 630 and the list is 1263 by 488. The Starting balance row leaves 39 pixels before the right border and the Codex row leaves 58. All five buttons fit. Check Codex now is 174 by 36. The selected row is white on #0078D4 (4.53:1). The native secondary button borders remain faint (#D0D0D0 against #F0F0F0, 1.35:1).
 
 **What looks off:** Nothing. The earlier run's cut-off Starting balance row (the list was 728 wide) is fixed. The stale Codex row (#976) is the second longest and ends well inside the list.

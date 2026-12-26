@@ -631,7 +631,6 @@ class NewSessionDialog(wx.Dialog):
         self._rules_for = None
         self._rule_count = None
         self._rules_error = ""
-        self._codex_models = ()
         #: The Copilot modes offered: agent only for a chat made to join an
         #: agent conversation (#424).
         self._copilot_modes = COPILOT_SESSION_MODES if copilot_plan else COPILOT_SESSION_MODES[:1]
@@ -642,18 +641,28 @@ class NewSessionDialog(wx.Dialog):
         prefs = getattr(parent, "speech", None)
         read_only = continue_from or getattr(prefs, "codex_read_only", False) is True
         remember = not continue_from and getattr(prefs, "codex_remember_model", False) is True
+        model = prefs.codex_last_model if remember else ""
+        effort = prefs.codex_last_effort if model else ""
+        # Start with the last subscription choice. A failed read keeps it,
+        # just as it keeps a previously loaded list. The first successful
+        # read replaces it, even if the model is no longer offered.
+        self._codex_models = ()
+        if model:
+            from ..providers.codex_models import CodexModel
+            self._codex_models = (CodexModel(model, f"{model} (remembered)",
+                                             (effort,) if effort else (), "", False,
+                                             catalog_source="remembered"),)
         # A remembered subscription model must never seed a paid send.
         # Keep the two pickers independent when using remembered choices.
         self._separate_codex_models = remember
         self._shown_billing = "subscription"
         self._saved_choices = {"claude": None,
                                "codex-api": ("", "", 0 if read_only else 1),
-                               "codex": (prefs.codex_last_model if remember else "",
-                                         prefs.codex_last_effort if remember else "",
-                                         0 if read_only else 1),
+                               "codex": (model, effort, 0 if read_only else 1),
                                "copilot": ("", "", 0)}
         self._codex_model_error = False
         self._codex_models_loaded = False
+        self._deferred_codex_models = None
         if len(self._providers) > 1:
             grid.Add(wx.StaticText(self, label="Pro&vider:"), 0, wx.ALIGN_CENTER_VERTICAL)
             self.provider_choice = wx.Choice(self, choices=[p.capitalize() for p in self._providers])
@@ -1393,6 +1402,9 @@ class NewSessionDialog(wx.Dialog):
         self._making = False
         self.start_btn.Enable(True)
         if made is None:
+            if self._deferred_codex_models is not None:
+                models, self._deferred_codex_models = self._deferred_codex_models, None
+                self._models_received("subscription", models, False)
             if info is not None and folder == self._repo_for:
                 # Branch lists what git says now, as the refusal does.
                 self._repo_read(folder, info, self._start_remote, self._base_ref_head)
@@ -1539,8 +1551,7 @@ class NewSessionDialog(wx.Dialog):
             # A model that's gone stays the one asked for, so coming back
             # still asks for a replacement rather than quietly taking another.
             model = (self._saved_choices.get(kept) or (None,))[0]
-            # The saved subscription model may still be waiting for its
-            # catalog. Its effort must survive the same wait.
+            # Keep the effort too, in case a later refresh restores it.
             if kept == "codex" and model:
                 kept_effort = self._saved_choices[kept][1]
         mode = max(self.mode.GetSelection(), 0)
@@ -1892,6 +1903,12 @@ class NewSessionDialog(wx.Dialog):
         """A Codex list arrived. A failed read keeps the list there was; the
         choices are kept by value, so a reordered list keeps them."""
         if not self or self.IsBeingDeleted():
+            return
+        if not error and billing == "subscription" and (self._making or self._worktree):
+            # Start already accepted this choice. Keep the displayed catalog
+            # stable through any redraw while git works. Only apply a late
+            # replacement if creating the worktree returns us to the form.
+            self._deferred_codex_models = tuple(models)
             return
         if not error:
             if billing == "api":

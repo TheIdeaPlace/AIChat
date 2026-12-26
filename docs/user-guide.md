@@ -3617,8 +3617,11 @@ the Speech tab, on Announcements.
   so Codex can edit files in the folder you choose. You can change the choice in New Session.
 - **Remember the model and effort for new Codex chats on my ChatGPT subscription** (Alt+M)
   starts New Session with your last choices there. Off at first. Turn it off to forget them.
-  Choosing Codex's default follows Codex when its default changes. If a model is no longer
-  listed, choose another before starting. Chats on API credits keep their own model choices.
+  You can press Start with the remembered model and effort while the list loads or if it
+  can't be read. Codex still checks that choice before creating the chat. If the new list
+  leaves out that model, choose another before starting.
+  Choosing Codex's default follows Codex when its default changes. Chats on API credits
+  keep their own model choices.
 
 These defaults leave existing chats and Continue Here alone.
 

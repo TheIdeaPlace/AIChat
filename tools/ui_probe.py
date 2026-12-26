@@ -1381,6 +1381,16 @@ def d_new_session(frame, env):
     return frame.on_new_session
 
 
+def d_new_session_codex_remembered(frame, env):
+    from thechatplace.ui.dialogs import NewSessionDialog
+    frame.speech.codex_remember_model = True
+    frame.speech.codex_last_model = "gpt-5.5"
+    frame.speech.codex_last_effort = "high"
+    return lambda: frame._modal(NewSessionDialog(
+        frame, str(env["folders"]["Scratch"]), providers=("claude", "codex"),
+        provider="codex", load_models=lambda done: None))
+
+
 def _claude_probe_catalog():
     """A synthetic Claude Code model list, shaped like initialize's (#843)."""
     from thechatplace.claude_cli import ClaudeModel
@@ -3018,6 +3028,8 @@ SURFACES = {
     "new-session-claude-versions": ("dialog", d_new_session_claude_versions,
                                     "New Session with Claude Code's model list read: versions, "
                                     "a pinned Haiku 4.5 and its Effort (#843)"),
+    "new-session-codex-remembered": ("dialog", d_new_session_codex_remembered,
+                                     "New Session with remembered Codex model and effort while the list loads"),
     'new-session-openai': ('dialog', d_new_session_openai, 'Codex New Session charged to OpenAI API credits'),
     'new-session-unpriced': ('dialog', d_new_session_unpriced, 'New Session offers a model with price unknown'),
     'openai-unpriced-confirm': ('dialog', d_openai_unpriced, 'Mandatory price-unknown warning, Cancel default'),
@@ -3225,6 +3237,7 @@ DIALOG_CLASSES = {
     "new-session-api-credits": "NewSessionDialog",
     "new-session-fable-plan": "NewSessionDialog",
     "new-session-claude-versions": "NewSessionDialog",
+    "new-session-codex-remembered": "NewSessionDialog",
     'new-session-openai': 'NewSessionDialog',
     'new-session-unpriced': 'NewSessionDialog',
     'openai-unpriced-confirm': 'UnpricedApiDialog',

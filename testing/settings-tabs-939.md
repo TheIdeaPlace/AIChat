@@ -117,7 +117,10 @@ to read-only. Alt+X goes to the tab from any page. Check each setting and cancel
 changes are discarded. Repeat with OK and reopen to verify both choices were kept. Ctrl+6 still
 goes to Updates. In New Session, choose Codex. Check that Read-only is selected. Choose a model
 and effort, type a distinctive draft and verify it in the message box. Start a disposable chat
-without sending a paid message. Open New Session again and check the model and effort. Switch
+without sending a paid message. Open New Session again. While Codex is fetching models,
+listen for the saved model followed by "remembered" and the saved effort. Start should accept
+that selection even if the list fails to load. With a successful refresh the live name replaces
+the temporary label. If you chose Codex's default during the wait, it stays selected. Switch
 to API credits if available and verify the subscription choice has not selected a paid model.
 Cancel. Press Ctrl+Shift+4, Alt+X with Codex enabled. With a signed-in account, listen for the
 updated report and read the Codex limits. Signed out, expect a sign-in hint and any earlier

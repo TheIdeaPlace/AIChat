@@ -2484,6 +2484,20 @@
    "capture": "PrintWindow",
    "problems": [],
    "about": "Settings, installing Codex"
+  },
+  "new-session-codex-remembered": {
+   "kind": "dialog",
+   "png": "new-session-codex-remembered-hc-aquatic-100.png",
+   "json": "new-session-codex-remembered-hc-aquatic-100.json",
+   "title": "New Chat Place Session",
+   "class": "NewSessionDialog",
+   "size": [
+    680,
+    728
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "New Session with remembered Codex model and effort while the list loads"
   }
  },
  "seconds": 280.2,
