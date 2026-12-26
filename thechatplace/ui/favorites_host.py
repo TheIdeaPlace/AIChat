@@ -17,11 +17,18 @@ from ..providers.imported import IMPORTED
 from ..search import Match
 from ..sessions import SessionInfo, end_sentence
 from ..transcript import TAIL_KINDS, ChatMessage
+from . import gtk_a11y
 from .favorites_dialog import FavoriteMessagesDialog, FavoriteRow
 
 #: Providers of The Chat Place's own, listed whether or not they have a chat:
 #: one of theirs that isn't there is gone, not unavailable.
 _ALWAYS_LISTED = frozenset({IMPORTED, AGENTS})
+
+#: Linux: GTK tells Orca of the row a list is put on whether or not the list
+#: has the focus, and Orca asks which has it when it comes to that. Favorite
+#: Messages stays open this long after its chat is there, so Orca knows
+#: you're not in the messages yet, and doesn't read the row twice.
+ORCA_HEARS_MS = 250
 
 
 def _as_in_conversation(favorite: FavoriteMessage, member: int) -> FavoriteMessage:
@@ -294,6 +301,9 @@ class FavoritesHost:
         had it before, and never by way of the chat you came from."""
         self._messages_on_return = True
         self._when_arrived = done
+        # Linux: the messages kept GTK's focus in the window behind, so Orca
+        # read the row there as it was selected (and see ORCA_HEARS_MS).
+        gtk_a11y.clear_focus(self)
         self._go_to_favorite(favorite)
         if not self._chat_arrival.loading:
             self._chat_has_arrived()  # it was open already, or can't be
@@ -302,7 +312,8 @@ class FavoritesHost:
         """The chat being opened has its messages in the list."""
         done, self._when_arrived = self._when_arrived, None
         if done is not None:
-            wx.CallAfter(done)  # after what follows the rows: where you are in it
+            # After what follows the rows: where you are in it.
+            wx.CallLater(ORCA_HEARS_MS, done) if gtk_a11y.IS_LINUX else wx.CallAfter(done)
 
     def _say_favorite_place(self, text: str) -> None:
         """Where the message gone to is. The message itself is read as the
