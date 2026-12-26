@@ -1408,7 +1408,7 @@ STEPS = [
     Step("Shift+Tab to its title", ["shift+Tab"], expect=["Topic 1: Where is the log kept?"]),
     Step("Applications key on a topic's title", ["Menu"], expect=["menu"]),
     Step("Reply in This Topic", ["Down"], expect=["Reply in This Topic"]),
-    Step("Escape, its title once", ["Escape"], expect=["Topic 1"], once=["Topic 1"]),
+    Step("Escape, its title once", ["Escape"], expect=["Topic 1"], once=["Topic 1: Where is the log kept?"]),
     Step("Shift+Delete asks about that topic", ["shift+Delete"], trigger="real-boxes",
          after_trigger=True,
          expect=["Delete topic 1, Where is the log kept?, from Support desk"]),
