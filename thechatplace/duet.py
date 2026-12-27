@@ -12,7 +12,7 @@ another session does (dev-notes/peer-messages.md).
 Claude has to make the call, so it could change the words. It never gets them:
 it's asked to send a placeholder, Claude Code asks The Chat Place before the
 message leaves this computer (``isolatePeerMachines``), and the answer puts
-your words and the address in ("approve with changes",
+your words in ("approve with changes",
 code.claude.com/docs/en/agent-sdk/user-input). One message sent is one call
 allowed; anything else the chat asks for is refused.
 
@@ -48,6 +48,20 @@ def is_session_id(value: str) -> bool:
     return bool(_SESSION_ID.fullmatch(value or ""))
 
 
+def address(value: str) -> str:
+    """The id as other sessions are addressed: ``session_...``. The same
+    session is also written ``cse_...``."""
+    if not is_session_id(value):
+        raise ValueError("That isn't a Claude session's id.")
+    return "session_" + value.split("_", 1)[1]
+
+
+def _same_session(to: object, target: str) -> bool:
+    value = str(to or "")
+    value = value[len("bridge:"):] if value.startswith("bridge:") else value
+    return is_session_id(value) and address(value) == target
+
+
 def settings() -> str:
     """The chat's own ``--settings``: ask before a message leaves this
     computer, and take what other sessions send. For this chat alone, never
@@ -65,9 +79,7 @@ def message_text(words: str) -> str:
 
 def prompt(target: str) -> str:
     """What the carrying chat's Claude is asked to do. Your words aren't in it."""
-    if not is_session_id(target):
-        raise ValueError("That isn't a Claude session's id.")
-    return (f"Use the {SEND_TOOL} tool once, with to set to {target} and message set to "
+    return (f"Use the {SEND_TOOL} tool once, with to set to {address(target)} and message set to "
             f'"{PLACEHOLDER}" The Chat Place puts the real message in before it goes, so '
             "don't write one, and don't send it again. Then reply with only the word SENT, or "
             "with the tool's error if it fails. Later, when a message from another session "
@@ -79,9 +91,7 @@ class Relay:
     of the placeholder, once for each message."""
 
     def __init__(self, target: str) -> None:
-        if not is_session_id(target):
-            raise ValueError("That isn't a Claude session's id.")
-        self.target = target
+        self.target = address(target)
         self._lock = threading.Lock()
         self._words: Optional[str] = None
         #: How many messages Claude Code was let send.
@@ -104,15 +114,21 @@ class Relay:
             words, self._words = self._words, None
         return words
 
-    def answer(self, tool_name: str) -> dict:
-        """The response to a permission request for ``tool_name``."""
-        if tool_name == SEND_TOOL:
+    def answer(self, tool_name: str, tool_input: Optional[dict] = None) -> dict:
+        """The response to a permission request for ``tool_name``.
+
+        ``to`` goes back exactly as Claude Code asked with it: by then it has
+        turned the id into its own address (``bridge:...``), and the bare id
+        put back in its place is taken for a name nobody has (tried
+        2026-12-27, 2.1.354). Any other session than Duet's is refused."""
+        to = (tool_input or {}).get("to")
+        if tool_name == SEND_TOOL and _same_session(to, self.target):
             with self._lock:
                 words, self._words = self._words, None
                 if words is not None:
                     self.sent += 1
             if words is not None:
                 return {"behavior": "allow", "updatedInput": {
-                    "to": self.target, "summary": "Message from The Chat Place",
+                    "to": to, "summary": "Message from The Chat Place",
                     "message": message_text(words)}}
         return {"behavior": "deny", "message": REFUSED}

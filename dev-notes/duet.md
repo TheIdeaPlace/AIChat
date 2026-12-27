@@ -1,6 +1,6 @@
 # Claude Duet in The Chat Place (#878)
 
-What was tried and read on 2026-12-25 and 26. "Tried" and "read" are kept apart.
+What was tried and read from 2026-12-25 to 27. "Tried" and "read" are kept apart.
 
 ## Ways in
 
@@ -35,9 +35,15 @@ Claude Code ask first, and The Chat Place's answer puts the user's words and the
 the Agent SDK's "approve with changes" allows. Claude is asked to send a placeholder and never
 gets the words. Each message is one call allowed; everything else is refused.
 
-`tools/duet_probe.py` tries the whole round trip with a real Claude Code. **Not run yet.** It needs
-only Python, and `--check` stops before anything is sent. It settles whether Claude Code asks
-before `SendMessage`, whether the words go through unchanged, and whether Duet's answer comes back.
+The address goes back exactly as Claude Code asked with it. By then it has turned the session id
+into its own form (`bridge:cse_...`), and answering with the bare id gets "No agent named ... is
+reachable", so nothing is sent. That is what the first real run of `tools/duet_probe.py` found, on
+2026-12-27 with 2.1.354. The same run showed that Claude Code does ask before `SendMessage` and
+takes a changed input.
+
+`tools/duet_probe.py` tries the whole round trip with a real Claude Code. It needs only Python, and
+`--check` stops before anything is sent. **Still to run since that fix:** whether the words arrive
+unchanged, and whether Duet's answer comes back.
 
 ## Still to settle
 

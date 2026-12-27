@@ -160,7 +160,7 @@ def run(executable: list, target: str, wait: float, check: bool = False, say=pri
                     tool = str(request.get("tool_name") or request.get("subtype"))
                     note(f"asked before running {tool}, with "
                          f"{json.dumps(request.get('input'))[:300]}")
-                    reply = relay.answer(tool)
+                    reply = relay.answer(tool, request.get("input"))
                     note(f"answered {reply['behavior']}")
                     write(type="control_response", response={
                         "subtype": "success", "request_id": event.get("request_id"),
@@ -174,6 +174,9 @@ def run(executable: list, target: str, wait: float, check: bool = False, say=pri
                     if word in text:
                         return result("Duet's answer came back", 0)
                 elif kind in ("user", "assistant"):
+                    outcome = event.get("tool_use_result")
+                    if isinstance(outcome, dict) and outcome.get("success") is False:
+                        return result("not sent: " + str(outcome.get("message"))[:300], 1)
                     content = (event.get("message") or {}).get("content")
                     for block in content if isinstance(content, list) else []:
                         shown = block.get("text") or block.get("content") or block.get("input")

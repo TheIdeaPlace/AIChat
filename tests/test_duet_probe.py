@@ -33,9 +33,16 @@ for raw in iter(sys.stdin.readline, ""):
         if MODE == "unasked":
             out(type="result", result="SENT"); continue
         out(type="control_request", request_id="r1", request={"subtype": "can_use_tool",
-            "tool_name": "SendMessage", "input": {"message": "The Chat Place fills this in."}})
+            "tool_name": "SendMessage", "input": {
+                "to": "bridge:session_01TestTestTestTest",
+                "message": "The Chat Place fills this in."}})
     elif m["type"] == "control_response":
-        text = m["response"]["response"]["updatedInput"]["message"]
+        sent = m["response"]["response"]["updatedInput"]
+        text = sent["message"]
+        if MODE == "refused" or not sent["to"].startswith("bridge:"):
+            # As 2.1.354 says it, before the turn ends as any other does.
+            out(type="user", message={"role": "user", "content": []}, tool_use_result={
+                "success": False, "message": "No agent named 'x' is reachable."})
         out(type="result", result="SENT")
         if MODE != "silent":
             out(type="user", message={"role": "user", "content": "x"}, origin={"kind": "peer",
@@ -79,6 +86,11 @@ def test_nothing_is_sent_when_it_could_not_work(probe, mode, words):
 def test_other_endings_say_which(probe, mode, words):
     code, said, _sent = probe(mode, wait=0.5)
     assert code == 1 and words in said[-1]
+
+
+def test_a_message_that_was_not_taken_ends_at_once_and_says_why(probe):
+    code, said, _sent = probe("refused", wait=60)
+    assert code == 1 and "not sent: No agent named" in said[-1]
 
 
 def test_the_environment_keeps_nothing_of_the_session_it_runs_in(monkeypatch):
