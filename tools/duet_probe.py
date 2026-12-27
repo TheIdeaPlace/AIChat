@@ -31,7 +31,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from thechatplace import duet  # noqa: E402
 
-TITLE = "Duet live check (The Chat Place)"
+#: Its own name each run: Duet can't answer a session whose name another has.
+TITLE = f"Duet live check {uuid.uuid4().hex[:4]} (The Chat Place)"
 #: Kept from Claude Code's own variables; every other one is dropped, so the
 #: chat isn't taken for part of the session this runs in, and nothing moves
 #: it off the subscription.
