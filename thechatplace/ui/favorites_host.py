@@ -361,13 +361,16 @@ class FavoritesHost:
         only when no key waits, so Escape reaches the dialog, not the messages
         once it has closed, where it went on to the session list (bld10)."""
         done = self._when_arrived
+        import time
+        print("DBG arrived", time.monotonic(), done, self._closing)
 
         def close():
+            print("DBG close", time.monotonic(), self._when_arrived is done)
             if done is not None and self._when_arrived is done:
                 self._when_arrived = None
                 done()
         if done is not None:
-            self._later(ORCA_HEARS_MS if gtk_a11y.IS_LINUX else 1, close)
+            print('DBG timer', self._later(ORCA_HEARS_MS if gtk_a11y.IS_LINUX else 1, close).IsRunning())
 
     def _say_favorite_place(self, text: str) -> None:
         """Where the message gone to is. The message itself is read as the
