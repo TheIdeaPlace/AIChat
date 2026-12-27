@@ -9080,10 +9080,38 @@ def test_renaming_while_a_find_is_on_keeps_your_row_until_you_leave(frame, env, 
     frame.refresh_sessions(force=False)
     settle(frame)
     assert frame._selected_session().key == key  # a read keeps it too
-    focus[0] = None  # you've left the list
-    frame.refresh_sessions(force=False)
-    settle(frame)
-    assert not any(r.startswith("Calm chat") for r in frame.session_list.GetStrings())
+    left = wx.FocusEvent(wx.wxEVT_KILL_FOCUS, frame.session_list.GetId())
+    focus[0] = None  # another window: you come back to the row you were on
+    frame.session_list.GetEventHandler().ProcessEvent(left)
+    pump(lambda: False, timeout=0.1)
+    assert frame._selected_session().key == key
+    # You've left the list: it goes then, not at the next read, which could
+    # find you back on it (0.6.9 bld10).
+    monkeypatch.setattr(frame, "refresh_sessions", lambda *a, **k: None)
+    focus[0] = frame.chat_list
+    frame.session_list.GetEventHandler().ProcessEvent(left)
+    assert pump(lambda: not any(r.startswith("Calm chat")
+                                for r in frame.session_list.GetStrings()))
+
+
+def test_a_deleted_row_is_gone_before_the_question_closes(frame, env, monkeypatch):
+    """Deleted after it, JAWS read the deleted row as the focus came back
+    (0.6.9 bld10). What's said waits, so the question isn't talked over."""
+    from thechatplace.ui import main_frame
+    add_transcript(env, "C:\\G\\Scratch", "own-1", [user_text("hi")])
+    select(frame, "Hub probe")
+    seen = []
+
+    def ask(text, title, parent, on_yes=None, **options):
+        said = len(env["feedback"])
+        on_yes()
+        seen.append((any(r.startswith("Hub probe") for r in frame.session_list.GetStrings()),
+                     len(env["feedback"]) - said))
+        return True
+    monkeypatch.setattr(main_frame, "ask_yes_no", ask)
+    frame.on_delete_permanently()
+    assert seen == [(False, 0)]
+    assert env["feedback"][-1] == "Deleted Hub probe permanently."
 
 
 def test_renaming_from_outside_the_list_puts_the_find_right_at_once(frame, env, monkeypatch):

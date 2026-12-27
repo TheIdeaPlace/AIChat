@@ -1600,12 +1600,13 @@ class AgentChats:
             return
         refocus = not self._express_command_target()
         names = agents.join_names(m.name for m in conversation.members)
-        answer = ask_yes_no(
+        self._ask_then(
             f"Delete the agent conversation {conversation.title}? Its member chats ({names}) "
             "stay, with everything said in them, and come back to the session list."
-            + self._favorites_kept_note(info), "Delete Agent Conversation", self)
-        if not answer:
-            return
+            + self._favorites_kept_note(info), "Delete Agent Conversation",
+            lambda: self._agent_delete_now(info, conversation, refocus))
+
+    def _agent_delete_now(self, info, conversation, refocus: bool):
         for member in conversation.members:
             for table in (self._agent_awaiting, self._agent_last_reply, self._agent_last_sent,
                       self._agent_sent_texts):

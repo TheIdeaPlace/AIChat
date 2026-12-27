@@ -19,11 +19,11 @@ def install(patch) -> None:
         return  # already
 
     class StandIn:
-        def __init__(self, parent, text, title, default_yes=False, warning=False):
-            self.asked = (parent, text, title, default_yes, warning)
+        def __init__(self, parent, text, title, default_yes=False, warning=False, on_yes=None):
+            self.asked = (parent, text, title, default_yes, warning, on_yes)
 
         def ShowModal(self):
-            parent, text, title, default_yes, warning = self.asked
+            parent, text, title, default_yes, warning, on_yes = self.asked
             if wx.MessageBox is wx._core.MessageBox:
                 dialog = real(*self.asked)
                 try:
@@ -32,7 +32,11 @@ def install(patch) -> None:
                     dialog.Destroy()
             style = (wx.YES_NO | (wx.YES_DEFAULT if default_yes else wx.NO_DEFAULT)
                      | (wx.ICON_WARNING if warning else wx.ICON_QUESTION))
-            return wx.ID_YES if wx.MessageBox(text, title, style, parent) == wx.YES else wx.ID_NO
+            if wx.MessageBox(text, title, style, parent) != wx.YES:
+                return wx.ID_NO
+            if on_yes is not None:
+                on_yes()
+            return wx.ID_YES
 
         def Destroy(self):
             pass

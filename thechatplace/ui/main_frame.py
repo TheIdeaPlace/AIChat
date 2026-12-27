@@ -544,6 +544,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # Each provider's command-line version for bug reports (#464), found
         # in the background; "checking" until then.
         self._cli_versions: Dict[str, str] = {}
+        self._once_answered: Optional[List[Callable[[], None]]] = None  # _ask_then
+        self._row_kept = False  # a row the view leaves out, kept as you're on it
         self._bug_report_busy = False  # gathering a report's sign-ins (#464)
         # (when, sign-ins, install) gathered while another dialog was open.
         self._bug_report_ready = None
@@ -1017,6 +1019,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self.session_list.SetMinSize(dip(self, LIST_MIN_WIDTH))
         left.Add(self.session_list, 1, wx.EXPAND | wx.ALL, 8)
         self.session_list.Bind(wx.EVT_SET_FOCUS, self._express_session_list_focused)
+        self.session_list.Bind(wx.EVT_KILL_FOCUS, self._session_list_left)
         self.session_list.Bind(wx.EVT_CONTEXT_MENU, self._on_session_menu)
         set_voiceover_menu(self.session_list, self._on_session_menu)
         outer.Add(left, 2, wx.EXPAND)
@@ -1352,9 +1355,37 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         ``window``: a dialog of ours that's open, as for ``_say``."""
         if not text:
             return
+        if self._once_answered is not None:
+            self._once_answered.append(lambda: self._feedback(text, window))
+            return
         self._status(text)
         if self.speech.enabled:
             self._speak_announcement(text, interrupt=False, window=window)
+
+    def _ask_then(self, text: str, title: str, act: Callable[[], None],
+                  warning: bool = False) -> None:
+        """A Yes or No question, and ``act`` on Yes, while the question is
+        still up: a list has lost its row before the focus comes back to it.
+        What ``act`` tells you, and any focus it moves (``_when_answered``),
+        waits until the question has closed."""
+        waiting: List[Callable[[], None]] = []
+
+        def yes():
+            self._once_answered = waiting
+            try:
+                act()
+            finally:
+                self._once_answered = None
+        ask_yes_no(text, title, self, warning=warning, on_yes=yes)
+        for call in waiting:
+            call()
+
+    def _when_answered(self, call: Callable[[], None]) -> None:
+        """``call`` now, or once the question ``_ask_then`` asked has closed."""
+        if self._once_answered is not None:
+            self._once_answered.append(call)
+        else:
+            call()
 
     def _store_write(self, method, *args, **kwargs) -> bool:
         """Call a store method that writes; report a failed write instead of
@@ -1362,7 +1393,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         updated)."""
         problem = self._store_problem(method, *args, **kwargs)
         if problem:
-            self._say(problem)
+            self._when_answered(lambda: self._say(problem))
         return not problem
 
     @staticmethod
@@ -1669,6 +1700,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             selected = self._session_row_key()
             if selected is not None and selected not in {s.key for s in shown}:
                 shown += [s for s in snap.sessions if s.key == selected]
+        self._row_kept = len(shown) > len(in_view)
         # Both lists' controls wait for an open menu to close by themselves,
         # and a command acts on the chat you were on as the menu opened
         # (command_key, #826, #876).
@@ -2063,15 +2095,16 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._feedback(f"{info.title} is working outside The Chat Place. Let it "
                            "finish first.")
             return
-        answer = ask_yes_no(
+        self._ask_then(
             f"Delete \"{info.title}\" permanently? "
             + (f"All {len(info.topics)} of its topics (Claude Code's transcripts) are "
                if len(info.topics) > 1 else "Its conversation (Claude Code's transcript) is ")
             + "deleted from this computer and can't be brought back."
             + self._favorites_kept_note(info),
-            "Delete Session Permanently", self, warning=True)
-        if not answer:
-            return
+            "Delete Session Permanently", lambda: self._delete_own(info), warning=True)
+
+    def _delete_own(self, info: SessionInfo):
+        """``on_delete_permanently``, once you've said Yes."""
         from ..providers.claude import each_topic, kept_identity
         parts = each_topic(info)
         paths = [platform_paths.transcript_path(part.cwd, part.cli_session_id)
@@ -2124,9 +2157,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._aside_histories.pop((info.provider, info.cli_session_id), None)
         self._leave_list(info, refocus=was_loaded, deleted=True)
         if failed is not None:
-            wx.MessageBox(f"{info.title} is gone from The Chat Place, but its files "
-                          f"couldn't all be deleted ({path}): {failed}", APP_NAME,
-                          wx.OK | wx.ICON_WARNING, self)
+            problem = (f"{info.title} is gone from The Chat Place, but its files "
+                       f"couldn't all be deleted ({path}): {failed}")
+            self._when_answered(lambda: wx.MessageBox(problem, APP_NAME,
+                                                      wx.OK | wx.ICON_WARNING, self))
             self._feedback(f"Removed {info.title} from The Chat Place; its files are "
                            "still on this computer.")
         else:
@@ -2136,11 +2170,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         """Delete a kept chat (#438): Claude Code already removed its
         transcript, so this deletes The Chat Place's copy and, for one of its
         own, its record. Never a transcript: there isn't one."""
-        if not ask_yes_no(f"Delete {info.title}? Claude Code has already removed its original; "
-                          "this deletes The Chat Place's kept copy, and it leaves the list. It "
-                          "can't be brought back." + self._favorites_kept_note(info),
-                          "Delete Session Permanently", self, warning=True):
-            return
+        self._ask_then(f"Delete {info.title}? Claude Code has already removed its original; "
+                       "this deletes The Chat Place's kept copy, and it leaves the list. It "
+                       "can't be brought back." + self._favorites_kept_note(info),
+                       "Delete Session Permanently", lambda: self._delete_kept_now(info),
+                       warning=True)
+
+    def _delete_kept_now(self, info: SessionInfo):
         try:
             from ..history_keeper import keeper
             from ..providers.claude import each_topic, kept_identity
@@ -2166,10 +2202,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
     def _delete_imported(self, info: SessionInfo):
         """Remove The Chat Place's copy of a restored chat (#436). Nothing
         else is touched; restoring the backup again brings it back."""
-        if not ask_yes_no(f"Delete {info.title}, restored from a backup? Only The Chat Place's "
-                          "copy is deleted. Restoring the backup again brings it back."
-                          + self._favorites_kept_note(info), "Delete Session Permanently", self):
-            return
+        self._ask_then(f"Delete {info.title}, restored from a backup? Only The Chat Place's "
+                       "copy is deleted. Restoring the backup again brings it back."
+                       + self._favorites_kept_note(info), "Delete Session Permanently",
+                       lambda: self._delete_imported_now(info))
+
+    def _delete_imported_now(self, info: SessionInfo):
         try:
             removed = self._imported.remove(info)
         except (OSError, ValueError) as exc:
@@ -2221,7 +2259,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._express_fill(frozen=True)
         if refocus:
             # Its messages and reply box are gone: don't leave focus on them.
-            self.session_rows.focus()  # after the row went, so the neighbour's read, once
+            # After the row went, so the neighbour's read, once.
+            self._when_answered(self.session_rows.focus)
         self.refresh_sessions()
 
     # ----------------------------------------------------------- session view
@@ -9855,11 +9894,29 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if keep_order is None:
             keep_order = wx.Window.FindFocus() is self.session_list
         shown = self._in_current_view(list(self._snapshot.sessions))
-        if keep and keep not in {s.key for s in shown}:
+        self._row_kept = bool(keep) and keep not in {s.key for s in shown}
+        if self._row_kept:
             shown += [s for s in self._snapshot.sessions if s.key == keep]
         self._update_session_list(shown,
                                   keep_order=keep_order,
                                   rewrite=rewrite)
+
+    def _session_list_left(self, event):
+        """A chat the view leaves out now, kept because you were on it, goes
+        as you leave the list for another control. Left to the next read, it
+        was still there if you came back first (0.6.9 bld10). A dialog or
+        another window isn't leaving: you come back to the row you were on."""
+        event.Skip()
+        if self._row_kept:
+            wx.CallAfter(self._let_go_of_row)
+
+    def _let_go_of_row(self):
+        if self._gone() or not self._row_kept:
+            return
+        focus = wx.Window.FindFocus()
+        if (focus is not None and focus is not self.session_list
+                and wx.GetTopLevelParent(focus) is self):
+            self._refresh_list_in_place()
 
     def on_sort(self, order: str):
         """View, Sort Sessions: put the list in ``order`` now, keeping you on

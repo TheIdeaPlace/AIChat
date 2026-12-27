@@ -2,6 +2,7 @@
 says, the list of favorite messages and what it does, and chats that are
 archived, hidden, deleted or gone. What's kept is ``test_favorites.py``'s."""
 import dataclasses
+import sys
 
 import pytest
 
@@ -376,6 +377,50 @@ def test_escape_while_the_chat_loads_leaves_you_in_it_as_it_loads(frame, env, mo
     assert pump(lambda: frame._chat_loaded)
     assert frame.chat_list.GetSelection() == 1
     assert env["feedback"][-1] == "Message 2 of 3."
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="real keys, as Windows queues them")
+def test_escape_pressed_while_the_window_is_busy_closes_the_dialog_only(frame, env, monkeypatch):
+    """A very long chat takes seconds to go in. Escape pressed then came to
+    the messages, once the dialog had closed, and went on to the session list,
+    so the favorite was never read (0.6.9 bld10, JAWS, 9 of 9)."""
+    from test_ui_shift_enter import shown
+    load(frame, env)
+    mark(frame, monkeypatch, 1)
+    let_go(monkeypatch)
+    frame.unload_session()
+    shown(frame)
+    frame.focus_sessions()
+    real, late = frame._chat_has_arrived, []
+
+    def arrived():
+        if frame._when_arrived is not None:
+            wx.UIActionSimulator().Char(wx.WXK_ESCAPE)  # waits: nothing takes it until this is over
+        real()
+    monkeypatch.setattr(frame, "_chat_has_arrived", arrived)
+    from thechatplace.ui import favorites_dialog as module
+
+    def give_up():
+        for window in wx.GetTopLevelWindows():
+            if isinstance(window, module.FavoriteMessagesDialog) and window.IsModal():
+                late.append(True)
+                window.EndModal(wx.ID_CANCEL)
+    made = module.FavoriteMessagesDialog.ShowModal
+
+    def show(self):
+        wx.CallLater(400, self.go)
+        return made(self)
+    monkeypatch.setattr(module.FavoriteMessagesDialog, "ShowModal", show)
+    guard = wx.CallLater(10000, give_up)
+    try:
+        frame.on_favorite_messages()
+    finally:
+        guard.Stop()
+    assert not late, "nothing closed it"
+    assert pump(lambda: wx.Window.FindFocus() is frame.chat_list)
+    pump(lambda: False, timeout=0.5)
+    assert wx.Window.FindFocus() is frame.chat_list
+    assert frame.chat_list.GetSelection() == 1
 
 
 def test_enter_goes_to_it_in_the_open_chat_though_others_came_before(frame, env, monkeypatch):

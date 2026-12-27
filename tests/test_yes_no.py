@@ -112,6 +112,17 @@ def test_its_buttons_answer_it(ask, button, answer):
     assert ask(press) is answer
 
 
+@pytest.mark.parametrize("answer", [True, False])
+def test_what_yes_does_is_done_while_it_is_up(ask, answer):
+    up, done = [], []
+
+    def press(dialog):
+        up.append(dialog)
+        dialog._answer(wx.ID_YES if answer else wx.ID_NO)
+    assert ask(press, on_yes=lambda: done.append(up[0].IsModal())) is answer
+    assert done == ([True] if answer else [])
+
+
 @pytest.mark.parametrize("default_yes", [False, True])
 def test_it_opens_on_its_default_button(ask, default_yes):
     seen = {}

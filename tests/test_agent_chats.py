@@ -135,6 +135,10 @@ class Window(AgentChats):
     def _codex_work(self, action, done):
         self.work.append((action, done))
 
+    def _ask_then(self, text, title, act, warning=False):
+        from thechatplace.ui.dialogs import ask_yes_no
+        ask_yes_no(text, title, self, warning=warning, on_yes=act)
+
     def _feedback(self, text):
         self.feedback.append(text)
 

@@ -1351,7 +1351,7 @@ from any AI, including read-only ones from desktop apps and terminals.
 A favorite message's line starts with "Favorite", so F goes to the next one in the list. A
 favorite chat's line says "favorite" after its title. The line you're on isn't read again when you
 mark it; you hear it there when you come back to it. Favorite chats stay where they are in the
-list. To see only them, check only Favorites under Favorites in Filter Sessions (Ctrl+Shift+V).
+list. To see only them, clear Not favorites under Favorites in Filter Sessions (Ctrl+Shift+V).
 
 **Ctrl+B** (Tools, Favorite Messages: Alt+T, F) lists your favorite messages from every
 chat, the one you marked last first. Each line gives how the message starts, its chat, who wrote
@@ -2647,6 +2647,7 @@ Codex and Copilot chats don't have them yet.
   Options and what you allowed with Allow for This Chat stay as they were.
 - Changed your mind? Press Escape in the empty reply box, and you hear "Topic 2 wasn't started." If
   you've written something, it's kept, still for that topic, for when you come back to the chat.
+  It isn't kept once you close The Chat Place.
 - It isn't available while Claude is working in the chat, before the current topic has a message,
   or while the chat is in an agent conversation. A chat that's only staying online for Remote
   Control goes offline when you send to another topic.

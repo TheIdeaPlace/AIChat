@@ -22,7 +22,8 @@ from ..list_model import Landing
 from ..sessions import IDLE, KEPT, OWN, WORKING, SessionInfo
 from ..topics import Aim, Topic, spoken_name
 from ..transcript import TAIL_KINDS, TOPIC, ChatMessage
-from .dialogs import ask_yes_no, single_choice_dialog
+from ..ui_text import end_sentence
+from .dialogs import single_choice_dialog
 
 
 class TopicChats:
@@ -503,10 +504,14 @@ class TopicChats:
                 "this computer, with Claude Code's transcript, and can't be brought back.")
         kept = kept_note(sum(
             1 for favorite in self.favorites.in_chat(info) if favorite.session_id == native))
-        if not ask_yes_no(f"Delete {said} from {info.title}? {what}{kept}"
-                          f"{self._after_deleting(own, topic, every)}", "Delete Topic", self,
-                          warning=True):
-            return
+        self._ask_then(f"Delete {said} from {info.title}? {what}{kept}"
+                       f"{self._after_deleting(own, topic, every)}", "Delete Topic",
+                       lambda: self._delete_topic_asked(info, own, topic, every), warning=True)
+
+    def _delete_topic_asked(self, info: SessionInfo, own, topic: Topic,
+                            every: Tuple[Topic, ...]) -> None:
+        """``on_delete_topic``, once you've said Yes."""
+        native = topic.native_id
         if self._open is None or self._open.key != info.key:
             return  # another chat opened while it was asked
         now = self._topics_own(self._open)
@@ -530,8 +535,9 @@ class TopicChats:
         if platform_paths.transcript_path(next_one.cwd or own.cwd, next_one.native_id) is None:
             return (f" Claude Code no longer has {name}, the last one left, so you can then read "
                     "this chat, and write in it once you start a new topic.")
-        return (f" What you've written then goes to {name}." if self.reply_text.GetValue().strip()
-                else f" Your next message in this chat then goes to {name}.")
+        return end_sentence(
+            f" What you've written then goes to {name}" if self.reply_text.GetValue().strip()
+            else f" Your next message in this chat then goes to {name}")
 
     def _delete_topic(self, info: SessionInfo, topic: Topic, after: Optional[Topic],
                       every: Tuple[Topic, ...]) -> None:
@@ -576,9 +582,10 @@ class TopicChats:
         self._update_status_context()
         self.refresh_sessions()
         if failed:
-            wx.MessageBox(f"Topic {topic.number} is gone from {info.title}, but its files couldn't "
-                          f"all be deleted: {failed}", "Delete Topic", wx.OK | wx.ICON_WARNING,
-                          self)
+            problem = (f"Topic {topic.number} is gone from {info.title}, but its files couldn't "
+                       f"all be deleted: {failed}")
+            self._when_answered(lambda: wx.MessageBox(problem, "Delete Topic",
+                                                      wx.OK | wx.ICON_WARNING, self))
         self._feedback(f"Deleted topic {topic.number}.")
 
     def _delete_topic_files(self, info: SessionInfo, topic: Topic) -> str:

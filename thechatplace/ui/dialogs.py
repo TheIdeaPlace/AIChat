@@ -9,7 +9,7 @@ import threading
 import time
 from types import SimpleNamespace
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 import wx
 from theideaplace_appkit import difftext
@@ -220,11 +220,12 @@ class YesNoDialog(wx.Dialog):
     and N answer without Alt, and Ctrl+C copies the question."""
 
     def __init__(self, parent, text: str, title: str, default_yes: bool = False,
-                 warning: bool = False):
+                 warning: bool = False, on_yes: Optional[Callable[[], None]] = None):
         super().__init__(parent, title=title, size=dialog_size(parent, 480, 160),
                          style=wx.DEFAULT_DIALOG_STYLE)
         self._copied = f"{title}\n\n{text}"
         self._warning = warning
+        self._on_yes = on_yes
         margin = dip_width(self, 12)
         self.question = WrappingText(self, text)
         # The default is made first, so it's the first control: on Windows,
@@ -249,8 +250,8 @@ class YesNoDialog(wx.Dialog):
         mac_a11y.set_help(self.default, text)
         gtk_a11y.set_description(self.default, text)
         for button in made.values():
-            button.Bind(wx.EVT_BUTTON, lambda e, code=button.GetId(): _end_modal(self, code))
-        self.Bind(wx.EVT_CLOSE, lambda e: _end_modal(self, wx.ID_NO))
+            button.Bind(wx.EVT_BUTTON, lambda e, code=button.GetId(): self._answer(code))
+        self.Bind(wx.EVT_CLOSE, lambda e: self._answer(wx.ID_NO))
         self.Bind(wx.EVT_CHAR_HOOK, self._on_key)
         over = wx.GetTopLevelParent(parent) if parent is not None else None
         if over is not None and over.IsShownOnScreen() and not over.IsIconized():
@@ -271,10 +272,18 @@ class YesNoDialog(wx.Dialog):
         if self._warning:
             platform_paths.warning_sound()
 
+    def _answer(self, code: int):
+        act, self._on_yes = self._on_yes, None
+        try:
+            if code == wx.ID_YES and act is not None:
+                act()
+        finally:
+            _end_modal(self, code)
+
     def _on_key(self, event):
         key, mods = event.GetKeyCode(), event.GetModifiers()
         if mods == wx.MOD_NONE and key in (ord("Y"), ord("N")):
-            _end_modal(self, wx.ID_YES if key == ord("Y") else wx.ID_NO)
+            self._answer(wx.ID_YES if key == ord("Y") else wx.ID_NO)
         elif mods == wx.MOD_CMD and key == ord("C"):
             clipboard.copy_text(self._copied)
         else:
@@ -282,12 +291,14 @@ class YesNoDialog(wx.Dialog):
 
 
 def ask_yes_no(text: str, title: str, parent, default_yes: bool = False,
-               warning: bool = False) -> bool:
+               warning: bool = False, on_yes: Optional[Callable[[], None]] = None) -> bool:
     """Ask a Yes or No question; True for Yes. Escape and closing it are No.
     ``default_yes``: Enter says Yes, rather than No. ``warning``: what Yes
     does can't be undone, or is worth a second thought; Windows plays its
-    warning sound, as for its own box."""
-    dialog = YesNoDialog(parent, text, title, default_yes, warning)
+    warning sound, as for its own box. ``on_yes``: what Yes does, done before
+    the question closes, so the focus comes back to a list as it is now: a
+    row deleted after that was read first (0.6.9 bld10, JAWS)."""
+    dialog = YesNoDialog(parent, text, title, default_yes, warning, on_yes)
     try:
         return dialog.ShowModal() == wx.ID_YES
     finally:

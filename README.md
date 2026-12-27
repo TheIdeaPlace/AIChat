@@ -466,8 +466,8 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   added to favorites." or "Fix the build added to favorites." A favorite message's row starts with
   "Favorite", and a favorite session's says "favorite" after its title; the row you're on isn't
   read again when you mark it. Any session that can be opened can have favorites, read-only ones
-  included, from every provider. Favorite sessions don't move in the list: Favorites in Filter
-  Sessions shows only them.
+  included, from every provider. Favorite sessions don't move in the list: to see
+  only them, clear Not favorites under Favorites in Filter Sessions.
   **Favorite Messages** (Ctrl+B, Tools) lists the favorite messages of every session, the one
   marked last first, each read as how it starts, its session, who wrote it and when, with the whole
   message in a box below. Enter (or Go to Message) opens its session on that message, without

@@ -355,14 +355,19 @@ class FavoritesHost:
             self._chat_has_arrived()  # it was open already, or can't be
 
     def _chat_has_arrived(self) -> None:
-        """The chat being opened has its messages in the list."""
-        done, self._when_arrived = self._when_arrived, None
+        """The chat being opened has its messages in the list. After what
+        follows the rows: where you are in it. And after any key pressed as
+        they went in, which can be seconds in a very long chat: a timer comes
+        only when no key waits, so Escape reaches the dialog, not the messages
+        once it has closed, where it went on to the session list (bld10)."""
+        done = self._when_arrived
+
+        def close():
+            if done is not None and self._when_arrived is done:
+                self._when_arrived = None
+                done()
         if done is not None:
-            # After what follows the rows: where you are in it.
-            if gtk_a11y.IS_LINUX:
-                self._later(ORCA_HEARS_MS, done)
-            else:
-                wx.CallAfter(done)
+            self._later(ORCA_HEARS_MS if gtk_a11y.IS_LINUX else 1, close)
 
     def _say_favorite_place(self, text: str) -> None:
         """Where the message gone to is. The message itself is read as the
