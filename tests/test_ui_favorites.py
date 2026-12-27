@@ -352,6 +352,10 @@ def test_the_chat_is_there_before_the_dialog_closes(frame, env, monkeypatch):
     frame.on_open_session()
     assert pump(lambda: frame._open.title == "Hub probe" and frame._chat_loaded)
     seen = []
+    if sys.platform == "win32":
+        # No timer fires in ``pump`` there, with no event loop running. The
+        # test below closes a real dialog with the real one.
+        monkeypatch.setattr(frame, "_later", lambda ms, call, *args: wx.CallAfter(call, *args))
 
     def act(dialog):
         said = len(env["feedback"])
@@ -380,10 +384,13 @@ def test_escape_while_the_chat_loads_leaves_you_in_it_as_it_loads(frame, env, mo
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="real keys, as Windows queues them")
-def test_escape_pressed_while_the_window_is_busy_closes_the_dialog_only(frame, env, monkeypatch):
+@pytest.mark.parametrize("escape", [True, False])
+def test_escape_pressed_while_the_window_is_busy_closes_the_dialog_only(frame, env, monkeypatch,
+                                                                        escape):
     """A very long chat takes seconds to go in. Escape pressed then came to
     the messages, once the dialog had closed, and went on to the session list,
-    so the favorite was never read (0.6.9 bld10, JAWS, 9 of 9)."""
+    so the favorite was never read (0.6.9 bld10, JAWS, 9 of 9). With no
+    key, the dialog closes by itself."""
     from test_ui_shift_enter import shown
     load(frame, env)
     mark(frame, monkeypatch, 1)
@@ -394,7 +401,7 @@ def test_escape_pressed_while_the_window_is_busy_closes_the_dialog_only(frame, e
     real, late = frame._chat_has_arrived, []
 
     def arrived():
-        if frame._when_arrived is not None:
+        if frame._when_arrived is not None and escape:
             wx.UIActionSimulator().Char(wx.WXK_ESCAPE)  # waits: nothing takes it until this is over
         real()
     monkeypatch.setattr(frame, "_chat_has_arrived", arrived)
