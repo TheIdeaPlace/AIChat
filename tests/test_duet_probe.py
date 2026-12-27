@@ -14,7 +14,7 @@ TARGET = "session_01TestTestTestTest"
 
 FAKE = r'''
 import json, re, sys
-MODE, again = sys.argv[1], False
+MODE, again, sent_count = sys.argv[1], False, 0
 def out(**k): sys.stdout.write(json.dumps(k) + "\n"); sys.stdout.flush()
 for raw in iter(sys.stdin.readline, ""):
     m = json.loads(raw)
@@ -50,9 +50,12 @@ for raw in iter(sys.stdin.readline, ""):
             out(type="user", message={"role": "user", "content": []}, tool_use_result={
                 "success": False, "message": "No agent named 'x' is reachable."})
         out(type="result", result="SENT")
-        if MODE != "silent":
+        sent_count += 1
+        if MODE != "silent" and (MODE != "once" or sent_count == 1):
             out(type="user", message={"role": "user", "content": "x"}, origin={"kind": "peer",
                 "name": "Duet", "from": "bridge:x", "body": re.search(r"heron-\w+", text).group()})
+            out(type="result", result="RECEIVED")  # the turn the answer started
+        again = False
 '''
 
 
@@ -61,9 +64,9 @@ def probe(tmp_path):
     fake, log, said = tmp_path / "fake.py", tmp_path / "log", []
     fake.write_text(FAKE, encoding="utf-8")
 
-    def go(mode, wait=5.0, check=False):
+    def go(mode, wait=5.0, check=False, again=0):
         code = duet_probe.run([sys.executable, str(fake), mode, str(log)], TARGET, wait, check,
-                              say=lambda text, **_: said.append(text))
+                              say=lambda text, **_: said.append(text), again=again)
         sent = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
         return code, said, [m["type"] for m in sent]
     return go
@@ -74,6 +77,17 @@ def test_an_answer_with_the_word_passes(probe):
     assert code == 0 and said[-1].endswith("RESULT: Duet's answer came back")
     assert sent == ["control_request", "control_request", "user", "control_response",
                     "control_response"]
+
+
+@pytest.mark.parametrize("mode,code,first,second", [
+    ("answers", 0, "Duet's answer came back", "Duet's answer came back"),
+    ("once", 1, "Duet's answer came back", "no answer from Duet in time"),
+    ("silent", 1, "no answer from Duet in time", "no answer from Duet in time")])
+def test_a_second_message_later_has_its_own_outcome(probe, mode, code, first, second):
+    got, said, sent = probe(mode, wait=0.3, again=0.8)
+    assert got == code
+    assert said[-1].endswith(f"RESULT: message 1: {first}; message 2: {second}")
+    assert sent.count("user") == 2
 
 
 def test_the_check_sends_nothing(probe):

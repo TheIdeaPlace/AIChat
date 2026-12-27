@@ -47,10 +47,19 @@ Both are reproduced without an account: the real 2.1.358, a made-up model on loc
 then stops only at "Cloud sessions need a claude.ai sign-in". Try a change that way first.
 
 `tools/duet_probe.py` tries the whole round trip with a real Claude Code. It needs only Python, and
-`--check` stops before anything is sent. **Still to run since those fixes:** whether the words arrive
-unchanged, and whether Duet's answer comes back.
+`--check` stops before anything is sent.
+
+**Sending works** (2026-12-27, 11:56 UTC, 2.1.354): the message reached Duet's main chat within
+seconds. **The answer didn't come back in the 8 minutes.** Duet addresses a session by its name as
+well as its id, and earlier test chats had the same name, so it needed a card, which wasn't
+answered in time. So a Duet chat here needs a name that no other session has.
 
 ## Still to settle
 
 Duet's main chat doesn't keep one session id: it changed between Dec 25 and 26. So a Duet chat
 here can't save an address once and for all; it would have to look Duet up each time.
+
+Whether Duet can answer by itself. Its own rules let it message another session without a card only
+for about ten minutes after its person last wrote to it, and words typed here don't count as that.
+`--again 780` sends a second message 13 minutes after the first to find out. If only the first is
+answered, this way can send but not hold a conversation, and answers need another way back.

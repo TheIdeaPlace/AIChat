@@ -2,6 +2,7 @@
 
     python tools/duet_probe.py --to SESSION_ID --check    # sends nothing
     python tools/duet_probe.py --to SESSION_ID            # sends ONE message
+    python tools/duet_probe.py --to SESSION_ID --again 780   # and one 13 minutes later
 
 Standard library only: any Python 3.10 or later runs it, with nothing to
 install. It starts one `claude -p` chat on Haiku, on the subscription as the
@@ -80,17 +81,29 @@ def account_problem(body: dict) -> str:
     return "" if account.get("subscriptionType") else "no Claude subscription is signed in"
 
 
-def run(executable: list, target: str, wait: float, check: bool = False, say=print) -> int:
+def run(executable: list, target: str, wait: float, check: bool = False, say=print,
+        again: float = 0) -> int:
+    """``again``: this many seconds after the first message, send a second
+    one. Duet may answer by itself only for a while after its person last
+    wrote to it, so an answer to the first alone proves too little."""
     started = time.monotonic()
 
     def note(text):
         say(f"{time.monotonic() - started:6.1f}s  {text}", flush=True)
 
-    word = f"heron-{uuid.uuid4().hex[:6]}"
+    word = ""
     relay = duet.Relay(target)
-    prompt = relay.queue(
-        "This is a test from The Chat Place that Kelly asked for. Please answer this session "
-        f"once, with one short message that has the word {word} in it. Nothing else is needed.")
+    outcomes: list = []
+    messages = 2 if again else 1
+
+    def next_prompt() -> str:
+        nonlocal word
+        word = f"heron-{uuid.uuid4().hex[:6]}"
+        return relay.queue(
+            f"This is test message {len(outcomes) + 1} of {messages} from The Chat Place that Kelly "
+            "asked for. Please answer this session once, with one short message that has the "
+            f"word {word} in it. If you can't send it without asking Kelly, don't put up a card: "
+            "say why in your own chat. Nothing else is needed.")
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         process = subprocess.Popen(
             command(executable), cwd=folder, env=environment(), stdin=subprocess.PIPE,
@@ -113,7 +126,28 @@ def run(executable: list, target: str, wait: float, check: bool = False, say=pri
             note(f"RESULT: {text}")
             return code
         deadline = time.monotonic() + 120
-        turn_done = False
+        turn_done = paused = False
+        first_sent = 0.0
+
+        def send():
+            nonlocal deadline, turn_done, paused
+            turn_done, paused, deadline = False, False, time.monotonic() + 120
+            write(type="user", message={"role": "user", "content": next_prompt()},
+                  parent_tool_use_id=None)
+
+        def over(text, code):
+            """This message's outcome: the result, or None with a second to
+            come. Until it goes, what the first set off is only noted."""
+            nonlocal deadline, paused
+            outcomes.append((text, code))
+            if len(outcomes) == messages:
+                return result("; ".join(f"message {n}: {said}" if messages > 1 else said
+                                        for n, (said, _) in enumerate(outcomes, 1)),
+                              max(c for _, c in outcomes))
+            note(f"message 1: {text}")
+            paused, deadline = True, max(time.monotonic(), first_sent + again)
+            note(f"the second message goes in {deadline - time.monotonic():.0f} seconds")
+            return None
         try:
             write(type="control_request", request_id="init",
                   request={"subtype": "initialize", "hooks": None})
@@ -121,8 +155,15 @@ def run(executable: list, target: str, wait: float, check: bool = False, say=pri
                 try:
                     name, line = lines.get(timeout=max(0.0, deadline - time.monotonic()))
                 except queue.Empty:
-                    return result("no answer from Duet in time" if turn_done
-                                  else "Claude Code stopped answering", 1)
+                    if paused:
+                        send()
+                        continue
+                    if not turn_done:
+                        return result("Claude Code stopped answering", 1)
+                    code = over("no answer from Duet in time", 1)
+                    if code is None:
+                        continue
+                    return code
                 if line is None:
                     if name == "err":
                         continue
@@ -154,8 +195,8 @@ def run(executable: list, target: str, wait: float, check: bool = False, say=pri
                             return result("nothing sent: Remote Control is off: "
                                           f"{answer.get('error')}", 1)
                         note("Remote Control is on")
-                        write(type="user", message={"role": "user", "content": prompt},
-                              parent_tool_use_id=None)
+                        first_sent = time.monotonic()
+                        send()
                 elif kind == "control_request":
                     request = event.get("request") or {}
                     tool = str(request.get("tool_name") or request.get("subtype"))
@@ -172,20 +213,23 @@ def run(executable: list, target: str, wait: float, check: bool = False, say=pri
                 elif isinstance(origin, dict) and origin.get("kind") == "peer" and kind == "user":
                     text = str(origin.get("body") or "")
                     note(f"message from {origin.get('name')!r} at {origin.get('from')}: {text}")
-                    if word in text:
-                        return result("Duet's answer came back", 0)
+                    if word in text and not paused:
+                        code = over("Duet's answer came back", 0)
+                        if code is not None:
+                            return code
                 elif kind in ("user", "assistant"):
                     outcome = event.get("tool_use_result")
-                    if isinstance(outcome, dict) and outcome.get("success") is False:
+                    if (not paused and isinstance(outcome, dict)
+                            and outcome.get("success") is False):
                         return result("not sent: " + str(outcome.get("message"))[:300], 1)
                     content = (event.get("message") or {}).get("content")
                     for block in content if isinstance(content, list) else []:
                         shown = block.get("text") or block.get("content") or block.get("input")
                         if shown:
                             note(f"{kind} {block.get('type')}: {json.dumps(shown)[:700]}")
-                elif kind == "result" and not turn_done:
+                elif kind == "result" and not turn_done and not paused:
                     note(f"turn over: {str(event.get('result'))[:300]}")
-                    if not relay.sent:
+                    if relay.sent == len(outcomes):
                         return result("Claude Code never asked before sending; "
                                       "see above for whether it sent", 1)
                     turn_done = True
@@ -204,6 +248,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--to", required=True, help="the Duet chat's session id")
     parser.add_argument("--wait", type=float, default=600, help="seconds to wait for the answer")
+    parser.add_argument("--again", type=float, default=0,
+                        help="send a second message this many seconds after the first")
     parser.add_argument("--check", action="store_true", help="send nothing; check it could run")
     args = parser.parse_args()
     if not duet.is_session_id(args.to):
@@ -213,7 +259,7 @@ def main() -> int:
         print("RESULT: nothing sent: no native claude program found")
         return 1
     print(f"Using {executable}")
-    return run([executable], args.to, args.wait, args.check)
+    return run([executable], args.to, args.wait, args.check, again=args.again)
 
 
 if __name__ == "__main__":
