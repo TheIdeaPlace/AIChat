@@ -39,10 +39,15 @@ The address goes back exactly as Claude Code asked with it. By then it has turne
 into its own form (`bridge:cse_...`), and answering with the bare id gets "No agent named ... is
 reachable", so nothing is sent. That is what the first real run of `tools/duet_probe.py` found, on
 2026-12-27 with 2.1.354. The same run showed that Claude Code does ask before `SendMessage` and
-takes a changed input.
+takes a changed input. The second run, the same night, found that it then asks **again**, showing
+the changed message, so `Relay` lets that one repeat through if nothing in it differs.
+
+Both are reproduced without an account: the real 2.1.358, a made-up model on localhost
+(`ANTHROPIC_BASE_URL`) that calls `SendMessage` with a `bridge:session_...` address. It asks twice,
+then stops only at "Cloud sessions need a claude.ai sign-in". Try a change that way first.
 
 `tools/duet_probe.py` tries the whole round trip with a real Claude Code. It needs only Python, and
-`--check` stops before anything is sent. **Still to run since that fix:** whether the words arrive
+`--check` stops before anything is sent. **Still to run since those fixes:** whether the words arrive
 unchanged, and whether Duet's answer comes back.
 
 ## Still to settle

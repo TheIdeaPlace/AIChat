@@ -65,6 +65,26 @@ def test_one_message_is_one_call():
     assert relay.sent == 1
 
 
+def test_the_repeat_with_your_words_in_it_is_let_through_once():
+    # Claude Code asks again when the answer changed the input (2.1.354).
+    relay = duet.Relay(TARGET)
+    relay.queue("Hello")
+    changed = relay.answer(duet.SEND_TOOL, ASKED)["updatedInput"]
+    assert relay.answer(duet.SEND_TOOL, changed) == {"behavior": "allow", "updatedInput": changed}
+    assert relay.answer(duet.SEND_TOOL, changed)["behavior"] == "deny"
+    assert relay.sent == 1
+
+
+@pytest.mark.parametrize("change", [{"message": "Something else"},
+                                    {"to": "bridge:session_01SomeoneElseElse"}])
+def test_a_repeat_with_anything_changed_is_refused(change):
+    relay = duet.Relay(TARGET)
+    relay.queue("Hello")
+    changed = relay.answer(duet.SEND_TOOL, ASKED)["updatedInput"]
+    assert relay.answer(duet.SEND_TOOL, {**changed, **change})["behavior"] == "deny"
+    assert relay.answer(duet.SEND_TOOL, changed)["behavior"] == "deny"
+
+
 def test_any_other_tool_is_refused_and_leaves_the_message_waiting():
     relay = duet.Relay(TARGET)
     relay.queue("Hello")

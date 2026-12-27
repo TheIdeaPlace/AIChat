@@ -94,6 +94,9 @@ class Relay:
         self.target = address(target)
         self._lock = threading.Lock()
         self._words: Optional[str] = None
+        #: What was just let through. Claude Code asks once more with it,
+        #: because it isn't what Claude asked for.
+        self._changed: Optional[dict] = None
         #: How many messages Claude Code was let send.
         self.sent = 0
 
@@ -120,15 +123,23 @@ class Relay:
         ``to`` goes back exactly as Claude Code asked with it: by then it has
         turned the id into its own address (``bridge:...``), and the bare id
         put back in its place is taken for a name nobody has (tried
-        2026-12-27, 2.1.354). Any other session than Duet's is refused."""
-        to = (tool_input or {}).get("to")
-        if tool_name == SEND_TOOL and _same_session(to, self.target):
-            with self._lock:
-                words, self._words = self._words, None
-                if words is not None:
-                    self.sent += 1
-            if words is not None:
-                return {"behavior": "allow", "updatedInput": {
-                    "to": to, "summary": "Message from The Chat Place",
-                    "message": message_text(words)}}
-        return {"behavior": "deny", "message": REFUSED}
+        2026-12-27, 2.1.354). Any other session than Duet's is refused.
+
+        Claude Code then asks again, showing the changed message; that one
+        repeat is allowed, as it is and only if nothing in it differs."""
+        asked = tool_input or {}
+        to = asked.get("to")
+        with self._lock:
+            changed, self._changed = self._changed, None
+            if tool_name != SEND_TOOL or not _same_session(to, self.target):
+                return {"behavior": "deny", "message": REFUSED}
+            if changed is not None and all(asked.get(key) == value
+                                           for key, value in changed.items()):
+                return {"behavior": "allow", "updatedInput": asked}
+            words, self._words = self._words, None
+            if words is None:
+                return {"behavior": "deny", "message": REFUSED}
+            self.sent += 1
+            self._changed = {"to": to, "summary": "Message from The Chat Place",
+                             "message": message_text(words)}
+            return {"behavior": "allow", "updatedInput": dict(self._changed)}

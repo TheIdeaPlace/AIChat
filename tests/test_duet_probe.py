@@ -14,7 +14,7 @@ TARGET = "session_01TestTestTestTest"
 
 FAKE = r'''
 import json, re, sys
-MODE = sys.argv[1]
+MODE, again = sys.argv[1], False
 def out(**k): sys.stdout.write(json.dumps(k) + "\n"); sys.stdout.flush()
 for raw in iter(sys.stdin.readline, ""):
     m = json.loads(raw)
@@ -37,7 +37,13 @@ for raw in iter(sys.stdin.readline, ""):
                 "to": "bridge:session_01TestTestTestTest",
                 "message": "The Chat Place fills this in."}})
     elif m["type"] == "control_response":
-        sent = m["response"]["response"]["updatedInput"]
+        sent = m["response"]["response"].get("updatedInput")
+        if sent and "heron" in sent["message"] and not again:
+            again = True  # a changed input is asked about once more
+            out(type="control_request", request_id="r2", request={"subtype": "can_use_tool",
+                "tool_name": "SendMessage", "input": sent})
+            continue
+        sent = sent or {"to": "", "message": "heron-refused"}
         text = sent["message"]
         if MODE == "refused" or not sent["to"].startswith("bridge:"):
             # As 2.1.354 says it, before the turn ends as any other does.
@@ -66,7 +72,8 @@ def probe(tmp_path):
 def test_an_answer_with_the_word_passes(probe):
     code, said, sent = probe("answers")
     assert code == 0 and said[-1].endswith("RESULT: Duet's answer came back")
-    assert sent == ["control_request", "control_request", "user", "control_response"]
+    assert sent == ["control_request", "control_request", "user", "control_response",
+                    "control_response"]
 
 
 def test_the_check_sends_nothing(probe):
