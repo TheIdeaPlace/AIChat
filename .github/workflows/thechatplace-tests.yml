@@ -52,7 +52,7 @@ jobs:
         run: python -m pip install -r requirements-dev.txt
       - name: Test
         if: runner.os != 'Linux'
-        run: for i in 1 2 3 4 5; do python -m pytest -q -rP -k the_chat_is_there_before tests/test_ui_favorites.py | grep -E 'DBG|passed|failed|pump:'; done; python -m pytest -q tests/test_ui_favorites.py tests/test_ui_topics.py | tail -5
+        run: python -m pytest -q -rP tests/test_tmp_timer.py | grep -E "DBG|passed|failed|Error|pump:"; python -m pytest -q -rP -k the_chat_is_there_before tests/test_ui_favorites.py | grep -E "DBG|passed|failed|Error|Trace"
         shell: bash
 
       # Ubuntu's own Python and wxPython (4.2.1), with the rest from PyPI in a
