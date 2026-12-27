@@ -59,7 +59,7 @@ answered in time. So a Duet chat here needs a name that no other session has.
 Duet's main chat doesn't keep one session id: it changed between Dec 25 and 26. So a Duet chat
 here can't save an address once and for all; it would have to look Duet up each time.
 
-Whether Duet can answer by itself. Its own rules let it message another session without a card only
-for about ten minutes after its person last wrote to it, and words typed here don't count as that.
+Whether Duet can answer by itself. It may need its person's OK on a card when they haven't written
+to it for a while, and words typed here don't count as writing to it. Not tested yet.
 `--again 780` sends a second message 13 minutes after the first to find out. If only the first is
 answered, this way can send but not hold a conversation, and answers need another way back.

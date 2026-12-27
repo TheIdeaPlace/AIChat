@@ -84,8 +84,8 @@ def account_problem(body: dict) -> str:
 def run(executable: list, target: str, wait: float, check: bool = False, say=print,
         again: float = 0) -> int:
     """``again``: this many seconds after the first message, send a second
-    one. Duet may answer by itself only for a while after its person last
-    wrote to it, so an answer to the first alone proves too little."""
+    one. Duet may need a card to answer once its person hasn't written to it
+    for a while, so an answer to the first alone proves too little."""
     started = time.monotonic()
 
     def note(text):
