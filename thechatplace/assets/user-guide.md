@@ -3077,9 +3077,9 @@ Several things together decide whether a Claude chat asks you before it acts:
 
     - **Allow** lets this one request run. Nothing is kept; the same request asks again next time.
     - **Allow for This Chat** lets it run and keeps a rule with this chat, so later requests the
-      rule covers don't ask. It's shown only when Claude Code suggests something to keep, and its
-      name says what it keeps, such as "Allow, and don't ask again in this chat for
-      `Bash(git push:*)`". For a command that writes, such as `mkdir`, it also keeps the folder
+      rule covers don't ask. It's shown only when Claude Code suggests something to keep, and what
+      it keeps is its description, such as "Allow, and don't ask again in this chat for
+      `Bash(git push:*)`". NVDA reads that after the button's name; JAWS says only the name. For a command that writes, such as `mkdir`, it also keeps the folder
       the command works in ("…, and let Claude work in the folder …"), because Claude Code asks
       again without it; Claude can then use that folder as it uses the chat's own. When Claude
       Code suggests only accepting file edits, it switches the chat to Accept edits instead.

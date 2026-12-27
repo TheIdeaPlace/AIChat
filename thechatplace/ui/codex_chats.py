@@ -49,23 +49,35 @@ class CodexChats(SoundHost, CodexExtras):
         # Worded as Claude's is (on_delete_permanently). Codex deletes the
         # subagent chats a chat started along with it (codex-rs
         # thread_delete.rs, 0.163).
-        if not ask_yes_no(
+        self._ask_then(
                 f'Delete "{info.title}" permanently? Its conversation, and any subagent chats '
                 'it started, are deleted from Codex on this computer and can\'t be brought back.'
                 + self._favorites_kept_note(info),
-                'Delete Session Permanently', self, warning=True):
-            return
+                'Delete Session Permanently', lambda: self._delete_codex_now(info, record),
+                warning=True)
+
+    def _delete_codex_now(self, info, record):
+        """``_delete_codex``, once you've said Yes. Its row goes now, while the
+        question is still up, though Codex takes a moment to delete it: left
+        until then, it was read as the focus came back (0.6.9 bld10). It comes
+        back if Codex doesn't delete it."""
+        deleting = self._codex_deleting
         deleting.add(info.key)
+        self._drop_row(info, deleted=True)
 
         def done(result, error):
             deleting.discard(info.key)
             if error:
                 # Kept: only Codex saying it has no such chat lets it go.
+                self._refresh_list_in_place()
+                self._express_fill(frozen=True)
                 self._feedback(f"Couldn't delete {info.title}. " + (
                     result or "Codex didn't confirm it. Check the chat before trying again."))
                 return
             gone = result == 'gone'
             if not self._store_write(self.store.remove, info.cli_session_id, provider=info.provider):
+                self._refresh_list_in_place()
+                self._express_fill(frozen=True)
                 self._feedback(f'{info.title} is gone from Codex, but The Chat Place could not '
                                'remove its saved entry.' if record.started is True else
                                f"Couldn't delete {info.title}: The Chat Place could not remove "
@@ -96,7 +108,7 @@ class CodexChats(SoundHost, CodexExtras):
             # hand-edited entry has no Codex thread to delete, only our entry.
             done('deleted', False)
             return
-        self._feedback(f'Deleting {info.title}.')
+        self._feedback(f'Deleting {info.title}.')  # said once the question has closed
 
         def delete():
             try:
@@ -106,7 +118,7 @@ class CodexChats(SoundHost, CodexExtras):
                 # is left to keep the entry for.
                 return 'gone'
             return 'deleted'
-        self._codex_work(delete, done)
+        self._when_answered(lambda: self._codex_work(delete, done))
 
     def _codex_task_steps(self, state, turn, messages=None):
         # Live events can arrive before the new turn is readable in history.

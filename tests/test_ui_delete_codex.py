@@ -62,6 +62,35 @@ def test_delete_keeps_record_until_codex_confirms(frame, env, chat, monkeypatch,
                                   if error else f'Deleted {info.title} permanently.')
 
 
+@pytest.mark.parametrize('error', [False, True])
+def test_its_row_goes_before_the_question_closes_and_comes_back_if_it_stays(
+        frame, env, chat, monkeypatch, error):
+    """Codex takes a moment, and the row was read as the focus came back to
+    the list, then the next one (0.6.9 bld10, NVDA)."""
+    from thechatplace.ui import main_frame
+    info, work = chat
+    frame.refresh_sessions(force=False)
+    settle(frame)
+    assert info.key in frame._list_keys
+    seen = []
+
+    def ask(text, title, parent, on_yes=None, **options):
+        said = len(env['feedback'])
+        on_yes()
+        seen.append((info.key in frame._list_keys, len(work), len(env['feedback']) - said))
+        return True
+    monkeypatch.setattr(main_frame, 'ask_yes_no', ask)
+    frame.on_delete_permanently()
+    assert seen == [(False, 0, 0)]
+    assert len(work) == 1 and env['feedback'][-1] == f'Deleting {info.title}.'
+    frame.refresh_sessions(force=False)
+    settle(frame)
+    assert info.key not in frame._list_keys  # nor does a read bring it back
+    work[0][1]('Codex is busy.' if error else 'deleted', error)
+    settle(frame)
+    assert (info.key in frame._list_keys) is error
+
+
 def _saved_for_later(frame, native_id):
     """The task list, Allow for This Chat rules and review history The Chat
     Place saves for a Codex chat, where its own store keeps them."""
@@ -191,7 +220,7 @@ def test_external_codex_chat_can_only_be_hidden(frame, env, chat, monkeypatch):
 
 @pytest.mark.parametrize('dropped', [False, True], ids=['native', 'selection-dropped'])
 @pytest.mark.parametrize('loaded', [False, True])
-def test_completion_preserves_other_selection_or_refocuses_unloaded_chat(
+def test_deletion_selects_the_neighbour_once_and_refocuses_an_unloaded_chat(
         frame, env, chat, monkeypatch, loaded, dropped):
     info, work = chat
     other = frame._snapshot.sessions[0]
@@ -216,9 +245,6 @@ def test_completion_preserves_other_selection_or_refocuses_unloaded_chat(
             clear(wx.NOT_FOUND)
         monkeypatch.setattr(frame.session_list, 'Delete', drop)
     frame._open = info if loaded else other
-    frame.on_delete_permanently()
-    if not loaded:
-        frame.session_list.SetSelection(1)  # user moves during the RPC
     focus_rows = []
     monkeypatch.setattr(frame.session_list, 'SetFocus',
                         lambda: focus_rows.append(list(frame._list_keys)))
@@ -235,6 +261,8 @@ def test_completion_preserves_other_selection_or_refocuses_unloaded_chat(
         reselected.append(row)
         select_now(row)
     monkeypatch.setattr(frame.session_list, 'SetSelection', watch_select)
+    frame.on_delete_permanently()
+    assert frame._list_keys == [other.key] and focus_rows == []  # before Codex has answered
     # Coming back to the list is a SetFocus, which the list control skips
     # when it's there already (focus is elsewhere, above).
     work[0][1]({}, False)
@@ -260,13 +288,13 @@ def test_shift_delete_from_the_session_list_leaves_you_on_the_row_in_its_place(
     frame.session_rows.update([Row(info.key, 'Deleted chat'), Row(other.key, 'Other chat')])
     frame.session_list.SetSelection(0)
     monkeypatch.setattr(frame, 'refresh_sessions', lambda *a, **k: None)
-    _key(frame, monkeypatch, frame.session_list, wx.WXK_DELETE, shift=True)
-    assert len(work) == 1
     focused, selected = [], []
     monkeypatch.setattr(frame.session_list, 'SetFocus', lambda: focused.append(True))
     select_now = frame.session_list.SetSelection
     monkeypatch.setattr(frame.session_list, 'SetSelection',
                         lambda row: (selected.append(row), select_now(row)))
+    _key(frame, monkeypatch, frame.session_list, wx.WXK_DELETE, shift=True)
+    assert len(work) == 1 and frame._list_keys == [other.key]
     work[0][1]({}, False)
     assert frame._list_keys == [other.key] and frame.session_rows.focused_key == other.key
     assert focused == [] and selected in ([0], [])  # [] where the platform moved it

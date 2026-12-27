@@ -28,6 +28,7 @@ import wx
 
 from .. import express, lists
 from ..agents import AGENTS
+from ..provider_storage import not_kept
 from ..providers.imported import IMPORTED
 from ..express import EXPRESS_KEY, ExpressRow
 from ..sessions import (EXPRESS_FIELD_IDS, EXPRESS_FIELDS, DEFAULT_EXPRESS_FIELDS,
@@ -997,18 +998,19 @@ class ExpressView:
         self._express_sync_menu()
         if on == was:
             return
+        unsaved = ""
         try:
             self.speech.save()
         except OSError as exc:
-            self._status(f"Couldn't save Express's setting: {exc}")
+            unsaved = not_kept(exc)
         if not on:
             self._express_close(show_nothing=True)
         self._refresh_list_in_place()
         if on:
             self.refresh_sessions()  # the chats' latest replies are read from now
         if say:
-            self._feedback("Express is on: it's the first row in the session list."
-                           if on else "Express is off.")
+            self._feedback(("Express is on: it's the first row in the session list"
+                            if on else "Express is off") + (unsaved or "."))
 
     def _express_sync_menu(self):
         item = getattr(self, "menu_items", {}).get("express_toggle")
@@ -1056,8 +1058,7 @@ class ExpressView:
         try:
             self.speech.save()
         except OSError as exc:
-            spoken = (f"{spoken[:-1]}, but couldn't be saved, so it lasts until you close "
-                      f"The Chat Place: {exc}")
+            spoken = spoken[:-1] + not_kept(exc)
         # Put in order now even with the list focused, keeping you on your chat.
         self._express_fill(frozen=False)
         self._feedback(spoken)
@@ -1131,7 +1132,6 @@ class ExpressView:
         try:
             self.speech.save()
         except OSError as exc:
-            self._feedback(f"Express columns changed to {names}, but couldn't be saved, so "
-                           f"they last until you close The Chat Place: {exc}")
+            self._feedback(f"Express columns changed to {names}{not_kept(exc, True)}")
             return
         self._feedback(f"Express columns saved. Each chat reads: {names}.")

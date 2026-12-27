@@ -10071,6 +10071,48 @@ def test_columns_that_cannot_be_saved_say_so_and_still_apply(frame, env, monkeyp
     assert not any(said.startswith("Session list columns saved") for said in env["feedback"])
 
 
+def test_a_sort_filter_or_express_that_cannot_be_saved_says_so(frame, env, monkeypatch):
+    """The status bar said so and was written over at once: "Sessions sorted
+    by title." and no more (0.6.9 bld10, JAWS)."""
+    from thechatplace import session_filter as sf
+    tail = ", but couldn't be saved, so it lasts until you close The Chat Place: Permission denied"
+    frame._express_set(True)
+
+    def fails(*a, **k):
+        raise FileExistsError(17, "No usable temporary file name found")
+    monkeypatch.setattr(frame.speech, "save", fails)
+    order = next(o for o in frame.sort_items if o != frame.speech.session_order)
+    frame.on_sort(order)
+    assert env["feedback"][-1].startswith("Sessions sorted ") and env["feedback"][-1].endswith(tail)
+    frame.on_clear_filter()
+    assert env["feedback"][-1].endswith(tail)
+    frame._express_set(False)
+    assert env["feedback"][-1] == "Express is off" + tail
+    # Said once: the next filter that's saved has nothing of it.
+    assert frame._filter_said(sf.said(sf.DEFAULT, frame._filter_context(), 3)).endswith(".")
+
+
+def test_settings_that_cannot_be_saved_are_not_said_to_be(frame, env, monkeypatch):
+    """"Settings saved." came right after the box saying they weren't."""
+    from thechatplace.ui import main_frame
+
+    class Picks(main_frame.SettingsDialog):
+        def ShowModal(self):
+            return wx.ID_OK
+
+    def fails(*a, **k):
+        raise FileExistsError(17, "No usable temporary file name found")
+    said = []
+    monkeypatch.setattr(main_frame, "SettingsDialog", Picks)
+    monkeypatch.setattr(speech.SpeechSettings, "save", fails)
+    monkeypatch.setattr(wx, "MessageBox", lambda text, *a, **k: said.append(text) or wx.OK)
+    before = len(env["feedback"])
+    frame.on_settings()
+    assert said == ["Your settings couldn't be saved, so they last until you close The Chat Place: "
+                    "Permission denied"]
+    assert not any(text.startswith("Settings saved") for text in env["feedback"][before:])
+
+
 def test_session_list_columns_cancel_changes_nothing(frame, env, monkeypatch):
     from thechatplace.ui import main_frame
     before = list(frame.session_list.GetStrings())

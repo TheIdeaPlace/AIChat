@@ -18,4 +18,9 @@ means nothing.
    and Delete Topic in a chat with three topics, then Yes. The next row once, "Deleted … permanently." once,
    never the deleted row. With No and with Escape nothing goes. A deleted chat's or topic's transcript is
    gone from the disk, and no other file has changed.
+   The same on a Codex chat (NVDA 10, bld10 5): "Deleting …", the next row once, "Deleted … permanently.",
+   never the deleted row. With the stand-in refusing, "Couldn't delete …" and the row is back.
 4. Delete Topic's question, for a topic whose name ends in a question mark: no "?.".
+5. With the data folder locked (JAWS or NVDA, once each; put the permission back every time): Sort Sessions,
+   Filter Sessions, Express off, Session List Columns, Sort Express and Settings. Each says it couldn't be
+   saved, why ("Permission denied"), and no error number; Settings doesn't say "Settings saved.".
