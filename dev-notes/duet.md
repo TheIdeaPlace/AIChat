@@ -16,8 +16,8 @@ What was tried and read from 2026-12-25 to 27. "Tried" and "read" are kept apart
   id, `--cloud` starts a new cloud session, so never pass an empty one.
 - **A scheduled task's API trigger: read, not tried.** A POST with that task's own token starts a
   run. 30 an hour for each task, and nothing comes back but a link.
-- **A connector of our own: read, not tried.** Duet uses the custom connectors on the account.
-  It would need a public https server.
+- **A connector of our own: works with the real Claude Code here, not yet with Duet.** See "The
+  mailbox" below. It carries a conversation both ways and needs a public https address.
 - **claude.ai's private endpoints, or its sign-in token: no.** Anthropic's Consumer Terms, section
   3, bar automated access "except when you are accessing our Services via an Anthropic API Key or
   where we otherwise explicitly permit it", and Claude Code's legal page says developers may not
@@ -54,12 +54,31 @@ seconds. **The answer didn't come back in the 8 minutes.** Duet addresses a sess
 well as its id, and earlier test chats had the same name, so it needed a card, which wasn't
 answered in time. So a Duet chat here needs a name that no other session has.
 
-## Still to settle
+## Why messaging alone isn't enough
 
-Duet's main chat doesn't keep one session id: it changed between Dec 25 and 26. So a Duet chat
-here can't save an address once and for all; it would have to look Duet up each time.
+Duet can answer a session only while its person wrote to it recently, or with a card each time, and
+words typed here don't count as writing to it. The card also closes when something else wakes Duet.
+So `SendMessage` can deliver a message but can't hold a conversation. Those limits are deliberate:
+don't look for a way round them.
 
-Whether Duet can answer by itself. It may need its person's OK on a card when they haven't written
-to it for a while, and words typed here don't count as writing to it. Not tested yet.
-`--again 780` sends a second message 13 minutes after the first to find out. If only the first is
-answered, this way can send but not hold a conversation, and answers need another way back.
+## The mailbox (`relay/index.php`, `thechatplace/duet_mailbox.py`)
+
+One PHP file on the user's own web host, added to their Claude account as a custom connector
+(claude.com/docs/connectors/custom/add-unlisted). Two tools: `wait_for_message` and
+`reply_and_wait`. A wait is an MCP task (code.claude.com/docs/en/mcp, "MCP tasks"): Claude's side
+asks for its state every couple of seconds, no model runs meanwhile, and the result starts a turn.
+The Chat Place sends and fetches with two plain requests and a key of its own. No model runs on
+the PC, Remote Control isn't needed, and the words go exactly as typed.
+
+Tried on 2026-12-27 with the real Claude Code 2.1.358 and a made-up model on localhost: two
+messages went out and both answers came back, each in about 1.2 seconds with a model that answers
+at once. In `claude -p` tasks need `--input-format stream-json` and `CLAUDE_AUTO_BACKGROUND_TASKS=1`.
+
+Not tried, and needs the user's own account: Duet itself; whether each tool can be set to run without
+asking; how long a wait lasts (Claude's documentation says it's followed for seven days); and what
+happens when Duet's main chat is replaced by a new session, which will need to start a wait again.
+
+What it can't do, by design or by nature: approve anything in Duet, show what was said in Duet's own
+app, or carry cards, buttons and files. The conversation is kept on the web host for seven days, in a
+folder outside the web site. Before release: sign-in by OAuth rather than a key in the address, and
+a host for people without a web site.
