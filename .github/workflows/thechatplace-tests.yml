@@ -45,8 +45,11 @@ jobs:
     # timers.
     # With Muse Code's tests (#701) it reached 45 minutes too: one run passed
     # with a second to spare, and two were cut off with no failures, one at
-    # 97% (2026-12-09).
-    timeout-minutes: 60
+    # 97% (2026-12-09). At 60 it was cut off again at 96%, with no failures
+    # (2026-12-25). Mac runners vary a lot: two runs of almost the same code
+    # on another branch took 42.5 and 57.1 minutes (2026-12-26), and Muse
+    # Code's 1,230 tests add about 3.5 minutes, so this branch can need 62.
+    timeout-minutes: 75
     steps:
       # Pinned to release commits (v7.0.1, v7.1.0).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
