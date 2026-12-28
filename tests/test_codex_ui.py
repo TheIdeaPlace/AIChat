@@ -721,6 +721,25 @@ def test_failed_idle_recheck_runs_only_once():
     assert calls == ['stop', 'ready', 'recover']
 
 
+@pytest.mark.parametrize('elsewhere', [False, True])
+def test_stop_with_nothing_running_says_so(elsewhere):
+    """It said "Stopping." of a chat doing nothing (0.6.9 bld10). A message
+    still on its way is something to stop."""
+    w = Window()
+    w._express_open = elsewhere
+    w.sessions.owned_action = lambda name, record: None if name == 'stop' else True
+    title = w._open.title
+    w._stop_codex_owned(w._open)
+    action, done = w.work[-1]
+    done(action(), False)
+    assert w.said[-1] == (f'Nothing is running in {title}.' if elsewhere else 'Nothing is running.')
+    w._codex_send_pending[w._open.key] = True
+    w._stop_codex_owned(w._open)
+    action, done = w.work[-1]
+    done(action(), False)
+    assert w.said[-1] == (f'Stopping {title}.' if elsewhere else 'Stopping.')
+
+
 def test_stop_never_reports_recovery_when_native_state_is_unfinished():
     from thechatplace.providers.codex_rpc import CodexRpcError, CodexTurnRejected
     w = Window()

@@ -7548,7 +7548,7 @@ def test_each_question_is_a_group_box_its_options_follow(frame):
         panel = dialog.questions_panel
         groups = _boxes_and_their_controls(panel, panel.GetSizer())
         assert [box.GetLabel() for box, _ in groups] == [
-            "One: First?", "Two: Second?", "Three: Third?", "Four: Fourth?"]
+            "One", "Two", "Three", "Four"]  # JAWS reads it on every choice
         for box, controls in groups:
             # Siblings after the box, inside it: how screen readers find the label.
             assert controls and all(c.GetParent() is panel for c in controls)
@@ -12540,7 +12540,7 @@ def test_from_github_lists_filters_and_uses_a_clone(frame, env, monkeypatch):
     dialog = _repo_dialog(frame, env["tmp"], said)
     try:
         assert pump(lambda: said == ["0 repositories."])  # the background list
-        assert dialog.search.GetName().endswith(f"Clones go into {env['tmp']}")
+        assert dialog.search.GetName() == "Search your repositories"
         dialog._loaded = False
         dialog._filter()
         assert dialog.list.GetString(0) == "Loading your repositories…"

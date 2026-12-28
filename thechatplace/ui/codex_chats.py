@@ -30,6 +30,10 @@ from .codex_extras import CodexExtras
 from .sound_host import SoundHost
 
 
+#: What a Codex chat's Stop found: no turn running, on its way or waiting.
+NOTHING_RUNNING = object()
+
+
 class CodexChats(SoundHost, CodexExtras):
     def _delete_codex(self, info):
         """Let Codex delete its history before forgetting our owned record."""
@@ -1090,8 +1094,8 @@ class CodexChats(SoundHost, CodexExtras):
         state = self._codex_states.get(info.key)
         # Tied to the turn it's for (#915): only that turn's ending is the
         # Stop you asked for.
-        self._sound_note_stop(info.key, state,
-                              sending=bool(self._codex_send_pending.get(info.key)))
+        sending = bool(self._codex_send_pending.get(info.key))
+        self._sound_note_stop(info.key, state, sending=sending)
         recover_idle = (record.provider in ('codex', 'codex-api') and state is not None
                         and state.outcome in ('idle', 'completed', 'failed', 'interrupted'))
         # Copilot's Stop always goes to the runtime, never decided from the
@@ -1124,6 +1128,10 @@ class CodexChats(SoundHost, CodexExtras):
                 text = f'{name} chat rechecked. You can send again. No message was sent.'
             elif reconnected:
                 text = f'{name} chat reconnected after verifying its previous turn ended. No message was resent.'
+            elif stopped is NOTHING_RUNNING:
+                # As Claude's and Copilot's say. It was "Stopping." (bld10).
+                text = f'Nothing is running in {info.title}.' if elsewhere else 'Nothing is running.'
+                self._sound_stop_for_turn(info.key, '')
             elif record.provider in ('codex', 'codex-api'):
                 # As a Claude chat's Stop says (#915); "<chat>: stopped."
                 # follows when the turn ends. If Codex hasn't confirmed it a
@@ -1140,6 +1148,8 @@ class CodexChats(SoundHost, CodexExtras):
                 self._sound_stop_for_turn(info.key, '')
             else:
                 text = stopping
+            if reconnected and elsewhere:
+                text = f'{info.title}: {text}'
             self._feedback(text + back)
             self._update_send_state()
         def recover():
@@ -1160,7 +1170,7 @@ class CodexChats(SoundHost, CodexExtras):
             if recover_idle and not self.sessions.owned_action('ready', record):
                 return recover()
             if record.provider in ('codex', 'codex-api'):
-                return False, (), None
+                return False, (), NOTHING_RUNNING if stopped is None and not sending else None
             if hasattr(stopped, 'report'):  # copilot_runtime.Stopped
                 return False, tuple(stopped.waiting), stopped
             # A provider that gives back only the waiting messages, or

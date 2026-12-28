@@ -3932,8 +3932,9 @@ same computer or a new one.
 Chats come back in the groups they were in on the computer they came from, and ones that were
 hidden there are hidden here. A group with the same name is used, or made; your other groups
 aren't changed. Favorite chats are favorites here, and favorite messages come back with the chats
-they're in. Ones whose chat was gone, or couldn't be read, come back too. A chat that was restored
-here before keeps the favorites it has now.
+they're in: Enter on one of those opens the restored, read-only chat, even if the original is here
+too. Ones whose chat was gone, or couldn't be read, come back too. A chat that was restored here
+before keeps the favorites it has now.
 
 Restored chats are **read-only**. You can read them, find in them (Find in All Sessions too),
 export them and list their changes, but not reply to them or continue them. Each row says
