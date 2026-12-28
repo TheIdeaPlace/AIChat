@@ -25,7 +25,6 @@ from thechatplace.own_store import OwnSession, OwnSessionStore  # noqa: E402
 from thechatplace.providers import copilot_runtime  # noqa: E402
 from thechatplace.scheduled_waits import Wait  # noqa: E402
 from thechatplace.sessions import IDLE, NEEDS_YOU  # noqa: E402
-from thechatplace.ui.a11y import is_read_only_box, is_rich_box  # noqa: E402
 from thechatplace.ui.dialogs import CHOICE_DIALOG  # noqa: E402
 
 from records import (assistant_block, lines, text_block, tool_result, tool_use_block,  # noqa: E402
@@ -3705,9 +3704,6 @@ def test_question_dialog_opens_on_the_question_and_shows_previews(frame):
             "Mastodon: Post this?\nWhen: Now or later?")
         assert dialog.question_text.HasFlag(wx.TE_READONLY)
         assert dialog.question_text.HasFlag(wx.TE_MULTILINE)
-        # Windows' plain edit box: JAWS says none of a rich one's text as the
-        # focus lands on it (0.6.9 bld11).
-        assert not is_rich_box(dialog.question_text)
         # Starts on the first option's preview; follows the option you're on.
         (_kind, (post, dont, other), _text), _when = dialog._controls
         assert dialog.preview_text.GetValue() == "The Chat Place 0.3.2 is out."
@@ -8044,11 +8040,7 @@ def test_choose_an_answer_goes_to_the_question_not_an_option(frame, monkeypatch)
         def line_at_caret():
             # Put there before the warning showed, not after.
             assert dialog.caret_at_warning == box.GetInsertionPoint()
-            here = box.GetInsertionPoint()
-            box.SetSelection(here, box.GetLastPosition())
-            rest = box.GetStringSelection().replace("\r", "")
-            box.SetInsertionPoint(here)
-            return rest.split("\n")[0]
+            return box.GetRange(box.GetInsertionPoint(), box.GetLastPosition()).split("\n")[0]
         before = _radio_values(dialog)
         assert not any(before)
         assert send() == (False, "Choose an answer for: Which mode?", box)
@@ -21297,10 +21289,10 @@ def test_restore_chooser_switches_rows_by_space_and_names_its_state(frame, env, 
                                                                     "C, Claude"], say=said.append)
     try:
         assert dialog.list.GetString(0) == "Restore: A, Claude"
-        # No label is before the box at the top, and a rich one with none is
+        # The box at the top has its label just before it: with none it was
         # "RichEdit Control" to a screen reader (0.6.9 bld11).
         assert dialog.heading.GetName() == "About this backup"
-        assert is_read_only_box(dialog.heading) and not is_rich_box(dialog.heading)
+        assert dialog.heading.GetPrevSibling().GetLabel() == "About this &backup:"
         assert dialog.restore.GetLabel().replace("&", "") == "Restore 3 Chats"
         dialog.toggle(1)
         assert dialog.list.GetString(1) == "Skip: B, Codex"

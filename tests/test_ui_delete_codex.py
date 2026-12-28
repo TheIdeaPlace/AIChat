@@ -91,6 +91,36 @@ def test_its_row_goes_before_the_question_closes_and_comes_back_if_it_stays(
     assert (info.key in frame._list_keys) is error
 
 
+@pytest.mark.parametrize('moved', [False, True])
+def test_you_go_back_to_a_chat_codex_wouldnt_delete_unless_youve_moved(
+        frame, env, chat, monkeypatch, moved):
+    """You were left on the next chat, and nothing said so (0.6.9 bld11)."""
+    from thechatplace.ui import main_frame
+    info, work = chat
+    frame.refresh_sessions(force=False)
+    settle(frame)
+    before = list(frame._list_keys)
+    at = before.index(info.key)
+    frame._select_session_row(info.key)
+    assert frame._session_row_key() == info.key
+    monkeypatch.setattr(wx.Window, 'FindFocus', staticmethod(lambda: frame.session_list))
+    monkeypatch.setattr(main_frame, 'ask_yes_no',
+                        lambda text, title, parent, on_yes=None, **options: on_yes() or True)
+    frame.on_delete_permanently()
+    landed = frame._session_row_key()
+    assert landed not in (None, info.key)
+    if moved:
+        landed = next(key for key in frame._list_keys if key not in (landed, 'express'))
+        frame._select_session_row(landed)
+    work[0][1]('Codex is busy.', True)
+    settle(frame)
+    assert frame._session_row_key() == (landed if moved else info.key)
+    assert info.key in frame._list_keys
+    if not moved:
+        assert frame._list_keys == before and before[at] == info.key
+    assert env['feedback'][-1] == f"Couldn't delete {info.title}. Codex is busy."
+
+
 def _saved_for_later(frame, native_id):
     """The task list, Allow for This Chat rules and review history The Chat
     Place saves for a Codex chat, where its own store keeps them."""
