@@ -18,8 +18,5 @@ jobs:
         run: |
           S="--surface question --surface question-preview --surface codex-question --surface github-repos --surface restore-chooser --surface export-chats"
           for tag in light-100 light-150 light-175 dark-100; do python tools/ui_probe.py --out pics --tag $tag $S || true; done
-          ls pics | head -80
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: pictures
-          path: pics
+          for f in pics/*light-1[07]*.png pics/*dark-100.png; do echo "PNG $(basename $f)"; base64 -w 400 "$f"; echo "END"; done
+          for f in pics/*light-1*.json pics/*dark-100.json; do echo "JSON $(basename $f)"; python -c "import json,sys;print(json.dumps(json.load(open(sys.argv[1]))))" "$f"; done
