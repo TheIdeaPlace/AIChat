@@ -266,7 +266,7 @@ def test_failed_permission_save_recovers_the_loaded_chat(tmp_path, has_history, 
         change = runtime.prepare_policy(record, 'workspace-write', 'on-request', reviewer)
         runtime.finish_policy(change, False)
         assert not runtime.ready(record)
-        assert runtime.stop(record) == ()
+        assert not runtime.stop(record)
         if recovery == 'reload':
             restored = runtime.reopen(record)
             assert restored.provider_options == record.provider_options

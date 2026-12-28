@@ -12,6 +12,7 @@ from typing import Callable, Optional
 import wx
 
 from .. import session_tools, updater
+from ..provider_storage import why as save_problem
 from ..sessions import WORKING, SessionInfo
 
 
@@ -145,7 +146,7 @@ class SessionToolsHost:
         try:
             self.hidden.hide(info.key)
         except OSError as exc:
-            return f"The Chat Place couldn't save your hidden sessions: {exc}"
+            return f"The Chat Place couldn't save your hidden sessions: {save_problem(exc)}"
         if info.key in self._list_keys:
             # The list's description without it (#548).
             self._describe_before_removing(info.key)

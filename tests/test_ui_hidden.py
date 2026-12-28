@@ -7548,7 +7548,7 @@ def test_each_question_is_a_group_box_its_options_follow(frame):
         panel = dialog.questions_panel
         groups = _boxes_and_their_controls(panel, panel.GetSizer())
         assert [box.GetLabel() for box, _ in groups] == [
-            "One: First?", "Two: Second?", "Three: Third?", "Four: Fourth?"]
+            "One", "Two", "Three", "Four"]  # JAWS reads it on every choice
         for box, controls in groups:
             # Siblings after the box, inside it: how screen readers find the label.
             assert controls and all(c.GetParent() is panel for c in controls)
@@ -7627,7 +7627,7 @@ def test_a_long_question_keeps_its_answer_box_inside_the_dialog(frame):
                 dialog.SetSize(size)
             dialog.Layout()
             (box, controls), = _boxes_and_their_controls(panel, panel.GetSizer())
-            assert box.GetLabel() == f"Merge: {long}"  # what a screen reader reads
+            assert box.GetLabel() == "Merge"  # what a screen reader reads on each choice
             assert long in dialog.question_text.GetValue()
             for control in [box] + controls:
                 assert control.GetRect().right <= panel.GetClientSize().width
@@ -10071,6 +10071,48 @@ def test_columns_that_cannot_be_saved_say_so_and_still_apply(frame, env, monkeyp
     assert not any(said.startswith("Session list columns saved") for said in env["feedback"])
 
 
+def test_a_sort_filter_or_express_that_cannot_be_saved_says_so(frame, env, monkeypatch):
+    """The status bar said so and was written over at once: "Sessions sorted
+    by title." and no more (0.6.9 bld10, JAWS)."""
+    from thechatplace import session_filter as sf
+    tail = ", but couldn't be saved, so it lasts until you close The Chat Place: Permission denied"
+    frame._express_set(True)
+
+    def fails(*a, **k):
+        raise FileExistsError(17, "No usable temporary file name found")
+    monkeypatch.setattr(frame.speech, "save", fails)
+    order = next(o for o in frame.sort_items if o != frame.speech.session_order)
+    frame.on_sort(order)
+    assert env["feedback"][-1].startswith("Sessions sorted ") and env["feedback"][-1].endswith(tail)
+    frame.on_clear_filter()
+    assert env["feedback"][-1].endswith(tail)
+    frame._express_set(False)
+    assert env["feedback"][-1] == "Express is off" + tail
+    # Said once: the next filter that's saved has nothing of it.
+    assert frame._filter_said(sf.said(sf.DEFAULT, frame._filter_context(), 3)).endswith(".")
+
+
+def test_settings_that_cannot_be_saved_are_not_said_to_be(frame, env, monkeypatch):
+    """"Settings saved." came right after the box saying they weren't."""
+    from thechatplace.ui import main_frame
+
+    class Picks(main_frame.SettingsDialog):
+        def ShowModal(self):
+            return wx.ID_OK
+
+    def fails(*a, **k):
+        raise FileExistsError(17, "No usable temporary file name found")
+    said = []
+    monkeypatch.setattr(main_frame, "SettingsDialog", Picks)
+    monkeypatch.setattr(speech.SpeechSettings, "save", fails)
+    monkeypatch.setattr(wx, "MessageBox", lambda text, *a, **k: said.append(text) or wx.OK)
+    before = len(env["feedback"])
+    frame.on_settings()
+    assert said == ["Your settings couldn't be saved, so they last until you close The Chat Place: "
+                    "Permission denied"]
+    assert not any(text.startswith("Settings saved") for text in env["feedback"][before:])
+
+
 def test_session_list_columns_cancel_changes_nothing(frame, env, monkeypatch):
     from thechatplace.ui import main_frame
     before = list(frame.session_list.GetStrings())
@@ -12498,7 +12540,7 @@ def test_from_github_lists_filters_and_uses_a_clone(frame, env, monkeypatch):
     dialog = _repo_dialog(frame, env["tmp"], said)
     try:
         assert pump(lambda: said == ["0 repositories."])  # the background list
-        assert dialog.search.GetName().endswith(f"Clones go into {env['tmp']}")
+        assert dialog.search.GetName() == "Search your repositories"
         dialog._loaded = False
         dialog._filter()
         assert dialog.list.GetString(0) == "Loading your repositories…"
@@ -21246,7 +21288,7 @@ def test_restore_chooser_switches_rows_by_space_and_names_its_state(frame, env, 
         key.SetKeyCode(wx.WXK_SPACE)
         dialog._on_list_key(key)
         assert dialog.list.GetString(2) == "Skip: C, Claude"
-        assert dialog.list.GetName() == "Chats" and dialog.chats.held is None
+        assert dialog.list.GetName() == "Chat list" and dialog.chats.held is None
         # Enter on the list presses Restore, never switching the row (GTK
         # activates a row on Enter): with none chosen, it says so.
         dialog._set_all(False)
@@ -21375,7 +21417,7 @@ def test_restore_chooser_list_is_named_for_screen_readers(frame):
     dialog = RestoreChooserDialog(frame, "Restore 1 chat?", ["A, Claude"])
     try:
         status, name = dialog.list.GetAccessible().GetName(0)
-        assert name == "Chats"
+        assert name == "Chat list"
     finally:
         dialog.Destroy()
 

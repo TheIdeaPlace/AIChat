@@ -83,7 +83,7 @@ from ..hub import (Snapshot, collect, fill_last_message, finished_turns,
                    forget_last_messages)
 from .. import lists, subagents, tasklist
 from ..session_controller import SessionController
-from ..provider_storage import why as save_problem
+from ..provider_storage import not_kept, why as save_problem
 from ..providers.base import ConversationReader
 from ..providers.claude import ClaudeConversations
 from ..providers.imported import IMPORTED, ImportedChats
@@ -545,6 +545,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # in the background; "checking" until then.
         self._cli_versions: Dict[str, str] = {}
         self._once_answered: Optional[List[Callable[[], None]]] = None  # _ask_then
+        self._filter_unsaved = ""  # why the filter in use couldn't be saved (_filter_said)
         self._row_kept = False  # a row the view leaves out, kept as you're on it
         self._bug_report_busy = False  # gathering a report's sign-ins (#464)
         # (when, sign-ins, install) gathered while another dialog was open.
@@ -1671,7 +1672,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             # groups it may name are known; saved now, so it's done once.
             self._mark_rows(snap.sessions)
             self._set_filter(sf.from_old_view(
-                self.speech.session_view, sf.Context(snap.sessions, self._group_names())))
+                self.speech.session_view, sf.Context(snap.sessions, self._group_names())),
+                by_you=False)
         if self._first_snapshot and snap.desktop_groups.read_ok:
             # Only now and after Manage Groups: between two refreshes a
             # desktop app group can be missing for a moment (#548 review).
@@ -2183,7 +2185,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             for part in each_topic(info):
                 keeper().forget(kept_identity(part))
         except (OSError, ValueError) as exc:
-            self._feedback(f"Couldn't delete {info.title}: {exc}")
+            self._feedback(f"Couldn't delete {info.title}: {save_problem(exc)}")
             return
         if info.kept_from == "own" and self.store.contains(info.cli_session_id):
             self._store_write(self.store.remove, info.cli_session_id)
@@ -2211,7 +2213,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         try:
             removed = self._imported.remove(info)
         except (OSError, ValueError) as exc:
-            self._feedback(f"Couldn't delete {info.title}: {exc}")
+            self._feedback(f"Couldn't delete {info.title}: {save_problem(exc)}")
             return
         self.groups.forget(info.key)
         if info.key in self.hidden:
@@ -2242,6 +2244,18 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if self._open is not None and self._open.key == info.key:
             self.unload_session()
             refocus = True
+        if self._express_open and deleted:
+            self._snapshot.sessions = [s for s in self._snapshot.sessions if s.key != info.key]
+        self._drop_row(info, deleted)
+        if refocus:
+            # Its messages and reply box are gone: don't leave focus on them.
+            # After the row went, so the neighbour's read, once.
+            self._when_answered(self.session_rows.focus)
+        self.refresh_sessions()
+
+    def _drop_row(self, info: SessionInfo, deleted: bool = False) -> None:
+        """Its row goes from the session list and Express, and you're on the
+        neighbour if you were on it."""
         if info.key in self._list_keys:
             self._describe_before_removing(info.key, deleted=deleted)
             # The list control keeps you on your row, Windows' caret too, when
@@ -2252,16 +2266,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             # says ("Hid ...") is the announcement, and in the test VM NVDA dropped the event's
             # "No sessions" behind it anyway; NVDA+Tab reads "No sessions" either way.
         if self._express_open:
-            if deleted:
-                self._snapshot.sessions = [s for s in self._snapshot.sessions if s.key != info.key]
             # Keep the neighbour in place even if a confirmation has just
             # closed and Windows has yet to return focus to the list.
             self._express_fill(frozen=True)
-        if refocus:
-            # Its messages and reply box are gone: don't leave focus on them.
-            # After the row went, so the neighbour's read, once.
-            self._when_answered(self.session_rows.focus)
-        self.refresh_sessions()
 
     # ----------------------------------------------------------- session view
 
@@ -5635,8 +5642,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             if added:
                 # What changed, then the filter now, said once: the list's
                 # description changes quietly (#548).
-                self._feedback(f"Including {sf.and_list(added, 'and')}, to show {info.title}. "
-                               + sf.said(flt, self._filter_context(), len(shown)))
+                self._feedback(self._filter_said(
+                    f"Including {sf.and_list(added, 'and')}, to show {info.title}. "
+                    + sf.said(flt, self._filter_context(), len(shown))))
             elif searching:
                 self._feedback(f"Showing every session the filter shows, to show {info.title}.")
         self._select_session_row(info.key)
@@ -9248,14 +9256,25 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         release saved has been made into one (see ``_filter`` in __init__)."""
         return self._filter if self._filter is not None else sf.DEFAULT
 
-    def _set_filter(self, flt: sf.SessionFilter) -> None:
-        """Use ``flt`` from now on and remember it, without saying anything."""
+    def _set_filter(self, flt: sf.SessionFilter, by_you: bool = True) -> None:
+        """Use ``flt`` from now on and remember it, without saying anything:
+        ``_filter_said`` adds that it couldn't be saved, when it couldn't.
+        ``by_you`` False: nothing's said of it, so the status bar says that."""
         self._filter = flt
         self.speech.session_filter = flt.to_json()
         try:
             self.speech.save()
+            self._filter_unsaved = ""
         except OSError as exc:
-            self._status(f"Couldn't save which sessions to show: {exc}")
+            if by_you:
+                self._filter_unsaved = not_kept(exc)
+            else:
+                self._status(f"Couldn't save which sessions to show: {save_problem(exc)}")
+
+    def _filter_said(self, text: str) -> str:
+        """What's said of the filter just set, and that it couldn't be saved."""
+        unsaved, self._filter_unsaved = self._filter_unsaved, ""
+        return f"{text.rstrip('.')}{unsaved}" if unsaved else text
 
     def _keep_filter_in(self, settings) -> None:
         """Put the filter in use into ``settings``, a copy a dialog (Settings,
@@ -9280,7 +9299,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             flt = sf.rename_groups(flt, renamed)
         flt, reset = sf.drop_missing_groups(flt, self._group_names(), before)
         if flt != self._current_filter():
-            self._set_filter(flt)
+            self._set_filter(flt, by_you=False)
         if reset:
             self._status("The filter had no group left to show, so it shows every group again.")
 
@@ -9310,7 +9329,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         """The sessions the list shows now, each told its groups for its row."""
         self._mark_rows(sessions)
         flt = self._current_filter()
-        shown = [s for s in sessions if sf.matches(s, flt)]
+        # One Codex is deleting has gone from here already (_delete_codex).
+        shown = [s for s in sessions
+                 if sf.matches(s, flt) and s.key not in self._codex_deleting]
         words = self._session_search.casefold().split()
         if words:
             shown = [s for s in shown
@@ -9407,14 +9428,15 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 self._status(status_before)
             return
         self.session_list.SetFocus()
-        self._feedback(sf.said(chosen, context, len(shown)))
+        self._feedback(self._filter_said(sf.said(chosen, context, len(shown))))
 
     def on_clear_filter(self):
         """View, Show Sessions, Clear Filter (#548): back to every chat that
         isn't archived or hidden, from wherever you are."""
         shown = self._apply_filter(sf.DEFAULT)
         self._find_all_waiting = None
-        self._feedback(sf.said(sf.DEFAULT, self._filter_context(), len(shown)))
+        self._feedback(self._filter_said(
+            sf.said(sf.DEFAULT, self._filter_context(), len(shown))))
 
     def _apply_filter(self, flt: sf.SessionFilter) -> List[SessionInfo]:
         """Show what ``flt`` lets through and remember it, without saying
@@ -9926,17 +9948,18 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return
         self.speech.session_order = order
         self.sort_items[order].Check(True)
+        spoken = f"Sessions sorted {SORT_SPOKEN[order]}."
         try:
             self.speech.save()
         except OSError as exc:
-            self._status(f"Couldn't save the sort order: {exc}")
+            spoken = spoken[:-1] + not_kept(exc)
         self.refresh_sessions(resort=True)
         if self._express_open and self.speech.express_order == EXPRESS_ORDER_LIST:
             # Express follows this order (#848): put it in order now, on the
             # same chat, as Sort Express does, even while you're in its list,
             # where a refresh holds the order still.
             self._express_fill(frozen=False)
-        self._feedback(f"Sessions sorted {SORT_SPOKEN[order]}.")
+        self._feedback(spoken)
 
     def on_session_columns(self):
         """View, Session List Columns (#134): choose which parts each session
@@ -9984,8 +10007,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         try:
             self.speech.save()
         except OSError as exc:
-            self._feedback(f"Session list columns changed to {names}, but couldn't be "
-                           f"saved, so they last until you close The Chat Place: {exc}")
+            self._feedback(f"Session list columns changed to {names}{not_kept(exc, True)}")
             return
         self._feedback(f"Session list columns saved. Each session reads: {names}.")
 
@@ -10029,8 +10051,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         try:
             self.speech.save()
         except OSError as exc:
-            self._feedback(f"Message list columns changed to {names}, but couldn't be "
-                           f"saved, so they last until you close The Chat Place: {exc}")
+            self._feedback(f"Message list columns changed to {names}{not_kept(exc, True)}")
             return
         self._feedback(f"Message list columns saved. Each message reads: {names}.")
 
@@ -10039,7 +10060,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         try:
             self.recent_removed.remove(folder)
         except OSError as exc:
-            self._feedback(f"Couldn't remove that folder from recent folders: {exc}")
+            self._feedback(f"Couldn't remove that folder from recent folders: "
+                           f"{save_problem(exc)}")
             return False
         return True
 
@@ -10048,7 +10070,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         try:
             self.recent_removed.clear()
         except OSError as exc:
-            self._feedback(f"Couldn't clear recent folders: {exc}")
+            self._feedback(f"Couldn't clear recent folders: {save_problem(exc)}")
             return
         self._feedback("Recent folders cleared. A folder comes back when a session works "
                        "in it again.")
@@ -10140,13 +10162,14 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             elif not schedule.encrypt and has_passphrase:
                 platform_paths.delete_backup_secret()
         except OSError as exc:
-            wx.MessageBox(f"Couldn't keep the passphrase: {exc}\n\nThe schedule wasn't changed.",
+            wx.MessageBox(f"Couldn't keep the passphrase: {save_problem(exc)}\n\n"
+                          "The schedule wasn't changed.",
                           APP_NAME, wx.OK | wx.ICON_ERROR, self)
             return
         try:
             backup.save_schedule(schedule)
         except OSError as exc:
-            wx.MessageBox(f"Couldn't save the backup schedule: {exc}", APP_NAME,
+            wx.MessageBox(f"Couldn't save the backup schedule: {save_problem(exc)}", APP_NAME,
                           wx.OK | wx.ICON_ERROR, self)
             return
         if not schedule.on:
@@ -10559,12 +10582,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         try:
             self.speech.save()
         except OSError as exc:
-            wx.MessageBox(f"Couldn't save settings: {save_problem(exc)}", APP_NAME,
-                          wx.OK | wx.ICON_WARNING, self)
-        self._feedback("Settings saved." + (
-            " Restart The Chat Place to change which chats are listed."
-            if previous_providers != (self.speech.includes_codex(), self.speech.copilot_enabled)
-            else ""))
+            wx.MessageBox("Your settings couldn't be saved, so they last until you close The Chat "
+                          f"Place: {save_problem(exc)}", APP_NAME, wx.OK | wx.ICON_WARNING, self)
+        else:
+            self._feedback("Settings saved." + (
+                " Restart The Chat Place to change which chats are listed."
+                if previous_providers != (self.speech.includes_codex(),
+                                          self.speech.copilot_enabled) else ""))
         self._express_settings_changed(before)  # Express on, off, or its count (#737)
         if (before.full_messages_in_list != self.speech.full_messages_in_list
                 and self._open is not None and self._chat_keys):

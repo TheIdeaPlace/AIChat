@@ -3077,9 +3077,9 @@ Several things together decide whether a Claude chat asks you before it acts:
 
     - **Allow** lets this one request run. Nothing is kept; the same request asks again next time.
     - **Allow for This Chat** lets it run and keeps a rule with this chat, so later requests the
-      rule covers don't ask. It's shown only when Claude Code suggests something to keep, and its
-      name says what it keeps, such as "Allow, and don't ask again in this chat for
-      `Bash(git push:*)`". For a command that writes, such as `mkdir`, it also keeps the folder
+      rule covers don't ask. It's shown only when Claude Code suggests something to keep, and what
+      it keeps is its description, such as "Allow, and don't ask again in this chat for
+      `Bash(git push:*)`". NVDA reads that after the button's name; JAWS says only the name. For a command that writes, such as `mkdir`, it also keeps the folder
       the command works in ("…, and let Claude work in the folder …"), because Claude Code asks
       again without it; Claude can then use that folder as it uses the chat's own. When Claude
       Code suggests only accepting file edits, it switches the chat to Accept edits instead.
@@ -3932,8 +3932,9 @@ same computer or a new one.
 Chats come back in the groups they were in on the computer they came from, and ones that were
 hidden there are hidden here. A group with the same name is used, or made; your other groups
 aren't changed. Favorite chats are favorites here, and favorite messages come back with the chats
-they're in. Ones whose chat was gone, or couldn't be read, come back too. A chat that was restored
-here before keeps the favorites it has now.
+they're in: Enter on one of those opens the restored, read-only chat, even if the original is here
+too. Ones whose chat was gone, or couldn't be read, come back too. A chat that was restored here
+before keeps the favorites it has now.
 
 Restored chats are **read-only**. You can read them, find in them (Find in All Sessions too),
 export them and list their changes, but not reply to them or continue them. Each row says

@@ -2186,19 +2186,20 @@ class GitHubRepoDialog(wx.Dialog):
         self._clone = None
         self.folder = None
         sizer = wx.BoxSizer(wx.VERTICAL)
-        sizer.Add(wx.StaticText(self, label="&Search, or type owner/name:"), 0,
+        sizer.Add(wx.StaticText(self, label="&Search your repositories:"), 0,
                   wx.LEFT | wx.TOP, 8)
         self.search = wx.TextCtrl(self, style=wx.TE_PROCESS_ENTER)
-        # Where a clone goes is part of the box's name: the status line
-        # below isn't in the tab order.
-        set_accessible_name(self.search, "Search your repositories, or type owner/name. "
-                                         f"Clones go into {root}")
+        # Only its name: what else can be typed, and where a clone goes, are
+        # the dialog's text, below the list.
+        set_accessible_name(self.search, "Search your repositories")
         sizer.Add(self.search, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
         self.list_label = wx.StaticText(self, label="&Repositories:")
         sizer.Add(self.list_label, 0, wx.LEFT | wx.TOP, 8)
         self.list = wx.ListBox(self, style=wx.LB_SINGLE)
         set_accessible_name(self.list, "Repositories")
         sizer.Add(self.list, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
+        sizer.Add(WrappingText(self, "For any other repository, type owner/name in the search box."),
+                  0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 8)
         self.status = wx.StaticText(self, label=f"Cloned into {root}, if it isn't there yet.")
         sizer.Add(self.status, 0, wx.LEFT | wx.RIGHT | wx.TOP, 8)
         row = wx.BoxSizer(wx.HORIZONTAL)
@@ -4558,12 +4559,12 @@ RADIO_ARROW_STEPS = {wx.WXK_UP: -1, wx.WXK_LEFT: -1, wx.WXK_DOWN: 1, wx.WXK_RIGH
 
 
 class _QuestionBox(wx.StaticBox):
-    """The box around a question's choices, titled with the question, which
-    is how a screen reader reads it. A title can't wrap, and wx makes the box
-    wide enough for all of it: a long question pushed the box and its answer
-    field past the window's edge (#203). So it asks for no width, and gets
-    the questions'. The title ends at the box's edge; the Question box above
-    shows all of it."""
+    """The box around a question's choices, titled with the question's short
+    name ("Format"). It had the whole question, and JAWS read all of it again
+    on every choice (0.6.9 bld10); the Question box above has that. A title
+    can't wrap, and wx makes the box wide enough for all of it: a long one
+    pushed the box and its answer field past the window's edge (#203). So it
+    asks for no width, and gets the questions'."""
 
     def __init__(self, parent, label: str):
         super().__init__(parent, label=label)
@@ -4627,13 +4628,12 @@ class QuestionDialog(wx.Dialog):
         with wx.LogNull():
             for number, question in enumerate(self._questions, start=1):
                 header = str(question.get("header") or f"Question {number}")
-                # The question is the group's label. The options are the group
+                # The question's short name is the group's label. The options are the group
                 # box's siblings, after it and inside its rectangle, as in a
                 # classic Windows dialog: that is how JAWS and NVDA find a
                 # group's label when Tab moves into it. As the box's children,
                 # only the first question was read (the one focus starts in).
-                box = wx.StaticBoxSizer(
-                    _QuestionBox(panel, label=f"{header}: {question['question']}"), wx.VERTICAL)
+                box = wx.StaticBoxSizer(_QuestionBox(panel, label=header), wx.VERTICAL)
                 parent_window = panel
                 options = [o for o in question.get("options") or [] if isinstance(o, dict)]
                 multi = bool(question.get("multiSelect"))
@@ -7597,9 +7597,10 @@ class ChatChooserDialog(wx.Dialog):
         sizer = wx.BoxSizer(wx.VERTICAL)
         self.heading = _read_only_text(self, heading, heading_name, min_height=90)
         sizer.Add(self.heading, 0, wx.EXPAND | wx.ALL, 8)
-        sizer.Add(wx.StaticText(self, label=f"Chat &list (Space switches {verb} and Skip):"),
-                  0, wx.LEFT | wx.RIGHT, 8)
-        self.chats = AccessibleList(self, ListState("Chats"), on_activate=self.toggle,
+        # One name for the list, its label's: with two, JAWS read the first
+        # chat twice, each time under another (0.6.9 bld10).
+        sizer.Add(wx.StaticText(self, label="Chat &list:"), 0, wx.LEFT | wx.RIGHT, 8)
+        self.chats = AccessibleList(self, ListState("Chat list"), on_activate=self.toggle,
                                     takes_enter=False)
         #: The list box itself.
         self.list = self.chats.window
@@ -7610,6 +7611,8 @@ class ChatChooserDialog(wx.Dialog):
         # would switch it). A double-click switches the row too.
         self.Bind(wx.EVT_CHAR_HOOK, self._on_list_key)
         sizer.Add(self.list, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
+        sizer.Add(WrappingText(self, f"Space switches a chat between {verb} and Skip."), 0,
+                  wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 8)
         self._add_options(sizer)
         buttons = wx.BoxSizer(wx.HORIZONTAL)
         select_all = wx.Button(self, label="Select &All")

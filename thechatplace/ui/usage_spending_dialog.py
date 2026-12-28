@@ -19,6 +19,7 @@ from typing import Callable, Optional
 
 import wx
 
+from ..provider_storage import why as save_problem
 from ..providers import usage_figures
 from .a11y import set_accessible_name, set_rows, tie_label, unheard, widest_row
 from .dialogs import _end_modal, ask_yes_no
@@ -271,7 +272,7 @@ class UsageSpendingDialog(wx.Dialog):
         try:
             usage_figures.set_starting_balance(source_id, balance)
         except OSError as exc:
-            return False, f"The Chat Place couldn't save the starting balance: {exc}"
+            return False, f"The Chat Place couldn't save the starting balance: {save_problem(exc)}"
         self._refresh_behind()
         return True, "Starting balance saved." if balance else "Starting balance removed."
 

@@ -18,4 +18,23 @@ means nothing.
    and Delete Topic in a chat with three topics, then Yes. The next row once, "Deleted … permanently." once,
    never the deleted row. With No and with Escape nothing goes. A deleted chat's or topic's transcript is
    gone from the disk, and no other file has changed.
+   The same on a Codex chat (NVDA 10, bld10 5): "Deleting …", the next row once, "Deleted … permanently.",
+   never the deleted row. With the stand-in refusing, "Couldn't delete …" and the row is back.
 4. Delete Topic's question, for a topic whose name ends in a question mark: no "?.".
+5. With the data folder locked (JAWS or NVDA, once each; put the permission back every time): Sort Sessions,
+   Filter Sessions, Express off, Session List Columns, Sort Express and Settings. Each says it couldn't be
+   saved, why ("Permission denied"), and no error number; Settings doesn't say "Settings saved.".
+6. Continue on Subscription and on API Credits (JAWS or NVDA, 3 each, made up, nothing sent): the new chat
+   says it carries on from the old one, never that a message didn't reach Claude.
+7. Stop on an idle Codex chat (NVDA 5, JAWS 5; bld10 2), open and from Express: "Nothing is running.", or
+   "Nothing is running in …" from Express. On a working one: "Stopping …" and then that it stopped.
+8. The AI's question, with a long question and three choices, and one with two questions (JAWS 5, NVDA 3;
+   bld10 2): the whole question once, in the box at the top; each choice with the short group name at most.
+9. Restore from Backup and Export Chats as they open (JAWS 20 and 10, NVDA 5): the first chat once, the list
+   named "Chat list". From GitHub's box is "Search your repositories" only.
+10. The testing guide's corrections: Favorites in Filter Sessions (clear Not favorites), Ctrl+D on a message
+   that isn't the newest, Shift+Delete to delete a chat, and View, Find.
+
+Known, for after 0.6.9, not faults of this build: "idle" for up to 4 seconds after sending; JAWS reading twice
+the first row in Links and Code Blocks, things in Connected Tools, and "Express, 10 chats" as the app starts;
+a row read twice after a menu when a queued message was sent while it was open.
