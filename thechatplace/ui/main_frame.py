@@ -1695,10 +1695,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                       and wx.Window.FindFocus() is self.session_list)
         shown = self._in_current_view(snap.sessions)
         in_view = list(shown)  # the filter's own rows, for the counts F5 says (#908)
-        if keep_order:
+        if keep_order or (not resort and not first and self._row_kept
+                          and not self._elsewhere_in_window()):
             # A session leaving the view (it stopped needing you) stays while
             # you're on it, so the row under you doesn't change; F5 or leaving
-            # the list puts the view right.
+            # the list puts the view right. One already kept stays while
+            # you're in a dialog or another window too, which isn't leaving:
+            # a read there took a renamed chat away (0.6.9 bld11).
             selected = self._session_row_key()
             if selected is not None and selected not in {s.key for s in shown}:
                 shown += [s for s in snap.sessions if s.key == selected]
@@ -9932,12 +9935,16 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if self._row_kept:
             wx.CallAfter(self._let_go_of_row)
 
-    def _let_go_of_row(self):
-        if self._gone() or not self._row_kept:
-            return
+    def _elsewhere_in_window(self) -> bool:
+        """You're on another control of this window than the session list.
+        Not so in a dialog or another window, from which you come back to
+        the control you were on."""
         focus = wx.Window.FindFocus()
-        if (focus is not None and focus is not self.session_list
-                and wx.GetTopLevelParent(focus) is self):
+        return (focus is not None and focus is not self.session_list
+                and wx.GetTopLevelParent(focus) is self)
+
+    def _let_go_of_row(self):
+        if not self._gone() and self._row_kept and self._elsewhere_in_window():
             self._refresh_list_in_place()
 
     def on_sort(self, order: str):
