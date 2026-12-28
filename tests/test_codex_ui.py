@@ -734,6 +734,7 @@ def test_stop_with_nothing_running_says_so(elsewhere):
     done(action(), False)
     assert w.said[-1] == (f'Nothing is running in {title}.' if elsewhere else 'Nothing is running.')
     w._codex_send_pending[w._open.key] = True
+    w._codex_watch_stop = lambda *args: None
     w._stop_codex_owned(w._open)
     action, done = w.work[-1]
     done(action(), False)

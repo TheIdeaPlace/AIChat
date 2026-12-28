@@ -7627,7 +7627,7 @@ def test_a_long_question_keeps_its_answer_box_inside_the_dialog(frame):
                 dialog.SetSize(size)
             dialog.Layout()
             (box, controls), = _boxes_and_their_controls(panel, panel.GetSizer())
-            assert box.GetLabel() == f"Merge: {long}"  # what a screen reader reads
+            assert box.GetLabel() == "Merge"  # what a screen reader reads on each choice
             assert long in dialog.question_text.GetValue()
             for control in [box] + controls:
                 assert control.GetRect().right <= panel.GetClientSize().width
@@ -21288,7 +21288,7 @@ def test_restore_chooser_switches_rows_by_space_and_names_its_state(frame, env, 
         key.SetKeyCode(wx.WXK_SPACE)
         dialog._on_list_key(key)
         assert dialog.list.GetString(2) == "Skip: C, Claude"
-        assert dialog.list.GetName() == "Chats" and dialog.chats.held is None
+        assert dialog.list.GetName() == "Chat list" and dialog.chats.held is None
         # Enter on the list presses Restore, never switching the row (GTK
         # activates a row on Enter): with none chosen, it says so.
         dialog._set_all(False)
@@ -21417,7 +21417,7 @@ def test_restore_chooser_list_is_named_for_screen_readers(frame):
     dialog = RestoreChooserDialog(frame, "Restore 1 chat?", ["A, Claude"])
     try:
         status, name = dialog.list.GetAccessible().GetName(0)
-        assert name == "Chats"
+        assert name == "Chat list"
     finally:
         dialog.Destroy()
 
