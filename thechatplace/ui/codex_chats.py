@@ -64,24 +64,35 @@ class CodexChats(SoundHost, CodexExtras):
         """``_delete_codex``, once you've said Yes. Its row goes now, while the
         question is still up, though Codex takes a moment to delete it: left
         until then, it was read as the focus came back (0.6.9 bld10). It comes
-        back if Codex doesn't delete it."""
+        back if Codex doesn't delete it, and so do you, unless you've moved:
+        left on the next chat, nothing said so, and Delete would have been for
+        that one (0.6.9 bld11). Express does that itself."""
         deleting = self._codex_deleting
         deleting.add(info.key)
+        was_on = self._session_row_key() == info.key
         self._drop_row(info, deleted=True)
+        landed = self._session_row_key()
+
+        def row_back():
+            back = was_on and self._session_row_key() == landed
+            # In its own place, not at the end as a chat that's new while
+            # you're in the list, since you go with it.
+            self._refresh_list_in_place(keep_order=False if back else None)
+            if back:
+                self._select_session_row(info.key)
+            self._express_fill(frozen=True)
 
         def done(result, error):
             deleting.discard(info.key)
             if error:
                 # Kept: only Codex saying it has no such chat lets it go.
-                self._refresh_list_in_place()
-                self._express_fill(frozen=True)
+                row_back()
                 self._feedback(f"Couldn't delete {info.title}. " + (
                     result or "Codex didn't confirm it. Check the chat before trying again."))
                 return
             gone = result == 'gone'
             if not self._store_write(self.store.remove, info.cli_session_id, provider=info.provider):
-                self._refresh_list_in_place()
-                self._express_fill(frozen=True)
+                row_back()
                 self._feedback(f'{info.title} is gone from Codex, but The Chat Place could not '
                                'remove its saved entry.' if record.started is True else
                                f"Couldn't delete {info.title}: The Chat Place could not remove "

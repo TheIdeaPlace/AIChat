@@ -4083,15 +4083,12 @@ class WrappingText(wx.StaticText):
 
 
 def _read_only_text(parent, value: str, name: str, min_height: int = 160,
-                    style: int = 0, plain: bool = False) -> wx.TextCtrl:
-    """A box of text to read by line. ``plain``: Windows' own edit box, not
-    its rich one. JAWS reads the line you land on in a plain box, as in any
-    Windows dialog, where in a rich one it says only "contains text"; and a
-    rich box with no label just before it is "RichEdit Control" to UI
-    Automation, whatever ``name`` is (0.6.9 bld11)."""
+                    style: int = 0) -> wx.TextCtrl:
+    """A box of text to read by line. Put a label just before it: with none,
+    a rich edit box is "RichEdit Control" to UI Automation, and JAWS says the
+    dialog's title, whatever ``name`` is (0.6.9 bld11)."""
     text = wx.TextCtrl(parent, value=value,
-                       style=(wx.TE_MULTILINE | wx.TE_READONLY | (0 if plain else wx.TE_RICH2)
-                              | style))
+                       style=wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_RICH2 | style)
     set_accessible_name(text, name, read_only_box=True)
     text.SetMinSize(dip(parent, -1, min_height))
     text.SetInsertionPoint(0)
@@ -4623,7 +4620,7 @@ class QuestionDialog(wx.Dialog):
         outer.Add(wx.StaticText(self, label="&Question:"), 0, wx.LEFT | wx.RIGHT | wx.TOP, 8)
         self.question_text = _read_only_text(
             self, "\n\n".join(part for part in (said.strip(), "\n".join(lines)) if part),
-            "Question", min_height=120, plain=True)
+            "Question", min_height=120)
         outer.Add(self.question_text, 0, wx.EXPAND | wx.ALL, 8)
         panel = self.questions_panel = wx.ScrolledWindow(self, style=wx.VSCROLL)
         panel.SetScrollRate(0, 20)
@@ -7601,7 +7598,12 @@ class ChatChooserDialog(wx.Dialog):
         self.chosen = [chosen] * len(self._rows)
         self._say = say or (lambda text: None)
         sizer = wx.BoxSizer(wx.VERTICAL)
-        self.heading = _read_only_text(self, heading, heading_name, min_height=90, plain=True)
+        # Its label just before it, which a screen reader takes its name from
+        # (_read_only_text).
+        sizer.Add(wx.StaticText(self, label=f"{heading_name}:"), 0,
+                  wx.LEFT | wx.RIGHT | wx.TOP, 8)
+        self.heading = _read_only_text(self, heading, heading_name.replace("&", ""),
+                                       min_height=90)
         sizer.Add(self.heading, 0, wx.EXPAND | wx.ALL, 8)
         # One name for the list, its label's: with two, JAWS read the first
         # chat twice, each time under another (0.6.9 bld10).
@@ -7708,7 +7710,7 @@ class RestoreChooserDialog(ChatChooserDialog):
 
     def __init__(self, parent, heading: str, rows, say=None):
         super().__init__(parent, title="Restore from Backup", verb=self.RESTORE, heading=heading,
-                         heading_name="About this backup", rows=rows, chosen=True, say=say)
+                         heading_name="About this &backup", rows=rows, chosen=True, say=say)
         self.restore = self.go
 
 
@@ -7723,7 +7725,7 @@ class ExportChatsDialog(ChatChooserDialog):
     def __init__(self, parent, heading: str, rows, say=None, fmt: str = ""):
         self._initial_format = fmt
         super().__init__(parent, title="Export Chats", verb=self.EXPORT, heading=heading,
-                         heading_name="About this export", rows=rows, chosen=False, say=say)
+                         heading_name="About this e&xport", rows=rows, chosen=False, say=say)
 
     def _add_options(self, sizer):
         from .. import export
