@@ -51,6 +51,11 @@ VERIFIED_SCHEMAS = frozenset({
     # adds otherwise (dev-notes/muse-code-history.md). compatibilityEpoch 2.
     ("sha256:33703b4303bfe0605a52bb2b29607a34709f1cc25acc4e429b320079c97759d2",
      "sha256:25544b836f94c986c64e57467dbcd5b09c1db58aaba0e863dab51f479b2aa9cf"),  # 1.5.1
+    # 1.5.5: its paths run natively on 2026-12-29. It only adds; the one
+    # field made required (an approval rule's sandboxEscalation) is in a
+    # record the app never reads (dev-notes/muse-code-history.md). Epoch 2.
+    ("sha256:3021e84b1e324a9e5b68e24ad3434460aaee7c2c767f0bfe8fc862901f4b54d1",
+     "sha256:845735969780366b80decce70a18c0a78ac69dee5123489489304354fae309a0"),  # 1.5.5
 })
 
 

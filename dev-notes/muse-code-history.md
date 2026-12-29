@@ -127,6 +127,8 @@ one of the installed, verified Muse builds (`VERIFIED_SCHEMAS` in
 - 1.5.0 experimental: `sha256:0251a12c0c7b246b76f8c1b12ab28387707090f6f53dd30ae58ab9823ebaba53`.
 - 1.5.1 stable: `sha256:33703b4303bfe0605a52bb2b29607a34709f1cc25acc4e429b320079c97759d2`.
 - 1.5.1 experimental: `sha256:25544b836f94c986c64e57467dbcd5b09c1db58aaba0e863dab51f479b2aa9cf`.
+- 1.5.5 stable: `sha256:3021e84b1e324a9e5b68e24ad3434460aaee7c2c767f0bfe8fc862901f4b54d1`.
+- 1.5.5 experimental: `sha256:845735969780366b80decce70a18c0a78ac69dee5123489489304354fae309a0`.
 
 1.4.24 (2026-11-20) was checked by exporting both builds' schemas
 (`muse schema generate-json-schema`, stable and `--experimental`) and
@@ -221,6 +223,30 @@ a question (cancelled and answered), a stopped turn, a steered turn,
 read-only with a refused write, compaction and copying. Copying after a
 compaction still fails as on 1.5.0 when the chat had a refused write in
 read-only before it; that is reported as meta-models/muse-code-sdk#170.
+
+1.5.5 (installed by 2026-12-29, updated by Muse Code itself) was checked the
+same way against 1.5.1. `compatibilityEpoch` stays 2, and no method,
+notification or server request was removed. The stable surface adds only
+`localTrim` on a compaction item and `totalTokens` on a workflow child.
+Experimental adds the unused `plugin/reportStarts`,
+`session/setApprovalRules`, `plugin/copyStopped` and
+`session/hookDiagnostic`; a `toolCallArguments` item kind (skipped, as any
+kind the app doesn't know); `discoveryStatus` on a listed session (a chat
+whose record Muse Code can't resume: still listed, with no turns, and
+refused when opened); `logFormatGeneration` on `initialize`'s result; a
+`document` input part; more model-fallback triggers; and `force` on
+session/leave (not sent). The one field made required,
+`ClientApprovalRuleState.sandboxEscalation`, is in a session's approval
+rules, which the app never reads. `rawLog` is still grantable. Natively,
+with the app's own unpatched code: history listed (282 chats) and read, an
+owned Ask me chat ran through a shell approval allowed once and completion,
+log/page was granted and rebuilt, Usage and Context gave its lines, and a
+running host listed the new chat. Change Model and Change Effort switched
+the chat; Steer reached a running turn, and Muse Code's limit on steered
+messages came back as the app's own refusal; Stop cancelled a turn;
+compaction completed; Retry, Branch and Continue Here made their copies;
+and a read-only chat asked before a write, which was denied, and wrote
+nothing. Copies' ids start with `00000000-0000`, as every copy's has.
 
 On one computer, 1.5.1 answered every session/read with `history.mode:
 "none"`: `noneReason` "projectionUnavailable" for chats started in the

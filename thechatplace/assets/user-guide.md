@@ -2337,8 +2337,8 @@ for you, and an update waits until it's done.
 
 ### Muse Code versions
 
-History supports Muse Code 1.4.18, 1.4.20, 1.4.24, 1.4.25, 1.4.28, 1.5.0 and 1.5.1; execution
-targets 1.4.24, 1.4.25, 1.4.28, 1.5.0 and 1.5.1. To update, run `muse` in a terminal: it
+History supports Muse Code 1.4.18, 1.4.20, 1.4.24, 1.4.25, 1.4.28, 1.5.0, 1.5.1 and 1.5.5; execution
+targets 1.4.24, 1.4.25, 1.4.28, 1.5.0, 1.5.1 and 1.5.5. To update, run `muse` in a terminal: it
 updates itself.
 
 Sending is unavailable if Muse Code can't confirm the chat's permission profile. Muse Code
