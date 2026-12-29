@@ -9101,6 +9101,40 @@ def test_renaming_while_a_find_is_on_keeps_your_row_until_you_leave(frame, env, 
                                 for r in frame.session_list.GetStrings()))
 
 
+def test_a_kept_row_keeps_its_place_while_youre_in_another_window(frame, env, monkeypatch):
+    """A read there put it after every other chat: you came back to it at the
+    end of the list (0.6.9 bld12)."""
+    frame._set_session_search("one")
+
+    def rows():
+        return [r.split(",")[0] for r in frame.session_list.GetStrings()]
+    before = rows()
+    assert len(before) > 1
+    frame.session_list.SetSelection(0)
+    old = before[0]
+    focus = [frame.session_list]
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: focus[0]))
+    _rename_box(monkeypatch, "Calm chat", lambda: None)
+    frame.on_rename()
+    kept = ["Calm chat"] + before[1:]
+    assert rows() == kept
+    focus[0] = None  # another window
+    for _read in range(2):
+        frame.refresh_sessions(force=False)
+        settle(frame)
+        assert rows() == kept, f"{old} moved"
+        assert frame.session_list.GetSelection() == 0
+    focus[0] = frame.session_list  # back
+    frame.refresh_sessions(force=False)
+    settle(frame)
+    assert rows() == kept
+    # Elsewhere in this window, it goes and the others stay in order.
+    focus[0] = frame.chat_list
+    frame.refresh_sessions(force=False)
+    settle(frame)
+    assert rows() == before[1:]
+
+
 def test_a_kept_row_goes_at_the_next_read_once_youre_elsewhere(frame, env, monkeypatch):
     """Back from another window onto another control (a click there), the
     session list never hears that you left it."""

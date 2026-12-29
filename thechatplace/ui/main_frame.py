@@ -1705,6 +1705,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             selected = self._session_row_key()
             if selected is not None and selected not in {s.key for s in shown}:
                 shown += [s for s in snap.sessions if s.key == selected]
+                # In its own place too, while you're away: it went to the end
+                # of the list, and you came back there (0.6.9 bld12).
+                keep_order = True
         self._row_kept = len(shown) > len(in_view)
         # Both lists' controls wait for an open menu to close by themselves,
         # and a command acts on the chat you were on as the menu opened

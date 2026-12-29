@@ -140,7 +140,7 @@ jobs:
   nvda:
     name: NVDA (Windows)
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
@@ -163,9 +163,9 @@ jobs:
           New-ItemProperty -Force $key -Name DumpFolder -PropertyType ExpandString -Value "$env:GITHUB_WORKSPACE\nvda-logs\dumps" | Out-Null
           New-ItemProperty -Force $key -Name DumpType -PropertyType DWord -Value 1 | Out-Null
       - name: What NVDA says
-        # Three passes take about 43 minutes; the step stops a hung run well
-        # before the job's hour, so the self-test and the artifact still run.
-        timeout-minutes: 52
+        # Three passes take about 49 minutes (2026-12-29); the step stops a hung
+        # run well before the job's 65, so the self-test and the artifact still run.
+        timeout-minutes: 57
         shell: pwsh
         run: python tools/nvda_speech.py check --repeat 3 --json nvda-speech.json --keep nvda-logs
       - name: The check fails on a mismatch
