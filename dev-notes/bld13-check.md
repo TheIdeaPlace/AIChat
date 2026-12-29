@@ -14,7 +14,8 @@ Use a find that shows at least 6 chats, and one in the middle, such as row 4 of 
 1. **Hear the fault on bld12 first** (JAWS 3, NVDA 3). F2 on that chat, a name that doesn't match, Enter.
    Alt+Tab to another window for 8 seconds and back: it's the last row.
 2. **The same on bld13** (JAWS 10, NVDA 5): you're on it, read once, and it's still row 4 of 7. NVDA doesn't
-   say the position, so press Down, then Up: the chat after it, then it.
+   say the position, so press Down: the chat after it. Up goes back to it only if you're quick, as it leaves
+   the list at the next read, every 5 seconds, once you're off it.
 3. **The same with Help, About open for 8 seconds** (JAWS 5, NVDA 5).
 4. **Then Tab away and back** (JAWS 5, NVDA 5): it's gone, and the row you're on is read once.
 5. **With the list sorted by name** (JAWS 3): it stays where it was while you're away, not where its new name
