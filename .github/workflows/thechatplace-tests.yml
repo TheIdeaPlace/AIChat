@@ -33,11 +33,20 @@ jobs:
           if ('${{ matrix.tag }}' -eq 'light-100') { $some = "$some,$rest" }
           .\tools\ui_probe_guest.ps1 -Tag ${{ matrix.tag }} -Theme ${{ matrix.theme }} -HcTheme ${{ matrix.hc }} -Scale ${{ matrix.scale }} -Out "$PWD\pics" -Python $py -Source "$PWD" -Surface $some
       - if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: win-${{ matrix.tag }}
-          path: pics
-          retention-days: 3
+        shell: bash
+        run: |
+          python -m pip install -q pillow
+          python -c "
+          import base64,glob,os
+          from PIL import Image
+          for f in sorted(glob.glob('pics/*.png')):
+              im=Image.open(f).convert('RGB'); im.quantize(200).save('t.png',optimize=True)
+              d=base64.b64encode(open('t.png','rb').read()).decode()
+              print('PNG',os.path.basename(f))
+              for i in range(0,len(d),4000): print(d[i:i+4000])
+              print('END')
+          "
+          cat pics/manifest*.json | grep -E '"(os|wx|error|dpi_awareness)"' || true
   mac:
     runs-on: macos-15
     timeout-minutes: 30
@@ -54,8 +63,17 @@ jobs:
           osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true' || true
           python tools/ui_probe.py --out pics --tag mac-dark --surface review-main --surface review-message || true
       - if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: mac
-          path: pics
-          retention-days: 3
+        shell: bash
+        run: |
+          python -m pip install -q pillow
+          python -c "
+          import base64,glob,os
+          from PIL import Image
+          for f in sorted(glob.glob('pics/*.png')):
+              im=Image.open(f).convert('RGB'); im.quantize(200).save('t.png',optimize=True)
+              d=base64.b64encode(open('t.png','rb').read()).decode()
+              print('PNG',os.path.basename(f))
+              for i in range(0,len(d),4000): print(d[i:i+4000])
+              print('END')
+          "
+          cat pics/manifest*.json | grep -E '"(os|wx|error|dpi_awareness)"' || true
