@@ -281,6 +281,11 @@ def transcript_from_muse(result, native_id):
                     continue
                 add(USER if role == "user" else ASSISTANT, message["text"], f":{index}")
             add(EVENT, EARLIER_TOOLS_NOTE, ":tools", whole=True)
+        elif kind == "toolCallArguments":
+            # A tool call's arguments as the model writes them (1.5.5,
+            # experimental, so sent to the app): the toolCall that follows is
+            # authoritative, so this is passed over, not counted unreadable.
+            continue
         elif kind in ("workflow", "subagent") and _text(item.get("fallbackText")).strip():
             # A workflow runs in the background after its turn ends, and its
             # sub-agents are its parts (1.4.24). Their result comes as Muse's

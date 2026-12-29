@@ -12,7 +12,11 @@ import pytest
 import test_muse_account
 from test_muse_account import Host
 
+from test_muse_provider import NATIVE_ID, history, item
+
 from thechatplace.providers import muse_connection
+from thechatplace.providers.muse import transcript_from_muse
+from thechatplace.transcript import TOOL, USER
 from thechatplace.providers.muse_connection import HistoryConnection
 
 FINGERPRINTS_1_5_5 = (
@@ -36,3 +40,19 @@ def host_1_5_5(monkeypatch):
 def test_1_5_5_opens_as_a_checked_build_with_no_warning(host_1_5_5):
     with HistoryConnection("fake", start=lambda exe: host_1_5_5) as connection:
         assert connection.verified is True and connection.server_version == "1.5.5"
+
+
+@pytest.mark.parametrize("status", ["inProgress", "completed", "failed"])
+def test_a_tool_calls_arguments_item_is_passed_over_quietly(status):
+    """1.5.5's toolCallArguments item is a tool call's arguments as they're
+    written, sent only to a connection with experimentalApi (the app's). The
+    toolCall that follows is authoritative, so the item isn't shown, and a
+    read in the middle of a turn raises no unreadable warning."""
+    transcript = transcript_from_muse(history([
+        item("userMessage", "u", text="Synthetic request"),
+        item("toolCallArguments", "ta", status=status, callId="call-1", tool="shell",
+             args='{"command": "synth', fallbackText="Tool call arguments"),
+        item("toolCall", "t", callId="call-1", tool="shell", args="synthetic")]), NATIVE_ID)
+    assert [(m.kind, m.text) for m in transcript.messages] == [
+        (USER, "Synthetic request"), (TOOL, "shell: synthetic")]
+    assert transcript.unreadable_lines == 0

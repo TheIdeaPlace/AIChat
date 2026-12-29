@@ -230,8 +230,11 @@ notification or server request was removed. The stable surface adds only
 `localTrim` on a compaction item and `totalTokens` on a workflow child.
 Experimental adds the unused `plugin/reportStarts`,
 `session/setApprovalRules`, `plugin/copyStopped` and
-`session/hookDiagnostic`; a `toolCallArguments` item kind (skipped, as any
-kind the app doesn't know); `discoveryStatus` on a listed session (a chat
+`session/hookDiagnostic`; a `toolCallArguments` item kind (a tool call's
+arguments as they're written, sent to the app since it opts into
+`experimentalApi`; the history reader passes over it, because the `toolCall`
+after it is authoritative, where a kind it doesn't know would be counted
+unreadable); `discoveryStatus` on a listed session (a chat
 whose record Muse Code can't resume: still listed, with no turns, and
 refused when opened); `logFormatGeneration` on `initialize`'s result; a
 `document` input part; more model-fallback triggers; and `force` on
