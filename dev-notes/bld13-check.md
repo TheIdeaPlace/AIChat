@@ -5,9 +5,9 @@ only that fix, with JAWS and NVDA, real keys, and the raw speech kept. `bld10-ch
 `bld12-check.md`'s results stand for the rest. The check changes no code, and merges, releases and posts
 nothing.
 
-Read GitHub's NVDA run on this commit first. It has steps for this fix, "two chats found" to "Escape shows
-every chat again", three times over, with the list read again under a dialog. The VM adds JAWS, another
-program's window, and the installed build.
+Read GitHub's NVDA run on this code first. It has steps for this fix, "two chats found" to "Escape shows
+every chat, by its own name", three times over, with the list read again under a dialog. The VM adds JAWS,
+another program's window, and the installed build.
 
 Use a find that shows at least 6 chats, and one in the middle, such as row 4 of 7.
 

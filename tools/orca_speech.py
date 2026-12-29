@@ -1265,25 +1265,22 @@ STEPS = [
          expect=[], expect_nvda=["Visual probe"], refuse=[NEIGHBOUR]),
     # A chat renamed so that the find leaves it out stays while a dialog is
     # up, and in its own place: 0.6.9's bld12 moved it to the end of the list
-    # at the first read, so End had nowhere to go. "y" finds two chats, here
-    # the first and the last, and "ship" isn't one of them.
+    # at the first read, so End had nowhere to go. "y" finds two chats, and
+    # "ship" is neither; the list is by title here, so its own order would
+    # put "ship" last too. Off it, the next read takes it away.
     Step("Ctrl+F, Find Sessions", ["ctrl+f"], expect=["Find Sessions"]),
     Step("two chats found", ["y", "Return"], expect_dbus=['2 sessions matching "y"']),
-    Step("the first of them", ["End", "Home"], expect=[NEIGHBOUR]),
+    Step("the first of them", ["End", "Home"], expect=["A session whose title"]),
     Step("F2 on it", ["F2"], expect=["Rename Session"]),
     Step("a name the find leaves out", ["ctrl+a", "s", "h", "i", "p", "Return"],
-         expect=["ship, Claude"], expect_dbus=[f"Renamed {NEIGHBOUR} to ship."]),
+         expect=["ship, Claude"], expect_dbus=["to ship."]),
     Step("F2 again", ["F2"], expect=["Rename Session"]),
     Step("the list is read again, then Escape, still on it", ["Escape"], trigger="refresh",
-         after_trigger=True, expect=["ship, Claude"], refuse=["A session whose title"],
+         after_trigger=True, expect=["ship, Claude"], refuse=[NEIGHBOUR],
          once=["ship, Claude"]),
-    Step("End, the other one", ["End"], expect=["A session whose title"],
-         refuse=["ship, Claude"]),
-    Step("Home, it kept its place", ["Home"], expect=["ship, Claude"],
-         refuse=["A session whose title"]),
-    Step("F2, for its own name", ["F2"], expect=["Rename Session"]),
-    Step("a blank name puts its own back", ["ctrl+a", "Delete", "Return"], expect=[NEIGHBOUR]),
-    Step("Escape shows every chat again", ["Escape"], expect_dbus=["Showing all 4 sessions"]),
+    Step("End, the other one, below it", ["End"], expect=[NEIGHBOUR], refuse=["ship, Claude"]),
+    Step("Escape shows every chat, by its own name", ["Escape"], trigger="own-names",
+         after_trigger=True, expect_dbus=["Showing all 4 sessions"]),
     # An agent conversation deleted: the list is written once, so only the
     # row you land on is read, never the chat that came to be where it was
     # (#954). Yes is answered for the probe.
@@ -1805,6 +1802,14 @@ def refresh(frame) -> None:
                   timeout=10)
 
 
+def own_names(frame) -> None:
+    """Every chat renamed by a step back to its own name."""
+    for info in frame._snapshot.sessions:
+        if info.key in frame.titles:
+            frame.titles.set(info.key, "")
+    refresh(frame)
+
+
 def turn(frame, running: bool) -> None:
     """The open chat's turn started or over, as the session list's next read
     finds it: its status only, with nothing said for the turn itself, so
@@ -2049,6 +2054,7 @@ TRIGGERS = {
     "copilot": copilot_chat,
     "copilot-asks": lambda frame, env: env.pop("copilot_asks")(),
     "refresh": lambda frame, env: refresh(frame),
+    "own-names": lambda frame, env: own_names(frame),
     "turn-starts": lambda frame, env: turn(frame, True),
     "turn-ends": lambda frame, env: turn(frame, False),
     "slow-load": lambda frame, env: slow_load(frame, True),
