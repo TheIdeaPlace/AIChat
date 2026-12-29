@@ -9,15 +9,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {tag: light-100, theme: light, hc: aquatic, scale: 100}
-          - {tag: dark-100, theme: dark, hc: aquatic, scale: 100}
-          - {tag: light-150, theme: light, hc: aquatic, scale: 150}
-          - {tag: hc-aquatic-100, theme: high-contrast, hc: aquatic, scale: 100}
+          - {tag: try-light, theme: light, hc: aquatic, scale: 100, dark: ''}
+          - {tag: try-dark, theme: dark, hc: aquatic, scale: 100, dark: '1'}
     runs-on: windows-latest
     timeout-minutes: 40
     env:
       REVIEW_MENU_OUT: ${{ github.workspace }}\pics
       REVIEW_TAG: ${{ matrix.tag }}
+      REVIEW_DARK: ${{ matrix.dark }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
@@ -28,40 +27,9 @@ jobs:
         run: |
           mkdir pics | Out-Null
           $py = (Get-Command python).Source
-          $some = 'review-main,review-big,review-activity,review-express,review-message,review-message-plain,review-whole,review-menu-chat,review-menu-view,review-menu-session,main-empty,main-own-working,main-topics,favorite-messages,filter-sessions,new-session,settings,settings-reading,yes-no,question,permission'
-          $rest = 'settings-chats,settings-claude,sounds,command-picker,keyboard-shortcuts,find-all,usage-spending,agent-new,changes,code-blocks,properties,plan,user-guide,main-agents,about-models,bug-report,chat-options,connected-tools,lists-tasks,prompts,main-status-bar,main-narrow'
-          if ('${{ matrix.tag }}' -eq 'light-100') { $some = "$some,$rest" }
+          $some = 'try-spacing,try-rows,try-rows-big,try-menu-chat,try-menu-view,try-menu-session'
+          if ('${{ matrix.dark }}') { $some = 'review-main,review-message,new-session,settings,question' }
           .\tools\ui_probe_guest.ps1 -Tag ${{ matrix.tag }} -Theme ${{ matrix.theme }} -HcTheme ${{ matrix.hc }} -Scale ${{ matrix.scale }} -Out "$PWD\pics" -Python $py -Source "$PWD" -Surface $some
-      - if: always()
-        shell: bash
-        run: |
-          python -m pip install -q pillow
-          python -c "
-          import base64,glob,os
-          from PIL import Image
-          for f in sorted(glob.glob('pics/*.png')):
-              im=Image.open(f).convert('RGB'); im.quantize(200).save('t.png',optimize=True)
-              d=base64.b64encode(open('t.png','rb').read()).decode()
-              print('PNG',os.path.basename(f))
-              for i in range(0,len(d),4000): print(d[i:i+4000])
-              print('END')
-          "
-          cat pics/manifest*.json | grep -E '"(os|wx|error|dpi_awareness)"' || true
-  mac:
-    runs-on: macos-15
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: '3.12'
-      - run: python -m pip install -r requirements-dev.txt
-      - run: |
-          S="--surface review-main --surface review-express --surface review-message --surface review-whole --surface main-empty --surface new-session --surface settings"
-          python tools/ui_probe.py --out pics --tag mac-light $S || true
-          defaults write -g AppleInterfaceStyle Dark || true
-          osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true' || true
-          python tools/ui_probe.py --out pics --tag mac-dark --surface review-main --surface review-message || true
       - if: always()
         shell: bash
         run: |

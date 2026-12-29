@@ -4006,6 +4006,181 @@ DIALOG_CLASSES.update({"review-message": "FormattedMessageDialog", "review-whole
                        "review-message-plain": "MessageDialog"})
 
 
+# -- what the plan's steps could look like: painted by the probe, not by the app -------------
+
+def _rows_taller(listbox, height):
+    ctypes.windll.user32.SendMessageW(ctypes.c_void_p(listbox.GetHandle()), 0x01A0, 0, height)
+    listbox.Refresh()
+
+
+def _font(size, bold=False):
+    return wx.Font(size, wx.FONTFAMILY_DEFAULT, wx.FONTSTYLE_NORMAL,
+                   wx.FONTWEIGHT_BOLD if bold else wx.FONTWEIGHT_NORMAL, faceName="Segoe UI")
+
+
+def s_try_spacing(frame, env):
+    """Same rows, same words: 10-point text and taller rows."""
+    s_review_main(frame, env)
+    for lb in (frame.session_list, frame.chat_list):
+        w = getattr(lb, "window", lb)
+        w.SetFont(_font(10))
+        _rows_taller(w, 28)
+
+
+def _fit(dc, text, width):
+    if dc.GetTextExtent(text)[0] <= width:
+        return text
+    low, high = 0, len(text)
+    while low < high:
+        mid = (low + high + 1) // 2
+        if dc.GetTextExtent(text[:mid] + "\u2026")[0] <= width:
+            low = mid
+        else:
+            high = mid - 1
+    return text[:low].rstrip(" ,.") + "\u2026"
+
+
+def _two_lines(dc, text, width):
+    first = ""
+    words = text.split(" ")
+    while words and dc.GetTextExtent((first + " " + words[0]).strip())[0] <= width:
+        first = (first + " " + words.pop(0)).strip()
+    return [first, _fit(dc, " ".join(words), width)] if words else [first]
+
+
+_SUBCLASSES = []
+
+
+def _paint_rows(listbox, draw):
+    comctl = ctypes.windll.comctl32
+    user32 = ctypes.windll.user32
+    PROC = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t,
+                              ctypes.c_ssize_t, ctypes.c_size_t, ctypes.c_size_t)
+    comctl.DefSubclassProc.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
+    comctl.DefSubclassProc.restype = ctypes.c_ssize_t
+    hwnd = listbox.GetHandle()
+
+    def proc(h, msg, wp, lp, _id, _data):
+        result = comctl.DefSubclassProc(h, msg, wp, lp)
+        if msg == 0x000F:
+            dc = wx.ClientDC(listbox)
+            width, tall = listbox.GetClientSize()
+            dc.SetPen(wx.TRANSPARENT_PEN)
+            dc.SetBrush(wx.Brush(wx.WHITE))
+            dc.DrawRectangle(0, 0, width, tall)
+            rect = (ctypes.c_long * 4)()
+            for i in range(listbox.GetCount()):
+                user32.SendMessageW(ctypes.c_void_p(hwnd), 0x0198, i, ctypes.byref(rect))
+                if rect[1] >= tall or rect[3] <= 0:
+                    continue
+                draw(dc, wx.Rect(0, rect[1], width, rect[3] - rect[1]), i, listbox.GetString(i),
+                     i == listbox.GetSelection())
+        return result
+    callback = PROC(proc)
+    _SUBCLASSES.append(callback)
+    comctl.SetWindowSubclass.argtypes = [ctypes.c_void_p, PROC, ctypes.c_size_t, ctypes.c_size_t]
+    comctl.SetWindowSubclass(ctypes.c_void_p(hwnd), callback, 7, 0)
+
+
+INK, SOFT, ACCENT, TINT = wx.Colour(27, 27, 27), wx.Colour(92, 92, 92), wx.Colour(0, 90, 158), wx.Colour(222, 236, 249)
+
+
+def _draw_session(dc, r, i, text, chosen):
+    title, rest = text.split(", Claude", 1)
+    details = [d for d in rest.lstrip(", ").split(", ") if d and d != "Claude subscription"]
+    needs = any(d.startswith("needs you") for d in details)
+    if chosen:
+        dc.SetBrush(wx.Brush(TINT))
+        dc.DrawRectangle(r)
+        dc.SetBrush(wx.Brush(ACCENT))
+        dc.DrawRectangle(r.x, r.y + 6, 4, r.height - 12)
+    dc.SetFont(_font(10, True))
+    dc.SetTextForeground(INK)
+    dc.DrawText(_fit(dc, title, r.width - 28), r.x + 14, r.y + 6)
+    dc.SetFont(_font(9, needs))
+    dc.SetTextForeground(wx.Colour(157, 60, 0) if needs else SOFT)
+    when = next((d.replace("active ", "") for d in details if d.startswith("active")), "")
+    words = "Needs you" if needs else "  \u00b7  ".join(x for x in ("Claude", details[0] if details else "", when) if x)
+    dc.DrawText(_fit(dc, words, r.width - 28), r.x + 14, r.y + 27)
+
+
+def _draw_message(dc, r, i, text, chosen):
+    who, words = text.split(": ", 1)
+    mine = who == "You"
+    if chosen:
+        dc.SetBrush(wx.Brush(TINT))
+        dc.DrawRectangle(r)
+        dc.SetBrush(wx.Brush(ACCENT))
+        dc.DrawRectangle(r.x, r.y + 6, 4, r.height - 12)
+    elif mine:
+        dc.SetBrush(wx.Brush(wx.Colour(246, 246, 246)))
+        dc.DrawRectangle(r)
+    dc.SetFont(_font(10, True))
+    dc.SetTextForeground(INK if mine else ACCENT)
+    dc.DrawText(who, r.x + 14, r.y + 5)
+    dc.SetFont(_font(10))
+    dc.SetTextForeground(INK)
+    for n, line in enumerate(_two_lines(dc, words, r.width - 28)):
+        dc.DrawText(line, r.x + 14, r.y + 24 + 18 * n)
+
+
+def s_try_rows(frame, env):
+    """Same rows, same words underneath, painted in two weights over two or three lines."""
+    s_review_main(frame, env)
+    a = getattr(frame.session_list, "window", frame.session_list)
+    b = getattr(frame.chat_list, "window", frame.chat_list)
+    _rows_taller(a, 50)
+    _rows_taller(b, 66)
+    _paint_rows(a, _draw_session)
+    _paint_rows(b, _draw_message)
+    a.Refresh()
+    b.Refresh()
+    b.EnsureVisible(b.GetCount() - 1)
+
+
+def s_try_rows_big(frame, env):
+    s_try_rows(frame, env)
+    from thechatplace.ui.main_frame import _fitting_size
+    frame.SetPosition((0, 0))
+    frame.SetSize(_fitting_size(1880, 1000))
+
+
+def _try_menu(vk, letter):
+    def surface(frame, env):
+        import threading
+        from PIL import ImageGrab
+        s_review_main(frame, env)
+        user32 = ctypes.windll.user32
+        out = Path(os.environ.get("REVIEW_MENU_OUT", ".")) / f"menu-{letter}.png"
+
+        def shoot():
+            time.sleep(1.5)
+            for key, up in ((0x12, 0), (vk, 0), (vk, 2), (0x12, 2)):
+                user32.keybd_event(key, 0, up, 0)
+                time.sleep(0.1)
+            time.sleep(1.5)
+            ImageGrab.grab(bbox=(0, 0, 1100, 1040)).save(out)
+            for _ in range(3):
+                user32.keybd_event(0x1B, 0, 0, 0)
+                user32.keybd_event(0x1B, 0, 2, 0)
+                time.sleep(0.3)
+        _set_window_pos(ctypes.c_void_p(frame.GetHandle()), -1, 0x1 | 0x2)
+        user32.SetForegroundWindow(ctypes.c_void_p(frame.GetHandle()))
+        threading.Thread(target=shoot, daemon=True).start()
+        _pump(6)
+    return surface
+
+
+SURFACES.update({
+    "try-spacing": ("window", s_try_spacing, "try"),
+    "try-rows": ("window", s_try_rows, "try"),
+    "try-rows-big": ("window", s_try_rows_big, "try"),
+    "try-menu-chat": ("window", _try_menu(0x43, "chat"), "try"),
+    "try-menu-view": ("window", _try_menu(0x56, "view"), "try"),
+    "try-menu-session": ("window", _try_menu(0x53, "session"), "try"),
+})
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--out", type=Path, help="folder for the pictures and descriptions")
@@ -4031,6 +4206,12 @@ def main(argv=None) -> int:
     platform_paths.make_dpi_aware()
     platform_paths.set_program_name()  # Linux: the name the Orca audit looks for
     app = wx.App(False)  # noqa: F841
+    if os.environ.get("REVIEW_DARK"):
+        print("dark mode offered:", hasattr(app, "MSWEnableDarkMode"), [n for n in dir(wx.App) if "Dark" in n or "Appearance" in n])
+        if hasattr(app, "MSWEnableDarkMode"):
+            print("dark mode set:", app.MSWEnableDarkMode())
+        elif hasattr(app, "SetAppearance"):
+            print("appearance set:", app.SetAppearance(wx.App.Appearance.Dark))
     return run(args.out, args.tag, args.surface or list(SURFACES), args.size)
 
 
