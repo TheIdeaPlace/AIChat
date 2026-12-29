@@ -2283,6 +2283,9 @@ Branch from Here, on the Chat menu and the messages list's menu, asks first, the
 makes a new chat through the whole turn of your message or Muse Code's reply, ready for
 your next message; the original is kept.
 
+Neither works on a message from before Muse Code compacted the chat, since the copy
+can't start inside the compacted part; you're told so, and can choose a message after it.
+
 ### Usage and Context
 
 Tools, Usage and Context (Ctrl+Shift+U) works for every Muse Code chat. For a chat started

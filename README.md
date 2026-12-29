@@ -2165,7 +2165,8 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   the copy keeps the chat's permission profile.
   Branch from Here, on the Chat menu and the messages list's menu, asks first, then
   makes a new chat through the whole turn of your message or Muse Code's reply, ready for
-  your next message; the original is kept.
+  your next message; the original is kept. Neither works on a message from before Muse Code
+  compacted the chat, since the copy can't start inside the compacted part; choose one after it.
   Tools, Usage and Context (Ctrl+Shift+U) works for every Muse Code chat. For a chat started
   here it says how full the context is, such as "Context 5% full: 47,956 of 1,007,997 tokens,
   normal" ("nearly full" or "full" as it fills), and the last turn's tokens. A chat started in

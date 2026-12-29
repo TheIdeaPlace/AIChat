@@ -1932,6 +1932,16 @@ class MuseOwnedChats:
         target = next((item for item in items if item.get("itemId") == message_key[len(prefix):]
                        and item.get("kind") in kinds), None)
         if target is None or not _identity(target.get("turnId")):
+            # A message from before a compaction is a part of the earlier
+            # history item ("muse:<chat>:<item>:<index>"), which has no turn
+            # to cut at, so the refusal says that rather than that it isn't
+            # yours (seen on 1.5.5, #701).
+            earlier = message_key[len(prefix):].rpartition(":")[0]
+            if earlier and any(item.get("itemId") == earlier and item.get("kind") == "earlierHistory"
+                               for item in items):
+                raise MuseHistoryError("That message is from before Muse Code compacted this chat, "
+                                       "so a copy can't start there. Choose a message after the "
+                                       "compaction.")
             raise MuseHistoryError(refusal)
         turns = []
         for item in items:

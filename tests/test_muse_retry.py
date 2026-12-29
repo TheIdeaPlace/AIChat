@@ -201,3 +201,44 @@ def test_stop_doesnt_wait_for_a_copy_of_the_same_chat(host):
     finally:
         release.set()
         brancher.join(5)
+
+
+EARLIER_ID = "earlier-1"
+
+
+def _compacted(host):
+    """The chat after a compaction, as installed 1.5.5 reads it: one
+    earlierHistory item holding the messages before it, as role and text,
+    with no turn of its own, then the compaction, then a turn after it."""
+    host.execution.items = [
+        {"kind": "earlierHistory", "itemId": EARLIER_ID, "revision": 1, "status": "completed",
+         "earlierHistory": {"messages": [
+             {"role": "user", "text": "Synthetic first message."},
+             {"role": "assistant", "text": "Synthetic first reply."}]}},
+        {"kind": "compaction", "itemId": "c-1", "turnId": TURN_A, "revision": 1, "status": "completed",
+         "fallbackText": "Synthetic compaction."},
+        {"kind": "userMessage", "itemId": "u-b", "turnId": TURN_B, "revision": 1, "status": "completed",
+         "text": "Synthetic second message."},
+        {"kind": "agentMessage", "itemId": "r-b", "turnId": TURN_B, "revision": 1, "status": "completed",
+         "text": "Synthetic second reply."}]
+
+
+@pytest.mark.parametrize("part", [0, 1])
+def test_a_message_from_before_a_compaction_is_refused_saying_so(host, part):
+    """Its key is the earlier history's part (muse:<chat>:<item>:<index>):
+    it can't be copied from, so the refusal says why, rather than that it
+    isn't one of yours (seen on 1.5.5, 2026-12-29)."""
+    _compacted(host)
+    own = record(host)
+    actions = [host.branch] if part == 1 else [host.retry, host.branch]  # a reply isn't offered for Retry
+    for action in actions:
+        with pytest.raises(MuseHistoryError, match="before Muse Code compacted this chat"):
+            action(own, key(f"{EARLIER_ID}:{part}"), "Synthetic chat (copy)")
+    assert not any(m == "session/fork" for m, _ in host.execution.messages)
+
+
+def test_a_message_after_a_compaction_is_still_copied(host):
+    _compacted(host)
+    own = record(host)
+    copy_ = host.branch(own, key("r-b"), "Synthetic chat (branch)")
+    assert copy_.cli_session_id == FORK_ID
