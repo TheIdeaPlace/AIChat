@@ -34,12 +34,13 @@ function Uninstall-Entries {
 }
 function Seed {
   New-Item -ItemType Directory -Force $data | Out-Null
-  '{"version": 1, "groups": [{"name": "Kept group", "sessions": ["claude:one", "claude:two"]}]}' | Set-Content "$data\groups.json" -Encoding utf8NoBOM
+  '{"version": 1, "groups": [{"name": "Kept group", "sessions": ["local_one", "local_two"]}]}' | Set-Content "$data\groups.json" -Encoding utf8NoBOM
   '{"version": 1, "prompts": [{"name": "Kept prompt", "text": "Say hello."}]}' | Set-Content "$data\prompts.json" -Encoding utf8NoBOM
   '{"session_order": "title", "express_count": 17, "announce_own": false}' | Set-Content "$data\speech.json" -Encoding utf8NoBOM
 }
 function Kept($when) {
-  $g = Get-Content "$data\groups.json" -Raw | ConvertFrom-Json
+  $raw = Get-Content "$data\groups.json" -Raw; Write-Host "groups.json: $($raw -replace '\s+', ' ')"
+  $g = $raw | ConvertFrom-Json
   $q = Get-Content "$data\prompts.json" -Raw | ConvertFrom-Json
   $s = Get-Content "$data\speech.json" -Raw | ConvertFrom-Json
   Check "$when`: your groups are kept" ($g.groups[0].name -eq 'Kept group' -and $g.groups[0].sessions.Count -eq 2)
