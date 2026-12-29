@@ -3816,6 +3816,196 @@ def _size(text: str):
     return width, height
 
 
+# -- the visual review's own surfaces (throwaway branch) ------------------------------------
+
+REVIEW_TITLES = [
+    ("Plan the garden irrigation timer", "AIChat"), ("Why is the build slow on Windows", "AIChat"),
+    ("Compare three note-taking apps", "Scratch"), ("Parse the bank CSV into monthly totals", "Scratch"),
+    ("Draft the April newsletter", "Website"), ("Fix the footer links on the home page", "Website"),
+    ("Recipe scaling script", "Scratch"), ("Research quiet dishwashers", "Scratch"),
+    ("Rewrite the contact form checks", "Website"), ("Add retry to the photo importer", "AIChat"),
+    ("Explain the new tax form lines", "Scratch"), ("Tidy the podcast feed", "Website"),
+    ("Unit tests for the date parser", "AIChat"), ("Trip ideas for the Oregon coast", "Scratch"),
+    ("Convert the wiki to Markdown", "Website"), ("Settings page redesign notes", "AIChat"),
+    ("Look into the memory leak report", "AIChat"), ("Weekly baseball scores summary", "Scratch"),
+]
+REVIEW_REPLIES = [
+    ("Can you read my bank export and total each month by category?",
+     "Yes. I'd read the file with Python's csv module, group the rows by month and category, and "
+     "print one line for each month. Two things to settle first: which column holds the date, and "
+     "whether refunds should count against the category they came from."),
+    ("The date is in the first column, like 03/14/2026. Refunds should count against the category.",
+     """Good, that keeps it simple. Here's the script:
+
+```python
+import csv
+from collections import defaultdict
+from datetime import datetime
+
+totals = defaultdict(lambda: defaultdict(float))
+with open("export.csv", newline="") as f:
+    for row in csv.DictReader(f):
+        month = datetime.strptime(row["Date"], "%m/%d/%Y").strftime("%Y-%m")
+        totals[month][row["Category"]] += float(row["Amount"])
+
+for month in sorted(totals):
+    print(month)
+    for category, amount in sorted(totals[month].items()):
+        print(f"  {category:20} {amount:10.2f}")
+```
+
+Save it beside `export.csv` and run it with `python totals.py`.
+
+## What it doesn't do yet
+
+1. It stops if an amount has a dollar sign or a comma in it.
+2. It treats *Groceries* and *groceries* as two categories.
+3. It prints to the screen and saves nothing.
+
+| Month | Groceries | Fuel | Eating out |
+|---|---|---|---|
+| 2026-01 | 412.10 | 96.40 | 131.75 |
+| 2026-02 | 388.52 | 88.15 | 142.20 |
+| 2026-03 | 455.03 | 104.90 | 97.60 |
+
+Do you want me to fix the first two?"""),
+    ("Yes, fix both, and save it as a spreadsheet too.",
+     "Done. Amounts are cleaned before they're added, categories are matched without regard to "
+     "capitals, and the totals are saved as totals.xlsx with one sheet for each year. I ran it on "
+     "your three sample months and the figures match the ones you gave me."),
+    ("Why does February look low?",
+     "Two rent payments posted in January, on the 2nd and the 30th, so February has none. If you "
+     "count the late one as February's, the two months come out within twelve dollars of each other."),
+    ("Makes sense. Can it warn me when a month has two of the same bill?",
+     "It can. I'd flag any payee that appears twice in a month with amounts within five percent, "
+     "because an exact match would miss bills that vary a little. That will also catch things like "
+     "two trips to the same shop, so I'd leave out groceries and fuel."),
+    ("Good. Leave those out.",
+     "Added. It now prints a line such as: January, City Water appears twice, 61.20 and 62.05. "
+     "Groceries, Fuel and Eating out are left out, and you can change that list at the top of the file."),
+    ("Thanks. What should I do next?",
+     "Try it on last year's export. If the bank changed its column names, the script will say which "
+     "one is missing, and I can add the old name as a second choice."),
+]
+
+
+def _review_world(frame, env, title="Household budget script"):
+    import fake_env
+    from records import assistant_block, text_block, tool_result, tool_use_block, user_text
+    from thechatplace.own_store import OwnSession
+    now = fake_env.now_ms()
+    for n, (name, folder) in enumerate(REVIEW_TITLES):
+        frame.store.add(OwnSession(f"rev-{n}", name, env["folders"][folder], started=True,
+                                   last_activity_ms=now - (n + 1) * 5_400_000))
+        fake_env.add_transcript(env, env["folders"][folder], f"rev-{n}", [
+            user_text(name + "."), assistant_block(text_block(REVIEW_REPLIES[n % 7][1]), f"rm{n}")])
+    records = []
+    for n, (asked, answer) in enumerate(REVIEW_REPLIES):
+        records.append(user_text(asked))
+        if n in (1, 2, 5):
+            records += [assistant_block(tool_use_block("Bash", {"command": "python totals.py"}, f"rt{n}"), f"rt{n}m"),
+                        tool_result(f"rt{n}", "2026-01\n  Fuel 96.40\n  Groceries 412.10")]
+        records.append(assistant_block(text_block(answer), f"ra{n}"))
+    frame.store.add(OwnSession("rev-main", title, env["folders"]["Scratch"], started=True,
+                               last_activity_ms=now))
+    fake_env.add_transcript(env, env["folders"]["Scratch"], "rev-main", records)
+    frame.refresh_sessions(force=True)
+    if not fake_env.pump(lambda: any(title in frame.session_list.GetString(i)
+                                     for i in range(frame.session_list.GetCount())), timeout=15):
+        raise RuntimeError("the review's chat isn't in the list")
+    _open(frame, title)
+    _pump(0.5)
+
+
+def s_review_main(frame, env):
+    _review_world(frame, env)
+    frame.reply_text.SetValue("Next, could it make a chart of the year? One line for each "
+                              "category, and leave out anything under twenty dollars.")
+
+
+def s_review_big(frame, env):
+    s_review_main(frame, env)
+    from thechatplace.ui.main_frame import _fitting_size
+    frame.SetPosition((0, 0))
+    frame.SetSize(_fitting_size(1880, 1000))
+
+
+def s_review_activity(frame, env):
+    _review_world(frame, env)
+    frame.activity_check.SetValue(True)
+    frame.on_toggle_activity_check(None)
+
+
+def s_review_express(frame, env):
+    _review_world(frame, env)
+    s_main_express(frame, env)
+
+
+def d_review_message(frame, env):
+    _review_world(frame, env)
+    _select_message(frame, "keeps it simple")
+    frame.speech.formatted_messages = True
+    return frame.on_read_message
+
+
+def d_review_message_plain(frame, env):
+    _review_world(frame, env)
+    _select_message(frame, "keeps it simple")
+    frame.speech.formatted_messages = False
+    return frame.on_read_message
+
+
+def d_review_whole(frame, env):
+    from thechatplace import export
+    _review_world(frame, env)
+    messages = frame._visible_messages()
+    title = "Full chat: Household budget script"
+    return lambda: frame._open_whole_chat(title, messages, 0, export.reading_page(title, messages))
+
+
+def _review_menu(letter):
+    def surface(frame, env):
+        """The window with a menu open, copied from the screen by another thread."""
+        import threading
+        from PIL import ImageGrab
+        _review_world(frame, env)
+        hwnd = ctypes.c_void_p(frame.GetHandle())
+        user32 = ctypes.windll.user32
+        out = Path(os.environ.get("REVIEW_MENU_OUT", ".")) / f"review-menu-{letter}-{os.environ.get('REVIEW_TAG', '')}.png"
+
+        def shoot():
+            time.sleep(2)
+            try:
+                ImageGrab.grab(all_screens=True).save(out)
+            finally:
+                for _ in range(3):
+                    user32.PostMessageW(hwnd, 0x1F, 0, 0)  # WM_CANCELMODE
+                    time.sleep(0.3)
+        _set_window_pos(hwnd, -1, 0x1 | 0x2)
+        user32.SetForegroundWindow(hwnd)
+        _pump(0.5)
+        threading.Thread(target=shoot, daemon=True).start()
+        user32.PostMessageW(hwnd, 0x0112, 0xF100, ord(letter))
+        _pump(4)
+    return surface
+
+
+SURFACES.update({
+    "review-main": ("window", s_review_main, "review"),
+    "review-big": ("window", s_review_big, "review"),
+    "review-activity": ("window", s_review_activity, "review"),
+    "review-express": ("window", s_review_express, "review"),
+    "review-message": ("dialog", d_review_message, "review"),
+    "review-message-plain": ("dialog", d_review_message_plain, "review"),
+    "review-whole": ("dialog", d_review_whole, "review"),
+    "review-menu-chat": ("window", _review_menu("c"), "review"),
+    "review-menu-view": ("window", _review_menu("v"), "review"),
+    "review-menu-session": ("window", _review_menu("s"), "review"),
+})
+DIALOG_CLASSES.update({"review-message": "FormattedMessageDialog", "review-whole": "FormattedMessageDialog",
+                       "review-message-plain": "MessageDialog"})
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--out", type=Path, help="folder for the pictures and descriptions")
