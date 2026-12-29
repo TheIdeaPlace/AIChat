@@ -1,0 +1,101 @@
+$ErrorActionPreference = 'Stop'
+$script:bad = 0
+$root = "$env:LOCALAPPDATA\TheChatPlace"
+$data = "$env:APPDATA\TheChatPlace"
+function Check($name, $ok, $more = '') {
+  if (-not $ok) { $script:bad++ }
+  Write-Host ("{0}  {1}  {2}" -f $(if ($ok) { 'PASS' } else { 'FAIL' }), $name, $more)
+}
+function Setup($exe) {
+  $p = Start-Process $exe -ArgumentList '--silent' -PassThru
+  if (-not $p.WaitForExit(180000)) { throw "$exe didn't finish" }
+  Write-Host "$exe exit $($p.ExitCode)"
+  Start-Sleep 5
+  Get-Process TheChatPlace -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "running after setup: $($_.Path)"; $_ | Stop-Process -Force }
+  Start-Sleep 2
+}
+function Version {
+  $out = "$env:RUNNER_TEMP\smoke.json"; Remove-Item $out -ErrorAction SilentlyContinue
+  $p = Start-Process "$root\current\TheChatPlace.exe" -ArgumentList '--smoke-test', $out -Wait -PassThru
+  $r = Get-Content $out -Raw | ConvertFrom-Json
+  "$($r.version) | $($r.build) | exit $($p.ExitCode)"
+}
+function Run-App {
+  $p = Start-Process "$root\current\TheChatPlace.exe" -PassThru
+  $title = ''
+  foreach ($i in 1..40) { Start-Sleep 1; $p.Refresh(); if ($p.HasExited) { break }; $title = $p.MainWindowTitle; if ($title -and $i -gt 15) { break } }
+  $alive = -not $p.HasExited
+  if ($alive) { [void]$p.CloseMainWindow(); if (-not $p.WaitForExit(20000)) { Write-Host 'had to be stopped'; $p | Stop-Process -Force } }
+  Start-Sleep 2
+  "$alive | $title"
+}
+function Uninstall-Entries {
+  @(Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall -ErrorAction SilentlyContinue | Get-ItemProperty | Where-Object { $_.PSChildName -eq 'TheChatPlace' -or $_.DisplayName -like '*Chat Place*' })
+}
+function Seed {
+  New-Item -ItemType Directory -Force $data | Out-Null
+  '{"version": 1, "groups": [{"name": "Kept group", "sessions": ["claude:one", "claude:two"]}]}' | Set-Content "$data\groups.json" -Encoding utf8NoBOM
+  '{"version": 1, "prompts": [{"name": "Kept prompt", "text": "Say hello."}]}' | Set-Content "$data\prompts.json" -Encoding utf8NoBOM
+  '{"session_order": "title", "express_count": 17, "announce_own": false}' | Set-Content "$data\speech.json" -Encoding utf8NoBOM
+}
+function Kept($when) {
+  $g = Get-Content "$data\groups.json" -Raw | ConvertFrom-Json
+  $q = Get-Content "$data\prompts.json" -Raw | ConvertFrom-Json
+  $s = Get-Content "$data\speech.json" -Raw | ConvertFrom-Json
+  Check "$when`: your groups are kept" ($g.groups[0].name -eq 'Kept group' -and $g.groups[0].sessions.Count -eq 2)
+  Check "$when`: your prompts are kept" ($q.prompts[0].name -eq 'Kept prompt')
+  Check "$when`: your settings are kept" ($s.session_order -eq 'title' -and $s.express_count -eq 17 -and $s.announce_own -eq $false)
+}
+function Uninstall {
+  $p = Start-Process "$root\Update.exe" -ArgumentList '--uninstall', '--silent' -PassThru
+  [void]$p.WaitForExit(120000); Start-Sleep 5
+  Write-Host "uninstall exit $($p.ExitCode)"
+}
+$new = (Get-ChildItem new -Filter '*Setup.exe' -Recurse).FullName
+$pkg = (Get-ChildItem new -Filter '*bld13*-full.nupkg' -Recurse).FullName
+Write-Host "new: $new`npackage: $pkg"
+
+Write-Host '== A. 0.6.8 installed, then bld13''s installer over it'
+Seed
+Setup (Resolve-Path old\TheChatPlace-windows-Setup.exe).Path
+$v = Version; Check '0.6.8 is installed' ($v -like '0.6.8*') $v
+$r = Run-App; Check '0.6.8 opens' ($r -like 'True*') $r
+Kept 'After 0.6.8 ran'
+Setup $new
+$v = Version; Check 'bld13 replaced it' ($v -like '0.6.9*bld13*exit 0') $v
+$r = Run-App; Check 'bld13 opens' ($r -like 'True*') $r
+Kept 'After the upgrade'
+$e = Uninstall-Entries; Check 'one entry in Installed apps' ($e.Count -eq 1) (($e | ForEach-Object { "$($_.DisplayName) $($_.DisplayVersion)" }) -join '; ')
+$l = (Get-ItemProperty 'HKCU:\Software\Classes\thechatplace\shell\open\command' -ErrorAction SilentlyContinue).'(default)'
+Check 'its links open this copy' ($l -like "*$root*") $l
+$sc = Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter '*Chat Place*.lnk' -ErrorAction SilentlyContinue
+Check 'one Start menu shortcut' (@($sc).Count -eq 1) ($sc.Name -join '; ')
+Uninstall
+Check 'uninstalled: the app is gone' (-not (Test-Path "$root\current\TheChatPlace.exe"))
+Check 'uninstalled: no entry left' ((Uninstall-Entries).Count -eq 0)
+Check 'uninstalled: no link left' (-not (Test-Path 'HKCU:\Software\Classes\thechatplace'))
+Kept 'After uninstalling'
+
+Write-Host '== B. 0.6.8 updated in place, by its own updater'
+Setup (Resolve-Path old\TheChatPlace-windows-Setup.exe).Path
+$v = Version; Check '0.6.8 is installed again' ($v -like '0.6.8*') $v
+New-Item -ItemType Directory -Force "$root\packages" | Out-Null
+Copy-Item $pkg "$root\packages"
+$p = Start-Process "$root\Update.exe" -ArgumentList 'apply', '--silent', '--norestart', '--package', "`"$root\packages\$(Split-Path $pkg -Leaf)`"" -PassThru
+[void]$p.WaitForExit(180000); Start-Sleep 3
+Write-Host "update exit $($p.ExitCode)"
+$v = Version; Check 'its updater put bld13 in' ($v -like '0.6.9*bld13*exit 0') $v
+$r = Run-App; Check 'bld13 opens after the update' ($r -like 'True*') $r
+Kept 'After the update'
+$e = Uninstall-Entries; Check 'still one entry in Installed apps' ($e.Count -eq 1) (($e | ForEach-Object { "$($_.DisplayName) $($_.DisplayVersion)" }) -join '; ')
+Uninstall
+
+Write-Host '== C. bld13 on a PC that never had it'
+Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue
+Setup $new
+$v = Version; Check 'bld13 is installed' ($v -like '0.6.9*bld13*exit 0') $v
+$r = Run-App; Check 'it opens with nothing saved before' ($r -like 'True*') $r
+Uninstall
+Get-Content "$env:LOCALAPPDATA\TheChatPlace\velopack.log", "$env:TEMP\velopack*.log" -Tail 25 -ErrorAction SilentlyContinue
+Write-Host "FAILED: $script:bad"
+if ($script:bad) { exit 1 }
