@@ -127,6 +127,60 @@ def test_the_monitor_reads_a_reply_only_for_a_turn_that_has_one(terminal, ran, r
     assert ("turn_reply" in asked) is read
 
 
+# -- what's said in a chat that isn't open: Kelly's December 30 review (#701) ---------------
+
+def _speaking(level, loaded=False):
+    from types import SimpleNamespace
+    w = Window(loaded=loaded)
+    w.speech = SimpleNamespace(announce=level)
+    return w
+
+
+@pytest.mark.parametrize("level,said", [
+    ("full", "Synthetic Muse replied. Synthetic answer. Second sentence."),
+    ("summary", "Synthetic Muse replied: Synthetic answer. 4 words."),
+])
+def test_a_reply_in_a_chat_not_open_is_said_at_the_announcement_level(level, said):
+    """As a Codex chat's is, not only "Muse Code finished."."""
+    w = _speaking(level)
+    w.update(state="running")
+    w.update(state="idle", terminal="completed", reply="Synthetic answer. Second sentence.")
+    assert said in w.said, w.said
+    assert "turn end" in w.sounds
+
+
+def test_with_no_reply_read_it_still_says_finished():
+    w = _speaking("full")
+    w.update(state="running")
+    w.update(state="idle", terminal="completed")
+    assert any("Muse Code finished." in text for text in w.said)
+
+
+@pytest.mark.parametrize("open_,level,read", [
+    (False, "full", True), (False, "summary", True),
+    (True, "full", False),    # the open chat's reader says its reply
+    (False, "silent", False),  # nothing is said, so nothing is read
+])
+def test_the_monitor_reads_the_reply_of_a_chat_not_open(open_, level, read):
+    from types import SimpleNamespace
+    from thechatplace.ui.codex_chats import CodexChats
+    asked = []
+
+    def owned_action(action, record):
+        asked.append(action)
+        if action == "poll":
+            return {"state": "idle", "terminal": "completed"}
+        return {"reply": "Synthetic reply", "files": ()}
+    record = SimpleNamespace(cli_session_id=test_muse_sounds.IDENT,
+                             identity=("muse", test_muse_sounds.IDENT))
+    window = SimpleNamespace(sessions=SimpleNamespace(owned_action=owned_action), agents=None,
+                             speech=SimpleNamespace(announce=level),
+                             _open=SimpleNamespace(identity=record.identity) if open_ else None)
+    update = CodexChats._check_muse_owned(window, record, {})
+    assert ("turn_reply" in asked) is read
+    assert (update.get("reply") == "Synthetic reply") is read
+
+
 def test_stopped_is_cleared_from_the_stores_record():
     """The record the watch began with may be older than the store's, where
     the Stop was written."""

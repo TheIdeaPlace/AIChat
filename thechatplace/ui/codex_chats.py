@@ -78,6 +78,14 @@ def _no_reply_of_its_own(update) -> bool:
     return terminal == "notSent" or (terminal == "ended" and not update.get("ran"))
 
 
+def _is_open(window, record) -> bool:
+    """Whether ``record``'s chat is the one open in ``window``. Read from the
+    monitor's thread too: a chat opened or closed meanwhile is caught by the
+    window when it says the ending."""
+    current = getattr(window, "_open", None)
+    return current is not None and current.identity == record.identity
+
+
 class CodexChats(SoundHost, CodexExtras):
     def _delete_codex(self, info):
         """Let Codex delete its history before forgetting our owned record."""
@@ -592,13 +600,21 @@ class CodexChats(SoundHost, CodexExtras):
         # asking, less often, while it runs.
         conversations = getattr(self, "agents", None)
         ended = update.get("state") == "idle"
+        in_conversation = (conversations is not None
+                           and conversations.containing("muse", record.cli_session_id) is not None)
+        # A chat that isn't open says its reply at the announcement level,
+        # as a Codex chat's does (Kelly's December 30 review, #701); the open
+        # chat's reader says its own.
+        to_say = (not update.get("background")
+                  and update.get("terminal", "") not in ("cancelled", "failed")
+                  and getattr(getattr(self, "speech", None), "announce", "silent") != "silent"
+                  and not _is_open(self, record))
         if (ended and not (update.get("background") and notes.get("replied"))
                 # Nothing of its own to read: the last reply is the turn
                 # before's (#701). One that ran as the chat's latest turn
                 # (``ran``), though its ending isn't known, has its own.
                 and not _no_reply_of_its_own(update)
-                and conversations is not None
-                and conversations.containing("muse", record.cli_session_id) is not None):
+                and (in_conversation or to_say)):
             try:
                 turn = self.sessions.owned_action("turn_reply", record)
                 update["reply"] = turn.get("reply", "") if isinstance(turn, dict) else ""
@@ -778,7 +794,15 @@ class CodexChats(SoundHost, CodexExtras):
             if sound is not None:
                 self._sound(sound, chat_key)
             return
-        self._say(f"{record.title}: {ended}", interrupt=False)
+        said = f"{record.title}: {ended}"
+        reply = update.get("reply", "")
+        if sound is None and reply and not _is_open(self, record):
+            # A chat that isn't open: its reply at the announcement level, as
+            # a Codex chat's is (Kelly's December 30 review, #701). The open
+            # chat's reader says its own.
+            said = announce.reply_text(record.title, reply, self.speech.announce) or said
+            ended = said
+        self._say(said, interrupt=False)
         if sound is None:
             self._sound_turn_end(chat_key)
         else:
