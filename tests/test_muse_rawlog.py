@@ -6,7 +6,7 @@ import os
 
 from thechatplace.providers.muse import (EARLIER_TOOLS_NOTE, EARLIER_TOOLS_REBUILT, MuseReader,
                                          fill_earlier, transcript_from_muse)
-from thechatplace.providers.muse_connection import MuseRequestError
+from thechatplace.providers.muse_connection import MuseHistoryError, MuseRequestError
 from thechatplace.providers.muse_rawlog import RawLogRebuild
 
 NATIVE = "019a84c2-a1f0-7e3b-9c1e-0000000000d0"
@@ -167,6 +167,44 @@ def test_without_the_raw_log_a_compacted_chat_shows_what_muse_kept():
     assert [os.path.basename(e.path) for e in reader.transcript.edits] == ["b.txt"]
     reader.refresh()
     assert reader._raw_refused  # not asked again for this chat
+
+
+class Flaky(Host):
+    """Fails log/page once, as a dropped connection or a timeout would."""
+
+    def __init__(self, *args, fail_on=1, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.calls, self.fail_on = 0, fail_on
+
+    def request(self, method, params, *, limit=None):
+        if method == "log/page":
+            self.calls += 1
+            if self.calls == self.fail_on:
+                raise MuseHistoryError("Muse Code wasn't reachable just now.")
+        return super().request(method, params, limit=limit)
+
+
+def test_one_failed_raw_log_read_keeps_the_earlier_changes_shown():
+    """Kelly's December 30 review: a read that fails once, not a refusal,
+    leaves what was rebuilt on show, and the log is read again next time
+    (#701)."""
+    host = Flaky(COMPACTED, after_compaction(), fail_on=2)
+    reader = MuseReader(host, NATIVE)
+    reader.refresh()
+    assert len(reader.transcript.edits) == 3
+    reader.refresh()  # this read fails
+    assert len(reader.transcript.edits) == 3 and not reader._raw_refused
+    reader.refresh()
+    assert host.calls >= 3 and len(reader.transcript.edits) == 3
+
+
+def test_a_first_raw_log_read_that_fails_once_is_tried_again():
+    host = Flaky(COMPACTED, after_compaction(), fail_on=1)
+    reader = MuseReader(host, NATIVE)
+    reader.refresh()
+    assert not reader._raw_refused
+    reader.refresh()
+    assert len(reader.transcript.edits) == 3
 
 
 def test_a_chat_never_compacted_never_reads_the_raw_log():

@@ -376,6 +376,13 @@ def fill_earlier(transcript, result, calls, native_id) -> None:
         transcript.messages[index] = replace(note, text=EARLIER_TOOLS_REBUILT)
 
 
+#: Muse Code's answers to log/page that say it won't serve this chat's raw
+#: log, as opposed to a read that failed once: -32603, an older chat's log
+#: (1.4.24 to 1.5.5); -32010, the rawLog capability not granted; -32601, a
+#: build without log/page (#701).
+RAW_LOG_REFUSALS = (-32603, -32010, -32601)
+
+
 class MuseReader:
     def __init__(self, connection, native_id, *, closed=None, on_read=None):
         self.connection, self.native_id = connection, native_id
@@ -403,14 +410,22 @@ class MuseReader:
         rebuilt = ()
         if compacted(result) and not self._raw_refused:
             # Its tool calls from before a compaction, from the raw log (#701).
+            if self._raw is None:
+                self._raw = muse_rawlog.RawLogRebuild()
             try:
-                if self._raw is None:
-                    self._raw = muse_rawlog.RawLogRebuild()
                 self._raw.read(self.connection, self.native_id)
+            except MuseRequestError as error:
+                if error.code in RAW_LOG_REFUSALS:
+                    # Not granted, or an older chat's log: what Muse Code
+                    # kept shows, and it isn't asked again.
+                    self._raw, self._raw_refused = None, True
+            except Exception:  # noqa: BLE001 - once, not a refusal: read again next time
+                pass
+            if self._raw is not None:
+                # What's been rebuilt so far stays on show, even when this
+                # read failed: the next refresh reads on from there (#701).
                 fill_earlier(candidate, result, self._raw.items(), self.native_id)
                 rebuilt = tuple(self._raw.subagents())
-            except Exception:  # noqa: BLE001 - not granted, or an older chat's log: what's kept shows
-                self._raw, self._raw_refused = None, True
         self.earlier_subagents = muse_subagents.with_pruned(rebuilt, pruned)
         if self._closed.is_set():
             raise MuseHistoryError("Muse Code history is closed.")
