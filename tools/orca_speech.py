@@ -1002,7 +1002,9 @@ STEPS = [
     Step("The remembered model", ["alt+d"], expect=["Model", "gpt-5.5 (remembered)"]),
     Step("The remembered effort", ["Tab", "Tab"], expect=["Effort", "High"]),
     Step("Codex's list comes in", [], trigger="codex-models-in", after_trigger=True,
-         expect_dbus=["Codex model choices are available"], refuse=["no longer offered"]),
+         expect=["Codex model choices are available"], refuse=["no longer offered"]),
+    # The list refilled Effort, which on Linux took the focus from it.
+    Step("Shift+Tab from Effort, where you still are", ["shift+Tab"], expect=["About models"]),
     Step("The model by its own name", ["alt+d"], expect=["Model", "GPT-5.5"],
          refuse=["remembered"]),
     Step("The effort is kept", ["Tab", "Tab"], expect=["Effort", "High"]),
@@ -1012,7 +1014,7 @@ STEPS = [
          expect=["Usage and Spending", "Claude plan"]),
     Step("Check Codex now", ["Tab", "Tab"], expect=["Check Codex now", "push button"]),
     Step("Check Codex now, pressed", ["space"],
-         expect_dbus=["Running Check Codex now", "Codex usage report updated"]),
+         expect=["Running Check Codex now", "Codex usage report updated"]),
     Step("Usage and Spending with Codex closed", ["Escape"], expect=["Fix the flaky upload test"]),
     # Express (#737), turned on as View, Express does: the session list's
     # first row. Enter opens it on its first chat, Down reads the next, View,
@@ -1496,17 +1498,20 @@ STEPS = [
     # Message on its menu takes it back to the reply box, and Delete removes
     # the other, with Codex never stopped. Last, as it swaps Codex for the
     # probe's stand-in.
-    Step("a queued Codex message", [], trigger="codex-queue", after_trigger=True,
+    Step("a queued Codex message", ["Down"], trigger="codex-queue", after_trigger=True,
          expect=["Run the unit tests next."]),
     Step("Applications key on it", ["Menu"], expect=["menu"]),
     Step("Edit Queued Message", ["Down"] * 5, expect=["Send Now", "Steer", "Edit Queued Message"]),
-    Step("it's back in the reply box", ["Return"], expect=["Your message"],
-         expect_dbus=["Queued message back in the message box"],
+    # Orca 46 is still leaving the menu when the reply box has the focus, and
+    # doesn't say it; its text and the Shift+Tab after it prove you're there.
+    Step("it's back in the reply box", ["Return"],
+         expect=["Queued message back in the message box"],
+         expect_nvda=["Queued message back in the message box", "Your message"],
          reply_is="Run the unit tests next."),
     Step("back to the messages, on the other one", ["shift+Tab"],
          expect=["Then update the notes."]),
     Step("Delete removes it", ["Delete"], refuse=["Then update the notes."],
-         expect_dbus=["Queued message removed from Codex history preview"],
+         expect=["Queued message removed from Codex history preview"],
          reply_is="Run the unit tests next."),
 ]
 
@@ -1863,7 +1868,7 @@ def codex_tools_sign_in(frame, env) -> None:
 
 def codex_queue(frame, env) -> None:
     """A Codex chat of the app's own that's working, with two messages queued
-    (#526), on the first of them. Codex is the probe's stand-in, which gives a
+    (#526), on the reply before them. Codex is the probe's stand-in, which gives a
     queued message back as the real one does."""
     from dataclasses import replace
     import wx
@@ -1885,7 +1890,7 @@ def codex_queue(frame, env) -> None:
     runtime.take_queued = take
     frame._on_owned_update("codex", now["state"])
     frame._rebuild_chat_list()
-    frame.chat_list.SetSelection(len(frame._visible_messages()) - 2)
+    frame.chat_list.SetSelection(len(frame._visible_messages()) - 3)
     frame.chat_list.SetFocus()
 
 

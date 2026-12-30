@@ -81,6 +81,10 @@ def _load():
             gtk.gtk_key_snooper_install.argtypes = [vp, vp]
             gtk.gtk_widget_get_toplevel.restype = vp
             gtk.gtk_widget_get_toplevel.argtypes = [vp]
+            gtk.gtk_window_get_focus.restype = vp
+            gtk.gtk_window_get_focus.argtypes = [vp]
+            gtk.gtk_widget_is_ancestor.restype = i
+            gtk.gtk_widget_is_ancestor.argtypes = [vp, vp]
             gtk.gtk_widget_list_mnemonic_labels.restype = vp
             gtk.gtk_widget_list_mnemonic_labels.argtypes = [vp]
             gtk.gtk_widget_remove_mnemonic_label.argtypes = [vp, vp]
@@ -176,6 +180,25 @@ def _accessible(window, inner: bool = True):
         return None
     accessible = libs[0].gtk_widget_get_accessible(widget)
     return ctypes.c_void_p(accessible) if accessible else None
+
+
+def holds_focus(window) -> bool:
+    """Whether the focus in `window`'s own window is on it, by GTK's word. A
+    drop-down's focus is on a button inside it, and wx says nothing has the
+    focus when you came to one with Tab. False off Linux."""
+    if not IS_LINUX:
+        return False
+    try:
+        widget = _widget(window) if _load() else None
+        if widget is None:
+            return False
+        gtk = _load()[0]
+        top = gtk.gtk_widget_get_toplevel(widget)
+        focus = gtk.gtk_window_get_focus(top) if top else None
+        return bool(focus) and (focus == widget.value
+                                or bool(gtk.gtk_widget_is_ancestor(focus, widget)))
+    except Exception:  # noqa: BLE001 - never break the window over its focus
+        return False
 
 
 def set_label(window, label: str) -> bool:
