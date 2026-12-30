@@ -381,6 +381,10 @@ def fill_earlier(transcript, result, calls, native_id) -> None:
 #: (1.4.24 to 1.5.5); -32010, the rawLog capability not granted; -32601, a
 #: build without log/page (#701).
 RAW_LOG_REFUSALS = (-32603, -32010, -32601)
+#: Failures in a row, not refusals, after which the raw log isn't asked again
+#: while the chat is open: each try can hold up the chat's refresh (a long
+#: log timing out), so a failure that repeats is treated as one (#701).
+RAW_LOG_TRIES = 3
 
 
 class MuseReader:
@@ -394,6 +398,7 @@ class MuseReader:
         #: refused once, it isn't asked again for this reader.
         self._raw = None
         self._raw_refused = False
+        self._raw_failures = 0
         #: Sub-agents from before a compaction, rebuilt from the raw log: a
         #: snapshot the Subagents tracker reads from its own worker (#701).
         self.earlier_subagents = ()
@@ -414,13 +419,17 @@ class MuseReader:
                 self._raw = muse_rawlog.RawLogRebuild()
             try:
                 self._raw.read(self.connection, self.native_id)
-            except MuseRequestError as error:
-                if error.code in RAW_LOG_REFUSALS:
+                self._raw_failures = 0
+            except Exception as error:  # noqa: BLE001 - a refusal, or a failure: see below
+                if isinstance(error, MuseRequestError) and error.code in RAW_LOG_REFUSALS:
                     # Not granted, or an older chat's log: what Muse Code
                     # kept shows, and it isn't asked again.
                     self._raw, self._raw_refused = None, True
-            except Exception:  # noqa: BLE001 - once, not a refusal: read again next time
-                pass
+                else:
+                    # Read again next time, unless it keeps failing.
+                    self._raw_failures += 1
+                    if self._raw_failures >= RAW_LOG_TRIES:
+                        self._raw_refused = True  # what's been rebuilt stays on show
             if self._raw is not None:
                 # What's been rebuilt so far stays on show, even when this
                 # read failed: the next refresh reads on from there (#701).
@@ -2095,8 +2104,8 @@ class MuseOwnedChats:
 
     def _history_turns(self, record: OwnSession, message_key: str, kinds: tuple, refusal: str):
         """(the chosen history item, the chat's turn ids in order, whether a
-        turn was running as it was read, whether any item comes before the
-        chosen one). The item is found by its key
+        turn was running as it was read, whether a compaction's items come
+        before the chosen one). The item is found by its key
         ("muse:<chat>:<item>") and must be one of ``kinds``; otherwise
         ``refusal`` is raised."""
         prefix = f"muse:{record.cli_session_id}:"
@@ -2128,7 +2137,11 @@ class MuseOwnedChats:
             turn = item.get("turnId")
             if _identity(turn) and turn not in turns:
                 turns.append(turn)
-        earlier = next(i for i, item in enumerate(items) if item is target) > 0
+        # Only what a compaction leaves: Muse Code can put a notice before a
+        # chat's first message, which is no reason to refuse Retry (#701).
+        position = next(i for i, item in enumerate(items) if item is target)
+        earlier = any(item.get("kind") in ("earlierHistory", "compaction")
+                      for item in items[:position])
         return target, turns, running, earlier
 
     def _running_now(self, record: OwnSession) -> bool:

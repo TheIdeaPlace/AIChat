@@ -207,6 +207,31 @@ def test_a_first_raw_log_read_that_fails_once_is_tried_again():
     assert len(reader.transcript.edits) == 3
 
 
+class AlwaysFails(Host):
+    """A read that fails the same way every time (a long log timing out)."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.calls = 0
+
+    def request(self, method, params, *, limit=None):
+        if method == "log/page":
+            self.calls += 1
+            raise MuseHistoryError("Muse Code took too long to answer.")
+        return super().request(method, params, limit=limit)
+
+
+def test_a_raw_log_read_that_keeps_failing_stops_being_asked():
+    """Retried after a failure, but not without end: each try can hold up the
+    chat's refresh, so after a few in a row it isn't asked again while the
+    chat is open (#701, batch 6 review)."""
+    host = AlwaysFails(COMPACTED, after_compaction())
+    reader = MuseReader(host, NATIVE)
+    for _ in range(6):
+        reader.refresh()
+    assert host.calls == 3 and reader._raw_refused
+
+
 def test_a_chat_never_compacted_never_reads_the_raw_log():
     host = Host(COMPACTED[2:], after_compaction())
     MuseReader(host, NATIVE).refresh()

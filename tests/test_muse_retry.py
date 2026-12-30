@@ -251,6 +251,24 @@ def test_retry_on_the_first_message_after_a_turnless_compaction_starts_no_empty_
     assert not any(m in ("session/fork", "session/start") for m, _ in host.execution.messages)
 
 
+def test_retry_on_a_first_message_after_only_a_notice_starts_a_new_chat(host):
+    """Muse Code can put a notice before a chat's first message: never
+    compacted, so Retry from Here makes a new chat as it always has (#701,
+    batch 6 review)."""
+    host.execution.items = [
+        {"kind": "systemNotice", "itemId": "n-1", "turnId": None, "revision": 1,
+         "status": "completed", "text": "Synthetic notice."},
+        {"kind": "userMessage", "itemId": "u-b", "turnId": TURN_B, "revision": 1,
+         "status": "completed", "text": "Synthetic first message."}]
+    own = record(host)
+    host.execution.messages.clear()
+    copy_ = host.retry(own, key("u-b"), "Synthetic chat (retry)")
+    # The fake gives every new chat the same ID: a new one is its start.
+    assert copy_.title == "Synthetic chat (retry)"
+    assert any(m == "session/start" for m, _ in host.execution.messages)
+    assert not any(m == "session/fork" for m, _ in host.execution.messages)
+
+
 def test_a_message_after_a_compaction_is_still_copied(host):
     _compacted(host)
     own = record(host)
