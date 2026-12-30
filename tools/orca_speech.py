@@ -1523,6 +1523,8 @@ STEPS = [
     # Codex refuses to delete a chat (#1011): you're back on it, without the
     # row you were on meanwhile read again, "not selected".
     Step("Escape, the session list, on the Codex chat", ["Escape"], expect=["Codex history preview"]),
+    # In its own place, above another: that one is where you are meanwhile.
+    Step("F5, the list in order", ["F5"], refuse_nvda=["not selected"]),
     Step("its row goes as Codex is asked", [], trigger="codex-deleting", after_trigger=True,
          expect_dbus=["Deleting Codex history preview"]),
     Step("Codex refuses, and you're back on it", [], trigger="codex-refuses", after_trigger=True,
