@@ -50,6 +50,7 @@ import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date
 from typing import Callable, Dict, Hashable, List, Optional, Set, Tuple
 
 import wx
@@ -194,6 +195,8 @@ LIST_REFRESH_MS = 5000
 #: How often the window looks for a link another copy handed it (#144).
 LINK_CHECK_MS = 1000
 UPDATE_CHECK_DELAY_MS = 4000
+#: Claude Code's sign-in is checked this often while the app is open (#1009).
+SIGN_IN_CHECK_MS = 24 * 60 * 60 * 1000
 #: How long a bug report's gathered sign-ins stay usable when they arrived
 #: while another dialog was open (#464).
 BUG_REPORT_FRESH_SECONDS = 120
@@ -750,6 +753,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self.refresh_sessions()
         self._check_cli_versions()
         # After the session list has been read, like the update check.
+        #: The Claude chats that stopped as the sign-in ran out, first one
+        #: first, and the day its end was last warned of (#1009).
+        self._sign_in_stopped: List[str] = []
+        self._sign_in_warned = None
         self._startup_sign_in = wx.CallLater(UPDATE_CHECK_DELAY_MS, self._check_sign_in,
                                              manual=False)
         self._pool.submit(attachments.remove_old_pastes)  # pasted pictures over 30 days old
@@ -5744,7 +5751,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             return announce.then(announce.first_sentence(text, room), lost) if room >= 40 \
                 else lost
         if event.kind == "failed" or event.is_error:
-            self._notify(key, f"{title}: the turn failed", body(usage.friendly_error(event.text)),
+            self._notify(key, f"{title}: the turn failed", body(self._turn_problem(session_id, event.text)),
                          needs_you=True)
         elif denials:
             self._notify(key, f"{title} needs you", body(f"{detail}: " + "; ".join(denials)),
@@ -8372,7 +8379,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             elif event.kind == "failed" or event.is_error:
                 # A failure says what it cost too (#663).
                 spoken = self._with_cost(
-                    f"{title}: the turn failed. {usage.friendly_error(event.text)}", cost)
+                    f"{title}: the turn failed. {self._turn_problem(session_id, event.text)}", cost)
                 if lost:
                     spoken, lost_said = announce.then(spoken, lost), True
                 self._say_turn_end(spoken, cost, title, session_id)
@@ -8465,12 +8472,14 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 wx.CallAfter(self._undo_unstarted_topic, session_id)  # #780
             self._update_send_state()
             failed_turn = event.kind == "failed" or event.is_error
+            if not failed_turn:
+                self._sign_in_stopped = []  # it works, wherever you signed in
             try:
                 self._agent_turn_ended(
                     "claude", session_id, event.text, failed_turn,
                     more_queued=session_id in self._runners,
                     queued_ours=self._agent_queued_is_ours("claude", session_id, [queued or ""]),
-                    detail=(usage.friendly_error(event.text) if failed_turn
+                    detail=(self._turn_problem(session_id, event.text) if failed_turn
                             else f"{detail}: " + "; ".join(denials) if denials else ""))
             finally:
                 # Whatever happened there, a held-back reply sound isn't lost.
@@ -8551,7 +8560,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         try:
             self._agent_answered(
                 "claude", session_id, event.text, event.is_error,
-                detail=(usage.friendly_error(event.text) if event.is_error else
+                detail=(self._turn_problem(session_id, event.text) if event.is_error else
                         f"{len(denials)} tool{'s were' if len(denials) != 1 else ' was'} refused: "
                         + "; ".join(denials) if denials else ""),
                 more_queued=bool(self._queued.get(session_id)),
@@ -8576,9 +8585,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             # A check Claude set for later is said in the member's name even
             # in an agent conversation, which isn't waiting for it (#749).
             self._notify(key, f"{title}: something failed",
-                         f"{usage.friendly_error(event.text)} {background}", needs_you=True)
+                         f"{self._turn_problem(session_id, event.text)} {background}", needs_you=True)
             self._say_turn_end(self._with_cost(
-                f"{title}: something failed. {usage.friendly_error(event.text)}", cost)
+                f"{title}: something failed. {self._turn_problem(session_id, event.text)}", cost)
                 + f" {background}", cost, title, session_id)
         else:
             count = len(denials)
@@ -11665,13 +11674,50 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             process, lambda: copilot_signin.check().signed_in,
             check=self._check_copilot_sign_in)
 
+    def _turn_problem(self, session_id: str, text: str) -> str:
+        """A Claude turn's error in plain words. When the sign-in runs out,
+        every chat that's working stops with it: the first says what to do,
+        the others only that they stopped too (#1009)."""
+        if not signin.ran_out(text):
+            return usage.friendly_error(text)
+        stopped = self._sign_in_stopped
+        if session_id not in stopped:
+            stopped.append(session_id)
+        return (usage.friendly_error(text) if stopped[0] == session_id
+                else "It stopped too, as your Claude Code sign-in has ended.")
+
+    def _sign_in_stopped_words(self) -> str:
+        """The chats that stopped as the sign-in ran out, for once you've
+        signed in again. Nothing is sent again by itself: part of the work
+        may be done."""
+        titles = [own.title for own in map(self.store.get, self._sign_in_stopped) if own]
+        self._sign_in_stopped = []
+        if not titles:
+            return ""
+        return ("\n\nStopped when your sign-in ended: " + "; ".join(titles) + ".\n"
+                + ("Load it" if len(titles) == 1 else "Load each one")
+                + " and send a message to carry on.")
+
+    def _warn_sign_in_ends(self, status):
+        """Once a day, from a few days ahead (#1009)."""
+        today = date.today()
+        if status.ending is None or not status.ending.near(today) or self._sign_in_warned == today:
+            return
+        self._sign_in_warned = today
+        self._feedback(f"{status.ending.words(today)} To renew it, choose Tools, Sign In, "
+                       "Claude Code.")
+
     def _check_sign_in(self, manual: bool):
         if self._gone():
             return
+        if not manual:
+            # And once a day while The Chat Place stays open, for its end.
+            self._startup_sign_in = wx.CallLater(SIGN_IN_CHECK_MS, self._check_sign_in,
+                                                 manual=False)
 
         def work():
             try:
-                status = signin.check()
+                status = signin.check_with_ending()
             except Exception as exc:  # noqa: BLE001 - always answer
                 status = signin.SignIn(False, problem=str(exc) or "it failed")
             wx.CallAfter(self._on_sign_in_result, status, manual)
@@ -11699,6 +11745,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             elif status.known and not (status.signed_in and status.subscription):
                 self._feedback(f"{text} To sign in, choose "
                                "Tools, Sign In, Claude Code.")
+            else:
+                self._warn_sign_in_ends(status)
             return
         self._sign_in_asked = False
         if status.missing:
@@ -11708,10 +11756,16 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             wx.MessageBox(text, "Claude Code Sign-in", wx.OK | wx.ICON_WARNING, self)
             return
         if status.signed_in and status.subscription:
-            wx.MessageBox(text, "Claude Code Sign-in", wx.OK | wx.ICON_INFORMATION, self)
-            return
+            text += self._sign_in_stopped_words()
+            ending = status.ending
+            if ending is not None:
+                text += f"\n\n{ending.words(date.today())}"
+            if ending is None or not ending.near(date.today()):
+                wx.MessageBox(text, "Claude Code Sign-in", wx.OK | wx.ICON_INFORMATION, self)
+                return
         answer = ask_yes_no(
-            f"{text}\n\nSign in now? A window opens, and your browser shows Claude's sign-in "
+            f"{text}\n\nSign in {'again ' if status.signed_in and status.subscription else ''}"
+            "now? A window opens, and your browser shows Claude's sign-in "
             "page. When you've finished, The Chat Place checks again and says so.",
             "Claude Code Sign-in", self, default_yes=True)
         if not answer:
@@ -11731,7 +11785,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._feedback("Signing in, in a new window. The Chat Place checks again when you've "
                        "finished.")
 
+        renewing = status.ending if status.signed_in and status.subscription else None
+
         def signed_in():
+            if renewing is not None:  # signed in already: done once its end has moved
+                return signin.check_with_ending().ending != renewing
             status = signin.check()
             return status.signed_in and status.subscription
         self._check_sign_in_after(process, signed_in)

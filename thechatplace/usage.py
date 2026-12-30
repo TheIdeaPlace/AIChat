@@ -22,6 +22,8 @@ import re
 import time
 from typing import Callable, List, Optional, Tuple
 
+from . import signin
+
 STANDARD_WINDOW = 200_000
 LARGE_WINDOW = 1_000_000
 #: Said once per session when the context passes this share.
@@ -317,9 +319,13 @@ def limit_warning_key(info: Optional[dict]) -> Optional[str]:
 
 def friendly_error(text: str, now: Optional[float] = None) -> str:
     """A turn's error in plain words where it's a usage limit
-    ("Claude AI usage limit reached|1791338400")."""
+    ("Claude AI usage limit reached|1791338400"), or the sign-in ran out,
+    where Claude Code names a command to type (#1009)."""
     match = _LIMIT_REACHED.search(text or "")
     if match:
         return (f"You've reached your Claude usage limit. It resets "
                 f"{when(int(match.group(1)), now)}.")
+    if signin.ran_out(text):
+        return ("Your Claude Code sign-in has ended. To sign in again, choose Tools, Sign In, "
+                "Claude Code, then send your message again.")
     return text

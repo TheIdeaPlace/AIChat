@@ -90,6 +90,12 @@ The sign-in opens in its own window (Terminal, on a Mac; your terminal, on Linux
 you've finished. If it can't tell, it says why, for example that Claude Code is too old to ask:
 running `claude update` in a terminal fixes that.
 
+A Claude subscription's sign-in runs out after a while, however much you use it. When Claude Code
+says when (2.1.318 and later), The Chat Place tells you once a day from 5 days before, and Tools,
+Sign In, Claude Code says when too, and offers to sign you in again. If it runs out while chats are
+working, the first one that stops says what to do, and any others only that they stopped too. Once
+you've signed in, you hear which chats those were. Nothing is sent again by itself.
+
 For Codex, choose Tools, Sign In, **Codex**. It says whether Codex is signed in to ChatGPT. If it
 isn't, or is using another kind of credential, it offers to open `codex login` in its own window.
 Your browser shows ChatGPT's sign-in page, and The Chat Place checks again when you've finished.

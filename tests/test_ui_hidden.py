@@ -7405,6 +7405,61 @@ def test_sign_in_is_checked_and_offered(frame, env, monkeypatch):
     assert shown[-1][0].startswith("Couldn't start the sign-in")
 
 
+def _ending(days, more=3):
+    from datetime import date, timedelta
+    from thechatplace import signin
+    first = date.today() + timedelta(days=days)
+    return signin.SignIn(True, True, "claude.ai", plan="max",
+                         ending=signin.Ending(first, first + timedelta(days=more)))
+
+
+def test_the_sign_in_running_out_is_warned_of_once_a_day(frame, env):
+    """From a few days ahead, and never when it isn't known (#1009)."""
+    frame._sign_in_asked = False
+    count = len(env["feedback"])
+    frame._on_sign_in_result(_ending(6), manual=False)
+    assert len(env["feedback"]) == count
+    frame._on_sign_in_result(_ending(5), manual=False)
+    frame._on_sign_in_result(_ending(5), manual=False)
+    assert len(env["feedback"]) == count + 1
+    said = env["feedback"][-1]
+    assert said.startswith("Your Claude Code sign-in ends between ")
+    assert said.endswith("To renew it, choose Tools, Sign In, Claude Code.")
+
+
+@pytest.mark.parametrize("days, offered", [(30, False), (2, True), (0, True)])
+def test_tools_sign_in_says_when_it_ends_and_offers_to_renew_it(frame, env, monkeypatch, days, offered):
+    shown, asked = [], []
+    monkeypatch.setattr(wx, "MessageBox", lambda text, *a: shown.append(text) or wx.OK)
+    from thechatplace.ui import main_frame
+    monkeypatch.setattr(main_frame, "ask_yes_no", lambda text, *a, **k: asked.append(text))
+    frame._on_sign_in_result(_ending(days), manual=True)
+    assert (len(shown), len(asked)) == ((0, 1) if offered else (1, 0))
+    text = (shown + asked)[0]
+    assert "signed in to your Claude Max plan." in text and "Your Claude Code sign-in " in text
+    assert ("Sign in again now?" in text) == offered
+
+
+def test_chats_that_stop_as_the_sign_in_runs_out_say_what_to_do_once(frame, env, monkeypatch):
+    raw = ("Failed to authenticate: this login reached its time limit and cannot be renewed. Run "
+           "`claude auth login` to sign in again")
+    one, two = (frame.store.create(name, str(env["tmp"])) for name in ("One", "Two"))
+    first = frame._turn_problem(one.cli_session_id, raw)
+    assert first.startswith("Your Claude Code sign-in has ended.") and "Tools, Sign In" in first
+    assert frame._turn_problem(one.cli_session_id, raw) == first  # the notification, then speech
+    assert frame._turn_problem(two.cli_session_id, raw) == (
+        "It stopped too, as your Claude Code sign-in has ended.")
+    assert frame._turn_problem(two.cli_session_id, "Something else.") == "Something else."
+    shown = []
+    monkeypatch.setattr(wx, "MessageBox", lambda text, *a: shown.append(text) or wx.OK)
+    from thechatplace import signin
+    status = signin.SignIn(True, True, "claude.ai", plan="max")
+    frame._on_sign_in_result(status, manual=True)
+    frame._on_sign_in_result(status, manual=True)
+    assert "Stopped when your sign-in ended: One; Two." in shown[0]
+    assert "Stopped" not in shown[1]
+
+
 def test_codex_sign_in_is_checked_and_offered(frame, env, monkeypatch):
     from thechatplace import codex_signin
     from thechatplace.ui import main_frame
