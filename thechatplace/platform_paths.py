@@ -2748,21 +2748,28 @@ def muse_native_candidates() -> List[Path]:
     """Installer locations, including the Windows layout verified with 1.4.18."""
     if sys.platform == "win32":
         local = os.environ.get("LOCALAPPDATA")
-        binary = _muse_windows_binary(Path(local) / "Programs" / "muse") if local else None
+        binary = _muse_installed_binary(Path(local) / "Programs" / "muse") if local else None
         return [binary] if binary else []
     if sys.platform == "darwin" or sys.platform.startswith("linux"):
-        return [Path.home() / ".local/bin/muse"]
+        # The installer's ~/.local/bin/muse is a bash launcher, beside the
+        # program it runs, as on Windows (1.5.5 in Ubuntu, #701).
+        launcher = Path.home() / ".local/bin/muse"
+        binary = _muse_installed_binary(launcher.parent)
+        return [binary] if binary else [launcher]
     return []
 
 
-def _muse_windows_binary(directory: Path) -> Optional[Path]:
-    """Follow the installer's active version without executing its CMD/PS1 wrapper."""
+def _muse_installed_binary(directory: Path) -> Optional[Path]:
+    """Follow the installer's active version without executing its launcher
+    (CMD/PS1 on Windows, bash on a Mac or Linux): .muse-version names it,
+    as muse-bin-<version>, with .exe on Windows only (#701)."""
     try:
         with (directory / ".muse-version").open(encoding="utf-8-sig") as state:
             version = state.read(129).strip()
         if len(version) > 128 or not re.fullmatch(r"\d+\.\d+\.\d+(?:-[A-Za-z0-9][A-Za-z0-9._-]*)?", version):
             return None
-        binary = directory / f"muse-bin-{version}.exe"
+        suffix = ".exe" if sys.platform == "win32" else ""
+        binary = directory / f"muse-bin-{version}{suffix}"
         return binary if _native_muse(str(binary)) else None
     except (OSError, UnicodeError):
         return None
@@ -2794,8 +2801,8 @@ def find_muse(which=None, native_candidates=None) -> MuseLookup:
         native_candidates = muse_native_candidates()
     if found and _native_muse(str(found)):
         return MuseLookup(str(found))
-    if found and Path(found).name.lower() == "muse.cmd":
-        binary = _muse_windows_binary(Path(found).parent)
+    if found and Path(found).name.lower() in ("muse.cmd", "muse"):
+        binary = _muse_installed_binary(Path(found).parent)
         if binary:
             return MuseLookup(str(binary))
     for candidate in native_candidates:

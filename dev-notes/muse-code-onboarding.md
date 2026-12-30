@@ -155,10 +155,14 @@ the restored feature changes were committed on the `Muse_Code` branch on
 2026-11-14 (`52843ed`).
 
 `platform_paths` discovers a native binary on PATH and the documented Unix
-`~/.local/bin/muse` fallback. On Windows it follows the installed launcher's
-`.muse-version` file to `muse-bin-<version>.exe`, without running CMD or
-PowerShell wrappers. It also checks the verified `%LOCALAPPDATA%\Programs\muse`
-installation directory when the desktop process has an older PATH. A bounded
+`~/.local/bin` install. On every platform the installer's `muse` is a
+launcher (CMD and PowerShell on Windows, bash on a Mac or Linux) that runs
+the program its `.muse-version` file names beside it, so the app follows that
+file to `muse-bin-<version>` (`.exe` on Windows) without running the
+launcher. The Unix layout was seen with 1.5.5 in Ubuntu 24.04 under WSL on
+2026-12-30, where the app then found, listed and ran a turn; the Mac launcher
+is the same script, but no Mac install has been tried (#701). On Windows it
+also checks the verified `%LOCALAPPDATA%\Programs\muse` installation directory when the desktop process has an older PATH. A bounded
 `--version` check establishes Muse identity before opening the account host.
 Instructions show the official installer commands; the app executes neither.
 

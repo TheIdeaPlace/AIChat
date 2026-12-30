@@ -1,6 +1,8 @@
 import subprocess
 from pathlib import Path
 
+import pytest
+
 from thechatplace import muse_signin, platform_paths
 
 
@@ -40,7 +42,8 @@ def test_find_muse_uses_verified_fallback_and_reports_missing(tmp_path, monkeypa
     assert "install.ps1" in lookup.install_help
 
 
-def test_windows_muse_launcher_resolves_its_active_native_binary(tmp_path):
+def test_windows_muse_launcher_resolves_its_active_native_binary(monkeypatch, tmp_path):
+    monkeypatch.setattr(platform_paths.sys, "platform", "win32")
     launcher = tmp_path / "muse.cmd"
     launcher.write_text("@echo off\n", encoding="utf-8")
     (tmp_path / ".muse-version").write_text("1.4.18-R8587.1\n", encoding="utf-8")
@@ -74,6 +77,49 @@ def test_muse_native_candidates_use_documented_unix_launcher(monkeypatch, tmp_pa
     monkeypatch.setattr(platform_paths.sys, "platform", "linux")
     monkeypatch.setattr(platform_paths.Path, "home", classmethod(lambda cls: tmp_path))
     assert platform_paths.muse_native_candidates() == [tmp_path / ".local/bin/muse"]
+
+
+#: A Mac or Linux install, as Muse Code 1.5.5's installer made it in Ubuntu
+#: on 2026-12-30: ~/.local/bin/muse is a bash launcher, which runs the
+#: program .muse-version names beside it, with no .exe (#701).
+UNIX_HEADERS = [("linux", b"\x7fELF"), ("darwin", b"\xcf\xfa\xed\xfe")]
+
+
+def unix_install(directory: Path, header: bytes, version="1.5.5-R11585.1") -> tuple:
+    directory.mkdir(parents=True, exist_ok=True)
+    launcher = directory / "muse"
+    launcher.write_text("#!/usr/bin/env bash\nexec synthetic\n", encoding="utf-8")
+    (directory / ".muse-version").write_text(version + "\n", encoding="utf-8")
+    return launcher, native(directory / f"muse-bin-{version}", header)
+
+
+@pytest.mark.parametrize("system,header", UNIX_HEADERS)
+def test_a_unix_install_is_found_by_its_launchers_active_program(monkeypatch, tmp_path, system, header):
+    """The launcher itself is a script, and is never run."""
+    monkeypatch.setattr(platform_paths.sys, "platform", system)
+    monkeypatch.setattr(platform_paths.Path, "home", classmethod(lambda cls: tmp_path))
+    launcher, active = unix_install(tmp_path / ".local" / "bin", header)
+    native(tmp_path / ".local" / "bin" / "muse-bin-9.9.9-R1.1", header)  # not the active one
+    assert platform_paths.find_muse(which=lambda _: None).path == active
+    assert platform_paths.find_muse(which=lambda _: str(launcher)).path == active
+
+
+@pytest.mark.parametrize("system,header", UNIX_HEADERS)
+def test_a_unix_launcher_on_the_path_elsewhere_is_followed(monkeypatch, tmp_path, system, header):
+    """Installed with MUSE_INSTALL_DIR: found on the PATH, not in ~/.local/bin."""
+    monkeypatch.setattr(platform_paths.sys, "platform", system)
+    launcher, active = unix_install(tmp_path / "tools", header)
+    assert platform_paths.find_muse(which=lambda _: str(launcher), native_candidates=[]).path == active
+
+
+@pytest.mark.parametrize("system,header", UNIX_HEADERS)
+def test_a_unix_launcher_never_uses_an_unsafe_version(monkeypatch, tmp_path, system, header):
+    monkeypatch.setattr(platform_paths.sys, "platform", system)
+    launcher, _ = unix_install(tmp_path / "tools", header)
+    for version in ("../../other", "1.5.5 ; echo bad"):
+        (tmp_path / "tools" / ".muse-version").write_text(version, encoding="utf-8")
+        lookup = platform_paths.find_muse(which=lambda _: str(launcher), native_candidates=[])
+        assert lookup.path is None and lookup.unusable
 
 
 def test_muse_install_help_is_platform_specific(monkeypatch):
