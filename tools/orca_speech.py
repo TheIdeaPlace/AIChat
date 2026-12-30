@@ -1525,7 +1525,9 @@ STEPS = [
     Step("Escape, the session list, on the Codex chat", ["Escape"], expect=["Codex history preview"]),
     # In its own place, above another: that one is where you are meanwhile.
     Step("F5, the list in order", ["F5"], refuse_nvda=["not selected"]),
-    Step("its row goes as Codex is asked", [], trigger="codex-deleting", after_trigger=True,
+    Step("Shift+Delete asks about it", ["shift+Delete"], trigger="codex-wont-delete",
+         after_trigger=True, expect=["Codex history preview", "permanently?"]),
+    Step("Yes, and its row goes as Codex is asked", ["alt+y"], keys_nvda=["y"],
          expect_dbus=["Deleting Codex history preview"]),
     Step("Codex refuses, and you're back on it", [], trigger="codex-refuses", after_trigger=True,
          expect=["Codex history preview"], expect_dbus=["Couldn't delete Codex history preview"],
@@ -1928,15 +1930,14 @@ def codex_turn_moves_on(frame, env, *replies, progress=(), outcome="inProgress")
 CODEX_WRITES = (("first", "I'm reading the tests first."), ("answer", "All of them pass."))
 
 
-def codex_deleting(frame, env) -> None:
-    """The Codex chat deleted, once you've said Yes, with Codex's answer kept
-    back for codex-refuses. Nothing is deleted."""
-    import dataclasses
+def codex_wont_delete(frame, env) -> None:
+    """Codex asked to delete a chat, with its answer kept back for
+    codex-refuses. The question before it is real; nothing is deleted."""
+    real_message_boxes(True)
     info = frame._current_info(frame._session_row_key())
-    record = dataclasses.replace(frame.store.get(info.cli_session_id, provider="codex"), started=True)
+    frame.store.update(info.cli_session_id, provider="codex", started=True)
     frame._codex_work = lambda action, done: env.update(codex_refuses=lambda: done(
         "Codex refused this, so nothing changed.", True))
-    frame._delete_codex_now(info, record)
 
 
 def copilot_chat(frame, env) -> None:
@@ -2287,7 +2288,7 @@ TRIGGERS = {
         frame, env, CODEX_WRITES[0], progress=("first",)),
     "codex-answers": lambda frame, env: codex_turn_moves_on(
         frame, env, *CODEX_WRITES, progress=("first",), outcome="completed"),
-    "codex-deleting": codex_deleting,
+    "codex-wont-delete": codex_wont_delete,
     "codex-refuses": lambda frame, env: env.pop("codex_refuses")(),
     "codex-tools-elsewhere": lambda frame, env: codex_tools(frame, env, elsewhere=True),
     "codex-tools-empty": lambda frame, env: codex_tools(frame, env, empty=True),
