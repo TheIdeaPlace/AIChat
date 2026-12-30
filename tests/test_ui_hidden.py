@@ -4485,6 +4485,40 @@ def test_an_open_menu_keeps_escape_on_linux(frame, monkeypatch):
     assert moved == [True, True]
 
 
+def test_find_in_a_list_on_linux_is_the_apps_not_gtks(frame, monkeypatch):
+    """GTK's list took Ctrl+F for its own quick search, and Ctrl+N as Down,
+    before the menu could have them (#1012)."""
+    from thechatplace.ui import gtk_a11y
+    ran, focus = [], [frame.session_list]
+    monkeypatch.setattr(frame, "_run_command", ran.append)
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: focus[0]))
+    monkeypatch.setattr(frame.keymap, "command_for", {
+        "Ctrl+F": "find", "Ctrl+N": "new_session", "Ctrl+Shift+F": "attach_files",
+        "Ctrl+T": "show_tools"}.get)
+
+    def press(letter, ctrl=True, shift=False):
+        event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+        event.SetKeyCode(ord(letter))
+        event.SetControlDown(ctrl)
+        event.SetShiftDown(shift)
+        ran.clear()
+        frame._gtk_list_command(event, focus[0])
+        return list(ran)
+    monkeypatch.setattr(gtk_a11y, "IS_LINUX", True)
+    for focus[0] in (frame.session_list, frame.chat_list):
+        assert press("F") == ["find"]
+        assert press("N") == ["new_session"]
+        assert press("F", shift=True) == ["attach_files"]
+        assert press("P") == []  # no command there: the list's own
+        assert press("T") == []  # not one a GTK list takes: the menu's, as before
+        assert press("F", ctrl=False) == []  # typing to a title
+    focus[0] = frame.reply_text
+    assert press("F") == []
+    focus[0] = frame.session_list
+    monkeypatch.setattr(gtk_a11y, "IS_LINUX", False)
+    assert press("F") == []
+
+
 def test_a_menu_is_still_open_after_its_submenu_closes_on_linux(frame, monkeypatch):
     """GTK sends an open and a close for each submenu too: one menu closing
     mustn't look like all of them closing, or Escape reaches the window

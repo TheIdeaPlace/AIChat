@@ -1325,22 +1325,20 @@ STEPS = [
     # up, and in its own place: 0.6.9's bld12 moved it to the end of the list
     # at the first read, so End had nowhere to go. "y" finds two chats, and
     # "ship" is neither; the list is by title here, so its own order would
-    # put "ship" last too. Off it, the next read takes it away. NVDA only:
-    # on Linux, Ctrl+F in the list opens GTK's own search, not Find Sessions.
-    Step("Ctrl+F, Find Sessions", ["ctrl+f"], expect=["Find Sessions"], orca=False),
-    Step("two chats found", ["y", "Return"], expect_dbus=['2 sessions matching "y"'], orca=False),
-    Step("the first of them", ["End", "Home"], expect=["A session whose title"], orca=False),
-    Step("F2 on it", ["F2"], expect=["Rename Session"], orca=False),
+    # put "ship" last too. Off it, the next read takes it away.
+    Step("Ctrl+F, Find Sessions", ["ctrl+f"], expect=["Find Sessions"]),
+    Step("two chats found", ["y", "Return"], expect_dbus=['2 sessions matching "y"']),
+    Step("the first of them", ["End", "Home"], expect=["A session whose title"]),
+    Step("F2 on it", ["F2"], expect=["Rename Session"]),
     Step("a name the find leaves out", ["ctrl+a", "s", "h", "i", "p", "Return"],
-         expect=["ship, Claude"], expect_dbus=["to ship."], orca=False),
-    Step("F2 again", ["F2"], expect=["Rename Session"], orca=False),
+         expect=["ship, Claude"], expect_dbus=["to ship."]),
+    Step("F2 again", ["F2"], expect=["Rename Session"]),
     Step("the list is read again, then Escape, still on it", ["Escape"], trigger="refresh",
          after_trigger=True, expect=["ship, Claude"], refuse=[NEIGHBOUR],
-         once=["ship, Claude"], orca=False),
-    Step("End, the other one, below it", ["End"], expect=[NEIGHBOUR], refuse=["ship, Claude"],
-         orca=False),
+         once=["ship, Claude"]),
+    Step("End, the other one, below it", ["End"], expect=[NEIGHBOUR], refuse=["ship, Claude"]),
     Step("Escape shows every chat, by its own name", ["Escape"], trigger="own-names",
-         after_trigger=True, expect_dbus=["Showing all 4 sessions"], orca=False),
+         after_trigger=True, expect_dbus=["Showing all 4 sessions"]),
     # An agent conversation deleted: the list is written once, so only the
     # row you land on is read, never the chat that came to be where it was
     # (#954). Yes is answered for the probe.

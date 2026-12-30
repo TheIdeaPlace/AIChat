@@ -11850,6 +11850,28 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._run_command(command_id)
         return True
 
+    #: Keys a GTK list takes for itself: its quick search (Ctrl+F), and the
+    #: next and previous row (Ctrl+N, Ctrl+P). With Shift too, so that Caps
+    #: Lock or a command there can't fall to the list either.
+    _GTK_LIST_KEYS = frozenset("FNP")
+
+    def _gtk_list_command(self, event: wx.KeyEvent, focus) -> bool:
+        """A command whose key a GTK list would take before the menu's
+        accelerator (#1012): in the session list, Ctrl+F opened GTK's own
+        search box, not Find Sessions. By the keymap, so a key you've chosen
+        for a command works there too; a key with no command is the list's."""
+        if not (gtk_a11y.IS_LINUX and focus is not None
+                and (focus is self.session_list or focus is self.chat_list)):
+            return False
+        pressed = event_key(event)
+        if not (event.ControlDown() and pressed.rpartition("+")[2] in self._GTK_LIST_KEYS):
+            return False
+        command_id = self.keymap.command_for(pressed)
+        if command_id is None:
+            return False
+        self._run_command(command_id)
+        return True
+
     def _on_char_hook(self, event: wx.KeyEvent):
         """A key anywhere in the window. A command it runs in the session list
         acts on the row you're on: no menu is involved, whatever chat one
@@ -11881,6 +11903,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 and self._express_key_held(event)):
             return
         if self._shifted_digit_command(event, key):
+            return
+        if self._gtk_list_command(event, focus):
             return
         # Before anything else, and without taking the key: it goes on as usual.
         self._list_end_cue(event, key, focus)
