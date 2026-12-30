@@ -980,6 +980,8 @@ class CodexChats(SoundHost, CodexExtras):
                 self._feedback(models if isinstance(models, str) and models
                                else "Muse Code couldn't list its models. Try again.")
                 return
+            if not self._codex_may_open(mark, "Muse Code's models are"):
+                return
             names = {model_id: label for model_id, label, _active in models}
             now = next((model_id for model_id, _label, active in models if active), "")
             current = names.get(now, "a model Muse Code doesn't list now")
@@ -997,6 +999,9 @@ class CodexChats(SoundHost, CodexExtras):
                     self._feedback(f"{info.title} now uses {label}, from Muse Code's next "
                                    "model call." + (f" {note}" if note else ""))
             self._codex_work(lambda: self.sessions.owned_action("set_model", record, chosen), changed)
+        # It opens when Muse Code answers, so only if you haven't moved on (#701).
+        mark = self._codex_mark()
+        self._feedback("Getting Muse Code's models.")
         self._codex_work(lambda: self.sessions.owned_action("prepare_settings", record), listed)
 
     #: What Retry from Here says about files for a Muse chat.
@@ -1115,6 +1120,8 @@ class CodexChats(SoundHost, CodexExtras):
             if not tasks:
                 self._feedback(f"No background work is running in {info.title}.")
                 return
+            if not self._codex_may_open(mark, "This chat's background tasks are"):
+                return
             index = self._choose("Stop Background Task", f"Background work in {info.title}. Stop which?",
                                  [task["label"] for task in tasks])
             if index is None:
@@ -1134,6 +1141,8 @@ class CodexChats(SoundHost, CodexExtras):
                 else:
                     self._feedback(f"Stopping {task['label']}.")
             self._codex_work(lambda: self.sessions.owned_action("stop_task", record, task["id"]), stopped)
+        mark = self._codex_mark()
+        self._feedback("Getting this chat's background work from Muse Code.")
         self._codex_work(lambda: self.sessions.owned_action("tasks", record), listed)
 
     def _muse_ask_aside(self, info):
@@ -1182,6 +1191,7 @@ class CodexChats(SoundHost, CodexExtras):
         if record is None:
             self._feedback(f"Couldn't find {info.title} in The Chat Place's sessions.")
             return
+        mark = self._codex_mark()
         self._feedback("Getting the Muse Code skills for this chat.")
 
         def loaded(skills, error):
@@ -1191,6 +1201,8 @@ class CodexChats(SoundHost, CodexExtras):
                 return
             if self._open is None or self._open.key != info.key:
                 return  # another chat is loaded now: a picker would fill its reply box
+            if not self._codex_may_open(mark, "The Muse Code skills are"):
+                return
             # Its chat controls first, as Codex's are (#701), then its skills.
             rows = [dict(name=name, description=words, builtin=True, provider="Muse Code")
                     for name, words in MUSE_CONTROLS]
@@ -1318,6 +1330,9 @@ class CodexChats(SoundHost, CodexExtras):
                                else "Muse Code couldn't list its permission profiles. Try again.")
                 after()
                 return
+            if not self._codex_may_open(mark, "Muse Code's permission modes are"):
+                after()
+                return
             choices, now = result
             names = dict(choices)
             chosen = self._change_setting("Change Permission Mode",
@@ -1339,6 +1354,8 @@ class CodexChats(SoundHost, CodexExtras):
                 self._update_send_state()
                 after()
             self._codex_work(lambda: self.sessions.owned_action("set_mode", record, chosen), changed)
+        mark = self._codex_mark()
+        self._feedback("Getting Muse Code's permission modes.")
         self._codex_work(lambda: self.sessions.owned_action("prepare_mode", record), listed)
 
     def _change_muse_effort(self, info):
@@ -1358,6 +1375,8 @@ class CodexChats(SoundHost, CodexExtras):
                 self._feedback(result if isinstance(result, str) and result
                                else "Muse Code couldn't list this chat's efforts. Try again.")
                 return
+            if not self._codex_may_open(mark, "This chat's efforts are"):
+                return
             choices, now = result
             names = dict(choices)
             current = names.get(now, "unknown")
@@ -1374,6 +1393,8 @@ class CodexChats(SoundHost, CodexExtras):
                     self._feedback(f"{info.title}: effort is now {label}, from Muse Code's next "
                                    "model call.")
             self._codex_work(lambda: self.sessions.owned_action("set_effort", record, chosen), changed)
+        mark = self._codex_mark()
+        self._feedback("Getting this chat's efforts from Muse Code.")
         self._codex_work(lambda: self.sessions.owned_action("prepare_effort", record), listed)
 
     def _change_copilot_mode(self, info, after=None):
