@@ -269,6 +269,35 @@ def test_retry_on_a_first_message_after_only_a_notice_starts_a_new_chat(host):
     assert not any(m == "session/fork" for m, _ in host.execution.messages)
 
 
+def test_retry_is_refused_when_a_message_with_no_turn_comes_before(host):
+    """Messages before yours with no turn to stop at would be lost from a new
+    chat, whatever brought them: refused, as after a compaction (#701)."""
+    host.execution.items = [
+        {"kind": "agentMessage", "itemId": "a-0", "turnId": None, "revision": 1,
+         "status": "completed", "text": "Synthetic earlier reply."},
+        {"kind": "userMessage", "itemId": "u-b", "turnId": TURN_B, "revision": 1,
+         "status": "completed", "text": "Synthetic message."}]
+    own = record(host)
+    host.execution.messages.clear()
+    with pytest.raises(MuseHistoryError):
+        host.retry(own, key("u-b"), "Synthetic chat (retry)")
+    assert not any(m in ("session/fork", "session/start") for m, _ in host.execution.messages)
+
+
+def test_retry_after_only_a_failed_compaction_starts_a_new_chat(host):
+    """A compaction that failed left no earlier history: nothing is lost, so
+    it's no reason to say the chat was compacted (#701)."""
+    host.execution.items = [
+        {"kind": "compaction", "itemId": "c-0", "turnId": None, "revision": 1,
+         "status": "failed", "fallbackText": "Synthetic compaction."},
+        {"kind": "userMessage", "itemId": "u-b", "turnId": TURN_B, "revision": 1,
+         "status": "completed", "text": "Synthetic first message."}]
+    own = record(host)
+    host.execution.messages.clear()
+    host.retry(own, key("u-b"), "Synthetic chat (retry)")
+    assert any(m == "session/start" for m, _ in host.execution.messages)
+
+
 def test_a_message_after_a_compaction_is_still_copied(host):
     _compacted(host)
     own = record(host)

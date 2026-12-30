@@ -232,6 +232,58 @@ def test_a_raw_log_read_that_keeps_failing_stops_being_asked():
     assert host.calls == 3 and reader._raw_refused
 
 
+class FailsAfterFirst(Host):
+    """Reads whole once, then fails every time."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.calls = 0
+
+    def request(self, method, params, *, limit=None):
+        if method == "log/page":
+            self.calls += 1
+            if self.calls > 1:
+                raise MuseHistoryError("Muse Code took too long to answer.")
+        return super().request(method, params, limit=limit)
+
+
+def test_the_earlier_changes_stay_shown_once_the_raw_log_stops_being_asked():
+    """Given up on after failing in a row, what was rebuilt before still
+    shows: only the asking stops (#701, batch 6 review)."""
+    host = FailsAfterFirst(COMPACTED, after_compaction())
+    reader = MuseReader(host, NATIVE)
+    for _ in range(6):
+        reader.refresh()
+    assert reader._raw_refused and host.calls == 4
+    assert len(reader.transcript.edits) == 3
+
+
+class OnePagePerRefresh(Host):
+    """A long log: each refresh reads one more page, then the next times out."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.calls = 0
+
+    def request(self, method, params, *, limit=None):
+        if method == "log/page":
+            self.calls += 1
+            if self.calls % 2 == 0:
+                raise MuseHistoryError("Muse Code took too long to answer.")
+        return super().request(method, params, limit=limit)
+
+
+def test_a_long_raw_log_read_further_each_time_isnt_given_up_on(monkeypatch):
+    """Getting further on each try isn't failing the same way: it goes on."""
+    from thechatplace.providers import muse_rawlog
+    monkeypatch.setattr(muse_rawlog, "PAGE", 1)
+    host = OnePagePerRefresh(COMPACTED, after_compaction())
+    reader = MuseReader(host, NATIVE)
+    for _ in range(6):
+        reader.refresh()
+    assert not reader._raw_refused and host.calls == 12
+
+
 def test_a_chat_never_compacted_never_reads_the_raw_log():
     host = Host(COMPACTED[2:], after_compaction())
     MuseReader(host, NATIVE).refresh()
