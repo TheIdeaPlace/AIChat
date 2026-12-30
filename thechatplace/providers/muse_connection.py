@@ -726,6 +726,14 @@ class ManagedMuseConnection:
         self._started = 0.0
         #: F5: an older build is restarted at the next pass, whatever its age.
         self._asked = False
+        #: How many hosts have been made: a request written to an earlier one
+        #: can't be taken now, as its process and tree are gone (#701).
+        self._generation = 0
+
+    @property
+    def generation(self) -> int:
+        with self._condition:
+            return self._generation
 
     @property
     def verified(self) -> bool:
@@ -857,6 +865,7 @@ class ManagedMuseConnection:
             connection = self._factory(self._executable)
             with self._condition:
                 self._connection = connection
+                self._generation += 1
                 self._started = self._clock()  # new from now, while it starts too
                 if self._closed:
                     raise MuseHistoryError("Muse Code history is closed.")

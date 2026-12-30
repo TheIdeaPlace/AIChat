@@ -54,6 +54,7 @@ class Execution:
         self.session = {"sessionId": NATIVE_ID, "status": "idle", "activeTurnId": None,
                         "modelId": "synthetic-model-b", **policy()}
         self.items = []  # history items, for full (not excludeItems) reads
+        self.queued = []  # session/read's queuedInputs, when there are any
         # Shaped like installed 1.4.20's catalog (ids synthetic).
         self.catalog = [
             {"modelId": "synthetic-model-a", "displayLabel": "synthetic-model-a", "providerId": "meta",
@@ -118,6 +119,8 @@ class Execution:
                       "history": {"mode": "inline", "items": items}}
             if self.last_turn:
                 result["lastTurn"] = self.last_turn
+            if self.queued:
+                result["queuedInputs"] = copy.deepcopy(self.queued)
             return result
         if method == "session/resume":
             assert params["sessionId"] == NATIVE_ID and params["autoRecover"] is False
@@ -353,21 +356,99 @@ def test_save_failure_rolls_back_before_submission(owned):
     assert not any(m == "turn/start" for m, _ in owned.execution.messages)
 
 
-def test_ambiguous_send_stays_unknown_after_restart_until_matching_terminal(owned):
+OTHER_TURN = "019a84c2-a1f0-7e3b-9c1e-0000000a0001"
+
+
+def uncertain_send(owned):
+    """A send whose outcome isn't known: written, then the connection lost."""
     own = record(owned)
     owned.execution.error = ("turn/start", MuseHistoryError("Unavailable"))
     with pytest.raises(MuseHistoryError):
         owned.send(own, "Synthetic question")
-    key = own.provider_options["muse_command"]["command_id"]
-    assert owned.poll(own)["state"] == "unknown"
+    owned.execution.error = None
+    return own, own.provider_options["muse_command"]["command_id"]
+
+
+def restarted_chats(owned):
+    """The app started again: the send's connection is gone."""
     restarted = MuseOwnedChats(owned.execution)
     restarted.set_persistence(lambda item: None)
-    assert restarted.poll(own)["state"] == "unknown"
+    return restarted
+
+
+def test_ambiguous_send_stays_unknown_in_the_same_run_until_matching_terminal(owned):
+    """Its connection may still deliver it, so no trace proves nothing yet."""
+    own, key = uncertain_send(owned)
+    assert owned.poll(own)["state"] == "unknown"
     with pytest.raises(MuseHistoryError, match="outcome is unknown"):
-        restarted.send(own, "Retry")
+        owned.send(own, "Retry")
     owned.execution.last_turn = {"turnId": key, "terminal": "failed"}
+    assert owned.poll(own)["state"] == "idle"
+    assert own.provider_options["muse_command"]["state"] == "completed"
+
+
+def test_an_unknown_send_from_before_a_restart_with_no_trace_settles_as_not_sent(owned):
+    """#701 review, December 30, point 2: the app ended before the message was
+    taken. Idle, nothing queued, and no item of its turn (a turn's ID is its
+    command's, natively): it wasn't taken, so the chat can send again."""
+    own, key = uncertain_send(owned)
+    restarted = restarted_chats(owned)
+    assert restarted.poll(own)["state"] == "idle"
+    assert own.provider_options["muse_command"]["state"] == "rejected"
+    restarted.send(own, "Synthetic question again")
+    assert [m for m, _ in owned.execution.messages].count("turn/start") == 2
+
+
+def test_an_unknown_send_that_ran_before_another_turn_settles_as_ended(owned):
+    """It was taken and ran, then another turn ran (in Muse Code, say), so
+    lastTurn is that one: its own items show it ran, and idle, it ended."""
+    own, key = uncertain_send(owned)
+    owned.execution.items = [
+        {"kind": "userMessage", "itemId": "u-1", "turnId": key, "revision": 1,
+         "status": "completed", "text": "Synthetic question"},
+        {"kind": "userMessage", "itemId": "u-2", "turnId": OTHER_TURN, "revision": 1,
+         "status": "completed", "text": "Synthetic other"}]
+    owned.execution.last_turn = {"turnId": OTHER_TURN, "terminal": "completed"}
+    restarted = restarted_chats(owned)
     assert restarted.poll(own)["state"] == "idle"
     assert own.provider_options["muse_command"]["state"] == "completed"
+
+
+def test_an_unknown_send_in_a_compacted_chat_settles_as_ended_not_as_not_sent(owned):
+    """A compaction keeps the messages before it with no turn IDs, so its
+    turn may be in there: said as ended, never as not sent."""
+    own, key = uncertain_send(owned)
+    owned.execution.items = [
+        {"kind": "earlierHistory", "itemId": "e-1", "revision": 1, "status": "completed",
+         "earlierHistory": {"messages": [{"role": "user", "text": "Synthetic question"}]}}]
+    restarted = restarted_chats(owned)
+    assert restarted.poll(own)["state"] == "idle"
+    assert own.provider_options["muse_command"]["state"] == "completed"
+
+
+@pytest.mark.parametrize("items", [
+    [],  # no trace: not sent
+    [{"kind": "userMessage", "itemId": "u-1", "turnId": None, "revision": 1,
+      "status": "completed", "text": "Synthetic question"}],
+])
+def test_a_settled_unknown_send_is_still_kept_after_a_restart(owned, items):
+    """What's saved must pass the store's check, or the chat's state is lost
+    when the app starts again."""
+    from thechatplace.own_store import _valid_muse_options
+    own, key = uncertain_send(owned)
+    for item in items:
+        item["turnId"] = key
+    owned.execution.items = items
+    restarted_chats(owned).poll(own)
+    assert own.provider_options["muse_command"]["state"] in ("rejected", "completed")
+    assert _valid_muse_options(own.provider_options)
+
+
+def test_an_unknown_send_stays_unknown_while_input_is_queued(owned):
+    own, key = uncertain_send(owned)
+    restarted = restarted_chats(owned)
+    owned.execution.queued = [{"commandId": key}]
+    assert restarted.poll(own)["state"] == "unknown"
 
 
 def test_rejected_send_does_not_poison_connection_or_claim_running(owned):

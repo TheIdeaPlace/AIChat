@@ -1074,6 +1074,10 @@ class MuseOwnedChats:
         self._chat_locks = {}
         self._chat_guard = threading.Lock()
         self._in_flight = {}
+        #: Which host (execution.generation) each send of unknown outcome
+        #: went to: while it runs, the send may still be taken, so no trace
+        #: of it proves nothing yet (#701).
+        self._uncertain_on = {}
         self._persistence = None
         self._pending_events = []
         # Chats whose last poll found a workflow still running: their turn
@@ -1346,15 +1350,50 @@ class MuseOwnedChats:
             ends = {expected, *command.get("steers", ())}
             if (not isinstance(last, dict) or last.get("turnId") not in ends
                     or last.get("terminal") not in ("completed", "cancelled", "failed")):
-                self._in_flight[native_id] = {**command, "state": "unknown"}
-                return "unknown"
-            # Keep how it ended: a stopped turn is "cancelled", not finished.
-            command = {**command, "state": "completed", "turn_id": expected,
-                       "terminal": last["terminal"]}
+                settled = self._settle_from_history(record, command, ends)
+                if settled is None:
+                    self._in_flight[native_id] = {**command, "state": "unknown"}
+                    return "unknown"
+                command = settled
+            else:
+                # Keep how it ended: a stopped turn is "cancelled", not finished.
+                command = {**command, "state": "completed", "turn_id": expected,
+                           "terminal": last["terminal"]}
             command.pop("steers", None)
+            self._uncertain_on.pop(native_id, None)
             self._remember(record, command)
         self._in_flight.pop(native_id, None)
         return "idle"
+
+    def _settle_from_history(self, record: OwnSession, command: dict, ends: set):
+        """A turn the chat's lastTurn doesn't name, with the chat idle and
+        nothing queued: another turn ran since, or the app or Muse Code ended
+        before the message was taken. A full read says which (#701): a
+        turn's ID is its command's (natively), so items of it mean it ran,
+        and idle, ended. No trace means it wasn't taken, but only once the
+        host it went to has gone: until then it may still be. None: still
+        unknown, which a failed read is too."""
+        native_id = record.cli_session_id
+        try:
+            result = self.execution.request("session/read", {"sessionId": native_id,
+                                                             "excludeItems": False})
+            self._session(result, native_id)
+        except MuseHistoryError:
+            return None
+        items = [item for item in _history_items(result) if isinstance(item, dict)]
+        ran = any(item.get("turnId") in ends for item in items)
+        expected = command.get("turn_id") or command.get("command_id")
+        if ran:
+            return {**command, "state": "completed", "turn_id": expected}  # how it ended isn't known
+        if (native_id in self._uncertain_on
+                and self._uncertain_on[native_id] == getattr(self.execution, "generation", None)):
+            return None
+        # A compaction keeps earlier messages with no turn IDs, so the turn
+        # may be in there; one Muse Code confirmed started surely ran.
+        compacted = any(item.get("kind") == "earlierHistory" for item in items)
+        if command.get("turn_id") or compacted:
+            return {**command, "state": "completed", "turn_id": expected}
+        return {**command, "state": "rejected"}
 
     def check_billing(self) -> None:
         """Refuse before anything that runs the model unless Muse Code would
@@ -1433,6 +1472,7 @@ class MuseOwnedChats:
                 # Written, then lost: it may have gone (#701). The cause is
                 # kept so the error log can name its kind (never its words).
                 command = {**command, "state": "unknown"}
+                self._uncertain_on[record.cli_session_id] = getattr(self.execution, "generation", None)
                 self._in_flight[record.cli_session_id] = command
                 self._keep(record, command)
                 self._note_status(record.cli_session_id, command)
@@ -1441,6 +1481,7 @@ class MuseOwnedChats:
                     or result.get("status") != "accepted" or not _identity(result.get("turnId"))
                     or result.get("disposition") != "started" or result.get("startedNewTurn") is not True):
                 command = {**command, "state": "unknown"}
+                self._uncertain_on[record.cli_session_id] = getattr(self.execution, "generation", None)
                 self._in_flight[record.cli_session_id] = command
                 self._keep(record, command)
                 self._note_status(record.cli_session_id, command)

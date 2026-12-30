@@ -51,7 +51,14 @@ Committed on the `Muse_Code` branch (`52843ed`, `fdc5eb8`, `058382e`).
   the sandbox (see "Native run, installed 1.4.24").
 - **Stage 5, Stop and recovery: partly.** A UUIDv7 `commandId` is saved
   before `turn/start`; a transport failure marks the turn unknown, not
-  idle; a failed Stop keeps the turn. Stop waits for `lastTurn.terminal`,
+  idle. With the chat idle, nothing queued and `lastTurn` naming another
+  turn (or none), a full read settles it: items with its turn ID mean it
+  ran and ended; none mean it wasn't taken, but only once the host it was
+  written to has gone (`ManagedMuseConnection.generation`), as until then it
+  may still be. A compacted chat, whose earlier turns have no IDs, settles as
+  ended. Natively on 1.5.5 (2026-12-30), a saved send Muse Code never got
+  had left the chat refusing every message, even after a restart; now it
+  settles as not sent and the next message goes. A failed Stop keeps the turn. Stop waits for `lastTurn.terminal`,
   which is saved, so the window says "Muse Code stopped." rather than
   "finished". Muse Code says "cancelled" for its own cancels too, so the
   window records your Stop as you press it, tied to the turn running (as
