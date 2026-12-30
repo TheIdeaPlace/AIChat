@@ -2076,7 +2076,8 @@ class MuseOwnedChats:
 
     def _history_turns(self, record: OwnSession, message_key: str, kinds: tuple, refusal: str):
         """(the chosen history item, the chat's turn ids in order, whether a
-        turn was running as it was read). The item is found by its key
+        turn was running as it was read, whether any item comes before the
+        chosen one). The item is found by its key
         ("muse:<chat>:<item>") and must be one of ``kinds``; otherwise
         ``refusal`` is raised."""
         prefix = f"muse:{record.cli_session_id}:"
@@ -2108,7 +2109,8 @@ class MuseOwnedChats:
             turn = item.get("turnId")
             if _identity(turn) and turn not in turns:
                 turns.append(turn)
-        return target, turns, running
+        earlier = next(i for i, item in enumerate(items) if item is target) > 0
+        return target, turns, running, earlier
 
     def _running_now(self, record: OwnSession) -> bool:
         """Whether a turn runs in the chat now, by a status read holding no
@@ -2229,11 +2231,18 @@ class MuseOwnedChats:
         turn before it: that's a new chat in the same folder."""
         self._check(record)
         self._require_available()
-        target, turns, running = self._history_turns(
+        target, turns, running, earlier = self._history_turns(
             record, message_key, ("userMessage",),
             "Choose one of your own messages in this chat to retry from.")
         index = turns.index(target["turnId"])
         if index == 0:
+            if earlier:
+                # The first turn there is, but not the chat's first message:
+                # a compaction with no turn ID leaves nothing to stop a copy
+                # at, and a new chat would drop all before it (#701).
+                raise MuseHistoryError("That's your first message since Muse Code compacted this "
+                                       "chat, and the compaction left nothing a copy can stop at, "
+                                       "so Retry from Here can't start just before it.")
             return self._keep_profile(record, self.create(record.cwd, title))
         return self._fork_copy(record, turns[index - 1], title, running)
 
@@ -2244,7 +2253,7 @@ class MuseOwnedChats:
         unstarted, ready for your next message."""
         self._check(record)
         self._require_available()
-        target, _turns, running = self._history_turns(
+        target, _turns, running, _earlier = self._history_turns(
             record, message_key, ("userMessage", "agentMessage"),
             "Choose one of your messages or one of Muse Code's replies in this chat to "
             "branch from.")

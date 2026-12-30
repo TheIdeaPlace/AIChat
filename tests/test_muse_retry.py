@@ -237,6 +237,20 @@ def test_a_message_from_before_a_compaction_is_refused_saying_so(host, part):
     assert not any(m == "session/fork" for m, _ in host.execution.messages)
 
 
+def test_retry_on_the_first_message_after_a_turnless_compaction_starts_no_empty_chat(host):
+    """Kelly's December 30 review: with a compaction that has no turn ID,
+    your first message after it is the first turn there is, but not the
+    chat's first message. A new empty chat would drop all before it, so
+    Retry says why it can't, and makes nothing (#701)."""
+    _compacted(host)
+    host.execution.items[1]["turnId"] = None
+    own = record(host)
+    host.execution.messages.clear()
+    with pytest.raises(MuseHistoryError, match="first message since Muse Code compacted"):
+        host.retry(own, key("u-b"), "Synthetic chat (retry)")
+    assert not any(m in ("session/fork", "session/start") for m, _ in host.execution.messages)
+
+
 def test_a_message_after_a_compaction_is_still_copied(host):
     _compacted(host)
     own = record(host)

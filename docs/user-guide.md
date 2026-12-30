@@ -2294,6 +2294,8 @@ your next message; the original is kept.
 
 Neither works on a message from before Muse Code compacted the chat, since the copy
 can't start inside the compacted part; you're told so, and can choose a message after it.
+Retry from Here on your first message after a compaction can be refused too, saying so, if
+the compaction left nothing for a copy to stop at.
 
 ### Usage and Context
 
