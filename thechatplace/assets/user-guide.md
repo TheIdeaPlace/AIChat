@@ -2146,6 +2146,13 @@ Muse Code is a preview, off at first, contributed and maintained by Doug Lawlor.
 listed and read, and chats of your own run here. The option appears once Muse Code is
 installed. With it off, nothing else of Muse Code's is looked for, started or read.
 
+Muse Code needs a Meta account, and its chats use your own Muse Code plan. The preview has
+been used on Windows. On Linux, the app's own code has found Muse Code, listed its chats and
+run a turn in Ubuntu, but the app hasn't been used there by hand. It hasn't been tried on a
+Mac, and signing in through Tools, Sign In, Muse Code hasn't been tried yet. A Muse Code
+version the app hasn't been checked with still works, with a warning that says which
+version it is (see Muse Code versions, below).
+
 ### Signing in
 
 Tools, **Sign In**, **Muse Code** provides setup assistance for Muse Code. It checks

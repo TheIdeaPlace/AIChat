@@ -2098,6 +2098,12 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   Code's, and starts and reads none of it. Tools, Sign In, Muse Code still checks the
   installation and sign-in, and says how to turn the preview on. Muse Code support is
   contributed and maintained by Doug Lawlor.
+- **What Muse Code needs, and where it's been tried.** Muse Code needs a Meta account, and
+  its chats use your own Muse Code plan. The preview has been used on Windows. On Linux, the
+  app's own code has found Muse Code, listed its chats and run a turn in Ubuntu, but the app
+  hasn't been used there by hand. It hasn't been tried on a Mac, and signing in through
+  Tools, Sign In, Muse Code hasn't been tried yet. A Muse Code version the app hasn't been
+  checked with still works, with a warning that says which version it is.
 - **Muse Code history.** With Muse Code installed and its preview on, its stored conversations appear
   automatically in the session list. **Filter Sessions** (Ctrl+Shift+V) with only Muse Code
   checked under AI lists only those conversations. Open one with Enter and read, copy, find or export its

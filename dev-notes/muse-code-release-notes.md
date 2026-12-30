@@ -13,7 +13,11 @@ guide give. Every change this branch makes that users notice is here.
   (preview; restart required)** (Alt+Q, on its Chats tab), save and restart, and Muse Code's chats are listed
   here, and chats of your own run here. It's off at first, and shown once Muse Code is
   installed; with it off, nothing of Muse Code's is looked for, started or read. Tools, Sign
-  In, Muse Code still checks the installation and sign-in, and says how to turn it on. (#701)
+  In, Muse Code still checks the installation and sign-in, and says how to turn it on.
+  Muse Code needs a Meta account, and its chats use your own Muse Code plan. The preview
+  has been used on Windows; on Linux the app's own code has run with Muse Code in Ubuntu,
+  but the app hasn't been used there by hand, and it hasn't been tried on a Mac. A Muse
+  Code version the app hasn't been checked with still works, with a warning. (#701)
 
 **Muse Code**
 
@@ -126,10 +130,11 @@ guide give. Every change this branch makes that users notice is here.
 
 - **Muse Code 1.4.28 and 1.5.0.** The Chat Place works with Muse Code 1.4.28
   and 1.5.0, which Muse Code updates itself to. When Muse Code updates to a version the app
-  hasn't been checked with yet, its chats can still be read: the app says
-  once which version it is, and Muse Code chats are read-only until The Chat
-  Place is updated (Help, Check for Updates), with Stop and answering
-  requests still working. Only a Muse Code that changes its protocol
+  hasn't been checked with yet, its chats work as usual: the app says once
+  which version it is, and if something fails it says why, and Help, Check
+  for Updates may have a version of The Chat Place checked with it. Only a
+  version known not to work is refused for sending, with its chats still
+  read and Stop and answering requests still working. Only a Muse Code that changes its protocol
   altogether is said to be not compatible yet, instead of only "Muse Code
   session discovery is unavailable", and the Muse Code view points to Help,
   Check for Updates. Muse Code can also take half a
