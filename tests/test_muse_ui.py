@@ -620,6 +620,56 @@ def test_muse_unanswered_question_stays_pending(app, monkeypatch):
         dialog.Destroy()
 
 
+def test_ctrl_enter_sends_a_muse_code_questions_answers(app, monkeypatch):
+    """Kelly's December 30 review: the guide says Ctrl+Enter sends the
+    answers, as in the reply box and Claude's questions; Enter alone starts a
+    new line in Your own answer (#701)."""
+    from thechatplace.ui.dialogs import MuseApprovalDialog
+    monkeypatch.setattr(wx, "CallAfter", lambda *args: None)
+    dialog = MuseApprovalDialog(None, "Synthetic", "Name this fixture", "", "question",
+        questions=({"id": "name", "question": "Which name?", "selection": {"mode": "single"},
+                    "options": []},))
+    try:
+        ended = []
+        monkeypatch.setattr(dialog, "EndModal", lambda result: ended.append(result))
+        text = dialog.answer_controls[0][1]
+        text.SetValue("Synthetic name")
+
+        def press(control=False, key=wx.WXK_RETURN):
+            event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+            event.SetKeyCode(key)
+            event.SetControlDown(control)
+            event.SetEventObject(text)
+            dialog._on_key(event)
+            return not event.GetSkipped()
+        assert not press() and ended == []  # Enter: a new line, in the box
+        assert press(control=True) and ended == [wx.ID_OK]
+        assert dialog.answers == [{"questionId": "name", "freeText": "Synthetic name"}]
+        ended.clear()
+        assert press(control=True, key=wx.WXK_NUMPAD_ENTER) and ended == [wx.ID_OK]
+    finally:
+        dialog.Destroy()
+
+
+def test_ctrl_enter_does_nothing_in_a_muse_code_permission_request(app, monkeypatch):
+    """A request isn't answered by a key that sends: Allow once and Reject
+    are chosen by their buttons."""
+    from thechatplace.ui.dialogs import MuseApprovalDialog
+    monkeypatch.setattr(wx, "CallAfter", lambda *args: None)
+    dialog = MuseApprovalDialog(None, "Synthetic", "Run a synthetic command", "Details", "approval",
+                                choices=({"choiceId": "allow", "label": "Allow once"},))
+    try:
+        ended = []
+        monkeypatch.setattr(dialog, "EndModal", lambda result: ended.append(result))
+        event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+        event.SetKeyCode(wx.WXK_RETURN)
+        event.SetControlDown(True)
+        dialog._on_key(event)
+        assert ended == []
+    finally:
+        dialog.Destroy()
+
+
 def test_muse_question_opens_and_says_a_typed_answer_is_too_long(app, monkeypatch):
     """The typed answer box is multi-line, which has no length limit on GTK:
     setting one asserted, so the question never opened on Linux (Orca, #701).

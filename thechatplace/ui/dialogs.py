@@ -3411,7 +3411,14 @@ class MuseApprovalDialog(wx.Dialog):
     def _on_key(self, event):
         """Space ticks or clears a choice of a question with several answers
         on a Mac, where wx's list doesn't take it, as in the filter dialog
-        (#701). Windows' and GTK's lists take it themselves."""
+        (#701). Windows' and GTK's lists take it themselves. Ctrl+Enter sends
+        a question's answers, as in the reply box and Claude's questions
+        (Kelly's December 30 review); Enter alone is a new line in Your own
+        answer. A permission request has no such key: its buttons choose."""
+        if (self._questions and event.GetKeyCode() in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER)
+                and event.ControlDown() and not event.AltDown()):
+            self._send_answers(None)
+            return
         if (wx.Platform == "__WXMAC__" and event.GetKeyCode() == wx.WXK_SPACE
                 and not event.HasAnyModifiers()):
             focus = wx.Window.FindFocus()
