@@ -31,6 +31,9 @@ class CodexEvent:
     tool: bool = False
     #: Owned turns observed when a child notification arrived, never server-supplied.
     parent_turns: tuple = ()
+    #: What Codex says a message is: "commentary", "partial_answer" or
+    #: "final_answer". "" when it doesn't say, which is allowed.
+    phase: str = ""
 
 
 def _id(value):
@@ -205,8 +208,10 @@ def decode_event(method, params):
                               paths=tuple(p for p in paths if p.strip()) if made else ())
         if item.get("type") != "agentMessage" or method == "item/started":
             return None  # tool/question conversion is a separate checkpoint
+        phase = item.get("phase")
         return CodexEvent("text_completed", thread_id, _id(params.get("turnId")),
-                          _id(item.get("id")), _text(item.get("text")))
+                          _id(item.get("id")), _text(item.get("text")),
+                          phase=phase if isinstance(phase, str) else "")
     turn = params.get("turn")
     if not isinstance(turn, dict):
         raise ValueError("Invalid Codex turn event")
@@ -227,6 +232,9 @@ class CodexTurnBuffer:
     """
     MAX_ITEMS = 128
     MAX_TEXT = 1024 * 1024
+    #: What shows that the message before it wasn't the end of the turn.
+    _MORE_WORK = frozenset({'reasoning_delta', 'reasoning_completed', 'activity', 'file_changes',
+                            'text_delta', 'text_completed'})
 
     def __init__(self, thread_id, turn_id):
         self.thread_id, self.turn_id = _id(thread_id), _id(turn_id)
@@ -234,6 +242,11 @@ class CodexTurnBuffer:
         self.needs_reconciliation = False
         self._texts = {}
         self._final = set()
+        #: Finished messages with more to come after them, in order: what
+        #: Codex writes as it works, not its answer (#1013). And the finished
+        #: one that may yet be either, as Codex didn't say.
+        self.progress = ()
+        self._maybe_answer = ''
         self._characters = 0
         self._file_changes = {}
         self._file_paths = {}
@@ -308,6 +321,10 @@ class CodexTurnBuffer:
                 if self.status == 'inProgress':
                     self.activity = 'A Codex subagent changed a file.'
             return True
+        if (self._maybe_answer and event.item_id and event.item_id != self._maybe_answer
+                and event.kind in self._MORE_WORK):
+            self.progress += (self._maybe_answer,)
+            self._maybe_answer = ''
         if event.kind in ('reasoning_delta', 'reasoning_completed'):
             if event.item_id in self._reasoning_final:
                 return False
@@ -421,4 +438,8 @@ class CodexTurnBuffer:
         self._characters = characters
         if event.kind == "text_completed":
             self._final.add(item_id)
+            if event.phase == 'commentary':
+                self.progress += (item_id,)
+            elif not event.phase:
+                self._maybe_answer = item_id
         return replacement != previous or event.kind == "text_completed"

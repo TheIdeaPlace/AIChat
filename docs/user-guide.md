@@ -1835,6 +1835,9 @@ Ctrl+Shift+A. **Continue Here** copies a Codex chat started elsewhere into a new
   New Session. **Change Model** and **Change Effort** (Chat, Chat Settings) also change an idle
   chat started here, from its next turn. The choice must be checked with Codex and saved before you can send.
 - **Turn Status** (Ctrl+Shift+T) says how long Codex has been working and what it did last.
+- In the open chat, what Codex writes as it works is announced as it comes, if announcements are
+  set to Full. Its answer is announced at the end of the turn. At Summary, only the answer's first
+  sentence is. In any other chat, it's all said at the end.
 - Your messages are read back as in Claude chats, following the same setting.
 - Loading another chat and coming back doesn't stop a turn that's running.
 - Quitting The Chat Place asks Codex to stop the turns it's running in chats started here.
@@ -2596,7 +2599,8 @@ your phone over Remote Control, applies to that turn only:
 
 **Ctrl+Shift+T** (Turn Status) says how long the AI has been working on this turn and what it last
 did, or what is still running in the background, whether Claude is retrying, and how far along
-the task list is. There's no time limit on a turn.
+the task list is. There's no time limit on a turn. When nothing is running in the open chat, it says
+how long the last turn took, "The last turn took 2 hours 15 minutes.", unless that isn't known.
 
 ### Commands, skills and attachments
 

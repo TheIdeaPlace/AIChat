@@ -17112,6 +17112,18 @@ def test_turn_status_without_a_task_list_is_unchanged(frame, env):
     assert env["feedback"][-1] == "No turns are running."
 
 
+def test_turn_status_says_how_long_the_last_turn_took(frame, env):
+    """Only with nothing running in the chat (#1014)."""
+    _tasks_session(frame, env, [user_text("hello")])
+    frame._reader.transcript.turn_ms = 8_100_000
+    frame.on_turn_status()
+    assert env["feedback"][-1] == ("No turns are running. Quiet one: The last turn took "
+                                   "2 hours 15 minutes.")
+    frame._open = dataclasses.replace(frame._open, state="working")
+    frame.on_turn_status()
+    assert "took" not in env["feedback"][-1]
+
+
 def test_a_task_marked_done_is_announced_once(frame, env):
     from records import task_update
     path = _tasks_session(frame, env)

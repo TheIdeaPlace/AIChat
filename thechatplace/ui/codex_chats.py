@@ -1442,6 +1442,33 @@ class CodexChats(SoundHost, CodexExtras):
     def _on_codex_update(self, state):
         self._on_owned_update('codex', state)
 
+    def _say_progress(self, key, title, state, loaded, quiet) -> tuple:
+        """What Codex wrote as it works, said as it comes in the open chat
+        (#1013). It waited for the turn's end, which can be hours, and was all
+        read then. Returns those said this turn, which its end leaves out. In
+        any other chat it's all still said at the end."""
+        said = getattr(self, '_codex_said', None)
+        if said is None:
+            said = self._codex_said = {}
+        turn, heard = said.get(key, ('', ()))
+        if turn != state.turn_id:
+            heard = ()
+        if not loaded or quiet or state.outcome != 'inProgress':
+            return heard
+        texts = dict(state.replies)
+        for identity in getattr(state, 'progress', ()):
+            if identity in heard or not texts.get(identity, '').strip():
+                continue
+            heard += (identity,)
+            text = announce.progress_text(texts[identity], self.speech.announce)
+            if text:
+                self._say(text, interrupt=False)
+            else:
+                self._status(f'{title}: {announce.reply_sentence(texts[identity])}')
+        if heard:
+            said[key] = (state.turn_id, heard)
+        return heard
+
     def _on_owned_update(self, provider, state):
         """A runtime's state for one of its chats (on the UI thread)."""
         if self._gone():
@@ -1585,6 +1612,9 @@ class CodexChats(SoundHost, CodexExtras):
                       interrupt=False)
             if loaded:
                 self._update_heading()
+        agent_quiet = getattr(self, '_agent_quiet', None)
+        quiet = agent_quiet is not None and agent_quiet(provider, state.native_id)
+        heard = self._say_progress(key, record.title, state, loaded, quiet)
         if state.requests:
             agent_asked = getattr(self, '_agent_member_asked', None)
             if agent_asked is not None:
@@ -1631,8 +1661,7 @@ class CodexChats(SoundHost, CodexExtras):
             reply = '\n\n'.join(text for _identity, text in state.replies)
             # /compact runs as a turn of its own, which answers nothing (#467).
             compacted = getattr(state, 'compaction', False) and state.outcome == 'completed'
-            agent_quiet = getattr(self, '_agent_quiet', None)
-            quiet = agent_quiet is not None and agent_quiet(provider, state.native_id)
+            self._codex_said.pop(key, None)
             if compacted:
                 self._sound(sound_events.COMPACTED, key)
             elif state.outcome == 'completed':
@@ -1656,7 +1685,13 @@ class CodexChats(SoundHost, CodexExtras):
                 # only that it stopped, as a Claude chat's does (#915).
                 text = announce.stopped_text(record.title)
             elif reply and not compacted:
-                text = announce.reply_text(record.title, reply, self.speech.announce)
+                # At Full, all it wrote that you haven't heard; at Summary, its
+                # answer's first sentence, not that of the first thing it wrote.
+                left_out = (heard if self.speech.announce == announce.ANNOUNCE_FULL
+                            else getattr(state, 'progress', ()))
+                rest = '\n\n'.join(t for identity, t in state.replies if identity not in left_out)
+                if rest or not heard:
+                    text = announce.reply_text(record.title, rest or reply, self.speech.announce)
             if not quiet:  # an agent conversation says it, by its own name (#248)
                 self._say(text, interrupt=False)
             if state.outcome != 'interrupted' and not quiet:

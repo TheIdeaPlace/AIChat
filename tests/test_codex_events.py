@@ -218,3 +218,37 @@ def test_changed_paths_are_only_changes_codex_made():
     buffer.apply(_file_change('item/completed', 'failed', item_id='three', path='bad.py'))
     buffer.apply(_file_change('item/completed', None, item_id='four', path='src/app.py'))
     assert buffer.changed_paths == ('src/app.py', 'old.py', 'new.py')
+
+
+def _message(name, text, phase=''):
+    return CodexEvent('text_completed', 'chat', 'turn', name, text, phase=phase)
+
+
+def test_what_codex_writes_as_it_works_is_told_from_its_answer():
+    """By what Codex says it is, or by more work coming after it (#1013)."""
+    buffer = CodexTurnBuffer('chat', 'turn')
+    buffer.apply(_message('a', 'Reading the tests.', 'commentary'))
+    assert buffer.progress == ('a',)
+    buffer.apply(_message('b', 'Found it.'))
+    assert buffer.progress == ('a',)  # it may be the answer
+    buffer.apply(CodexEvent('activity', 'chat', 'turn', 'run', 'Running a command.', tool=True))
+    assert buffer.progress == ('a', 'b')
+    buffer.apply(_message('c', 'Fixed.', 'final_answer'))
+    buffer.apply(CodexEvent('activity', 'chat', 'turn', 'more', 'Codex is working.'))
+    buffer.apply(CodexEvent('turn_completed', 'chat', 'turn', status='completed'))
+    assert buffer.progress == ('a', 'b')
+
+
+def test_a_messages_own_events_dont_make_it_progress():
+    buffer = CodexTurnBuffer('chat', 'turn')
+    buffer.apply(_message('a', 'Done.'))
+    buffer.apply(CodexEvent('text_delta', 'chat', 'turn', 'a', 'late'))
+    buffer.apply(CodexEvent('turn_completed', 'chat', 'turn', status='completed'))
+    assert buffer.progress == ()
+
+
+@pytest.mark.parametrize('phase, kept', [('commentary', 'commentary'), (None, ''), (3, '')])
+def test_a_messages_phase_is_read(phase, kept):
+    event = decode_event('item/completed', {'threadId': 'chat', 'turnId': 'turn', 'item': {
+        'type': 'agentMessage', 'id': 'a', 'text': 'Reading.', 'phase': phase}})
+    assert event.phase == kept

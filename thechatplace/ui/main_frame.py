@@ -6369,6 +6369,25 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self._feedback(f"{info.title} was started outside The Chat Place, so {so}.")
         return True
 
+    def _last_turn_words(self, info, start: str = "") -> str:
+        """" The last turn took 2 hours 15 minutes." for the open chat with
+        nothing running in it, for Turn Status (#1014). "" for any other chat,
+        one that's working, or when it isn't known. ``start`` ends the
+        sentence before it."""
+        if info is None or self._open is None or info.key != self._open.key:
+            return ""
+        state = self._codex_states.get(info.key)
+        if (not self._chat_loaded or info.state == WORKING
+                or info.is_own and info.cli_session_id in self._runners
+                or state is not None and state.outcome == "inProgress"):
+            return ""
+        transcript = getattr(self._reader, "transcript", None)
+        took = (getattr(transcript, "turn_ms", 0)
+                or turn_length_ms(self._chat_messages, self._chat_turns))
+        if took < 1000:
+            return ""
+        return f"{start} The last turn took {describe_elapsed(took / 1000)}."
+
     def on_turn_status(self, _event=None):
         """How long the running turn has taken, and what it is doing: the open
         chat's, or in Express, that of the chat you're on."""
@@ -6391,11 +6410,13 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             state = self._codex_states.get(info.key)
             text = self._codex_status_text(state, info.provider)
             working = state is not None and state.outcome == 'inProgress'
+            text += self._last_turn_words(info)
             if tasks_read and (working or tasklist.is_current(tasks_read, self._chat_turns)):
                 text += ' ' + tasklist.progress(tasks_read, working)
             feedback(f"{info.title}: {text}")
             return
-        if self._not_run_here(info, "it can't be followed here"):
+        if self._not_run_here(info, "it can't be followed here"
+                              + self._last_turn_words(info, start=".").rstrip(".")):
             return
         if info is not None and info.provider != "claude" and not self._require_capability("send", info):
             return
@@ -6443,6 +6464,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             working = info.state == WORKING
             if working or tasklist.is_current(tasks_read, self._chat_turns):
                 loaded = f" {info.title}: {tasklist.progress(tasks_read, working)}"
+        took = self._last_turn_words(info, start="")
+        if took:
+            loaded = (f"{loaded} {took}" if loaded else f" {info.title}: {took}")
         # In Express nothing else says which chat you asked about.
         here = (f"Nothing is running here in {info.title}."
                 if info is not None and self._open is None else "")
