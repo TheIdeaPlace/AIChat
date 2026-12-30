@@ -3342,13 +3342,23 @@ class MuseApprovalDialog(wx.Dialog):
             pick = None
             if shown:
                 pick_label = labelled(choices_label)
-                pick = (wx.CheckListBox(body, choices=shown) if multiple
-                        else wx.Choice(body, choices=shown))
-                if not multiple:
+                if multiple:
+                    # The filter dialog's checked list: wx's CheckListBox
+                    # doesn't tell a screen reader on Windows its rows can be
+                    # checked, and on a Mac ignores Space (_on_key) (#701).
+                    from types import SimpleNamespace
+                    from .filter_dialog import CheckedList
+                    pick = CheckedList(body, choices_label,
+                                       [SimpleNamespace(id=str(index), name=text)
+                                        for index, text in enumerate(shown)],
+                                       [False] * len(shown), lambda: None)
+                    control = pick.control
+                else:
+                    pick = control = wx.Choice(body, choices=shown)
                     pick.SetSelection(wx.NOT_FOUND)
                     self._drop_downs[pick] = pick_label
-                set_accessible_name(pick, choices_label)
-                content.Add(pick, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+                    set_accessible_name(pick, choices_label)
+                content.Add(control, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
             labelled(typed_label)
             # No SetMaxLength: GTK's multi-line box has none (it asserts, so
             # the dialog never opened on Linux), and on Windows it silently
@@ -3392,7 +3402,24 @@ class MuseApprovalDialog(wx.Dialog):
         self.SetSizer(outer)
         self.SetEscapeId(wx.ID_CANCEL)
         self.Bind(wx.EVT_IDLE, self._show_focused_drop_down)
+        self.Bind(wx.EVT_CHAR_HOOK, self._on_key)
         wx.CallAfter(self.summary.SetFocus)
+
+    def _on_key(self, event):
+        """Space ticks or clears a choice of a question with several answers
+        on a Mac, where wx's list doesn't take it, as in the filter dialog
+        (#701). Windows' and GTK's lists take it themselves."""
+        if (wx.Platform == "__WXMAC__" and event.GetKeyCode() == wx.WXK_SPACE
+                and not event.HasAnyModifiers()):
+            focus = wx.Window.FindFocus()
+            checked = next((pick for pick, _text in self.answer_controls
+                            if getattr(pick, "control", None) is focus), None)
+            if checked is not None:
+                if mac_a11y.key_is_repeating():
+                    return  # held down: once per press, as a native box changes
+                if checked.toggle_selected():
+                    return
+        event.Skip()
 
     def _show_focused_drop_down(self, event):
         """Scroll a drop-down that has just got the focus into view, with its
@@ -3446,7 +3473,9 @@ class MuseApprovalDialog(wx.Dialog):
                 text.SetFocus()
                 return
             multiple = prompt.get("selection", {}).get("mode") == "multiple" and pick is not None
-            chosen = (bool(pick.GetCheckedItems()) if multiple
+            selected = ([index for index in range(len(pick.items)) if pick.is_checked(index)]
+                        if multiple else [])
+            chosen = (bool(selected) if multiple
                       else pick is not None and pick.GetSelection() != wx.NOT_FOUND)
             if typed and chosen:
                 # Muse Code takes a note with a chosen option, so both go:
@@ -3455,13 +3484,12 @@ class MuseApprovalDialog(wx.Dialog):
             if typed and not chosen:
                 answer["freeText"] = typed
             elif multiple:
-                selected = list(pick.GetCheckedItems())
                 limits = prompt["selection"]
                 minimum, maximum = limits.get("minSelections", 1), limits.get("maxSelections", len(prompt["options"]))
                 if not minimum <= len(selected) <= maximum:
                     wx.MessageBox(f"Choose between {minimum} and {maximum} options, or type an answer.",
                                   self.GetTitle(), wx.OK | wx.ICON_INFORMATION, self)
-                    pick.SetFocus()
+                    pick.control.SetFocus()
                     return
                 answer["selectedLabels"] = [prompt["options"][index]["label"] for index in selected]
             elif pick is not None and pick.GetSelection() != wx.NOT_FOUND:

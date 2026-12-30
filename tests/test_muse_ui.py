@@ -165,7 +165,7 @@ def _labels_and_names(dialog):
     for child in body.GetChildren():
         if isinstance(child, wx.StaticText):
             before = child.GetLabelText()
-        elif isinstance(child, (wx.TextCtrl, wx.Choice, wx.CheckListBox)):
+        elif isinstance(child, (wx.TextCtrl, wx.Choice, wx.CheckListBox, wx.ListCtrl)):
             pairs.append((child.GetName(), before))
             before = None
     return pairs
@@ -414,7 +414,7 @@ def test_muse_questions_submit_only_actual_answers(app, monkeypatch):
         monkeypatch.setattr(dialog, "EndModal", lambda result: ended.append(result))
         assert dialog.answer_controls[0][0].GetSelection() == wx.NOT_FOUND
         dialog.answer_controls[0][0].SetSelection(0)
-        dialog.answer_controls[1][0].Check(1)
+        dialog.answer_controls[1][0].check(1, True)
         dialog.answer_controls[2][1].SetValue("Synthetic answer")
         dialog._send_answers(None)
         assert dialog.answers == [
@@ -423,6 +423,58 @@ def test_muse_questions_submit_only_actual_answers(app, monkeypatch):
             {"questionId": "text", "freeText": "Synthetic answer"},
         ]
         assert dialog.decision == "answer" and ended == [wx.ID_OK]
+    finally:
+        dialog.Destroy()
+
+
+SEVERAL = ({"id": "platforms", "question": "Choose platforms", "selection": {
+    "mode": "multiple", "minSelections": 1, "maxSelections": 2},
+    "options": [{"label": "Windows"}, {"label": "Mac"}]},)
+
+
+def test_a_question_with_several_answers_uses_the_checked_list(app, monkeypatch):
+    """wx's CheckListBox doesn't tell a screen reader on Windows that its rows
+    can be checked, and on a Mac ignores Space (#701 review, December 30,
+    point 6): the filter dialog's CheckedList is the native checked list on
+    each, named as the choices are. On Windows it's the list view with check
+    boxes."""
+    from thechatplace.ui.dialogs import MuseApprovalDialog
+    from thechatplace.ui.filter_dialog import CheckedList
+    monkeypatch.setattr(wx, "CallAfter", lambda *args: None)
+    dialog = MuseApprovalDialog(None, "Synthetic", "Choose", "", "question", questions=SEVERAL)
+    try:
+        pick = dialog.answer_controls[0][0]
+        assert isinstance(pick, CheckedList)
+        assert pick.control.GetName() == "Choices"
+        if wx.Platform == "__WXMSW__":
+            assert isinstance(pick.control, wx.ListCtrl)
+    finally:
+        dialog.Destroy()
+
+
+def test_space_ticks_a_choice_on_a_mac(app, monkeypatch):
+    """As in the filter dialog: on a Mac wx's list doesn't take Space, so the
+    dialog does, for the list that has the focus."""
+    from thechatplace.ui.dialogs import MuseApprovalDialog
+
+    class Key:
+        skipped = False
+        def GetKeyCode(self):
+            return wx.WXK_SPACE
+        def HasAnyModifiers(self):
+            return False
+        def Skip(self):
+            self.skipped = True
+
+    monkeypatch.setattr(wx, "CallAfter", lambda *args: None)
+    monkeypatch.setattr(wx, "Platform", "__WXMAC__")
+    dialog = MuseApprovalDialog(None, "Synthetic", "Choose", "", "question", questions=SEVERAL)
+    try:
+        pick = dialog.answer_controls[0][0]
+        monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: pick.control))
+        key = Key()
+        dialog._on_key(key)
+        assert pick.is_checked(0) and not key.skipped
     finally:
         dialog.Destroy()
 
@@ -448,7 +500,7 @@ def test_a_choice_and_typed_text_send_the_choice_with_the_text_as_its_note(app, 
         monkeypatch.setattr(dialog, "EndModal", lambda result: None)
         dialog.answer_controls[0][0].SetSelection(1)
         dialog.answer_controls[0][1].SetValue("Synthetic note on the scope")
-        dialog.answer_controls[1][0].Check(0)
+        dialog.answer_controls[1][0].check(0, True)
         dialog.answer_controls[1][1].SetValue("Synthetic note on platforms")
         dialog.answer_controls[2][1].SetValue("Synthetic own name")
         dialog._send_answers(None)
