@@ -12,6 +12,7 @@ from typing import Callable, Optional
 import wx
 
 from .. import session_tools, updater
+from ..provider_storage import why as save_problem
 from ..sessions import WORKING, SessionInfo
 
 
@@ -117,7 +118,7 @@ class SessionToolsHost:
                 own = self.store.get(self_id, provider=provider)
                 if own is not None:
                     current = own.to_info()
-        running = {f"own:{session_id}" for session_id in self._runners}
+        running = {self._own_key(session_id) for session_id in self._runners}
         running.update(key for key, state in getattr(self, "_codex_states", {}).items()
                        if state.outcome == "inProgress" or state.requests or state.queued)
         return session_tools.View(sessions=sessions, hidden=set(self.hidden.keys()),
@@ -145,7 +146,7 @@ class SessionToolsHost:
         try:
             self.hidden.hide(info.key)
         except OSError as exc:
-            return f"The Chat Place couldn't save your hidden sessions: {exc}"
+            return f"The Chat Place couldn't save your hidden sessions: {save_problem(exc)}"
         if info.key in self._list_keys:
             # The list's description without it (#548).
             self._describe_before_removing(info.key)

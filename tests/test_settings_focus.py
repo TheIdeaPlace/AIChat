@@ -115,6 +115,7 @@ def test_a_tab_key_from_inside_a_page_lands_on_the_new_pages_first_setting(setti
                         (_ctrl(wx.WXK_PAGEDOWN), "reading"),       # Ctrl+Page Down
                         (_ctrl(wx.WXK_PAGEUP), "speech"),          # Ctrl+Page Up
                         (_ctrl(ord("4")), "claude"),               # Ctrl+4
+                        (_ctrl(ord("7")), "codex"),
                         (_ctrl(ord("6")), "updates")):             # Ctrl+6
         # From a setting other than the first on the tab that's showing.
         controls = [child for child in settings.book.GetCurrentPage().GetChildren()

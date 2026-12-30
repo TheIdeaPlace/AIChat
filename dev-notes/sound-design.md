@@ -26,10 +26,12 @@ and another thing in the next is worse than no sound. These rules replace that s
    | Something went wrong | Falling, or bending down a half step, or wavering | Normal |
    | Housekeeping | A chord settling down into one note: something rewritten and put away, with nothing for you to do | Normal; a file written softer |
    | Another session | A knock: one note twice, then a lower note answering | Normal |
+   | Where you are in a list | From edge's A4: that note alone where the list ends, up and resting high at a topic's top, down and resting low at its bottom. Going into another topic opens one low note into a chord | Soft, and over within a quarter of a second |
 
 3. **Rising means something started or arrived for you. Falling means something didn't work,**
    **or that you took something back** (Stop, Withdraw), and those two are quick and quiet. A
-   repeated note means waiting, or wanting you.
+   repeated note means waiting, or wanting you. A sound that only says where you are does neither:
+   it may start downward, but it ends stepping up.
 4. **Related events sound related.** Steering is the send sound with a step on the way up. A queued
    message going out is the queued sound leaping into a send, and one you delete is the same held
    note dropping an octave instead. Ask Aside's failure starts like its answer and then bends
@@ -37,7 +39,8 @@ and another thing in the next is worse than no sound. These rules replace that s
    is the send's leap, then a step down to A5, the note Needs you calls on. A file written is the
    compacted settle made smaller: two notes instead of three, a fourth instead of an octave. An
    agent's reply handed on to the next agent starts as the reply does and then leaps on as the
-   send does: an answer that arrives and goes straight out again.
+   send does: an answer that arrives and goes straight out again. The top and bottom of a topic
+   start on the note that means the end of a list and rest a fifth either side of it.
 5. **Short.** Work-going-on sounds are under a tenth of a second plus a short ring. Nothing is longer
    than a second.
 6. **A tone doesn't change the meaning.** Glass, Soft bell and Wood play the same notes in a
@@ -112,7 +115,6 @@ sound starts.
 | File changed | A file change has been made, once it has worked | `write`: A5 and C-sharp 6 together, settling a fourth onto E5; soft (0.30) and short (0.29 seconds) |
 | Message from another session | Another session sent this chat a message | `peer`: B5 twice like a knock, then E5 answering |
 | Prompt suggested | Claude's suggested next prompt was put in your message box (#474); the only sign of it, as nothing is said | `suggested`, Taps: two light high taps, F-sharp 6, with A5 between, "ding-ding"; 0.42, and 0.48 seconds. High and quick, so it stands apart from the replies' rising fifths it follows. It was called Message suggested, with a soft D5, A5, F-sharp 5 (a two-note rise was QuickMail's sent and moved): Kelly found that too easy to miss, and River's reading of the name sounded like "message adjusted". He chose this one from three candidates (a rising sparkle, these taps, a four-note turn) heard in all three packs (2026-11-24). |
-| Reached the end of a list | Up or Home at the top of the session or messages list, Down or End at the bottom: nothing moves (#714) | `edge`: one soft, short A4; 0.30, and 0.15 seconds, so it's over before the next key. QuickMail's own sound and event, note for note, the one sound the two apps share: it's the same event in both, and Kelly chose to share it (2026-11-24). app-kit's design tests name the pair as their one exception. Once per press, not on a held key's repeats; it plays at once or not at all, never late behind another sound |
 
 File changed was in "work going on" as `edit`, two soft high ticks, A6 then C7. Kelly couldn't tell
 it from Tool ran's tick without listening for it, and it shared Tool ran's setting, though a tool
@@ -121,6 +123,52 @@ result, something written and put away, so it joined Housekeeping beside a compa
 (which is the conversation rewritten) and took that family's settling chord, smaller and softer.
 It's in the middle register, more than an octave below the tick, three times its length and
 nearly twice its level. Like every sound but Tool ran, it follows "Other sounds play for".
+
+### Where you are in a list
+
+| Event | When | Sound |
+| --- | --- | --- |
+| Reached the end of a list | Up or Home at the top of the session or messages list, Down or End at the bottom: nothing moves (#714) | `edge`: one soft, short A4; 0.30, and 0.15 seconds, so it's over before the next key. QuickMail's own sound and event, note for note, the one sound the two apps share: it's the same event in both, and Kelly chose to share it (2026-11-24). app-kit's design tests name the pair as their one exception. Once per press, not on a held key's repeats; it plays at once or not at all, never late behind another sound |
+| Moved into another topic | You arrow into a different topic from the one you were in, and land on its title | `topicnew`, Open: D4, then D5, F-sharp 5 and A5 together at 0.06; 0.30, and 0.24 seconds. A conversation compacted is a chord closing into one note; this is one note opening into a chord. The only sound in the family that isn't one note at a time, as it's the one that says something is different, not only where you are |
+| Top of a topic | You arrow up onto the title of the topic you're in | `topictop`, Ceiling: A4, F-sharp 5 at 0.04, E5 at 0.08; 0.30, and 0.23 seconds. Up from edge's note, resting a fifth above it |
+| Bottom of a topic | You land on a topic's last message | `topicbottom`, Floor: A4, B3 at 0.04, D4 at 0.08; 0.36, and 0.23 seconds. Down from edge's note, then a step up to rest a fifth below it. Its peak is a little higher than its pair's because a low note sounds quieter at the same level |
+
+Kelly asked for these when a chat could hold several topics, each starting with a title row in the
+messages list. They're heard often, while arrowing, as the screen reader starts the row, so
+they're as soft as Reached the end of a list and about as short.
+
+**One family.** Edge, the end of a list, is one A4. The top and bottom of a topic both start on it
+and go opposite ways, so the two are a pair, and which one it was is in both the direction and
+where it comes to rest, more than an octave apart. Bottom of a topic rests on D4, and
+Moved into another topic starts there: arrowing down out of one topic into the next, the second
+sound carries on from the first.
+
+**Why the bottom isn't a fall.** Falling means something didn't work, or you took something back,
+and reaching a topic's last message is neither. Every sound that means one of those ends on its
+lowest note: Turn failed, Message not sent, Ask Aside not answered, You stopped a turn, Queued
+message removed. Bottom of a topic touches its lowest note in passing and ends by stepping up
+from it: you've landed, nothing is lost. A plain drop from A4 to D4 would have been the same
+fall of a fifth as You stopped a turn's. app-kit's design tests check both halves of this.
+
+**What they were changed to avoid.**
+
+- Moved into another topic doesn't rise in single notes. A quick climb is Steered message taken's,
+  and QuickMail's address suggestions'; a rise of a fifth and then a fourth is Reply finished's.
+- Top of a topic went through G5 at first. That made it the leap and settle of Answer sent, a
+  little lower, so it goes through F-sharp 5.
+- Bottom of a topic went through C4 at first. Two low notes a step apart, ringing together,
+  flutter, and a flutter around D4 is Service trouble's sound, so it goes through B3.
+- Two-note steps up or down of a second to a fifth are QuickMail's sent, moved, filed and
+  removed.
+
+Like Reached the end of a list, they answer your key press: they play at once or not at all, never
+late behind another sound.
+
+**Schemes without them.** A scheme of your own made before these events plays nothing for them, as
+for any event it doesn't have. Nothing played at these moments before, so nobody hears less than
+they did, and they need no stand-in as Agent reply handed on does. Essentials, the gallery's scheme
+of only the sounds you'd otherwise miss, doesn't take them, for the reason it doesn't take Reached
+the end of a list: each answers a key you just pressed, and the row you land on is read to you.
 
 ### Agent conversations (#248)
 

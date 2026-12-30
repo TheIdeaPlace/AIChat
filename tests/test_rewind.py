@@ -358,7 +358,10 @@ def test_unstarted_branch_line():
     assert "no history" in unstarted_line(fresh)
     copy = OwnSession(cli_session_id="n-1", title="t", cwd=".", started=False,
                       fork_source="s-1", forked_from="Fixes")
-    assert unstarted_line(copy) == ""  # Continue Here's own wording stays
+    # It said "The first message didn't reach Claude" of one nothing had been
+    # sent to, made by Continue on Subscription (0.6.9 bld10).
+    assert unstarted_line(copy) == ("No messages yet. This is a new chat that carries on from Fixes. "
+                                    "Send a message to start it.")
     assert unstarted_line(None) == ""
 
 

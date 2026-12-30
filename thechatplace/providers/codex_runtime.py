@@ -1112,6 +1112,8 @@ class CodexChatRuntime:
         threading.Thread(target=target, name='codex-queued-send', daemon=True).start()
 
     def stop(self, record):
+        """Interrupt its turn: the messages that were waiting, unsent, or None
+        when nothing was running, on its way or waiting (Stop says so)."""
         # A recorded send problem forbids more sends/answers, but must not
         # prevent interrupting a turn whose identity is already verified.
         proof, executor = self._context(record, allow_problem=True)
@@ -1131,7 +1133,9 @@ class CodexChatRuntime:
             unsent = ((pending[1],) if pending is not None else ()) + tuple(self._queues.pop(proof.native_id, ()))
             if pending is not None:
                 self._sending.discard(proof.native_id)
-            if proof.native_id in self._sending or executor.snapshot(proof).status == 'inProgress':
+            running = (proof.native_id in self._sending
+                       or executor.snapshot(proof).status == 'inProgress')
+            if running:
                 self._stopping.add(proof.native_id)
         try:
             if repeated:
@@ -1146,7 +1150,7 @@ class CodexChatRuntime:
                     self._stopping.discard(proof.native_id)
             # Queue recovery does not depend on the interrupt acknowledgement.
             self._notify(proof.native_id, unsent=unsent)
-        return unsent
+        return unsent if running or repeated or pending is not None or unsent else None
 
     def answer(self, record, request, result):
         proof, executor = self._context(record)

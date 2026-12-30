@@ -3,11 +3,11 @@
  "class": "SettingsDialog",
  "size": [
   680,
-  434
+  394
  ],
  "client": [
   664,
-  395
+  355
  ],
  "dpi": [
   96,
@@ -23,7 +23,7 @@
     8,
     8,
     648,
-    348
+    308
    ],
    "best": [
     646,
@@ -42,10 +42,10 @@
     12,
     32,
     640,
-    320
+    280
    ],
    "best": [
-    612,
+    481,
     16
    ],
    "depth": 1,
@@ -170,29 +170,10 @@
   {
    "class": "CheckBox",
    "name": "check",
-   "label": "Include Code&x chats (restart required). Codex isn't installed on this computer; install the Codex app or CLI,\nthen restart.",
-   "rect": [
-    22,
-    108,
-    592,
-    30
-   ],
-   "best": [
-    592,
-    30
-   ],
-   "depth": 2,
-   "parent": 1,
-   "enabled": true,
-   "problems": []
-  },
-  {
-   "class": "CheckBox",
-   "name": "check",
    "label": "Let a&gent conversations hand replies across automatically",
    "rect": [
     22,
-    148,
+    108,
     325,
     15
    ],
@@ -211,7 +192,7 @@
    "label": "Histor&y retention and kept copies:",
    "rect": [
     22,
-    183,
+    143,
     179,
     16
    ],
@@ -230,7 +211,7 @@
    "label": "Claude Code: cleanupPeriodDays is 30 days in readable global settings (default 30). Folder settings or administrator policy can override this. Recent Claude versions exempt desktop-host transcripts by default.\r\nCodex: no documented automatic age limit for saved threads. Prompt history limits are separate.\r\nCopilot CLI: no documented automatic age limit for saved sessions.\r\nThe Chat Place keeps copies of Claude transcripts it sees, including terminal chats. After the original disappears, the copy is read-only. Copies have no automatic expiry and are unencrypted. Back Up Now includes them; a copy on this disk still needs a backup.\r\nKept Claude chats: 2. Copy or catalog problems: 0. New copies may still be running in the background.",
    "rect": [
     24,
-    201,
+    161,
     620,
     110
    ],
@@ -250,7 +231,7 @@
    "label": "Open Claude's retention settings",
    "rect": [
     22,
-    319,
+    279,
     193,
     23
    ],
@@ -269,7 +250,7 @@
    "label": "OK",
    "rect": [
     494,
-    364,
+    324,
     75,
     23
    ],
@@ -288,7 +269,7 @@
    "label": "Cancel",
    "rect": [
     577,
-    364,
+    324,
     75,
     23
    ],

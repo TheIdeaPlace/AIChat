@@ -71,6 +71,7 @@ LETTERS = frozenset(key.letter for key in KEYS)
 NO_SESSION_LINE = "No session loaded."
 EXPRESS_NO_REPLY_LINE = ("Express has no reply box. Press R on a chat in Express to reply "
                          "to it.")
+EXPRESS_NO_CHAT_LINE = ("No chat is open. Press Enter on a chat in Express to open it.")
 OPEN_IN_CLAUDE_LINE = "Open in Claude isn't available for this chat."
 CONTINUE_HERE_LINE = "Continue Here isn't available for this chat."
 
@@ -101,7 +102,7 @@ def reason(letter: str, chat: str, no_reply_box: str) -> str:
     if chat == NO_CHAT:
         return NO_SESSION_LINE
     if chat == EXPRESS:
-        return EXPRESS_NO_REPLY_LINE if letter in ("y", "d") else NO_SESSION_LINE
+        return EXPRESS_NO_REPLY_LINE if letter in ("y", "d") else EXPRESS_NO_CHAT_LINE
     if chat == READ_ONLY and letter in ("y", "d", "p", "o"):
         return no_reply_box
     if letter == "i":

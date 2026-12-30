@@ -37,6 +37,13 @@ BRANCHABLE = frozenset({USER, ASSISTANT})
 
 unstarted_line = rewind.unstarted_line
 
+#: Why Retry from Here can't put files back for a message in an earlier topic.
+EARLIER_TOPIC_FILES = ("Files can be put back only from the chat's current topic. This "
+                       "message is in an earlier one.")
+#: Why an earlier topic can't be copied: only The Chat Place's copy is left.
+EARLIER_TOPIC_GONE = ("Claude Code no longer has this topic, or its folder is gone, so a new "
+                      "chat can't carry on from it. You can still read, find and export it.")
+
 
 class RewindChats:
     """Mixed into MainFrame."""
@@ -48,7 +55,9 @@ class RewindChats:
         once it's said why not."""
         info = self._open
         if info is None:
-            self._feedback(f"Load a chat first, then choose a message to {verb} from.")
+            self._feedback(self._open_first(
+                f"to {verb} from one of its messages",
+                f"Load a chat first, then choose a message to {verb} from."))
             return None
         if info.provider == "claude" and info.cowork and info.source != "kept":
             # Said instead of the general "isn't available for Claude chats".
@@ -83,10 +92,13 @@ class RewindChats:
             return DEFAULT_PERMISSION_MODE, "", ""
         return own.permission_mode, own.model, own.effort
 
-    def _make_branch(self, info: SessionInfo, cut: str, title: str, text: str) -> Optional[OwnSession]:
+    def _make_branch(self, info: SessionInfo, cut: str, title: str, text: str,
+                     source_id: str = "") -> Optional[OwnSession]:
         """The new, unstarted chat whose history is ``info``'s up to and
         including the record ``cut`` ("": none), opened with ``text`` in its
-        reply box. None once it's said why it couldn't be made."""
+        reply box. None once it's said why it couldn't be made. ``source_id``:
+        the native session ``cut`` is in, when it's one of the chat's earlier
+        topics (#780)."""
         if not info.cwd or not os.path.isdir(info.cwd):
             wx.MessageBox(f"This chat's folder ({info.cwd or 'unknown'}) doesn't exist any "
                           "more, so a new chat can't be started in it.", "The Chat Place",
@@ -94,11 +106,23 @@ class RewindChats:
             return None
         mode, model, effort = self._own_settings(info)
         new_id = new_session_id()
+        source_id = source_id or info.cli_session_id
+        folder = info.cwd
+        if cut and source_id != info.cli_session_id:
+            # An earlier topic (#780): Claude Code finds a session by the folder
+            # it was in, and may have cleaned it up since.
+            topic = next((t for t in info.topics if t.native_id == source_id), None)
+            folder = topic.cwd if topic is not None and topic.cwd else folder
+            if platform_paths.transcript_path(folder, source_id) is None \
+                    or not os.path.isdir(folder):
+                wx.MessageBox(EARLIER_TOPIC_GONE, "The Chat Place",
+                              wx.OK | wx.ICON_INFORMATION, self)
+                return None
         if cut:
             # The same refusals the first turn will meet, said now rather
             # than when you press Send: a desktop app id, a Cowork session.
             try:
-                build_fork_command("claude", info.cli_session_id, new_id, title, mode, model,
+                build_fork_command("claude", source_id, new_id, title, mode, model,
                                    taken_ids={s.cli_session_id for s in self.store.all()}
                                    | set(self._snapshot.desktop_cli_ids),
                                    cowork_ids=self._snapshot.cowork_cli_ids, effort=effort,
@@ -116,11 +140,11 @@ class RewindChats:
             else "subscription"
         if not model_allowed(model, billing):
             model = ""
-        own = OwnSession(cli_session_id=new_id, title=title, cwd=info.cwd,
+        own = OwnSession(cli_session_id=new_id, title=title, cwd=folder,
                          permission_mode=mode, started=False, model=model, effort=effort,
                          # With nothing to keep (your first message), it's a
                          # new session in the same folder, not a copy.
-                         fork_source=info.cli_session_id if cut else "", fork_at=cut,
+                         fork_source=source_id if cut else "", fork_at=cut,
                          forked_from=info.title, created_ms=now, last_activity_ms=now,
                          billing=billing)
         if source is not None:
@@ -174,15 +198,24 @@ class RewindChats:
         if found is None:
             return
         info, message = found
+        source_id = message.topic if message is not None else ""
         if not rewind.rewindable(message):
             self._feedback("Choose one of your own messages in the messages list, then "
                            "Retry from Here.")
             return
-        plan = rewind.plan_rewind(info.title, self._reader.transcript, message,
-                                  can_rewind_files=self._can_rewind_files(info),
-                                  files_reason=self._files_reason(info),
-                                  subagent_edits=self._subagent_edits(),
-                                  subagents_known=self._subagents_known())
+        transcript, earlier = self._reader.transcript, False
+        if info.topics:
+            # One topic is one session: only its own files and turns count (#780).
+            earlier = message.topic != info.cli_session_id
+            transcript, message = self._reader.source_of(message)
+        plan = rewind.plan_rewind(info.title, transcript, message,
+                                  can_rewind_files=(not earlier
+                                                    and self._can_rewind_files(info)),
+                                  files_reason=(EARLIER_TOPIC_FILES if earlier
+                                                else self._files_reason(info)),
+                                  subagent_edits=([] if earlier
+                                                  else self._subagent_edits()),
+                                  subagents_known=earlier or self._subagents_known())
         focus = wx.Window.FindFocus()
 
         def focus_back():
@@ -210,7 +243,8 @@ class RewindChats:
             return
         # The new chat first: if it can't be made, the files stay as they are.
         text, pictures = rewind.draft_text(message)
-        own = self._make_branch(info, plan.cut, rewind.rewound_title(info.title), text)
+        own = self._make_branch(info, plan.cut, rewind.rewound_title(info.title), text,
+                                source_id)
         if own is None:
             focus_back()
             return
@@ -386,7 +420,8 @@ class RewindChats:
             self._feedback("Choose one of your messages or one of Claude's replies in the "
                            "messages list, then Branch from Here.")
             return
-        own = self._make_branch(info, message.uuid, rewind.branch_title(info.title), "")
+        own = self._make_branch(info, message.uuid, rewind.branch_title(info.title), "",
+                                message.topic)
         if own is not None:
             self._feedback(f"Branched {info.title} at \"{message.first_line(60)}\" into "
                            f"{own.title}. Type your message to carry on from there.")

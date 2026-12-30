@@ -771,11 +771,11 @@
    "class": "SettingsDialog",
    "size": [
     1020,
-    584
+    549
    ],
    "capture": "PrintWindow",
    "problems": [],
-   "about": "Settings, Chats tab, with Codex automatically included"
+   "about": "Settings, Codex tab, with Codex automatically included"
   },
   "codex-review-history": {
    "kind": "dialog",
@@ -1574,6 +1574,48 @@
    "capture": "PrintWindow",
    "problems": [],
    "about": "Settings, Updates tab"
+  },
+  "settings-codex-missing": {
+   "kind": "dialog",
+   "png": "settings-codex-missing-light-150.png",
+   "json": "settings-codex-missing-light-150.json",
+   "title": "Settings",
+   "class": "SettingsDialog",
+   "size": [
+    1020,
+    549
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Settings, installing Codex"
+  },
+  "usage-spending": {
+   "kind": "dialog",
+   "png": "usage-spending-light-150.png",
+   "json": "usage-spending-light-150.json",
+   "title": "Usage and Spending",
+   "class": "UsageSpendingDialog",
+   "size": [
+    1301,
+    630
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Tools, Usage and Spending with every provider's figures"
+  },
+  "new-session-codex-remembered": {
+   "kind": "dialog",
+   "png": "new-session-codex-remembered-light-150.png",
+   "json": "new-session-codex-remembered-light-150.json",
+   "title": "New Chat Place Session",
+   "class": "NewSessionDialog",
+   "size": [
+    1020,
+    968
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "New Session with remembered Codex model and effort while the list loads"
   }
  },
  "seconds": 93.2

@@ -17,8 +17,13 @@ Two cases, each with its own rule:
   again for its own. So rows wait (``hold``) for a timer started as the focus
   arrived: Windows delivers a timer only when nothing else waits, the screen
   reader's questions included, so its firing means the arrival was dealt with.
+  Except in a dialog that has just opened: a screen reader has the dialog to
+  read first, and the row after it. So while one is still asking about the list,
+  and hasn't read the empty row, the timer goes round again (``unread``).
   Rows that come after it wait for nothing, nor does a list you were in all
   along, or one you're not in.
+  JAWS says "0 items" there and not the busy text (0.6.9 bld03), so if the
+  timer ends with the empty row never read, ``unheard`` is called.
 """
 from __future__ import annotations
 
@@ -30,6 +35,10 @@ from . import gtk_a11y
 
 #: How long after you arrive in an empty, loading list its timer fires.
 SETTLE_MS = 150
+#: And again, while a screen reader is on its way to the empty row (``unread``),
+#: up to this long after you arrived.
+SETTLE_AGAIN_MS = 50
+SETTLE_MOST_MS = 1000
 
 #: Keys that move and type nothing by themselves: modifiers, and the ones a
 #: screen reader uses as its own.
@@ -40,14 +49,24 @@ _IDLE_KEYS = {wx.WXK_SHIFT, wx.WXK_CONTROL, wx.WXK_RAW_CONTROL, wx.WXK_ALT, wx.W
 
 class Arrival:
     """``window``: the list box. ``later(ms, call)``: a delayed call, as
-    wx.CallLater (the main window's stops with it)."""
+    wx.CallLater (the main window's stops with it). ``unread()``: a screen
+    reader is asking about the list and hasn't read its empty row yet.
+    ``was_read()``: it has. ``unheard()``: you came into the list and nothing
+    read its busy text."""
 
-    def __init__(self, window: wx.Window, later: Callable = wx.CallLater):
+    def __init__(self, window: wx.Window, later: Callable = wx.CallLater,
+                 unread: Callable[[], bool] = lambda: False,
+                 was_read: Callable[[], bool] = lambda: True,
+                 unheard: Callable[[], None] = lambda: None):
         self.window = window
+        self._unread = unread
+        self._was_read = was_read
+        self._unheard = unheard
         self._later = later
         #: The rows aren't in yet.
         self.loading = False
-        #: The busy text was read as you arrived in the empty list.
+        #: The busy text was read as you arrived in the empty list, or may
+        #: yet be.
         self.heard = False
         self._pending = False
         self._was: Optional[wx.Window] = None
@@ -149,14 +168,21 @@ class Arrival:
         self.heard = True
         token = self._settling = object()
 
-        def settled():
+        def settled(after=SETTLE_MS):
             if self._settling is not token:
+                return
+            if after < SETTLE_MOST_MS and self.window and self._unread():
+                after += SETTLE_AGAIN_MS
+                self._later(SETTLE_AGAIN_MS, lambda: settled(after))
                 return
             self._settling = None
             call, self._held = self._held, None
             if call is not None:
                 call()
+            elif not self._was_read():
+                self.heard = False
+                self._unheard()
         self._later(SETTLE_MS, settled)
 
 
-__all__ = ["Arrival", "SETTLE_MS"]
+__all__ = ["Arrival", "SETTLE_AGAIN_MS", "SETTLE_MOST_MS", "SETTLE_MS"]

@@ -722,6 +722,26 @@ def test_failed_idle_recheck_runs_only_once():
     assert calls == ['stop', 'ready', 'recover']
 
 
+@pytest.mark.parametrize('elsewhere', [False, True])
+def test_stop_with_nothing_running_says_so(elsewhere):
+    """It said "Stopping." of a chat doing nothing (0.6.9 bld10). A message
+    still on its way is something to stop."""
+    w = Window()
+    w._express_open = elsewhere
+    w.sessions.owned_action = lambda name, record: None if name == 'stop' else True
+    title = w._open.title
+    w._stop_codex_owned(w._open)
+    action, done = w.work[-1]
+    done(action(), False)
+    assert w.said[-1] == (f'Nothing is running in {title}.' if elsewhere else 'Nothing is running.')
+    w._codex_send_pending[w._open.key] = True
+    w._codex_watch_stop = lambda *args: None
+    w._stop_codex_owned(w._open)
+    action, done = w.work[-1]
+    done(action(), False)
+    assert w.said[-1] == (f'Stopping {title}.' if elsewhere else 'Stopping.')
+
+
 def test_stop_never_reports_recovery_when_native_state_is_unfinished():
     from thechatplace.providers.codex_rpc import CodexRpcError, CodexTurnRejected
     w = Window()
@@ -775,7 +795,8 @@ class LiveWindow(Window):
         self.flush()
         done(result, error)
 
-    def _change_setting(self, title, prompt, choices, now, now_label=''):
+    def _change_setting(self, title, prompt, choices, now, now_label='', list_name=''):
+        self.list_name = list_name
         return self.selected
 
     def _store_write(self, method, *args, **kwargs):
@@ -1082,7 +1103,7 @@ def test_permission_change_feedback_keeps_the_safe_refusal(monkeypatch):
     w = Window()
     w._codex_policy_pending = set()
     w.sessions = SimpleNamespace(can_create=lambda provider: True)
-    w._change_setting = lambda *args: ('workspace-write', 'on-request')
+    w._change_setting = lambda *args, **kwargs: ('workspace-write', 'on-request')
     monkeypatch.setattr(codex_chats, 'codex_permission_prompt', lambda *args: 'Synthetic prompt')
     w._change_codex_permissions(w._open)
     reason = 'Project rules were refused. Rules folder: /synthetic/.codex/rules'
@@ -1178,9 +1199,9 @@ def test_permission_change_tells_chat_permissions_when_it_is_finished(monkeypatc
     finished = []
     w.sessions = SimpleNamespace(can_create=lambda provider: True)
     monkeypatch.setattr(codex_chats, 'codex_permission_prompt', lambda *args: 'Synthetic prompt')
-    w._change_setting = lambda *args: None
+    w._change_setting = lambda *args, **kwargs: None
     w._change_codex_permissions(w._open, after=lambda: finished.append('cancelled'))
-    w._change_setting = lambda *args: ('workspace-write', 'on-request')
+    w._change_setting = lambda *args, **kwargs: ('workspace-write', 'on-request')
     w._change_codex_permissions(w._open, after=lambda: finished.append('refused'))
     w.work[0][1]('Refused', True)
     assert finished == ['cancelled', 'refused']
@@ -1194,7 +1215,7 @@ def test_permission_change_after_runs_once_when_saved_and_when_already_pending(m
     finished = []
     w.sessions = SimpleNamespace(can_create=lambda provider: True, owned_action=lambda *a: None)
     monkeypatch.setattr(codex_chats, 'codex_permission_prompt', lambda *args: 'Synthetic prompt')
-    w._change_setting = lambda *args: ('workspace-write', 'on-request')
+    w._change_setting = lambda *args, **kwargs: ('workspace-write', 'on-request')
     w._change_codex_permissions(w._open, after=lambda: finished.append('saved'))
     change = SimpleNamespace(record=lambda: replace(w.record, provider_options={
         'sandbox': 'workspace-write', 'approval_policy': 'on-request'}))

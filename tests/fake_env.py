@@ -16,6 +16,7 @@ import wx
 
 from thechatplace import platform_paths, speech
 
+import yes_no_stand_in
 from records import lines
 
 FAKE_COMMANDS = [
@@ -215,6 +216,7 @@ def install(root: Path, patch, formatted_view: bool = False) -> dict:
     patch(platform_paths, "open_local_folder", lambda path: opened.append(("folder", path)))
     boxes = []
     patch(wx, "MessageBox", lambda *a, **k: boxes.append(a[0]) or wx.YES)
+    yes_no_stand_in.install(patch)  # the app's Yes or No questions, answered there too
     # No real Windows notifications (#20): they're recorded. The hidden test
     # window is never the active one, so every notification would show.
     notified = []
