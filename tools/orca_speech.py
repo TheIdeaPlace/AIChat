@@ -1905,7 +1905,9 @@ def codex_queue(frame, env) -> None:
     runtime.take_queued = take
     frame._on_owned_update("codex", now["state"])
     frame._rebuild_chat_list()
-    frame.chat_list.SetSelection(len(frame._visible_messages()) - 3)
+    before = len(frame._visible_messages()) - 3
+    if frame.chat_list.GetSelection() != before:  # opening the chat may land there: read once
+        frame.chat_list.SetSelection(before)
     frame.chat_list.SetFocus()
 
 
