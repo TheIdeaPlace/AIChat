@@ -427,6 +427,41 @@ def test_muse_questions_submit_only_actual_answers(app, monkeypatch):
         dialog.Destroy()
 
 
+def test_a_choice_and_typed_text_send_the_choice_with_the_text_as_its_note(app, monkeypatch):
+    """Muse Code takes an optional note with a chosen option (1.5.5's
+    UserInputAnswer), so neither is dropped (#701 review, December 30,
+    point 7). Typed text alone, with nothing chosen, is still the answer."""
+    from thechatplace.ui.dialogs import MuseApprovalDialog
+    monkeypatch.setattr(wx, "CallAfter", lambda *args: None)
+    questions = (
+        {"id": "single", "question": "Choose a scope", "selection": {"mode": "single"},
+         "options": [{"label": "Focused"}, {"label": "All"}]},
+        {"id": "multiple", "question": "Choose platforms", "selection": {
+            "mode": "multiple", "minSelections": 1, "maxSelections": 2},
+         "options": [{"label": "Windows"}, {"label": "Mac"}]},
+        {"id": "typed", "question": "Choose a name", "selection": {"mode": "single"},
+         "options": [{"label": "Alpha"}]},
+    )
+    dialog = MuseApprovalDialog(None, "Synthetic", "Questions need answers", "", "question",
+                                questions=questions)
+    try:
+        monkeypatch.setattr(dialog, "EndModal", lambda result: None)
+        dialog.answer_controls[0][0].SetSelection(1)
+        dialog.answer_controls[0][1].SetValue("Synthetic note on the scope")
+        dialog.answer_controls[1][0].Check(0)
+        dialog.answer_controls[1][1].SetValue("Synthetic note on platforms")
+        dialog.answer_controls[2][1].SetValue("Synthetic own name")
+        dialog._send_answers(None)
+        assert dialog.answers == [
+            {"questionId": "single", "selectedLabel": "All", "note": "Synthetic note on the scope"},
+            {"questionId": "multiple", "selectedLabels": ["Windows"],
+             "note": "Synthetic note on platforms"},
+            {"questionId": "typed", "freeText": "Synthetic own name"},
+        ]
+    finally:
+        dialog.Destroy()
+
+
 def test_a_long_request_heading_wraps_inside_the_dialog(app, monkeypatch):
     """A tool's name can be long: the heading wraps rather than running off
     the dialog, and the box under it is still named by the whole of it (#701)."""

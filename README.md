@@ -2117,6 +2117,8 @@ unavailable ("waiting in Copilot for over a day"). Sessions started in Copilot C
   take over computer use, for example "Muse Code asks to write src/app.py, using write_file".
   Press Ctrl+Shift+A in that chat to choose Muse Code's one-time Allow
   once or Reject for a request (Reject also ends the turn), or to answer its questions.
+  For a question with choices, what you type in Your own answer is sent as your answer if
+  you choose nothing, or as a note with your choice if you choose one.
   While a turn runs, Chat, Steer (Ctrl+Alt+Enter) sends what you've typed into it; if
   the turn ends just then, Muse Code refuses it and your message comes back to the
   reply box. Steer sends only text: files you've attached stay for your next message,

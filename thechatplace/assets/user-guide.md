@@ -2206,6 +2206,8 @@ read or write a file, connect to a site or a local socket, control a process, us
 take over computer use, for example "Muse Code asks to write src/app.py, using write_file".
 Press Ctrl+Shift+A in that chat to choose Muse Code's one-time Allow once
 or Reject for a request (Reject also ends the turn), or to answer its questions.
+For a question with choices, what you type in Your own answer is sent as your answer if
+you choose nothing, or as a note with your choice if you choose one.
 
 ### Steering, model and effort
 

@@ -3445,9 +3445,16 @@ class MuseApprovalDialog(wx.Dialog):
                               self.GetTitle(), wx.OK | wx.ICON_INFORMATION, self)
                 text.SetFocus()
                 return
-            if typed:
+            multiple = prompt.get("selection", {}).get("mode") == "multiple" and pick is not None
+            chosen = (bool(pick.GetCheckedItems()) if multiple
+                      else pick is not None and pick.GetSelection() != wx.NOT_FOUND)
+            if typed and chosen:
+                # Muse Code takes a note with a chosen option, so both go:
+                # neither the choice nor what's typed is dropped (#701).
+                answer["note"] = typed
+            if typed and not chosen:
                 answer["freeText"] = typed
-            elif prompt.get("selection", {}).get("mode") == "multiple" and pick is not None:
+            elif multiple:
                 selected = list(pick.GetCheckedItems())
                 limits = prompt["selection"]
                 minimum, maximum = limits.get("minSelections", 1), limits.get("maxSelections", len(prompt["options"]))
