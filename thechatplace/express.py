@@ -13,7 +13,7 @@ Plain data and words, no wx: ``ui/express.py`` is the window's side.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Iterable, List, Optional, Sequence
+from typing import Iterable, List, Optional, Sequence, Tuple
 
 from .sessions import (FIELD_LAST_MESSAGE, FIELD_LAST_REPLY, FIELD_TITLE, NEEDS_YOU, SORT_ORDERS,
                        SORT_SPOKEN, SORT_TITLE, WORKING, SessionInfo, sort_sessions)
@@ -55,6 +55,11 @@ class ExpressRow:
 
     def list_line(self, now_ms: Optional[int] = None, fields=None) -> str:
         return self.text
+
+    def list_parts(self, now_ms: Optional[int] = None, fields=None) -> List[Tuple[str, str]]:
+        """Its words (``summary``) as a chat's columns, to draw it as one."""
+        name, *rest = self.text.split(", ")
+        return [(FIELD_TITLE, name)] + [("", text) for text in rest]
 
 
 def has_something(info: SessionInfo) -> bool:
@@ -145,12 +150,19 @@ def row_text(info: SessionInfo, fields: Sequence[str], now_ms: Optional[int] = N
     something to say, never empty. ``whole``: the latest reply as kept
     (``ui_text.REPLY_LIMIT``), for a screen reader, rather than cut short
     as the row shows it."""
+    return ", ".join(text for _field, text in row_parts(info, fields, now_ms, whole))
+
+
+def row_parts(info: SessionInfo, fields: Sequence[str], now_ms: Optional[int] = None,
+              whole: bool = False) -> List[Tuple[str, str]]:
+    """The row's columns, ``(field, words)``, as ``row_text`` joins them and
+    as the row is drawn (``row_look``)."""
     values = info.field_values(now_ms)
     if whole:
         values[FIELD_LAST_REPLY] = info.last_reply
         values[FIELD_LAST_MESSAGE] = whole_newest_line(info)
-    parts = [values[f] for f in fields if values.get(f)]
-    return ", ".join(parts) or values[FIELD_TITLE]
+    return ([(f, values[f]) for f in fields if values.get(f)]
+            or [(FIELD_TITLE, values[FIELD_TITLE])])
 
 
 def whole_newest_line(info: SessionInfo) -> str:

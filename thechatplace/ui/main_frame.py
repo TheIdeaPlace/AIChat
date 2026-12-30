@@ -129,9 +129,10 @@ from .statusbar import StatusParts
 from .codex_chats import CodexChats
 from .relay_chats import RelayChats
 from .rewind_chats import RewindChats
+from .row_drawing import match_row_text
 from .topic_chats import TopicChats
 from . import rewind_chats
-from .. import rewind
+from .. import rewind, row_look
 from .session_tools_host import SessionToolsHost
 from .agent_chats import AgentChats
 from .express import ExpressView
@@ -280,6 +281,10 @@ def kind_name(info: SessionInfo) -> str:
 #: The narrowest the lists go. Without it a list's minimum is its longest row
 #: (see session_list in _build_ui).
 LIST_MIN_WIDTH = 200
+#: Windows, where the two main lists draw their rows on two or three lines
+#: (row_drawing): a list box asks for ten rows' height if it has them, which
+#: pushed the reply box out of a small window. Two messages, instead.
+LIST_MIN_HEIGHT = 140 if wx.Platform == "__WXMSW__" else -1
 #: The messages list's line when there are no sessions to choose (#182).
 #: Short enough to fit the list at the window's usual size, as a list's rows
 #: don't wrap.
@@ -1008,7 +1013,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self.session_rows = AccessibleList(
             root, ListState("Session list", empty_text="No sessions"),
             Policy(menus=True, renumber="silent"),
-            on_activate=self._open_row, takes_enter=False)
+            on_activate=self._open_row, takes_enter=False, lines=2)
         #: The list box itself.
         self.session_list = self.session_rows.window
         # A list box's best width is its longest row, and the sizer won't go
@@ -1016,7 +1021,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # nearly the whole window and squeezed the reply box to one point
         # wide, so VoiceOver read one letter per line. Fixed minimums let the
         # lists share the width by proportion instead.
-        self.session_list.SetMinSize(dip(self, LIST_MIN_WIDTH))
+        self.session_list.SetMinSize(dip(self, LIST_MIN_WIDTH, LIST_MIN_HEIGHT))
         left.Add(self.session_list, 1, wx.EXPAND | wx.ALL, 8)
         self.session_list.Bind(wx.EVT_SET_FOCUS, self._express_session_list_focused)
         self.session_list.Bind(wx.EVT_KILL_FOCUS, self._session_list_left)
@@ -1048,10 +1053,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             on_activate=self._chat_activated, on_move=self._express_moved,
             takes_enter=False, on_ready=self._chat_arrived,
             on_unheard=lambda: self._later(LOADING_SAY_MS, self._say_loading,
-                                           self._open_generation))
+                                           self._open_generation), lines=3)
         #: The list box itself.
         self.chat_list = self.chat_rows.window
-        self.chat_list.SetMinSize(dip(self, LIST_MIN_WIDTH))  # see session_list
+        self.chat_list.SetMinSize(dip(self, LIST_MIN_WIDTH, LIST_MIN_HEIGHT))  # see session_list
         # Each row is the message in words, its text and its name alike (#11,
         # #799): whole, or its first line if Settings says so.
         self._message_rows = MessageWords(lambda: self.speech.full_messages_in_list,
@@ -1103,6 +1108,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         # with a line break for Shift+Enter (#841).
         self.reply_text = TypingBox(self.own_reply)
         set_accessible_name(self.reply_text, "Your message")
+        match_row_text(self.reply_text)
         self.reply_text.SetMinSize(dip(self, -1, 120))
         osizer.Add(self.reply_text, 1, wx.EXPAND)
         orow = wx.BoxSizer(wx.HORIZONTAL)
@@ -1170,6 +1176,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             self.desktop_reply, style=wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_RICH2,
             value=_DESKTOP_NOTE)
         set_accessible_name(self.desktop_note, "About replying")
+        match_row_text(self.desktop_note)
         self.desktop_note.SetMinSize(dip(self, -1, 120))
         dsizer.Add(self.desktop_note, 1, wx.EXPAND)
         drow = wx.BoxSizer(wx.HORIZONTAL)
@@ -1893,7 +1900,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             written[key] = now_basis
         self._row_basis = written
         self.session_rows.update(
-            [Row(key, by_key[key].list_line(now, fields)) for key in keys],
+            [Row(key, by_key[key].list_line(now, fields),
+                 look=row_look.chat(by_key[key].list_parts(now, fields))) for key in keys],
             announce=announce)
         self._sync_no_session_line()  # the first, empty, list lands here too
 
@@ -3914,7 +3922,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             landing = Landing.on(keys[self._tail_row_now(
                 was_shown[here], self._chat_keys, visible, len(old_body), len(body),
                 old_keys.index(here), sent[1] if sent is not None else None)])
-        self.chat_rows.update([Row(key, line) for key, line in zip(keys, lines)],
+        drawn = self.chat_rows.drawn
+        self.chat_rows.update([Row(key, line, look=self._message_rows.look(m) if drawn else None)
+                               for key, line, m in zip(keys, lines, visible)],
                               landing, announce, fresh=fresh)
 
     @staticmethod

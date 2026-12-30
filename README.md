@@ -108,6 +108,9 @@ where you are. On a Mac, use the Go to commands (Cmd+1, Cmd+2, Cmd+3, Cmd+9) ins
   group, Archived only Archived under Show, and so on). Opening a session the filter leaves out
   (a link, a notification, the status bar's needs-you button) widens the filter only as much as
   it takes and says so ("Including archived chats, to show Fix the build.").
+  On Windows each session is drawn on two lines, its title in bold with the rest under it, what
+  needs you or is new first. In High Contrast it's one plain line. What's read is the same either
+  way (#181).
   **View, Session List Columns** (Alt+V, C) chooses what each line says and in what order, so
   it can start with the status rather than the title. The columns are Title, Favorite, Provider (Claude, Codex or Copilot),
   Charged to, Cost, Folder, Status, New reply, Last activity, Kind (desktop app, Cowork, terminal or The Chat Place),
@@ -270,7 +273,8 @@ kind of chat: Claude, Codex, Copilot and agent conversations.
   turn started, as that's the time Codex gives). All but Time are shown at first; Time isn't until you add it. Take Who away to hear only the messages, or move Cost
   to the top to hear each reply's cost first. Message can be moved but not removed. The choice
   is remembered, and it's used in a subagent's conversation and by Find (F3) too.
-  On screen it's cut off at the list's edge, and a
+  On screen, Windows shows its first two lines under who said it, with your own messages on light grey; on a Mac and
+  Linux it's one line cut off at the list's edge. A
   row shows at most 40,000 characters; its accessible name is whole. Settings,
   Reading messages turns that off, for just the first line, without its markdown marks. While a
   reply is being written, the row you're on is left as it is until you leave it, unless its first

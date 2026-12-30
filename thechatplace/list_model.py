@@ -13,7 +13,10 @@ whether the survivors changed order, and where the focus lands.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, Hashable, List, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, Dict, Hashable, List, Optional, Sequence, Tuple
+
+if TYPE_CHECKING:
+    from .row_look import Look
 
 
 @dataclass(frozen=True)
@@ -35,6 +38,8 @@ class Row:
       line saying there are none (#746). The empty and busy texts aren't rows
       (``ListState``); an inert row is for a list that must show one as a row.
       Enter and commands skip it.
+    - ``look``: the same words laid out for the eye (``row_look.Look``), for a
+      list that draws its rows. Never read, and no change to it alone is one.
     """
     key: Hashable
     text: str
@@ -42,6 +47,7 @@ class Row:
     description: str = ""
     checked: Optional[bool] = None
     inert: bool = False
+    look: Optional[Look] = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)

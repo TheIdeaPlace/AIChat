@@ -55,7 +55,7 @@ import wx
 from .. import platform_paths
 from ..list_model import KEEP, Landing, ListState, Plan, Row, plan
 from ..list_target import CommandTarget
-from . import a11y, gtk_a11y, list_accessible, mac_a11y
+from . import a11y, gtk_a11y, list_accessible, mac_a11y, row_drawing
 from .arrival import Arrival
 
 IS_WINDOWS = wx.Platform == "__WXMSW__"
@@ -134,7 +134,7 @@ class _ListBox:
       caret onto the row above; a spare row stops it (``_set_row_text``).
     """
 
-    def __init__(self, parent: wx.Window, owner: "AccessibleList", style: int):
+    def __init__(self, parent: wx.Window, owner: "AccessibleList", style: int, lines: int = 1):
         self.owner = owner
         self.rows: List[Row] = []
         #: Key to index, made again when next asked after the rows change.
@@ -142,7 +142,12 @@ class _ListBox:
         self.state = ListState("")
         #: The index your row was last reported at, None if it wasn't.
         self.told_index: Optional[int] = None
-        self.window = wx.ListBox(parent, style=wx.LB_SINGLE | style)
+        lines = lines if IS_WINDOWS else 1
+        self.window = wx.ListBox(parent, style=wx.LB_SINGLE | style
+                                 | (row_drawing.STYLE if lines > 1 else 0))
+        #: What draws the rows, where they have more than one line (Windows).
+        self.drawing = (row_drawing.RowDrawing(self.window, lines, self._look_at)
+                        if lines > 1 else None)
         self.quiet_rewrite = not IS_WINDOWS
         self.acc = list_accessible.install(self.window, self)
         self.window.Bind(wx.EVT_LISTBOX, self._selected)
@@ -204,8 +209,14 @@ class _ListBox:
     # -- lookups --------------------------------------------------------------------
 
     def _set_rows(self, rows: Sequence[Row]) -> None:
-        self.rows = list(rows)
+        before, self.rows = self.rows, list(rows)
         self._index = None
+        if self.drawing is not None and self.window:
+            self.drawing.rows_changed(before, self.rows)
+
+    def _look_at(self, index: int):
+        row = self.row_at(index)
+        return None if row is None else (row.text, row.look)
 
     def _keys(self) -> Dict[Hashable, int]:
         if self._index is None:
@@ -539,20 +550,22 @@ class AccessibleList:
     ``on_ready()``: called once a busy list's rows are in, in place of the
     focus going to them if it was asked for (``arrival.land``), for a window
     with more to do then; it calls that itself.
-    ``style``: more wx.ListBox styles (wx.LB_HSCROLL)."""
+    ``style``: more wx.ListBox styles (wx.LB_HSCROLL).
+    ``lines``: draw each row on this many lines, on Windows (``row_drawing``,
+    from ``Row.look``); what a row says is its ``text`` all the same."""
 
     def __init__(self, parent: wx.Window, state: ListState, policy: Policy = Policy(),
                  on_activate: Optional[Callable[[Hashable], None]] = None,
                  on_move: Optional[Callable[[Hashable], None]] = None, style: int = 0,
                  takes_enter: bool = True, on_ready: Optional[Callable[[], None]] = None,
-                 on_unheard: Callable[[], None] = lambda: None):
+                 on_unheard: Callable[[], None] = lambda: None, lines: int = 1):
         self.policy = policy
         self._on_ready = on_ready
         self._takes_enter = takes_enter and on_activate is not None
         self.state = state
         self._on_activate = on_activate
         self._on_move = on_move
-        self._backing = _ListBox(parent, self, style)
+        self._backing = _ListBox(parent, self, style, lines)
         #: The rows last given (``update``), whatever is shown, and by key.
         self._wanted: List[Row] = []
         self._given: Dict[Hashable, Row] = {}
@@ -619,6 +632,11 @@ class AccessibleList:
     @property
     def window(self) -> wx.ListBox:
         return self._backing.window
+
+    @property
+    def drawn(self) -> bool:
+        """Its rows are drawn from ``Row.look`` (``lines``, on Windows)."""
+        return self._backing.drawing is not None
 
     def has_focus(self) -> bool:
         return self._backing.has_focus()
@@ -943,7 +961,7 @@ class AccessibleList:
                                                  was_empty=anew))):
                 # Held as it is until you leave it, whatever the landing, so
                 # a row being left isn't rewritten (and read) while selected.
-                wanted = [replace(after, text=before.text, cells=before.cells)
+                wanted = [replace(after, text=before.text, cells=before.cells, look=before.look)
                           if r.key == focused_key else r for r in rows]
                 self.held = focused_key
         result = plan(shown, wanted, focused_key, landing, was_empty=anew)
@@ -960,6 +978,8 @@ class AccessibleList:
                        and before_given.text != result.rows[result.focus].text)
         self._applying = True
         try:
+            if result.kind == "same" and backing.drawing is not None:
+                backing._set_rows(result.rows)  # the same words, but maybe drawn differently
             if result.kind == "fill":
                 backing.fill(result.rows, result.focus, self.state if was_busy else None)
             elif result.kind != "same":

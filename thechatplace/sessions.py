@@ -24,7 +24,7 @@ import os
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Dict, Iterable, List, Optional, Set
+from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from . import platform_paths
 from .transcript import SessionFactsCache
@@ -296,13 +296,19 @@ class SessionInfo:
         (``fields``, ids from ``FIELDS``), each said only when it has
         something to say. A row never comes out empty: with nothing to say
         in any shown column, it reads the title."""
+        return ", ".join(text for _field, text in self.list_parts(now_ms, fields))
+
+    def list_parts(self, now_ms: Optional[int] = None,
+                   fields: Optional[Iterable[str]] = None) -> List[Tuple[str, str]]:
+        """The row's columns, ``(field, words)``, as ``list_line`` joins them
+        and as the row is drawn (``row_look``)."""
         values = self.field_values(now_ms)
         order = DEFAULT_FIELDS if fields is None else list(fields)
         if (self.provider in LISTED_PROVIDERS and self.state == STATUS_UNAVAILABLE
                 and not self.detail and order == DEFAULT_FIELDS):
             values[FIELD_STATUS] = ""
-        parts = [values[f] for f in order if values.get(f)]
-        return ", ".join(parts) or values[FIELD_TITLE]
+        return ([(f, values[f]) for f in order if values.get(f)]
+                or [(FIELD_TITLE, values[FIELD_TITLE])])
 
     def field_values(self, now_ms: Optional[int] = None) -> Dict[str, str]:
         """Each column's text for this session ("" when it says nothing)."""

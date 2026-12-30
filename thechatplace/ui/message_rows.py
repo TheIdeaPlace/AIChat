@@ -20,7 +20,7 @@ from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 import wx
 
-from .. import announce
+from .. import announce, row_look
 from ..message_columns import (DEFAULT_MESSAGE_FIELDS, MESSAGE_FIELD_COST, MESSAGE_FIELD_FAVORITE,
                                MESSAGE_FIELD_SPEAKER, MESSAGE_FIELD_TEXT, MESSAGE_FIELD_TIME, join_row, spoken_time)
 from ..transcript import TOOL, ChatMessage
@@ -47,6 +47,13 @@ def row_text(message: ChatMessage, text: str, fields: Sequence[str],
     """A row with ``text`` as its message and the other ``fields`` around it.
     The time is worked out only when it's shown, by ``said_time``. ``favorite``:
     it's one of your favorites (#312)."""
+    return join_row(row_parts(message, text, fields, said_time, favorite), fields)
+
+
+def row_parts(message: ChatMessage, text: str, fields: Sequence[str],
+              said_time: Callable[[str], str] = spoken_time,
+              favorite: bool = False) -> Dict[str, str]:
+    """What ``row_text`` joins, by column; also how the row is drawn."""
     if message.note:
         # A reply's note (#749), such as which of Claude's checks won't run,
         # is said after its words and before its cost, wherever the columns
@@ -58,7 +65,7 @@ def row_text(message: ChatMessage, text: str, fields: Sequence[str],
              MESSAGE_FIELD_FAVORITE: "Favorite" if favorite else ""}
     if MESSAGE_FIELD_TIME in fields:
         parts[MESSAGE_FIELD_TIME] = said_time(message.timestamp)
-    return join_row(parts, fields)
+    return parts
 
 
 def prepare_words(messages: Iterable[ChatMessage], known: Dict[tuple, Tuple[str, str]]) -> None:
@@ -161,6 +168,14 @@ class MessageWords:
         prepare_words([message], self.known)
         return row_text(message, self.known[_key(message)][1], self._fields(), self._said_time,
                         self._favorite(message))
+
+    def look(self, message: ChatMessage) -> row_look.Look:
+        """How a message's row is drawn: the parts ``row`` joins, laid out."""
+        prepare_words([message], self.known)
+        fields = self._fields()
+        text = self.known[_key(message)][0 if self._whole() else 1]
+        return row_look.message(message, row_parts(message, text, fields, self._said_time,
+                                                   self._favorite(message)), fields)
 
     def lines(self, shown: Sequence[ChatMessage], every: Sequence[ChatMessage]) -> List[str]:
         """The row of each message in ``shown``. Words of messages that are in

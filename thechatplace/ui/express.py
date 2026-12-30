@@ -26,7 +26,7 @@ from typing import List, Optional, Tuple
 
 import wx
 
-from .. import express, lists
+from .. import express, lists, row_look
 from ..agents import AGENTS
 from ..provider_storage import not_kept
 from ..providers.imported import IMPORTED
@@ -583,7 +583,9 @@ class ExpressView:
         self._express_keys = keys
         self._express_rows = {r.key: r for r in rows}
         self._express_steady = steady
-        given = [Row(key, line) for key, line in zip(keys, lines)] or [
+        given = [Row(r.key, line, look=row_look.chat(
+                     express.row_parts(r, fields, now, whole=whole), lines=3))
+                 for r, line in zip(rows, lines)] or [
             Row(_EMPTY_ROW, express.EMPTY_LINE)]
         landing = Landing(FIRST) if select_first else Landing()
         if not self._express_in_list:  # it's a chat's until now
