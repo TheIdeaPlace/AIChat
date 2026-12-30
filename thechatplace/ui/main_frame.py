@@ -12368,9 +12368,17 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
 def _active_top_level() -> Optional[wx.Window]:
     """The active window, or None. ``wx.GetActiveWindow`` on Linux (wxGTK)
     answers with the control that has the focus, not its window, so the main
-    window always looked covered by a dialog and an update never installed."""
+    window always looked covered by a dialog and an update never installed.
+    On a drop-down you came to with Tab it says None there, though the
+    window is in front, so what the app said went to another voice than
+    Orca's (#996)."""
     active = wx.GetActiveWindow()
-    return wx.GetTopLevelParent(active) if active is not None else None
+    if active is not None:
+        return wx.GetTopLevelParent(active)
+    if not gtk_a11y.IS_LINUX:
+        return None
+    return next((window for window in wx.GetTopLevelWindows()
+                 if isinstance(window, wx.TopLevelWindow) and window.IsActive()), None)
 
 
 def _folder_key(cwd: str) -> str:

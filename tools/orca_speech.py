@@ -970,7 +970,9 @@ STEPS = [
     Step("The remembered model", ["alt+d"], expect=["Model", "gpt-5.5 (remembered)"]),
     Step("The remembered effort", ["Tab", "Tab"], expect=["Effort", "High"]),
     Step("Codex's list comes in", [], trigger="codex-models-in", after_trigger=True,
-         expect_dbus=["Codex model choices are available"], refuse=["no longer offered"]),
+         expect=["Codex model choices are available"], refuse=["no longer offered"]),
+    # The list refilled Effort, which on Linux took the focus from it.
+    Step("Shift+Tab from Effort, where you still are", ["shift+Tab"], expect=["About models"]),
     Step("The model by its own name", ["alt+d"], expect=["Model", "GPT-5.5"],
          refuse=["remembered"]),
     Step("The effort is kept", ["Tab", "Tab"], expect=["Effort", "High"]),
@@ -980,7 +982,7 @@ STEPS = [
          expect=["Usage and Spending", "Claude plan"]),
     Step("Check Codex now", ["Tab", "Tab"], expect=["Check Codex now", "push button"]),
     Step("Check Codex now, pressed", ["space"],
-         expect_dbus=["Running Check Codex now", "Codex usage report updated"]),
+         expect=["Running Check Codex now", "Codex usage report updated"]),
     Step("Usage and Spending with Codex closed", ["Escape"], expect=["Fix the flaky upload test"]),
     # Express (#737), turned on as View, Express does: the session list's
     # first row. Enter opens it on its first chat, Down reads the next, View,

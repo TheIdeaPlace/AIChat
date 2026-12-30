@@ -610,7 +610,13 @@ def _refill(choice, labels) -> None:
     """Give a wx.Choice ``labels`` only if they changed: refilling one you're
     on re-announces it, and resets it while its list is open (#843)."""
     if list(choice.GetStrings()) != list(labels):
+        focused = gtk_a11y.holds_focus(choice)  # Linux only
         choice.Set(labels)
+        if focused and not gtk_a11y.holds_focus(choice):
+            # GTK turns a drop-down off while it's empty, which takes the
+            # focus from it, and doesn't give it back: you were nowhere, and
+            # Shift+Tab went to the dialog's last button (#996).
+            choice.SetFocus()
 
 
 def _clock(when=None) -> str:
