@@ -68,6 +68,10 @@ SETTLE = 1.2
 STEP_TIMEOUT = 15.0
 #: The first step waits for the app to start, which a slow runner takes a while over.
 START_TIMEOUT = 60.0
+#: How long a silent step listens for anything said. A pressed button's box
+#: or a moved focus is said within a second or two (SETTLE, and most steps
+#: finish within 3 seconds of their key).
+SILENT_WAIT = 4.0
 #: Once Orca's debug log has been quiet this long, Orca has handled the events
 #: the app sent it, and a key can be pressed (#754). It logs every event it
 #: takes off its queue, and while idle only a line about every 1.5 seconds.
@@ -100,6 +104,10 @@ class Step:
     expect: List[str] = field(default_factory=list)
     #: None of these may be.
     refuse: List[str] = field(default_factory=list)
+    #: Nothing may be said at all, apart from Orca echoing a key: the keys
+    #: must do nothing (Alt+O where no button has that key, #729). The step
+    #: listens for SILENT_WAIT seconds.
+    silent: bool = False
     #: Only with Orca 49 and later, which take announcements from the app
     #: through D-Bus whatever window is active.
     expect_dbus: List[str] = field(default_factory=list)
@@ -887,6 +895,23 @@ STEPS = [
          refuse=["Make a new copy of this chat"]),
     Step("message closed, back on the tool", ["Return"], once=["project-notes"]),
     Step("Codex Connected Tools closed", ["Escape"], expect=["Fix the flaky upload test"]),
+    # Sign In asks first, titled for what it is, on the address's line; Escape
+    # declines, a box says so, and focus goes back to Sign In, not Refresh
+    # (#729's acceptance test). A chat started elsewhere: no Turn Off button.
+    Step("Codex Connected Tools, chat started elsewhere", [], trigger="codex-tools-sign-in",
+         expect=["Connected Tools: Codex review", "notes"], refuse=["unlabeled", "unlabelled"]),
+    Step("Sign In asks before opening the page", ["alt+s"],
+         expect=["Sign In to notes", "Opens notes.example"]),
+    Step("Escape declines, and says so", ["Escape"], expect=["Sign-in page was not opened"]),
+    Step("back on Sign In", ["Return"], expect=["Sign In"], refuse=["Refresh"]),
+    Step("Tab to Reconnect", ["Tab"], expect=["Reconnect"]),
+    Step("then Refresh, with no Turn Off button between", ["Tab"], expect=["Refresh"],
+         refuse=["Turn Off for This Chat"]),
+    # Alt+O, Turn Off for This Chat's key elsewhere, does nothing here: the
+    # hidden button was still pressed by it on Windows, seen under NVDA in
+    # the test VM, so it's disabled and has no access key there (#729).
+    Step("Alt+O does nothing, with no Turn Off button", ["alt+o"], silent=True),
+    Step("Codex Connected Tools closed again", ["Escape"], expect=["Fix the flaky upload test"]),
     # In a Codex chat started elsewhere, Delete says tools can't be turned off,
     # and focus goes back to the list, not to Turn Off for This Chat (bld12's
     # acceptance test).
@@ -894,7 +919,7 @@ STEPS = [
          expect=["Connected Tools: Codex review", "project-notes"],
          refuse=["unlabeled", "unlabelled"]),
     Step("Delete says only chats started here", ["Delete"],
-         expect=["Tools can be turned off only for chats The Chat Place started"]),
+         expect=["This chat wasn't started in The Chat Place", "tools can't be turned"]),
     Step("message closed, back on the tool, not the button", ["Return"],
          expect=["project-notes"], refuse=["Turn Off for This Chat"]),
     Step("Connected Tools from elsewhere closed", ["Escape"], expect=["Fix the flaky upload test"]),
@@ -920,6 +945,13 @@ STEPS = [
     Step("Find results, Shift+Tab back to the list", ["shift+Tab"], expect=["Results"],
          refuse=["unlabeled", "unlabelled"]),
     Step("Find results closed", ["Escape"], expect=["Fix the flaky upload test"]),
+    # A connected tool asking before it runs (#536): Escape leaves it waiting.
+    Step("Codex tool-call approval", [], trigger="codex-tool-approval",
+         expect=["Message", "Allow project-notes"], refuse=["unlabeled", "unlabelled"]),
+    Step("Codex tool-call approval, Send", ["Tab"], expect=["Send"]),
+    Step("Codex tool-call approval, Decline", ["Tab"], expect=["Decline"]),
+    Step("Codex tool-call approval, Answer Later", ["Tab"], expect=["Answer Later"]),
+    Step("Codex tool-call approval closed", ["Escape"], expect=["Fix the flaky upload test"]),
     # A GTK message box is read as "alert Warning" and its text, not its title
     # (CI on #634), so the question is checked, and No, the default, focused.
     Step("Codex permanent deletion confirmation", [], trigger="codex-delete",
@@ -1462,6 +1494,25 @@ STEPS = [
     Step("Shift+Delete again", ["shift+Delete"], expect=["Delete topic 1"]),
     Step("Yes deletes it, and you're on the next one", ["alt+y"], keys_nvda=["y"],
          expect=["Topic 2: bills"], expect_dbus=["Deleted topic 1"]),
+    # A message queued in a Codex chat that's working (#526): Edit Queued
+    # Message on its menu takes it back to the reply box, and Delete removes
+    # the other, with Codex never stopped. Last, as it swaps Codex for the
+    # probe's stand-in.
+    Step("a queued Codex message", ["Down"], trigger="codex-queue", after_trigger=True,
+         expect=["Run the unit tests next."]),
+    Step("Applications key on it", ["Menu"], expect=["menu"]),
+    Step("Edit Queued Message", ["Down"] * 5, expect=["Send Now", "Steer", "Edit Queued Message"]),
+    # Orca 46 is still leaving the menu when the reply box has the focus, and
+    # doesn't say it; its text and the Shift+Tab after it prove you're there.
+    Step("it's back in the reply box", ["Return"],
+         expect=["Queued message back in the message box"],
+         expect_nvda=["Queued message back in the message box", "Your message"],
+         reply_is="Run the unit tests next."),
+    Step("back to the messages, on the other one", ["shift+Tab"],
+         expect=["Then update the notes."]),
+    Step("Delete removes it", ["Delete"], refuse=["Then update the notes."],
+         expect=["Queued message removed from Codex history preview"],
+         reply_is="Run the unit tests next."),
 ]
 
 #: The question "question" asks (STEPS above).
@@ -1781,6 +1832,68 @@ def codex_tools(frame, env, elsewhere: bool = False, empty: bool = False) -> Non
         frame._modal(ConnectedToolsDialog(frame, "Codex review", host))
     finally:
         wx.MessageBox = stand_in
+
+
+def codex_tools_sign_in(frame, env) -> None:
+    """Connected Tools' Sign In on a server that needs it, through the host's
+    real path (#729's acceptance test): its sign-in question, Escape, the box
+    that says so, and focus back on Sign In. Codex is a stand-in that answers
+    with a sign-in address; nothing is opened. The boxes are real."""
+    from types import SimpleNamespace
+    import wx
+    import wx._core
+    from thechatplace.providers.codex_tools import CodexTool
+    from thechatplace.ui.codex_tools_host import CodexConnectedTools
+    from thechatplace.ui.dialogs import ConnectedToolsDialog
+
+    class Codex:
+        """The window, but Codex's sign-in answers at once."""
+        def __getattr__(self, name):
+            return getattr(frame, name)
+
+        def _codex_work(self, action, done):
+            wx.CallAfter(done, {"authorizationUrl": "https://notes.example/authorize?state=orca",
+                                "loginId": "orca-login"}, False)
+    host = CodexConnectedTools(Codex(), SimpleNamespace(cli_session_id="codex-orca", is_own=False,
+                                                        title="Codex review"))
+    host.load = lambda done: done([CodexTool("notes", "configured", off_for_chat=False,
+                                             read_only=True)], "")
+    stand_in = wx.MessageBox
+    wx.MessageBox = wx._core.MessageBox
+    try:
+        frame._modal(ConnectedToolsDialog(frame, "Codex review", host))
+    finally:
+        wx.MessageBox = stand_in
+
+
+def codex_queue(frame, env) -> None:
+    """A Codex chat of the app's own that's working, with two messages queued
+    (#526), on the reply before them. Codex is the probe's stand-in, which gives a
+    queued message back as the real one does."""
+    from dataclasses import replace
+    import wx
+    import ui_probe
+    from thechatplace.providers.codex_input import CodexInput
+    ui_probe.s_main_codex_owned(frame, env)
+    frame.reply_text.SetValue("")
+    info, runtime = frame._open, frame.sessions._providers["codex"].runtime
+    now = {"state": replace(frame._codex_states[info.key], queued=(
+        CodexInput("Run the unit tests next."), CodexInput("Then update the notes.")))}
+
+    def take(record, index, expected):
+        queued = now["state"].queued
+        assert queued[index] is expected
+        now["state"] = replace(now["state"], queued=queued[:index] + queued[index + 1:])
+        wx.CallAfter(frame._on_owned_update, "codex", now["state"])
+        return expected
+    runtime.snapshot = lambda native: now["state"]
+    runtime.take_queued = take
+    frame._on_owned_update("codex", now["state"])
+    frame._rebuild_chat_list()
+    before = len(frame._visible_messages()) - 3
+    if frame.chat_list.GetSelection() != before:  # opening the chat may land there: read once
+        frame.chat_list.SetSelection(before)
+    frame.chat_list.SetFocus()
 
 
 def copilot_chat(frame, env) -> None:
@@ -2124,6 +2237,9 @@ TRIGGERS = {
     "codex-commands": lambda frame, env: _codex_dialog("d_codex_commands", frame, env),
     "codex-aside": lambda frame, env: _codex_dialog("d_codex_aside", frame, env),
     "codex-tools": codex_tools,
+    "codex-tools-sign-in": codex_tools_sign_in,
+    "codex-tool-approval": lambda frame, env: _codex_dialog("d_codex_tool_approval", frame, env),
+    "codex-queue": lambda frame, env: codex_queue(frame, env),
     "codex-tools-elsewhere": lambda frame, env: codex_tools(frame, env, elsewhere=True),
     "codex-tools-empty": lambda frame, env: codex_tools(frame, env, empty=True),
     "find-all": lambda frame, env: _codex_dialog("d_find_all", frame, env),
@@ -2338,8 +2454,10 @@ def run_steps(log: OrcaLog, steps: List[Step], version: tuple, record: bool,
         expect = (step.expect + (step.expect_dbus if version >= (49, 0) else [])
                   + (step.expect_50 if version >= (50, 0) else []))
 
-        def done(spoken, expect=expect):
+        def done(spoken, expect=expect, silent=step.silent):
             said = [s for s in spoken if s.casefold().rstrip(".") not in _KEY_ECHO]
+            if silent:
+                return False  # listen the whole SILENT_WAIT
             if expect and not record:
                 return all(_found(e, said) for e in expect)
             return bool(spoken)
@@ -2365,7 +2483,8 @@ def run_steps(log: OrcaLog, steps: List[Step], version: tuple, record: bool,
             # Orca already quiet costs nothing.
             settled = log.wait_idle(from_now=step.after_trigger)
         press(step.keys)
-        spoken = log.wait_quiet(done, timeout=START_TIMEOUT if index == 0 else STEP_TIMEOUT)
+        spoken = log.wait_quiet(done, timeout=(SILENT_WAIT if step.silent else START_TIMEOUT
+                                               if index == 0 else STEP_TIMEOUT))
         reply = read_reply(world) if step.reply_is is not None else None
         took = time.time() - started
         said = [s for s in spoken if s.casefold().rstrip(".") not in _KEY_ECHO]
@@ -2373,6 +2492,9 @@ def run_steps(log: OrcaLog, steps: List[Step], version: tuple, record: bool,
         if not finished and not record:
             missing.append(UNFINISHED)
         refused = [] if record else [r for r in step.refuse if _found(r, said)]
+        if step.silent and not record:
+            # A letter Orca echoes as it's typed isn't the app saying anything.
+            refused += [s for s in said if len(s.strip()) > 1]
         refused += [] if record else not_once(step, said)
         reply_ok = record or step.reply_is is None or reply == step.reply_is
         results.append({"step": step.name, "keys": step.keys, "spoken": said, "heard": spoken,

@@ -1393,6 +1393,90 @@
    "problems": [],
    "about": "Codex MCP selection through explicitly authorised copies"
   },
+  "main-codex-queue-edited": {
+   "kind": "window",
+   "png": "main-codex-queue-edited-hc-aquatic-100.png",
+   "json": "main-codex-queue-edited-hc-aquatic-100.json",
+   "title": "Codex history preview — The Chat Place",
+   "class": "MainFrame",
+   "size": [
+    1000,
+    720
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "A queued Codex message returned to its draft without stopping the turn"
+  },
+  "codex-tool-approval": {
+   "kind": "dialog",
+   "png": "codex-tool-approval-hc-aquatic-100.png",
+   "json": "codex-tool-approval-hc-aquatic-100.json",
+   "title": "project-notes asks: Codex review",
+   "class": "ElicitationDialog",
+   "size": [
+    680,
+    540
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Codex tool-call consent with exact arguments and a one-time answer"
+  },
+  "codex-tools-apps-unavailable": {
+   "kind": "dialog",
+   "png": "codex-tools-apps-unavailable-hc-aquatic-100.png",
+   "json": "codex-tools-apps-unavailable-hc-aquatic-100.json",
+   "title": "Connected Tools: Codex review",
+   "class": "ConnectedToolsDialog",
+   "size": [
+    700,
+    540
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Codex Connected Tools when Codex couldn't list apps"
+  },
+  "codex-tools-more-apps": {
+   "kind": "dialog",
+   "png": "codex-tools-more-apps-hc-aquatic-100.png",
+   "json": "codex-tools-more-apps-hc-aquatic-100.json",
+   "title": "Connected Tools: Codex review",
+   "class": "ConnectedToolsDialog",
+   "size": [
+    700,
+    540
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Codex Connected Tools with the ChatGPT apps not set up as one row"
+  },
+  "codex-tools-read-only": {
+   "kind": "dialog",
+   "png": "codex-tools-read-only-hc-aquatic-100.png",
+   "json": "codex-tools-read-only-hc-aquatic-100.json",
+   "title": "Connected Tools: Codex review",
+   "class": "ConnectedToolsDialog",
+   "size": [
+    700,
+    540
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Codex Connected Tools in a chat started elsewhere"
+  },
+  "codex-tools-sign-in": {
+   "kind": "dialog",
+   "png": "codex-tools-sign-in-hc-aquatic-100.png",
+   "json": "codex-tools-sign-in-hc-aquatic-100.json",
+   "title": "Sign In to project-notes",
+   "class": "ElicitationDialog",
+   "size": [
+    680,
+    380
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Connected Tools' Sign In asks before opening a sign-in page"
+  },
   "codex-commands": {
    "kind": "dialog",
    "png": "codex-commands-hc-aquatic-100.png",
@@ -2092,6 +2176,20 @@
    "capture": "PrintWindow",
    "problems": [],
    "about": "OpenAI Usage with estimated maximum and unknown spending"
+  },
+  "openai-unpriced-confirm": {
+   "kind": "dialog",
+   "png": "openai-unpriced-confirm-hc-aquatic-100.png",
+   "json": "openai-unpriced-confirm-hc-aquatic-100.json",
+   "title": "Send with price unknown?",
+   "class": "UnpricedApiDialog",
+   "size": [
+    600,
+    340
+   ],
+   "capture": "PrintWindow",
+   "problems": [],
+   "about": "Mandatory price-unknown warning, Cancel default"
   },
   "main-suggestion": {
    "kind": "window",

@@ -2655,7 +2655,7 @@ def _attached(tree, process, owned: CodexServerProcess) -> CodexServerProcess:
     return owned
 
 
-def start_codex_server(executable: Optional[str] = None) -> CodexServerProcess:
+def start_codex_server(executable: Optional[str] = None, *, cwd=None) -> CodexServerProcess:
     """Start stdio without a shell, in the existing kill-on-close tree.
 
     app-kit's ``codex_app_server.start_app_server``, built here from this
@@ -2668,7 +2668,7 @@ def start_codex_server(executable: Optional[str] = None) -> CodexServerProcess:
         raise OSError("Install the Codex app or CLI, then restart.")
     tree = ProcessTree()
     process = subprocess.Popen([executable, *codex_app_server.APP_SERVER_ARGUMENTS],
-                               env=codex_child_environment(),
+                               env=codex_child_environment(), cwd=cwd,
                                stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.DEVNULL, **tree.popen_kwargs())
     owned = CodexServerProcess(process, tree)
