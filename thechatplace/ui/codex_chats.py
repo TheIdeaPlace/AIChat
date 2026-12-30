@@ -83,8 +83,9 @@ class CodexChats(SoundHost, CodexExtras):
         def row_back():
             back = was_on and self._session_row_key() == landed
             # In its own place, not at the end as a chat that's new while
-            # you're in the list. If you go back to it, in the same write:
-            # in two, NVDA read the row between, "not selected" (#1011).
+            # you're in the list. If you go back to it, in the same write,
+            # so there's no row between to be read (NVDA was heard to say one,
+            # "not selected", #1011).
             self._refresh_list_in_place(keep_order=True if back else None,
                                         put_back=(info.key, above),
                                         land_on=info.key if back else "")

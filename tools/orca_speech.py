@@ -1520,8 +1520,9 @@ STEPS = [
          refuse=["reading the tests first"]),
     Step("Turn Status, with nothing running", ["ctrl+shift+t"],
          expect=["No Codex turn is running", "The last turn took 10 minutes."]),
-    # Codex refuses to delete a chat (#1011): you're back on it, without the
-    # row you were on meanwhile read again, "not selected".
+    # Codex refuses to delete a chat (#1011): you're back on it, and nothing
+    # else is read. NVDA once said the row after it, "not selected", though
+    # these steps didn't bring that out before the change either.
     Step("Escape, the session list, on the Codex chat", ["Escape"], expect=["Codex history preview"]),
     # In its own place, above another: that one is where you are meanwhile.
     Step("F5, the list in order", ["F5"], refuse_nvda=["not selected"]),
