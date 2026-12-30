@@ -658,6 +658,26 @@ def test_a_renamed_chat_keeps_its_spending_and_baseline(tmp_path):
     assert ledger(tmp_path).totals().by_chat == {"new-id": pytest.approx(0.5)}
 
 
+def test_a_chat_gone_back_to_an_earlier_topic_keeps_one_total(tmp_path):
+    # Topics (#780): the chat is known by its current one, which can be one it had before.
+    book = ledger(tmp_path)
+
+    def spend(chat, dollars):
+        held = book.reserve(chat)
+        book.settle(held, dollars)
+        book.close(held, complete=True)
+    current = "one"
+    spend(current, 0.1)
+    for following in ("two", "one", "three", "one", "two"):
+        book.rename_chat(current, following, keep_baseline=True)
+        current = following
+        spend(current, 0.1)
+        assert book.totals().by_chat.keys() == {current}
+        assert ledger(tmp_path).totals().by_chat.keys() == {current}
+    assert book.totals().by_chat == {"two": pytest.approx(0.6)}
+    assert ledger(tmp_path).totals().chat_all_time == {"two": pytest.approx(0.6)}
+
+
 def test_a_subscription_chats_rename_never_makes_a_ledger(tmp_path):
     # The review (#663): someone who never uses API credits got a ledger file.
     book = ledger(tmp_path)

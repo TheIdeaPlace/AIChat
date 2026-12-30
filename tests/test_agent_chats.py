@@ -6,7 +6,7 @@ import pytest
 
 pytest.importorskip('wx')
 from thechatplace import agents
-from thechatplace.agents import (MODE_AUTO, AgentConversationStore, Member, Pending)
+from thechatplace.agents import (MODE_APPROVE, MODE_AUTO, AgentConversationStore, Member, Pending)
 from thechatplace.own_store import OwnSession
 from thechatplace.sessions import NEEDS_YOU, WORKING
 from thechatplace.ui.agent_chats import AgentChats
@@ -72,6 +72,24 @@ class Window(AgentChats):
     def _modal_open(self):
         return False
 
+    # favorites (FavoritesHost's, #312): none
+    def _favorites_kept_note(self, info):
+        return ''
+
+    def _favorites_to_members(self, info, conversation):
+        pass
+
+    def _own_key(self, session_id):
+        own = self.store.get(session_id)
+        return own.list_key if own is not None else f"own:{session_id}"
+
+    # MainFrame's, for the open conversation
+    def _command_chat(self):
+        return self._open
+
+    def _usage_still_for(self, info):
+        return self._open is not None and self._open.key == info.key
+
     # sounds (SoundHost's, recorded)
     def _sound(self, event_id, key=None, own=True, on_its_own=False):
         self.sounds.append((event_id, key))
@@ -116,6 +134,10 @@ class Window(AgentChats):
 
     def _codex_work(self, action, done):
         self.work.append((action, done))
+
+    def _ask_then(self, text, title, act, warning=False):
+        from thechatplace.ui.dialogs import ask_yes_no
+        ask_yes_no(text, title, self, warning=warning, on_yes=act)
 
     def _feedback(self, text):
         self.feedback.append(text)
@@ -479,9 +501,19 @@ def test_a_new_claude_chats_id_change_is_followed(tmp_path):
     assert w.saved.pending.text == 'Built it.'
 
 
+def test_a_rename_that_cant_be_saved_says_why_without_file_paths(tmp_path, monkeypatch):
+    w = Window(tmp_path, mode=MODE_AUTO, auto_setting=True)
+
+    def refused(conversation):
+        raise PermissionError(13, 'Access is denied', 'C:\\data\\agents-x1.tmp')
+    monkeypatch.setattr(w.agents, 'put', refused)
+    assert w._agent_rename(w._open, 'New name') == (
+        "Couldn't save the agent conversation: Access is denied")
+
+
 def test_rename_and_properties(tmp_path):
     w = Window(tmp_path, mode=MODE_AUTO, auto_setting=True)
-    assert w._agent_rename(w._open, '  Fix   248 ')
+    assert w._agent_rename(w._open, '  Fix   248 ') == ''
     assert w.saved.title == 'Fix 248'
     lines = w._agent_properties(w._open)
     assert lines[:4] == ['Title: Fix 248', 'Kind: agent conversation', 'Hand-offs: automatic',
@@ -1040,8 +1072,7 @@ def test_automatic_can_say_only_stops(tmp_path):
 def test_hand_offs_offers_automatic_saying_only_stops(tmp_path, monkeypatch):
     w = Window(tmp_path, auto_setting=True)
     w._selected_session = lambda: None
-    picks = iter([2, 2])  # automatic, only stops; then a limit of 3
-    w._choose = lambda title, prompt, choices, selection=None, **_: next(picks)
+    w._ask_hand_offs = lambda conversation: ("stops", 3)
     w._agent_check_usage = lambda members, then: then()
     w.on_agent_mode()
     saved = w.saved
@@ -1054,11 +1085,42 @@ def test_hand_offs_with_automatic_off_open_settings_on_that_setting(tmp_path):
     conversations itself, not six Tab stops before it (#939's review)."""
     w = Window(tmp_path, auto_setting=False)
     w._selected_session = lambda: None
-    w._choose = lambda title, prompt, choices, selection=None, **_: 1
+    w._ask_hand_offs = lambda conversation: ("settings", 6)
     opened = []
     w.on_settings = lambda **kwargs: opened.append(kwargs)
     w.on_agent_mode()
     assert opened == [{"focus": "agent_auto"}]
+
+
+@pytest.mark.parametrize("mode, each, opens_on", [
+    (MODE_APPROVE, True, "approve"), (MODE_AUTO, True, "each"), (MODE_AUTO, False, "stops")])
+def test_hand_offs_opens_on_what_it_is_and_cancel_changes_nothing(tmp_path, monkeypatch, mode, each,
+                                                                  opens_on):
+    from thechatplace.ui import agent_chats
+    w = Window(tmp_path, mode=mode, auto_setting=True)
+    w._selected_session = lambda: None
+    conversation = w.agents.get(w.cid)
+    conversation.announce_each, conversation.turn_limit = each, 9
+    w.agents.put(conversation)
+    opened = []
+
+    class Cancelled:
+        choice, turn_limit = "stops", 2  # chosen, then Escape
+
+        def __init__(self, parent, title, choice, turn_limit, auto_allowed):
+            opened.append((choice, turn_limit, auto_allowed))
+
+        def ShowModal(self):
+            return agent_chats.wx.ID_CANCEL
+
+        def Destroy(self):
+            pass
+    monkeypatch.setattr(agent_chats, "HandOffsDialog", Cancelled)
+    said = len(w.feedback)
+    w.on_agent_mode()
+    assert opened == [(opens_on, 9, True)]
+    assert (w.saved.mode, w.saved.announce_each, w.saved.turn_limit) == (mode, each, 9)
+    assert len(w.feedback) == said
 
 
 def test_automatic_asks_first_near_a_limit(tmp_path, monkeypatch):

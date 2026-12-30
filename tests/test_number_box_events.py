@@ -241,13 +241,14 @@ def settings_chats(frame):
 
 
 def settings_claude(frame):
-    """Settings' Claude tab: Remote Control, then the chats kept open at
-    once and the hours online, on one row, then the task list's check box."""
+    """Settings' Claude tab: the chats kept open at once and the hours
+    online, on one row, then the task list's check box. Not from what's
+    before them, About Remote Control's box of text (#974), which has no
+    native one here to compare with."""
     from thechatplace.ui.dialogs import SettingsDialog
     dialog = SettingsDialog(frame, speech.SpeechSettings(), speech.default_options(),
                             page="claude")
-    return dialog, [dialog.remote_control, dialog.wait_limit, dialog.online_hours,
-                    dialog.task_list]
+    return dialog, [dialog.wait_limit, dialog.online_hours, dialog.task_list]
 
 
 def backup_schedule(frame):
@@ -266,13 +267,19 @@ def agent_conversation(frame):
     return dialog, [dialog.mode, dialog.limit, dialog.first]
 
 
+def hand_offs(frame):
+    from thechatplace.ui.dialogs import HandOffsDialog
+    dialog = HandOffsDialog(frame, "Uploader fix", "each", 6, True)
+    return dialog, [dialog.limit, dialog.ok]
+
+
 @msaa
 @pytest.mark.parametrize("make", [settings_chats, settings_claude, backup_schedule,
-                                  agent_conversation],
+                                  agent_conversation, hand_offs],
                          ids=["settings-chats", "settings-claude", "backup-schedule",
-                              "agent-conversation"])
+                              "agent-conversation", "hand-offs"])
 def test_a_number_box_tells_a_screen_reader_no_more_than_windows_own(frame, make):
-    """Every one of the app's six number boxes, entered and left with Tab and
+    """Every one of the app's seven number boxes, entered and left with Tab and
     with Shift+Tab, from and to another number box, a check box, a button and
     a choice list as its dialog has them. Any event about the box that a
     native box didn't send for the same move fails, such as wx's value change

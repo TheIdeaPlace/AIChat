@@ -12,7 +12,7 @@ from thechatplace.express import EXPRESS_KEY, ExpressRow
 from thechatplace.sessions import (DEFAULT_EXPRESS_FIELDS, EXPRESS_FIELD_IDS, FIELD_ACTIVITY,
                                    FIELD_IDS, FIELD_LAST_MESSAGE, FIELD_LAST_REPLY,
                                    FIELD_PROVIDER, FIELD_STATUS,
-                                   FIELD_TITLE, IDLE, OWN, WORKING, SessionInfo,
+                                   FIELD_FAVORITE, FIELD_TITLE, IDLE, OWN, WORKING, SessionInfo,
                                    clean_express_fields)
 from old_views import in_view
 from thechatplace.speech import (EXPRESS_COUNT_DEFAULT, EXPRESS_COUNT_MAX, SpeechSettings)
@@ -484,7 +484,8 @@ def test_settings_off_by_default_and_kept(tmp_path):
     assert not settings.express_enabled
     assert settings.express_count == EXPRESS_COUNT_DEFAULT == 10
     assert settings.express_fields == DEFAULT_EXPRESS_FIELDS == [
-        FIELD_TITLE, FIELD_PROVIDER, FIELD_STATUS, FIELD_LAST_MESSAGE, FIELD_ACTIVITY]
+        FIELD_TITLE, FIELD_FAVORITE, FIELD_PROVIDER, FIELD_STATUS, FIELD_LAST_MESSAGE,
+        FIELD_ACTIVITY]
     path = tmp_path / "settings.json"
     settings.express_enabled, settings.express_count = True, 25
     settings.express_fields = [FIELD_STATUS, FIELD_TITLE]
@@ -525,10 +526,11 @@ def test_bld01s_default_columns_become_the_new_default_once(tmp_path):
     loaded.express_fields = list(old)  # chosen in Express Columns
     loaded.save(path)
     assert SpeechSettings.load(path).express_fields == old
-    # Another bld01 choice is kept as it was.
+    # Another bld01 choice is kept, with Favorite (#312) added once.
     path.write_text(json.dumps({"express_fields": [FIELD_TITLE, FIELD_LAST_REPLY]}),
                     encoding="utf-8")
-    assert SpeechSettings.load(path).express_fields == [FIELD_TITLE, FIELD_LAST_REPLY]
+    assert SpeechSettings.load(path).express_fields == [FIELD_TITLE, FIELD_FAVORITE,
+                                                        FIELD_LAST_REPLY]
 
 
 def test_a_screen_reader_hears_more_of_the_newest_line_when_its_the_reply():

@@ -14,20 +14,25 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Dict, List, Optional, Sequence
 
+MESSAGE_FIELD_FAVORITE = "favorite"
 MESSAGE_FIELD_SPEAKER = "speaker"
 MESSAGE_FIELD_TEXT = "message"
 MESSAGE_FIELD_COST = "cost"
 MESSAGE_FIELD_TIME = "time"
 
 MESSAGE_FIELDS = [
+    # First (#312): after a long message, you'd have moved on before hearing
+    # it, and F goes to the next favorite in the list.
+    (MESSAGE_FIELD_FAVORITE, "Favorite (whether you've marked it)"),
     (MESSAGE_FIELD_SPEAKER, "Who (you, the AI, a tool)"),
     (MESSAGE_FIELD_TEXT, "Message"),
     (MESSAGE_FIELD_COST, "Cost (what a reply on API credits cost)"),
     (MESSAGE_FIELD_TIME, "Time (when it was sent)"),
 ]
 MESSAGE_FIELD_IDS = [field_id for field_id, _name in MESSAGE_FIELDS]
-#: What rows read until you choose otherwise: what they always read before.
-DEFAULT_MESSAGE_FIELDS = [MESSAGE_FIELD_SPEAKER, MESSAGE_FIELD_TEXT, MESSAGE_FIELD_COST]
+#: What rows read until you choose otherwise: what they always read before,
+#: and "Favorite" on the ones that are.
+DEFAULT_MESSAGE_FIELDS = [MESSAGE_FIELD_FAVORITE, MESSAGE_FIELD_SPEAKER, MESSAGE_FIELD_TEXT, MESSAGE_FIELD_COST]
 #: A row with no message would say only who and when, so it can't be removed.
 REQUIRED_MESSAGE_FIELDS = (MESSAGE_FIELD_TEXT,)
 

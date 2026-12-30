@@ -218,6 +218,40 @@ class _NamedAccessible(wx.Accessible):
         return (wx.ACC_OK, self._label)
 
 
+class _DescribedAccessible(wx.Accessible):
+    """A description for a button; the rest is Windows' own."""
+
+    def __init__(self, window: wx.Window, text: str):
+        super().__init__(window)
+        self.text = text
+
+    def GetDescription(self, childId):
+        if childId or not self.text:
+            return (wx.ACC_NOT_IMPLEMENTED, "")
+        return (wx.ACC_OK, self.text)
+
+
+def describe_button(button: wx.Button, text: str) -> None:
+    """What ``button`` does with this very request, read after its name, which
+    stays its label (#941): MSAA's description, VoiceOver's help, Orca's
+    description, and a tooltip."""
+    button.SetToolTip(text)  # first: a Mac and GTK take their help from it
+    mac_a11y.set_help(button, text)
+    gtk_a11y.set_description(button, text)
+    if wx.Platform != "__WXMSW__":
+        return
+    existing = getattr(button, "_hub_accessible", None)
+    if isinstance(existing, _DescribedAccessible):
+        existing.text = text
+        return
+    try:
+        accessible = _DescribedAccessible(button, text)
+        button.SetAccessible(accessible)
+        button._hub_accessible = accessible  # keep it alive
+    except (NotImplementedError, AttributeError):
+        pass
+
+
 class _TextBoxAccessible(_NamedAccessible):
     """A rich text box (typed in or read-only), or any read-only box of text:
     what Windows' own edit box says.

@@ -251,6 +251,21 @@ def test_ctrl_shift_4_on_linux_where_gtk_gives_a_dollar_sign(frame, monkeypatch)
     assert ran == ["usage_and_spending"]
 
 
+def test_ctrl_shift_u_on_linux_where_gtk_types_a_u(frame, monkeypatch):
+    from thechatplace.ui import gtk_a11y
+    ran = []
+    monkeypatch.setattr(frame, "_run_command", ran.append)
+    monkeypatch.setattr(frame.keymap, "command_for", {"Ctrl+Shift+U": "usage_and_context"}.get)
+    monkeypatch.setattr(gtk_a11y, "IS_LINUX", True)
+    assert frame._shifted_digit_command(Keys(), ord("U"))
+    assert ran == ["usage_and_context"]
+    assert not frame._shifted_digit_command(Keys(shift=False), ord("U"))
+    assert not frame._shifted_digit_command(Keys(), ord("T"))
+    monkeypatch.setattr(gtk_a11y, "IS_LINUX", False)
+    assert not frame._shifted_digit_command(Keys(), ord("U"))
+    assert ran == ["usage_and_context"]
+
+
 def test_a_turn_on_api_credits_is_never_kept_as_the_plans_limits(frame, env):
     from thechatplace.own_store import OwnSession
     frame.store.add(OwnSession("api-1", "Paid", str(env["tmp"]), billing="api"))

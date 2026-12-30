@@ -468,6 +468,18 @@ def test_live_connection_problem_requires_reopen_then_queue_dispatch_works():
         service.close()
 
 
+def test_stop_says_whether_there_was_anything_to_stop():
+    service, c, updates = runtime()
+    try:
+        record = service.create('/workspace', 'Owned')
+        assert service.stop(record) is None
+        service.send(record, 'First')
+        assert service.stop(record) == ()
+        assert [method for method, _ in c.calls].count('turn/interrupt') == 1
+    finally:
+        service.close()
+
+
 def test_recorded_problem_does_not_prevent_stopping_a_verified_active_turn():
     service, c, updates = runtime()
     try:

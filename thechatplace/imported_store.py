@@ -401,6 +401,12 @@ class RestoreOutcome:
     # The window applies these; a worker never writes the window's stores.
     groups: Dict[str, List[str]] = field(default_factory=dict)
     hidden: List[str] = field(default_factory=list)
+    #: And its favorites (#312): chats by their imported key, and messages as
+    #: ``favorites.from_backup`` gives them.
+    favorite_chats: List[str] = field(default_factory=list)
+    favorite_messages: list = field(default_factory=list)
+    #: How many of those messages the window added.
+    favorites_added: int = 0
     #: A folder holding what couldn't be deleted of the backup's extracted copy.
     left_behind: str = ""
 
@@ -433,6 +439,26 @@ def _backup_metadata(reader, sessions):
         except Exception:  # noqa: BLE001 - one chat's mustn't stop the rest
             continue
     return groups, hidden
+
+
+def _backup_favorites(reader, sessions, added=(), failed=()):
+    """The backup's favorites (#312), read as ``_backup_metadata`` reads its
+    groups: ``sessions`` are every chat it has, ``added`` those restored for
+    the first time, ``failed`` those that couldn't be."""
+    from .agents import AgentConversationStore
+    from .favorites import FavoritesStore, from_backup
+    try:
+        theirs = FavoritesStore(reader.data_dir / "favorites.json")
+        if theirs.load_error:
+            return [], []
+        if not theirs.chats() and not theirs.messages():
+            return [], []
+        conversations = AgentConversationStore(reader.data_dir / "agent-conversations.json").all()
+        return from_backup(theirs, sessions, {s.source_key: s.key for s in added if s.source_key},
+                           [s.source_key for s in failed],
+                           {c.key: [m.identity for m in c.members] for c in conversations})
+    except Exception:  # noqa: BLE001 - a backup without them restores without them
+        return [], []
 
 
 def chooser_rows(sessions) -> List[str]:
@@ -469,8 +495,10 @@ def restore_backup(path, manifest: dict, passphrase: Optional[str], *, confirm,
         if not sessions:
             # Nothing readable: say why (a Codex-only backup on a computer
             # without Codex, say), rather than "no chats".
+            # Its favorite messages have copies of their own (#312).
+            _chats, messages = _backup_favorites(reader, sessions)
             return RestoreOutcome({"added": 0, "updated": 0, "unchanged": 0, "failed": 0},
-                                  list(reader.notes))
+                                  list(reader.notes), favorite_messages=messages)
         if cancelled is not None and cancelled():
             raise InterruptedError("Restore cancelled.")
         # Newest first, as the session list is: easier to find one by.
@@ -490,7 +518,9 @@ def restore_backup(path, manifest: dict, passphrase: Optional[str], *, confirm,
         # since, and one that failed has nothing to put in a group (#453).
         added = [s for s in chosen if results.get(s.key) == "added"]
         groups, hidden = _backup_metadata(reader, added)
-        return RestoreOutcome(counts, list(reader.notes), groups, hidden)
+        chats, messages = _backup_favorites(
+            reader, sessions, added, [s for s in chosen if results.get(s.key) == "failed"])
+        return RestoreOutcome(counts, list(reader.notes), groups, hidden, chats, messages)
 
     with backup.opened(path, passphrase, cancelled) as plain, zipfile.ZipFile(plain) as archive, \
             BackupReader(archive, manifest, cancelled=cancelled) as reader:
@@ -520,12 +550,17 @@ def restore_summary(outcome) -> str:
         parts.append(f"{counts['unchanged']} already here")
     if counts.get("failed"):
         parts.append(f"{counts['failed']} couldn't be read")
+    favorites = getattr(outcome, "favorites_added", 0)
+    from .favorites import WHERE
+    kept = (f" {n(favorites, 'favorite message')} {'is' if favorites == 1 else 'are'} in {WHERE}."
+            if favorites else "")
     left = getattr(outcome, "left_behind", "")
     left = (f" Some of the backup's files couldn't be deleted from {left}. The Chat Place tries "
             "again when it next starts." if left else "")
     if not parts:
         if notes:
-            return "Nothing could be restored. " + notes_text(notes) + left
-        return "The backup has no chats to restore." + left
+            return ("No chats could be restored. " if kept else "Nothing could be restored. "
+                    ) + notes_text(notes) + kept + left
+        return "The backup has no chats to restore." + kept + left
     return ("Restore finished: " + ", ".join(parts) + ". They're in the session list, "
-            "marked as imported." + left)
+            "marked as imported." + kept + left)

@@ -23,7 +23,7 @@ from typing import Dict, Iterator, Optional
 
 from . import commands as command_list
 from . import platform_paths
-from .provider_storage import atomic_write_json
+from .provider_storage import atomic_write_json, why
 
 MODIFIERS = ("Ctrl", "Alt", "Shift")
 _MODIFIER_NAMES = {"ctrl": "Ctrl", "control": "Ctrl", "cmd": "Ctrl", "command": "Ctrl",
@@ -398,6 +398,6 @@ class KeyMap:
         try:
             atomic_write_json(self.path, {"version": 1, "keys": keys})
         except OSError as exc:
-            self.load_error = f"Couldn't save your keyboard shortcuts ({self.path}): {exc}."
+            self.load_error = f"Couldn't save your keyboard shortcuts: {why(exc)}."
             return False
         return True

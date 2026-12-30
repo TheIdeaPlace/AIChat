@@ -149,7 +149,7 @@ selection event.
 | A row's state changes (checked, sent) | EVENT_OBJECT_STATECHANGE on the row (ATK `state-changed:checked`) | Same | List view with check boxes: state change |
 | The list's description changes | No event while focused (it's read on request); EVENT_OBJECT_DESCRIPTIONCHANGE is allowed, never a name change | Same | |
 | The list's name | Never changes while the list has focus | Changes allowed | |
-| Busy | The list's state is busy (STATE_SYSTEM_BUSY with EVENT_OBJECT_STATECHANGE on the list; ATK `busy`); its description is the busy text; no rows, and no report on a row. Any update ends it | Same | |
+| Busy | The list's state is busy (STATE_SYSTEM_BUSY, answered when asked for and never reported: JAWS read the list and the row again for an EVENT_OBJECT_STATECHANGE on the list you're in, 0.6.9 bld03; ATK `busy`); no rows. Any update ends it, once its rows are in and before one is selected, since JAWS asks from inside the process while they go in. Coming into it, the busy text is read once: Windows reports focus on a row 1 that isn't there, which answers with it, so it isn't the list's description too, and accFocus answers the list (NVDA read it three times over, #876) | The busy text is the list's description | |
 | Menu open over the list | Nothing is written or reported until it closes, then once ("While a menu is open"; changed 2026-12-21, #954). A command acts on the row you were on as its menu started (`command_key`, #826) | n/a | Windows' list box changes rows under an open menu, and a screen reader reads them over it |
 
 What every answer gives (MSAA. UI Automation reads the list box and wx's generic data view through
@@ -518,7 +518,7 @@ first then acted on the neighbour). So the capture is its own small state machin
   also covers a native message box). A dialog the command opens keeps it. Arrowing to another row
   ends it at once (no menu can be open then); the list losing the focus, or being emptied by a
   reload, doesn't. A command reads it as it runs, not from a CallAfter.
-- **A held row** is written once a real menu (menu mode, or a context menu) is over: by the first
+- **A held row** (since changed: it stays held, "While a menu is open") is written once a real menu (menu mode, or a context menu) is over: by the first
   update after it, usually the command's own (a context menu's runs inside PopupMenu, with menu mode
   already off), wherever that update puts the row; or at the capture's end if no update came. Later
   updates hold as usual. A menu shortcut key alone writes nothing.
@@ -697,9 +697,41 @@ Added with the session list (#954):
   that's loading" below.
 - **`report_empty()`**: #649's focus report on an emptied list's empty row, through
   `NotifyWinEvent` (#942).
-- The session list's own #869 menu hold is gone: the control waits for menus itself ("While a menu is
-  open", below). The hold is kept only for Express, which still isn't on the control, and goes with
-  it (row 23).
+- The session list's own #869 menu hold is gone: the control waits for menus itself ("Menus", below).
+
+Added with Express and a chat's messages (0.6.9), which are one list box:
+
+- **`switch(state, rows, landing)`**: the list becomes another one in place: a chat's messages,
+  another chat's, Express. Its label and state change before its rows (#824), the rows are written at
+  once, and one report is made, on the row landed on. With `busy_text`, there are no rows until the
+  next `update`. Nothing given for the last list is written after it. After a menu over the list
+  (opening a chat is often a menu's command) it waits with everything else, so the row a screen
+  reader reads as the menu ends is still there.
+- **`update(..., fresh=True)`**: every row written at once, one report on yours: for other columns, tool
+  activity shown or hidden, and Settings' whole messages, where most rows change or come and go.
+- **`on_ready`**: the window's own work once a busy list's rows are in. It brings the focus itself
+  (`arrival.land`), after hiding what you came from.
+- **`Policy(steady_description=True)`**: a chat's state is the description and changes with every turn. On
+  Linux, where ATK tells Orca of each change, it waits while you're in the list, as
+  `a11y.set_list_state` had it.
+- **An update that fails part way** leaves no row anyone's, and the next one writes them all.
+
+How the two lists use it:
+
+- **A message's row key** (`MainFrame._row_keys`) is its own key, numbered where several messages share
+  one (text either side of a tool call). A queued or steered message's own key is its place in the
+  queue, which the next one takes as it goes, so its row is known by its words. A menu opened on a
+  queued message that's sent meanwhile acts on nothing, not on the one that took its place.
+- **What's heard**: a reply growing under you is held until you leave it or its turn ends (#851). Any other
+  change to your row is announced: the finished reply, its first line, what became of a queued or
+  steered message. In Express, a change of status is; a clock tick, or a working chat's next line,
+  isn't. Rows gone from above yours tell nothing (`renumber="silent"`), as in the session list.
+- **A queued message you're on** stays your row as it's sent and as the chat gets it (#822): the landing.
+- **A line in place of messages** ("No messages yet.", why a chat can't be read, "No session loaded.")
+  is a row, there to see and read again, but not one of the chat's: a command on it says no message is
+  selected. "Loading messages..." isn't: it's the busy state.
+- **A row and its name are one text**, also past `ROW_LIMIT`, where both end in "…"; the name used to go on.
+  Enter reads the whole message.
 
 ### Who writes, selects and focuses (#954)
 
@@ -761,9 +793,16 @@ takes itself (Enter, Delete) is about the row you're on, whatever is captured (`
 until 80 ms after Windows says it has ended (`MENU_END_REPORT_MS`), the list box doesn't change at all: no
 create, destroy, focus, selection or name events (`_holding`). The newest rows wait (`_under_menu`), with
 any landing and announcement asked for, and the menu's command's own update with them. Then one write sends
-whatever the net change needs (`_after_menu`): what waited, the row you're on with it, held or not, and, if
-your row's number is still not the one last reported (rows went from above it, which reports nothing),
-focus on your row where it is now. The command acts on the chat you opened the menu on (`command_key`).
+whatever the net change needs (`_after_menu`): what waited, and, if your row's number is still not the one
+last reported (rows went from above it, which reports nothing), focus on your row where it is now. The
+command acts on the chat you opened the menu on (`command_key`).
+
+- **A held row stays held after a menu** (changed 2026-12-24 for 0.6.9), unless what waited moves you or the
+  rows above yours, which reports your row once anyway, or its change is announced. Until then every menu
+  ending wrote it. Since #954 that came after the screen reader had read the row as the menu ended, and
+  Windows can't write the selected row without reporting it, so NVDA read the row twice whenever its age had
+  changed since you came to it (21 of 420 menus in a trace on CI, all from this). A held change is one the
+  list's owner has said isn't to be heard (R4), and the row's name is its newest text all the while.
 
 - **Why the list must not change.** As a menu ends, JAWS reads the row it held before the menu, by its child
   id. Anything written between the menu's start and its end, or between wx's menu-close and Windows'
@@ -784,6 +823,9 @@ focus on your row where it is now. The command acts on the chat you opened the m
   tick with no menu open.
 - **Accepted:** your own row going under a menu reads the gone chat as the menu ends, then the row you land
   on, as main did. NVDA reads your row twice when it moved (once as the menu ends, once at its new place).
+  JAWS does too (bld04). Kept for 0.6.9: written under the menu, or not reported after it, JAWS goes by
+  your old number and reads another chat. Windows' own list box read once in the same check, but with you on
+  its last row, where the old number is past the end.
 - **Known, filed separately:** after a chat above yours goes with no menu open, the next context menu's
   close reads the old neighbour before correcting itself. Reporting your place before the menu opens was
   considered and not done.
@@ -831,7 +873,30 @@ of that, and is gone. The rule now depends on who moves the focus:
 - **You move in yourself** (Tab, Ctrl+2, Alt+M): you're in an empty list whose state is "Loading
   messages…". Rows that arrive just then wait for a timer started as your focus arrived (`SETTLE_MS`).
   Windows delivers a timer only when no other message waits, so its firing says the arrival was dealt with,
-  and the first row can't be read for it. Rows that come later wait for nothing.
+  and the first row can't be read for it. Rows that come later wait for nothing. In a dialog that has just
+  opened, NVDA reads the dialog first and the row after that timer, about 0.25 seconds after the focus came
+  (Connected Tools, whose tools can be read at once: the first was read twice, #861). So while a screen
+  reader is still asking about the list and hasn't read the empty row, the rows wait a little longer, a
+  second at most. NVDA asks the empty row's description only as it reads it, which is what says it has.
+- **JAWS and a row that comes to a list you're already in** (0.6.9). JAWS read Connected Tools' first tool
+  three times (bld03, bld04). A probe of 12 versions of the dialog (Dec 25, JAWS 2027.2610, 3 tries each)
+  showed what does it: selecting the first row while the focus is already in the list. All three readings
+  followed that one step. Slow or quick tools, side scrolling, the buttons and Details, and the app's own
+  accessible answers made no difference. A "Reading..." row was read, and then the tool twice; landing on the
+  second row, once. Windows' own list box, filled the same way, once: not explained. With the focus elsewhere
+  until the rows were in, once. So the dialog opens with the focus on Close, as in the probe, and it comes to
+  the list after its rows (`focus_when_ready`). The Chat Place says "Reading this chat's connected tools..."
+  itself if they take longer than `SAY_LOADING_MS`. Waiting in Details instead, with that as its text, was
+  tried (bld05): with quick tools, Orca read Details late, when its text was the first tool's, and then the
+  tool in the list. Not on a Mac, whose buttons take the focus only with Full Keyboard Access on: the focus was
+  elsewhere in the dialog, and someone who had chosen to be there was taken to the list (a Mac's tests, Dec 25).
+  There the focus goes to the list at once, as it did. If you go to the list yourself while it's empty, JAWS may still read it three times.
+- **A screen reader held up for longer than that** (0.6.9). NVDA had been told of the empty row, asked its
+  state, and then did nothing for 5 to 7 seconds; by the time it read the row, the chat's first message was
+  there, and it read that and then yours (9 of 35 in bld04; every time on CI with NVDA stopped for 3 seconds
+  at that point). Waiting longer would keep the messages from everyone. So once the rows are in, child 1 goes
+  on answering as the empty row until it has been read, you move there, or 15 seconds pass
+  (`keep_empty_row`): NVDA says "Loading messages…" and then your message. Not if the first row is yours.
 - **You were in the list all along** (Enter on a chat in Express, Ctrl+4 from its list): nothing arrives, so
   nothing waits; one report, on the row landed on.
 - **On Linux, in the list as its rows come**: GTK reports its cursor on a row's accessible, made only when
@@ -842,22 +907,18 @@ A load over 0.4 seconds is announced, "Loading messages…", once, if you're wai
 in the list and haven't just read it there; never for a chat already read. Opening another chat drops rows
 that were waiting, and its own read starts at once.
 
-It's the list control's busy state: `set_busy`, `focus_when_ready` for the app's moves, `focus` for yours,
-and any `update` ends it. The messages list isn't on the control yet, so the window uses the same `Arrival`
-for it, and that goes when it moves (row 23).
+It's the list control's busy state: `set_busy` or `switch`, `focus_when_ready` for the app's moves, `focus`
+for yours, and any `update` ends it. The main window holds the whole of a chat's read back for `Arrival`,
+not only its rows, as what it says of the chat ("Loaded ...") comes after them.
 
 Rows written while you're elsewhere are unheard there too, focus and selection both; the selection event
 comes with the control.
 
-What the big three will need that isn't there yet, each added with its list and its tests:
+Still not there:
 
-- **One widget, two lists.** Express and a chat's messages are the same `chat_list`, switched by
-  mode. The control needs a way to become another list in place (`switch(state, rows, landing)`):
-  a new label while focus stays in it, as `a11y.set_list_state(new_context=True)` does now.
-- **VoiceOver's row text.** On a Mac, `mac_a11y.set_row_text` gives VoiceOver a held message's
-  text as it is now (#799). The control writes rows quietly there (no hold), so that may not be
-  needed; to be checked when the messages list moves.
-- **A row description on a Mac** (VoiceOver), for sent and queued messages.
+- **A row description on a Mac** (VoiceOver). Nothing needs it: a sent or queued message says so in its
+  text. (`mac_a11y.set_row_text` isn't needed for the messages list either: its rows are never held
+  there, so what's drawn is what's read.)
 - **The caret trick's cost.** A row going above yours rewrites every row below it, to keep
   Windows' caret on yours (R13). Fine for dialogs; to be timed with the messages list's thousands
   of rows, with a test.
@@ -877,13 +938,13 @@ Quiet dialog lists come first, the big three last; the order within each group i
 | # | List (where) | What it needs | Settles |
 |---|---|---|---|
 | 1 | Find in All Sessions' results (`FindResultsDialog`) | The module itself; static rows by index; Enter by key; the summary moves from the name to the description | #797 (its "Results. summary" name) |
-| 2 | Connected Tools (`ConnectedToolsDialog`, Claude and Codex) | `set_busy` for "Reading this chat's connected tools...", which today is a row read and then replaced; the none-set-up line (#746) and a failed read as inert rows; rows keyed by tool name (`unique_keys`); Reconnect and Turn Off as row updates, announced when you caused them in the list | #861, #775 |
+| 2 | Connected Tools (`ConnectedToolsDialog`, Claude and Codex) | `set_busy` for "Reading this chat's connected tools...", which today is a row read and then replaced; the none-set-up line (#746) and a failed read as inert rows; rows keyed by tool name (`unique_keys`); Reconnect and Turn Off as row updates, announced when you caused them in the list (not Turn Off for New Chats, which says so itself). **Done in 0.6.9** | #861 (#775 is only with #729's hidden button) |
 | 3 | Ask Aside history (`AskAsideDialog.history`) | "None yet" placeholder row becomes the empty text; the list grows by appending | Its placeholder row, read as a row (R7) |
 | 4 | Lists (`ListsDialog`: each `ListsPage` and the Kinds list) | One dialog, so one pull request; live from the open chat (`fill(keep=...)` becomes `update`); close-back writes nothing (#828) | #828, the Kinds double read (0.6.7 bld04) |
 | 5 | A subagent's conversation (`SubagentChatDialog`) | Live; Ctrl+T's whole rewrite becomes one `update`; its status leaves the name for the description (#797); its context menu through `popup_menu` with `Policy(menus=True)` | #797 (its name) |
 | 6 | The Columns dialogs (`SessionColumnsDialog`: Session List, Express and Message List Columns) | One class, two lists (Available, Shown); rows by column id; Move Up and Down as re-sorts; nothing rewritten under the dialog in the list it changes (P3) | #820 (which list's columns open, decided with it) |
 | 7 | Filter Sessions (`filter_dialog.CheckedList`) | Check boxes: `Row.checked` and an `on_check`, and a checked list backing (today Windows' list view with check boxes, CheckListBox elsewhere); decide whether it stays a list view on Windows | #873 (VoiceOver and Orca, with its own fix) |
-| 8 | Export Chats' and Restore's chooser (`ChatChooserDialog`) | One class for both; Space marks a row chosen: a state change on the row, not a rewrite | #493 (the chooser half) |
+| 8 | Export Chats' and Restore's chooser (`ChatChooserDialog`) | One class for both; Space marks a row chosen: a state change on the row, not a rewrite. **Done in 0.6.9**, with the row's own text still saying Export or Skip (#450): one announced change | #493 (the chooser half) |
 | 9 | Prompts (`PromptsDialog`) | "Prompts, N" leaves the name (#797) | #797 (its name) |
 | 10 | Customize Keyboard Shortcuts (`KeyboardShortcutsDialog`) | "Commands, N" leaves the name (#797); a changed key rewrites its row, announced | #797 (its name) |
 | 11 | Chat permissions (`ChatPermissionsDialog`) | "Allowed for this chat, N" leaves the name (#797) | #797 (its name) |
@@ -896,9 +957,9 @@ Quiet dialog lists come first, the big three last; the order within each group i
 | 18 | Chat Options' more folders (`ChatOptionsDialog.folders`) | The "no more folders" row becomes the empty text | |
 | 19 | Usage and Properties (`LinesDialog` and its two subclasses) | One class | |
 | 20 | Sounds (`SoundsDialog.events`) and the sound tutorial (`SoundTutorialDialog.events`) | One file and the same event rows; two dialogs, but the same code | |
-| 21 | Sound gallery (`SoundGalleryDialog`) | Static | |
+| 21 | Sound gallery (`SoundGalleryDialog`) | Static. **Done in 0.6.9** | #938 |
 | 22 | Attachments (`main_frame.attach_list`) | In the main window, but quiet; Delete removes one: your row goes | |
-| 23 | Express and a chat's messages (`main_frame.chat_list`, `express.py`, `message_rows.py`) | One widget for both, so one pull request: `switch` between them; `Policy(menus=True)`; `MessageRows`' held row, the queued tail and sent rows become rows and descriptions; "Loading messages..." becomes `set_busy`; the name becomes the label and the chat's state the description (#372, P2); Express's own order and re-sorts (#853) as `update`s; held rows while working | #803, #858, #807, #854, #856, #857 (Ctrl+4 into Express, Express Columns' OK), #863, #911, #800 (with 24) |
+| 23 | Express and a chat's messages (`main_frame.chat_list`, `express.py`, `message_rows.py`) | One widget for both, so one pull request: `switch` between them; `Policy(menus=True)`; `MessageRows`' held row, the queued tail and sent rows become rows and descriptions; "Loading messages..." becomes `set_busy`; the name becomes the label and the chat's state the description (#372, P2); Express's own order and re-sorts (#853) as `update`s; held rows while working. **Done in 0.6.9** | #803, #858, #807, #854, #856, #857 (Ctrl+4 into Express, Express Columns' OK), #863, #911, #800 (with 24) |
 | 24 | The session list (`main_frame.session_list`), #954 | `Policy(menus=True)` replaces #869's menu hold and #826's capture; clock ticks are quiet changes; `_leave_list` becomes "your row goes"; Clear Filter and a hidden chat brought back as `update`s; Remote Control's change written once | #800 (closed by this, the last), #857 (three reads at start, Ctrl+4 back), #495, #920 |
 | 25 | Remove the old helpers | `set_row_text`, `delete_rows`, `select_row`, `set_rows`, `ListAccessible`, `announce_list_emptied` and the list helpers in `a11y.py` that nothing uses any more | |
 
