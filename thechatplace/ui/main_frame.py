@@ -757,6 +757,8 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         #: first, and the day its end was last warned of (#1009).
         self._sign_in_stopped: List[str] = []
         self._sign_in_warned = None
+        #: A sign-in was started here, and its result is still to be said.
+        self._sign_in_started = False
         self._startup_sign_in = wx.CallLater(UPDATE_CHECK_DELAY_MS, self._check_sign_in,
                                              manual=False)
         self._pool.submit(attachments.remove_old_pastes)  # pasted pictures over 30 days old
@@ -8472,7 +8474,7 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 wx.CallAfter(self._undo_unstarted_topic, session_id)  # #780
             self._update_send_state()
             failed_turn = event.kind == "failed" or event.is_error
-            if not failed_turn:
+            if not failed_turn and getattr(self.store.get(session_id), "billing", "") != "api":
                 self._sign_in_stopped = []  # it works, wherever you signed in
             try:
                 self._agent_turn_ended(
@@ -11755,13 +11757,19 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         if not status.known:
             wx.MessageBox(text, "Claude Code Sign-in", wx.OK | wx.ICON_WARNING, self)
             return
+        started, self._sign_in_started = self._sign_in_started, False
         if status.signed_in and status.subscription:
-            text += self._sign_in_stopped_words()
-            ending = status.ending
-            if ending is not None:
-                text += f"\n\n{ending.words(date.today())}"
-            if ending is None or not ending.near(date.today()):
-                wx.MessageBox(text, "Claude Code Sign-in", wx.OK | wx.ICON_INFORMATION, self)
+            ending, today = status.ending, date.today()
+            # Claude Code can still call itself signed in once it has run out,
+            # so a chat that stopped for it counts for more.
+            ended = bool(self._sign_in_stopped) and not started
+            if ended:
+                text = "Your Claude Code sign-in has ended."
+            elif ending is not None:
+                text += f"\n\n{ending.words(today)}"
+            if not ended and (ending is None or not ending.near(today)):
+                wx.MessageBox(text + self._sign_in_stopped_words(), "Claude Code Sign-in",
+                              wx.OK | wx.ICON_INFORMATION, self)
                 return
         answer = ask_yes_no(
             f"{text}\n\nSign in {'again ' if status.signed_in and status.subscription else ''}"
@@ -11785,11 +11793,12 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
         self._feedback("Signing in, in a new window. The Chat Place checks again when you've "
                        "finished.")
 
-        renewing = status.ending if status.signed_in and status.subscription else None
+        self._sign_in_started = True
+        renewing = status.signed_in and status.subscription
 
         def signed_in():
-            if renewing is not None:  # signed in already: done once its end has moved
-                return signin.check_with_ending().ending != renewing
+            if renewing:  # signed in already: done once its end, if known, has moved
+                return signin.check_with_ending().ending != status.ending
             status = signin.check()
             return status.signed_in and status.subscription
         self._check_sign_in_after(process, signed_in)

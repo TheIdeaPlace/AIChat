@@ -7455,11 +7455,22 @@ def test_chats_that_stop_as_the_sign_in_runs_out_say_what_to_do_once(frame, env,
     shown = []
     monkeypatch.setattr(wx, "MessageBox", lambda text, *a: shown.append(text) or wx.OK)
     from thechatplace import signin
+    from thechatplace.ui import main_frame
+    # Claude Code still calls itself signed in: the chats know better.
+    asked, started = [], []
+    monkeypatch.setattr(main_frame, "ask_yes_no", lambda text, *a, **k: asked.append(text) or True)
+    monkeypatch.setattr(signin, "login_command", lambda: ["claude", "auth", "login"])
+    monkeypatch.setattr(main_frame.platform_paths, "run_in_terminal",
+                        lambda command, *a, **k: started.append(command))
+    monkeypatch.setattr(frame, "_check_sign_in_after", lambda process, done: None)
     status = signin.SignIn(True, True, "claude.ai", plan="max")
+    frame._on_sign_in_result(status, manual=True)
+    assert asked[0].startswith("Your Claude Code sign-in has ended.") and len(started) == 1
+    # And once you've signed in, which ones stopped, once.
     frame._on_sign_in_result(status, manual=True)
     frame._on_sign_in_result(status, manual=True)
     assert "Stopped when your sign-in ended: One; Two." in shown[0]
-    assert "Stopped" not in shown[1]
+    assert "Stopped" not in shown[1] and len(asked) == 1
 
 
 def test_codex_sign_in_is_checked_and_offered(frame, env, monkeypatch):
