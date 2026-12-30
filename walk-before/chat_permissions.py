@@ -1,0 +1,126 @@
+"""What a chat may do without asking, in words, for Chat, Chat Settings, Chat Permissions (#307, #329).
+
+No wx here, so the rows, notes and confirmations can be tested on their own.
+Claude's kept rules are the ``--allowedTools`` rules stored with the chat.
+Codex approvals kept here delegate Allow Once authority to matching commands;
+they do not claim to sandbox Git. Native saved rules stay separate (#257).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
+import re
+from typing import Iterable, List, Mapping, Optional
+
+from .properties import _date
+
+#: What the list says when nothing is kept (#307).
+EMPTY = "Nothing is allowed beyond the permission mode."
+
+CLAUDE_TAKES_EFFECT = "Removing a rule applies from this chat's next turn."
+CLAUDE_RUNNING = ("A turn is running now. It keeps the rules it started with; "
+                  "a removal applies from the next turn.")
+
+
+@dataclass(frozen=True)
+class PermissionRow:
+    """One kept rule: its identity for removal, and what the list reads."""
+    rule_id: str
+    description: str
+    syntax: str
+    allowed_at_ms: int = 0
+
+    def text(self) -> str:
+        """The whole row, read in full: what it allows, the rule itself
+        and when it was allowed."""
+        parts = [self.description]
+        if self.syntax:
+            parts.append(self.syntax + ".")
+        parts.append(allowed_when(self.allowed_at_ms))
+        return " ".join(parts)
+
+
+def allowed_when(allowed_at_ms: int) -> str:
+    if not allowed_at_ms or allowed_at_ms <= 0:
+        # Rules kept before #329 have no time; never invent one.
+        return "Allowed: time not recorded."
+    try:
+        moment = datetime.fromtimestamp(allowed_at_ms / 1000)
+    except (OverflowError, OSError, ValueError):
+        return "Allowed: time not recorded."
+    return f"Allowed {_date(moment)}."
+
+
+_BASH_PREFIX = re.compile(r"(.*):\*")
+
+
+def describe_claude_rule(rule: str) -> str:
+    """A Claude Code permission rule in plain words: "Bash(git push:*)" is
+    "Run git push (any arguments)."."""
+    match = re.fullmatch(r"([^()]+)(?:\((.*)\))?", rule, flags=re.DOTALL)
+    if match is None:
+        return rule
+    tool, content = match.group(1), match.group(2)
+    # Claude in Chrome (#319): a site it may act on, and its own tools.
+    if tool == "ClaudeInChromeDomain" and content:
+        return f"Let Claude in Chrome act on {content}."
+    if tool.startswith("mcp__claude-in-chrome__"):
+        return f"Use Claude in Chrome's {tool[len('mcp__claude-in-chrome__'):]} tool."
+    if tool.startswith("mcp__"):
+        parts = tool.split("__")
+        if len(parts) >= 3:
+            return f"Use the {'__'.join(parts[2:])} tool from {parts[1]}."
+        return f"Use any tool from {parts[1] if len(parts) > 1 else tool}."
+    if tool == "Bash":
+        if not content:
+            return "Run any command."
+        prefix = _BASH_PREFIX.fullmatch(content)
+        if prefix:
+            return f"Run {prefix.group(1)} (any arguments)."
+        return f"Run {content}."
+    verbs = {"Read": "Read", "Edit": "Edit", "Write": "Write", "MultiEdit": "Edit",
+             "NotebookEdit": "Edit notebook"}
+    if tool in verbs:
+        return f"{verbs[tool]} {content}." if content else f"{verbs[tool]} any file."
+    if tool == "WebFetch":
+        if content and content.startswith("domain:"):
+            return f"Fetch pages from {content[len('domain:'):]}."
+        return f"Fetch {content}." if content else "Fetch any web page."
+    if tool == "WebSearch":
+        return "Search the web."
+    return f"Use {tool} for {content}." if content else f"Use {tool}."
+
+
+#: A kept folder's row id, beside rules' own text as theirs.
+FOLDER = "folder:"
+
+
+def claude_rows(rules: Iterable[str], allowed_at: Optional[Mapping[str, int]] = None,
+                dirs: Iterable[str] = (), dirs_at: Optional[Mapping[str, int]] = None
+                ) -> List[PermissionRow]:
+    """Rules, then the folders kept beside them (#332)."""
+    allowed_at, dirs_at = allowed_at or {}, dirs_at or {}
+    rows = [PermissionRow(rule, describe_claude_rule(rule), rule, int(allowed_at.get(rule) or 0))
+            for rule in rules]
+    rows += [PermissionRow(FOLDER + folder, f"Work in the folder {folder}.", "",
+                           int(dirs_at.get(folder) or 0))
+             for folder in dirs]
+    return rows
+
+
+def _kind(row: PermissionRow) -> str:
+    return "folder" if row.rule_id.startswith(FOLDER) else "rule"
+
+
+def confirm_text(row: Optional[PermissionRow], rows: List[PermissionRow],
+                 after: str = "Claude will ask again from the next turn.") -> str:
+    """The one confirmation before a removal, naming what goes: ``row``, or
+    with None all of ``rows``, counted as rules and folders."""
+    if row is not None:
+        return f"Remove this {_kind(row)}? {row.description} {after}"
+    folders = sum(1 for r in rows if _kind(r) == "folder")
+    rules = len(rows) - folders
+    parts = [f"{n} {word}{'' if n == 1 else 's'}"
+             for n, word in ((rules, "rule"), (folders, "folder")) if n]
+    return f"Remove all {' and '.join(parts)} from this chat? {after}"
+
