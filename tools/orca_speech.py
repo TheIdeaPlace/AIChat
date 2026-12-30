@@ -812,8 +812,9 @@ STEPS = [
     # Lands on the chat list, none chosen: its first row starts "Skip".
     Step("Export Chats", ["alt+f", "h"],
          expect=["Export Chats", "Skip"]),
-    # The box above it, by its own name only: JAWS said the dialog's title
-    # first (#1010).
+    # The box above it, by its own name only. JAWS said the dialog's title
+    # first in the test VM (#1010), but not on a GitHub runner, with this box
+    # or a plain one.
     Step("Shift+Tab, the box at the top", ["shift+Tab"],
          expect=["About this export", "in the session list"], refuse=["Export Chats"]),
     Step("Tab, back to the chats", ["Tab"], expect=["Skip"]),

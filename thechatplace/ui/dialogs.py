@@ -4171,13 +4171,12 @@ class WrappingText(wx.StaticText):
 
 
 def _read_only_text(parent, value: str, name: str, min_height: int = 160,
-                    style: int = 0, rich: bool = True) -> wx.TextCtrl:
+                    style: int = 0) -> wx.TextCtrl:
     """A box of text to read by line. Put a label just before it: with none,
     a rich edit box is "RichEdit Control" to UI Automation, and JAWS says the
-    dialog's title, whatever ``name`` is (0.6.9 bld11). ``rich`` False: a
-    plain edit box, as Windows' own dialogs have."""
+    dialog's title, whatever ``name`` is (0.6.9 bld11)."""
     text = wx.TextCtrl(parent, value=value,
-                       style=wx.TE_MULTILINE | wx.TE_READONLY | (wx.TE_RICH2 if rich else 0) | style)
+                       style=wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_RICH2 | style)
     set_accessible_name(text, name, read_only_box=True)
     text.SetMinSize(dip(parent, -1, min_height))
     text.SetInsertionPoint(0)
@@ -7691,10 +7690,8 @@ class ChatChooserDialog(wx.Dialog):
         # (_read_only_text).
         sizer.Add(wx.StaticText(self, label=f"{heading_name}:"), 0,
                   wx.LEFT | wx.RIGHT | wx.TOP, 8)
-        # Plain: with a rich one, JAWS said the dialog's title before the
-        # box's name each time you came to it (#1010).
         self.heading = _read_only_text(self, heading, heading_name.replace("&", ""),
-                                       min_height=90, rich=False)
+                                       min_height=90)
         sizer.Add(self.heading, 0, wx.EXPAND | wx.ALL, 8)
         # One name for the list, its label's: with two, JAWS read the first
         # chat twice, each time under another (0.6.9 bld10).
