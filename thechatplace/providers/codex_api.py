@@ -687,6 +687,7 @@ class CodexApiConnection(CodexExecutionConnection):
 
 class CodexApiProvider(CodexProvider):
     provider_id = 'codex-api'
+    check_plan = None  # The ChatGPT account belongs only to the subscription connection.
 
     def api_billing_owned(self, record, grant=None):
         # Local ownership lookup only: safe on the UI thread. Reconnecting or

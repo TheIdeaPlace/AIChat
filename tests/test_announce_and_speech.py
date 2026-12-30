@@ -519,3 +519,18 @@ def test_steer_texts():
     assert announce.steer_taken_text("QM", late=False) == "QM has your message."
     assert announce.steer_taken_text("QM", late=True) == \
         "QM had finished, and is answering your message now."
+
+
+def test_codex_new_chat_defaults_are_opt_in_and_round_trip(tmp_path):
+    from thechatplace.speech import SpeechSettings
+    path = tmp_path / "speech.json"
+    path.write_text('{"codex_read_only": "false", "codex_remember_model": 1, "codex_last_model": "old"}')
+    settings = SpeechSettings.load(path)
+    assert not settings.codex_read_only and not settings.codex_remember_model
+    assert not settings.codex_last_model
+    settings.codex_read_only = settings.codex_remember_model = True
+    settings.codex_last_model, settings.codex_last_effort = "test-model", "high"
+    settings.save(path)
+    saved = SpeechSettings.load(path)
+    assert saved.codex_read_only and saved.codex_remember_model
+    assert (saved.codex_last_model, saved.codex_last_effort) == ("test-model", "high")

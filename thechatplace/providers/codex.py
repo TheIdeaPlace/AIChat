@@ -722,6 +722,10 @@ class CodexProvider:
                                    steer=enabled and session.is_own, attachments=enabled and session.is_own,
                                    options=enabled and session.is_own, chat_options=enabled and session.is_own, branch=enabled, aside=enabled)
 
+    def check_plan(self):
+        from .codex_usage import check_plan
+        return check_plan(self.connection)
+
     def usage_lines(self, session):
         self._check(session)
         state = (self.runtime.snapshot(session.cli_session_id) if self.runtime is not None

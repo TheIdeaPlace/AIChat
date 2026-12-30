@@ -2893,8 +2893,10 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
     def on_usage_and_spending(self):
         """Tools, Usage and Spending (Ctrl+Shift+4; Cmd+Option+4 on a Mac):
         every provider's figures in one list, whichever chat is loaded."""
+        from ..providers.usage_sources import plan_checks
         from .usage_spending_dialog import UsageSpendingDialog
-        self._modal(UsageSpendingDialog(self, self._copy_usage_spending, self._feedback))
+        self._modal(UsageSpendingDialog(self, self._copy_usage_spending, self._feedback,
+                                        plan_checks=plan_checks(self.sessions)))
 
     def _copy_usage_spending(self, text: str, one_line: bool):
         if self._copy_text(text):
@@ -6772,6 +6774,9 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
             wx.CallAfter(self._feedback, worktree_said)
         if forward is None:
             self.speech.new_session_provider = provider
+            if provider == "codex" and billing == "subscription" and self.speech.codex_remember_model:
+                self.speech.codex_last_model = model or ""
+                self.speech.codex_last_effort = effort or ""
             try:
                 self.speech.save()
             except OSError:
@@ -12363,9 +12368,17 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
 def _active_top_level() -> Optional[wx.Window]:
     """The active window, or None. ``wx.GetActiveWindow`` on Linux (wxGTK)
     answers with the control that has the focus, not its window, so the main
-    window always looked covered by a dialog and an update never installed."""
+    window always looked covered by a dialog and an update never installed.
+    On a drop-down you came to with Tab it says None there, though the
+    window is in front, so what the app said went to another voice than
+    Orca's (#996)."""
     active = wx.GetActiveWindow()
-    return wx.GetTopLevelParent(active) if active is not None else None
+    if active is not None:
+        return wx.GetTopLevelParent(active)
+    if not gtk_a11y.IS_LINUX:
+        return None
+    return next((window for window in wx.GetTopLevelWindows()
+                 if isinstance(window, wx.TopLevelWindow) and window.IsActive()), None)
 
 
 def _folder_key(cwd: str) -> str:

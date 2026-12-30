@@ -223,7 +223,7 @@ STEPS = [
     # reach only the tab showing (test_a_hidden_tabs_letter_changes_nothing).
     Step("settings, another tab's access key does nothing", ["alt+k"], expect=[],
          refuse=["task list", "Claude"]),
-    # Settings is in tabs. Ctrl+Tab (or Ctrl+Page Down, or Ctrl+1 to Ctrl+6)
+    # Settings is in tabs. Ctrl+Tab (or Ctrl+Page Down, or Ctrl+1 to Ctrl+7)
     # from a setting goes into the next tab's page, to its first setting, as a
     # Windows property sheet's does: NVDA says "Reading property page" and the
     # setting, with no other setting, and not the old tab, said first (#939).
@@ -272,6 +272,11 @@ STEPS = [
          expect=["Claude", "Turn on Remote Control"],
          expect_nvda=["Claude property page", "Turn on Remote Control"],
          refuse=["Hours a Remote Control", "Show Express"]),
+    Step("settings, Codex tab", ["ctrl+7"],
+         expect=["Codex", "Include Codex chats"],
+         expect_nvda=["Codex property page", "Include Codex chats"]),
+    Step("settings, Codex file access", ["Tab"], expect=["Start new Codex chats"]),
+    Step("settings, Codex model", ["Tab"], expect=["Remember the model and effort"]),
     Step("settings, Updates tab", ["ctrl+6"],
          expect=["Updates", "Check for updates when The Chat Place starts"],
          expect_nvda=["Updates property page", "Check for updates when The Chat Place starts"],
@@ -958,6 +963,27 @@ STEPS = [
     Step("Branch, a branch only on the remote", ["Up", "Up"],
          expect=["release/next (on origin)"]),
     Step("New Session closed again", ["Escape"], expect=["Fix the flaky upload test"]),
+    # Codex, with Remember the model and effort on (#996): the last choice is
+    # there while Codex's list loads, and stays, by its own name, once it's in.
+    Step("New Session, a remembered Codex model", [], trigger="codex-remembered",
+         expect=["New Chat Place Session"]),
+    Step("The remembered model", ["alt+d"], expect=["Model", "gpt-5.5 (remembered)"]),
+    Step("The remembered effort", ["Tab", "Tab"], expect=["Effort", "High"]),
+    Step("Codex's list comes in", [], trigger="codex-models-in", after_trigger=True,
+         expect=["Codex model choices are available"], refuse=["no longer offered"]),
+    # The list refilled Effort, which on Linux took the focus from it.
+    Step("Shift+Tab from Effort, where you still are", ["shift+Tab"], expect=["About models"]),
+    Step("The model by its own name", ["alt+d"], expect=["Model", "GPT-5.5"],
+         refuse=["remembered"]),
+    Step("The effort is kept", ["Tab", "Tab"], expect=["Effort", "High"]),
+    Step("New Session for Codex closed", ["Escape"], expect=["Fix the flaky upload test"]),
+    # Check Codex now (#972), on a stand-in for Codex that answers after a moment.
+    Step("Usage and Spending with Codex", [], trigger="codex-plan-check",
+         expect=["Usage and Spending", "Claude plan"]),
+    Step("Check Codex now", ["Tab", "Tab"], expect=["Check Codex now", "push button"]),
+    Step("Check Codex now, pressed", ["space"],
+         expect=["Running Check Codex now", "Codex usage report updated"]),
+    Step("Usage and Spending with Codex closed", ["Escape"], expect=["Fix the flaky upload test"]),
     # Express (#737), turned on as View, Express does: the session list's
     # first row. Enter opens it on its first chat, Down reads the next, View,
     # Sort Express sorts it by folder (a radio submenu), R opens a reply box
@@ -1654,6 +1680,53 @@ def new_session_start_from(frame, in_use: bool = False) -> None:
     wx.CallAfter(ready)
 
 
+#: What gives New Session Codex's list, once "codex-remembered" has opened it.
+_CODEX_LIST: list = []
+
+
+def codex_remembered(frame, env) -> None:
+    """New Session for Codex with a remembered model and effort (#996),
+    Codex's list still loading: "codex-models-in" brings it."""
+    import wx
+    from thechatplace.ui.dialogs import NewSessionDialog
+    prefs = frame.speech
+    kept = (prefs.codex_remember_model, prefs.codex_last_model, prefs.codex_last_effort)
+    prefs.codex_remember_model = True
+    prefs.codex_last_model, prefs.codex_last_effort = "gpt-5.5", "high"
+    try:
+        dialog = NewSessionDialog(frame, str(env["folders"]["Scratch"]), feedback=frame._feedback,
+                                  providers=("claude", "codex"), provider="codex",
+                                  load_models=_CODEX_LIST.append)
+    finally:
+        (prefs.codex_remember_model, prefs.codex_last_model, prefs.codex_last_effort) = kept
+    # After the timer's call: GTK runs no trigger under a dialog one opened.
+    wx.CallAfter(frame._modal, dialog)
+
+
+def codex_models_in(frame) -> None:
+    """Codex's list, for the New Session "codex-remembered" opened."""
+    from thechatplace.providers.codex_models import CodexModel
+    levels = ("low", "medium", "high")
+    _CODEX_LIST.pop()((CodexModel("gpt-5.5", "GPT-5.5", levels, "medium", True),
+                       CodexModel("gpt-5.5-mini", "GPT-5.5 Mini", levels, "medium", False)), False)
+
+
+def codex_plan_check(frame) -> None:
+    """Usage and Spending with Check Codex now (#972). Codex is a stand-in
+    that answers after two seconds, as a real one takes a moment."""
+    import time
+    from types import SimpleNamespace
+    from thechatplace.providers.usage_sources import plan_checks
+    from thechatplace.ui.usage_spending_dialog import UsageSpendingDialog
+
+    def check():
+        time.sleep(2)
+        return "Codex usage report updated."
+    sessions = SimpleNamespace(plan_check=lambda provider: check)
+    frame._modal(UsageSpendingDialog(frame, frame._copy_usage_spending, frame._feedback,
+                                     plan_checks=plan_checks(sessions)))
+
+
 def _codex_dialog(name, frame, env) -> None:
     """Opens one of the probe's Codex dialogs (#467)."""
     import ui_probe
@@ -2045,6 +2118,9 @@ TRIGGERS = {
     "sounds": lambda frame, env: frame.on_sounds(),
     "start-from": lambda frame, env: new_session_start_from(frame),
     "branch-in-use": lambda frame, env: new_session_start_from(frame, in_use=True),
+    "codex-remembered": lambda frame, env: codex_remembered(frame, env),
+    "codex-models-in": lambda frame, env: codex_models_in(frame),
+    "codex-plan-check": lambda frame, env: codex_plan_check(frame),
     "codex-commands": lambda frame, env: _codex_dialog("d_codex_commands", frame, env),
     "codex-aside": lambda frame, env: _codex_dialog("d_codex_aside", frame, env),
     "codex-tools": codex_tools,

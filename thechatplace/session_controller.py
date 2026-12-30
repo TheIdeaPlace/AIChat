@@ -174,6 +174,11 @@ class SessionController:
         backend = self._providers.get(provider)
         return not self._closed and backend is not None and bool(getattr(backend, "can_create", lambda: False)())
 
+    def plan_check(self, provider):
+        """A worker action for an enabled subscription, independent of any chat."""
+        if not self._closed:
+            return getattr(self._providers.get(provider), "check_plan", None)
+
     def usage_lines(self, session):
         backend = self._provider(session)
         method = getattr(backend, 'usage_lines', None)

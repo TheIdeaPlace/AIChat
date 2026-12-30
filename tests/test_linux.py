@@ -681,3 +681,78 @@ def test_settings_check_boxes_after_a_group_keep_their_own_label(app):
         dialog.Destroy()
         owner.Destroy()
 
+
+# -- the focus and the window in front --------------------------------------------------------
+
+class _DropDown:
+    """A wx.Choice as GTK has it: emptied to be refilled, it loses the focus."""
+    def __init__(self, labels, focused):
+        self.labels, self.focused, self.asked = list(labels), focused, 0
+
+    def GetStrings(self):
+        return self.labels
+
+    def Set(self, labels):
+        self.labels, self.focused = list(labels), False
+
+    def SetFocus(self):
+        self.focused, self.asked = True, self.asked + 1
+
+
+@pytest.mark.parametrize("focused", [True, False])
+def test_a_drop_down_refilled_under_you_keeps_the_focus(monkeypatch, focused):
+    """New Session's Effort, as Codex's list came in (#996)."""
+    from thechatplace.ui.dialogs import _refill
+    monkeypatch.setattr(gtk_a11y, "holds_focus", lambda choice: choice.focused)
+    choice = _DropDown(["High (remembered)"], focused)
+    _refill(choice, ["Low", "High"])
+    assert choice.labels == ["Low", "High"] and choice.asked == focused
+    _refill(choice, ["Low", "High"])  # the same again: nothing is touched
+    assert choice.asked == focused
+
+
+@atk
+def test_gtks_own_word_on_whether_a_drop_down_has_the_focus(app):
+    """Which wx doesn't have when you came to it with Tab, and not after GTK
+    took the focus from it, refilled (#996)."""
+    import wx
+    from thechatplace.ui.dialogs import _refill
+    window = wx.Frame(None)
+    try:
+        panel = wx.Panel(window)
+        first, second = wx.Choice(panel, choices=["a"]), wx.Choice(panel, choices=["b"])
+        window.Show()
+        second.SetFocus()
+        assert gtk_a11y.holds_focus(second) and not gtk_a11y.holds_focus(first)
+        _refill(first, ["a", "c"])
+        assert gtk_a11y.holds_focus(second)
+        _refill(second, ["b", "d"])
+        assert gtk_a11y.holds_focus(second)
+        second.Set(["e", "f"])
+        assert not gtk_a11y.holds_focus(second)  # why _refill puts it back
+    finally:
+        window.Destroy()
+
+
+def test_the_window_in_front_while_no_control_has_the_focus(monkeypatch):
+    """wx.GetActiveWindow is the control with the focus on Linux, and None on a
+    drop-down you came to with Tab; an announcement then went to another
+    voice, as if the app were in the background (#996)."""
+    import wx
+    from thechatplace.ui import main_frame
+
+    class Window(wx.TopLevelWindow):
+        def __init__(self, active):  # never made: only asked
+            self.active = active
+
+        def IsActive(self):
+            return self.active
+    behind, front = Window(False), Window(True)
+    monkeypatch.setattr(wx, "GetActiveWindow", lambda: None)
+    monkeypatch.setattr(wx, "GetTopLevelWindows", lambda: [behind, object(), front])
+    monkeypatch.setattr(gtk_a11y, "IS_LINUX", True)
+    assert main_frame._active_top_level() is front
+    front.active = False
+    assert main_frame._active_top_level() is None
+    monkeypatch.setattr(gtk_a11y, "IS_LINUX", False)
+    assert main_frame._active_top_level() is None
