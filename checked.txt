@@ -1,0 +1,6 @@
+0.6.9 is published (2026-12-30 07:32 UTC, tag v0.6.9 on 075345a8), and it checks out:
+- all 29 release files download with the right size and SHA-256, and the four update feeds match their packages
+- the Windows programs are signed and timestamped; the Mac app and disk image are notarized and accepted
+- the published 0.6.8 offered 0.6.9 by itself on a Windows machine, installed it, and started it (run 52703828205)
+- the release page's text is release-notes/v0.6.9.md
+The email and the Mastodon post can go now, once each.
