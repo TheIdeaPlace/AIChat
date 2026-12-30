@@ -538,6 +538,31 @@ def test_not_sent_isnt_said_of_a_turn_whose_send_failed_too(owned):
     assert update["state"] == "idle" and update["terminal"] == "completed"
 
 
+def test_not_sent_is_still_said_after_an_action_refused_before_sending(owned):
+    """Settled by the check before an action that's then refused (here a
+    send of a command already sent), nothing new went: the old message is
+    still said as not sent (#701, fourth review)."""
+    own, key = uncertain_send(owned)
+    restarted = restarted_chats(owned)
+    with pytest.raises(MuseHistoryError, match="already submitted"):
+        restarted.send(own, "Synthetic question again", idempotency_key=key)
+    update = restarted.poll(own)
+    assert update["state"] == "idle" and update["terminal"] == "notSent"
+
+
+def test_not_sent_is_still_said_after_a_compaction(owned):
+    """A compaction isn't a turn of yours (the chat stays idle), so it
+    doesn't stand in for the old message's ending, even with nothing to
+    compact."""
+    own, key = uncertain_send(owned)
+    restarted = restarted_chats(owned)
+    owned.execution.compact_status = "noop"
+    with pytest.raises(MuseHistoryError, match="nothing to compact"):
+        restarted.compact(own)
+    update = restarted.poll(own)
+    assert update["state"] == "idle" and update["terminal"] == "notSent"
+
+
 def test_a_check_during_the_settling_read_doesnt_undo_it(owned):
     """The monitor checks the chat while a send's settling read is under way.
     Nothing changed, so the read still settles the old message and the send
@@ -568,6 +593,9 @@ def test_a_check_during_the_settling_read_doesnt_undo_it(owned):
     ([("userMessage", "own"), ("userMessage", "other")], False),
     # Compacted: nothing of its own to read.
     ([("earlierHistory", None)], False),
+    # A later item that isn't a message of yours, under a turn ID of its
+    # own: what follows your last message is still this turn's.
+    ([("userMessage", "own"), ("compaction", "other")], True),
 ])
 def test_a_turn_with_no_known_ending_says_whether_its_reply_can_be_read(owned, items, ran):
     own, key = uncertain_send(owned)

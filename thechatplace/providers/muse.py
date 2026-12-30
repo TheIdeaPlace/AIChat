@@ -1048,13 +1048,7 @@ def _starts_turn(method):
             self.prepare(record, sending=True)
             # Each one runs the model: billed to your sign-in, or not done.
             self.check_billing()
-            try:
-                return method(self, record, *args, **kwargs)
-            finally:
-                # A turn asked for, even one whose send failed or is unknown:
-                # how the one before was settled is no longer what the chat's
-                # next ending says (#701).
-                self._settled.pop(record.cli_session_id, None)
+            return method(self, record, *args, **kwargs)
     return run
 
 
@@ -1440,10 +1434,11 @@ class MuseOwnedChats:
         ran = any(item.get("turnId") in ends for item in items)
         expected = command.get("turn_id") or command.get("command_id")
         if ran:
-            # How it ended isn't known. The latest if no other turn's items
-            # come after it.
-            turns = [item.get("turnId") for item in items if _identity(item.get("turnId"))]
-            latest = bool(turns) and turns[-1] in ends
+            # How it ended isn't known. The latest if the last message of
+            # yours is its own (or a steer's): the reply read is what follows
+            # that, whatever other items (a compaction, say) come after.
+            yours = [item.get("turnId") for item in items if item.get("kind") == "userMessage"]
+            latest = bool(yours) and yours[-1] in ends
             return ({**command, "state": "completed", "turn_id": expected},
                     "endedRan" if latest else "ended")
         if same_host:
@@ -1515,6 +1510,11 @@ class MuseOwnedChats:
             self._remember(record, command, required=True)
             self._in_flight[record.cli_session_id] = command
             self._note_status(record.cli_session_id, command)  # Working as it goes
+            # A turn asked for, even if this send fails or its outcome is
+            # unknown: how an earlier message was settled is no longer what
+            # the chat's next ending says. Not before: a refusal sent nothing
+            # (#701).
+            self._settled.pop(record.cli_session_id, None)
             try:
                 result = self.execution.request("turn/start", {
                     "sessionId": record.cli_session_id, "commandId": key, "input": parts})
@@ -1598,6 +1598,7 @@ class MuseOwnedChats:
                                        "Send this once it ends.")
             ident = _command_id()
             self._remember(record, {**command, "steers": [*steers, ident]}, required=True)
+            self._settled.pop(record.cli_session_id, None)  # as for send
             try:
                 result = self.execution.request("turn/steer", {
                     "sessionId": record.cli_session_id, "commandId": ident,
