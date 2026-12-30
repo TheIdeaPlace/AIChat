@@ -302,6 +302,11 @@ class HistoryConnection:
             raise MuseHistoryError("Muse Code history couldn't be started. Check its installation and refresh.") from None
         self._reader = threading.Thread(target=self._read, name="muse-history-read", daemon=True)
         self._writer = threading.Thread(target=self._write, name="muse-history-write", daemon=True)
+        if hasattr(self._host, "reader_thread"):
+            # app-kit's process then waits for this reader before closing the
+            # pipe it reads, rather than hang on its lock while a program
+            # Muse Code started still holds the pipe, as Codex's does (#701).
+            self._host.reader_thread = self._reader
         self._reader.start()
         self._writer.start()
         if initialize:

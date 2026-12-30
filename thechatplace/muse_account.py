@@ -46,6 +46,9 @@ class AccountConnection:
             raise MuseAccountError("Muse Code's account service couldn't be started.") from None
         self._reader = threading.Thread(target=self._read, name="muse-account-read", daemon=True)
         self._writer = threading.Thread(target=self._write, name="muse-account-write", daemon=True)
+        if hasattr(self._host, "reader_thread"):
+            # So closing waits for this reader, not on its lock (#701).
+            self._host.reader_thread = self._reader
         self._reader.start()
         self._writer.start()
         try:
