@@ -20,7 +20,7 @@ wxPython>=4.2; sys_platform == "linux"
 # diff gets a review.
 theideaplace-appkit @ https://github.com/TheIdeaPlace/app-kit/archive/beafc6309817a448bf1a35b6029218bf2125980d.zip#subdirectory=python
 # Full messages as formatted pages (rendering.py, issue #190).
-markdown==3.11.4
+markdown==3.11.5
 # Automatic updates (installed copies only; a source run ignores it).
 velopack==1.2.161
 # JAWS speech from the app itself (screen_readers.py, issue #98).
