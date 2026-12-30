@@ -6436,6 +6436,11 @@ class MainFrame(CodexChats, RelayChats, RewindChats, AgentChats, SessionToolsHos
                 return
             # A different Muse chat may be waiting; do not strand its request
             # just because the person is reading this conversation.
+        if (self._open is not None and self._open.is_own and self._open.provider == "claude"
+                and self._pending.get(self._open.cli_session_id)):
+            # The open chat's own request first, before another chat's (#701).
+            self._answer_claude(self._open.cli_session_id)
+            return
         for (native_id, *_), approval in tuple(self._muse_approvals.items()):
             record = self.store.get(native_id, provider="muse")
             if record is not None:
