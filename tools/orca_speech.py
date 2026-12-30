@@ -2268,6 +2268,36 @@ TRIGGERS = {
 }
 
 
+def _rows_world(frame, env):
+    import fake_env
+    from records import assistant_block, text_block, user_text
+    from thechatplace.own_store import OwnSession
+    now = fake_env.now_ms()
+    folders = [env["folders"][n] for n in ("AIChat", "Scratch", "Website")]
+    for n in range(80):
+        frame.store.add(OwnSession(f"walk-{n}", f"Walk chat {n}", folders[n % 3], started=True,
+                                   last_activity_ms=now - (n + 2) * 5_400_000))
+        fake_env.add_transcript(env, folders[n % 3], f"walk-{n}", [
+            user_text(f"Question {n}."), assistant_block(text_block(f"Answer {n}."), f"wa{n}")])
+    records = []
+    for n in range(60):
+        records += [user_text(f"Long question {n}."),
+                    assistant_block(text_block(f"Long answer {n}, with a few more words in it."), f"wl{n}")]
+    frame.store.add(OwnSession("walk-long", "The long chat", folders[1], started=True,
+                               last_activity_ms=now - 3_600_000))
+    fake_env.add_transcript(env, folders[1], "walk-long", records)
+    frame.refresh_sessions(force=True)
+    fake_env.pump(lambda: frame.session_list.GetCount() > 80, timeout=12)
+
+
+def _rows_on_long(frame, env):
+    key = next(r.key for r in frame.session_rows.rows if r.text.startswith("The long chat"))
+    frame.session_rows.focus_on(key)
+
+
+TRIGGERS.update({"rows-world": _rows_world, "rows-on-long": _rows_on_long})
+
+
 # -- Orca -----------------------------------------------------------------------------------
 
 class OrcaLog:
