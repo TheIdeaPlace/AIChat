@@ -452,6 +452,25 @@ def test_a_question_with_several_answers_uses_the_checked_list(app, monkeypatch)
         dialog.Destroy()
 
 
+def test_long_choices_dont_widen_the_dialog_past_its_window(app, monkeypatch):
+    """Each row is an option and its description, which can be a sentence:
+    the list is no wider than the dialog, whose body scrolls only up and down."""
+    from thechatplace.ui.dialogs import MuseApprovalDialog
+    monkeypatch.setattr(wx, "CallAfter", lambda *args: None)
+    long = "a synthetic description long enough to run well past the dialog's edge " * 3
+    questions = ({"id": "many", "question": "Choose", "selection": {"mode": "multiple"},
+                  "options": [{"label": "One", "description": long}, {"label": "Two"}]},)
+    dialog = MuseApprovalDialog(None, "Synthetic", "Choose", "", "question", questions=questions)
+    try:
+        dialog.Layout()
+        pick = dialog.answer_controls[0][0]
+        assert pick.control.GetMinSize().width <= dialog.GetClientSize().width
+        body = dialog.summary.GetParent()
+        assert body.GetVirtualSize().width <= body.GetClientSize().width + 1
+    finally:
+        dialog.Destroy()
+
+
 def test_space_ticks_a_choice_on_a_mac(app, monkeypatch):
     """As in the filter dialog: on a Mac wx's list doesn't take Space, so the
     dialog does, for the list that has the focus."""

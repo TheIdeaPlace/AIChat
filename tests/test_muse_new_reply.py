@@ -43,6 +43,27 @@ def test_a_turn_you_stopped_says_stopped():
     assert w.saved[-1]["stopped_ms"] > 0
 
 
+def test_a_message_muse_code_never_got_isnt_a_finished_turn():
+    """Settled as not sent (terminal notSent): said as such, with no reply
+    sound, no "answered" notification and no new reply."""
+    w = Window()
+    w.update(state="running")
+    w.update(state="idle", terminal="notSent")
+    assert not any("finished" in text for text in w.said)
+    assert any("didn't get your last message" in text for text in w.said)
+    assert "turn end" not in w.sounds and w.notified == []
+    assert not any(fields.get("unread") for fields in w.saved)
+
+
+def test_a_new_turn_clears_the_last_ones_stopped():
+    """As Codex's and Copilot's do (#915): the last turn's "stopped" no
+    longer says how the chat stands once another starts."""
+    w = Window()
+    w.record.detail, w.record.stopped_ms = STOPPED_DETAIL, 1
+    w.update(state="running", turn_id="turn-2")
+    assert {"detail": "", "stopped_ms": 0} in w.saved
+
+
 def test_no_turn_seen_ending_changes_nothing():
     w = Window()
     w.update(state="idle")

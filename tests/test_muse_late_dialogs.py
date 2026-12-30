@@ -50,6 +50,45 @@ def test_it_doesnt_open_once_youve_moved_on(world, method, answer):
     assert "you've moved on, so nothing opened" in world.said[-1]
 
 
+def test_change_from_chat_permissions_opens_over_that_dialog(world, monkeypatch):
+    """Chat Permissions' Change asks from inside its own dialog, which is
+    where the picker opens, so that dialog isn't "another dialog up"."""
+    frame = world.frame
+    permissions = wx.Dialog(frame, title="Chat Permissions")
+    monkeypatch.setattr(permissions, "IsModal", lambda: True)
+    try:
+        frame.open_session(world.owned)
+        assert fake_env.pump(lambda: frame._chat_loaded and not frame._reader_busy)
+        held, after = [], []
+        frame._codex_work = lambda action, done, *a, **k: held.append(done)
+        world.reset()
+        frame._change_muse_mode(world.owned, after=lambda: after.append(True))
+        held[0]((((":ask-me", "Ask me"),), ":ask-me"), False)
+        assert world.dialogs, world.said
+        assert not any("you've moved on" in text for text in world.said)
+    finally:
+        permissions.Destroy()
+
+
+def test_change_from_chat_permissions_doesnt_open_once_that_dialog_has_closed(world, monkeypatch):
+    frame = world.frame
+    permissions = wx.Dialog(frame, title="Chat Permissions")
+    modal = [True]
+    monkeypatch.setattr(permissions, "IsModal", lambda: modal[0])
+    try:
+        frame.open_session(world.owned)
+        assert fake_env.pump(lambda: frame._chat_loaded and not frame._reader_busy)
+        held, after = [], []
+        frame._codex_work = lambda action, done, *a, **k: held.append(done)
+        world.reset()
+        frame._change_muse_mode(world.owned, after=lambda: after.append(True))
+        modal[0] = False  # closed before Muse Code answered
+        held[0]((((":ask-me", "Ask me"),), ":ask-me"), False)
+        assert world.dialogs == [] and after == [True]
+    finally:
+        permissions.Destroy()
+
+
 @pytest.mark.parametrize("method,answer", COMMANDS)
 def test_it_opens_if_you_havent(world, method, answer):
     done = asked(world, method)

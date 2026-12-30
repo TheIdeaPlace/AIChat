@@ -444,6 +444,41 @@ def test_a_settled_unknown_send_is_still_kept_after_a_restart(owned, items):
     assert _valid_muse_options(own.provider_options)
 
 
+def full_reads(owned):
+    return sum(1 for m, p in owned.execution.messages
+               if m == "session/read" and not p.get("excludeItems"))
+
+
+def test_an_unknown_send_reads_the_whole_history_once_while_nothing_changes(owned):
+    """A full read holds the chat's lock and can take seconds in a long chat,
+    so it isn't repeated on every check while its answer can't change: only
+    when Muse Code's last turn or its host does."""
+    own, key = uncertain_send(owned)
+    for _ in range(3):
+        assert owned.poll(own)["state"] == "unknown"
+    assert full_reads(owned) == 1
+    owned.execution.items = [
+        {"kind": "userMessage", "itemId": "u-1", "turnId": key, "revision": 1,
+         "status": "completed", "text": "Synthetic question"},
+        {"kind": "userMessage", "itemId": "u-2", "turnId": OTHER_TURN, "revision": 1,
+         "status": "completed", "text": "Synthetic other"}]
+    owned.execution.last_turn = {"turnId": OTHER_TURN, "terminal": "completed"}
+    assert owned.poll(own)["state"] == "idle"  # read again: another turn ran
+    # That read, and the background-work check every idle chat gets, outside
+    # the chat's lock.
+    assert full_reads(owned) == 3
+
+
+def test_a_send_settled_as_not_sent_says_so_once(owned):
+    """Not a finished turn: the window says Muse Code didn't get it, rather
+    than "Muse Code finished" (terminal notSent), once."""
+    own, key = uncertain_send(owned)
+    restarted = restarted_chats(owned)
+    first = restarted.poll(own)
+    assert first["state"] == "idle" and first["terminal"] == "notSent"
+    assert restarted.poll(own)["terminal"] == ""
+
+
 def test_an_unknown_send_stays_unknown_while_input_is_queued(owned):
     own, key = uncertain_send(owned)
     restarted = restarted_chats(owned)

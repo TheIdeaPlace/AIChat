@@ -670,6 +670,12 @@ class CodexChats(SoundHost, CodexExtras):
         # Whether this watch saw a turn at work: kept across a check that came
         # back unknown, so the turn still ends as itself, and across
         # background work, whose reply ends it. Its id, for your Stop (#701).
+        if (state in MUSE_BUSY and update.get("turn_id")
+                and update["turn_id"] != previous.get("turn_id")
+                and getattr(record, "detail", "") == STOPPED_DETAIL):
+            # A new turn: the last one's "stopped" no longer says how it
+            # stands, as for Codex and Copilot (#915, #701).
+            self._store_write(self.store.update, ident, provider="muse", detail="", stopped_ms=0)
         if state in MUSE_BUSY or background:
             self._muse_turn_seen[ident] = token
         if update.get("turn_id"):
@@ -691,6 +697,8 @@ class CodexChats(SoundHost, CodexExtras):
             if stopped:
                 self._store_write(self.store.update, ident, provider="muse", state=IDLE,
                                   detail=STOPPED_DETAIL, stopped_ms=int(time.time() * 1000))
+            elif update.get("terminal", "") == "notSent":
+                pass  # Muse Code never got it: no reply, so no new reply either
             else:
                 loaded = self._open is not None and self._open.identity == record.identity
                 self._store_write(self.store.update, ident, provider="muse", state=IDLE,
@@ -722,6 +730,12 @@ class CodexChats(SoundHost, CodexExtras):
         terminal = update.get("terminal", "")
         if update.get("state") == "failed":
             terminal = "failed"
+        if terminal == "notSent":
+            # Settled as never taken (the app or Muse Code ended first): not
+            # a finished turn, so no reply sound or notification (#701).
+            self._say(f"{record.title}: Muse Code didn't get your last message. Send it again "
+                      "if you still want it.", interrupt=False)
+            return
         if terminal == "failed":
             ended = "Muse Code's turn failed. Its messages so far are in the chat."
             # Why, by Muse's error kind only, in the app's own words.
@@ -1324,6 +1338,7 @@ class CodexChats(SoundHost, CodexExtras):
         """Change Permission Mode for a Muse chat started here: Muse Code's
         permission profiles, with the chat's marked. A profile you don't
         review yourself is confirmed first, with No as the default."""
+        from_dialog = after is not None
         after = after or (lambda: None)
         if not info.is_own or not self._can_edit(info):
             self._require_capability("options", info)  # Muse Code's own chat: read-only
@@ -1341,7 +1356,8 @@ class CodexChats(SoundHost, CodexExtras):
                                else "Muse Code couldn't list its permission profiles. Try again.")
                 after()
                 return
-            if not self._codex_may_open(mark, "Muse Code's permission modes are"):
+            if not self._codex_may_open(mark, "Muse Code's permission modes are", over=over,
+                                        still_on=(lambda: over.IsModal()) if over else None):
                 after()
                 return
             choices, now = result
@@ -1366,6 +1382,12 @@ class CodexChats(SoundHost, CodexExtras):
                 after()
             self._codex_work(lambda: self.sessions.owned_action("set_mode", record, chosen), changed)
         mark = self._codex_mark()
+        # Chat Permissions' Change asks from inside its own dialog (``after``),
+        # which is where this opens: not another dialog, while it's open.
+        over = None
+        if from_dialog:
+            over = next((window for window in wx.GetTopLevelWindows()
+                         if isinstance(window, wx.Dialog) and window.IsModal()), None)
         self._feedback("Getting Muse Code's permission modes.")
         self._codex_work(lambda: self.sessions.owned_action("prepare_mode", record), listed)
 

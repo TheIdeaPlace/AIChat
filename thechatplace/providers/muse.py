@@ -1078,6 +1078,12 @@ class MuseOwnedChats:
         #: went to: while it runs, the send may still be taken, so no trace
         #: of it proves nothing yet (#701).
         self._uncertain_on = {}
+        #: The (host, last turn) a full read last found no trace under: read
+        #: again only once either changes, as it holds the chat's lock.
+        self._settle_read = {}
+        #: Chats whose send was just settled as never taken: their next
+        #: update says so (terminal "notSent"), not that the turn finished.
+        self._not_sent = set()
         self._persistence = None
         self._pending_events = []
         # Chats whose last poll found a workflow still running: their turn
@@ -1350,30 +1356,40 @@ class MuseOwnedChats:
             ends = {expected, *command.get("steers", ())}
             if (not isinstance(last, dict) or last.get("turnId") not in ends
                     or last.get("terminal") not in ("completed", "cancelled", "failed")):
-                settled = self._settle_from_history(record, command, ends)
+                settled = self._settle_from_history(record, command, ends, last)
                 if settled is None:
                     self._in_flight[native_id] = {**command, "state": "unknown"}
                     return "unknown"
                 command = settled
+                if command["state"] == "rejected":
+                    self._not_sent.add(native_id)
             else:
                 # Keep how it ended: a stopped turn is "cancelled", not finished.
                 command = {**command, "state": "completed", "turn_id": expected,
                            "terminal": last["terminal"]}
             command.pop("steers", None)
             self._uncertain_on.pop(native_id, None)
+            self._settle_read.pop(native_id, None)
             self._remember(record, command)
         self._in_flight.pop(native_id, None)
         return "idle"
 
-    def _settle_from_history(self, record: OwnSession, command: dict, ends: set):
+    def _settle_from_history(self, record: OwnSession, command: dict, ends: set, last=None):
         """A turn the chat's lastTurn doesn't name, with the chat idle and
         nothing queued: another turn ran since, or the app or Muse Code ended
         before the message was taken. A full read says which (#701): a
         turn's ID is its command's (natively), so items of it mean it ran,
         and idle, ended. No trace means it wasn't taken, but only once the
         host it went to has gone: until then it may still be. None: still
-        unknown, which a failed read is too."""
+        unknown, which a failed read is too. A read that found no trace
+        isn't repeated until Muse Code's last turn or host changes: it holds
+        the chat's lock, and in a long chat takes a while."""
         native_id = record.cli_session_id
+        generation = getattr(self.execution, "generation", None)
+        same_host = native_id in self._uncertain_on and self._uncertain_on[native_id] == generation
+        seen = (generation, last.get("turnId") if isinstance(last, dict) else None)
+        if same_host and self._settle_read.get(native_id) == seen:
+            return None
         try:
             result = self.execution.request("session/read", {"sessionId": native_id,
                                                              "excludeItems": False})
@@ -1385,8 +1401,8 @@ class MuseOwnedChats:
         expected = command.get("turn_id") or command.get("command_id")
         if ran:
             return {**command, "state": "completed", "turn_id": expected}  # how it ended isn't known
-        if (native_id in self._uncertain_on
-                and self._uncertain_on[native_id] == getattr(self.execution, "generation", None)):
+        if same_host:
+            self._settle_read[native_id] = seen
             return None
         # A compaction keeps earlier messages with no turn IDs, so the turn
         # may be in there; one Muse Code confirmed started surely ran.
@@ -2349,9 +2365,14 @@ class MuseOwnedChats:
                     self._background.discard(native_id)
                 if pending and state not in ("unknown", "cancelling"):
                     state = "waiting"
+                terminal = self._saved(record).get("terminal", "") if state == "idle" else ""
+                if state == "idle" and native_id in self._not_sent:
+                    # Settled as never taken: said once, as not sent (#701).
+                    self._not_sent.discard(native_id)
+                    terminal = "notSent"
                 update = {"state": state, "pending": pending, "background": background,
                         "turn_id": result["session"].get("activeTurnId") or "",
-                        "terminal": self._saved(record).get("terminal", "") if state == "idle" else "",
+                        "terminal": terminal,
                         "failure": _failure_kind(result) if state == "idle" else "",
                         "notice": "" if state != "unknown" else "Muse Code's turn outcome is unknown. Refresh before sending again."}
                 self._note_status(native_id, update)

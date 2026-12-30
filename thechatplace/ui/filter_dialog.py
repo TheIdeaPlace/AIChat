@@ -36,7 +36,10 @@ class CheckedList:
     the module's docstring), with the same few calls on each."""
 
     def __init__(self, parent: wx.Window, name: str, items: List[sf.Item], checked: List[bool],
-                 on_change: Callable[[], None]):
+                 on_change: Callable[[], None], max_width: Optional[int] = None):
+        """``max_width``: the widest the list may ask to be, for a dialog
+        whose rows can be sentences (Muse Code's Answer, #701); a row wider
+        is cut off in view, and still read whole."""
         self.items = list(items)
         self._on_change = on_change
         self._quiet = False
@@ -62,8 +65,10 @@ class CheckedList:
             control.Bind(wx.EVT_CHECKLISTBOX, self._changed)
         self.control = control
         widest = max((control.GetTextExtent(text).width for text in names), default=0)
-        control.SetMinSize(wx.Size(max(dip_width(control, 150), widest + dip_width(control, 48)),
-                                   rows * row_height + dip_width(control, 8)))
+        width = max(dip_width(control, 150), widest + dip_width(control, 48))
+        if max_width is not None:
+            width = min(width, max_width)
+        control.SetMinSize(wx.Size(width, rows * row_height + dip_width(control, 8)))
         set_accessible_name(control, name)
         self.select(0)
 

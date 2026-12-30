@@ -3351,7 +3351,10 @@ class MuseApprovalDialog(wx.Dialog):
                     pick = CheckedList(body, choices_label,
                                        [SimpleNamespace(id=str(index), name=text)
                                         for index, text in enumerate(shown)],
-                                       [False] * len(shown), lambda: None)
+                                       [False] * len(shown), lambda: None,
+                                       # No wider than the body, which scrolls only up
+                                       # and down: a row is an option and its description.
+                                       max_width=size.width - self.FromDIP(60))
                     control = pick.control
                 else:
                     pick = control = wx.Choice(body, choices=shown)
